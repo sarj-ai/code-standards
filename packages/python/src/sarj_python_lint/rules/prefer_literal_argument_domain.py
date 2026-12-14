@@ -1,5 +1,6 @@
 import ast
 from collections import defaultdict
+from http import HTTPMethod
 import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
@@ -16,6 +17,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._literal_domains import literal_aliases, string_literal_members
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._suite_flow import previous_statements
 
 
 if TYPE_CHECKING:
@@ -26,13 +28,15 @@ if TYPE_CHECKING:
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
-type _Domain = frozenset[str] | None
+type _Domain = frozenset[str | None] | None
 
 _TOKEN: Final = re.compile(r"[a-z][a-z0-9_]{0,40}")
 _OPEN_PARAMETER: Final = re.compile(
     r"(^|_)(attr|attribute|builtin|code|description|env|event|field|key|label|lang|language|locale|log|member|message|"
     r"method|msg|name|path|prefix|prompt|query|suffix|symbol|template|text|title|url)s?$"
 )
+_HTTP_METHOD_PARAMETERS: Final = frozenset({"method", "http_method"})
+_HTTP_METHODS: Final = frozenset(method.value for method in HTTPMethod)
 _RECEIVERS: Final = frozenset({"self", "cls"})
 _BINDING_DECORATORS: Final = frozenset({"classmethod", "staticmethod"})
 _KEY_VIEWS: Final = frozenset({"items", "keys"})
@@ -154,18 +158,20 @@ class PreferLiteralArgumentDomain(Rule):
             ),
             (
                 "Every call must supply the argument, or the parameter must have a string default. An argument "
-                "counts when it is a string literal, `None`, a conditional expression of those, a parameter of the "
-                "calling function annotated with a module `Literal` alias, a `str` parameter of another such "
-                "private function that itself qualifies, the key of a `for` loop over a module or `self` "
+                "counts when it is a string literal, `None`, a conditional expression of those, a local assigned "
+                "once to a conditional of string literals before a direct call statement in the same block, a "
+                "parameter of the calling function annotated with a module `Literal` alias, or a `str` parameter "
+                "of another qualifying private function, the key of a `for` loop over a module or `self` "
                 "attribute annotated as a `Counter`/`dict`/`Mapping`/`set` keyed by a module `Literal` alias, or "
                 "an element of a `for` loop over list, tuple or set displays of string literals or of tuples with "
                 "a string literal in that position, written inline or as a local variable that is only assigned "
                 "such displays, extended with `+=`, `append` or `extend`, and iterated."
             ),
             (
-                "Reports only when the calls pass at least two distinct lowercase token values and the parameter "
-                "name is not an open-text name (message, label, name, key, text, path, url and similar). Public "
-                "functions are skipped because unseen callers may pass other values. Tests and generated files "
+                "Reports errors for at least two distinct lowercase token values on parameters with names other "
+                "than open-text names (message, label, name, key, text, path, url and similar). A `method` or "
+                "`http_method` parameter gets a warning when every proven value is a standard uppercase HTTP "
+                "method and there are at least two distinct values. Public functions, tests and generated files "
                 "are skipped."
             ),
         ),
@@ -199,32 +205,40 @@ class PreferLiteralArgumentDomain(Rule):
         if not candidates:
             return []
         domains = _Domains(tree, context, candidates)
-        findings: list[Diagnostic] = []
-        for candidate in candidates.values():
-            for parameter in candidate.parameters:
-                values = domains.parameter(candidate, parameter)
-                if (
-                    values is None
-                    or len(values) < _MIN_VALUES
-                    or not all(_TOKEN.fullmatch(value) for value in values)
-                    or context.suppressions.is_suppressed(parameter.node.lineno, self.code)
-                ):
-                    continue
-                shown = ", ".join(f'"{value}"' for value in sorted(values)[:_PREVIEW])
-                more = ", ..." if len(values) > _PREVIEW else ""
-                findings.append(
-                    Diagnostic(
-                        context.path,
-                        parameter.node.lineno,
-                        parameter.node.col_offset + 1,
-                        self.code,
-                        f"Every call passes `{parameter.node.arg}` to `{candidate.function.name}` as one of "
-                        f"{len(values)} fixed values ({shown}{more}); annotate a named `Literal` or `StrEnum` "
-                        "instead of `str`.",
-                        severity=Severity.ERROR,
-                    )
-                )
+        findings = [
+            finding
+            for candidate in candidates.values()
+            for parameter in candidate.parameters
+            if (finding := self._finding(context, domains, candidate, parameter)) is not None
+        ]
         return sorted(findings, key=lambda item: (item.line, item.col))
+
+    def _finding(
+        self, context: PythonFileContext, domains: _Domains, candidate: _Candidate, parameter: _Parameter
+    ) -> Diagnostic | None:
+        values = domains.parameter(candidate, parameter)
+        if values is None or context.suppressions.is_suppressed(parameter.node.lineno, self.code):
+            return None
+        strings = frozenset(value for value in values if value is not None)
+        if len(strings) < _MIN_VALUES:
+            return None
+        severity = Severity.ERROR
+        if parameter.node.arg in _HTTP_METHOD_PARAMETERS:
+            severity = Severity.WARNING
+        elif not all(_TOKEN.fullmatch(value) for value in strings):
+            return None
+        shown = ", ".join(f'"{value}"' for value in sorted(strings)[:_PREVIEW])
+        more = ", ..." if len(strings) > _PREVIEW else ""
+        return Diagnostic(
+            context.path,
+            parameter.node.lineno,
+            parameter.node.col_offset + 1,
+            self.code,
+            f"Every call passes `{parameter.node.arg}` to `{candidate.function.name}` as one of "
+            f"{len(strings)} fixed values ({shown}{more}); annotate a named `Literal` or `StrEnum` "
+            "instead of `str`.",
+            severity=severity,
+        )
 
 
 class _Domains:
@@ -241,30 +255,74 @@ class _Domains:
         if key in self._memo:
             return self._memo[key]
         self._memo[key] = None
-        values: set[str] = set()
+        values: set[str | None] = set()
         for call in self._calls.get(candidate.function.name, ()):
             if _unpacks(call):
                 return None
             argument = _argument(call, parameter)
-            domain = _string(_default(candidate.function, parameter)) if argument is None else self._value(argument)
+            domain = (
+                _string(_default(candidate.function, parameter)) if argument is None else self._value(argument, call)
+            )
             if domain is None:
                 return None
             values |= domain
         result = frozenset(values)
+        if parameter.node.arg in _HTTP_METHOD_PARAMETERS and not result <= _HTTP_METHODS:
+            return None
         self._memo[key] = result
         return result
 
-    def _value(self, argument: ast.expr) -> _Domain:
+    def _value(self, argument: ast.expr, call: ast.Call) -> _Domain:
         if (literal := _literal(argument)) is not None:
             return literal
-        if not isinstance(argument, ast.Name):
-            return None
-        if (caller := _enclosing_function(argument, self._context.parents)) is None:
+        if (
+            not isinstance(argument, ast.Name)
+            or (caller := _enclosing_function(argument, self._context.parents)) is None
+        ):
             return None
         if (parameter := _parameter(caller, argument.id)) is not None:
-            return self._forwarded(caller, parameter)
+            domain = self._forwarded(caller, parameter)
+            if domain and domain <= _HTTP_METHODS:
+                bindings = self._context.binding_inventory
+                if (
+                    bindings.scope(argument) is not caller
+                    or bindings.bindings.get(caller, {}).get(argument.id) != (parameter,)
+                    or argument.id in bindings.external_bindings
+                ):
+                    return None
+            return domain
+        if (local := self._local_conditional(caller, argument, call)) is not None:
+            return local
         keyed = self._loop_key(caller, argument.id)
         return keyed if keyed is not None else self._loop_element(caller, argument.id)
+
+    def _local_conditional(self, caller: _Function, argument: ast.Name, call: ast.Call) -> _Domain:
+        parents = self._context.parents
+        statement = parents.get(call)
+        if not isinstance(statement, ast.Expr | ast.Return) or statement.value is not call:
+            return None
+        owner = parents.get(statement)
+        if owner is None or self._context.dynamic_namespace:
+            return None
+
+        bindings = self._context.binding_inventory
+        name = argument.id
+        if bindings.scope(argument) is not caller or name in bindings.external_bindings:
+            return None
+        match bindings.bindings.get(caller, {}).get(name):
+            case (ast.Name(ctx=ast.Store()) as target,):
+                assignment = parents.get(target)
+            case _:
+                return None
+        match assignment:
+            case (
+                ast.Assign(targets=[ast.Name()], value=ast.IfExp() as conditional)
+                | ast.AnnAssign(target=ast.Name(), value=ast.IfExp() as conditional)
+            ) if assignment in previous_statements(statement, owner):
+                domain = _literal(conditional)
+                return domain if domain is not None and None not in domain else None
+            case _:
+                return None
 
     def _forwarded(self, caller: _Function, parameter: ast.arg) -> _Domain:
         if parameter.annotation is not None and (domain := self._annotation(parameter.annotation)) is not None:
@@ -292,7 +350,7 @@ class _Domains:
         if rows is None:
             return None
         position = _position(loop.target, name)
-        values: set[str] = set()
+        values: set[str | None] = set()
         for row in rows:
             match row:
                 case ast.Tuple(elts=cells) if position is not None and len(cells) == len(_names(loop.target)):
@@ -350,9 +408,10 @@ class _Domains:
             case ast.Subscript() if _is_literal(annotation.value, self._context.imports):
                 return string_literal_members(annotation, minimum=1)
             case ast.BinOp(op=ast.BitOr(), left=left, right=right):
-                members: set[str] = set()
+                members: set[str | None] = set()
                 for side in (left, right):
                     if _is_none(side):
+                        members.add(None)
                         continue
                     if (part := self._annotation(side)) is None:
                         return None
@@ -395,11 +454,15 @@ def _string_parameters(function: _Function) -> Iterator[_Parameter]:
     positional = [*arguments.posonlyargs, *arguments.args]
     bound = 1 if positional and positional[0].arg in _RECEIVERS and not _static(function) else 0
     for index, node in enumerate(positional):
-        if index >= bound and _is_str(node.annotation) and not _OPEN_PARAMETER.search(node.arg):
+        if index >= bound and _candidate_parameter(node):
             yield _Parameter(node, index - bound)
     for node in arguments.kwonlyargs:
-        if _is_str(node.annotation) and not _OPEN_PARAMETER.search(node.arg):
+        if _candidate_parameter(node):
             yield _Parameter(node, None)
+
+
+def _candidate_parameter(node: ast.arg) -> bool:
+    return _is_str(node.annotation) and (node.arg in _HTTP_METHOD_PARAMETERS or not _OPEN_PARAMETER.search(node.arg))
 
 
 def _static(function: _Function) -> bool:
@@ -492,7 +555,7 @@ def _literal(node: ast.expr) -> _Domain:
         case ast.Constant(value=str() as value):
             return frozenset({value})
         case ast.Constant(value=None):
-            return frozenset()
+            return frozenset({None})
         case ast.IfExp(body=body, orelse=orelse):
             left, right = _literal(body), _literal(orelse)
             return None if left is None or right is None else left | right

@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
-from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._ast_names import root_name, terminal_name
 from sarj_python_lint.rules._model_scope import field_call, field_statements, is_classvar, pydantic_models
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -32,6 +32,7 @@ _ROOT_MODEL_SOURCES: Final = frozenset({"pydantic", "pydantic.main", "pydantic.r
 _NAMED_TUPLE_SOURCES: Final = frozenset({"typing", "typing_extensions"})
 _CONFIG_FACTORIES: Final = frozenset({"ConfigDict", "SettingsConfigDict", "dict"})
 _NON_DATACLASS_FIELDS: Final = frozenset({"ClassVar", "InitVar", "KW_ONLY"})
+_READ_ONLY_MAPPINGS: Final = frozenset({"collections.abc.Mapping", "typing.Mapping", "typing_extensions.Mapping"})
 _MUTABLE_SEQUENCES: Final = frozenset(
     {
         "builtins.list",
@@ -604,9 +605,29 @@ def _class_findings(
         if (
             not isinstance(statement.target, ast.Name)
             or statement.target.id in accumulators
-            or (mutable_kind := _mutable_container_kind(statement.annotation, context, generic_aliases)) is None
             or context.suppressions.is_suppressed(statement.lineno, code)
         ):
+            continue
+        if (mutable_kind := _mutable_container_kind(statement.annotation, context, generic_aliases)) is not None:
+            message = _message(
+                cls.name,
+                statement.target.id,
+                mutable_kind,
+                is_pydantic=is_pydantic_frozen,
+                is_named_tuple=is_named_tuple,
+            )
+        elif (
+            not is_pydantic_frozen
+            and not is_named_tuple
+            and _has_mutable_mapping_default(statement, context)
+            and _has_generated_frozen_dataclass_init(cls, context)
+        ):
+            message = (
+                f"Frozen dataclass `{cls.name}` exposes a mutable `dict` through `Mapping` field "
+                f"`{statement.target.id}`. Snapshot the supplied and default mappings with "
+                "`MappingProxyType(dict(value))` during initialization."
+            )
+        else:
             continue
         findings.append(
             Diagnostic(
@@ -615,16 +636,73 @@ def _class_findings(
                 col=statement.col_offset + 1,
                 code=code,
                 severity=Severity.WARNING,
-                message=_message(
-                    cls.name,
-                    statement.target.id,
-                    mutable_kind,
-                    is_pydantic=is_pydantic_frozen,
-                    is_named_tuple=is_named_tuple,
-                ),
+                message=message,
             )
         )
     return findings
+
+
+def _has_mutable_mapping_default(statement: ast.AnnAssign, context: PythonFileContext) -> bool:
+    if not isinstance(statement.value, ast.Call):
+        return False
+    call = statement.value
+    factory = next((keyword.value for keyword in call.keywords if keyword.arg == "default_factory"), None)
+    if factory is None:
+        return False
+    annotation = AnnotationSemantics.parse(statement.annotation)
+    return (
+        annotation is not None
+        and _dataclass_qualified_name(annotation, context, annotation_source=statement.annotation)
+        in _READ_ONLY_MAPPINGS
+        and _dataclass_qualified_name(call.func, context) == "dataclasses.field"
+        and _dataclass_qualified_name(factory, context) == "builtins.dict"
+    )
+
+
+def _has_generated_frozen_dataclass_init(cls: ast.ClassDef, context: PythonFileContext) -> bool:
+    if cls.bases or cls.keywords or len(cls.decorator_list) != 1:
+        return False
+    decorator = cls.decorator_list[0]
+    if (
+        not isinstance(decorator, ast.Call)
+        or _dataclass_qualified_name(decorator.func, context) != "dataclasses.dataclass"
+        or any(
+            keyword.arg is None or (keyword.arg == "init" and _bool_literal(keyword.value) is not True)
+            for keyword in decorator.keywords
+        )
+    ):
+        return False
+    bindings = context.binding_inventory.bindings.get(cls, {})
+    return (
+        any(keyword.arg == "frozen" and _bool_literal(keyword.value) is True for keyword in decorator.keywords)
+        and "__init__" not in bindings
+        and "__post_init__" not in bindings
+    )
+
+
+def _dataclass_qualified_name(
+    node: ast.expr, context: PythonFileContext, *, annotation_source: ast.expr | None = None
+) -> str | None:
+    head = node.value if isinstance(node, ast.Subscript) else node
+    if (name := root_name(head)) is None:
+        return None
+    inventory = context.binding_inventory
+    if inventory.wildcard or name in inventory.mutated or name in inventory.external_bindings:
+        return None
+    scope = inventory.scope(annotation_source if annotation_source is not None else node)
+    while scope is not None and scope is not context.tree:
+        if name in inventory.bindings.get(scope, {}):
+            return None
+        scope = inventory.scope(scope)
+    imports = context.module_imports if annotation_source is not None else context.imports
+    if (
+        isinstance(head, ast.Name)
+        and name == "dict"
+        and imports.builtin_is_unshadowed(name)
+        and name not in inventory.bindings.get(context.tree, {})
+    ):
+        return "builtins.dict"
+    return imports.resolved_qualified_name(head)
 
 
 def _root_model_finding(

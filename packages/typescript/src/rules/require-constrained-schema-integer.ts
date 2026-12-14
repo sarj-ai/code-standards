@@ -38,7 +38,7 @@ const PORT_FIELD = /^(?:port)$|(?:[a-z0-9]Port|_port)$/u;
 const EXEMPT_PORT_FIELD = /view_?port$/iu;
 const PERCENTAGE_FIELD = /^(?:percentage|percent)$|(?:Percentage|Percent|_percentage|_percent)$/u;
 const DURATION_FIELD =
-  /^(?:timeoutMs|timeout_ms|durationMs|duration_ms|durationSeconds|duration_seconds|delayMs|delay_ms)$|(?:TimeoutMs|DurationMs|DelayMs|_timeout_ms|_duration_ms|_delay_ms)$/u;
+  /^(?:timeoutMs|timeout_ms|durationMs|duration_ms|durationSeconds|duration_seconds|delayMs|delay_ms)$|(?:TimeoutMs|DurationMs|DurationSeconds|DelayMs|_timeout_ms|_duration_ms|_duration_seconds|_delay_ms)$/u;
 
 type ImportClause = ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | ESTree.ImportDefaultSpecifier;
 interface ChainCall {
@@ -79,13 +79,12 @@ function resolveFieldPolicy(field: string): FieldPolicy | null {
 
 function chainContract(name: string, calls: readonly ChainCall[], policy: FieldPolicy): boolean | null {
   if (!NUMBER_FACTORIES.has(name)) return null;
-  let integer = name !== "number" && name !== "coerce.number";
+  const integer = (name !== "number" && name !== "coerce.number") || calls.some(({ method }) => method === "int");
   let lowerOk = name === "uint32" && policy.minimum === 0;
   let upperOk = policy.maximum === undefined;
   for (const entry of calls) {
-    const status = applyChainCall(entry, policy);
+    const status = applyChainCall(entry, policy, integer);
     if (status === null) return null;
-    integer ||= status.integer;
     lowerOk ||= status.lowerOk;
     upperOk ||= status.upperOk;
   }
@@ -95,23 +94,24 @@ function chainContract(name: string, calls: readonly ChainCall[], policy: FieldP
 function applyChainCall(
   { method, call }: ChainCall,
   policy: FieldPolicy,
-): { readonly integer: boolean; readonly lowerOk: boolean; readonly upperOk: boolean } | null {
+  integer: boolean,
+): { readonly lowerOk: boolean; readonly upperOk: boolean } | null {
   switch (method) {
-    case "int": return { integer: true, lowerOk: false, upperOk: false };
-    case "positive": return { integer: false, lowerOk: true, upperOk: false };
-    case "nonnegative": return { integer: false, lowerOk: policy.minimum === 0, upperOk: false };
+    case "int": return { lowerOk: false, upperOk: false };
+    case "positive": return { lowerOk: true, upperOk: false };
+    case "nonnegative": return { lowerOk: policy.minimum === 0, upperOk: false };
     default: break;
   }
   if (LOWER_BOUNDS.has(method)) {
-    const bound = lowerBound(call, policy.minimum, method === "gt");
-    return bound === null ? null : { integer: false, lowerOk: bound, upperOk: false };
+    const bound = lowerBound(call, policy.minimum, method === "gt" && integer);
+    return bound === null ? null : { lowerOk: bound, upperOk: false };
   }
   if (UPPER_BOUNDS.has(method)) {
-    if (policy.maximum === undefined) return { integer: false, lowerOk: false, upperOk: false };
+    if (policy.maximum === undefined) return { lowerOk: false, upperOk: false };
     const bound = upperBound(call, policy.maximum, method === "lt");
-    return bound === null ? null : { integer: false, lowerOk: false, upperOk: bound };
+    return bound === null ? null : { lowerOk: false, upperOk: bound };
   }
-  return PRESERVING.has(method) ? { integer: false, lowerOk: false, upperOk: false } : null;
+  return PRESERVING.has(method) ? { lowerOk: false, upperOk: false } : null;
 }
 
 function explicitDomain(name: string, calls: readonly ChainCall[]): boolean | null {
@@ -121,11 +121,11 @@ function explicitDomain(name: string, calls: readonly ChainCall[]): boolean | nu
   return calls.some(({ method }) => DOMAIN_CHECKS.has(method));
 }
 
-function lowerBound(call: ESTree.CallExpression, minimum: number, exclusive: boolean): boolean | null {
+function lowerBound(call: ESTree.CallExpression, minimum: number, exclusiveInteger: boolean): boolean | null {
   const argument = call.arguments[0];
   if (argument === undefined || argument.type === "SpreadElement") return null;
   const bound = numericLiteral(argument);
-  return bound === null || bound >= minimum - (exclusive ? 1 : 0);
+  return bound === null || bound >= minimum - (exclusiveInteger ? 1 : 0);
 }
 
 function upperBound(call: ESTree.CallExpression, maximum: number, exclusive: boolean): boolean | null {

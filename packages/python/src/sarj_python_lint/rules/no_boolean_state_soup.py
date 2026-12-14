@@ -1,5 +1,6 @@
 import ast
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -12,6 +13,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import argument_names
+from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._state_machine_ast import (
     base_name,
@@ -20,11 +23,12 @@ from sarj_python_lint.rules._state_machine_ast import (
     scope_expressions,
     scope_statements,
     self_writes,
+    statement_blocks,
 )
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -35,6 +39,9 @@ _MIN_GUARDING_METHODS = 2
 _MAX_DISPLAYED_FLAGS = 4
 _MIN_LATCHES = 2
 _VISITOR_BASES = frozenset({"NodeVisitor", "NodeTransformer"})
+_DYNAMIC_ATTRIBUTES = frozenset(
+    {"__class__", "__dict__", "__getattr__", "__getattribute__", "__setattr__", "__delattr__"}
+)
 
 _MATCH = """\
 class CuePlayback:
@@ -117,6 +124,31 @@ class _LatchWrite(NamedTuple):
     trigger: _Trigger
 
 
+type _Method = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class _PairedFlags:
+    done: str
+    result: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class _PairedTransition:
+    flags: _PairedFlags
+    writer: str
+    reader: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class _PrivateWrite:
+    target: ast.Attribute
+    value: ast.expr
+
+
 @final
 class NoBooleanStateSoup(Rule):
     id = "no-boolean-state-soup"
@@ -143,6 +175,7 @@ class NoBooleanStateSoup(Rule):
             ),
             "Requires at least three boolean attributes initialized to `True` or `False` in `__init__` or as mutable `@dataclass` field defaults that are each mutated in at least one method outside `__init__`, and at least two methods that inspect two or more of those mutable flags in `if`, conditional expression, or `and`/`or` guards. Immutable configuration and feature-flag classes are skipped.",
             "Also reports, at warning, two or more boolean attributes initialized to `False` that methods only ever set to `True`, each under a different `if` or `match` branch, when a method of the class or a same-module function holding an instance built by `Cls(...)` combines two of them in guards. Flags set together, reset to `False`, or read only one at a time, and `ast.NodeVisitor` fact collectors, are skipped.",
+            "Reports a paired transition at warning when two private attributes start at `False` and one method always assigns them consecutively to `True` and a `bool` parameter. A separate method must read both attributes, including reads in an awaited `self.<condition>.wait_for` predicate. The check uses direct instance writes in ordinary classes with no bases or class decorators.",
             "Reports at most one diagnostic per class on the class definition line. Tests and generated files are skipped.",
         ),
         examples={
@@ -181,6 +214,8 @@ class NoBooleanStateSoup(Rule):
                 latches = _latch_evidence(cls, context.tree)
                 if latches is not None:
                     diagnostics.append(self._latch_diagnostic(context, cls, latches))
+                elif (paired := _paired_transition(cls, context)) is not None:
+                    diagnostics.append(self._paired_diagnostic(context, cls, paired))
                 continue
             diagnostics.append(
                 Diagnostic(
@@ -209,6 +244,181 @@ class NoBooleanStateSoup(Rule):
             "and dispatch on it with `match`.",
             severity=Severity.WARNING,
         )
+
+    def _paired_diagnostic(
+        self, context: PythonFileContext, cls: ast.ClassDef, evidence: _PairedTransition
+    ) -> Diagnostic:
+        flags = _format_flags((evidence.flags.done, evidence.flags.result))
+        return Diagnostic(
+            context.path,
+            cls.lineno,
+            cls.col_offset + 1,
+            self.code,
+            f"`{cls.name}` writes {flags} together in `{evidence.writer}`, "
+            f"and `{evidence.reader}` reads both. The second flag can only be true after the first becomes true. "
+            "Represent the three possible states with a single phase field (a `Literal` or `StrEnum`).",
+            severity=Severity.WARNING,
+        )
+
+
+def _paired_transition(cls: ast.ClassDef, context: PythonFileContext) -> _PairedTransition | None:
+    methods = _plain_instance_methods(cls)
+    initializer = next((method for method in methods if method.name == "__init__"), None)
+    if initializer is None:
+        return None
+    initial = _false_initializers(initializer)
+    if len(initial) < _MIN_LATCHES or (writes := _class_flag_writes(cls, context.parents, initial)) is None:
+        return None
+    consumers = [method for method in methods if method.name != "__init__"]
+    return _find_paired_transition(consumers, context, initial, writes)
+
+
+def _plain_instance_methods(cls: ast.ClassDef) -> list[_Method]:
+    if cls.bases or cls.keywords or cls.decorator_list:
+        return []
+    methods: list[_Method] = []
+    for item in cls.body:
+        match item:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() if _plain_instance_method(item):
+                methods.append(item)
+            case ast.Expr(value=ast.Constant()):
+                pass
+            case _:
+                return []
+    return methods
+
+
+def _plain_instance_method(method: _Method) -> bool:
+    positional = (*method.args.posonlyargs, *method.args.args)
+    return (
+        bool(positional)
+        and positional[0].arg == "self"
+        and method.name not in _DYNAMIC_ATTRIBUTES
+        and all(isinstance(decorator, ast.Name) and decorator.id == "property" for decorator in method.decorator_list)
+    )
+
+
+def _false_initializers(initializer: _Method) -> dict[str, ast.Attribute]:
+    initial: dict[str, ast.Attribute] = {}
+    for statement in initializer.body:
+        match _private_write(statement):
+            case _PrivateWrite(target=target, value=ast.Constant(value=False)):
+                initial[target.attr] = target
+            case _:
+                pass
+    return initial
+
+
+def _private_write(statement: ast.stmt) -> _PrivateWrite | None:
+    match statement:
+        case (
+            ast.Assign(targets=[ast.Attribute(value=ast.Name(id="self")) as target], value=value)
+            | ast.AnnAssign(target=ast.Attribute(value=ast.Name(id="self")) as target, value=ast.expr() as value)
+        ) if target.attr.startswith("_") and not target.attr.startswith("__"):
+            return _PrivateWrite(target, value)
+        case _:
+            return None
+
+
+def _class_flag_writes(
+    cls: ast.ClassDef, parents: Mapping[ast.AST, ast.AST], initial: Mapping[str, ast.Attribute]
+) -> dict[str, set[ast.Attribute]] | None:
+    writes: dict[str, set[ast.Attribute]] = {flag: set() for flag in initial}
+    for node in ast.walk(cls):
+        if _has_unknown_self_use(node, parents.get(node)):
+            return None
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store | ast.Del) and node.attr in initial:
+            writes[node.attr].add(node)
+    return writes
+
+
+def _has_unknown_self_use(node: ast.AST, parent: ast.AST | None) -> bool:
+    if isinstance(node, ast.Name) and node.id == "self":
+        return not isinstance(parent, ast.Attribute) or parent.value is not node or parent.attr in _DYNAMIC_ATTRIBUTES
+    return not isinstance(node, ast.arg) and "self" in binding_names(node)
+
+
+def _find_paired_transition(
+    methods: Sequence[_Method],
+    context: PythonFileContext,
+    initial: Mapping[str, ast.Attribute],
+    writes: Mapping[str, set[ast.Attribute]],
+) -> _PairedTransition | None:
+    for method in methods:
+        for flags, paired_writes in _paired_writes(method, context).items():
+            if not _writes_only_in_pair(flags, initial, writes, paired_writes):
+                continue
+            if (reader := _paired_reader(methods, method, flags)) is not None:
+                return _PairedTransition(flags, method.name, reader)
+    return None
+
+
+def _writes_only_in_pair(
+    flags: _PairedFlags,
+    initial: Mapping[str, ast.Attribute],
+    writes: Mapping[str, set[ast.Attribute]],
+    paired_writes: set[ast.Attribute],
+) -> bool:
+    if flags.done == flags.result or flags.done not in initial or flags.result not in initial:
+        return False
+    return writes[flags.done] | writes[flags.result] == paired_writes | {initial[flags.done], initial[flags.result]}
+
+
+def _paired_writes(method: _Method, context: PythonFileContext) -> dict[_PairedFlags, set[ast.Attribute]]:
+    parameters = _stable_bool_parameters(method, context)
+    if not parameters:
+        return {}
+    writes: dict[_PairedFlags, set[ast.Attribute]] = {}
+    for block in statement_blocks(method.body):
+        for first, second in pairwise(block):
+            match _private_write(first), _private_write(second):
+                case (
+                    _PrivateWrite(target=done, value=ast.Constant(value=True)),
+                    _PrivateWrite(target=result, value=ast.Name(id=name)),
+                ) if name in parameters:
+                    writes.setdefault(_PairedFlags(done.attr, result.attr), set()).update((done, result))
+                case _:
+                    pass
+    return writes
+
+
+def _stable_bool_parameters(method: _Method, context: PythonFileContext) -> set[str]:
+    arguments = method.args
+    parameters = {
+        parameter.arg
+        for parameter in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
+        if isinstance(parameter.annotation, ast.Name) and parameter.annotation.id == "bool" and parameter.arg != "self"
+    }
+    if not parameters or not context.imports.builtin_is_unshadowed("bool"):
+        return set()
+    parameters.difference_update(
+        name for statement in method.body for node in ast.walk(statement) for name in binding_names(node)
+    )
+    return parameters
+
+
+def _paired_reader(methods: Sequence[_Method], writer: _Method, flags: _PairedFlags) -> str | None:
+    names = frozenset({flags.done, flags.result})
+    return next((method.name for method in methods if method is not writer and _reads_pair(method.body, names)), None)
+
+
+def _reads_pair(body: list[ast.stmt], flags: frozenset[str]) -> bool:
+    found: set[str] = set()
+    for expression in scope_expressions(body):
+        match expression:
+            case ast.Attribute(value=ast.Name(id="self"), attr=attr, ctx=ast.Load()) if attr in flags:
+                found.add(attr)
+            case ast.Await(
+                value=ast.Call(
+                    func=ast.Attribute(value=ast.Attribute(value=ast.Name(id="self")), attr="wait_for"),
+                    args=[ast.Lambda(args=args, body=predicate)],
+                    keywords=[],
+                )
+            ) if not argument_names(args):
+                found.update(_self_attrs_in(predicate, flags))
+            case _:
+                pass
+    return found == flags
 
 
 def _class_evidence(cls: ast.ClassDef) -> _SoupEvidence | None:

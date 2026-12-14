@@ -2,8 +2,12 @@ from pathlib import Path
 
 import pytest
 
+from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules.no_presence_mirror_flag import NoPresenceMirrorFlag
 from sarj_python_lint.rules.no_state_dependent_nullable import NoStateDependentNullable
+from sarj_python_lint.rules.prefer_discriminated_model_union import PreferDiscriminatedModelUnion
+from sarj_python_lint.rules.prefer_outcome_variants import PreferOutcomeVariants
 
 
 _HEADER = """\
@@ -24,6 +28,15 @@ class Other(enum.StrEnum):
     ONE = "one"
 
 """
+
+
+_BOOL_FIELDS = "    enabled: bool\n    seconds: int | None = None\n    retries: int | None = None\n"
+_BOOL_FACTORY = (
+    "def timeout(enabled: bool, retries: int) -> Timeout:\n"
+    "    if enabled:\n"
+    "        return Timeout(enabled=True, seconds=0, retries=retries)\n"
+    "    return Timeout(enabled=False)\n"
+)
 
 
 def _check(body: str, path: str = "app/routing.py") -> list[str]:
@@ -123,6 +136,68 @@ def test_message_names_the_field_and_its_members() -> None:
             "that state's fields required, joined by a union."
         )
     ]
+
+
+def test_bool_literal_groups_handle_zero_and_explicit_none() -> None:
+    factory = _BOOL_FACTORY.replace("Timeout(enabled=False)", "Timeout(enabled=False, seconds=None, retries=None)")
+
+    messages = _check("class Timeout(BaseModel):\n" + _BOOL_FIELDS + factory)
+
+    assert len(messages) == 1
+    assert "`seconds` only for True, `retries` only for True (tag `enabled`)" in messages[0]
+
+
+@pytest.mark.parametrize(
+    ("fields", "off_call"),
+    [
+        pytest.param(_BOOL_FIELDS, "Timeout(enabled=enabled) if retries else Timeout(enabled=False)", id="dynamic-tag"),
+        pytest.param(_BOOL_FIELDS, "Timeout(enabled=0)", id="integer-tag"),
+        pytest.param(_BOOL_FIELDS, "Timeout(enabled=True) if retries else Timeout(enabled=False)", id="same-tag-mixed"),
+        pytest.param(_BOOL_FIELDS, "Timeout(enabled=False, retries=0)", id="one-dependent-payload"),
+        pytest.param(_BOOL_FIELDS, "Timeout(enabled=False, **options)", id="unpacked-keywords"),
+        pytest.param(_BOOL_FIELDS, "Timeout(False)", id="positional-arguments"),
+        pytest.param(
+            _BOOL_FIELDS.replace("retries: int | None = None", "retries: int | None = 0"),
+            "Timeout(enabled=False)",
+            id="omitted-non-null-default",
+        ),
+    ],
+)
+def test_bool_groups_abstain_when_calls_do_not_prove_shared_payload(fields: str, off_call: str) -> None:
+    factory = _BOOL_FACTORY.replace("Timeout(enabled=False)", off_call)
+
+    assert _check("class Timeout(BaseModel):\n" + fields + factory) == []
+
+
+@pytest.mark.parametrize(
+    ("config", "code", "severity"),
+    [
+        ("_FROZEN", "SARJ796", Severity.WARNING),
+        ("ConfigDict(frozen=True)", "SARJ510", Severity.ERROR),
+    ],
+)
+def test_bool_groups_report_once_with_other_rules(tmp_path: Path, config: str, code: str, severity: Severity) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
+    path = tmp_path / "timeouts.py"
+    path.write_text(
+        "from pydantic import BaseModel, ConfigDict\n"
+        "_FROZEN = ConfigDict(frozen=True)\n"
+        "class Timeout(BaseModel):\n"
+        f"    model_config = {config}\n" + _BOOL_FIELDS + _BOOL_FACTORY,
+        encoding="utf-8",
+    )
+
+    diagnostics = analyze(
+        [
+            PreferDiscriminatedModelUnion.id,
+            PreferOutcomeVariants.id,
+            NoPresenceMirrorFlag.id,
+            NoStateDependentNullable.id,
+        ],
+        [path],
+    )
+
+    assert [(item.code, item.severity) for item in diagnostics] == [(code, severity)]
 
 
 @pytest.mark.parametrize(

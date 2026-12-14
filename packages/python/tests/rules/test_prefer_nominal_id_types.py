@@ -1878,6 +1878,45 @@ def test_a_longer_type_name_alone_does_not_claim_a_role(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("prefix", "same_module", "visible"),
+    [
+        pytest.param("_", False, False, id="private-cross-module"),
+        pytest.param("_", True, True, id="private-same-module"),
+        pytest.param("", False, True, id="public-cross-module"),
+    ],
+)
+def test_usage_roles_respect_project_type_visibility(
+    tmp_path: Path, prefix: str, *, same_module: bool, visible: bool
+) -> None:
+    delay_type = f"{prefix}RetryDelaySeconds"
+    job_type = f"{prefix}RetryJobId"
+    provider = (
+        "from typing import NewType\nfrom pydantic import BaseModel\n"
+        f"{delay_type} = NewType({delay_type!r}, int)\n"
+        f"{job_type} = NewType({job_type!r}, str)\n"
+        f"class Retry(BaseModel):\n    delay_seconds: {delay_type}\n"
+        f"def enqueue(job_id: {job_type}) -> None: ...\n"
+    )
+    consumer = _RECORDS["pydantic"] + "    delay_seconds: int | None\ndef load(job_id: str | None) -> None: ...\n"
+    files = (
+        {"app/message.py": provider + consumer}
+        if same_module
+        else {
+            "app/retry.py": provider,
+            "app/message.py": consumer,
+        }
+    )
+
+    findings = _indexed_check(tmp_path, files, every=True)
+
+    assert [finding.severity for finding in findings] == ([Severity.ERROR, Severity.WARNING] if visible else [])
+    if visible:
+        field, parameter = findings
+        assert f"`{delay_type}`" in field.message
+        assert f"`{job_type}`" in parameter.message
+
+
+@pytest.mark.parametrize(
     "uses",
     [
         "def link(insight_id: ScenarioInsightId, other: OtherInsightId) -> None: ...\ndef other(insight_id: OtherInsightId) -> None: ...\n",

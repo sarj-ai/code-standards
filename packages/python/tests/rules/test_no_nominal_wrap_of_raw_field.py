@@ -114,6 +114,207 @@ def test_skips_fields_declared_in_tests() -> None:
     assert _check("def run(ledger: Ledger) -> None:\n    use(LedgerId(ledger.id))\n", "tests/test_ledgers.py") == []
 
 
+_LIST_FIELDS = """\
+
+type RawIds = list[str]
+
+
+class Curation(BaseModel):
+    attach_ids: list[str]
+    aliased_ids: RawIds
+    typed_ids: list[LedgerId]
+    optional_ids: list[str] | None
+    nullable_ids: list[str | None]
+    nested_ids: list[list[str]]
+"""
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        pytest.param("{LedgerId(raw) for raw in curation.attach_ids}", id="set-comprehension"),
+        pytest.param("[LedgerId(raw) for raw in curation.aliased_ids]", id="list-comprehension-with-alias"),
+    ],
+)
+def test_reports_list_field_whose_elements_are_wrapped(expression: str) -> None:
+    [message] = _check(_LIST_FIELDS + f"\ndef run(curation: Curation) -> None:\n    use({expression})\n")
+    assert "`Curation." in message
+    assert "annotate the field as `list[LedgerId]`" in message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("[LedgerId(raw) for raw in curation.typed_ids]", id="already-nominal"),
+        pytest.param("[LedgerId(raw) for raw in curation.optional_ids]", id="optional-list"),
+        pytest.param("[LedgerId(raw) for raw in curation.nullable_ids]", id="optional-items"),
+        pytest.param("[LedgerId(raw) for raw in curation.nested_ids]", id="nested-list"),
+        pytest.param("[EntryId(raw) for raw in curation.attach_ids]", id="different-carrier"),
+        pytest.param("[LedgerId(raw.strip()) for raw in curation.attach_ids]", id="transformed-item"),
+        pytest.param("[LedgerId(raw) for raw in curation.attach_ids if raw]", id="filtered-generator"),
+        pytest.param("[LedgerId(raw) for raws in curation.nested_ids for raw in raws]", id="multiple-generators"),
+        pytest.param("[LedgerId(raw) for (raw,) in curation.nested_ids]", id="unpacked-binding"),
+        pytest.param("[LedgerId(LedgerId) for LedgerId in curation.attach_ids]", id="shadowed-constructor"),
+        pytest.param("[LedgerId(raw) for raw in opaque.attach_ids]", id="opaque-receiver"),
+        pytest.param("[LedgerId(raw) for raw in raws]", id="non-field-list"),
+        pytest.param("[[LedgerId(raw) for raw in curation.attach_ids] for curation in opaque]", id="nested-binding"),
+    ],
+)
+def test_skips_list_comprehensions_without_an_unchanged_raw_field_item(body: str) -> None:
+    assert (
+        _check(_LIST_FIELDS + f"\ndef run(curation: Curation, opaque, raws: list[str]) -> None:\n    use({body})\n")
+        == []
+    )
+
+
+def test_skips_ambiguous_list_field_and_constructor_bindings() -> None:
+    source = (
+        _LIST_FIELDS
+        + """\
+
+class OtherCuration:
+    attach_ids: list[str]
+
+
+def run(curation: Curation | OtherCuration, known: Curation, rebind: bool) -> None:
+    use([LedgerId(raw) for raw in curation.attach_ids])
+    constructor = LedgerId
+    if rebind:
+        constructor = AuthorId
+    use([constructor(raw) for raw in known.attach_ids])
+"""
+    )
+    assert _check(source) == []
+
+
+def test_reports_list_wrap_across_first_party_modules_without_a_named_role_warning(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
+    (tmp_path / "ids.py").write_text('from typing import NewType\n\nLedgerId = NewType("LedgerId", str)\n')
+    model = tmp_path / "models.py"
+    model.write_text("from pydantic import BaseModel\n\n\nclass Curation(BaseModel):\n    attach_ids: list[str]\n")
+    consumer = tmp_path / "apply.py"
+    consumer.write_text(
+        "from ids import LedgerId\nfrom models import Curation\n\n\n"
+        "def attached(curation: Curation) -> set[LedgerId]:\n"
+        "    return {LedgerId(raw) for raw in curation.attach_ids}\n"
+    )
+
+    diagnostics = analyze(["prefer-nominal-id-types", NoNominalWrapOfRawField.id], [model, consumer])
+
+    assert [(item.path.name, item.line, item.code) for item in diagnostics] == [("apply.py", 6, "SARJ777")]
+
+
+def test_reports_wrapped_record_field_in_a_sliced_list_loop(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
+    (tmp_path / "ids.py").write_text('from typing import NewType\n\nLedgerId = NewType("LedgerId", str)\n')
+    (tmp_path / "models.py").write_text(
+        "from pydantic import BaseModel\n\n\n"
+        "class Update(BaseModel):\n    ledger_id: str\n\n\n"
+        "class Curation(BaseModel):\n    updates: list[Update]\n"
+    )
+    consumer = tmp_path / "apply.py"
+    consumer.write_text(
+        "from ids import LedgerId\nfrom models import Curation\n\n\n"
+        "def apply(curation: Curation) -> None:\n"
+        "    for update in curation.updates[:3]:\n"
+        "        print(LedgerId(update.ledger_id))\n"
+    )
+
+    [finding] = analyze([NoNominalWrapOfRawField.id], [consumer])
+
+    assert (finding.path.name, finding.line) == ("apply.py", 7)
+    assert "`Update.ledger_id` is wrapped in `LedgerId`" in finding.message
+
+
+_SLICED_ROWS = """\
+
+class Update(BaseModel):
+    ledger_id: str
+
+
+class TypedUpdate(BaseModel):
+    ledger_id: LedgerId
+
+
+class Indexable[T]:
+    def __getitem__(self, key: slice) -> list[T]: ...
+
+
+class Curation(BaseModel):
+    updates: list[Update]
+    typed_updates: list[TypedUpdate]
+    optional_list: list[Update] | None
+    optional_rows: list[Update | None]
+    union_rows: list[Update | TypedUpdate]
+    custom: Indexable[Update]
+"""
+
+
+@pytest.mark.parametrize(
+    ("receiver", "iterable"),
+    [
+        pytest.param("Curation", "curation.updates[0]", id="index"),
+        pytest.param("Curation", "curation.updates", id="unsliced"),
+        pytest.param("Curation", "curation.typed_updates[:3]", id="already-nominal"),
+        pytest.param("Curation", "curation.optional_list[:3]", id="optional-list"),
+        pytest.param("Curation", "curation.optional_rows[:3]", id="optional-rows"),
+        pytest.param("Curation", "curation.union_rows[:3]", id="union-rows"),
+        pytest.param("Curation", "curation.custom[:3]", id="custom-getitem"),
+        pytest.param("Curation | None", "curation.updates[:3]", id="optional-receiver"),
+    ],
+)
+def test_skips_sliced_loops_without_a_proven_raw_record_field(receiver: str, iterable: str) -> None:
+    assert (
+        _check(
+            _SLICED_ROWS + f"\ndef run(curation: {receiver}) -> None:\n"
+            f"    for row in {iterable}:\n"
+            "        use(LedgerId(row.ledger_id))\n"
+        )
+        == []
+    )
+
+
+def test_skips_sliced_loop_with_shadowed_list() -> None:
+    source = (
+        _SLICED_ROWS
+        + """\
+
+class list[T](Indexable[T]):
+    pass
+
+
+class CustomCuration:
+    updates: list[Update]
+
+
+def custom_list(curation: CustomCuration) -> None:
+    for row in curation.updates[:3]:
+        use(LedgerId(row.ledger_id))
+"""
+    )
+    assert _check(source) == []
+
+
+def test_skips_sliced_loop_with_rebound_values() -> None:
+    source = (
+        _SLICED_ROWS
+        + """\
+
+def rebound_receiver(curation: Curation, replacement: object) -> None:
+    curation = replacement
+    for row in curation.updates[:3]:
+        use(LedgerId(row.ledger_id))
+
+
+def rebound_item(curation: Curation, replacement: object) -> None:
+    for row in curation.updates[:3]:
+        row = replacement
+        use(LedgerId(row.ledger_id))
+"""
+    )
+    assert _check(source) == []
+
+
 _ATTEMPTS = """\
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum

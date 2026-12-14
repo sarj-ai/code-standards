@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import root_node
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class, stdlib_enum_base
 from sarj_python_lint.rules.no_nominal_rebrand import (
@@ -100,6 +101,11 @@ class NoNominalWrapOfRawField(ProjectRule):
                 "Call sites in tests are reported because they wrap the same production field."
             ),
             (
+                "A set or list comprehension over a first-party list field is reported when its single unfiltered "
+                "generator passes the original item directly to a `NewType` over the declared element carrier."
+            ),
+            "An ordinary `for` loop over a slice of a typed argument's `list[Record]` field resolves its target to `Record`.",
+            (
                 "Enum wraps are reported for a first-party `StrEnum` over a `str` field or an `IntEnum` over an `int` "
                 "field, when the enum has at least two members. A wrap inside a `try` with handlers or after an "
                 "`in`/`not in` test of the same value is a parse of an open value and is not reported."
@@ -110,7 +116,7 @@ class NoNominalWrapOfRawField(ProjectRule):
                 "and `for`, `async for` and first-generator comprehension targets over the cursor, `fetchall()` or "
                 "`fetchmany()`."
             ),
-            "Parameters, other locals, call results, subscripts and fields assigned only in `__init__` are not checked.",
+            "Direct wraps of parameters, other locals, call results, subscripts and fields assigned only in `__init__` are not checked.",
         ),
         examples={
             "wrapped-raw-field": RuleExample(
@@ -159,31 +165,74 @@ class NoNominalWrapOfRawField(ProjectRule):
             return []
         bindings = _NominalBindings(context, tree)
         sources = _AnnotatedSources(context, bindings)
+        sources.sliced_list_rows = True
         nominal = bindings.might_call_constructor()
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
             match call:
+                case ast.Call(args=[ast.Name() as item], keywords=[]) if nominal:
+                    finding = self._list_wrap(call, item, bindings, sources)
                 case ast.Call(args=[ast.Attribute() as value], keywords=[]) if not context.suppressions.is_suppressed(
                     call.lineno, self.code
                 ):
-                    pass
+                    finding = self._attribute_wrap(call, value, bindings, sources, nominal=nominal)
                 case _:
                     continue
-            if nominal and (brand := bindings.brand(call.func, call.func, runtime=True)) is not None:
-                record = sources.raw_field(value, brand.carrier)
-                target = brand.declaration.id
-            elif (enum := _closed_enum(call.func, sources.contracts, context)) is not None and not _parse_guarded(
-                call, value, context
-            ):
-                record = sources.raw_field(value, enum.carrier)
-                target = enum.name
-            else:
-                continue
-            if record is not None:
-                findings.append(
-                    self._finding(context, call, f"`{record.name}.{value.attr}` is wrapped in `{target}`", target)
-                )
+            if finding is not None:
+                findings.append(finding)
         return findings
+
+    def _list_wrap(
+        self, call: ast.Call, item: ast.Name, bindings: _NominalBindings, sources: _AnnotatedSources
+    ) -> Diagnostic | None:
+        context = bindings.context
+        comprehension = context.parents.get(call)
+        if not isinstance(comprehension, ast.ListComp | ast.SetComp) or comprehension.elt is not call:
+            return None
+        match comprehension.generators:
+            case [ast.comprehension(target=ast.Name(id=name), iter=ast.Attribute() as field, ifs=[], is_async=0)] if (
+                name == item.id and root_node(field) is not None
+            ):
+                pass
+            case _:
+                return None
+        constructor_root = root_node(call.func)
+        if (
+            constructor_root is None
+            or constructor_root.id == name
+            or context.suppressions.is_suppressed(call.lineno, self.code)
+            or (brand := bindings.brand(call.func, comprehension, runtime=True)) is None
+            or (record := sources.raw_field(field, brand.carrier, list_at=comprehension)) is None
+        ):
+            return None
+        target = brand.declaration.id
+        return self._finding(
+            context, call, f"`{record.name}.{field.attr}` has elements wrapped in `{target}`", f"list[{target}]"
+        )
+
+    def _attribute_wrap(
+        self,
+        call: ast.Call,
+        value: ast.Attribute,
+        bindings: _NominalBindings,
+        sources: _AnnotatedSources,
+        *,
+        nominal: bool,
+    ) -> Diagnostic | None:
+        context = bindings.context
+        if nominal and (brand := bindings.brand(call.func, call.func, runtime=True)) is not None:
+            record = sources.raw_field(value, brand.carrier)
+            target = brand.declaration.id
+        elif (enum := _closed_enum(call.func, sources.contracts, context)) is not None and not _parse_guarded(
+            call, value, context
+        ):
+            record = sources.raw_field(value, enum.carrier)
+            target = enum.name
+        else:
+            return None
+        if record is None:
+            return None
+        return self._finding(context, call, f"`{record.name}.{value.attr}` is wrapped in `{target}`", target)
 
     def _finding(self, context: PythonFileContext, node: ast.expr, subject: str, target: str) -> Diagnostic:
         return Diagnostic(

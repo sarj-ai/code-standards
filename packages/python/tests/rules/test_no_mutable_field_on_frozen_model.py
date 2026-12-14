@@ -48,6 +48,134 @@ class Snapshot:
     assert expected_snippet in findings[0].message
 
 
+def test_flags_dict_default_factories_on_mapping_fields_of_frozen_dataclasses() -> None:
+    source = """\
+import builtins as bi
+import collections.abc as abc
+from dataclasses import dataclass as record, field as entry
+from typing import Mapping as Map
+
+
+@record(frozen=True, slots=True)
+class Snapshot:
+    simple: Map[str, int] = entry(default_factory=dict)
+    parameterized: abc.Mapping[str, int] = entry(default_factory=dict[str, int])
+    qualified: "Map[str, int]" = entry(default_factory=bi.dict[str, int])
+"""
+    findings = _check(source)
+    assert [(finding.line, finding.code, finding.severity) for finding in findings] == [
+        (9, "SARJ728", Severity.WARNING),
+        (10, "SARJ728", Severity.WARNING),
+        (11, "SARJ728", Severity.WARNING),
+    ]
+    assert all("MappingProxyType(dict(value))" in finding.message for finding in findings)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from app.factories import dict
+
+@dataclass(frozen=True)
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=dict)
+""",
+        """\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+
+@dataclass(frozen=True)
+class Snapshot:
+    dict = staticmethod(lambda: MappingProxyType({}))
+    entries: Mapping[str, int] = field(default_factory=dict)
+""",
+        """\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+def build_type(dict):
+    @dataclass(frozen=True)
+    class Snapshot:
+        entries: Mapping[str, int] = field(default_factory=dict[str, int])
+    return Snapshot
+""",
+        """\
+from dataclasses import dataclass, field
+from app.types import Mapping
+
+@dataclass(frozen=True)
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=dict)
+""",
+        """\
+from collections.abc import Mapping
+from dataclasses import dataclass
+from app.factories import field
+
+@dataclass(frozen=True)
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=dict)
+""",
+        """\
+from collections.abc import Mapping
+from dataclasses import field
+from pydantic.dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=dict)
+""",
+        """\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+
+@dataclass(frozen=True)
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=dict[str, int])
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "entries", MappingProxyType(dict(self.entries)))
+""",
+        """\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+
+@dataclass(frozen=True)
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
+""",
+        """\
+from collections.abc import Mapping
+from dataclasses import InitVar, dataclass, field
+from typing import ClassVar
+
+@dataclass(frozen=True)
+class Snapshot:
+    seed: InitVar[Mapping[str, int] | None] = None
+    shared: ClassVar[Mapping[str, int]] = {}
+    entries: Mapping[str, int] = field(default_factory=dict)  # sarj-noqa: SARJ728 -- fixture suppression
+""",
+        """\
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+@dataclass(frozen=True, init=False)
+class Snapshot:
+    entries: Mapping[str, int] = field(default_factory=dict)
+""",
+    ],
+)
+def test_skips_unproven_or_normalized_mapping_defaults(source: str) -> None:
+    assert _check(source) == []
+
+
 @pytest.mark.parametrize(
     "config_line",
     [
