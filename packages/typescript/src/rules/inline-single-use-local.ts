@@ -52,17 +52,18 @@ export default defineRule({
         const block = parentOf(declaration);
         if (block?.type !== "BlockStatement") return;
         const consumer = block.body[block.body.indexOf(declaration) + 1];
-        if (consumer === undefined || consumer.loc.start.line !== declaration.loc.end.line + 1) return;
+        if (consumer?.type !== "ReturnStatement" || consumer.loc.start.line !== declaration.loc.end.line + 1) return;
+        const read = consumer.argument;
+        if (read?.type !== "Identifier" || read.name !== candidate.id.name) return;
         const source = context.sourceCode;
-        const scope = source.getScope(candidate.id).variableScope;
+        const declarationScope = source.getScope(candidate.id);
+        const scope = declarationScope.variableScope;
         if (scope.type !== "function") return;
-        const binding = findVariable(source.getScope(candidate.id), candidate.id.name);
+        const binding = findVariable(declarationScope, candidate.id.name);
         if (binding?.defs.length !== 1 || binding.defs[0]?.node !== candidate ||
           binding.references.some(reference => reference.isTypeReference || reference.isWrite() && !reference.init)) return;
         const reads = binding.references.filter(reference => reference.isRead());
-        const read = reads[0]?.identifier;
-        if (reads.length !== 1 || read === undefined || reads[0]?.from.variableScope !== scope ||
-          consumer.type !== "ReturnStatement" || consumer.argument !== read ||
+        if (reads.length !== 1 || reads[0]?.identifier !== read || reads[0].from.variableScope !== scope ||
           source.getCommentsInside(declaration).length > 0 || source.text.slice(declaration.range[1], consumer.range[0]).trim() !== "") return;
         const value = source.getText(candidate.init);
         const line = source.lines[read.loc.start.line - 1];
