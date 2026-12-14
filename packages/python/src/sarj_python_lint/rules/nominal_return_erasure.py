@@ -1,5 +1,5 @@
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -85,10 +85,10 @@ class _Returned:
     value: ast.expr
     brand: _Brand
 
-    @property
-    def key(self) -> str:
-        declaration = self.brand.declaration
-        return f"{declaration.id}:{declaration.lineno}:{declaration.col_offset}"
+
+def _declaration_key(brand: _Brand) -> str:
+    declaration = brand.declaration
+    return f"{brand.declaration_path}:{declaration.id}:{declaration.lineno}:{declaration.col_offset}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +98,25 @@ class _Resolvers:
     calls: _ArgumentResolver
 
     def brand(self, value: ast.expr, carrier: _Carrier) -> _Brand | None:
+        if not isinstance(value, ast.IfExp):
+            return self._direct_brand(value, carrier)
+        required = replace(carrier, optional=False)
+        pending: list[ast.expr] = [value]
+        first: _Brand | None = None
+        while pending:
+            branch = pending.pop()
+            if isinstance(branch, ast.IfExp):
+                pending.extend((branch.orelse, branch.body))
+                continue
+            if (brand := self._direct_brand(branch, required)) is None:
+                return None
+            if first is None:
+                first = brand
+            elif _declaration_key(first) != _declaration_key(brand):
+                return None
+        return first
+
+    def _direct_brand(self, value: ast.expr, carrier: _Carrier) -> _Brand | None:
         if not isinstance(value, ast.Name | ast.Attribute | ast.Call | ast.Await) or _is_conversion(value, self.calls):
             return None
         brand = _constructed(value, self.bindings)
@@ -134,6 +153,7 @@ class NoErasedNominalReturn(ProjectRule):
                 "locals and first-party fields, to the same NewType (a bare `return None` is allowed with an "
                 "optional annotation); one raw, unresolved or different-ID return keeps the function silent."
             ),
+            "A conditional return expression qualifies when both alternatives prove the same present NewType.",
             (
                 "An optional value returned under a non-optional annotation must sit in the body of an `if x` / "
                 "`if x is not None` test. `str(x)` and `int(x)` returns are conversions and are not reported. "
@@ -222,7 +242,7 @@ def _erased_returns(function: _Function, returns: ast.expr, resolvers: _Resolver
         if (brand := resolvers.brand(value, carrier)) is None:
             return []
         found.append(_Returned(value, brand))
-    return found if len({item.key for item in found}) == 1 else []
+    return found if len({_declaration_key(item.brand) for item in found}) == 1 else []
 
 
 def _constructed(value: ast.expr, bindings: _NominalBindings) -> _Brand | None:
