@@ -1055,6 +1055,23 @@ def test_collaborator_state_mutation_does_not_replace_injected_identity(state_mu
     ) == ["SARJ465"]
 
 
+def test_later_argument_can_replace_the_retained_collaborator() -> None:
+    assert (
+        _check(
+            """
+        class ExampleService:
+            def __init__(self, worker: Worker) -> None:
+                self.worker = worker
+
+            def run(self) -> None:
+                self.worker.run()
+                consume((self := other).worker)
+        """
+        )
+        == []
+    )
+
+
 @pytest.mark.parametrize(
     ("operation", "expected"),
     [

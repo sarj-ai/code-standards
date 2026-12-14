@@ -535,13 +535,8 @@ class _CollaboratorCalls(ast.NodeVisitor):
         return True
 
     def visit_Call(self, node: ast.Call) -> None:
-        callback = _executor_callback(node, self.imports, self.context)
-        if (
-            (not self.boundary_only and self._calls_retained(node.func))
-            or (callback is not None and self_field_root(callback) in self.fields)
-            or _http_boundary_call(node, self.context)
-        ):
-            self.found = True
+        if not self.found:
+            self.found = self._is_collaborator_call(node)
         if (
             isinstance(node.func, ast.Attribute)
             and isinstance(node.func.value, ast.Name)
@@ -549,6 +544,14 @@ class _CollaboratorCalls(ast.NodeVisitor):
         ):
             self.calledclass_methods.add(node.func.attr)
         self.generic_visit(node)
+
+    def _is_collaborator_call(self, node: ast.Call) -> bool:
+        if not self.boundary_only and self._calls_retained(node.func):
+            return True
+        callback = _executor_callback(node, self.imports, self.context)
+        return (callback is not None and self_field_root(callback) in self.fields) or _http_boundary_call(
+            node, self.context
+        )
 
     def _calls_retained(self, function: ast.expr) -> bool:
         field = self_field_root(function)
