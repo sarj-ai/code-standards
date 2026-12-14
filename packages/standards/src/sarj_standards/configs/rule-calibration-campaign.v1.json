@@ -6138,6 +6138,12 @@
       "family": "typescript",
       "ruleId": "prefer-readonly-record-constant",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-guarded-flag-pair",
+      "family": "python",
+      "ruleId": "no-guarded-flag-pair",
+      "state": "pending"
     }
   ]
 }

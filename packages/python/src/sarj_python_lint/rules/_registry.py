@@ -79,6 +79,7 @@ from sarj_python_lint.rules.no_frozen_after_validator_field_write import (
 )
 from sarj_python_lint.rules.no_generic_json_parser import NoGenericJsonParser
 from sarj_python_lint.rules.no_generic_single_export_module import NoGenericSingleExportModule
+from sarj_python_lint.rules.no_guarded_flag_pair import NoGuardedFlagPair
 from sarj_python_lint.rules.no_hidden_constructor_fallback import (
     NoHiddenConstructorFallback,
 )
@@ -461,6 +462,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoGuardedFlagPair.id: NoGuardedFlagPair,
         NoStringifiedNominalId.id: NoStringifiedNominalId,
         NoErasedNominalReturn.id: NoErasedNominalReturn,
         PreferReadOnlyContainerParameter.id: PreferReadOnlyContainerParameter,
