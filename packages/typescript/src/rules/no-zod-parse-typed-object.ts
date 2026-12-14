@@ -26,7 +26,7 @@ const NAME = "no-zod-parse-typed-object";
 const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
 const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
 
-interface Candidate {
+export interface Candidate {
   readonly node: ESTree.CallExpression;
   readonly callee: ESTree.MemberExpression;
   readonly argument: Node;

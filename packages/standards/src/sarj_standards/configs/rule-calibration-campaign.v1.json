@@ -6090,6 +6090,12 @@
       "family": "python",
       "ruleId": "prefer-read-only-container-parameter",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-duplicate-type-declaration",
+      "family": "typescript",
+      "ruleId": "no-duplicate-type-declaration",
+      "state": "pending"
     }
   ]
 }

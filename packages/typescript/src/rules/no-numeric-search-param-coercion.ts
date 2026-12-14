@@ -15,8 +15,9 @@ import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
-import type { TsrsFile, TsrsRequest, TsrsServices, TsrsSymbol, TsrsType } from "../utils/tsrs-services.js";
+import type { TsrsFile, TsrsRequest, TsrsServices, TsrsType } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
+import type { TypeSymbols } from "./no-unchecked-numeric-parse.js";
 
 const NAME = "no-numeric-search-param-coercion";
 const GLOBAL_PARSERS: ReadonlySet<string> = new Set(["parseInt", "parseFloat", "Number"]);
@@ -27,11 +28,6 @@ const SEARCH_PARAM_TYPES: ReadonlySet<string> = new Set(["URLSearchParams", "Rea
 interface SymbolRequests {
   readonly getNonNullableType: { gen(type: TsrsType): TsrsRequest<TsrsType> };
 }
-interface TypeSymbols {
-  readonly getSymbol: { gen(): TsrsRequest<TsrsSymbol | undefined> };
-  readonly getAliasSymbol: { gen(): TsrsRequest<TsrsSymbol | undefined> };
-}
-
 function isNumericParser(sourceCode: SourceCode, callee: Node): boolean {
   if (callee.type === "Identifier") return GLOBAL_PARSERS.has(callee.name) && isUnshadowedGlobal(sourceCode, callee);
   return callee.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" &&

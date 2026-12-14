@@ -30,7 +30,8 @@ import { isGeneratedFile } from "../utils/paths.js";
 import type { TsrsFile, TsrsServices } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 import { isUnusedPrivateBinding } from "../utils/unused-private-binding.js";
-import { type Branch, type LiteralValue, overloadProof, type OverloadProof, type Proof, type RemoteNode } from "./_no-contradictory-overload-return-proof.js";
+import { type Branch, type LiteralValue, overloadProof, type OverloadProof, type Proof } from "./_no-contradictory-overload-return-proof.js";
+import type { RemoteNode } from "./_require-explicit-contract-implementation-typed.js";
 
 const NAME = "no-contradictory-overload-return";
 

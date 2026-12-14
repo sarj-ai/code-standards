@@ -55,6 +55,7 @@ import noDiscardedTaggedOutcome from "./rules/no-discarded-tagged-outcome.js";
 import noDiscardedValidationResult from "./rules/no-discarded-validation-result.js";
 import noDuplicateLifecycleRefreshListeners from "./rules/no-duplicate-lifecycle-refresh-listeners.js";
 import noDuplicateTestCase from "./rules/no-duplicate-test-case.js";
+import noDuplicateTypeDeclaration from "./rules/no-duplicate-type-declaration.js";
 import noDynamicSql from "./rules/no-dynamic-sql.js";
 import noEnum from "./rules/no-enum.js";
 import noErasedZodLiteralUnion from "./rules/no-erased-zod-literal-union.js";
@@ -348,6 +349,7 @@ const RULES = {
   "no-discarded-validation-result": noDiscardedValidationResult,
   "no-duplicate-lifecycle-refresh-listeners": noDuplicateLifecycleRefreshListeners,
   "no-duplicate-test-case": noDuplicateTestCase,
+  "no-duplicate-type-declaration": noDuplicateTypeDeclaration,
   "no-dynamic-sql": noDynamicSql,
   "no-enum": noEnum,
   "no-erased-zod-literal-union": noErasedZodLiteralUnion,

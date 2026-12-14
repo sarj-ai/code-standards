@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "76fbccac470bb47c70d31b07d7c81ce7fb8e98aa0c4c412cd924a5bc78af1823",
-  "cliSha256": "3009f6f7d45708654273945af8a21a609b0c719a8c51714d053fd6d486d92543",
+  "catalogSha256": "a3a2f42b29485c36e6871aaefc4bf0a4572ddfc583fd08594f0d5a2b33f80135",
+  "cliSha256": "67df8ffbbe7ba492413420a31d26263fcd60bd21c4f58c4edaacfa276e73c0e4",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -5420,6 +5420,49 @@
           "outcome": "reject",
           "scenarioId": "fixture-runner",
           "title": "Fixture reuse preserves the literal case check"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-duplicate-type-declaration": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/editor/slot-config.ts",
+              "source": "import type { SlotKind } from \"../models/slots\";\ninterface Slot {\n  id: string;\n  kind: SlotKind;\n}\nexport const first = (slots: readonly Slot[]) => slots[0];\n"
+            },
+            {
+              "path": "src/models/slots.ts",
+              "source": "export type SlotKind = \"text\" | \"number\";\nexport interface Slot {\n  id: string;\n  kind: SlotKind;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/editor/slot-config.ts",
+          "id": "copied-shape",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not copy the shape into another module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/editor/slot-config.ts",
+              "source": "import type { Slot } from \"../models/slots\";\nexport const first = (slots: readonly Slot[]) => slots[0];\n"
+            },
+            {
+              "path": "src/models/slots.ts",
+              "source": "export type SlotKind = \"text\" | \"number\";\nexport interface Slot {\n  id: string;\n  kind: SlotKind;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/editor/slot-config.ts",
+          "id": "imported-shape",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Import the declared shape"
         }
       ],
       "optionsSchemaSource": null
