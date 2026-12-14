@@ -226,6 +226,7 @@ import { PREFER_NULLISH_FILTER_PREDICATE_DOCUMENTATION } from "./prefer-nullish-
 import { PREFER_REACT_STATE_MACHINE_DOCUMENTATION } from "./prefer-react-state-machine.js";
 import { PREFER_READONLY_ARRAY_PARAMETER_DOCUMENTATION } from "./prefer-readonly-array-parameter.js";
 import { PREFER_READONLY_COMPONENT_PROPS_DOCUMENTATION } from "./prefer-readonly-component-props.js";
+import { PREFER_READONLY_RECORD_CONSTANT_DOCUMENTATION } from "./prefer-readonly-record-constant.js";
 import { PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION } from "./prefer-readonly-record-fields.js";
 import { PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION } from "./prefer-required-constructor-parameters.js";
 import { PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION } from "./prefer-required-prerequisite.js";
@@ -520,6 +521,7 @@ export const RULE_DOCUMENTATION = {
   "prefer-react-state-machine": PREFER_REACT_STATE_MACHINE_DOCUMENTATION,
   "prefer-readonly-array-parameter": PREFER_READONLY_ARRAY_PARAMETER_DOCUMENTATION,
   "prefer-readonly-component-props": PREFER_READONLY_COMPONENT_PROPS_DOCUMENTATION,
+  "prefer-readonly-record-constant": PREFER_READONLY_RECORD_CONSTANT_DOCUMENTATION,
   "prefer-readonly-record-fields": PREFER_READONLY_RECORD_FIELDS_DOCUMENTATION,
   "prefer-required-constructor-parameters": PREFER_REQUIRED_CONSTRUCTOR_PARAMETERS_DOCUMENTATION,
   "prefer-required-prerequisite": PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION,

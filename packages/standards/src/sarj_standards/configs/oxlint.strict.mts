@@ -351,6 +351,7 @@ const RULES = {
   "@sarj/no-none-passthrough-parameter": "warn",
   "@sarj/no-unchecked-numeric-parse": "warn",
   "@sarj/prefer-readonly-array-parameter": "error",
+  "@sarj/prefer-readonly-record-constant": "warn",
   // ESLint core (native).
   "array-callback-return": ["error", {"allowImplicit": false, "checkForEach": false, "allowVoid": false}],
   "arrow-body-style": ["error", "as-needed"],

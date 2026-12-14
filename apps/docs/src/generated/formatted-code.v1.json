@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2aba3e22361a85aac6b04bb0571dc9fbc66a4e87388b7111bb8adadd9766d81b",
-  "cliSha256": "1e20d6d7901d976813e7a5c24906c33dcc64f9401e4a44b0b66302c602527d7e",
+  "catalogSha256": "05a551453680d5729bcafd0e43d3261933d55d5c37ce1a479df909f0dee90e44",
+  "cliSha256": "1e4d15ce8c95ea6b36fa5a9e74fb2f5f7192c93cca08b8fb4a48daccc92d5139",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -15055,6 +15055,46 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not declare mutable properties on exported component Props"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-readonly-record-constant": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/labels.ts",
+              "source": "type Kind = \"call\" | \"chat\";\nconst KIND_LABELS: Record<Kind, string> = { call: \"Call\", chat: \"Chat\" };\nexport function label(kind: Kind): string {\n  return KIND_LABELS[kind];\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/labels.ts",
+              "source": "type Kind = \"call\" | \"chat\";\nconst KIND_LABELS: Readonly<Record<Kind, string>> = { call: \"Call\", chat: \"Chat\" };\nexport function label(kind: Kind): string {\n  return KIND_LABELS[kind];\n}\n"
+            }
+          ],
+          "focusPath": "src/labels.ts",
+          "id": "read-only-label-table",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Type a private label table readonly"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/counts.ts",
+              "source": "const COUNTS: Record<string, number> = {};\nexport function bump(key: string): void {\n  COUNTS[key] = (COUNTS[key] ?? 0) + 1;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/counts.ts",
+          "id": "written-counter-table",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep a table the module writes to"
         }
       ],
       "optionsSchemaSource": null

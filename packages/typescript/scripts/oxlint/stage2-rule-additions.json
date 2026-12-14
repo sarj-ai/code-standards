@@ -958,6 +958,9 @@
     "@sarj/prefer-readonly-array-parameter": {
       "level": "error"
     },
+    "@sarj/prefer-readonly-record-constant": {
+      "level": "warn"
+    },
     "@sarj/no-legacy-viewport-height-class": {
       "level": "warn",
       "note": "Prefer dynamic or small viewport height utilities (dvh/svh) over legacy h-screen/100vh."

@@ -733,6 +733,7 @@
       "prefer-react-state-machine",
       "prefer-readonly-array-parameter",
       "prefer-readonly-component-props",
+      "prefer-readonly-record-constant",
       "prefer-readonly-record-fields",
       "prefer-required-constructor-parameters",
       "prefer-required-prerequisite",

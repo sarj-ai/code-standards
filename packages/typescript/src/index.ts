@@ -230,6 +230,7 @@ import preferNullishFilterPredicate from "./rules/prefer-nullish-filter-predicat
 import preferReactStateMachine from "./rules/prefer-react-state-machine.js";
 import preferReadonlyArrayParameter from "./rules/prefer-readonly-array-parameter.js";
 import preferReadonlyComponentProps from "./rules/prefer-readonly-component-props.js";
+import preferReadonlyRecordConstant from "./rules/prefer-readonly-record-constant.js";
 import preferReadonlyRecordFields from "./rules/prefer-readonly-record-fields.js";
 import preferRequiredConstructorParameters from "./rules/prefer-required-constructor-parameters.js";
 import preferRequiredPrerequisite from "./rules/prefer-required-prerequisite.js";
@@ -524,6 +525,7 @@ const RULES = {
   "prefer-react-state-machine": preferReactStateMachine,
   "prefer-readonly-array-parameter": preferReadonlyArrayParameter,
   "prefer-readonly-component-props": preferReadonlyComponentProps,
+  "prefer-readonly-record-constant": preferReadonlyRecordConstant,
   "prefer-readonly-record-fields": preferReadonlyRecordFields,
   "prefer-required-constructor-parameters": preferRequiredConstructorParameters,
   "prefer-required-prerequisite": preferRequiredPrerequisite,
