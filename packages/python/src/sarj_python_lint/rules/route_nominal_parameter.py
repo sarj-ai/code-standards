@@ -105,6 +105,8 @@ def helper(shipment_id: str) -> None:
 _MAX_ALIAS_DEPTH: Final = 4
 _BUILTIN_CARRIERS: Final = frozenset({"str", "int"})
 _UUID: Final = frozenset({"uuid"})
+_FASTAPI: Final = frozenset({"fastapi", "fastapi.param_functions", "fastapi.params"})
+_INJECTORS: Final = frozenset({"Depends", "Security"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,8 +269,12 @@ def _carrier(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUni
     if depth > _MAX_ALIAS_DEPTH:
         return None
     semantics = contracts.semantics_for(unit)
-    members = semantics.transparent_members(annotation)
-    if len(members) != 1:
+    metadata: list[ast.expr] = []
+    members = semantics.transparent_members(annotation, annotated_metadata=metadata)
+    if len(members) != 1 or any(
+        isinstance(item, ast.Call) and semantics.imports.resolved_symbol(item.func, sources=_FASTAPI) in _INJECTORS
+        for item in metadata
+    ):
         return None
     member = members[0]
     if semantics.imports.resolves(member, sources=_UUID, symbol="UUID"):

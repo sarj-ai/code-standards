@@ -23,11 +23,30 @@ _VALIDATION = (
     "ValidatedUuidStr = Annotated[str, AfterValidator(_canonical)]\n"
     "ValidatedShipmentId = Annotated[ShipmentId, AfterValidator(_canonical)]\n"
 )
+_DEPENDENCIES = """\
+from typing import Annotated
+
+from fastapi import Security as Provide
+
+
+def current() -> str:
+    return "shipment"
+
+
+Current = Annotated[str, Provide(current)]
+Chained = Annotated[Current, "shipment"]
+"""
 
 
 def _analyze(tmp_path: Path, routes: str) -> list[str]:
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
-    files = {"app/__init__.py": "", "app/ids.py": _IDS, "app/validation.py": _VALIDATION, "app/routes.py": routes}
+    files = {
+        "app/__init__.py": "",
+        "app/dependencies.py": _DEPENDENCIES,
+        "app/ids.py": _IDS,
+        "app/validation.py": _VALIDATION,
+        "app/routes.py": routes,
+    }
     paths: list[Path] = []
     for name, source in files.items():
         path = tmp_path / name
@@ -98,3 +117,76 @@ def test_silent_on_nominal_optional_injected_reassigned_and_mismatched(tmp_path:
         "async def unused(shipment_id: str) -> None: ...\n"
     )
     assert _analyze(tmp_path, routes) == []
+
+
+def test_excludes_injection_through_annotation_layers(tmp_path: Path) -> None:
+    routes = """\
+from typing import Annotated
+
+from fastapi import APIRouter, Depends as Inject, Path, Security
+
+from app.dependencies import Chained
+from app.ids import ShipmentId
+
+router = APIRouter()
+
+
+def current() -> str:
+    return "shipment"
+
+
+Current = Annotated[str, Security(current)]
+ChainedCurrent = Annotated[Current, "shipment"]
+
+
+@router.get("/shipments/{path_id}")
+def show(
+    path_id: Annotated[str, Path()],
+    local: Current,
+    chained: ChainedCurrent,
+    imported: Chained,
+    renamed: Annotated[str, Inject(current)],
+    nested: Annotated[Annotated[str, Inject(current)], "shipment"],
+    default: str = Security(current),
+) -> tuple[ShipmentId, ...]:
+    return (
+        ShipmentId(path_id),
+        ShipmentId(local),
+        ShipmentId(chained),
+        ShipmentId(imported),
+        ShipmentId(renamed),
+        ShipmentId(nested),
+        ShipmentId(default),
+    )
+"""
+    assert _analyze(tmp_path, routes) == ["routes.py:21"]
+
+
+def test_keeps_non_fastapi_metadata_and_skips_unresolved_aliases(tmp_path: Path) -> None:
+    routes = """\
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter
+
+from app.ids import ShipmentId
+from app.unavailable import Unavailable
+
+router = APIRouter()
+
+
+def Depends() -> str:
+    return "metadata"
+
+
+Client = Annotated[str, Depends()]
+CycleA = Annotated["CycleB", "a"]
+CycleB = Annotated[CycleA, "b"]
+
+
+@router.get("/shipments/{client}")
+def show(client: Client, cycle: CycleA, unavailable: Unavailable) -> tuple[ShipmentId, ...]:
+    return ShipmentId(client), ShipmentId(cycle), ShipmentId(unavailable)
+"""
+    assert _analyze(tmp_path, routes) == ["routes.py:23"]
