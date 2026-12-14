@@ -254,6 +254,101 @@ def test_reports_event_latches_guarded_inside_the_class(tmp_path: Path) -> None:
     assert _lines(tmp_path, body) == [1]
 
 
+_PAIRED_AUDIO = """\
+class Audio:
+    def __init__(self) -> None:
+        self._ended: bool = False
+        self._failed: bool = False
+
+    async def finish(self, *, failed: bool = False) -> None:
+        async with self._changed:
+            self._ended = True
+            self._failed = failed
+            self._changed.notify_all()
+
+    async def playable(self) -> bool:
+        async with self._changed:
+            await self._changed.wait_for(lambda: self._frames or self._ended)
+            return bool(self._frames) and not self._failed
+"""
+
+
+def test_reports_paired_transition_read_by_a_waiting_consumer(tmp_path: Path) -> None:
+    path = tmp_path / "audio.py"
+    path.write_text(_PAIRED_AUDIO, encoding="utf-8")
+
+    [diagnostic] = analyze([NoBooleanStateSoup.id], [path])
+
+    assert (diagnostic.line, diagnostic.severity) == (1, "warning")
+    assert "`self._ended`, `self._failed`" in diagnostic.message
+    assert "`finish`" in diagnostic.message
+    assert "`playable`" in diagnostic.message
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("failed: bool = False", "failed = False"),
+        ("self._ended = True", "failed = None\n            self._ended = True"),
+        ("self._ended = True", "self._ended = False\n            self._ended = True"),
+        ("self._failed = failed", "self._failed = failed\n            del self._ended"),
+        ("self._failed = failed", "self._failed = failed\n            self._ended |= True"),
+        ("self._failed = failed", "self._failed = failed\n            alias = self\n            alias._ended = False"),
+        ("self._failed = failed", "self._failed = failed\n            self.__dict__['_ended'] = False"),
+        ("self._failed = failed", "self._failed = failed\n            self._ended, _ = values()"),
+        ("self._failed = failed", "self._failed = failed\n            if failed:\n                self._ended = False"),
+        ("self._failed = failed", "self._changed.notify_all()\n            self._failed = failed"),
+        ("or self._ended", ""),
+        ("and not self._failed", ""),
+        ("class Audio:", "class Audio(Parent):"),
+    ],
+    ids=[
+        "untyped-parameter",
+        "rebound-parameter",
+        "reset",
+        "deleted-flag",
+        "augmented-write",
+        "alias-write",
+        "dynamic-write",
+        "unknown-unpacking",
+        "independent-write",
+        "nonconsecutive-writes",
+        "unread-first-flag",
+        "unread-second-flag",
+        "inherited-layout",
+    ],
+)
+def test_skips_unproven_paired_transitions(tmp_path: Path, old: str, new: str) -> None:
+    assert _lines(tmp_path, _PAIRED_AUDIO.replace(old, new)) == []
+
+
+def test_existing_latch_diagnostic_takes_precedence_over_paired_transition(tmp_path: Path) -> None:
+    body = (
+        _PAIRED_AUDIO.replace(
+            "        self._ended: bool = False",
+            "        self._started = False\n        self._heard = False\n        self._ended: bool = False",
+        )
+        + """
+    def record(self, started: bool, heard: bool) -> None:
+        if started:
+            self._started = True
+        if heard:
+            self._heard = True
+
+    def active(self) -> bool:
+        return self._started and not self._heard
+"""
+    )
+    path = tmp_path / "audio.py"
+    path.write_text(body, encoding="utf-8")
+
+    [diagnostic] = analyze([NoBooleanStateSoup.id], [path])
+
+    assert diagnostic.severity == "warning"
+    assert "latches 3 boolean flags" in diagnostic.message
+    assert "`active`" in diagnostic.message
+
+
 @pytest.mark.parametrize(
     "body",
     [

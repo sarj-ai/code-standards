@@ -343,7 +343,7 @@ def test_ignores_kept_or_unproven_bounds(tmp_path: Path, source: str) -> None:
     assert _analyze(tmp_path, {"app/booking.py": source}) == []
 
 
-def _reverse(tmp_path: Path, files: dict[str, str]) -> list[str]:
+def _warnings(tmp_path: Path, files: dict[str, str]) -> list[str]:
     paths: list[Path] = []
     for name, source in files.items():
         path = tmp_path / name
@@ -353,6 +353,182 @@ def _reverse(tmp_path: Path, files: dict[str, str]) -> list[str]:
     diagnostics = analyze([NoErasedNumericBound.id], paths)
     assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
     return [diagnostic.message for diagnostic in diagnostics]
+
+
+def test_model_validate_reports_an_inherited_bound_on_an_imported_model(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/experience.py": (
+            "from typing import Annotated, ClassVar\nfrom pydantic import BaseModel, ConfigDict, Field\n"
+            "type Rating = Annotated[int, Field(ge=1, le=5)]\n"
+            "class Draft(BaseModel):\n"
+            "    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra='forbid', strict=True)\n"
+            "    rating: Rating\n"
+            "class Experience(Draft):\n    purpose: str\n"
+            "class Analysis(BaseModel):\n    experience: Experience | None\n"
+        ),
+        "app/public.py": (
+            "from pydantic import BaseModel, ConfigDict, Field\nfrom app.experience import Analysis\n"
+            "class PublicExperience(BaseModel):\n    model_config = ConfigDict(extra='forbid')\n"
+            "    rating: int = Field(description='Rating from 1 to 5')\n    purpose: str\n"
+            "def from_analysis(analysis: Analysis) -> PublicExperience | None:\n"
+            "    experience = analysis.experience\n"
+            "    return None if experience is None else PublicExperience.model_validate(experience, from_attributes=True)\n"
+        ),
+    }
+    [message] = _warnings(tmp_path, files)
+    assert "`PublicExperience.rating` is a bare number but receives the bounded `Experience.rating`" in message
+
+
+_ATTRIBUTE_MODELS = (
+    _IMPORTS + "class Plan(BaseModel):\n    seats: PositiveInt\nclass Booking(BaseModel):\n    seats: int\n"
+)
+_ATTRIBUTE_COPY = "def book(plan: Plan) -> Booking:\n    return Booking.model_validate(plan, from_attributes=True)\n"
+
+
+def test_model_validate_respects_suppressions(tmp_path: Path) -> None:
+    files = {
+        "app/booking.py": _ATTRIBUTE_MODELS + _ATTRIBUTE_COPY.rstrip() + "  # sarj-noqa: SARJ604\n",
+    }
+    assert _warnings(tmp_path, files) == []
+
+
+@pytest.mark.parametrize(
+    ("models", "copy"),
+    [
+        pytest.param(
+            _ATTRIBUTE_MODELS, _ATTRIBUTE_COPY.replace("from_attributes=True", "from_attributes=False"), id="false"
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS, _ATTRIBUTE_COPY.replace("from_attributes=True", "**options"), id="dynamic-options"
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS,
+            _ATTRIBUTE_COPY.replace("plan, from_attributes=True", "{'seats': plan.seats}, from_attributes=True"),
+            id="dictionary",
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS, _ATTRIBUTE_COPY.replace("plan: Plan", "plan: Plan | object"), id="ambiguous-source"
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS, _ATTRIBUTE_COPY.replace("plan: Plan", "plan: dict[str, int]"), id="dictionary-parameter"
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS,
+            _ATTRIBUTE_COPY.replace("    return", "    plan.seats = 0\n    return"),
+            id="mutated-source",
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS,
+            _ATTRIBUTE_COPY.replace("    return", "    plan: Plan = {'seats': 0}\n    return"),
+            id="annotated-dictionary",
+        ),
+        pytest.param(_ATTRIBUTE_MODELS.replace("seats: int", "seats: float"), _ATTRIBUTE_COPY, id="different-kind"),
+        pytest.param(_ATTRIBUTE_MODELS.replace("seats: int", "seats: PositiveInt"), _ATTRIBUTE_COPY, id="bound-kept"),
+        pytest.param(_ATTRIBUTE_MODELS.replace("seats: int", "chairs: int"), _ATTRIBUTE_COPY, id="different-name"),
+        pytest.param(
+            _ATTRIBUTE_MODELS.replace("seats: int", "seats: int = Field(validation_alias='chairs')"),
+            _ATTRIBUTE_COPY,
+            id="field-alias",
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS.replace("seats: int", "seats: Annotated[int, Field(alias='chairs')]"),
+            _ATTRIBUTE_COPY,
+            id="annotated-alias",
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS.replace(
+                "seats: int", "seats: int\n    model_config = ConfigDict(alias_generator=str.upper)"
+            ),
+            _ATTRIBUTE_COPY,
+            id="alias-generator",
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS.replace(
+                "seats: int",
+                "seats: int\n    @classmethod\n    def model_validate(cls, source: object, *, from_attributes: bool):\n        return cls(seats=0)",
+            ),
+            _ATTRIBUTE_COPY,
+            id="validation-override",
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS.replace(
+                "seats: int",
+                "seats: int\n    @field_validator('seats')\n    @classmethod\n    def change_seats(cls, seats: int) -> int:\n        return seats + 1",
+            ),
+            _ATTRIBUTE_COPY,
+            id="custom-validator",
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS.replace("seats: PositiveInt", "seats: Annotated[int, Field(gt=0), AfterValidator(zero)]"),
+            _ATTRIBUTE_COPY,
+            id="annotated-validator",
+        ),
+        pytest.param(
+            _ATTRIBUTE_MODELS + "Booking.model_validate = custom_validate\n", _ATTRIBUTE_COPY, id="patched-target"
+        ),
+    ],
+)
+def test_model_validate_ignores_unproven_attribute_copies(tmp_path: Path, models: str, copy: str) -> None:
+    assert _warnings(tmp_path, {"app/booking.py": models + copy}) == []
+
+
+_POSITIONAL_RECORD = "@dataclass(frozen=True, slots=True)\nclass Read:\n    text: str\n    reached: int\n"
+_POSITIONAL_CALL = "def read(text: str) -> Read:\n    return Read(text, len(text))\n"
+
+
+def test_positional_len_reports_a_plain_dataclass_field(tmp_path: Path) -> None:
+    [message] = _warnings(tmp_path, {"app/reader.py": _IMPORTS + _POSITIONAL_RECORD + _POSITIONAL_CALL})
+    assert "`Read.reached` is a bare number but receives a `len()` count" in message
+
+
+@pytest.mark.parametrize(
+    ("record", "call"),
+    [
+        pytest.param(_POSITIONAL_RECORD.replace("class Read:", "class Read(Base):"), _POSITIONAL_CALL, id="base"),
+        pytest.param(
+            _POSITIONAL_RECORD.replace("frozen=True", "frozen=True, init=False"), _POSITIONAL_CALL, id="init-false"
+        ),
+        pytest.param(
+            _POSITIONAL_RECORD.replace("frozen=True", "frozen=True, kw_only=True"), _POSITIONAL_CALL, id="kw-only"
+        ),
+        pytest.param(
+            _POSITIONAL_RECORD + "    def __init__(self, text: str, reached: int) -> None: ...\n",
+            _POSITIONAL_CALL,
+            id="custom-init",
+        ),
+        pytest.param(
+            _POSITIONAL_RECORD.replace("text: str", "text: InitVar[str]"),
+            _POSITIONAL_CALL,
+            id="init-var",
+        ),
+        pytest.param(
+            _POSITIONAL_RECORD.replace("text: str", "text: str = field(init=False)"), _POSITIONAL_CALL, id="field"
+        ),
+        pytest.param(
+            _POSITIONAL_RECORD.replace("reached: int", "reached: NonNegativeInt"), _POSITIONAL_CALL, id="bounded"
+        ),
+        pytest.param(
+            _POSITIONAL_RECORD, _POSITIONAL_CALL.replace("Read(text, len(text))", "Read(*pieces, len(text))"), id="star"
+        ),
+        pytest.param(
+            _POSITIONAL_RECORD,
+            _POSITIONAL_CALL.replace("Read(text, len(text))", "Read(text, len(text) - 1)"),
+            id="arithmetic",
+        ),
+        pytest.param(
+            _POSITIONAL_RECORD,
+            "def len(text: str) -> int:\n    return -1\n" + _POSITIONAL_CALL,
+            id="shadowed-len",
+        ),
+        pytest.param(
+            _POSITIONAL_RECORD, "setattr(Read, '__init__', custom_init)\n" + _POSITIONAL_CALL, id="patched-init"
+        ),
+    ],
+)
+def test_positional_len_ignores_an_unproven_dataclass_slot(tmp_path: Path, record: str, call: str) -> None:
+    imports = _IMPORTS.replace("from dataclasses import dataclass", "from dataclasses import InitVar, dataclass, field")
+    assert _warnings(tmp_path, {"app/reader.py": imports + record + call}) == []
 
 
 _SHARE = "type Share = Annotated[float, Field(ge=0, le=1)]\n"
@@ -388,7 +564,7 @@ _SHARE = "type Share = Annotated[float, Field(ge=0, le=1)]\n"
     ],
 )
 def test_reports_bare_source_of_bounded_field(tmp_path: Path, source: str) -> None:
-    messages = _reverse(tmp_path, {"app/report.py": source})
+    messages = _warnings(tmp_path, {"app/report.py": source})
     assert len(messages) == 1
     assert "is a bare number but is copied into the bounded" in messages[0]
 
@@ -404,7 +580,7 @@ def test_reports_bare_source_across_modules(tmp_path: Path) -> None:
             + "def report(tally: Tally) -> Report:\n    return Report(share=tally.share)\n"
         ),
     }
-    messages = _reverse(tmp_path, files)
+    messages = _warnings(tmp_path, files)
     assert len(messages) == 1
     assert "`Tally.share`" in messages[0]
     assert "`Report.share`" in messages[0]
@@ -456,7 +632,7 @@ def test_reports_bare_source_across_modules(tmp_path: Path) -> None:
     ],
 )
 def test_ignores_backed_or_unresolved_sources(tmp_path: Path, source: str) -> None:
-    assert _reverse(tmp_path, {"app/report.py": source}) == []
+    assert _warnings(tmp_path, {"app/report.py": source}) == []
 
 
 _EDITION = "class Edition(BaseModel):\n    number: Annotated[int, Field(ge=1)]\n    previous_number: int | None\n"
@@ -484,7 +660,7 @@ _EDITION_SQL = (
     ],
 )
 def test_reports_bare_projection_of_bounded_column(tmp_path: Path, parts: tuple[str, ...], expected: list[str]) -> None:
-    messages = _reverse(tmp_path, {"app/editions.py": "".join(parts)})
+    messages = _warnings(tmp_path, {"app/editions.py": "".join(parts)})
     assert sorted(message.split("`")[1] for message in messages) == sorted(expected)
 
 
@@ -527,4 +703,4 @@ def test_reports_bare_projection_of_bounded_column(tmp_path: Path, parts: tuple[
     ],
 )
 def test_ignores_unproven_projections(tmp_path: Path, parts: tuple[str, ...]) -> None:
-    assert _reverse(tmp_path, {"app/editions.py": "".join(parts)}) == []
+    assert _warnings(tmp_path, {"app/editions.py": "".join(parts)}) == []

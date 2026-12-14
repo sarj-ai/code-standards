@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_literal_argument_domain import PreferLiteralArgumentDomain
 
 
@@ -11,11 +12,15 @@ _RULE = "prefer-literal-argument-domain"
 _SEND = "def _send(route_id: str, source: str) -> None:\n    emit(route_id, source)\n\n\n"
 
 
-def _check(tmp_path: Path, source: str, name: str = "app/handoff.py") -> list[str]:
+def _diagnostics(tmp_path: Path, source: str, name: str) -> list[Diagnostic]:
     path = tmp_path / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
-    return [finding.message for finding in analyze([_RULE], [path])]
+    return analyze([_RULE], [path])
+
+
+def _check(tmp_path: Path, source: str, name: str = "app/handoff.py") -> list[str]:
+    return [finding.message for finding in _diagnostics(tmp_path, source, name)]
 
 
 def test_documented_examples() -> None:
@@ -27,6 +32,8 @@ def test_documented_examples() -> None:
     [
         "    _send(r, 'keypad')\n    _send(r, source='model')\n",
         "    _send(r, 'keypad' if keyed else 'model')\n",
+        "    if r:\n        selected = 'keypad' if keyed else 'model'\n        _send(r, source=selected)\n",
+        "    selected: str = 'keypad' if keyed else 'model'\n    return _send(r, selected)\n",
         "    _send(r, 'keypad')\n    _send(r, 'model')\n    _send(r, None)\n",
     ],
 )
@@ -51,6 +58,34 @@ def test_ignores_open_or_unproven_arguments(tmp_path: Path, calls: str) -> None:
     assert _check(tmp_path, source) == []
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    selected = 'keypad' if keyed else 'model'\n    selected = open_source\n    _send(r, selected)\n",
+        "    if r:\n        selected = 'keypad' if keyed else 'model'\n    else:\n        _send(r, selected)\n",
+        "    selected = 'keypad' if keyed else 'model'\n    if r:\n        _send(r, selected)\n",
+        "    _send(r, selected)\n    selected = 'keypad' if keyed else 'model'\n",
+        "    selected = 'keypad' if keyed else 'model'\n    def later():\n        _send(r, selected)\n",
+        (
+            "    selected = 'keypad' if keyed else 'model'\n"
+            "    def update():\n        nonlocal selected\n        selected = open_source\n"
+            "    update()\n    _send(r, selected)\n"
+        ),
+        (
+            "    selected = 'keypad' if keyed else 'model'\n"
+            "    match r:\n        case selected: pass\n"
+            "    _send(r, selected)\n"
+        ),
+        "    selected = alias = 'keypad' if keyed else 'model'\n    _send(r, selected)\n",
+        "    selected = 'keypad' if keyed else open_source\n    _send(r, selected)\n",
+        "    selected = 'keypad' if keyed else None\n    _send(r, selected)\n",
+    ],
+)
+def test_ignores_unproven_local_conditionals(tmp_path: Path, body: str) -> None:
+    source = f"{_SEND}def route(r: str, keyed: bool, open_source: str) -> None:\n{body}"
+    assert _check(tmp_path, source) == []
+
+
 def test_follows_forwarded_private_parameters_and_literal_callers(tmp_path: Path) -> None:
     source = (
         "from typing import Literal\n\n"
@@ -61,6 +96,83 @@ def test_follows_forwarded_private_parameters_and_literal_callers(tmp_path: Path
     )
     [message] = _check(tmp_path, source)
     assert '`source` to `_send` as one of 2 fixed values ("keypad", "model")' in message
+
+
+def test_warns_for_closed_http_methods_through_a_private_forwarder(tmp_path: Path) -> None:
+    source = """\
+class Client:
+    def get(self):
+        self._request("GET", "/resource")
+
+    def post(self):
+        self._request(method="POST", path="/resource")
+
+    def _request(self, method: str, path: str):
+        self._send(http_method=method, path=path)
+
+    def _send(self, *, http_method: str, path: str):
+        self._http.request(http_method, path)
+"""
+    request, send = _diagnostics(tmp_path, source, "app/client.py")
+    assert request.severity is send.severity is Severity.WARNING
+    assert '`method` to `_request` as one of 2 fixed values ("GET", "POST")' in request.message
+    assert '`http_method` to `_send` as one of 2 fixed values ("GET", "POST")' in send.message
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        '_request("GET")\n_request("GET")\n',
+        '_request("GET")\n_request("POST")\n_request(method)\n',
+        '_request("GET")\n_request("POST")\n_request(None)\n',
+        '_request("GET")\n_request("POST")\n_request("PROPFIND")\n',
+        '_request("fetch")\n_request("mutate")\n',
+    ],
+)
+def test_requires_every_http_method_to_be_known_and_standard(tmp_path: Path, calls: str) -> None:
+    source = (
+        "def _request(method: str | None) -> None:\n    _send(method)\n\n\n"
+        "def _send(action: str | None) -> None:\n    emit(action)\n\n\n"
+        f"method = load_method()\n{calls}"
+    )
+    assert _check(tmp_path, source) == []
+
+
+def test_skips_http_method_on_an_escaped_or_public_helper(tmp_path: Path) -> None:
+    source = """\
+class Client:
+    def _send(self, method: str):
+        self._http.request(method)
+
+    def request(self, method: str):
+        self._http.request(method)
+
+    def demo(self):
+        self.request("GET")
+        self.request("POST")
+        self._send("GET")
+        self._send("POST")
+        return retrying.wraps(self._send)
+"""
+    assert _check(tmp_path, source) == []
+
+
+def test_skips_http_method_after_forwarded_parameter_is_rebound(tmp_path: Path) -> None:
+    source = """\
+def _request(method: str) -> None:
+    method = load_method()
+    _send(method)
+
+
+def _send(method: str) -> None:
+    emit(method)
+
+
+_request("GET")
+_request("POST")
+"""
+    [message] = _check(tmp_path, source)
+    assert '`method` to `_request` as one of 2 fixed values ("GET", "POST")' in message
 
 
 def test_reads_keys_of_literal_keyed_self_collections(tmp_path: Path) -> None:

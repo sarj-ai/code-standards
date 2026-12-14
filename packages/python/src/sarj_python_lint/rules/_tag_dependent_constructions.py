@@ -2,6 +2,8 @@ import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from sarj_python_lint.rules._ast_names import is_none
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -9,6 +11,7 @@ if TYPE_CHECKING:
 
 _MIN_CONSTRUCTIONS: Final = 2
 _MIN_MEMBERS: Final = 2
+_MIN_BOOL_PAYLOADS: Final = 2
 _RECORD_BASES: Final = frozenset({"BaseModel", "NamedTuple"})
 _EMPTY_FACTORIES: Final = frozenset({"dict", "list", "tuple", "set", "frozenset"})
 
@@ -16,7 +19,8 @@ _EMPTY_FACTORIES: Final = frozenset({"dict", "list", "tuple", "set", "frozenset"
 @dataclass(frozen=True, slots=True)
 class _Field:
     name: str
-    optional: bool
+    annotation: ast.expr
+    default: ast.expr | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +50,12 @@ def tag_dependent_records(tree: ast.Module) -> Iterator[TagDependentRecord]:
         if len(calls) < _MIN_CONSTRUCTIONS or not any(id(call) in in_functions for call in calls):
             continue
         bound = _bind(calls, [field.name for field in fields], positional=_binds_positionally(node))
-        if bound is not None and (finding := _finding(fields, bound)) is not None:
+        if bound is None:
+            continue
+        finding = _finding(fields, bound)
+        if finding is None and not any(call.args for call in calls):
+            finding = _bool_finding(fields, bound)
+        if finding is not None:
             yield TagDependentRecord(node, _message(node, finding))
 
 
@@ -90,8 +99,7 @@ def _record_fields(cls: ast.ClassDef) -> list[_Field] | None:
             case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=value) if (
                 not _is_class_var(annotation) and name != "model_config"
             ):
-                optional = _admits_none(annotation) or (value is not None and _is_placeholder_default(value))
-                fields.append(_Field(name, optional=optional))
+                fields.append(_Field(name, annotation, value))
             case _:
                 pass
     return fields or None
@@ -125,20 +133,6 @@ def _admits_none(annotation: ast.expr) -> bool:
             case _:
                 pass
     return False
-
-
-def _is_placeholder_default(value: ast.expr) -> bool:
-    if _is_placeholder(value):
-        return True
-    match value:
-        case ast.Call(func=func, keywords=keywords) if _last_name(func) in {"field", "Field"}:
-            return any(
-                (keyword.arg == "default" and _is_placeholder(keyword.value))
-                or (keyword.arg == "default_factory" and _last_name(keyword.value) in _EMPTY_FACTORIES)
-                for keyword in keywords
-            )
-        case _:
-            return False
 
 
 def _is_placeholder(value: ast.expr) -> bool:
@@ -208,11 +202,58 @@ def _member(value: ast.expr | None) -> str | None:
             return None
 
 
+def _bool_finding(fields: Sequence[_Field], bound: Sequence[Mapping[str, ast.expr]]) -> _Finding | None:
+    nullable = [field for field in fields if _admits_none(field.annotation) and not is_none(field.annotation)]
+    if len(nullable) < _MIN_BOOL_PAYLOADS:
+        return None
+    for tag in fields:
+        if not isinstance(tag.annotation, ast.Name) or tag.annotation.id != "bool":
+            continue
+        labels = [
+            str(value.value)
+            for arguments in bound
+            if isinstance(value := arguments.get(tag.name), ast.Constant) and isinstance(value.value, bool)
+        ]
+        if len(labels) != len(bound) or set(labels) != {"False", "True"}:
+            continue
+        if dependents := _bool_group(nullable, labels, bound):
+            return _Finding(tag.name, dependents)
+    return None
+
+
+def _bool_group(
+    nullable: Sequence[_Field], labels: Sequence[str], bound: Sequence[Mapping[str, ast.expr]]
+) -> tuple[_Dependent, ...]:
+    for active, inactive in (("True", "False"), ("False", "True")):
+        group = tuple(
+            _Dependent(field.name, (active,))
+            for field in nullable
+            if {
+                (label, _bool_payload_presence(field, arguments.get(field.name)))
+                for label, arguments in zip(labels, bound, strict=True)
+            }
+            == {(active, True), (inactive, False)}
+        )
+        if len(group) >= _MIN_BOOL_PAYLOADS:
+            return group
+    return ()
+
+
+def _bool_payload_presence(field: _Field, value: ast.expr | None) -> bool | None:
+    if value is None:
+        return False if is_none(field.default) else None
+    if isinstance(value, ast.BoolOp | ast.IfExp | ast.NamedExpr):
+        return None
+    return not is_none(value)
+
+
 def _dependents(
     fields: Sequence[_Field], tag: str, labels: Sequence[str], bound: Sequence[Mapping[str, ast.expr]]
 ) -> Iterator[_Dependent]:
     for field in fields:
-        if field.name == tag or not field.optional:
+        if field.name == tag or not (
+            _admits_none(field.annotation) or (field.default is not None and _is_placeholder_default(field.default))
+        ):
             continue
         supplied: set[str] = set()
         absent: set[str] = set()
@@ -221,3 +262,17 @@ def _dependents(
             (absent if value is None or _is_placeholder(value) else supplied).add(label)
         if supplied and absent and not supplied & absent:
             yield _Dependent(field.name, tuple(sorted(supplied)))
+
+
+def _is_placeholder_default(value: ast.expr) -> bool:
+    if _is_placeholder(value):
+        return True
+    match value:
+        case ast.Call(func=func, keywords=keywords) if _last_name(func) in {"field", "Field"}:
+            return any(
+                (keyword.arg == "default" and _is_placeholder(keyword.value))
+                or (keyword.arg == "default_factory" and _last_name(keyword.value) in _EMPTY_FACTORIES)
+                for keyword in keywords
+            )
+        case _:
+            return False

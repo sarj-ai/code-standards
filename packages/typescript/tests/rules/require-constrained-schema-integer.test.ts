@@ -16,6 +16,9 @@ TESTER.run("require-constrained-schema-integer", rule, {
     { name: "Zod 4 numeric domain", code: "import { z } from 'zod/v4'; const S = z.strictObject({ rowCount: z.int().nonnegative(), threshold: z.coerce.number().min(0).max(1) });" },
     { name: "Zod 3 constrained nullable count", code: "import { z } from 'zod/v3'; const S = z.object({ row_count: z.number().int().nonnegative().nullable() });" },
     { name: "bounded pagination, offset, port, percentage, and durations", code: "import { z } from 'zod'; const S = z.object({ page: z.number().int().min(1), pageSize: z.number().int().min(1).max(100), offset: z.number().int().min(0), port: z.number().int().min(0).max(65535), serverPort: z.number().int().positive().max(65535), percentage: z.number().min(0).max(100), timeoutMs: z.number().nonnegative(), durationSeconds: z.number().finite().positive(), delayMs: z.number().int().min(0) });" },
+    { name: "elapsed seconds can be fractional and nullish", code: "import { z } from 'zod'; const S = z.object({ averageDurationSeconds: z.number().min(0).nullish(), average_duration_seconds: z.number().min(1).nullable() });" },
+    { name: "exclusive lower bound for integer seconds", code: "import { z } from 'zod'; const S = z.object({ averageDurationSeconds: z.number().gt(-1).int().nullish() });" },
+    { name: "duration changes and trends can be signed", code: "import { z } from 'zod'; const S = z.object({ deltaDurationSeconds: z.number(), trend_average_duration_seconds: z.number(), averageDurationTrendPercentage: z.number() });" },
     { name: "unimported field constructor", code: "import { object } from 'zod'; const S = object({ pageSize: custom.number() });" },
     { name: "named domain", code: "import { z } from 'zod'; const S = z.object({ limit: LimitSchema, port: PortSchema });" },
     { name: "different validation provider", code: "import { z } from './schema.js'; const S = z.object({ limit: z.number() });" },
@@ -34,6 +37,8 @@ TESTER.run("require-constrained-schema-integer", rule, {
     { name: "unbounded port and port missing upper bound", code: "import { z } from 'zod'; const S = z.object({ port: z.number(), httpPort: z.number().int().min(1) });", errors: [{ messageId: "constrainPort" }, { messageId: "constrainPort" }] },
     { name: "unbounded percentage", code: "import { z } from 'zod'; const S = z.object({ completionPercentage: z.number().min(0), percent: z.number() });", errors: [{ messageId: "constrainPercentage" }, { messageId: "constrainPercentage" }] },
     { name: "unbounded durations and timeouts", code: "import { z } from 'zod'; const S = z.object({ timeoutMs: z.number(), durationMs: z.number().nullish(), durationSeconds: z.number().nullable(), delayMs: z.number() });", errors: [{ messageId: "constrainNonNegative" }, { messageId: "constrainNonNegative" }, { messageId: "constrainNonNegative" }, { messageId: "constrainNonNegative" }] },
+    { name: "unbounded elapsed seconds with prefixes", code: "import { z } from 'zod'; const S = z.object({ averageDurationSeconds: z.number().int(), average_duration_seconds: z.number().nullish() });", errors: [{ messageId: "constrainNonNegative" }, { messageId: "constrainNonNegative" }] },
+    { name: "negative fractional elapsed seconds", code: "import { z } from 'zod'; const S = z.object({ averageDurationSeconds: z.number().gt(-1).nullish() });", errors: [{ messageId: "constrainNonNegative" }] },
     ...[
       ["unbounded integer", "import { z } from 'zod'; const S = z.object({ version: z.int() });"],
       ["fractional positive", "import { z } from 'zod'; const S = z.object({ limit: z.number().positive() });"],

@@ -237,7 +237,7 @@ class PreferNominalIdTypes(ProjectRule):
             "Canonical object, ABC, Protocol and Generic bases do not hide owned fields or methods. A new method on a subclass is also checked when its first-party ancestry resolves and no ancestor declares that member. Inherited method signatures, dunder methods on these subclasses, and unresolved or mutable base providers retain their existing exclusions.",
             "An owned parameter can also reuse a unique project NewType already used for the same ID role. The carrier and distribution visibility must match.",
             "An unbounded record field receives advisory type evidence when one importable refinement with the same carrier has at least five votes from fields with its exact name, twice the bare declarations and at least 80 percent of the typed votes. Test, script, adapter and settings records are excluded. Outside a validation boundary, the annotation documents the domain.",
-            "Fields of Pydantic models, dataclasses, NamedTuples and TypedDicts are errors when their bare str, int or UUID annotation erases a project type for that field name: a NewType, or an Annotated alias with a validator or pattern, whose snake-case name equals the field name, or else the one such type that other fields and parameters of that exact name already use when both names end in the same two role tokens. The index spans every analyzed project module; test and script modules neither declare nor use project types, ambiguous names abstain, and settings models, test and script code and fields already reported for another reason are skipped. Scripts often mirror third-party payloads whose ids only share a name with a project type, such as an identity provider's connector_id. Length- or range-only aliases are refinements, not identities, and do not count.",
+            "Fields of Pydantic models, dataclasses, NamedTuples and TypedDicts are errors when their bare str, int or UUID annotation erases a project type for that field name: a NewType, or an Annotated alias with a validator or pattern, whose snake-case name equals the field name, or else the one such type that other fields and parameters of that exact name already use when both names end in the same two role tokens. Private nominal types only apply in their declaring module. The index spans every analyzed project module; test and script modules neither declare nor use project types, ambiguous names abstain, and settings models, test and script code and fields already reported for another reason are skipped. Scripts often mirror third-party payloads whose ids only share a name with a project type, such as an identity provider's connector_id. Length- or range-only aliases are refinements, not identities, and do not count.",
             "A NewType over str leaves the JSON schema and accepted wire values unchanged, so models that mirror LLM structured output or an external payload still use the nominal type. A validating alias such as a normalizing phone-number type changes the input a field accepts; that is the intent, but it is a behaviour change, so there is no automatic rewrite.",
         ),
         examples={
@@ -553,6 +553,7 @@ class PreferNominalIdTypes(ProjectRule):
                 if (
                     nominal is None
                     or nominal.validated
+                    or not _nominal_visible_in_module(nominal, contracts)
                     or role.carrier.shape != nominal.carrier
                     or context.suppressions.is_suppressed(line, self.code)
                 ):
@@ -601,7 +602,10 @@ class PreferNominalIdTypes(ProjectRule):
             if nominal is None:
                 if (warning := self._field_consensus_warning(contracts, node, field, name)) is not None:
                     yield warning
-            elif _bare_primitive(field.annotation, context.annotation_imports, facts) == nominal.carrier:
+            elif (
+                _nominal_visible_in_module(nominal, contracts)
+                and _bare_primitive(field.annotation, context.annotation_imports, facts) == nominal.carrier
+            ):
                 yield Diagnostic(
                     context.path,
                     field.annotation.lineno,
@@ -850,6 +854,11 @@ class PreferNominalIdTypes(ProjectRule):
         return replace(
             facts, value_roles=cached.roles, validated_roles=cached.validated_roles, string_roles=string_roles
         )
+
+
+def _nominal_visible_in_module(nominal: NominalType, contracts: DeclaredContracts) -> bool:
+    unit = contracts.unit
+    return not nominal.symbol.name.startswith("_") or (unit is not None and unit.module == nominal.symbol.module)
 
 
 def _explicit_contract(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef, context: PythonFileContext) -> bool:

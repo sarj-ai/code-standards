@@ -193,6 +193,7 @@ class _Model(NamedTuple):
 class _AnnotatedSources:
     def __init__(self, context: PythonFileContext, bindings: _NominalBindings) -> None:
         self.context = context
+        self.sliced_list_rows = False
         self._providers: dict[Path, PythonFileContext] = {}
         self._nominals = {context.path: bindings}
 
@@ -240,9 +241,14 @@ class _AnnotatedSources:
             nominal.col_offset,
         )
 
-    def raw_field(self, value: ast.Attribute, carrier: str | ast.ClassDef) -> ast.ClassDef | None:
-        source = self._value(value, _MAX_DEPTH)
-        if source is None or source.returned or (contract := self._contract(source.reference, _MAX_DEPTH)) is None:
+    def raw_field(
+        self, value: ast.Attribute, carrier: str | ast.ClassDef, *, list_at: ast.expr | None = None
+    ) -> ast.ClassDef | None:
+        source = self._value(value, _MAX_DEPTH, at=list_at)
+        if source is None or source.returned:
+            return None
+        contract = self._contract(source.reference, _MAX_DEPTH, list_element=list_at is not None)
+        if contract is None:
             return None
         owner, member, at = contract.reference
         at = at or member
@@ -285,14 +291,14 @@ class _AnnotatedSources:
             self._nominals[owner.path] = _NominalBindings(owner, owner.tree)
         return self._nominals[owner.path]
 
-    def _value(self, expression: ast.expr, remaining: int) -> _Source | None:
+    def _value(self, expression: ast.expr, remaining: int, *, at: ast.expr | None = None) -> _Source | None:
         if remaining <= 0:
             return None
         match expression:
             case ast.Name():
-                return self._name_value(expression, remaining - 1)
+                return self._name_value(expression, at or expression, remaining - 1)
             case ast.Attribute(value=receiver, attr=name):
-                model = self._receiver(receiver, remaining - 1)
+                model = self._receiver(receiver, remaining - 1, at=at)
                 field = self._field(model, name, remaining - 1) if model is not None else None
                 return _Source(field) if field is not None else None
             case ast.Call() | ast.Await():
@@ -305,17 +311,17 @@ class _AnnotatedSources:
             case _:
                 return None
 
-    def _name_value(self, expression: ast.Name, remaining: int) -> _Source | None:
+    def _name_value(self, expression: ast.Name, at: ast.expr, remaining: int) -> _Source | None:
         owner = self.context
         provenance = owner.static_resource_provenance
-        scope = provenance.scope(expression)
+        scope = provenance.scope(at)
         if isinstance(scope, _COMPREHENSIONS):
             return self._comprehension_row(scope, expression, remaining)
         if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
             return None
         if expression.id in provenance.external_bindings:
             return None
-        binding = provenance.runtime_binding(expression.id, expression)
+        binding = provenance.runtime_binding(expression.id, at)
         if isinstance(binding, ast.arg) and binding.annotation is not None:
             parameters = (*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs)
             return _Source(_Reference(owner, binding.annotation)) if binding in parameters else None
@@ -376,6 +382,10 @@ class _AnnotatedSources:
 
     def _iterated_row(self, rows: ast.expr, at: ast.AST, remaining: int) -> _Source | None:
         match rows:
+            case ast.Subscript(value=ast.Attribute(value=ast.Name() as receiver, attr=name), slice=ast.Slice()) if (
+                self.sliced_list_rows and isinstance(at, ast.For) and at.iter is rows
+            ):
+                return self._sliced_list_row(receiver, name, remaining)
             case ast.Name() as cursor:
                 return self._cursor_row(cursor, at)
             case (
@@ -387,6 +397,34 @@ class _AnnotatedSources:
                 return self._iterated_row(argument, at, remaining - 1)
             case _:
                 return None
+
+    def _sliced_list_row(self, receiver: ast.Name, name: str, remaining: int) -> _Source | None:
+        owner = self.context
+        provenance = owner.static_resource_provenance
+        argument = provenance.runtime_binding(receiver.id, receiver)
+        if (
+            receiver.id in provenance.mutated | provenance.external_bindings
+            or not isinstance(argument, ast.arg)
+            or argument.annotation is None
+            or provenance.scope(receiver) is not provenance.scope(argument)
+        ):
+            return None
+        receiver_contract = self._contract(_Reference(owner, argument.annotation), remaining)
+        if receiver_contract is None or receiver_contract.optional:
+            return None
+        model = self._declared_model(receiver_contract.reference)
+        field = self._field(model, name, remaining) if model is not None else None
+        if field is None:
+            return None
+        annotation = field.owner.parents.get(field.expression)
+        if not isinstance(annotation, ast.AnnAssign) or not isinstance(
+            field.owner.parents.get(annotation), ast.ClassDef
+        ):
+            return None
+        element = self._contract(field, remaining, list_element=True)
+        if element is None or element.optional or self._declared_model(element.reference) is None:
+            return None
+        return _Source(element.reference)
 
     def _cursor_row(self, cursor: ast.Name, at: ast.AST) -> _Source | None:
         owner = self.context
@@ -462,18 +500,18 @@ class _AnnotatedSources:
             else None
         )
 
-    def _receiver(self, expression: ast.expr, remaining: int) -> _Model | None:
-        if (source := self._value(expression, remaining)) is not None:
+    def _receiver(self, expression: ast.expr, remaining: int, *, at: ast.expr | None = None) -> _Model | None:
+        if (source := self._value(expression, remaining, at=at)) is not None:
             return self._model(source.reference, remaining)
         if isinstance(expression, ast.Name) and remaining > 0:
-            return self._method_receiver(expression)
+            return self._method_receiver(expression, at or expression)
         return None
 
-    def _method_receiver(self, expression: ast.Name) -> _Model | None:
+    def _method_receiver(self, expression: ast.Name, at: ast.expr) -> _Model | None:
         owner = self.context
         provenance = owner.static_resource_provenance
-        binding = provenance.runtime_binding(expression.id, expression)
-        scope = provenance.scope(expression)
+        binding = provenance.runtime_binding(expression.id, at)
+        scope = provenance.scope(at)
         if not isinstance(binding, ast.arg) or not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
             return None
         positional = (*scope.args.posonlyargs, *scope.args.args)
@@ -487,28 +525,30 @@ class _AnnotatedSources:
             return None
         return _Model(owner, parent)
 
-    def _contract(self, reference: _Reference, remaining: int) -> _Contract | None:
+    def _contract(self, reference: _Reference, remaining: int, *, list_element: bool = False) -> _Contract | None:
         owner, annotation, at = reference
         at = at or annotation
         if remaining <= 0 or (node := owner.annotation_semantics.parse(annotation)) is None:
             return None
         if (members := union_members(node, owner.module_imports)) is not None:
-            return self._union_contract(owner, members, at, remaining - 1)
+            return None if list_element else self._union_contract(owner, members, at, remaining - 1)
         if (
             isinstance(node, ast.Subscript)
             and owner.module_imports.resolves(node.value, sources=TYPING_SOURCES, symbol="Annotated")
             and isinstance(node.slice, ast.Tuple)
             and node.slice.elts
         ):
-            return self._contract(_Reference(owner, node.slice.elts[0], at), remaining - 1)
+            return self._contract(_Reference(owner, node.slice.elts[0], at), remaining - 1, list_element=list_element)
+        if list_element and isinstance(node, ast.Subscript) and (bindings := self._bindings(owner)) is not None:
+            origins = bindings.origins
+            if origins.builtin(node.value, "list", at) or origins.qualified(node.value, at) == "typing.List":
+                return self._contract(_Reference(owner, node.slice, at), remaining - 1)
+            return None
         if not isinstance(node, ast.Name | ast.Attribute):
             return None
-        alias = self._alias(_Reference(owner, node, at))
-        return (
-            self._contract(alias, remaining - 1)
-            if alias is not None
-            else _Contract(_Reference(owner, node, at), optional=False)
-        )
+        if (alias := self._alias(_Reference(owner, node, at))) is not None:
+            return self._contract(alias, remaining - 1, list_element=list_element)
+        return None if list_element else _Contract(_Reference(owner, node, at), optional=False)
 
     def _union_contract(
         self, owner: PythonFileContext, members: list[ast.expr], at: ast.expr, remaining: int
