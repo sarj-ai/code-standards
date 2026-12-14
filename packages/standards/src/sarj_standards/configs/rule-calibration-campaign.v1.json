@@ -6102,6 +6102,12 @@
       "family": "python",
       "ruleId": "no-erased-nominal-return",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-stringified-nominal-id",
+      "family": "python",
+      "ruleId": "no-stringified-nominal-id",
+      "state": "pending"
     }
   ]
 }

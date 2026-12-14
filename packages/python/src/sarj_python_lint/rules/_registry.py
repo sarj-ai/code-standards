@@ -123,6 +123,7 @@ from sarj_python_lint.rules.no_service_behavior_in_settings import NoServiceBeha
 from sarj_python_lint.rules.no_shallow_container_type_guard import NoShallowContainerTypeGuard
 from sarj_python_lint.rules.no_sql_absence_sentinel import NoSqlAbsenceSentinel
 from sarj_python_lint.rules.no_string_concat_in_loop import NoStringConcatInLoop
+from sarj_python_lint.rules.no_stringified_nominal_id import NoStringifiedNominalId
 from sarj_python_lint.rules.no_stringified_optional import NoStringifiedOptional
 from sarj_python_lint.rules.no_swallowed_asyncio_cancellation import NoSwallowedAsyncioCancellation
 from sarj_python_lint.rules.no_task_spawn_in_constructor import NoTaskSpawnInConstructor
@@ -460,6 +461,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoStringifiedNominalId.id: NoStringifiedNominalId,
         NoErasedNominalReturn.id: NoErasedNominalReturn,
         PreferReadOnlyContainerParameter.id: PreferReadOnlyContainerParameter,
         PreferLiteralMappingValue.id: PreferLiteralMappingValue,
