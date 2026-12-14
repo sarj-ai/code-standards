@@ -78,6 +78,21 @@ def _lines(root: Path, body: str, *, name: str = "app/planner.py") -> list[int]:
             "        label=parcel.id if not by_carrier else '',\n"
             "    )\n"
         ),
+        (
+            "import enum\n\n"
+            "class Route(enum.StrEnum):\n"
+            "    COURIER = 'courier'\n"
+            "    PICKUP = 'pickup'\n\n"
+            "def dispatch(parcel: Parcel | None) -> None:\n"
+            "    record_dispatch(\n"
+            "        route=Route.COURIER if parcel else Route.PICKUP,\n"
+            "        carrier=parcel.carrier if parcel else None,\n"
+            "    )\n"
+        ),
+        (
+            "def dispatch(parcel: Parcel, lost: bool) -> None:\n"
+            "    record_dispatch(outcome='lost' if lost else 'delivered', claim_id=parcel.id if lost else None)\n"
+        ),
     ],
 )
 def test_reports_arguments_switched_on_one_condition(tmp_path: Path, body: str) -> None:
@@ -102,6 +117,40 @@ def test_reports_arguments_switched_on_one_condition(tmp_path: Path, body: str) 
         (
             "def save(ledger: LedgerService, express: bool) -> None:\n"
             "    ledger.save(tier='gold' if express else 'basic', lane='fast' if express else 'slow')\n"
+        ),
+        (
+            "import enum\n\n"
+            "class Route(enum.StrEnum):\n"
+            "    COURIER = 'courier'\n"
+            "    PICKUP = 'pickup'\n\n"
+            "def dispatch(parcel: Parcel | None, late: bool) -> None:\n"
+            "    record_dispatch(\n"
+            "        route=Route.COURIER if parcel else Route.PICKUP,\n"
+            "        carrier=parcel.carrier if late else None,\n"
+            "        fragile=parcel is not None if parcel else False,\n"
+            "    )\n"
+        ),
+        (
+            "import enum\n\n"
+            "class ParcelStatus(enum.StrEnum):\n"
+            "    SENT = 'sent'\n"
+            "    LOST = 'lost'\n\n"
+            "def dispatch(parcel: Parcel, lost: bool) -> None:\n"
+            "    record_dispatch(status=ParcelStatus.LOST if lost else ParcelStatus.SENT, claim_id=parcel.id if lost else None)\n"
+        ),
+        (
+            "def dispatch(parcel: Parcel, local: bool) -> None:\n"
+            "    record_dispatch(\n"
+            "        depot='central' if local else 'regional',\n"
+            "        tracking_url='https://post.example/track' if local else f'https://courier.example/{parcel.id}',\n"
+            "    )\n"
+        ),
+        (
+            "def dispatch(parcel: Parcel, primary: Parcel, express: bool) -> None:\n"
+            "    record_dispatch(\n"
+            "        carrier=primary.carrier if express else parcel.carrier,\n"
+            "        depot=parcel.id if express else None,\n"
+            "    )\n"
         ),
         (
             "def configure(schema: object | None) -> object:\n"
