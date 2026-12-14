@@ -197,6 +197,35 @@ def test_baseline_updates_use_the_validated_snapshot(
     assert baseline.load(path) == {"a" * 64: 1}
 
 
+def test_large_monorepo_baseline_loads_without_losing_fingerprints(tmp_path: Path) -> None:
+    path = tmp_path / "baseline.json"
+    entries = [
+        {
+            "fingerprint": f"{index:064x}",
+            "source": "oxlint",
+            "ruleId": "@sarj/no-frontend-comments",
+            "path": f"src/components/ui/forms/validation/shared/field-{index}.tsx",
+            "count": 1,
+        }
+        for index in range(70_000)
+    ]
+    payload = as_table(parse_unique_json(_policy_baseline(())))
+    payload["diagnostics"] = entries
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    assert path.stat().st_size > 16 * 1024 * 1024
+    assert baseline.load(path, require_v2=True) == {entry["fingerprint"]: 1 for entry in entries}
+
+
+def test_baseline_larger_than_the_monorepo_limit_is_rejected_before_reading(tmp_path: Path) -> None:
+    path = tmp_path / "baseline.json"
+    with path.open("wb") as stream:
+        stream.truncate(64 * 1024 * 1024 + 1)
+
+    with pytest.raises(ValueError, match="exceeds 67108864 bytes"):
+        baseline.load(path)
+
+
 def test_baseline_read_remains_bounded_when_the_file_grows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "baseline.json"
     path.write_text('{"schemaVersion":1,"diagnostics":[]}', encoding="utf-8")
