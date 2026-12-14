@@ -125,3 +125,73 @@ def test_reports_a_model_validator_through_the_module_attribute(tmp_path: Path) 
 )
 def test_silent_on_complete_or_unrelated_guards(tmp_path: Path, source: str) -> None:
     assert _findings(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("imports", "constructor", "handler"),
+    [
+        ("", "ZoneInfo", "ZoneInfoNotFoundError"),
+        ("import zoneinfo as zi\n", "zi.ZoneInfo", "zi.ZoneInfoNotFoundError"),
+    ],
+)
+def test_reports_keyword_lookup(tmp_path: Path, imports: str, constructor: str, handler: str) -> None:
+    source = (
+        f"{imports}"
+        "def resolve(name: str) -> ZoneInfo:\n"
+        "    try:\n"
+        f"        return {constructor}(key=name)\n"
+        f"    except {handler}:\n"
+        "        return ZoneInfo('UTC')\n"
+    )
+    [finding] = _findings(tmp_path, source)
+    assert (finding.line, finding.col, finding.code, finding.severity) == (
+        7 + imports.count("\n"),
+        16,
+        "SARJ745",
+        Severity.WARNING,
+    )
+    assert f"`{constructor}(key=name)` can also raise `ValueError` and `OSError`" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("expression", "handler"),
+    [
+        ("ZoneInfo(key=name)", "ZoneInfoNotFoundError, ValueError, OSError"),
+        ("ZoneInfo(key='UTC')", "ZoneInfoNotFoundError"),
+        ("ZoneInfo(key=name)  # sarj-noqa: SARJ745 -- deliberate", "ZoneInfoNotFoundError"),
+        ("ZoneInfo(name=name)", "ZoneInfoNotFoundError"),
+        ("ZoneInfo(**mapping)", "ZoneInfoNotFoundError"),
+        ("other.ZoneInfo(key=name)", "ZoneInfoNotFoundError"),
+    ],
+)
+def test_silent_on_keyword_near_misses(tmp_path: Path, expression: str, handler: str) -> None:
+    source = (
+        "import other\n"
+        "def resolve(name: str) -> ZoneInfo:\n"
+        "    try:\n"
+        f"        return {expression}\n"
+        f"    except {handler}:\n"
+        "        return ZoneInfo('UTC')\n"
+    )
+    assert _findings(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("expression", "columns"),
+    [
+        ("lambda: ZoneInfo(name)", []),
+        ("lambda zone=ZoneInfo(name): zone", [28]),
+        ("(lambda: ZoneInfo(name))()", [25]),
+    ],
+)
+def test_lambda_lookup_in_try(tmp_path: Path, expression: str, columns: list[int]) -> None:
+    source = (
+        "def resolve(name: str):\n"
+        "    try:\n"
+        f"        return {expression}\n"
+        "    except ZoneInfoNotFoundError:\n"
+        "        return ZoneInfo('UTC')\n"
+    )
+    assert [(finding.line, finding.col) for finding in _findings(tmp_path, source)] == [
+        (7, column) for column in columns
+    ]

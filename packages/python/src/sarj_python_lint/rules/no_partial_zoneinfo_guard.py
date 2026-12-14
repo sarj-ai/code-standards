@@ -17,6 +17,8 @@ from sarj_python_lint.rules._imports import ImportIndex
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -150,7 +152,7 @@ class NoPartialZoneinfoGuard(Rule):
         imports = ImportIndex.from_tree(context.tree)
         findings: list[Diagnostic] = []
         for statement in context.nodes(ast.Try):
-            call = _zone_lookup(statement.body, imports)
+            call = _zone_lookup(statement.body, imports, context.parents)
             if call is None or context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
             missing = _uncaught(statement, imports)
@@ -184,18 +186,34 @@ def _uncaught(statement: ast.Try, imports: ImportIndex) -> list[str]:
     return [f"`{failure.value}`" for failure in _ZoneFailure if failure in needed and failure not in caught]
 
 
-def _zone_lookup(body: list[ast.stmt], imports: ImportIndex) -> ast.Call | None:
+def _zone_lookup(body: list[ast.stmt], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> ast.Call | None:
     for statement in body:
         for node in ast.walk(statement):
-            if (
-                isinstance(node, ast.Call)
-                and len(node.args) == 1
-                and not node.keywords
-                and not isinstance(node.args[0], ast.Constant)
-                and imports.resolves(node.func, sources=_ZONEINFO, symbol="ZoneInfo")
-            ):
-                return node
+            match node:
+                case (
+                    ast.Call(args=[argument], keywords=[])
+                    | ast.Call(args=[], keywords=[ast.keyword(arg="key", value=argument)])
+                ):
+                    if (
+                        not isinstance(argument, ast.Constant)
+                        and imports.resolves(node.func, sources=_ZONEINFO, symbol="ZoneInfo")
+                        and not _in_returned_lambda_body(node, statement, parents)
+                    ):
+                        return node
+                case _:
+                    continue
     return None
+
+
+def _in_returned_lambda_body(node: ast.AST, root: ast.stmt, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    while node is not root:
+        parent = parents[node]
+        if isinstance(parent, ast.Lambda) and node is parent.body:
+            owner = parents[parent]
+            if isinstance(owner, ast.Return) and owner.value is parent:
+                return True
+        node = parent
+    return False
 
 
 def _covered(handler: ast.ExceptHandler, imports: ImportIndex) -> frozenset[_ZoneFailure]:
