@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "00891b7a267e3e09a46ab6785c80bddf75ed9b43e75480224d2e5d73d95115c3",
-  "cliSha256": "6ebbf239d88fc5da0ccd648daca35c18d1ad817b6e32e847abef0e131befb2bd",
+  "catalogSha256": "3e1e121a1e530e814d5df74d63463619c5d1dc9c50a1163e6097821602749860",
+  "cliSha256": "688d1a294ec7dc5bb6d378524f0a5b710bda5380bfb168d6ea9d1f63c3f5acb9",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -27953,6 +27953,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "String accumulator grown on every iteration"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-stringified-nominal-id": {
+      "examples": [
+        {
+          "expectedCount": 3,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import NewType\nfrom uuid import UUID\n\nfrom pydantic import BaseModel\n\nShipmentId = NewType(\"ShipmentId\", UUID)\n\n\nclass DispatchMessage(BaseModel):\n    shipment_id: str\n\n\nclass LabelUpdate(BaseModel):\n    shipment_id: str | None = None\n\n\ndef dispatch(shipment_id: ShipmentId) -> DispatchMessage:\n    return DispatchMessage(shipment_id=str(shipment_id))\n\n\ndef relabel(shipment_id: ShipmentId | None) -> LabelUpdate:\n    return LabelUpdate(\n        shipment_id=str(shipment_id) if shipment_id is not None else None\n    )\n\n\ndef stamp(shipment_id: ShipmentId | None) -> LabelUpdate | None:\n    if shipment_id is not None:\n        return LabelUpdate(shipment_id=str(shipment_id))\n    return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "stringified-shipment-id",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A shipment ID is passed to `str` fields as text"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import NewType\nfrom uuid import UUID\n\nfrom pydantic import BaseModel\n\nShipmentId = NewType(\"ShipmentId\", UUID)\n\n\nclass DispatchMessage(BaseModel):\n    shipment_id: ShipmentId\n    note: str\n\n\nclass LabelUpdate(BaseModel):\n    shipment_id: ShipmentId | None = None\n\n\ndef dispatch(shipment_id: ShipmentId) -> DispatchMessage:\n    return DispatchMessage(shipment_id=shipment_id, note=str(shipment_id))\n\n\ndef relabel(shipment_id: ShipmentId | None) -> LabelUpdate:\n    return LabelUpdate(shipment_id=shipment_id)\n\n\ndef stamp(shipment_id: ShipmentId | None) -> LabelUpdate | None:\n    if shipment_id is not None:\n        return LabelUpdate(shipment_id=shipment_id)\n    return None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "typed-shipment-id",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The receivers declare the NewType; a note that is not an ID slot keeps `str`"
         }
       ],
       "optionsSchemaSource": null
