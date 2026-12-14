@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "aa36e48578132e62d2642487ca8fa89ee4ec6f5230b77fbded019910c7a5edbb",
-  "cliSha256": "a74142897fb34fc109fbe007c471f1737d7496560972e47b22d02be4c463949d",
+  "catalogSha256": "bf32c2198804852c58db9ec5b44a37562cf2264cf2b12cf2547effc3199ae59d",
+  "cliSha256": "041707e1433994524a54d6bda9ac12104e15de559ea7e560e151b1194a9997fb",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -33697,6 +33697,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A route table built in __init__ is declared as a dict but only read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-read-only-container-parameter": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "turns.py",
+              "source": "def last_caller_turn(turns: list[str]) -> str | None:\n    return turns[-1] if turns else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "turns.py",
+          "id": "read-only-list-parameter",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A list parameter is only indexed and tested"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "turns.py",
+              "source": "from collections.abc import Sequence\n\n\ndef last_caller_turn(turns: Sequence[str]) -> str | None:\n    return turns[-1] if turns else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "turns.py",
+          "id": "sequence-parameter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The parameter is declared as a read-only Sequence"
         }
       ],
       "optionsSchemaSource": null

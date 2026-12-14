@@ -1,0 +1,92 @@
+from typing import TYPE_CHECKING
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Diagnostic, Severity
+from sarj_python_lint.rules.prefer_read_only_container_parameter import PreferReadOnlyContainerParameter
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+_RULE = "prefer-read-only-container-parameter"
+_HEADER = "import typing\nfrom typing import Optional, Protocol, override\n\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n"
+
+
+def _check(tmp_path: Path, body: str, name: str = "app/replies.py") -> list[int]:
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_HEADER + body, encoding="utf-8")
+    return [finding.line - _HEADER.count("\n") for finding in analyze([_RULE], [path])]
+
+
+def test_documented_examples() -> None:
+    def analyze_examples(rule_ids: list[str], paths: list[Path]) -> list[Diagnostic]:
+        findings = analyze(rule_ids, paths)
+        assert all(finding.severity is Severity.WARNING for finding in findings)
+        return findings
+
+    verify_native_rule(PreferReadOnlyContainerParameter, analyze_examples)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def last(items: list[str]) -> str | None:\n    for item in reversed(items):\n        return item\n    return None\n",
+        "def first(items: list[str]) -> str:\n    return items[0] if items else ''\n",
+        "def joined(words: list[str]) -> str:\n    return ' '.join(words[1:])\n",
+        "def head(words: list[str]) -> int:\n    return len(words[:3])\n",
+        "def known(name: str, names: set[str]) -> bool:\n    return name not in names\n",
+        "def label(key: str, labels: dict[str, str]) -> str | None:\n    return labels.get(key)\n",
+        "def pairs(labels: typing.Dict[str, str]) -> list[str]:\n    return [k + v for k, v in labels.items()]\n",
+        "def merged(labels: dict[str, str]) -> dict[str, str]:\n    return {**labels, 'a': 'b'}\n",
+        "def spread(words: list[str]) -> tuple[str, ...]:\n    return (*words, 'end')\n",
+        "def where(words: list[str], word: str) -> int:\n    return words.index(word)\n",
+        "def any_long(words: list[str] | None) -> bool:\n    return words is not None and any(len(w) > 3 for w in words)\n",
+        "def total(counts: Optional[list[int]]) -> int:\n    return sum(counts) if counts is not None else 0\n",
+        "def nested(words: list[str]) -> list[str]:\n    return [w for w in words if not words or w]\n",
+        "class Reader:\n    @override\n    def read(self, words: list[str]) -> int:\n        return len(words)\n",
+        "def outer(words: list[str]) -> int:\n    def inner() -> int:\n        return len(words)\n    return inner()\n",
+    ],
+)
+def test_reports_a_container_parameter_that_is_only_read(tmp_path: Path, body: str) -> None:
+    assert _check(tmp_path, body) == [1 if not body.startswith("class") else 3]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def add(words: list[str]) -> None:\n    words.append('x')\n",
+        "def put(labels: dict[str, str]) -> None:\n    labels['a'] = 'b'\n",
+        "def drop(labels: dict[str, str]) -> None:\n    del labels['a']\n",
+        "def grow(names: set[str]) -> None:\n    names.add('x')\n",
+        "def keep(words: list[str]) -> list[str]:\n    return words\n",
+        "def forward(words: list[str]) -> int:\n    return count_words(words)\n",
+        "def same(words: list[str], other: list[str]) -> bool:\n    return words[1:] == other\n",
+        "def equal(words: list[str]) -> bool:\n    return words == ['a']\n",
+        "def first_or(words: list[str]) -> list[str]:\n    return words or ['a']\n",
+        "def text(words: list[str]) -> str:\n    return f'{words}'\n",
+        "def rebound(words: list[str]) -> int:\n    words = sorted(words)\n    return len(words)\n",
+        "def unused(words: list[str]) -> int:\n    return 1\n",
+        "def copied(labels: dict[str, str]) -> dict[str, str]:\n    return labels.copy()\n",
+        "def united(names: set[str]) -> set[str]:\n    return names | {'x'}\n",
+        "def shadow(words: list[str]) -> int:\n    def inner(words: list[int]) -> None:\n        words.append(1)\n    inner([1])\n    return 1\n",
+        "def defaulted(words: list[str] = []) -> int:\n    return len(words)\n",
+        "def stub(words: list[str]) -> int:\n    raise NotImplementedError\n",
+        "def read_tuple(words: tuple[str, ...]) -> int:\n    return len(words)\n",
+        "def read_sequence(words: typing.Sequence[str]) -> int:\n    return len(words)\n",
+        "@router.get('/words')\ndef route(words: list[str]) -> int:\n    return len(words)\n",
+        "class Reader(Protocol):\n    def read(self, words: list[str]) -> int:\n        return len(words)\n",
+        "def isinstance_check(words: list[str]) -> bool:\n    return isinstance(words, list)\n",
+    ],
+)
+def test_ignores_a_parameter_that_is_written_escapes_or_is_not_a_container(tmp_path: Path, body: str) -> None:
+    assert _check(tmp_path, body) == []
+
+
+def test_ignores_tests(tmp_path: Path) -> None:
+    body = "def first(items: list[str]) -> str:\n    return items[0]\n"
+    assert _check(tmp_path, body, name="tests/test_replies.py") == []
