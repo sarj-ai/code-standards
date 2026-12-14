@@ -457,3 +457,74 @@ def test_reports_bare_source_across_modules(tmp_path: Path) -> None:
 )
 def test_ignores_backed_or_unresolved_sources(tmp_path: Path, source: str) -> None:
     assert _reverse(tmp_path, {"app/report.py": source}) == []
+
+
+_EDITION = "class Edition(BaseModel):\n    number: Annotated[int, Field(ge=1)]\n    previous_number: int | None\n"
+_EDITION_SQL = (
+    'HISTORY = "SELECT e.number, prior.number AS previous_number FROM edition e LEFT JOIN edition prior ON true"\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("parts", "expected"),
+    [
+        pytest.param((_IMPORTS, _EDITION, _EDITION_SQL), ["Edition.previous_number"], id="same-model-join"),
+        pytest.param(
+            (
+                _IMPORTS,
+                "from psycopg.sql import SQL\n",
+                "class Tier(BaseModel):\n    rank: PositiveInt\n",
+                "@dataclass(frozen=True)\nclass Promotion:\n    top_rank: int\n    floor_rank: float | None\n",
+                'PROMOTE = SQL(\'UPDATE tier SET rank = rank + 1 RETURNING "tier"."rank" AS "top_rank"\')\n',
+                'FLOOR = """\n    SELECT low.rank AS floor_rank\n    FROM tier low\n"""\n',
+            ),
+            ["Promotion.top_rank", "Promotion.floor_rank"],
+            id="returning-quoted-and-other-model",
+        ),
+    ],
+)
+def test_reports_bare_projection_of_bounded_column(tmp_path: Path, parts: tuple[str, ...], expected: list[str]) -> None:
+    messages = _reverse(tmp_path, {"app/editions.py": "".join(parts)})
+    assert sorted(message.split("`")[1] for message in messages) == sorted(expected)
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        pytest.param(
+            (
+                _IMPORTS,
+                _EDITION.replace("previous_number: int | None", "previous_number: PositiveInt | None"),
+                _EDITION_SQL,
+            ),
+            id="alias-bounded",
+        ),
+        pytest.param(
+            (_IMPORTS, _EDITION, "class Retry(BaseModel):\n    number: int\n", _EDITION_SQL),
+            id="column-also-bare-in-module",
+        ),
+        pytest.param(
+            (_IMPORTS, _EDITION.replace("Annotated[int, Field(ge=1)]", "int"), _EDITION_SQL),
+            id="column-unbounded",
+        ),
+        pytest.param(
+            (_IMPORTS, _EDITION, 'NOTE = "Show prior.number as previous_number in the header"\n'),
+            id="not-a-query",
+        ),
+        pytest.param(
+            (_IMPORTS, _EDITION, 'LATEST = "SELECT e.number AS number FROM edition e"\n'),
+            id="unrenamed-column",
+        ),
+        pytest.param(
+            (
+                _IMPORTS,
+                "class Edition(BaseModel):\n    number: PositiveInt\n",
+                "class Row:\n    previous_number: int\n",
+                _EDITION_SQL,
+            ),
+            id="plain-class-target",
+        ),
+    ],
+)
+def test_ignores_unproven_projections(tmp_path: Path, parts: tuple[str, ...]) -> None:
+    assert _reverse(tmp_path, {"app/editions.py": "".join(parts)}) == []

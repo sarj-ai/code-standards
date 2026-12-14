@@ -1,4 +1,5 @@
 import ast
+import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -52,6 +53,8 @@ _MAPPINGS: Final = frozenset({"dict", "Mapping", "MutableMapping", "OrderedDict"
 _SEQUENCES: Final = frozenset({"list", "Sequence", "MutableSequence", "set", "frozenset", "AbstractSet", "Iterable"})
 _MAX_DEPTH: Final = 8
 _BUILTIN_CONTAINERS: Final = frozenset({"dict", "list", "set", "frozenset", "tuple"})
+_SQL_QUERY: Final = re.compile(r"\b(?:SELECT|RETURNING)\b", re.IGNORECASE)
+_SQL_PROJECTION: Final = re.compile(r'"?\b\w+"?\."?(?P<column>\w+)"?\s+AS\s+"?(?P<alias>\w+)\b"?', re.IGNORECASE)
 
 _BAD = """\
 from dataclasses import dataclass
@@ -162,6 +165,7 @@ class NoErasedNumericBound(ProjectRule):
             "A source is bounded when its field uses a Pydantic `PositiveInt`/`NonNegativeInt`/`PositiveFloat`/`NonNegativeFloat` family type, `conint`/`confloat`, `Annotated` bound metadata (`Field(ge=...)`, `annotated_types.Ge`, ...), a local or imported alias of those, or a `Field(...)` default with bound keywords.",
             "The source object's class is resolved from parameter annotations, `self`, local assignments whose name has no attribute store in the same scope, constructor and `model_validate` calls, annotated results of methods and of local or imported functions, and element reads (`.get()`, subscripts, `for` loops, `.values()`) of a resolved field, annotated parameter or annotated local typed as a mapping or sequence of models. Other receivers, positional arguments, string bounds and tests are out of scope.",
             "The reverse copy, an unchanged read of a bare `int` or `float` field of a resolved first-party dataclass, Pydantic model, NamedTuple or TypedDict passed into a bounded field, is reported at warning level. Transformed values such as `min(...)` or arithmetic, plain classes and third-party sources are ignored.",
+            "Within one module, a bare `int` or `float` field of a value model is reported at warning level when a `SELECT` or `RETURNING` string literal renames a column into it (`alias.column AS field`) and a value model of the module declares that column's name as a bounded field. Columns whose name is also a bare field of the module are ambiguous and ignored; SQL built outside string literals is out of scope.",
         ),
         examples={
             "bounded-reading-copied": RuleExample(
@@ -198,10 +202,10 @@ class NoErasedNumericBound(ProjectRule):
             return []
         receivers = _Receivers(context, DeclaredContracts(context))
         checker = _Checker(context, receivers, AnnotationOrigins(context), self.code)
+        findings = [finding for call in context.nodes(ast.Call) for finding in checker.call_findings(call)]
         return [
             finding
-            for call in context.nodes(ast.Call)
-            for finding in checker.call_findings(call)
+            for finding in (*findings, *checker.projection_findings())
             if not context.suppressions.is_suppressed(finding.line, self.code)
         ]
 
@@ -323,6 +327,78 @@ class _Checker:
             "(ideally one shared alias) so the domain survives the copy.",
             severity=Severity.ERROR,
         )
+
+    def projection_findings(self) -> list[Diagnostic]:
+        unit = self.contracts.unit
+        if unit is None or self.context.tree is None:
+            return []
+        models = self._module_models(unit)
+        bounded = self._bounded_columns(models, unit)
+        bare = self._bare_fields(models)
+        ambiguous = {_field_name(field) for field in bare}
+        findings: list[Diagnostic] = []
+        for alias, column in _projections(self.context.tree).items():
+            if column not in bounded or column in ambiguous:
+                continue
+            findings.extend(
+                self._projection(field, column, bounded[column]) for field in bare if _field_name(field) == alias
+            )
+        return findings
+
+    def _module_models(self, unit: SourceUnit) -> list[DeclaredClass]:
+        tree = self.context.tree
+        declarations = [node for node in tree.body if isinstance(node, ast.ClassDef)] if tree is not None else []
+        models = [DeclaredClass(unit, declaration) for declaration in declarations]
+        return [
+            model
+            for model in models
+            if value_model(model, self.contracts, include_settings=True, include_typing_records=True)
+        ]
+
+    def _bounded_columns(self, models: list[DeclaredClass], unit: SourceUnit) -> dict[str, str]:
+        columns: dict[str, str] = {}
+        for model in models:
+            for name, field in self.contracts.model_fields(model).items():
+                if _bounded_field(field, unit, self.contracts):
+                    columns.setdefault(name, model.declaration.name)
+        return columns
+
+    def _bare_fields(self, models: list[DeclaredClass]) -> list[ast.AnnAssign]:
+        return [
+            field
+            for model in models
+            for field in self.contracts.model_fields(model).values()
+            if _bare_number(field, model, self.contracts, self.facts)
+        ]
+
+    def _projection(self, field: ast.AnnAssign, column: str, source: str) -> Diagnostic:
+        owner = self.context.parents.get(field)
+        model = owner.name if isinstance(owner, ast.ClassDef) else "?"
+        return Diagnostic(
+            self.context.path,
+            field.lineno,
+            field.col_offset + 1,
+            self.code,
+            f"`{model}.{_field_name(field)}` is a bare number but this module's SQL fills it from `{column}`, "
+            f"which `{source}.{column}` bounds; declare it with the same bounded type (ideally one shared alias) "
+            "so every projection of the column keeps its domain.",
+            severity=Severity.WARNING,
+        )
+
+
+def _field_name(field: ast.AnnAssign) -> str:
+    return field.target.id if isinstance(field.target, ast.Name) else ""
+
+
+def _projections(tree: ast.Module) -> dict[str, str]:
+    renamed: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and _SQL_QUERY.search(node.value):
+            for match in _SQL_PROJECTION.finditer(node.value):
+                column, alias = match.group("column"), match.group("alias")
+                if column != alias:
+                    renamed.setdefault(alias, column)
+    return renamed
 
 
 def _bare_number(
