@@ -1919,7 +1919,7 @@
       "ruleId": "declarative-deployment-boundary",
       "state": "complete",
       "evidence": "Seven authorization/configuration negatives reproduced the false positive before the fix; 778 focused infrastructure/workflow cases pass afterward.",
-      "outcome": "Do not infer an invalid deployment guard from allowlist key spelling. Keep real control-plane mutation and provider-ownership checks."
+      "outcome": "Do not infer an invalid deployment guard from allowlist key spelling. Keep real control-plane mutation and provider-ownership checks. Rule-quality 2026-12-13: Secret Manager version uploads and Cloud Deploy release creation publish data and artifacts like an image-only Cloud Run deploy, and all four such consumer findings were labelled false blind; they are no longer reported, while secret creation, deletion and version state changes stay at warning."
     },
     {
       "task": "rule-audit/text/ephemeral-execution-artifact",
@@ -1983,7 +1983,7 @@
       "ruleId": "workflow-embedded-program",
       "state": "complete",
       "evidence": "A fresh review of 80 diagnostics in one pinned private workflow tree found that 27 lone if/else decisions were ordinary CI gating rather than embedded programs. The refined rule reports 53 diagnostics across 17 files, down from 80 across 24 files, while preserving every loop, case statement, function declaration, inline interpreter program, elif chain, and repeated or nested conditional. The 368-case focused text suite passes. Three sequential warm corpus runs had medians of 0.54 seconds before and 0.56 seconds after, within run-to-run noise.",
-      "outcome": "Keep SARJ310 at warning and refine its control-flow boundary: one if/else decision is workflow orchestration, while loops, case statements, functions, inline interpreter source, elif chains, and repeated or nested conditionals remain reportable. Preserve direct-workflow path scoping, YAML scalar parsing, quote/comment and heredoc handling, YAML-alias deduplication, one diagnostic per run scalar, and SARJ309 precedence. Workflow topology, ownership, redundancy, long linear command lists, wrapper-indirected behavior, and unrecognized interpreter languages remain explicit review boundaries rather than inferred findings."
+      "outcome": "Keep SARJ310 at warning and refine its control-flow boundary: one if/else decision is workflow orchestration, while loops, case statements, functions, inline interpreter source, elif chains, and repeated or nested conditionals remain reportable. Preserve direct-workflow path scoping, YAML scalar parsing, quote/comment and heredoc handling, YAML-alias deduplication, one diagnostic per run scalar, and SARJ309 precedence. Workflow topology, ownership, redundancy, long linear command lists, wrapper-indirected behavior, and unrecognized interpreter languages remain explicit review boundaries rather than inferred findings. Rule-quality 2026-12-13: on five consumer snapshots, treating &&, || and | chains and brace groups of plain commands as orchestration removed 96 of 210 findings with none added, a seeded blind label of 68 removed findings was 67 false, and every Make recipe finding now carries its recipe lines instead of a file-level location. SARJ310 stays at error; a blind label of 69 remaining findings was 32 true (46%), mostly command substitutions of simple commands and literal assignments, so the owner should decide whether to narrow those shapes or demote."
     },
     {
       "task": "rule-audit/typescript/duplicate-test-body",
@@ -4781,7 +4781,7 @@
       "ruleId": "baseline-gate-regeneration-command",
       "state": "pending",
       "evidence": "A synthetic gate printed that its baseline may only shrink with no regeneration command. The first scans reported three consumer hits and three public hits; excluding docstrings and files that spell an update option removed the false positives. The final scans reported one consumer hit and no public hits.",
-      "outcome": "Keep SARJ322 at warning for shrink-only baseline text with no nearby command or update option. Remediation is manual."
+      "outcome": "Keep SARJ322 at warning for shrink-only baseline text with no nearby command or update option. Remediation is manual. Rule-quality 2026-12-13: YAML and TOML reason and description lines are documentation like docstrings; this removed one consumer false positive (a configuration exclusion rationale, labelled false blind) and kept the one true gate message."
     },
     {
       "task": "rule-audit/text/repeated-instruction-text",

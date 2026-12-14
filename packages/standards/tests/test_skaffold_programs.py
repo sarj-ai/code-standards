@@ -24,7 +24,7 @@ def _custom_build(command: str, dependencies: str = "") -> str:
 
 _CASES = (
     ("inline-python", _custom_build("python3 -c 'print(1)'"), 1, 1),
-    ("shell-command-chain", _custom_build("make lint && make test"), 1, 1),
+    ("shell-chain-inline-source", _custom_build("make lint && python3 -c 1"), 1, 1),
     ("external-script", _custom_build("python3 scripts/build.py -c strict"), 1, 0),
     ("external-module", _custom_build("python3 -m tools.build -c strict"), 1, 0),
     ("quoted-data", _custom_build("printf %s 'python3 -c 1'"), 1, 0),

@@ -170,7 +170,7 @@ _NATIVE_CASES = (
     ("external-script", "python3 scripts/check.py", False),
     ("inline-python", "python3 -c 'print(1)'", True),
     ("quoted-inline-data", "printf %s 'python3 -c pass'", False),
-    ("nested-shell", "sh -c 'make lint && make test'", True),
+    ("nested-shell", "sh -c 'make lint && python3 -c 1'", True),
     ("forwarded-external", "sh -c 'exec \"$@\"' -- python3 scripts/check.py", False),
     ("forwarded-inline", "sh -c 'exec \"$@\"' -- python3 -c 'print(1)'", True),
     ("command-substitution", 'printf %s "$(python3 -c pass)"', True),

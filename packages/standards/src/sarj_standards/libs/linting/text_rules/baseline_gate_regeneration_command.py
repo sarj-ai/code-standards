@@ -28,6 +28,7 @@ _COMMAND = re.compile(
     """,
     re.VERBOSE,
 )
+_PROSE_KEY = re.compile(r"""^\s*(?:-\s*)?["']?(?:reason|description)["']?\s*[:=]""")
 _UPDATE_FLAG = re.compile(
     r"--(?:update|regenerate|rebaseline)\b|\b(?:update|regenerate|rewrite|write)[-_]baselines?\b", re.IGNORECASE
 )
@@ -60,8 +61,8 @@ class BaselineGateRegenerationCommand(Rule):
             (
                 "Matches the phrases `shrink-only`, `only shrink` and `only be shrunk or reduced` in a script, "
                 "program or configuration file, on a line that also mentions a baseline, allowlist, ratchet or "
-                "suppression (a message split across lines is missed). Markdown is not checked, nor are Python docstrings: documentation describes a gate "
-                "rather than emitting its warning."
+                "suppression (a message split across lines is missed). Markdown is not checked, nor are Python docstrings or YAML/TOML `reason` and "
+                "`description` lines: documentation describes a gate rather than emitting its warning."
             ),
             (
                 f"A command is any `make`, `just`, `uv run`, `python`, package-manager, `node`, `pre-commit run` or "
@@ -110,9 +111,7 @@ class BaselineGateRegenerationCommand(Rule):
                     "name the command that rewrites the baseline."
                 ),
             )
-            for line in _uncovered(
-                source.splitlines(), _docstring_lines(source) if path.suffix.casefold() == ".py" else frozenset()
-            )
+            for line in _uncovered(source.splitlines(), _prose_lines(path.suffix.casefold(), source))
         ]
 
 
@@ -125,6 +124,14 @@ def _uncovered(lines: list[str], documentation: frozenset[int]) -> list[int]:
         if not any(_COMMAND.search(candidate) for candidate in window):
             found.append(index + 1)
     return found
+
+
+def _prose_lines(suffix: str, source: str) -> frozenset[int]:
+    if suffix == ".py":
+        return _docstring_lines(source)
+    if suffix in {".toml", ".yml", ".yaml"}:
+        return frozenset(number for number, line in enumerate(source.splitlines(), 1) if _PROSE_KEY.match(line))
+    return frozenset()
 
 
 def _docstring_lines(source: str) -> frozenset[int]:

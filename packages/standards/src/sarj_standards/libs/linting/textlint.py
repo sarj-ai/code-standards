@@ -209,7 +209,6 @@ _GCLOUD_MUTATIONS: Final = frozenset(
         ("builds", "triggers", "update"),
         ("compute", "instances", "create"),
         ("compute", "instances", "delete"),
-        ("deploy", "releases", "create"),
         ("functions", "delete"),
         ("functions", "deploy"),
         ("iam", "service-accounts", "add-iam-policy-binding"),
@@ -237,7 +236,6 @@ _GCLOUD_MUTATIONS: Final = frozenset(
         ("scheduler", "jobs", "update"),
         ("secrets", "create"),
         ("secrets", "delete"),
-        ("secrets", "versions", "add"),
         ("secrets", "versions", "destroy"),
         ("secrets", "versions", "disable"),
         ("secrets", "versions", "enable"),
@@ -770,6 +768,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                 "Wrangler deploy and versions deploy publish application artifacts and are intentionally not treated as infrastructure mutation; Wrangler resource-creation commands remain reportable.",
                 "Cloud Run image/source-only deploys and updates publish application artifacts; configuration, identity, scaling, networking, secret, and other infrastructure flags remain reportable.",
                 "kubectl set image publishes application artifacts; other set commands and infrastructure mutations remain reportable.",
+                "Secret Manager version uploads and Cloud Deploy release creation publish data and artifacts; secret creation, deletion and version state changes remain reportable.",
                 "Read-only diagnostics such as terraform show, gcloud describe/list, and kubectl get are allowed.",
                 "Structured configuration keys are not mutation evidence; deployment authorization policies such as plan-address allowlists remain allowed.",
             ),
@@ -839,7 +838,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     title="An executable mise task retains its own source location",
                     outcome=ExpectedOutcome.MATCH,
                     path="mise.toml",
-                    source="[vars]\ntext = '''\nrun = \"printf inert; printf data\"\n'''\n[tasks.probe]\n\"run\" = \"printf first && printf second\"\n",
+                    source="[vars]\ntext = '''\nrun = \"printf inert; printf data\"\n'''\n[tasks.probe]\n\"run\" = \"python3 -c 'print(1)'\"\n",
                     expected_count=1,
                 ),
                 "mise-inert-command-data": _public_example(
@@ -858,7 +857,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source=(
                         "services:\n  app:\n    image: fixture\n    healthcheck:\n"
                         "      disable: false\n"
-                        '      test: [CMD-SHELL, "printf first && printf second"]\n'
+                        '      test: [CMD-SHELL, "python3 -c pass"]\n'
                     ),
                     expected_count=1,
                 ),
@@ -870,7 +869,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                     source=(
                         "services:\n  app:\n    image: fixture\n    healthcheck:\n"
                         '      disable: "true"\n'
-                        '      test: [CMD-SHELL, "printf first && printf second"]\n'
+                        '      test: [CMD-SHELL, "python3 -c pass"]\n'
                     ),
                     expected_count=0,
                 ),
@@ -910,7 +909,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
             limitations=(
                 "Only semantic execution fields are analyzed: Actions/composite steps, Cloud Build steps, Skaffold hooks and containers, Kubernetes containers/probes/hooks, Compose commands, mise tasks, Docker instructions and Make recipe units.",
                 "Compose healthchecks disabled by a constant native boolean value are inert; unresolved disable interpolation fails analysis coverage.",
-                "Inline interpreter source, jq/awk filters, shell control flow, logical chains, pipelines and command substitutions are rejected regardless of program size. Sequential direct invocations, external files/modules and recursively verified shell wrappers are allowed; every invocation is checked.",
+                "Inline interpreter source, jq/awk filters, shell control flow, interpreters fed by a pipeline and command substitutions are rejected regardless of program size. Sequential direct invocations, `&&`/`||` chains, brace groups and pipelines of them, external files/modules and recursively verified shell wrappers are allowed; every invocation is checked.",
                 "Unknown external-image ENTRYPOINT defaults and dynamic executable identities are not inferred; runtime CMD is analyzed only when its entrypoint ownership is proven. Unsupported selected interpreter option grammars or unprovable shell payloads fail analysis coverage instead of passing silently.",
                 "Literal dumb-init child forwarding is verified against its upstream source; signal-rewrite and ambiguous option forms fail analysis coverage.",
                 "Make target/pattern variables and prerequisite inheritance require statically provable names; conflicting pattern values with version-dependent precedence fail analysis coverage.",
