@@ -32,7 +32,9 @@ def class_enum_members(declaration: ast.ClassDef) -> frozenset[str]:
     )
 
 
-def closed_enum_class(expression: ast.expr, contracts: DeclaredContracts) -> ClosedEnum | None:
+def closed_enum_class(
+    expression: ast.expr, contracts: DeclaredContracts, *, at: ast.AST | None = None
+) -> ClosedEnum | None:
     context = contracts.context
     match expression:
         case (ast.Name() as root) | ast.Attribute(value=ast.Name() as root):
@@ -45,13 +47,13 @@ def closed_enum_class(expression: ast.expr, contracts: DeclaredContracts) -> Clo
     symbol = contracts.project.resolve(unit, expression)
     if symbol is None or (provider := contracts.project.source_unit(symbol.module)) is None:
         return None
-    binding = context.static_resource_provenance.runtime_binding(root.id, root)
+    binding = context.static_resource_provenance.runtime_binding(root.id, at or root)
     parent = context.parents.get(binding) if binding is not None else None
     if isinstance(binding, ast.alias) and parent is not None:
         parent = context.parents.get(parent)
     if parent is not context.tree:
         return None
-    declared = contracts.class_type(expression) or _reexported_class(contracts, provider, symbol.name)
+    declared = contracts.class_type(expression, at=at) or _reexported_class(contracts, provider, symbol.name)
     if declared is None or (tree := declared.unit.tree) is None:
         return None
     enum = declared.declaration
