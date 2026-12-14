@@ -618,3 +618,52 @@ def test_native_normalized_constructor_context_and_rebinding() -> None:
         "    patcher = custom\n    patcher.setattr(service, 'clock', fake)\n"
     )
     assert _check(rebound) == []
+
+
+_NAMESPACE_CLASS = """
+    from types import SimpleNamespace
+    from unittest import TestCase
+    from unittest.mock import patch
+    class ServiceTests(TestCase):
+        def setUp(self):
+            self.options = SimpleNamespace(timeout=1)
+        def test_timeout(self):
+            {rebinding}
+            with patch.object(self.options, "timeout", 5):
+                run(self.options)
+"""
+
+
+@pytest.mark.parametrize(("rebinding", "expected"), [("pass", 0), ("self.options = load_options()", 1)])
+def test_class_owned_namespace_values_are_not_ambient_state(rebinding: str, expected: int) -> None:
+    assert len(_check(_NAMESPACE_CLASS.format(rebinding=rebinding))) == expected
+
+
+@pytest.mark.parametrize(
+    ("imports", "parameters", "body", "expected"),
+    [
+        ("import types", "", "options = types.SimpleNamespace(timeout=1)\n    ", 0),
+        ("from types import SimpleNamespace", "options", "", 1),
+        ("", "", "options = SimpleNamespace(timeout=1)\n    ", 1),
+        ("from types import SimpleNamespace", "", "", 1),
+    ],
+)
+def test_local_namespace_values_are_not_ambient_state(imports: str, parameters: str, body: str, expected: int) -> None:
+    source = (
+        f"{imports}\nfrom unittest.mock import patch\ndef test_timeout({parameters}):\n"
+        f"    {body}with patch.object(options, 'timeout', 5):\n        run(options)\n"
+    )
+    assert len(_check(source)) == expected
+
+
+def test_module_namespace_and_later_binding_still_report() -> None:
+    source = """
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        OPTIONS = SimpleNamespace(timeout=1)
+        def test_timeout(monkeypatch):
+            monkeypatch.setattr(OPTIONS, "timeout", 5)
+            with patch.object(options, "timeout", 5):
+                options = SimpleNamespace(timeout=1)
+    """
+    assert [diagnostic.line for diagnostic in _check(source)] == [6, 7]
