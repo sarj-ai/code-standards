@@ -12,7 +12,6 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import unqualified_name as flat_name
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -22,7 +21,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._ast_index import NodeIndex
     from sarj_python_lint.rules._fastapi import FastapiIndex, Route
 
 
@@ -108,14 +106,10 @@ class FastapiClassRouterContract(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        if is_test_path(path) or context.generated:
-            return []
-        tree = context.tree
-        if tree is None:
+        if is_test_path(path) or context.generated or context.tree is None:
             return []
         index = context.fastapi
-        parents = context.parents
-        findings = _router_construction_findings(path, tree, index, parents, node_index=context.node_index)
+        findings = _router_construction_findings(context, index)
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             routes = tuple(route for route in index.routes(function) if not route.is_hidden)
             findings.extend(_direct_app_route_findings(path, routes))
@@ -140,18 +134,12 @@ def _direct_app_route_findings(path: Path, routes: tuple[Route, ...]) -> list[Di
     ]
 
 
-def _router_construction_findings(
-    path: Path,
-    tree: ast.Module,
-    index: FastapiIndex,
-    parents: Mapping[ast.AST, ast.AST],
-    *,
-    node_index: NodeIndex | None = None,
-) -> list[Diagnostic]:
+def _router_construction_findings(context: PythonFileContext, index: FastapiIndex) -> list[Diagnostic]:
     findings: list[Diagnostic] = []
-    for call in (node for node in walk_ast(tree, index=node_index) if isinstance(node, ast.Call)):
+    for call in context.nodes(ast.Call):
         if index.constructor_kind(call) != "APIRouter":
             continue
+        parents = context.parents
         function = _ancestor(call, parents, (ast.FunctionDef, ast.AsyncFunctionDef))
         cls = _ancestor(call, parents, ast.ClassDef)
         if (
@@ -164,7 +152,7 @@ def _router_construction_findings(
             continue
         findings.append(
             Diagnostic(
-                path,
+                context.path,
                 call.lineno,
                 call.col_offset + 1,
                 FastapiClassRouterContract.code,
