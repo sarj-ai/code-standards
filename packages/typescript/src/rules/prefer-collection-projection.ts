@@ -24,8 +24,28 @@ function unwrapStatements(body: ESTree.Statement): readonly ESTree.Statement[] {
   return body.type === "BlockStatement" ? body.body : [body];
 }
 
-function isNonArrayIterable(node: Node, source: Readonly<SourceCode>): boolean {
-  const value = unwrapExpression(node);
+function iterableInitializer(
+  node: Node,
+  source: Readonly<SourceCode>,
+  requireExclusiveRead = false,
+): Node {
+  let value = unwrapExpression(node);
+  while (value.type === "Identifier") {
+    const local = stableConstInitializer(source, value);
+    if (local === null) break;
+    const identifier = value;
+    if (
+      requireExclusiveRead &&
+      local.variable.references.some((reference) => reference.init !== true && reference.identifier !== identifier)
+    ) {
+      break;
+    }
+    value = unwrapExpression(local.value);
+  }
+  return value;
+}
+
+function isNonArrayIterable(value: Node): boolean {
   if (value.type === "CallExpression") {
     const callee = unwrapExpression(value.callee);
     if (callee.type === "MemberExpression") {
@@ -36,10 +56,6 @@ function isNonArrayIterable(node: Node, source: Readonly<SourceCode>): boolean {
   if (value.type === "NewExpression") {
     const callee = unwrapExpression(value.callee);
     if (callee.type === "Identifier" && (callee.name === "Set" || callee.name === "Map")) return true;
-  }
-  if (value.type === "Identifier") {
-    const local = stableConstInitializer(source, value);
-    if (local !== null) return isNonArrayIterable(local.value, source);
   }
   return false;
 }
@@ -63,7 +79,6 @@ function checkFirstMatchLoop(
     node.left.kind !== "const" ||
     node.left.declarations.length !== 1 ||
     node.left.declarations[0]?.id.type !== "Identifier" ||
-    isNonArrayIterable(node.right, source) ||
     !isNullishReturn(after, source)
   ) {
     return false;
@@ -80,6 +95,7 @@ function checkFirstMatchLoop(
   return (
     loopBinding !== null &&
     findVariable(source.getScope(returned), returned.name) === loopBinding &&
+    !isNonArrayIterable(iterableInitializer(node.right, source)) &&
     !transfersControl(node.body, source)
   );
 }
@@ -105,7 +121,6 @@ function checkBooleanSearchLoop(
     node.await ||
     node.left.type !== "VariableDeclaration" ||
     node.left.kind !== "const" ||
-    isNonArrayIterable(node.right, source) ||
     before?.type !== "VariableDeclaration" ||
     before.kind !== "let" ||
     before.declarations.length !== 1
@@ -151,7 +166,18 @@ function checkBooleanSearchLoop(
     if (reference.isWrite()) return false;
     return reference.identifier.range[0] >= node.range[1];
   });
-  return cleanRefs && !transfersControl(node.body, source);
+  if (!cleanRefs) return false;
+  const iterable = iterableInitializer(node.right, source);
+  // for-of visits empty slots, while Array.prototype.some skips them.
+  return (
+    !isNonArrayIterable(iterable) &&
+    !(
+      iterable.type === "ArrayExpression" &&
+      iterable.elements.includes(null) &&
+      iterableInitializer(node.right, source, true) === iterable
+    ) &&
+    !transfersControl(node.body, source)
+  );
 }
 
 function checkBuilderLoop(
