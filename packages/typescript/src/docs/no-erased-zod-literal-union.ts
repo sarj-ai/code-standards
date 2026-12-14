@@ -6,7 +6,7 @@ const CLIENT =
   'import { z } from "zod"; type Locale = "en" | "fr"; const LocaleSchema = z.enum(["en", "fr"]); declare const client: { getRule(): Promise<{ id: string; locale: Locale }> };';
 
 export const NO_ERASED_ZOD_LITERAL_UNION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Keep a closed string domain when a Zod schema decodes an already-typed value.",
   rationale:
     "A hand-written decoder that declares `z.string()` for a field the producer already types as a string-literal union turns a closed domain into an open string. Readers then re-parse, cast or compare against literals that the type no longer checks.",

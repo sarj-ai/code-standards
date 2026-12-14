@@ -929,13 +929,13 @@
       "level": "warn"
     },
     "@sarj/no-erased-zod-literal-union": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-duplicate-type-declaration": {
       "level": "error"
     },
     "@sarj/no-erased-zod-number-domain": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-error-message-dispatch": {
       "level": "warn"

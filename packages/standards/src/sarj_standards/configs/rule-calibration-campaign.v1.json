@@ -6021,7 +6021,9 @@
       "task": "rule-audit/typescript/no-erased-zod-literal-union",
       "family": "typescript",
       "ruleId": "no-erased-zod-literal-union",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 19/19 true (parse calls decoding a string-literal union property through a plain z.string()); 0/5 lane negatives; remaining consumer findings are baselined true positives. code-standards dogfood re-run 2026-12-14 on main (type-aware, 114 files with parse calls, positive control fires): 0 findings.",
+      "outcome": "Promoted no-erased-zod-literal-union from warning to error."
     },
     {
       "task": "rule-audit/python/no-erased-nominal-argument",
@@ -6071,7 +6073,9 @@
       "task": "rule-audit/typescript/no-erased-zod-number-domain",
       "family": "typescript",
       "ruleId": "no-erased-zod-number-domain",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 55/55 true (hand-written Zod number fields dropping the int or bound that the generated schema for the same object declares); 24 fixed in consumer code, the rest baselined true positives; the other consumers have no generated Zod modules (0). code-standards dogfood re-run 2026-12-14 on main over 1112 TypeScript files: 0 findings.",
+      "outcome": "Promoted no-erased-zod-number-domain from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-nominal-route-parameter",
