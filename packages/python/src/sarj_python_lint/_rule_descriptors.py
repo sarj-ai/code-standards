@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-erased-nominal-return"),
+        module="sarj_python_lint.rules.nominal_return_erasure",
+        class_name="NoErasedNominalReturn",
+        code="SARJ790",
+        description="Annotate a function that returns a NewType ID with that ID instead of the bare carrier.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-read-only-container-parameter"),
         module="sarj_python_lint.rules.prefer_read_only_container_parameter",
         class_name="PreferReadOnlyContainerParameter",
