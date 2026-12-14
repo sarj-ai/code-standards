@@ -54,6 +54,7 @@ _CLOSED = "This field validator admits a fixed set of values; type the field as 
 _REWRITE = "This model validator rewrites fields instead of rejecting input, so the model holds something other than what it was given; normalize where the raw value is read, or expose the computed value as a plain property."
 _NAMED = "This field validator checks or rewrites one value through custom code; name that refined type once at module level as `Annotated[T, AfterValidator(check)]` and use it as the field's type."
 _ORDERING = "This model validator orders two fields, such as start before end. Represent the distance as a constrained field, for example `duration: Annotated[timedelta, Field(gt=timedelta(0))]`. When both endpoints belong in the schema, define a named interval type and reuse it."
+_AWARE = "This check rejects or skips a datetime that has no UTC offset; type the field, or one shared alias, as AwareDatetime so Pydantic rejects naive input and the schema says so."
 _COMPOUND = "This guard enforces an additional invariant in the same validator. "
 _COMPOUND_VARIANTS = "Model the allowed combinations with a nested type or variant models. Move a narrower bound or required field onto the relevant variant."
 _SIZED = frozenset({"str", "list", "tuple", "set", "frozenset", "dict", "Sequence", "Mapping", "AbstractSet"})
@@ -150,6 +151,16 @@ _DASHBOARD_GOOD = (
     "    window: HourlyWindow\n    versions: DashboardVersions\n"
     "type DashboardQuery = Annotated[DailyQuery | HourlyQuery, Field(discriminator='granularity')]\n"
 )
+_OFFSET_BAD = (
+    "from datetime import datetime\nfrom typing import Annotated\n\nfrom pydantic import AfterValidator, BaseModel\n\n\n"
+    "def _require_offset(value: datetime) -> datetime:\n    if value.tzinfo is None:\n"
+    "        raise ValueError('start time must include a UTC offset')\n    return value\n\n\n"
+    "StartTime = Annotated[datetime, AfterValidator(_require_offset)]\n\n\n"
+    "class Booking(BaseModel):\n    starts_at: StartTime\n"
+)
+_OFFSET_GOOD = (
+    "from pydantic import AwareDatetime, BaseModel\n\n\nclass Booking(BaseModel):\n    starts_at: AwareDatetime\n"
+)
 
 
 @final
@@ -170,6 +181,7 @@ class NoPydanticValidatorDecorator(ProjectRule):
             "A hook with a ValidationInfo parameter that reads its context, or passes it to a call, depends on caller-supplied validation context that no field type can carry, and is not reported. Nor is a hook that reads the clock (datetime.now, utcnow or today), directly or through one called helper.",
             "Advice follows one level of called helpers in the same module, the same class or a resolved project module, so a hook that delegates a duplicate, clock or bound check is classified by the helper's body.",
             "Ordering advice recognizes field pairs in direct or chained comparisons, including a single local assignment to a field or field difference. When top-level raising guards in a model hook cover several recognized concerns, each additional concern gets a warning at its guard. Nested guards and conditions joined in one guard are not split.",
+            "A check that a datetime has no UTC offset (`.tzinfo is None` or `.utcoffset() is None`) is reported as AwareDatetime advice: in a raising guard of a field or model validator, of a module function passed to AfterValidator or a sibling, or in a non-validator method of a direct BaseModel subclass that tests a field annotated as plain datetime. A method that converts naive values with replace(tzinfo=...) or astimezone is left alone, since assuming a zone for legacy input is a deliberate choice.",
             "Replacing a hook with Field constraints can change the published JSON schema and validation error type, message and context. Calls and global lookups in bounds can also move from validation time to class definition.",
         ),
         examples={
@@ -226,6 +238,20 @@ class NoPydanticValidatorDecorator(ProjectRule):
                 focus_path="app/dashboard.py",
                 expected_count=0,
             ),
+            "offset-guard-alias": RuleExample(
+                title="A named alias hand-checks that a start time carries a UTC offset",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/bookings.py": _OFFSET_BAD},
+                focus_path="app/bookings.py",
+                expected_count=1,
+            ),
+            "aware-datetime-field": RuleExample(
+                title="AwareDatetime rejects a naive start time and states it in the schema",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/bookings.py": _OFFSET_GOOD},
+                focus_path="app/bookings.py",
+                expected_count=0,
+            ),
         },
     )
     description = documentation.summary
@@ -234,21 +260,31 @@ class NoPydanticValidatorDecorator(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if "pydantic" not in context.symbol_source or context.generated or context.tree is None:
             return []
-        return sorted(
-            (
-                Diagnostic(
-                    path=context.path,
-                    line=node.lineno,
-                    col=node.col_offset + 1,
-                    code=self.code,
-                    severity=severity,
-                    message=message,
-                )
-                for node, message, severity in chain(_hooks(context, self.code), _inline_metadata(context))
-                if not context.suppressions.is_suppressed(node.lineno, self.code)
-            ),
-            key=lambda finding: (finding.line, finding.col),
+        hooks = (
+            Diagnostic(
+                path=context.path,
+                line=node.lineno,
+                col=node.col_offset + 1,
+                code=self.code,
+                severity=severity,
+                message=message,
+            )
+            for node, message, severity in chain(_hooks(context, self.code), _inline_metadata(context))
+            if not context.suppressions.is_suppressed(node.lineno, self.code)
         )
+        offsets = (
+            Diagnostic(
+                path=context.path,
+                line=node.lineno,
+                col=node.col_offset + 1,
+                code=self.code,
+                severity=Severity.WARNING,
+                message=_AWARE,
+            )
+            for node in chain(_metadata_offset_guards(context), _model_offset_checks(context))
+            if not context.suppressions.is_suppressed(node.lineno, self.code)
+        )
+        return sorted(chain(hooks, offsets), key=lambda finding: (finding.line, finding.col))
 
 
 def _hooks(context: PythonFileContext, code: str) -> Iterator[_HookFinding]:
@@ -331,6 +367,8 @@ def _guard_advice(test: ast.expr, values: Mapping[str, ast.expr]) -> str | None:
         return _PRESENCE
     if message is not None:
         return message
+    if any(map(_naive_field, nodes)):
+        return _AWARE
     return _BOUND if any(_bound_test(node, "self") for node in nodes) else None
 
 
@@ -372,6 +410,8 @@ def _body_advice(function: Hook, advice: str, bodies: tuple[Hook, ...], context:
         return _UNIQUE
     if advice is _COERCION and _strict_returns(function):
         return _STRICT
+    if _checks_offset(function, advice):
+        return _AWARE
     if advice is _FIELD:
         return _field_advice(function, bodies) or advice
     if advice is not _CROSS_FIELD:
@@ -709,3 +749,135 @@ def _coerces(keyword: ast.keyword) -> bool:
             return True
         case _:
             return False
+
+
+def _naive_field(node: ast.AST) -> str | None:
+    match node:
+        case ast.Compare(
+            left=(
+                ast.Attribute(value=ast.Attribute(value=ast.Name(id="self"), attr=field), attr="tzinfo")
+                | ast.Call(
+                    func=ast.Attribute(value=ast.Attribute(value=ast.Name(id="self"), attr=field), attr="utcoffset"),
+                    args=[],
+                    keywords=[],
+                )
+            ),
+            ops=[ast.Is() | ast.IsNot()],
+            comparators=[ast.Constant(value=None)],
+        ):
+            return field
+        case _:
+            return None
+
+
+def _checks_offset(function: Hook, advice: str) -> bool:
+    tests = _raise_tests(function)
+    if advice is _CROSS_FIELD:
+        return bool(tests) and all(any(map(_naive_field, ast.walk(test))) for test in tests)
+    parameters = function.args.args
+    return advice is _FIELD and len(parameters) > 1 and any(_guards_offset(test, parameters[1].arg) for test in tests)
+
+
+def _guards_offset(test: ast.expr, value: str) -> bool:
+    return any(_naive_subject(node, value) for node in ast.walk(test))
+
+
+def _naive_subject(node: ast.AST, value: str) -> bool:
+    match node:
+        case ast.Compare(
+            left=(
+                ast.Attribute(value=ast.Name(id=name), attr="tzinfo")
+                | ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="utcoffset"), args=[], keywords=[])
+            ),
+            ops=[ast.Is() | ast.IsNot()],
+            comparators=[ast.Constant(value=None)],
+        ):
+            return name == value
+        case _:
+            return False
+
+
+def _metadata_offset_guards(context: PythonFileContext) -> Iterator[ast.If]:
+    for function in _metadata_functions(context):
+        if not function.args.args:
+            continue
+        value = function.args.args[0].arg
+        yield from (
+            guard
+            for guard in ast.walk(function)
+            if isinstance(guard, ast.If)
+            and any(isinstance(statement, ast.Raise) for statement in guard.body)
+            and _guards_offset(guard.test, value)
+        )
+
+
+def _metadata_functions(context: PythonFileContext) -> list[ast.FunctionDef]:
+    tree = context.tree
+    if tree is None:
+        return []
+    named = {
+        first.id
+        for node in context.nodes(ast.Call)
+        if node.args
+        and isinstance(first := node.args[0], ast.Name)
+        and context.imports.resolved_symbol(node.func, sources=_SOURCES) in _METADATA
+    }
+    return [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in named]
+
+
+def _model_offset_checks(context: PythonFileContext) -> Iterator[ast.Compare]:
+    for model in context.nodes(ast.ClassDef):
+        instants = _plain_datetime_fields(model, context)
+        for method in model.body:
+            if (
+                instants
+                and isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
+                and _plain_method(method, context)
+            ):
+                yield from (
+                    node
+                    for node in ast.walk(method)
+                    if isinstance(node, ast.Compare) and _naive_field(node) in instants
+                )
+
+
+def _plain_datetime_fields(model: ast.ClassDef, context: PythonFileContext) -> frozenset[str]:
+    if not any(context.imports.resolved_symbol(base, sources=_SOURCES) == "BaseModel" for base in model.bases):
+        return frozenset()
+    return frozenset(
+        statement.target.id
+        for statement in model.body
+        if isinstance(statement, ast.AnnAssign)
+        and isinstance(statement.target, ast.Name)
+        and _plain_datetime(statement.annotation)
+    )
+
+
+def _plain_method(method: Hook, context: PythonFileContext) -> bool:
+    return not _converts_offset(method) and all(
+        _advice(decorator, context) is None for decorator in method.decorator_list
+    )
+
+
+def _converts_offset(function: Hook) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and (node.func.attr == "astimezone" or any(keyword.arg == "tzinfo" for keyword in node.keywords))
+        for node in ast.walk(function)
+    )
+
+
+def _plain_datetime(annotation: ast.expr) -> bool:
+    pending = [annotation]
+    while pending:
+        match pending.pop():
+            case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+                pending.extend((left, right))
+            case ast.Subscript(value=head, slice=inner) if (parts := dotted_parts(head)) and parts[-1] == "Optional":
+                pending.append(inner)
+            case node if (parts := dotted_parts(node)) and parts[-1] == "datetime":
+                return True
+            case _:
+                pass
+    return False
