@@ -65,7 +65,7 @@ class PreferNominalIndexKey(ProjectRule):
     id = "prefer-nominal-index-key"
     code = "SARJ603"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Key an index by the nominal type of the stored value's own identifier field.",
         rationale=(
             "A mapping declared `dict[UUID, Job]` whose keys are each stored job's `JobId` field erases the "
@@ -143,7 +143,7 @@ class PreferNominalIndexKey(ProjectRule):
                         self.code,
                         f"Entries are keyed by `{'.'.join(path)}`, a `{nominal}`; declare the key as `{nominal}` "
                         f"instead of `{ast.unparse(mapping.key)}`.",
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
                 break

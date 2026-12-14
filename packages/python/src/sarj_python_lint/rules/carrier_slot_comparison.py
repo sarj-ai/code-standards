@@ -104,7 +104,7 @@ class NoCarrierSlotComparedToNominal(ProjectRule):
     id = "no-carrier-slot-compared-to-nominal"
     code = "SARJ740"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Type a parameter or field with the NewType ID it is compared against instead of the bare carrier.",
         rationale=(
             "`shipment.carrier_id == carrier` only makes sense when `carrier` holds a `CarrierId`, yet a `str` "
@@ -192,7 +192,7 @@ class NoCarrierSlotComparedToNominal(ProjectRule):
                         line=side.lineno,
                         col=side.col_offset + 1,
                         code=self.code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message=(
                             f"`{ast.unparse(side)}` is compared with a `{nominal}` but declares the bare carrier; "
                             f"annotate it `{nominal}`."

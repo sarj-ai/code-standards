@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_READONLY_ARRAY_PARAMETER_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare array parameters readonly when the function only reads them.",
   rationale: "A mutable `T[]` parameter claims permission to sort, splice or push into the caller's array and rejects callers that hold `readonly T[]` or `as const` data. A readonly parameter states that the function only reads its input and lets the compiler catch a later in-place mutation.",
   remediation: "Declare the parameter `readonly T[]`. Copy before sorting or reversing (`toSorted`, `toReversed`) instead of widening the parameter back.",

@@ -121,7 +121,7 @@ class PreferNominalRouteParameter(ProjectRule):
     id = "prefer-nominal-route-parameter"
     code = "SARJ743"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare a route parameter with the NewType ID its handler wraps it in instead of the bare carrier.",
         rationale=(
             "FastAPI validates a path or query parameter against its declared type and hands the handler that "
@@ -213,7 +213,7 @@ class PreferNominalRouteParameter(ProjectRule):
                     f"`{item.brand.declaration.id}`; declare it `{item.brand.declaration.id}` (keep validators in "
                     "`Annotated`) and use it unchanged."
                 ),
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for item in found
             if not context.suppressions.is_suppressed(item.parameter.lineno, self.code)

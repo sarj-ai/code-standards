@@ -114,7 +114,7 @@ class NoFieldWriteAfterConstruction(ProjectRule):
     id = "no-field-write-after-construction"
     code = "SARJ774"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Build a Pydantic model with its final values instead of patching it after construction.",
         rationale=(
             "A model that a function constructs, validates or copies and then patches with attribute writes is "
@@ -192,7 +192,7 @@ class NoFieldWriteAfterConstruction(ProjectRule):
                         line=first.lineno,
                         col=first.col_offset + 1,
                         code=self.code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message=(
                             f"`{patch.fresh.name}` is a fresh `{patch.fresh.model}` patched after construction "
                             f"({fields}); pass the final values to the construction (one per branch) so the model "

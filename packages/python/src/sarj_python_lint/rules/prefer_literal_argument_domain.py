@@ -133,7 +133,7 @@ class PreferLiteralArgumentDomain(Rule):
     id = "prefer-literal-argument-domain"
     code = "SARJ627"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Annotate a private `str` parameter with a `Literal` when every call passes one of a few fixed values.",
         rationale=(
             "When every call of a module-private function passes a string literal, or a member of a `Literal` "
@@ -221,7 +221,7 @@ class PreferLiteralArgumentDomain(Rule):
                         f"Every call passes `{parameter.node.arg}` to `{candidate.function.name}` as one of "
                         f"{len(values)} fixed values ({shown}{more}); annotate a named `Literal` or `StrEnum` "
                         "instead of `str`.",
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return sorted(findings, key=lambda item: (item.line, item.col))

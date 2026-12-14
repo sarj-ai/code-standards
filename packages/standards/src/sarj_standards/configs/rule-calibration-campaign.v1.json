@@ -5900,7 +5900,9 @@
       "task": "rule-audit/python/prefer-nominal-index-key",
       "family": "python",
       "ruleId": "prefer-nominal-index-key",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 6 findings (5 + 1 + 0), all 6 read and true (UUID/str index keys for records whose own id field is a nominal id); 0 dogfood findings. Campaign lane sample 7/7.",
+      "outcome": "Promoted SARJ603 (prefer-nominal-index-key) from warning to error."
     },
     {
       "task": "rule-audit/python/no-placeholder-field-default",
@@ -5914,7 +5916,9 @@
       "task": "rule-audit/typescript/prefer-readonly-array-parameter",
       "family": "typescript",
       "ruleId": "prefer-readonly-array-parameter",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 311 findings (200 + 16 + 95), 20 sampled and true (array parameters only read); campaign lane type-checked all 190 autofixes on one consumer; 0 dogfood findings.",
+      "outcome": "Promoted prefer-readonly-array-parameter from warning to error."
     },
     {
       "task": "rule-audit/python/no-erased-numeric-bound",
@@ -5933,7 +5937,9 @@
       "task": "rule-audit/typescript/no-renamed-zod-brand",
       "family": "typescript",
       "ruleId": "no-renamed-zod-brand",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 7 findings (4 + 0 + 3), all 7 read and true (new Zod brands that rename an existing identifier brand); 0 dogfood findings. Campaign lane sample 7/7.",
+      "outcome": "Promoted no-renamed-zod-brand from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-optional-slot-composite",
@@ -5945,7 +5951,9 @@
       "task": "rule-audit/python/prefer-literal-argument-domain",
       "family": "python",
       "ruleId": "prefer-literal-argument-domain",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 33 findings (10 + 21 + 2), 18 read and true (bare str parameters fed a closed set of literals at every call); 0 unsuppressed dogfood findings. Campaign lane samples 52/52.",
+      "outcome": "Promoted SARJ627 (prefer-literal-argument-domain) from warning to error."
     },
     {
       "task": "rule-audit/python/no-mutable-shared-cache-value",
@@ -5957,13 +5965,17 @@
       "task": "rule-audit/python/no-copied-enum-members",
       "family": "python",
       "ruleId": "no-copied-enum-members",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 5 findings (5 + 0 + 0), all 5 read and true (enums that copy every member of an imported enum); 0 dogfood findings. Campaign lane sample 5/5.",
+      "outcome": "Promoted SARJ629 (no-copied-enum-members) from warning to error."
     },
     {
       "task": "rule-audit/python/no-redeclared-shared-constant",
       "family": "python",
       "ruleId": "no-redeclared-shared-constant",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 24 findings (24 + 0 + 0), all 24 true (private copies of shared unit-conversion constants); 0 dogfood findings. Campaign lane sample 25/25.",
+      "outcome": "Promoted SARJ630 (no-redeclared-shared-constant) from warning to error."
     },
     {
       "task": "rule-audit/python/no-nominal-wrap-of-raw-field",
@@ -5987,13 +5999,17 @@
       "task": "rule-audit/python/no-field-write-after-construction",
       "family": "python",
       "ruleId": "no-field-write-after-construction",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 5 findings (3 + 1 + 1), all 5 read and true (fresh models or model_copy results patched field by field after construction); 0 dogfood findings. Campaign lane sample 6/6.",
+      "outcome": "Promoted SARJ774 (no-field-write-after-construction) from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-zod-presence-refinement",
       "family": "typescript",
       "ruleId": "no-zod-presence-refinement",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 8 findings (5 + 0 + 3), all 8 read and true (refinements that only test which optional fields are present); 0 dogfood findings. Campaign lane sample 7/7.",
+      "outcome": "Promoted no-zod-presence-refinement from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-erased-zod-literal-union",
@@ -6023,7 +6039,9 @@
       "task": "rule-audit/python/no-duplicate-protocol",
       "family": "python",
       "ruleId": "no-duplicate-protocol",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 5 findings (5 + 0 + 0), all 5 true (Protocols redeclared under the same name as one the module tree already defines); 0 dogfood findings. Campaign lane sample 6/6.",
+      "outcome": "Promoted SARJ737 (no-duplicate-protocol) from warning to error."
     },
     {
       "task": "rule-audit/python/no-duplicate-record-class",
@@ -6035,7 +6053,9 @@
       "task": "rule-audit/python/prefer-aware-datetime-input",
       "family": "python",
       "ruleId": "prefer-aware-datetime-input",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 20 findings (19 + 1 + 0), 10 read and true (naive datetime route parameters and request fields); 0 dogfood findings. Campaign lane sample 24/24.",
+      "outcome": "Promoted SARJ734 (prefer-aware-datetime-input) from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-erased-zod-number-domain",
@@ -6047,13 +6067,17 @@
       "task": "rule-audit/python/prefer-nominal-route-parameter",
       "family": "python",
       "ruleId": "prefer-nominal-route-parameter",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 21 findings (16 + 5 + 0), 11 read and true (route parameters declared str/int and wrapped in the same nominal id at every use); 0 dogfood findings. Campaign lane sample 26/26.",
+      "outcome": "Promoted SARJ743 (prefer-nominal-route-parameter) from warning to error."
     },
     {
       "task": "rule-audit/python/no-carrier-slot-compared-to-nominal",
       "family": "python",
       "ruleId": "no-carrier-slot-compared-to-nominal",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Re-measured 2026-12-14 with code-standards main on three internal consumer repositories and code-standards dogfood: 8 findings (8 + 0 + 0), all 8 read and true (bare str/UUID slots compared with nominal ids); 0 dogfood findings. Campaign lane sample 11/11.",
+      "outcome": "Promoted SARJ740 (no-carrier-slot-compared-to-nominal) from warning to error."
     },
     {
       "task": "rule-audit/python/no-presence-mirror-flag",

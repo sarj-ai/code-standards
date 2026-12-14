@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Model a presence relation between optional Zod object fields as a union of the allowed shapes.",
   rationale:
     "A refinement such as `!(value.mood && value.voice)` rejects a combination of optional fields at runtime, but `z.infer` still yields `{ mood?: Mood; voice?: Voice }`. Producers can build the rejected value without a type error, and readers re-check which fields are set.",

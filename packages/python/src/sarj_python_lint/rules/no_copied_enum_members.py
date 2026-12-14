@@ -77,7 +77,7 @@ class NoCopiedEnumMembers(ProjectRule):
     id = "no-copied-enum-members"
     code = "SARJ629"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Compose or reuse an imported enum instead of declaring an enum that repeats all of its members.",
         rationale=(
             "An enum that copies every member of an enum its module already imports keeps two lists of one domain "
@@ -150,7 +150,7 @@ class NoCopiedEnumMembers(ProjectRule):
                     declared.col_offset + 1,
                     self.code,
                     _message(declared.name, members, original),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings
