@@ -193,3 +193,104 @@ def test_reports_enum_wrap_of_raw_field(body: str) -> None:
 )
 def test_skips_enum_wraps_that_parse_open_values(body: str) -> None:
     assert _check_enum(body) == []
+
+
+_CURSOR_ROWS = """\
+from dataclasses import dataclass
+from enum import StrEnum
+
+from psycopg.rows import class_row
+from pydantic import BaseModel
+
+
+class Stage(StrEnum):
+    OPEN = "open"
+    CLOSED = "closed"
+
+
+@dataclass(frozen=True)
+class StageRow:
+    key: str
+    stage: str
+
+
+class TypedStageRow(BaseModel):
+    key: str
+    stage: Stage
+
+
+def one[Row](row: Row | None) -> Row:
+    if row is None:
+        raise LookupError
+    return row
+
+
+def use(value: object) -> None: ...
+"""
+
+
+def _check_rows(body: str) -> list[str]:
+    return [item.message for item in NoNominalWrapOfRawField().check(Path("app/stages.py"), _CURSOR_ROWS + body)]
+
+
+def _query(row: str, body: str) -> str:
+    return (
+        f"async def run(pool) -> None:\n    async with pool.connection() as conn, "
+        f"conn.cursor(row_factory=class_row({row})) as cursor:\n        await cursor.execute('SELECT 1')\n"
+        + "".join(f"        {line}\n" for line in body.splitlines())
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("row = await cursor.fetchone()\nif row is not None:\n    use(Stage(row.stage))", id="fetchone"),
+        pytest.param("row = one(await cursor.fetchone())\nuse(Stage(row.stage))", id="identity-helper"),
+        pytest.param("use(Stage(one(await cursor.fetchone()).stage))", id="inline-fetch"),
+        pytest.param("for row in await cursor.fetchall():\n    use(Stage(row.stage))", id="fetchall-loop"),
+        pytest.param("async for row in cursor:\n    use(Stage(row.stage))", id="cursor-iteration"),
+        pytest.param("use({row.key: Stage(row.stage) for row in await cursor.fetchall()})", id="comprehension"),
+    ],
+)
+def test_reports_enum_wrap_of_class_row_cursor_field(body: str) -> None:
+    [message] = _check_rows(_query("StageRow", body))
+    assert "`StageRow.stage` is wrapped in `Stage`" in message
+
+
+def test_reports_row_fetched_from_one_of_several_cursors_with_the_same_name() -> None:
+    source = (
+        "async def run(pool) -> None:\n    async with pool.connection() as conn:\n"
+        "        async with conn.cursor(row_factory=class_row(StageRow)) as cursor:\n"
+        "            row = await cursor.fetchone()\n"
+        "        async with conn.cursor(row_factory=class_row(TypedStageRow)) as cursor:\n"
+        "            typed = one(await cursor.fetchone())\n"
+        "    if row is not None:\n        use(Stage(row.stage))\n    use(Stage(typed.stage))\n"
+    )
+    [message] = _check_rows(source)
+    assert "`StageRow.stage`" in message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_query("TypedStageRow", "use(Stage(one(await cursor.fetchone()).stage))"), id="typed-row"),
+        pytest.param(
+            _query("StageRow", "row = await cursor.fetchone()\nrow = None\nuse(Stage(row.stage))"), id="rebound"
+        ),
+        pytest.param(
+            "async def run(pool, cursor) -> None:\n    row = await cursor.fetchone()\n    use(Stage(row.stage))\n",
+            id="untyped-cursor",
+        ),
+        pytest.param(
+            _query("StageRow", "use([Stage(row.stage) for rows in await cursor.fetchall() for row in rows])"),
+            id="inner-generator",
+        ),
+        pytest.param(_query("dict_row", "use(Stage(one(await cursor.fetchone()).stage))"), id="dict-row-factory"),
+        pytest.param(
+            _query("StageRow", "cursor = conn.cursor()\nuse(Stage(one(await cursor.fetchone()).stage))"),
+            id="cursor-rebound-in-body",
+        ),
+    ],
+)
+def test_skips_cursor_rows_without_a_raw_class_row_field(source: str) -> None:
+    assert _check_rows(source) == []

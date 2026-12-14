@@ -104,7 +104,13 @@ class NoNominalWrapOfRawField(ProjectRule):
                 "field, when the enum has at least two members. A wrap inside a `try` with handlers or after an "
                 "`in`/`not in` test of the same value is a parse of an open value and is not reported."
             ),
-            "Parameters, locals, call results, subscripts and fields assigned only in `__init__` are not checked.",
+            (
+                "A row read from a psycopg cursor opened with `row_factory=class_row(Row)` in a `with` item resolves "
+                "to `Row`: `fetchone()` results (also through a generic `T | None -> T` helper such as `one(...)`), "
+                "and `for`, `async for` and first-generator comprehension targets over the cursor, `fetchall()` or "
+                "`fetchmany()`."
+            ),
+            "Parameters, other locals, call results, subscripts and fields assigned only in `__init__` are not checked.",
         ),
         examples={
             "wrapped-raw-field": RuleExample(
@@ -166,7 +172,7 @@ class NoNominalWrapOfRawField(ProjectRule):
             if nominal and (brand := bindings.brand(call.func, call.func, runtime=True)) is not None:
                 record = sources.raw_field(value, brand.carrier)
                 target = brand.declaration.id
-            elif (enum := _closed_enum(call.func, sources.contracts)) is not None and not _parse_guarded(
+            elif (enum := _closed_enum(call.func, sources.contracts, context)) is not None and not _parse_guarded(
                 call, value, context
             ):
                 record = sources.raw_field(value, enum.carrier)
@@ -199,8 +205,15 @@ _MIN_MEMBERS: Final = 2
 _CARRIERS: Final = {"StrEnum": "builtins.str", "IntEnum": "builtins.int"}
 
 
-def _closed_enum(expression: ast.expr, contracts: DeclaredContracts) -> _Enum | None:
-    if (enum := closed_enum_class(expression, contracts)) is None or len(enum.members) < _MIN_MEMBERS:
+def _closed_enum(expression: ast.expr, contracts: DeclaredContracts, context: PythonFileContext) -> _Enum | None:
+    provenance = context.static_resource_provenance
+    root = expression.value if isinstance(expression, ast.Attribute) else expression
+    at: ast.AST = expression
+    while isinstance(
+        scope := provenance.scope(at), ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
+    ) and not (isinstance(root, ast.Name) and root.id in provenance.bindings.get(scope, {})):
+        at = scope
+    if (enum := closed_enum_class(expression, contracts, at=at)) is None or len(enum.members) < _MIN_MEMBERS:
         return None
     declaration = enum.declared.declaration
     base = stdlib_enum_base(declaration.bases[0], contracts.imports_for(enum.declared.unit))
