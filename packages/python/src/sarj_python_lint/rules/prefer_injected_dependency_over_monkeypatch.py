@@ -31,6 +31,7 @@ _ATTRIBUTE_MUTATIONS = frozenset({"delattr", "setattr"})
 _PYTEST = frozenset({"pytest"})
 _PYTEST_MOCK = frozenset({"pytest_mock", "pytest_mock.plugin"})
 _UNITTEST_MOCK = frozenset({"unittest.mock"})
+_TYPES = frozenset({"types"})
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, *_COMPREHENSIONS)
 
@@ -64,6 +65,7 @@ class PreferInjectedDependencyOverMonkeypatch(Rule):
             "Only maintained test paths are analyzed; generated files and production helpers are excluded.",
             "The rule recognizes pytest monkeypatch fixtures, unambiguous local MonkeyPatch constructors and context handles, and statically resolved unittest.mock or pytest-mock patch APIs.",
             "Environment, mapping, import-path, and working-directory mutations are intentionally allowed.",
+            "Patches on a test-owned types.SimpleNamespace, bound only by namespace calls in the same test or test class, are allowed.",
             "Untyped handles are recognized only on pytest tests or fixtures; directly parametrized values are excluded.",
             "A nested function that captures a monkeypatch handle from an outer scope is not inferred.",
             "Instance ownership, collaborator contracts, and active consumer lookups are not inferred; justified scoped patches need a local suppression.",
@@ -175,9 +177,62 @@ class PreferInjectedDependencyOverMonkeypatch(Rule):
                 severity=Severity.ERROR,
             )
             for call, label in replacements
+            if not _patches_owned_namespace(call, imports, parents)
         ]
         diagnostics.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return diagnostics
+
+
+def _patches_owned_namespace(call: ast.Call, imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    function = _enclosing_scope(call, parents)
+    if not call.args or not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    target = call.args[0]
+    parameters = [argument.arg for argument in _arguments(function.args)]
+    if isinstance(target, ast.Name) and target.id not in parameters:
+        definitions = [node for node in _lexical_body_nodes(function) if target.id in _bound_targets(node)]
+        return (
+            len(definitions) == 1
+            and isinstance(definitions[0], (ast.Assign, ast.AnnAssign))
+            and _position(definitions[0]) < _position(call)
+            and _is_namespace(definitions[0].value, imports, parents)
+        )
+    owner = parents.get(function)
+    if not (
+        isinstance(owner, ast.ClassDef)
+        and isinstance(target, ast.Attribute)
+        and isinstance(target.value, ast.Name)
+        and parameters[:1] == [target.value.id]
+    ):
+        return False
+    stores = [
+        node
+        for node in walk_ast(owner)
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store) and node.attr == target.attr
+    ]
+    return bool(stores) and all(_namespace_store(store, imports, parents) for store in stores)
+
+
+def _namespace_store(store: ast.Attribute, imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    assignment = parents.get(store)
+    if isinstance(assignment, ast.AnnAssign) or (isinstance(assignment, ast.Assign) and store in assignment.targets):
+        return _is_namespace(assignment.value, imports, parents)
+    return False
+
+
+def _is_namespace(value: ast.expr | None, imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    return (
+        isinstance(value, ast.Call)
+        and imports.resolves(value.func, sources=_TYPES, symbol="SimpleNamespace")
+        and not _import_shadowed(value.func, parents, {})
+    )
+
+
+def _enclosing_scope(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> ast.AST | None:
+    scope = parents.get(node)
+    while scope is not None and not isinstance(scope, _SCOPES):
+        scope = parents.get(scope)
+    return scope
 
 
 def _operation(call: ast.Call) -> str:
@@ -197,9 +252,7 @@ def _patch_calls(
     for function in _functions(tree, node_index=node_index):
         calls.extend(_mocker_calls(function, imports, parents))
     for node in walk_ast(tree, index=node_index):
-        if not isinstance(node, ast.Call):
-            continue
-        if _import_shadowed(node.func, parents, bindings):
+        if not isinstance(node, ast.Call) or _import_shadowed(node.func, parents, bindings):
             continue
         if _resolves_patch(node.func, imports):
             calls.append((node, "patch"))
