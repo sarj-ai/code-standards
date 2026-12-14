@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from threading import Event
 from typing import TYPE_CHECKING, Final
@@ -71,7 +72,7 @@ def analyze_groups(
         return reports
 
 
-def _group_reports(submitted: list[tuple[GroupKind, Future[tuple[ToolReport, ...]]]]) -> tuple[ToolReport, ...]:
+def _group_reports(submitted: Sequence[tuple[GroupKind, Future[tuple[ToolReport, ...]]]]) -> tuple[ToolReport, ...]:
     wait([future for _, future in submitted], return_when=FIRST_EXCEPTION)
     for _, future in submitted:
         if future.done():
@@ -81,7 +82,7 @@ def _group_reports(submitted: list[tuple[GroupKind, Future[tuple[ToolReport, ...
 
 def _finish_interruption(
     workers: ThreadPoolExecutor,
-    submitted: list[tuple[GroupKind, Future[tuple[ToolReport, ...]]]],
+    submitted: Sequence[tuple[GroupKind, Future[tuple[ToolReport, ...]]]],
     cancellation: Event,
     interruption: BaseException,
     root: Path,
@@ -103,7 +104,7 @@ def _finish_interruption(
 
 def _attach_worker_outcomes(
     interruption: BaseException,
-    submitted: list[tuple[GroupKind, Future[tuple[ToolReport, ...]]]],
+    submitted: Sequence[tuple[GroupKind, Future[tuple[ToolReport, ...]]]],
     root: Path,
 ) -> None:
     for kind, result in submitted:

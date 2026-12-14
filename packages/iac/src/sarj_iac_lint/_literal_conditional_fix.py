@@ -113,7 +113,7 @@ def literal_unit_count(expression: str) -> int | None:
     return int(number) if number in {0, 1} else None
 
 
-def _attribute_edit(lines: list[str], attribute: Attribute) -> TextEdit | None:
+def _attribute_edit(lines: Sequence[str], attribute: Attribute) -> TextEdit | None:
     if not 1 <= attribute.line <= len(lines) or attribute.value_line != attribute.line:
         return None
     line = lines[attribute.line - 1]

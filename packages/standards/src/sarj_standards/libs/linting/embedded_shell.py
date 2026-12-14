@@ -49,7 +49,7 @@ from .shell_policy import ACTION_EXCLUSIONS, SHELLCHECK_ARGS
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 
 _SHELLS: Final = {"bash": "bash", "sh": "posix", "dash": "posix", "ksh": "mksh", "zsh": "zsh"}
@@ -520,7 +520,7 @@ def _render_literal(source: str, origin: LiteralSource, formatted: str) -> str:
     ).replace("\n", origin.newline)
 
 
-def _verify_projection(relative: str, source: str, before: tuple[ShellBlock, ...], expected: dict[int, str]) -> None:
+def _verify_projection(relative: str, source: str, before: tuple[ShellBlock, ...], expected: Mapping[int, str]) -> None:
     after = tuple(
         candidate
         for block in execution_blocks(relative, source)

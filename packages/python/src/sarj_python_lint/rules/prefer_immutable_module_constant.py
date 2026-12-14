@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Set as AbstractSet
+    from collections.abc import Iterator, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -194,7 +194,7 @@ class PreferImmutableModuleConstant(Rule):
         return findings
 
 
-def _module_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+def _module_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:
     for statement in body:
         yield statement
         match statement:
@@ -229,7 +229,9 @@ def _final_names(statements: tuple[ast.stmt, ...], context: PythonFileContext) -
     )
 
 
-def _is_final_annotation(annotation: ast.expr, context: PythonFileContext, non_import_bindings: set[str]) -> bool:
+def _is_final_annotation(
+    annotation: ast.expr, context: PythonFileContext, non_import_bindings: AbstractSet[str]
+) -> bool:
     if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
         try:
             annotation = ast.parse(annotation.value.strip(), mode="eval").body
@@ -262,7 +264,7 @@ def _bindings(statement: ast.stmt) -> tuple[tuple[str, ast.expr], ...]:
             return ()
 
 
-def _mutable_literal_kind(value: ast.expr, *, shadowed_builtins: set[str]) -> str | None:
+def _mutable_literal_kind(value: ast.expr, *, shadowed_builtins: AbstractSet[str]) -> str | None:
     match value:
         case ast.List(elts=[]):
             return None
@@ -517,7 +519,7 @@ class _MutationVisitor(ast.NodeVisitor):
         return self._module_container_roots.get(name, set())
 
 
-def _scope_global_names(body: list[ast.stmt]) -> set[str]:
+def _scope_global_names(body: Sequence[ast.stmt]) -> set[str]:
     return {name for statement in body if isinstance(statement, ast.Global) for name in statement.names}
 
 
@@ -655,7 +657,7 @@ class _BoundNameCollector(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def _scope_bound_names(body: list[ast.stmt], *, include_imports: bool = True) -> set[str]:
+def _scope_bound_names(body: Sequence[ast.stmt], *, include_imports: bool = True) -> set[str]:
     collector = _BoundNameCollector(include_imports=include_imports)
     for statement in body:
         collector.visit(statement)

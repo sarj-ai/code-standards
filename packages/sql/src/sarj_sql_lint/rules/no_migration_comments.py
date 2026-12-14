@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -211,7 +212,7 @@ class NoMigrationComments(Rule):
         return redirect_to_model(findings, model_owned=is_generated_migration(path, source))
 
 
-def _is_tool_directive(comment: SourceComment, lines: list[str]) -> bool:
+def _is_tool_directive(comment: SourceComment, lines: Sequence[str]) -> bool:
     return (
         not comment.block
         and not lines[comment.line - 1][: comment.column - 1].strip()

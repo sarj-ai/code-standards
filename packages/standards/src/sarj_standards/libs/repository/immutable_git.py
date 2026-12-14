@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import hashlib
 from io import BytesIO
@@ -74,7 +75,7 @@ class ImmutableGit:
                 self.modules[path] = ""
                 self.encoding_errors[path] = str(error)
 
-    def _read_objects(self, paths: list[str]) -> None:
+    def _read_objects(self, paths: Sequence[str]) -> None:
         new_sizes: dict[str, int] = {}
         for path in paths:
             oid = self.oid(path)
@@ -99,7 +100,7 @@ class ImmutableGit:
             msg = "combined immutable object cache exceeds byte limit"
             raise ValueError(msg)
 
-    def read_blobs(self, paths: list[str]) -> None:
+    def read_blobs(self, paths: Sequence[str]) -> None:
         self._read_objects(paths)
 
     def oid(self, path: str) -> str:

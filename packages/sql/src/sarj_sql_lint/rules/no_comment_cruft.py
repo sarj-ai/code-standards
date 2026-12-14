@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
@@ -264,7 +265,7 @@ def comment_cruft(path: Path, source: str) -> list[Diagnostic]:
     return findings
 
 
-def _finding(comments: list[SourceComment]) -> _Finding | None:
+def _finding(comments: Sequence[SourceComment]) -> _Finding | None:
     lines = [line for comment in comments for line in _comment_lines(comment)]
     effective = [line for line in lines if line.text and COMMENT_DIRECTIVE_RE.match(line.text) is None]
     if not effective:
@@ -484,7 +485,7 @@ def _comment_groups(source: str) -> list[list[SourceComment]]:
     return groups
 
 
-def _continues_group(source_lines: list[str], previous: SourceComment, current: SourceComment) -> bool:
+def _continues_group(source_lines: Sequence[str], previous: SourceComment, current: SourceComment) -> bool:
     return (
         not current.block
         and not previous.block
@@ -494,7 +495,7 @@ def _continues_group(source_lines: list[str], previous: SourceComment, current: 
     )
 
 
-def _banner_finding(effective: list[_CommentLine]) -> _Finding | None:
+def _banner_finding(effective: Sequence[_CommentLine]) -> _Finding | None:
     if (banner := next((line for line in effective if is_decorative_banner(line.text)), None)) is not None:
         return _Finding(
             banner.line,

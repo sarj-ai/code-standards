@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -266,8 +267,8 @@ def _argument(action: TyperArgument | TyperOption) -> ReferenceArgument:
 
 def _usage(
     program: str,
-    arguments: list[ReferenceArgument],
-    commands: list[ReferenceCommand],
+    arguments: Sequence[ReferenceArgument],
+    commands: Sequence[ReferenceCommand],
 ) -> str:
     parts = [program]
     for argument in arguments:

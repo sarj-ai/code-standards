@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache
@@ -77,7 +78,7 @@ def migration_timeout_controls(source: str) -> tuple[TimeoutControl, ...]:
     return tuple(controls)
 
 
-def _standalone_comments(source: str, lines: list[str]) -> dict[int, SourceComment]:
+def _standalone_comments(source: str, lines: Sequence[str]) -> dict[int, SourceComment]:
     dollar_lines = dollar_quoted_lines(source)
     return {
         comment.line: comment
@@ -88,7 +89,7 @@ def _standalone_comments(source: str, lines: list[str]) -> dict[int, SourceComme
     }
 
 
-def _timeout_setting(tokens: list[Token], uncommented: str, end: int) -> TimeoutSetting | None:
+def _timeout_setting(tokens: Sequence[Token], uncommented: str, end: int) -> TimeoutSetting | None:
     if len(tokens) < _MIN_CONTROL_TOKENS or not (consume(tokens, 0, "SET") or consume(tokens, 0, "RESET")):
         return None
     cursor = 1
@@ -115,8 +116,8 @@ def _known_timeout(token: Token) -> TimeoutSetting | None:
 
 def _justification(
     source: str,
-    lines: list[str],
-    comments: dict[int, SourceComment],
+    lines: Sequence[str],
+    comments: Mapping[int, SourceComment],
     offset: int,
     setting: TimeoutSetting,
 ) -> SourceComment | None:

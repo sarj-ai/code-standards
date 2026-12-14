@@ -110,7 +110,7 @@ def _changed_artifact_violations(
     after: str,
     changed_targets: tuple[str, ...],
     bumped: Mapping[str, bool],
-    by_target: dict[str, tuple[str, ...]],
+    by_target: Mapping[str, tuple[str, ...]],
     *,
     runner: ProcessRunner,
     tag_checker: ReleaseTagChecker,

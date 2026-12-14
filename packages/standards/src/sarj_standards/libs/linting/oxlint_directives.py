@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Set as AbstractSet
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import islice
@@ -149,7 +149,7 @@ def _reported(source: bytes, report: UnusedDirective) -> _Reported:
     return _Reported(directive, rule)
 
 
-def _without(directive: _Directive, rules: set[str]) -> _Edit:
+def _without(directive: _Directive, rules: AbstractSet[str]) -> _Edit:
     kept = tuple(rule for rule in directive.rules if rule not in rules)
     text = f"{directive.head} {', '.join(kept)}{directive.tail}" if kept else ""
     return _Edit(directive.start, directive.end, text.encode("utf-8"))

@@ -47,7 +47,7 @@ SKIP_DIR_NAMES = frozenset(
 MAX_FILE_BYTES = 500_000
 
 
-def _expand_paths(paths: list[Path]) -> list[Path]:
+def _expand_paths(paths: Sequence[Path]) -> list[Path]:
     out: list[Path] = []
     for p in paths:
         try:
@@ -65,7 +65,9 @@ def _expand_paths(paths: list[Path]) -> list[Path]:
     return out
 
 
-def _check(rule_names: Sequence[str], paths: list[Path], *, sources: SourceCatalog | None = None) -> list[Diagnostic]:
+def _check(
+    rule_names: Sequence[str], paths: Sequence[Path], *, sources: SourceCatalog | None = None
+) -> list[Diagnostic]:
     unknown = [name for name in rule_names if name not in REGISTRY]
     if unknown:
         sys.stderr.write(f"unknown rule(s): {', '.join(unknown)}\n")
@@ -102,7 +104,7 @@ def _source_diagnostics(path: Path, source: str, rules: Sequence[Rule], *, comme
 
 def analyze(
     rule_ids: Sequence[str],  # sarj-noqa: SARJ093 -- Public parsing boundary accepts raw names.
-    paths: list[Path],
+    paths: Sequence[Path],
     *,
     sources: SourceCatalog | None = None,
 ) -> list[Diagnostic]:

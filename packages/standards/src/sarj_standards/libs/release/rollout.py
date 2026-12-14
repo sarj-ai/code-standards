@@ -3207,7 +3207,7 @@ def _registry_consumer(entry_value: object) -> Consumer:
 _MAX_VERIFICATION_CHECKS = 16
 
 
-def _metadata_verification_command(entry: dict[str, object]) -> tuple[str, ...]:
+def _metadata_verification_command(entry: Mapping[str, object]) -> tuple[str, ...]:
     value = entry.get("verify_metadata", [])
     if not is_array(value) or not all(isinstance(item, str) and item for item in value):
         msg = "verify_metadata must be an argv array of nonempty strings"
@@ -3215,7 +3215,7 @@ def _metadata_verification_command(entry: dict[str, object]) -> tuple[str, ...]:
     return tuple(item for item in value if isinstance(item, str))
 
 
-def _workflow_runner(entry: dict[str, object]) -> str:
+def _workflow_runner(entry: Mapping[str, object]) -> str:
     value = entry.get("workflow_runner", DEFAULT_WORKFLOW_RUNNER)
     if not isinstance(value, str) or value not in WORKFLOW_RUNNERS:
         msg = "workflow_runner must be one of: " + ", ".join(sorted(WORKFLOW_RUNNERS))
@@ -3223,7 +3223,7 @@ def _workflow_runner(entry: dict[str, object]) -> str:
     return value
 
 
-def _verification_checks(entry: dict[str, object]) -> tuple[tuple[str, ...], ...]:
+def _verification_checks(entry: Mapping[str, object]) -> tuple[tuple[str, ...], ...]:
     checks = entry.get("verify_checks", [])
     if not is_array(checks) or len(checks) > _MAX_VERIFICATION_CHECKS:
         msg = "verify_checks must contain at most 16 independent argv commands"
@@ -3237,7 +3237,7 @@ def _verification_checks(entry: dict[str, object]) -> tuple[tuple[str, ...], ...
     return tuple(commands)
 
 
-def _verification_jobs(entry: dict[str, object]) -> int:
+def _verification_jobs(entry: Mapping[str, object]) -> int:
     value = entry.get("verify_jobs", 2)
     if type(value) is not int or value not in {1, 2, 4}:
         msg = "verify_jobs must be 1, 2 or 4"
@@ -3245,7 +3245,7 @@ def _verification_jobs(entry: dict[str, object]) -> int:
     return value
 
 
-def _baseline_jobs(entry: dict[str, object]) -> int:
+def _baseline_jobs(entry: Mapping[str, object]) -> int:
     value = entry.get("baseline_jobs", 2)
     if type(value) is not int or value not in {1, 2}:
         msg = "baseline_jobs must be 1 or 2"
@@ -3286,7 +3286,7 @@ def _registry_strings(value: object) -> tuple[str, ...]:
 
 
 def _collect_workflow_tools(
-    jobs: dict[str, object],  # sarj-noqa: SARJ528 -- Inspect native YAML workflow metadata.
+    jobs: Mapping[str, object],
     path: Path,
     requirements: dict[str, str],
 ) -> None:
@@ -3302,7 +3302,7 @@ def _collect_workflow_tools(
             _collect_step_tool(step_value, path, requirements)
 
 
-def _collect_step_tool(step_value: dict[str, object], path: Path, requirements: dict[str, str]) -> None:
+def _collect_step_tool(step_value: Mapping[str, object], path: Path, requirements: dict[str, str]) -> None:
     uses = step_value.get("uses")
     if not isinstance(uses, str):
         return
@@ -3342,7 +3342,7 @@ def _provision_uv(
 
 
 def _rollout_baseline_selector(
-    selector: str, catalog: rule_catalog_artifact.SelectorIndex, retired: dict[tuple[str, str], rule_ledger.Retired]
+    selector: str, catalog: rule_catalog_artifact.SelectorIndex, retired: Mapping[tuple[str, str], rule_ledger.Retired]
 ) -> str | None:
     source, separator, rule_id = selector.partition(":")
     normalized = f"{BASELINE_ENGINE_BY_SOURCE.get(source, source)}:{rule_id}" if separator else selector
@@ -3802,7 +3802,7 @@ def _verify_rollout_patch(
     base_sha: str,
     baseline_path: Path | None,
     expected_baseline: bytes | None,
-    consumer_baselines: dict[Path, bytes],
+    consumer_baselines: Mapping[Path, bytes],
     allowed_workflow_paths: frozenset[str],
     allowed_baseline_paths: frozenset[str],
     allowed_paths: frozenset[str],

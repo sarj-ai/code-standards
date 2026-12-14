@@ -517,7 +517,7 @@ def _dollar_open_tag(  # sarj-noqa: SARJ023 — scanner primitive stays above th
 
 
 def _closing_depth(  # sarj-noqa: SARJ023 — scanner primitive stays above the cached engine.
-    source: str, i: int, open_tag_depths: dict[str, list[int]]
+    source: str, i: int, open_tag_depths: Mapping[str, list[int]]
 ) -> int | None:
     match = _DOLLAR_DELIM_RE.match(source, i)
     if match is None:

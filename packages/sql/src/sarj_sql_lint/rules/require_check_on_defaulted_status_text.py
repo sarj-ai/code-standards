@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -140,5 +141,5 @@ def _defaulted_status_literal(column: exp.ColumnDef, col_name: str) -> str | Non
     return string_literal_default(default) or None
 
 
-def _has_check_for_column(checks: list[exp.Expr], col_name: str) -> bool:
+def _has_check_for_column(checks: Sequence[exp.Expr], col_name: str) -> bool:
     return any(check_references_column(check, col_name) for check in checks)

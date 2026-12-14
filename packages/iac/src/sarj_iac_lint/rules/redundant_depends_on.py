@@ -20,7 +20,7 @@ from sarj_iac_lint.rule_base import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Attribute, Block
@@ -226,7 +226,7 @@ def _lexemes(value: str) -> Iterator[str]:
         yield from _lexemes(expression)
 
 
-def _referenced(entry: str, references: set[str]) -> bool:
+def _referenced(entry: str, references: AbstractSet[str]) -> bool:
     return any(token == entry or token.startswith((f"{entry}.", f"{entry}[")) for token in references)
 
 

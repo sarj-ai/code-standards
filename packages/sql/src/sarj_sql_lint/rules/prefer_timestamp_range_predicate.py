@@ -31,7 +31,7 @@ from sarj_sql_lint.rules._copy_input import sql_before_copy_input
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence, Set as AbstractSet
     from pathlib import Path
 
 
@@ -148,7 +148,7 @@ def _balanced_parentheses(source: str) -> bool:
     return depth == 0
 
 
-def _candidate_offsets(statements: list[exp.Expr | None]) -> Iterator[int]:
+def _candidate_offsets(statements: Sequence[exp.Expr | None]) -> Iterator[int]:
     table: _Table | None = None
     indexed: set[str] = set()
     for statement in statements:
@@ -251,7 +251,7 @@ def _plain_index_column(statement: exp.Create, relation: _Relation) -> str | Non
             return None
 
 
-def _select_offsets(query: exp.Select, relation: _Relation, indexed: set[str]) -> Iterator[int]:
+def _select_offsets(query: exp.Select, relation: _Relation, indexed: AbstractSet[str]) -> Iterator[int]:
     if not indexed or child(query, "with_") is not None or query.args.get("joins"):
         return
     from_clause = child(query, "from_")

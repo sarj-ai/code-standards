@@ -33,7 +33,7 @@ from sarj_sql_lint.rules._column_contracts import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
 
@@ -190,7 +190,7 @@ def _intrinsic_bounds(kind: str) -> list[_Bounds]:
     return [_Bounds(_Bound(Decimal(-magnitude)), _Bound(Decimal(magnitude - 1)))]
 
 
-def _declared_bounds(comments: list[str], *, interval: bool) -> _Bounds | None:
+def _declared_bounds(comments: Sequence[str], *, interval: bool) -> _Bounds | None:
     declaration = _declaration_text(" ".join(comments))
     if declaration is None:
         return None
@@ -288,7 +288,7 @@ def _decimal(value: str) -> Decimal | None:
     return result if result.is_finite() else None
 
 
-def _covered(expected: _Bounds, checks: list[list[_Bounds] | None], *, integer: bool) -> bool:
+def _covered(expected: _Bounds, checks: Sequence[list[_Bounds] | None], *, integer: bool) -> bool:
     actual = [bound for check in checks if check is not None for bound in check]
     return all(
         wanted is None

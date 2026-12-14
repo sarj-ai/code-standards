@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 import re
 
 from sarj_sql_lint.rule_base import dollar_quoted_spans, mask_sql, mask_sql_literals_and_comments
@@ -28,7 +29,7 @@ def sql_before_copy_input(source: str) -> str:
     return source[: start + tokens[0].start] if tokens and _copy_from_stdin(tokens) else source
 
 
-def _copy_from_stdin(tokens: list[Token]) -> bool:
+def _copy_from_stdin(tokens: Sequence[Token]) -> bool:
     top = top_level_tokens(tokens)
     return consume(top, 0, "COPY") and any(sequence(top, index, ("FROM", "STDIN")) for index in range(1, len(top)))
 

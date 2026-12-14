@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence, Set as AbstractSet
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -468,7 +469,7 @@ class SlackAutomationCatalog(_CatalogModel):
 def _validate_capability_references(
     automation_id: str,
     capability: BotCapability | IntegrationCapability,
-    system_ids: set[str],
+    system_ids: AbstractSet[str],
 ) -> set[str]:
     for system_id in capability.connected_system_ids:
         if system_id not in system_ids:
@@ -536,7 +537,7 @@ def render_schema() -> str:
     return json.dumps(document, indent=2, sort_keys=True) + "\n"
 
 
-def _object_without_duplicate_keys[T](pairs: list[tuple[str, T]]) -> dict[str, T]:
+def _object_without_duplicate_keys[T](pairs: Sequence[tuple[str, T]]) -> dict[str, T]:
     result: dict[str, T] = {}
     for key, value in pairs:
         if key in result:

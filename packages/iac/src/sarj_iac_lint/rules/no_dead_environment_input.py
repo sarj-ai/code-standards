@@ -624,7 +624,7 @@ def _assignments(path: Path, source: str) -> tuple[_InputAssignment, ...] | None
     return tuple(_InputAssignment(attr.name, attr.value, attr.line, attr.col) for attr in attributes)
 
 
-def _unique_json_object[T](pairs: list[tuple[str, T]]) -> dict[str, T]:
+def _unique_json_object[T](pairs: Sequence[tuple[str, T]]) -> dict[str, T]:
     result: dict[str, T] = {}
     for key, value in pairs:
         if key in result:
@@ -838,7 +838,7 @@ def _stem_environment(name: str) -> str:
     return name.removesuffix(_TFVARS_JSON_SUFFIX).removesuffix(_TFVARS_SUFFIX).removesuffix(_AUTO_STEM_SUFFIX)
 
 
-def _structural_blind(root: Path, files: dict[str, list[Path]], inputs: _InputFiles) -> Iterator[_BlindEnvironment]:
+def _structural_blind(root: Path, files: Mapping[str, list[Path]], inputs: _InputFiles) -> Iterator[_BlindEnvironment]:
     containers = _environment_containers(root, files)
     for container in sorted(containers, key=str):
         for sibling in inputs.directories(container):
@@ -1056,9 +1056,9 @@ def _variable_contract(block: Block) -> _VariableContract:
 
 def _collect_environment_values(
     env: str,
-    paths: list[Path],
+    paths: Sequence[Path],
     file: Path,
-    declarations: dict[str, _Declaration],
+    declarations: Mapping[str, _Declaration],
     values: dict[str, dict[str, _AssignmentValue]],
     *,
     inputs: _InputFiles,
@@ -1113,7 +1113,7 @@ def _redefinition_reason(environment: str, name: str, file: Path) -> str:
     )
 
 
-def _environment_containers(root: Path, files: dict[str, list[Path]]) -> set[Path]:
+def _environment_containers(root: Path, files: Mapping[str, list[Path]]) -> set[Path]:
     return {
         path.parent.parent
         for paths in files.values()

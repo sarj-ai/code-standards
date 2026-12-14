@@ -29,7 +29,7 @@ from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, R
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from pydantic import JsonValue
     from sarj_python_lint.interpreter_argv import PythonScript
@@ -259,7 +259,7 @@ def _shell_calls(node: JsonValue | Mapping[str, JsonValue], *, stdin: bool = Fal
 
 
 def _redirected_input(
-    redirections: list[Mapping[str, object]],
+    redirections: Sequence[Mapping[str, object]],
 ) -> bool:  # sarj-noqa: SARJ528 -- Interpret shfmt's native nodes.
     for redirection in redirections:
         match redirection:
@@ -357,7 +357,7 @@ def _owned_file(path: Path, root: Path) -> Path | None:
     return None
 
 
-def _provisioning_block(block: ExecutionBlock, calls: list[_ShellCall]) -> bool:
+def _provisioning_block(block: ExecutionBlock, calls: Sequence[_ShellCall]) -> bool:
     if block.context != "script":
         return False
     commands = {call.words[0] for call in calls if call.words}

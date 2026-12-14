@@ -11,7 +11,7 @@ from sarj_iac_lint import _hcl
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path, PurePath
 
 
@@ -97,7 +97,7 @@ def _validate_attributes(block: _hcl.Block) -> None:
         _validate_attributes(child)
 
 
-def _unique_object(pairs: list[tuple[str, JSONValue]]) -> dict[str, JSONValue]:
+def _unique_object(pairs: Sequence[tuple[str, JSONValue]]) -> dict[str, JSONValue]:
     result: dict[str, JSONValue] = {}
     for key, value in pairs:
         if key in result:
@@ -217,7 +217,7 @@ def _declarations(
 def _body(
     kind: str,
     labels: tuple[str, ...],
-    values: dict[str, JSONValue],
+    values: Mapping[str, JSONValue],
     path: _JSONPath,
     context: _JSONContext,
     *,

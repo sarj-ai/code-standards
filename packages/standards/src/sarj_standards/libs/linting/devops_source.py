@@ -50,7 +50,7 @@ from sarj_standards.libs.yaml_boundary import parse_yaml
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from sarj_standards.libs.linting.devops_tools import NativeTool
     from sarj_standards.libs.linting.policy import Policy
@@ -686,7 +686,7 @@ def _records(
     return [_table(item) for item in value]
 
 
-def _text(value: dict[object, object], key: str) -> str:
+def _text(value: Mapping[object, object], key: str) -> str:
     item = value.get(key)
     if not isinstance(item, str) or not item:
         message = f"Native tool output requires nonempty string {key}"
@@ -694,7 +694,7 @@ def _text(value: dict[object, object], key: str) -> str:
     return item
 
 
-def _integer(value: dict[object, object], key: str, *, minimum: int = 1) -> int:
+def _integer(value: Mapping[object, object], key: str, *, minimum: int = 1) -> int:
     item = value.get(key)
     if not isinstance(item, int) or isinstance(item, bool) or item < minimum:
         message = f"Native tool output requires integer {key} >= {minimum}"

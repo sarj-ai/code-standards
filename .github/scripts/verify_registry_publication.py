@@ -35,7 +35,7 @@ import typer
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 
 REPOSITORY = "sarj-ai/code-standards"
@@ -232,7 +232,9 @@ def _verify_pypi_file(  # sarj-noqa: SARJ023 -- one-file verification precedes t
     )
 
 
-def _pypi_provenance_matches(provenance: dict[str, JsonValue], artifact: Path, sha256: str, environment: str) -> bool:
+def _pypi_provenance_matches(
+    provenance: Mapping[str, JsonValue], artifact: Path, sha256: str, environment: str
+) -> bool:
     bundles = provenance.get("attestation_bundles")
     matching_publisher = False
     matching_subject = False

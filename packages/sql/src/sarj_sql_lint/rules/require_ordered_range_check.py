@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -132,7 +133,7 @@ class RequireOrderedRangeCheck(Rule):
         return findings
 
 
-def _range_pairs(columns: dict[str, exp.ColumnDef]) -> list[tuple[str, str]]:
+def _range_pairs(columns: Mapping[str, exp.ColumnDef]) -> list[tuple[str, str]]:
     pairs: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for low_name, high_name in _TEMPORAL_PAIRS:
@@ -167,7 +168,7 @@ def _compatible_orderable(low: exp.ColumnDef, high: exp.ColumnDef) -> bool:
     )
 
 
-def _has_joint_check(checks: list[exp.Expr], low_name: str, high_name: str) -> bool:
+def _has_joint_check(checks: Sequence[exp.Expr], low_name: str, high_name: str) -> bool:
     return any(
         check_references_column(check, low_name) and check_references_column(check, high_name) for check in checks
     )

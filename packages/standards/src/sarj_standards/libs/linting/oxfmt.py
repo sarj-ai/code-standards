@@ -507,5 +507,5 @@ def _json_object(path: Path) -> dict[str, JsonValue]:
     return value
 
 
-def _without_schema(config: dict[str, JsonValue]) -> dict[str, JsonValue]:
+def _without_schema(config: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
     return {key: value for key, value in config.items() if key != "$schema"}

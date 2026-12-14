@@ -154,10 +154,10 @@ def sync_ledger(root: Path, *, check: bool, writer: Callable[[Path, str], None] 
 
 
 def _append_removed_entries(
-    old_rules: dict[str, JsonValue],
-    old_codes: dict[str, JsonValue],
-    rules: dict[str, list[str]],
-    codes: dict[str, list[str]],
+    old_rules: Mapping[str, JsonValue],
+    old_codes: Mapping[str, JsonValue],
+    rules: Mapping[str, list[str]],
+    codes: Mapping[str, list[str]],
     *,
     retired: list[dict[str, JsonValue]],
     known: set[str],

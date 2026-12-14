@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -102,7 +103,7 @@ class SubshellMaskedPipelineFailure(Rule):
                 return []
 
 
-def _scope_findings(path: Path, statements: list[JsonValue]) -> list[Finding]:
+def _scope_findings(path: Path, statements: Sequence[JsonValue]) -> list[Finding]:
     errexit = False
     producers: dict[str, int | None] = {}
     findings: list[Finding] = []
@@ -206,7 +207,7 @@ def _producer_status(body: JsonValue) -> int | None:
 
 
 def _pipeline_finding(
-    path: Path, reset: JsonValue, pipeline: JsonValue, producers: dict[str, int | None]
+    path: Path, reset: JsonValue, pipeline: JsonValue, producers: Mapping[str, int | None]
 ) -> Finding | None:
     if _arguments(_plain_command(reset)) != ("set", "+o", "pipefail"):
         return None

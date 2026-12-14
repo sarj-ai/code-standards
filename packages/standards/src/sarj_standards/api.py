@@ -1040,7 +1040,7 @@ def _analysis_inputs(
     return _with_tracked_terraform_tests(root, selected)
 
 
-def _with_tracked_terraform_tests(root: Path, selected: list[str]) -> list[str]:
+def _with_tracked_terraform_tests(root: Path, selected: Sequence[str]) -> list[str]:
     return list(dict.fromkeys((*selected, *diagnostic_baseline.tracked_terraform_test_paths(root))))
 
 
@@ -1085,7 +1085,7 @@ def _embedded_sql_pass(root: Path, *, files: Sequence[str], adopted: Manifest | 
 
 
 def _selected_external_analysis(
-    active_selected: list[str],
+    active_selected: Sequence[str],
     *,
     root: Path,
     selected_groups: GroupedPaths,
@@ -1171,7 +1171,7 @@ def _selected_external_capabilities(selection: RuleSelection, upstream_rules: Up
 def _with_library_policy(
     root: Path,
     native: AnalysisReport,
-    active_selected: list[str],
+    active_selected: Sequence[str],
     selection_policy: Policy,
     *,
     python_paths: Sequence[str] = (),
@@ -1210,8 +1210,8 @@ def _react_doctor_full_scan(adopted: Manifest | None, paths: Sequence[str] | Non
 
 def _selection_coverage(
     root: Path,
-    selected: list[str],
-    active_selected: list[str],
+    selected: Sequence[str],
+    active_selected: Sequence[str],
     selected_groups: GroupedPaths,
     rule_selection: RuleSelection | None,
     *,

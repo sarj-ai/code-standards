@@ -82,7 +82,7 @@ def translate(text: str) -> Translation:
 
 
 def _translate_entry(
-    entry: dict[str, JsonValue], ignores: list[str], overrides: list[JsonValue], notes: list[str]
+    entry: Mapping[str, JsonValue], ignores: list[str], overrides: list[JsonValue], notes: list[str]
 ) -> None:
     keys = entry.keys() - {"name"}
     if keys == {"ignores"}:

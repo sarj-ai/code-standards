@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 import re
 from typing import NamedTuple
 
@@ -133,7 +134,7 @@ def drop_table(tokens: list[Token]) -> TableKey | None:
     return None if parsed is None else parsed[0]
 
 
-def identifier(tokens: list[Token], cursor: int) -> tuple[TableKey, int] | None:
+def identifier(tokens: Sequence[Token], cursor: int) -> tuple[TableKey, int] | None:
     parts: list[str] = []
     while cursor < len(tokens):
         token = tokens[cursor]
@@ -153,7 +154,7 @@ def identifier(tokens: list[Token], cursor: int) -> tuple[TableKey, int] | None:
     return (tuple(parts), cursor) if parts else None
 
 
-def split_actions(tokens: list[Token]) -> list[list[Token]] | None:
+def split_actions(tokens: Sequence[Token]) -> list[list[Token]] | None:
     if not tokens:
         return None
     actions: list[list[Token]] = []
@@ -204,7 +205,7 @@ def is_identifier_token(token: Token) -> bool:
     return token.quoted or _WORD.fullmatch(token.text) is not None
 
 
-def matching_paren(tokens: list[Token], opening: int) -> int | None:
+def matching_paren(tokens: Sequence[Token], opening: int) -> int | None:
     depth = 0
     for index in range(opening, len(tokens)):
         if tokens[index].text == "(":
@@ -216,7 +217,7 @@ def matching_paren(tokens: list[Token], opening: int) -> int | None:
     return None
 
 
-def top_level_tokens(tokens: list[Token]) -> list[Token]:
+def top_level_tokens(tokens: Sequence[Token]) -> list[Token]:
     found: list[Token] = []
     depth = 0
     for token in tokens:
@@ -229,7 +230,7 @@ def top_level_tokens(tokens: list[Token]) -> list[Token]:
     return found
 
 
-def consume(tokens: list[Token], cursor: int, expected: str) -> bool:
+def consume(tokens: Sequence[Token], cursor: int, expected: str) -> bool:
     return cursor < len(tokens) and not tokens[cursor].quoted and tokens[cursor].text.upper() == expected
 
 

@@ -88,7 +88,7 @@ _SESSION_RULES = MappingProxyType(
 )
 
 
-def _expand_paths(paths: list[Path]) -> list[Path]:
+def _expand_paths(paths: Sequence[Path]) -> list[Path]:
     out: list[Path] = []
     for p in paths:
         try:
@@ -106,7 +106,7 @@ def _expand_paths(paths: list[Path]) -> list[Path]:
     return out
 
 
-def _suppression_comments(path: Path, source: str, lines: list[str]) -> Mapping[int, str]:
+def _suppression_comments(path: Path, source: str, lines: Sequence[str]) -> Mapping[int, str]:
     if "sarj-noqa" not in source.casefold():
         return {}
     if path.suffix.lower() in {".yaml", ".yml"}:
@@ -116,7 +116,7 @@ def _suppression_comments(path: Path, source: str, lines: list[str]) -> Mapping[
 
 def _check(
     rule_names: Sequence[str],
-    paths: list[Path],
+    paths: Sequence[Path],
     *,
     sources: SourceCatalog | None = None,
     guard_contracts: GuardContracts | None = None,
@@ -274,7 +274,7 @@ def _covered_by_guard_ban(diagnostic: Diagnostic, guards: Sequence[Block]) -> bo
 
 def analyze(
     rule_ids: Sequence[str],  # sarj-noqa: SARJ093 -- Public parsing boundary accepts raw names.
-    paths: list[Path],
+    paths: Sequence[Path],
     *,
     sources: SourceCatalog | None = None,
     guard_contracts: GuardContracts | None = None,
@@ -300,7 +300,7 @@ def _baseline_path(  # sarj-noqa: SARJ760 -- sarj-iac-lint does not depend on sa
         return str(path)
 
 
-def baseline_counts(diags: list[Diagnostic], *, root: Path | None = None) -> dict[str, dict[str, int]]:
+def baseline_counts(diags: Sequence[Diagnostic], *, root: Path | None = None) -> dict[str, dict[str, int]]:
     normalize_path = lru_cache(maxsize=1)(partial(_baseline_path, root=root))
     counts: dict[str, dict[str, int]] = {}
     for d in diags:
@@ -329,8 +329,8 @@ def read_baseline(path: Path) -> dict[str, dict[str, int]]:
 
 
 def apply_baseline(
-    diags: list[Diagnostic],
-    baseline: dict[str, dict[str, int]],
+    diags: Sequence[Diagnostic],
+    baseline: Mapping[str, dict[str, int]],
     *,
     root: Path | None = None,
 ) -> list[Diagnostic]:

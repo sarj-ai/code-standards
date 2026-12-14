@@ -3391,7 +3391,7 @@ def redact_message(value: str, root: Path) -> str:
     return message[:_REDACTED_MESSAGE_CHARS]
 
 
-def _validate_mobsfscan_coverage(report: dict[str, object], root: Path, expected_paths: Sequence[str]) -> None:
+def _validate_mobsfscan_coverage(report: Mapping[str, object], root: Path, expected_paths: Sequence[str]) -> None:
     paths = _table(report.get("paths"), "mobsfscan paths")
     scanned_values = _array(paths.get("scanned"), "mobsfscan scanned paths")
     if any(not isinstance(value, str) or not value for value in scanned_values):

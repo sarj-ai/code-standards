@@ -1,5 +1,6 @@
 from __future__ import annotations  # ruff: ignore[implicit-namespace-package] -- standalone CI entry point.
 
+from collections.abc import Mapping
 import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- bounded Git reads on the trusted routing runner.
 import sys
@@ -51,7 +52,7 @@ def _normalized_document(revision: str, path: str) -> dict[str, object]:
     return {**document, "package": packages}
 
 
-def _without_version(document: dict[str, object]) -> dict[str, object]:
+def _without_version(document: Mapping[str, object]) -> dict[str, object]:
     if "version" not in document:
         key = "version"
         raise KeyError(key)

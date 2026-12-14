@@ -16,7 +16,7 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_su
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
     from types import UnionType
 
@@ -177,7 +177,7 @@ def _round_trip(expression: ast.expr, dump: _Dump) -> _RoundTrip | None:
             return None
 
 
-def _serializes(source: ast.expr, keywords: list[ast.keyword]) -> bool:
+def _serializes(source: ast.expr, keywords: Sequence[ast.keyword]) -> bool:
     match source:
         case ast.Call(func=ast.Attribute(attr="model_copy")):
             return True

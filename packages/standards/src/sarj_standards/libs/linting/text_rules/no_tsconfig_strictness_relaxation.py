@@ -14,7 +14,7 @@ from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, R
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from pydantic import JsonValue
 
@@ -102,7 +102,7 @@ class _OptionScanState:
         self.last_comment_end = end
 
     def record_string(
-        self, token: str, start: int, stack: list[_ContainerKind], option_lines: dict[str, PositiveInt]
+        self, token: str, start: int, stack: Sequence[_ContainerKind], option_lines: dict[str, PositiveInt]
     ) -> None:
         if stack and self.expect_key:
             container = stack[-1]

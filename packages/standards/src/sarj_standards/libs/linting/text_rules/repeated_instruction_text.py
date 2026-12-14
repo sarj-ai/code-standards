@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 import re
@@ -207,7 +208,7 @@ def _normalize(text: str) -> str:
     return _SPACES.sub(" ", _MARKUP.sub(" ", text)).strip().casefold().rstrip(".!?:;, ")
 
 
-def _sentence_units(block: list[tuple[int, str]]) -> list[_Unit]:
+def _sentence_units(block: Sequence[tuple[int, str]]) -> list[_Unit]:
     units: list[_Unit] = []
     for number, line in block:
         for sentence in _SENTENCE_END.split(_LIST_ITEM.sub("", line, count=1)):

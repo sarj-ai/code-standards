@@ -27,7 +27,7 @@ from sarj_python_lint.rules._state_machine_ast import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -466,7 +466,7 @@ def _plain_local_write(statement: ast.stmt) -> _LocalWrite | None:
             return None
 
 
-def _local_writes(function: _Method, initial: dict[str, ast.stmt]) -> dict[str, _LocalWrites]:
+def _local_writes(function: _Method, initial: Mapping[str, ast.stmt]) -> dict[str, _LocalWrites]:
     populated: dict[str, set[int]] = {name: set() for name in initial}
     cleared: dict[str, set[int]] = {name: set() for name in initial}
     plain: set[int] = set()
@@ -486,7 +486,7 @@ def _local_writes(function: _Method, initial: dict[str, ast.stmt]) -> dict[str, 
     }
 
 
-def _rebound_names(function: _Method, plain: set[int]) -> set[str]:
+def _rebound_names(function: _Method, plain: AbstractSet[int]) -> set[str]:
     rebound: set[str] = set()
     for node in ast.walk(function):
         match node:
@@ -533,7 +533,7 @@ def _class_finding(cls: ast.ClassDef) -> _Finding | None:
     return min(findings, key=lambda item: (item.node.lineno, item.node.col_offset), default=None)
 
 
-def _slot_pair_findings(cls: ast.ClassDef, methods: list[_Method], others: list[_Method]) -> Iterator[_Finding]:
+def _slot_pair_findings(cls: ast.ClassDef, methods: Sequence[_Method], others: list[_Method]) -> Iterator[_Finding]:
     slots = _none_slots(cls, methods)
     if len(slots) < _PAIR:
         return
@@ -567,7 +567,7 @@ def _first_population(methods: list[_Method], pair: frozenset[str]) -> ast.expr 
     return min(values, key=lambda value: (value.lineno, value.col_offset), default=None)
 
 
-def _flag_findings(cls: ast.ClassDef, methods: list[_Method], others: list[_Method]) -> Iterator[_Finding]:
+def _flag_findings(cls: ast.ClassDef, methods: Sequence[_Method], others: Sequence[_Method]) -> Iterator[_Finding]:
     initial = _initial_values(cls, methods)
     flags = sorted(attr for attr, value in initial.items() if _is_bool(value))
     payloads = sorted(attr for attr, value in initial.items() if _is_placeholder(value))
@@ -585,7 +585,7 @@ def _flag_findings(cls: ast.ClassDef, methods: list[_Method], others: list[_Meth
                 )
 
 
-def _initial_values(cls: ast.ClassDef, methods: list[_Method]) -> dict[str, ast.expr]:
+def _initial_values(cls: ast.ClassDef, methods: Sequence[_Method]) -> dict[str, ast.expr]:
     initial = {write.attr: write.value for write in dataclass_field_defaults(cls)}
     for method in methods:
         if method.name == "__init__":
@@ -610,7 +610,7 @@ def _is_placeholder(value: ast.expr) -> bool:
             return False
 
 
-def _block_assignments(methods: list[_Method], attrs: frozenset[str]) -> list[dict[str, ast.expr | None]]:
+def _block_assignments(methods: Sequence[_Method], attrs: frozenset[str]) -> list[dict[str, ast.expr | None]]:
     assignments: list[dict[str, ast.expr | None]] = []
     for write in _block_writes(methods, attrs):
         if not assignments or write.block != len(assignments) - 1:
@@ -619,7 +619,7 @@ def _block_assignments(methods: list[_Method], attrs: frozenset[str]) -> list[di
     return [written for written in assignments if written]
 
 
-def _moves_with_flag(blocks: list[dict[str, ast.expr | None]], flag: str, payload: str) -> bool:
+def _moves_with_flag(blocks: Sequence[dict[str, ast.expr | None]], flag: str, payload: str) -> bool:
     sets = 0
     for written in blocks:
         if flag not in written and written.get(payload) is None:
@@ -634,7 +634,7 @@ def _moves_with_flag(blocks: list[dict[str, ast.expr | None]], flag: str, payloa
     return sets > 0
 
 
-def _guarded_read(methods: list[_Method], flag: str, payload: str) -> ast.expr | ast.stmt | None:
+def _guarded_read(methods: Sequence[_Method], flag: str, payload: str) -> ast.expr | ast.stmt | None:
     reads: list[ast.expr | ast.stmt] = []
     for method in methods:
         reads.extend(
@@ -669,7 +669,7 @@ def _guards(test: ast.expr, branches: list[ast.stmt] | list[ast.expr], flag: str
     )
 
 
-def _paired_slots(writes: dict[str, _Writes]) -> list[_Pair]:
+def _paired_slots(writes: Mapping[str, _Writes]) -> list[_Pair]:
     return [
         _Pair(first, second)
         for first, second in combinations(sorted(writes), _PAIR)
@@ -677,12 +677,12 @@ def _paired_slots(writes: dict[str, _Writes]) -> list[_Pair]:
     ]
 
 
-def _expressions(methods: list[_Method]) -> Iterator[ast.expr]:
+def _expressions(methods: Sequence[_Method]) -> Iterator[ast.expr]:
     for method in methods:
         yield from scope_expressions(method.body)
 
 
-def _none_slots(cls: ast.ClassDef, methods: list[_Method]) -> frozenset[str]:
+def _none_slots(cls: ast.ClassDef, methods: Sequence[_Method]) -> frozenset[str]:
     slots = {write.attr for write in dataclass_field_defaults(cls) if is_none(write.value)}
     for method in methods:
         if method.name == "__init__":
@@ -702,7 +702,7 @@ class _SlotWrite(NamedTuple):
     value: ast.expr | None
 
 
-def _slot_writes(methods: list[_Method], slots: frozenset[str]) -> dict[str, _Writes]:
+def _slot_writes(methods: Sequence[_Method], slots: frozenset[str]) -> dict[str, _Writes]:
     populated: dict[str, set[int]] = {slot: set() for slot in slots}
     cleared: dict[str, set[str]] = {slot: set() for slot in slots}
     augmented: set[str] = set()
@@ -719,7 +719,7 @@ def _slot_writes(methods: list[_Method], slots: frozenset[str]) -> dict[str, _Wr
     }
 
 
-def _block_writes(methods: list[_Method], slots: frozenset[str]) -> Iterator[_SlotWrite]:
+def _block_writes(methods: Sequence[_Method], slots: frozenset[str]) -> Iterator[_SlotWrite]:
     blocks = ((method, block) for method in methods for block in statement_blocks(method.body))
     for block_id, (method, block) in enumerate(blocks):
         for statement in block:
@@ -748,7 +748,7 @@ def _joint_check(expression: ast.expr, first: str, second: str) -> ast.expr | No
             return None
 
 
-def _narrows_twin(values: list[ast.expr], narrowed: str, other: str) -> bool:
+def _narrows_twin(values: Sequence[ast.expr], narrowed: str, other: str) -> bool:
     present = [value for value in values if self_is_not_none(value, frozenset({other})) == other]
     return bool(present) and any(value not in present and _reads_self(value, narrowed) for value in values)
 

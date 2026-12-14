@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 import re
@@ -339,7 +340,7 @@ def _source_calls(sql: str, dialect: str) -> tuple[_SourceCall, ...]:
     return tuple(sorted(calls, key=lambda call: call.name_start))
 
 
-def _call_at(tokens: list[Token], opening: int, end: int, sql: str, statement_start: int) -> _SourceCall | None:
+def _call_at(tokens: Sequence[Token], opening: int, end: int, sql: str, statement_start: int) -> _SourceCall | None:
     if opening == 0:
         return None
     token = tokens[opening - 1]

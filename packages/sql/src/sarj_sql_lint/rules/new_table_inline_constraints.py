@@ -45,7 +45,7 @@ _UNIQUE_INDEX_PREFIX_TOKENS = 3
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
 
@@ -285,7 +285,7 @@ def _track_creation(statement: Statement, fresh: dict[TableKey, _FreshTable]) ->
 
 def _has_inline_candidate(
     statement: Statement,
-    fresh: dict[TableKey, _FreshTable],
+    fresh: Mapping[TableKey, _FreshTable],
     definitions: dict[tuple[int, TableKey], tuple[_Definition, ...]],
     consumers: _IndexConsumers,
 ) -> bool:
@@ -309,7 +309,7 @@ def _inline_action(
     action: list[Token],
     origin: _FreshTable,
     section: int,
-    definitions: dict[tuple[int, TableKey], tuple[_Definition, ...]],
+    definitions: Mapping[tuple[int, TableKey], tuple[_Definition, ...]],
 ) -> bool:
     if not consume(action, 0, "ADD"):
         return False
@@ -346,7 +346,7 @@ def _inline_foreign_key(
     origin: _FreshTable,
     *,
     section: int,
-    definitions: dict[tuple[int, TableKey], tuple[_Definition, ...]],
+    definitions: Mapping[tuple[int, TableKey], tuple[_Definition, ...]],
 ) -> bool:
     columns = _column_list(action, cursor + 2)
     if columns is None or not columns[0] <= origin.columns:
@@ -366,7 +366,7 @@ def _reference_precedes_origin(
     target: TableKey,
     origin: _FreshTable,
     section: int,
-    definitions: dict[tuple[int, TableKey], tuple[_Definition, ...]],
+    definitions: Mapping[tuple[int, TableKey], tuple[_Definition, ...]],
     referenced_columns: frozenset[str] | None,
 ) -> bool:
     return not any(

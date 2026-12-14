@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from configparser import ConfigParser, Error as ConfigParserError
 from dataclasses import dataclass
 from fnmatch import fnmatch, fnmatchcase
@@ -190,7 +191,7 @@ def _ini_settings(name: str, source: str) -> _Settings | None:
     return _settings(values)
 
 
-def _settings(mapping: dict[str, JsonValue]) -> _Settings | None:
+def _settings(mapping: Mapping[str, JsonValue]) -> _Settings | None:
     testpaths = _words(mapping.get("testpaths"))
     if not testpaths:
         return None

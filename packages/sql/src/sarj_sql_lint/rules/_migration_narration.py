@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -113,7 +114,7 @@ def _comment_groups(source: str) -> list[list[SourceComment]]:
     return groups
 
 
-def _continues_group(source_lines: list[str], previous: SourceComment, current: SourceComment) -> bool:
+def _continues_group(source_lines: Sequence[str], previous: SourceComment, current: SourceComment) -> bool:
     return (
         not current.block
         and not previous.block
@@ -123,13 +124,13 @@ def _continues_group(source_lines: list[str], previous: SourceComment, current: 
     )
 
 
-def is_standalone_comment(source_lines: list[str], comment: SourceComment) -> bool:
+def is_standalone_comment(source_lines: Sequence[str], comment: SourceComment) -> bool:
     if comment.line < 1 or comment.line > len(source_lines):
         return False
     return not source_lines[comment.line - 1][: comment.column - 1].strip()
 
 
-def _narrative_runs(group: list[SourceComment], executable_lines: frozenset[int]) -> list[list[_CommentLine]]:
+def _narrative_runs(group: Sequence[SourceComment], executable_lines: frozenset[int]) -> list[list[_CommentLine]]:
     findings: list[list[_CommentLine]] = []
     candidate: list[_CommentLine] = []
     for line in (item for comment in group for item in _comment_lines(comment)):

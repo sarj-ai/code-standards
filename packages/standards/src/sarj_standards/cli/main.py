@@ -370,7 +370,7 @@ def cmd_doctor(args: _Args) -> int:
     return _report_doctor(args, root, findings, repair_status)
 
 
-def _report_doctor(args: _Args, root: Path, findings: list[doctor.Finding], repair_status: int) -> int:
+def _report_doctor(args: _Args, root: Path, findings: Sequence[doctor.Finding], repair_status: int) -> int:
     from sarj_standards.libs.adoption import doctor  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
     repair = args.repair
@@ -469,7 +469,7 @@ def _repair_full_adoption(root: Path, *, install: bool) -> int:
     )
 
 
-def _without_install_findings(findings: list[doctor.Finding]) -> list[doctor.Finding]:
+def _without_install_findings(findings: Sequence[doctor.Finding]) -> list[doctor.Finding]:
     from sarj_standards.libs.adoption import doctor, upgrade  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
     return [
@@ -490,7 +490,7 @@ def _without_install_findings(findings: list[doctor.Finding]) -> list[doctor.Fin
 
 
 def _print_doctor_findings(
-    root: Path, findings: list[doctor.Finding], drifted: int, warned: int, *, unadopted: bool
+    root: Path, findings: Sequence[doctor.Finding], drifted: int, warned: int, *, unadopted: bool
 ) -> None:
     from sarj_standards.libs.adoption import doctor  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
@@ -668,7 +668,7 @@ def _prepare_update_manifest(root: Path, *, check: bool) -> bool | None:
 
 
 def _update_preflight(
-    plan: upgrade.UpgradePlan, preflight_findings: list[doctor.Finding], *, preserve_baselines: bool = False
+    plan: upgrade.UpgradePlan, preflight_findings: Sequence[doctor.Finding], *, preserve_baselines: bool = False
 ) -> bool:
     from sarj_standards.libs.adoption import upgrade  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
@@ -697,7 +697,7 @@ def _update_preflight(
 
 
 def _preview_update(
-    root: Path, plan: upgrade.UpgradePlan, preflight_findings: list[doctor.Finding], preview: str
+    root: Path, plan: upgrade.UpgradePlan, preflight_findings: Sequence[doctor.Finding], preview: str
 ) -> int:
     from sarj_standards.libs.adoption import doctor  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
@@ -723,7 +723,7 @@ def _apply_update(
     args: _Args,
     root: Path,
     plan: upgrade.UpgradePlan,
-    preflight_findings: list[doctor.Finding],
+    preflight_findings: Sequence[doctor.Finding],
     preview: str,
     *,
     migrated_legacy: bool,
@@ -750,7 +750,7 @@ def _apply_update(
     return _update_postflight(root, skipped_commands, no_install=args.no_install)
 
 
-def _update_postflight(root: Path, skipped_commands: list[lifecycle.Command], *, no_install: bool) -> int:
+def _update_postflight(root: Path, skipped_commands: Sequence[lifecycle.Command], *, no_install: bool) -> int:
     from sarj_standards.libs.adoption import doctor  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
     postflight_findings = doctor.diagnose(root)
@@ -769,8 +769,8 @@ def _update_postflight(root: Path, skipped_commands: list[lifecycle.Command], *,
 
 def _report_updated(
     root: Path,
-    postflight_findings: list[doctor.Finding],
-    skipped_commands: list[lifecycle.Command],
+    postflight_findings: Sequence[doctor.Finding],
+    skipped_commands: Sequence[lifecycle.Command],
     *,
     no_install: bool,
 ) -> int:
@@ -2090,7 +2090,7 @@ def _check_staged_adoption_health(
     return 1 if drifted else 0
 
 
-def _emit_staged_adoption_health(args: _Args, root: Path, drifted: list[doctor.Finding]) -> int:
+def _emit_staged_adoption_health(args: _Args, root: Path, drifted: Sequence[doctor.Finding]) -> int:
     from sarj_standards.libs.diagnostics import (  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
         Completion,
         Diagnostic,
@@ -2824,7 +2824,7 @@ def _baseline_scan_rules(args: _Args) -> _BaselineScanRules:
 
 
 def _baseline_upstream_typescript_report(
-    args: _Args, root: Path, selected: list[str] | None, trust: str
+    args: _Args, root: Path, selected: Sequence[str] | None, trust: str
 ) -> AnalysisReport:
     from sarj_standards.libs.linting.external import UpstreamRules  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting.external only when this selected operation executes.
 
