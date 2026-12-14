@@ -164,6 +164,51 @@ async def all_rows(store: Store, owner: str) -> list[Row]:
         after = (page[-1].created_at, page[-1].id)
 """
 
+_CLEARED_MATCH = """\
+class PauseMeter:
+    def __init__(self) -> None:
+        self._gap: float | None = None
+        self._raw_gap: float | None = None
+
+    def record(self, raw: float, *, held: float) -> None:
+        self._raw_gap = raw
+        self._gap = raw - held
+
+    def last_gap(self) -> float | None:
+        return self._gap
+
+    def last_raw_gap(self) -> float | None:
+        return self._raw_gap
+
+    def reset(self) -> None:
+        self._gap = None
+        self._raw_gap = None
+"""
+
+_CLEARED_NO_MATCH = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class _Gap:
+    raw: float
+    held: float
+
+
+class PauseMeter:
+    def __init__(self) -> None:
+        self._gap: _Gap | None = None
+
+    def record(self, raw: float, *, held: float) -> None:
+        self._gap = _Gap(raw, held)
+
+    def last_gap(self) -> float | None:
+        return self._gap.raw - self._gap.held if self._gap is not None else None
+
+    def reset(self) -> None:
+        self._gap = None
+"""
+
 type _Method = ast.FunctionDef | ast.AsyncFunctionDef
 
 _PAIR = 2
@@ -219,6 +264,12 @@ class PreferOptionalSlotComposite(Rule):
                 "beside another operand reading `self.<a>`, or an `or` chain with `self.<a> is None` and "
                 "`self.<b> is None`. Lazily initialized dependencies that are never tested together are not "
                 "reported. One diagnostic per class, on the first joint check. Tests and generated files are skipped."
+            ),
+            (
+                "A pair that is never re-checked jointly is still reported when both slots are also reset to `None` "
+                "together in the same methods outside `__init__`: a value that is set and cleared as a unit is one "
+                "optional value, unlike a lazily built dependency that is never cleared. It is reported on the first "
+                "value assigned to either slot."
             ),
             (
                 "A `bool` flag also pairs with a slot initialized to `None`, `0`, `0.0` or an empty string when, "
@@ -279,6 +330,24 @@ class PreferOptionalSlotComposite(Rule):
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"app/rows.py": _LOCAL_NO_MATCH},
                 focus_path="app/rows.py",
+                expected_count=0,
+                public=True,
+            ),
+            "slots-set-and-cleared-together": RuleExample(
+                scenario="optional-slot-lifecycle",
+                title="A pause and its raw length are set together and cleared together",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/pause.py": _CLEARED_MATCH},
+                focus_path="app/pause.py",
+                expected_count=1,
+                public=True,
+            ),
+            "one-optional-record": RuleExample(
+                scenario="optional-slot-lifecycle",
+                title="One optional frozen record holds the pause and is cleared in one statement",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/pause.py": _CLEARED_NO_MATCH},
+                focus_path="app/pause.py",
                 expected_count=0,
                 public=True,
             ),
@@ -468,15 +537,34 @@ def _slot_pair_findings(cls: ast.ClassDef, methods: list[_Method], others: list[
     slots = _none_slots(cls, methods)
     if len(slots) < _PAIR:
         return
-    pairs = _paired_slots(_slot_writes(others, slots))
+    writes = _slot_writes(others, slots)
+    pairs = _paired_slots(writes)
+    checked: set[_Pair] = set()
     for expression in _expressions(others):
-        for first, second in pairs:
-            if (node := _joint_check(expression, first, second)) is not None:
+        for pair in pairs:
+            if (node := _joint_check(expression, pair.first, pair.second)) is not None:
+                checked.add(pair)
                 yield _Finding(
                     node,
-                    f"always sets `self.{first}` and `self.{second}` together but re-checks them separately. Hold "
-                    "both in one optional frozen value so a half-set pair cannot exist.",
+                    f"always sets `self.{pair.first}` and `self.{pair.second}` together but re-checks them "
+                    "separately. Hold both in one optional frozen value so a half-set pair cannot exist.",
                 )
+    for first, second in (pair for pair in pairs if pair not in checked):
+        cleared = writes[first].cleared
+        if cleared and (node := _first_population(others, frozenset({first, second}))) is not None:
+            yield _Finding(
+                node,
+                f"sets `self.{first}` and `self.{second}` in the same statements and clears both in "
+                f"`{min(cleared)}`, so they are one optional value split in two. Hold them in one optional frozen "
+                "value set and cleared in one statement so a half-set pair cannot exist.",
+            )
+
+
+def _first_population(methods: list[_Method], pair: frozenset[str]) -> ast.expr | None:
+    values = [
+        write.value for write in _block_writes(methods, pair) if write.value is not None and not is_none(write.value)
+    ]
+    return min(values, key=lambda value: (value.lineno, value.col_offset), default=None)
 
 
 def _flag_findings(cls: ast.ClassDef, methods: list[_Method], others: list[_Method]) -> Iterator[_Finding]:
