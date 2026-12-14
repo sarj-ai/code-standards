@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-presence-mirror-flag"),
+        module="sarj_python_lint.rules.no_presence_mirror_flag",
+        class_name="NoPresenceMirrorFlag",
+        code="SARJ744",
+        description="Derive a bool field that every construction fills from a sibling field's presence.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-carrier-slot-compared-to-nominal"),
         module="sarj_python_lint.rules.carrier_slot_comparison",
         class_name="NoCarrierSlotComparedToNominal",

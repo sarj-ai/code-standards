@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "37c07523aa426ca6ffcdfcc5cb2f9dd6ace35d60dbdcb01e46f322467addd6eb",
-  "cliSha256": "87e88fbdca8d73c5e9e1f371ecdccb1f77f9f3429bc738bdd3c24b67f10480d1",
+  "catalogSha256": "2c9ba6ba7c39f20829618fbd5e53022fcba09cfa0a2fe96e17d17dfef22c5bc5",
+  "cliSha256": "264d49b65edba91294a17172c4d29fd47c9ddbb1aa02d317de3c5353fc58966d",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -25875,6 +25875,45 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Public function returns a positional record"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-presence-mirror-flag": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/policy.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Candidate:\n    phone_number: str\n    route_id: str | None = None\n\n    @property\n    def has_route(self) -> bool:\n        return self.route_id is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/policy.py",
+          "id": "derived-presence",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The record derives the flag from the route"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/build.py",
+              "source": "from app.policy import Candidate\n\n\ndef candidate(phone_number: str, route_id: str | None) -> Candidate:\n    return Candidate(\n        phone_number=phone_number, has_route=route_id is not None, route_id=route_id\n    )\n"
+            },
+            {
+              "path": "app/policy.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Candidate:\n    phone_number: str\n    has_route: bool\n    route_id: str | None = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/policy.py",
+          "id": "presence-mirror",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The builder stores whether the route is set next to the route"
         }
       ],
       "optionsSchemaSource": null
