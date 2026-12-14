@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -236,7 +237,7 @@ def _called_once(init: ast.FunctionDef, receiver: str, call: ast.Call, statement
             return None
 
 
-def _held(init: ast.FunctionDef, receiver: str, values: list[ast.expr]) -> bool:
+def _held(init: ast.FunctionDef, receiver: str, values: Sequence[ast.expr]) -> bool:
     arguments = init.args
     parameters = {argument.arg for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)}
     return all(

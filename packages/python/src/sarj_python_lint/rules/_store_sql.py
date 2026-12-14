@@ -13,7 +13,7 @@ from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import p
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -87,7 +87,7 @@ def recover_store_queries(context: PythonFileContext) -> Iterator[StoreQuery]:
 
 
 def _forwarded_query(
-    call: ast.Call, wrappers: dict[tuple[ast.ClassDef, str], tuple[int, str]], context: PythonFileContext
+    call: ast.Call, wrappers: Mapping[tuple[ast.ClassDef, str], tuple[int, str]], context: PythonFileContext
 ) -> Iterator[StoreQuery]:
     if (
         not isinstance(call.func, ast.Attribute)
@@ -114,7 +114,7 @@ def _execution_argument(call: ast.Call) -> ast.expr | None:
 
 
 def _query_wrappers(
-    calls: list[ast.Call], context: PythonFileContext
+    calls: Sequence[ast.Call], context: PythonFileContext
 ) -> dict[tuple[ast.ClassDef, str], tuple[int, str]]:
     wrappers: dict[tuple[ast.ClassDef, str], tuple[int, str]] = {}
     if not calls:

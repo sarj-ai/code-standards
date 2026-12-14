@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 import math
 from typing import TYPE_CHECKING, final, override
@@ -186,7 +187,7 @@ def _or_rejected_values(context: PythonFileContext, expression: ast.BoolOp) -> l
     return checked
 
 
-def _comparison_uses_origin(context: PythonFileContext, comparison: ast.Compare, origins: set[str]) -> bool:
+def _comparison_uses_origin(context: PythonFileContext, comparison: ast.Compare, origins: AbstractSet[str]) -> bool:
     return any(value_origin(context, operand) in origins for operand in [comparison.left, *comparison.comparators])
 
 

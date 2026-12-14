@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -423,7 +423,7 @@ def _has_hook_token(source: str) -> bool:
 
 
 def _collect_hooks(
-    statements: list[ast.stmt], hooks: list[_Hook], imports: ImportIndex, *, in_class: bool, prop_unshadowed: bool
+    statements: Sequence[ast.stmt], hooks: list[_Hook], imports: ImportIndex, *, in_class: bool, prop_unshadowed: bool
 ) -> None:
     for statement in statements:
         if type(statement) not in _NESTING_STATEMENTS:

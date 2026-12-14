@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
@@ -190,7 +190,7 @@ def _collect_module_bindings(node: ast.AST, names: set[str]) -> None:
         _collect_module_bindings(child, names)
 
 
-def _collect_comprehension_bindings(generators: list[ast.comprehension], names: set[str]) -> None:
+def _collect_comprehension_bindings(generators: Sequence[ast.comprehension], names: set[str]) -> None:
     for generator in generators:
         _collect_module_bindings(generator.iter, names)
         for condition in generator.ifs:
@@ -215,7 +215,7 @@ def _is_type_checking_guard(node: ast.expr) -> bool:
     )
 
 
-def _collect_import_candidates(statements: list[ast.stmt], candidates: dict[str, set[_ImportTarget]]) -> None:
+def _collect_import_candidates(statements: Sequence[ast.stmt], candidates: dict[str, set[_ImportTarget]]) -> None:
     for statement in statements:
         match statement:
             case ast.Import(names=names):

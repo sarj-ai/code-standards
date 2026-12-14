@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import TYPE_CHECKING
@@ -88,7 +89,7 @@ class _Analyzer:
         self.locally_bound: set[str] = locally_bound
         self.externally_bound: set[str] = externally_bound
 
-    def block(self, statements: list[ast.stmt], states: list[_State]) -> _Flow:
+    def block(self, statements: Sequence[ast.stmt], states: list[_State]) -> _Flow:
         flow = _Flow(active=states)
         for statement in statements:
             next_states: list[_State] = []
@@ -154,7 +155,7 @@ class _Analyzer:
 
     def _detach_imports(
         self,
-        aliases: list[ast.alias],
+        aliases: Sequence[ast.alias],
         state: _State,
         *,
         from_import: bool,
@@ -200,7 +201,7 @@ class _Analyzer:
                 pass
         return _Flow(active=[state])
 
-    def _plain_assignment(self, targets: list[ast.expr], value: ast.expr, state: _State) -> None:
+    def _plain_assignment(self, targets: Sequence[ast.expr], value: ast.expr, state: _State) -> None:
         self.escape_expression(value, state)
         if any(not isinstance(target, ast.Name) for target in targets):
             self.escape_loaded_records(value, state)
@@ -209,7 +210,7 @@ class _Analyzer:
         for target in targets:
             self.assign(target, value, state)
 
-    def _bind_static_assignment(self, targets: list[ast.expr], value: ast.expr, state: _State) -> bool:
+    def _bind_static_assignment(self, targets: Sequence[ast.expr], value: ast.expr, state: _State) -> bool:
         target_names = [target.id for target in targets if isinstance(target, ast.Name)]
         if not target_names or len(target_names) != len(targets):
             return False
@@ -259,7 +260,7 @@ class _Analyzer:
             handler_state.detach(handler.name)
         return self.block(handler.body, [handler_state])
 
-    def _apply_finally(self, finalbody: list[ast.stmt], flow: _Flow) -> None:
+    def _apply_finally(self, finalbody: Sequence[ast.stmt], flow: _Flow) -> None:
         has_suspended_return = bool(flow.returned)
         final_flow = self.block(finalbody, flow.active)
         flow.active = final_flow.active

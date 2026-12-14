@@ -9,7 +9,7 @@ from sarj_python_lint.rules._pydantic_field_contract import unique_members
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Set as AbstractSet
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -111,7 +111,7 @@ def nullable_outcome_diagnostics(context: PythonFileContext, code: str) -> list[
 
 
 def nullable_outcome_field(
-    model: ast.ClassDef, fields: dict[str, ast.AnnAssign], facts: AnnotationOrigins
+    model: ast.ClassDef, fields: Mapping[str, ast.AnnAssign], facts: AnnotationOrigins
 ) -> ast.AnnAssign | None:
     errors = [field for name, field in fields.items() if _failure_field(name, field.annotation, facts)]
     if not errors:
@@ -144,7 +144,7 @@ def _records(tree: ast.Module, facts: AnnotationOrigins, context: PythonFileCont
     return [model for model in classes if model.name in names]
 
 
-def _single_bases(classes: list[ast.ClassDef], records: set[str]) -> dict[str, str]:
+def _single_bases(classes: Sequence[ast.ClassDef], records: AbstractSet[str]) -> dict[str, str]:
     return {
         model.name: base.id
         for model in classes
@@ -155,7 +155,7 @@ def _single_bases(classes: list[ast.ClassDef], records: set[str]) -> dict[str, s
     }
 
 
-def _imported_records(candidates: set[str], context: PythonFileContext) -> set[str]:
+def _imported_records(candidates: AbstractSet[str], context: PythonFileContext) -> set[str]:
     project = context.session.project
     unit = project.unit(context.path) if project is not None else None
     if project is None or unit is None:
@@ -193,10 +193,10 @@ def _migrating(decorator: ast.expr) -> bool:
 
 def _legacy_reader(
     model: ast.ClassDef,
-    fields: dict[str, ast.AnnAssign],
-    migrated: set[tuple[str, str]],
+    fields: Mapping[str, ast.AnnAssign],
+    migrated: AbstractSet[tuple[str, str]],
     flagged: AbstractSet[str],
-    records: dict[str, dict[str, ast.AnnAssign]],
+    records: Mapping[str, dict[str, ast.AnnAssign]],
 ) -> bool:
     if any(
         isinstance(field.value, ast.Constant) and (name, field.value.value) in migrated
@@ -208,7 +208,7 @@ def _legacy_reader(
     return any(_upgrades(method, targets, errors) for method in model.body)
 
 
-def _upgrades(method: ast.stmt, targets: AbstractSet[str], errors: set[str]) -> bool:
+def _upgrades(method: ast.stmt, targets: AbstractSet[str], errors: AbstractSet[str]) -> bool:
     if not (isinstance(method, ast.FunctionDef) and isinstance(method.returns, ast.Name)):
         return False
     target = method.returns.id

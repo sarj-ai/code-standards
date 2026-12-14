@@ -18,7 +18,7 @@ from sarj_python_lint.rules._loguru import logger_imports_untouched
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -222,7 +222,7 @@ def _is_logging_call(node: ast.Call) -> bool:
     return is_logger_expr(func.value)
 
 
-def _unsafe_formatted_values(parts: list[ast.expr]) -> tuple[ast.expr, ...]:
+def _unsafe_formatted_values(parts: Sequence[ast.expr]) -> tuple[ast.expr, ...]:
     return tuple(
         part.value for part in parts if isinstance(part, ast.FormattedValue) and _is_raw_secret_reference(part.value)
     )

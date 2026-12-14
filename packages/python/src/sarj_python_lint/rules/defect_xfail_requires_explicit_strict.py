@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
@@ -167,11 +168,13 @@ def _rotting_bug_pins(tree: ast.Module, imports: ImportIndex) -> list[ast.Call]:
     return hits
 
 
-def _collected_functions(body: list[ast.stmt]) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+def _collected_functions(body: Sequence[ast.stmt]) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
     return [node for node in body if isinstance(node, _FUNC_NODES) and node.name.startswith("test")]
 
 
-def _rotting_markers(markers: list[ast.expr], imports: ImportIndex, xfail_aliases: frozenset[str]) -> list[ast.Call]:
+def _rotting_markers(
+    markers: Sequence[ast.expr], imports: ImportIndex, xfail_aliases: frozenset[str]
+) -> list[ast.Call]:
     if _has_nondeterministic_marker(markers, imports):
         return []
     return [
@@ -182,7 +185,7 @@ def _rotting_markers(markers: list[ast.expr], imports: ImportIndex, xfail_aliase
 
 
 def _rotting_param_markers(
-    decorators: list[ast.expr], imports: ImportIndex, xfail_aliases: frozenset[str]
+    decorators: Sequence[ast.expr], imports: ImportIndex, xfail_aliases: frozenset[str]
 ) -> list[ast.Call]:
     if _has_nondeterministic_marker(decorators, imports):
         return []
@@ -218,7 +221,7 @@ def _module_pytest_markers(tree: ast.Module, imports: ImportIndex, xfail_aliases
     )
 
 
-def _has_nondeterministic_marker(decorators: list[ast.expr], imports: ImportIndex) -> bool:
+def _has_nondeterministic_marker(decorators: Sequence[ast.expr], imports: ImportIndex) -> bool:
     return any(
         _pytest_marker_name(dec, imports) in _NONDETERMINISTIC_MARKERS or _is_property_based(dec, imports)
         for dec in decorators
@@ -310,7 +313,7 @@ def _is_environment_gated(dec: ast.Call, imports: ImportIndex) -> bool:
     return False
 
 
-def _is_fixture(decorators: list[ast.expr], imports: ImportIndex) -> bool:
+def _is_fixture(decorators: Sequence[ast.expr], imports: ImportIndex) -> bool:
     return any(
         imports.resolves(dec.func if isinstance(dec, ast.Call) else dec, sources=_PYTEST, symbol="fixture")
         for dec in decorators

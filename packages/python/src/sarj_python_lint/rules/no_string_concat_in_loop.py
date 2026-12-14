@@ -19,7 +19,7 @@ from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -517,7 +517,9 @@ def _looks_like_string(node: ast.AST) -> bool:
             return False
 
 
-def _collect_assignment_rebindings(targets: list[ast.expr], value: ast.expr, reassigns: dict[str, list[int]]) -> None:
+def _collect_assignment_rebindings(
+    targets: Sequence[ast.expr], value: ast.expr, reassigns: dict[str, list[int]]
+) -> None:
     for target in targets:
         for bound in _iter_binding_targets(target):
             if not _is_accumulation_assign(bound, value):

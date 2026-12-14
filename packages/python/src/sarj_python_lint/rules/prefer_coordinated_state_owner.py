@@ -21,7 +21,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -256,7 +256,7 @@ def _receivers(owner: ast.ClassDef) -> set[ast.arg]:
 
 
 def _operations(
-    nodes: list[ast.AST],
+    nodes: Sequence[ast.AST],
     fields: dict[str, tuple[ast.stmt, str]],
     receivers: set[ast.arg],
     context: PythonFileContext,
@@ -271,13 +271,13 @@ def _operations(
 
 
 def _receiver_escapes(
-    nodes: list[ast.AST],
+    nodes: Sequence[ast.AST],
     receivers: set[ast.arg],
     context: PythonFileContext,
     provenance: ResourceProvenance,
     *,
     owner: ast.ClassDef,
-    fields: dict[str, tuple[ast.stmt, str]],
+    fields: Mapping[str, tuple[ast.stmt, str]],
 ) -> bool:
     methods = {
         _attribute_identity(member.name, owner)
@@ -301,7 +301,7 @@ def _receiver_escapes(
     return False
 
 
-def _implicit_receiver_access(node: ast.AST, receivers: set[ast.arg], provenance: ResourceProvenance) -> bool:
+def _implicit_receiver_access(node: ast.AST, receivers: AbstractSet[ast.arg], provenance: ResourceProvenance) -> bool:
     match node:
         case ast.Attribute():
             return _reflective_attribute(node, provenance)
@@ -322,7 +322,7 @@ def _reflective_attribute(node: ast.Attribute, provenance: ResourceProvenance) -
     return owner is not None and len(_attribute_identity(node.attr, owner)) > _MAX_MANGLED_NAME_LENGTH
 
 
-def _ambiguous_receiver(node: ast.Name, receivers: set[ast.arg], provenance: ResourceProvenance) -> bool:
+def _ambiguous_receiver(node: ast.Name, receivers: AbstractSet[ast.arg], provenance: ResourceProvenance) -> bool:
     scope = provenance.scope(node)
     while scope is not None:
         bindings = provenance.bindings.get(scope, {}).get(node.id, ())
@@ -333,7 +333,7 @@ def _ambiguous_receiver(node: ast.Name, receivers: set[ast.arg], provenance: Res
 
 
 def _escaped_bound_method(
-    node: ast.Attribute, methods: set[str], context: PythonFileContext, owner: ast.ClassDef
+    node: ast.Attribute, methods: AbstractSet[str], context: PythonFileContext, owner: ast.ClassDef
 ) -> bool:
     if _attribute_identity(node.attr, owner) not in methods:
         return False
@@ -351,7 +351,7 @@ def _constructor_fields(
 
 
 def _groups(
-    nodes: list[ast.AST], operations: dict[ast.stmt, _Operation]
+    nodes: Sequence[ast.AST], operations: Mapping[ast.stmt, _Operation]
 ) -> dict[tuple[str, ...], list[tuple[_Operation, ...]]] | None:
     groups: dict[tuple[str, ...], list[tuple[_Operation, ...]]] = defaultdict(list)
     for method in (node for node in nodes if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)):
@@ -364,7 +364,7 @@ def _groups(
 
 
 def _mutation_windows(
-    block: list[ast.stmt], operations: dict[ast.stmt, _Operation]
+    block: Sequence[ast.stmt], operations: Mapping[ast.stmt, _Operation]
 ) -> Iterator[tuple[tuple[str, ...], tuple[_Operation, ...]]]:
     for index, statement in enumerate(block):
         first = operations.get(statement)
@@ -384,8 +384,8 @@ def _mutation_windows(
 def _evidence_finding(
     owner: ast.ClassDef,
     names: tuple[str, ...],
-    evidence: list[tuple[_Operation, ...]],
-    readers: dict[str, list[ast.expr]],
+    evidence: Sequence[tuple[_Operation, ...]],
+    readers: Mapping[str, list[ast.expr]],
     context: PythonFileContext,
 ) -> Diagnostic | None:
     assignments = [group[0] for group in evidence if group[0].kind == "write"]
@@ -438,7 +438,7 @@ def _fields(
 
 def _annotated_assignment(
     statement: ast.stmt,
-    annotations: dict[str, list[ast.expr]],
+    annotations: Mapping[str, list[ast.expr]],
     receivers: set[ast.arg],
     provenance: ResourceProvenance,
 ) -> _Initialization | None:
@@ -493,7 +493,7 @@ def _lexical_class(node: ast.AST, provenance: ResourceProvenance) -> ast.ClassDe
     return None
 
 
-def _field(node: ast.AST, receivers: set[ast.arg], provenance: ResourceProvenance) -> str | None:
+def _field(node: ast.AST, receivers: AbstractSet[ast.arg], provenance: ResourceProvenance) -> str | None:
     if (
         isinstance(node, ast.Attribute)
         and isinstance(node.value, ast.Name)
@@ -507,7 +507,7 @@ def _field(node: ast.AST, receivers: set[ast.arg], provenance: ResourceProvenanc
 
 def _operation(
     statement: ast.stmt,
-    fields: dict[str, tuple[ast.stmt, str]],
+    fields: Mapping[str, tuple[ast.stmt, str]],
     receivers: set[ast.arg],
     context: PythonFileContext,
     provenance: ResourceProvenance,
@@ -557,10 +557,10 @@ def _plain_pop(call: ast.Call) -> bool:
 
 
 def _uses(
-    nodes: list[ast.AST],
-    fields: dict[str, tuple[ast.stmt, str]],
+    nodes: Sequence[ast.AST],
+    fields: Mapping[str, tuple[ast.stmt, str]],
     receivers: set[ast.arg],
-    operations: dict[ast.stmt, _Operation],
+    operations: Mapping[ast.stmt, _Operation],
     context: PythonFileContext,
     *,
     provenance: ResourceProvenance,

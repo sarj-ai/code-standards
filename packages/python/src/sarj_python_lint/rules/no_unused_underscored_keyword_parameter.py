@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from itertools import chain
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, final, override
@@ -235,7 +236,7 @@ def _is_stub(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def _reads_dynamic_locals(
-    context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, body: list[ast.AST]
+    context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, body: Sequence[ast.AST]
 ) -> bool:
     local = ImportIndex.from_tree(ast.Module(body=[function, *function.body], type_ignores=[]))
     module = context.module_imports

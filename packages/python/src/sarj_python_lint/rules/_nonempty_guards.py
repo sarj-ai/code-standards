@@ -407,7 +407,7 @@ def _skip_docstring(body: list[ast.stmt]) -> list[ast.stmt]:
     return body
 
 
-def _unconditionally_yields(body: list[ast.stmt]) -> bool:
+def _unconditionally_yields(body: Sequence[ast.stmt]) -> bool:
     for stmt in body:
         if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Yield):
             return True
@@ -416,7 +416,7 @@ def _unconditionally_yields(body: list[ast.stmt]) -> bool:
     return False
 
 
-def _always_terminates(body: list[ast.stmt]) -> bool:
+def _always_terminates(body: Sequence[ast.stmt]) -> bool:
     if not body:
         return False
     match body[-1]:
@@ -428,7 +428,7 @@ def _always_terminates(body: list[ast.stmt]) -> bool:
             return False
 
 
-def _own_returns(body: list[ast.stmt]) -> list[ast.Return]:
+def _own_returns(body: Sequence[ast.stmt]) -> list[ast.Return]:
     returns: list[ast.Return] = []
     stack: list[ast.AST] = list(body)
     while stack:

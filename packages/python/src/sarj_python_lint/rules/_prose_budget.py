@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import io
 import re
@@ -183,14 +184,14 @@ def _extract_groups(path: Path, source: str, tree: ast.Module | None = None) -> 
     return out
 
 
-def _append_comment_run(run: list[tokenize.TokenInfo], groups: list[ProseGroup]) -> None:
+def _append_comment_run(run: Sequence[tokenize.TokenInfo], groups: list[ProseGroup]) -> None:
     bodies = [token.string.removeprefix("#").strip() for token in run]
     if any(_DIRECTIVE_RE.match(body) or _LICENSE_RE.search(body) for body in bodies):
         return
     groups.append(_comment_run(run))
 
 
-def _comment_run(run: list[tokenize.TokenInfo]) -> ProseGroup:
+def _comment_run(run: Sequence[tokenize.TokenInfo]) -> ProseGroup:
     return ProseGroup(
         line=run[0].start[0],
         col=run[0].start[1] + 1,
@@ -437,7 +438,7 @@ def _fully_typed(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 def _restates_type(
     raw: str,
     active: str,
-    annotations: dict[str, str],
+    annotations: Mapping[str, str],
     return_type: str | None,
     yield_type: str | None,
     *,

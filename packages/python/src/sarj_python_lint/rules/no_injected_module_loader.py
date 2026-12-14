@@ -19,7 +19,7 @@ from sarj_python_lint.rules.no_hidden_constructor_fallback import LocalBindingCo
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -178,7 +178,7 @@ def _ambiguous_loader_bindings(context: PythonFileContext, aliases: Mapping[str,
     )
 
 
-def _conflicting_loader_imports(context: PythonFileContext, sensitive_names: set[str]) -> bool:
+def _conflicting_loader_imports(context: PythonFileContext, sensitive_names: AbstractSet[str]) -> bool:
     for statement in context.nodes(ast.Import, ast.ImportFrom):
         if not _is_module_binding(statement, context):
             continue

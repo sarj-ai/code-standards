@@ -412,7 +412,7 @@ def _owner_keys(tree: ast.Module) -> dict[int, str]:
     return keys
 
 
-def _suppressed_on_docstring(source_lines: list[str], expression: ast.Expr, code: str) -> bool:
+def _suppressed_on_docstring(source_lines: Sequence[str], expression: ast.Expr, code: str) -> bool:
     end_line = expression.end_lineno or expression.lineno
     if end_line < 1 or end_line > len(source_lines):
         return False
@@ -518,8 +518,8 @@ def _dotted_name(node: ast.AST) -> str | None:
 def _resolve_owner(
     node: ast.AST,
     owners: frozenset[str],
-    aliases: dict[str, str],
-    owner_index: dict[str, tuple[str, ...]],
+    aliases: Mapping[str, str],
+    owner_index: Mapping[str, tuple[str, ...]],
 ) -> str | None:
     if "__doc__" in owners and _is_current_module_expression(node):
         return "__doc__"
@@ -537,7 +537,7 @@ def _resolve_owner(
 
 
 def _module_aliases(
-    tree: ast.Module, owners: frozenset[str], owner_index: dict[str, tuple[str, ...]], *, imports: dict[str, str]
+    tree: ast.Module, owners: frozenset[str], owner_index: Mapping[str, tuple[str, ...]], *, imports: Mapping[str, str]
 ) -> dict[str, str]:
     aliases: dict[str, str] = {}
     invalid: set[str] = set()
@@ -560,7 +560,7 @@ def _module_aliases(
     return aliases
 
 
-def _is_current_module_import(node: ast.AST, imports: dict[str, str]) -> bool:
+def _is_current_module_import(node: ast.AST, imports: Mapping[str, str]) -> bool:
     return (
         isinstance(node, ast.Call)
         and _resolve_imported_name(node.func, imports) == "importlib.import_module"
@@ -677,7 +677,7 @@ def _module_environment_before(tree: ast.Module, line: int) -> _ModuleEnvironmen
     return _ModuleEnvironment(imports, frozenset(shadowed))
 
 
-def _decorator_consumes_docstring(decorator: ast.expr, imports: dict[str, str], shadowed: frozenset[str]) -> bool:
+def _decorator_consumes_docstring(decorator: ast.expr, imports: Mapping[str, str], shadowed: frozenset[str]) -> bool:
     target = decorator.func if isinstance(decorator, ast.Call) else decorator
     dotted = _dotted_name(target)
     head = None if dotted is None else dotted.partition(".")[0]
@@ -720,10 +720,10 @@ def _livekit_uses_docstring(call: ast.Call) -> bool:
     )
 
 
-def _fastapi_docstring_consumers(tree: ast.Module, imports: dict[str, str]) -> frozenset[int]:
+def _fastapi_docstring_consumers(tree: ast.Module, imports: Mapping[str, str]) -> frozenset[int]:
     consumed: set[int] = set()
 
-    def visit(body: list[ast.stmt], inherited: dict[str, bool]) -> None:
+    def visit(body: Sequence[ast.stmt], inherited: Mapping[str, bool]) -> None:
         bindings = dict(inherited)
         for statement in body:
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -745,10 +745,10 @@ def _fastapi_docstring_consumers(tree: ast.Module, imports: dict[str, str]) -> f
     return frozenset(consumed)
 
 
-def _typer_docstring_consumers(tree: ast.Module, imports: dict[str, str]) -> frozenset[int]:
+def _typer_docstring_consumers(tree: ast.Module, imports: Mapping[str, str]) -> frozenset[int]:
     consumed: set[int] = set()
 
-    def visit(body: list[ast.stmt], inherited: dict[str, bool]) -> None:
+    def visit(body: Sequence[ast.stmt], inherited: Mapping[str, bool]) -> None:
         bindings = dict(inherited)
         for statement in body:
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -785,7 +785,7 @@ def _click_group_docstring_consumers(tree: ast.Module, imports: dict[str, str]) 
         visit(statement.body, bindings)
         bindings[statement.name] = group_decorator is not None
 
-    def visit(body: list[ast.stmt], inherited: dict[str, bool]) -> None:
+    def visit(body: Sequence[ast.stmt], inherited: Mapping[str, bool]) -> None:
         bindings = dict(inherited)
         for statement in body:
             if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -840,7 +840,7 @@ def _project_schema_docstring_consumers(
     )
 
 
-def _is_fastapi_receiver_value(node: ast.AST | None, bindings: dict[str, bool], imports: dict[str, str]) -> bool:
+def _is_fastapi_receiver_value(node: ast.AST | None, bindings: Mapping[str, bool], imports: Mapping[str, str]) -> bool:
     if isinstance(node, ast.Name):
         return bindings.get(node.id, False) or _resolve_imported_name(node, imports) in _FASTAPI_CONSTRUCTORS
     return isinstance(node, ast.Call) and (
@@ -849,7 +849,7 @@ def _is_fastapi_receiver_value(node: ast.AST | None, bindings: dict[str, bool], 
     )
 
 
-def _is_fastapi_route(decorator: ast.expr, bindings: dict[str, bool]) -> bool:
+def _is_fastapi_route(decorator: ast.expr, bindings: Mapping[str, bool]) -> bool:
     if not isinstance(decorator, ast.Call) or not isinstance(decorator.func, ast.Attribute):
         return False
     receiver = decorator.func.value
@@ -863,7 +863,7 @@ def _is_fastapi_route(decorator: ast.expr, bindings: dict[str, bool]) -> bool:
     return description is None or (isinstance(description, ast.Constant) and not description.value)
 
 
-def _is_typer_receiver_value(node: ast.AST | None, bindings: dict[str, bool], imports: dict[str, str]) -> bool:
+def _is_typer_receiver_value(node: ast.AST | None, bindings: Mapping[str, bool], imports: Mapping[str, str]) -> bool:
     if isinstance(node, ast.Name):
         return bindings.get(node.id, False) or _resolve_imported_name(node, imports) in _TYPER_CONSTRUCTORS
     return isinstance(node, ast.Call) and (
@@ -872,7 +872,7 @@ def _is_typer_receiver_value(node: ast.AST | None, bindings: dict[str, bool], im
     )
 
 
-def _is_typer_callback(decorator: ast.expr, bindings: dict[str, bool]) -> bool:
+def _is_typer_callback(decorator: ast.expr, bindings: Mapping[str, bool]) -> bool:
     if not isinstance(decorator, ast.Call) or not isinstance(decorator.func, ast.Attribute):
         return False
     receiver = decorator.func.value
@@ -884,12 +884,14 @@ def _is_typer_callback(decorator: ast.expr, bindings: dict[str, bool]) -> bool:
     )
 
 
-def _is_click_group_decorator(decorator: ast.expr, imports: dict[str, str]) -> bool:
+def _is_click_group_decorator(decorator: ast.expr, imports: Mapping[str, str]) -> bool:
     target = decorator.func if isinstance(decorator, ast.Call) else decorator
     return _resolve_imported_name(target, imports) == "click.group"
 
 
-def _is_click_group_receiver_value(node: ast.AST | None, bindings: dict[str, bool], imports: dict[str, str]) -> bool:
+def _is_click_group_receiver_value(
+    node: ast.AST | None, bindings: Mapping[str, bool], imports: Mapping[str, str]
+) -> bool:
     if isinstance(node, ast.Name):
         return bindings.get(node.id, False) or _resolve_imported_name(node, imports) in _CLICK_GROUP_CONSTRUCTORS
     return isinstance(node, ast.Call) and (
@@ -898,7 +900,7 @@ def _is_click_group_receiver_value(node: ast.AST | None, bindings: dict[str, boo
     )
 
 
-def _is_click_group_callback(decorator: ast.expr, bindings: dict[str, bool]) -> bool:
+def _is_click_group_callback(decorator: ast.expr, bindings: Mapping[str, bool]) -> bool:
     if not isinstance(decorator, ast.Call) or not isinstance(decorator.func, ast.Attribute):
         return False
     receiver = decorator.func.value
@@ -925,7 +927,7 @@ def _module_bound_names(tree: ast.Module) -> frozenset[str]:
     return frozenset(names)
 
 
-def _resolve_imported_name(node: ast.AST, imports: dict[str, str]) -> str | None:
+def _resolve_imported_name(node: ast.AST, imports: Mapping[str, str]) -> str | None:
     dotted = _dotted_name(node)
     if dotted is None:
         return None
@@ -1005,7 +1007,7 @@ def _update_module_environment(statement: ast.stmt, imports: dict[str, str], sha
 def _receiver_parameter_bindings(
     statement: ast.FunctionDef | ast.AsyncFunctionDef,
     nested: dict[str, bool],
-    imports: dict[str, str],
+    imports: Mapping[str, str],
     constructors: frozenset[str],
 ) -> None:
     for argument in (*statement.args.posonlyargs, *statement.args.args, *statement.args.kwonlyargs):
@@ -1018,7 +1020,7 @@ def _receiver_parameter_bindings(
         nested[statement.args.kwarg.arg] = False
 
 
-def _collect_inspect_modules(names: list[ast.alias], shadowed: frozenset[str], inspect_names: set[str]) -> None:
+def _collect_inspect_modules(names: Sequence[ast.alias], shadowed: frozenset[str], inspect_names: set[str]) -> None:
     for item in names:
         if item.name == "inspect" and (item.asname or item.name) not in shadowed:
             inspect_names.add(item.asname or item.name)
@@ -1931,7 +1933,7 @@ def _metadata_last_declaration(statements: Sequence[ast.stmt], name: str) -> _Me
 
 
 def _metadata_declaration_occurrences(
-    tree: ast.Module, owner_keys: dict[int, str], *, node_index: NodeIndex | None
+    tree: ast.Module, owner_keys: Mapping[int, str], *, node_index: NodeIndex | None
 ) -> dict[str, tuple[_MetadataOwner, ...]]:
     declarations: dict[str, tuple[_MetadataOwner, ...]] = {}
     for node in walk_ast(tree, index=node_index):

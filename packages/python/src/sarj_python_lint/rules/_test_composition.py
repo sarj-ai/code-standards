@@ -12,7 +12,7 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, S
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -211,7 +211,7 @@ def local_names(function: Function) -> set[str]:
     return names
 
 
-def changed_before(function: Function, call: ast.Call, aliases: dict[str, ast.expr]) -> set[str]:
+def changed_before(function: Function, call: ast.Call, aliases: Mapping[str, ast.expr]) -> set[str]:
     changed: set[str] = set()
     for node in direct_nodes(function):
         if not isinstance(node, (ast.Call, ast.Attribute, ast.Subscript)) or (node.lineno, node.col_offset) >= (
@@ -235,7 +235,7 @@ def changed_before(function: Function, call: ast.Call, aliases: dict[str, ast.ex
     return changed
 
 
-def unalias(node: ast.expr, aliases: dict[str, ast.expr]) -> ast.expr:
+def unalias(node: ast.expr, aliases: Mapping[str, ast.expr]) -> ast.expr:
     seen: set[str] = set()
     while isinstance(node, ast.Name) and node.id in aliases and node.id not in seen:
         seen.add(node.id)

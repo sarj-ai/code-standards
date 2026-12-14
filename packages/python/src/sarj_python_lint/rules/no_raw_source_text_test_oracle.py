@@ -25,7 +25,7 @@ from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import SourceUnit
@@ -433,7 +433,7 @@ def _collectible_pytest_class(
 
 
 def _safe_pytest_decorators(
-    decorators: list[ast.expr],
+    decorators: Sequence[ast.expr],
     imports: ImportIndex,
     *,
     shadowed: frozenset[str] = frozenset(),
@@ -943,7 +943,7 @@ def module_source_path_tuples(
     return {name: size for name, size in tuples.items() if bindings[name] == 1 and name not in global_names}
 
 
-def _enclosing_scope_bindings(nodes: list[ast.stmt]) -> Iterator[str]:
+def _enclosing_scope_bindings(nodes: Sequence[ast.stmt]) -> Iterator[str]:
     pending: list[ast.AST] = list(nodes)
     while pending:
         current = pending.pop()
@@ -1093,7 +1093,7 @@ def _representation_fixture_path(node: ast.AST) -> bool:
     return False
 
 
-def _ephemeral_path_expression(node: ast.AST, ephemeral_path_names: set[str]) -> bool:
+def _ephemeral_path_expression(node: ast.AST, ephemeral_path_names: AbstractSet[str]) -> bool:
     return any(isinstance(child, ast.Name) and child.id in ephemeral_path_names for child in walk_ast(node))
 
 
@@ -1203,7 +1203,7 @@ def _parsed_walk_text(node: ast.expr, api: _ApiProvenance) -> ast.expr | None:
             return None
 
 
-def _filters_constant(conditions: list[ast.expr], name: str, api: _ApiProvenance) -> bool:
+def _filters_constant(conditions: Sequence[ast.expr], name: str, api: _ApiProvenance) -> bool:
     if "isinstance" in api.shadowed or not api.imports.builtin_is_unshadowed("isinstance"):
         return False
     pending = list(conditions)
@@ -1616,7 +1616,7 @@ def _comprehension_oracle(
     )
 
 
-def _comprehension_is_statically_empty(generators: list[ast.comprehension]) -> bool:
+def _comprehension_is_statically_empty(generators: Sequence[ast.comprehension]) -> bool:
     return any(
         (isinstance(generator.iter, ast.List | ast.Tuple | ast.Set) and not generator.iter.elts)
         or (isinstance(generator.iter, ast.Dict) and not generator.iter.keys)
@@ -1699,7 +1699,7 @@ def _unittest_raw_text_oracle(
 
 def _expression_origins(
     node: ast.AST,
-    raw_origins: dict[str, set[int]],
+    raw_origins: Mapping[str, set[int]],
     flow: _TextFlow,
 ) -> set[int]:
     origins: set[int] = set()

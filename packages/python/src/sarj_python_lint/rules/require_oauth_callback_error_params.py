@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -174,7 +175,7 @@ def _request_parameters(
     return parameters
 
 
-def _query_alias(parts: list[ast.expr], context: PythonFileContext) -> str | None:
+def _query_alias(parts: Sequence[ast.expr], context: PythonFileContext) -> str | None:
     for part in parts:
         for item in ast.walk(part):
             if isinstance(item, ast.Call) and _is_query(item.func, context):

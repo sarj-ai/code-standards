@@ -24,7 +24,7 @@ from sarj_python_lint.rules.require_port_for_service import is_data_type
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -214,7 +214,7 @@ def _stable_classes(tree: ast.Module, imports: ImportIndex) -> dict[str, ast.Cla
     }
 
 
-def _local_ancestors(owner: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> tuple[ast.ClassDef, ...] | None:
+def _local_ancestors(owner: ast.ClassDef, classes: Mapping[str, ast.ClassDef]) -> tuple[ast.ClassDef, ...] | None:
     pending = [owner]
     seen: set[ast.ClassDef] = set()
     while pending:
@@ -248,7 +248,7 @@ class _Call:
 
 def _owner_diagnostics(
     owner: ast.ClassDef,
-    classes: dict[str, ast.ClassDef],
+    classes: Mapping[str, ast.ClassDef],
     ancestors: tuple[ast.ClassDef, ...],
     context: PythonFileContext,
     code: str,
@@ -295,7 +295,7 @@ def _stable_instance_body(method: _Method, context: PythonFileContext) -> bool:
 
 
 def _bound_resource_update(
-    singleton: _Method, surface: _Surface, classes: dict[str, ast.ClassDef], context: PythonFileContext
+    singleton: _Method, surface: _Surface, classes: Mapping[str, ast.ClassDef], context: PythonFileContext
 ) -> bool:
     if singleton.name != "update" or surface.unknown_base or has_own_yield(singleton):
         return False
@@ -320,7 +320,7 @@ def _bound_resource_update(
 
 
 def _local_aggregate_return(
-    method: _Method, owner: ast.ClassDef, classes: dict[str, ast.ClassDef], context: PythonFileContext
+    method: _Method, owner: ast.ClassDef, classes: Mapping[str, ast.ClassDef], context: PythonFileContext
 ) -> ast.ClassDef | None:
     annotation = context.annotation_semantics.parse(method.returns)
     if not isinstance(annotation, ast.Name):
@@ -379,7 +379,7 @@ def _stub(statement: ast.stmt) -> bool:
 
 def _inherited_methods(
     owner: ast.ClassDef,
-    classes: dict[str, ast.ClassDef],
+    classes: Mapping[str, ast.ClassDef],
     context: PythonFileContext,
     ancestors: tuple[ast.ClassDef, ...],
 ) -> _Surface:
@@ -402,7 +402,7 @@ def _inherited_methods(
 
 def _local_mro(
     owner: ast.ClassDef,
-    classes: dict[str, ast.ClassDef],
+    classes: Mapping[str, ast.ClassDef],
     imports: ImportIndex,
     ancestors: tuple[ast.ClassDef, ...],
 ) -> tuple[ast.ClassDef, ...] | None:
@@ -427,7 +427,7 @@ def _local_mro(
     return tuple(candidate for candidate in linearizations[owner] if isinstance(candidate, ast.ClassDef))
 
 
-def _mro_bases(owner: ast.ClassDef, classes: dict[str, ast.ClassDef], imports: ImportIndex) -> list[_Base] | None:
+def _mro_bases(owner: ast.ClassDef, classes: Mapping[str, ast.ClassDef], imports: ImportIndex) -> list[_Base] | None:
     bases: list[_Base] = []
     for base in owner.bases:
         target = base.value if isinstance(base, ast.Subscript) else base
@@ -441,7 +441,7 @@ def _mro_bases(owner: ast.ClassDef, classes: dict[str, ast.ClassDef], imports: I
 
 
 def _mro_base(
-    target: ast.expr, owner: ast.ClassDef, classes: dict[str, ast.ClassDef], imports: ImportIndex
+    target: ast.expr, owner: ast.ClassDef, classes: Mapping[str, ast.ClassDef], imports: ImportIndex
 ) -> _Base | None:
     parent = classes.get(target.id) if isinstance(target, ast.Name) else None
     if parent is not None and parent.lineno < owner.lineno:
@@ -466,7 +466,7 @@ def _c3_merge(sequences: list[list[_Base]]) -> tuple[_Base, ...] | None:
     return tuple(merged)
 
 
-def _c3_head(sequences: list[list[_Base]]) -> _Base | None:
+def _c3_head(sequences: Sequence[list[_Base]]) -> _Base | None:
     for sequence in sequences:
         head = sequence[0]
         if not any(head in tail[1:] for tail in sequences):
@@ -514,7 +514,7 @@ def _supported_bulk(bulk: _Method, context: PythonFileContext) -> bool:
 
 
 def _adapter_problem(
-    singleton: _Method, bulk: _Method, available: dict[str, _Method], context: PythonFileContext
+    singleton: _Method, bulk: _Method, available: Mapping[str, _Method], context: PythonFileContext
 ) -> str | None:
     if isinstance(bulk, ast.AsyncFunctionDef) and has_own_yield(bulk):
         return None
@@ -568,7 +568,7 @@ def _annotation_type(parameter: ast.arg, context: PythonFileContext) -> str | No
     return qualified
 
 
-def _reaches(start: str, target: str, available: dict[str, _Method], context: PythonFileContext) -> bool:
+def _reaches(start: str, target: str, available: Mapping[str, _Method], context: PythonFileContext) -> bool:
     pending = [start]
     seen: set[str] = set()
     while pending and len(seen) < _MAX_STATES:
@@ -743,7 +743,7 @@ def _collection_symbols(value: ast.List | ast.Tuple | ast.Set, symbols: dict[str
 def _delegates(
     singleton: _Method,
     bulk: _Method,
-    available: dict[str, _Method],
+    available: Mapping[str, _Method],
     initial: dict[str, _Symbol],
     context: PythonFileContext,
 ) -> bool:
@@ -768,7 +768,7 @@ def _delegates(
     return False
 
 
-def _matches(bindings: dict[str, _Symbol], inputs: frozenset[_Symbol], collection_parameter: str | None) -> bool:
+def _matches(bindings: Mapping[str, _Symbol], inputs: frozenset[_Symbol], collection_parameter: str | None) -> bool:
     wrapped = [name for name, value in bindings.items() if value.item is not None]
     if len(wrapped) != 1 or (collection_parameter is not None and wrapped[0] != collection_parameter):
         return False
@@ -786,8 +786,8 @@ def _matches(bindings: dict[str, _Symbol], inputs: frozenset[_Symbol], collectio
 
 def _method_calls(
     method: _Method,
-    available: dict[str, _Method],
-    bindings: dict[str, _Symbol],
+    available: Mapping[str, _Method],
+    bindings: Mapping[str, _Symbol],
     context: PythonFileContext,
     *,
     await_result: bool = False,
@@ -812,13 +812,13 @@ def _method_calls(
 
 
 def _bound_calls(
-    nodes: list[ast.AST],
+    nodes: Sequence[ast.AST],
     method: _Method,
-    available: dict[str, _Method],
+    available: Mapping[str, _Method],
     symbols: dict[str, _Symbol],
     context: PythonFileContext,
     *,
-    awaited: set[int],
+    awaited: AbstractSet[int],
 ) -> list[_Call]:
     calls: list[_Call] = []
     for node in nodes:

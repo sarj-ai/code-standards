@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from enum import Enum, auto
 import re
 from string import Formatter
@@ -233,7 +234,7 @@ def _string_elements(name: str, annotation: ast.expr, at: ast.expr, facts: Annot
             return name != "tuple" and facts.builtin(annotation, "str", at)
 
 
-def _returned_values(nodes: list[ast.AST]) -> list[ast.expr]:
+def _returned_values(nodes: Sequence[ast.AST]) -> list[ast.expr]:
     values: list[ast.expr] = []
     for node in nodes:
         match node:
@@ -248,7 +249,7 @@ def _returned_values(nodes: list[ast.AST]) -> list[ast.expr]:
     return values
 
 
-def _result_names(values: list[ast.expr], function: Function, facts: AnnotationOrigins) -> set[str]:
+def _result_names(values: Sequence[ast.expr], function: Function, facts: AnnotationOrigins) -> set[str]:
     pending = list(values)
     names: set[str] = set()
     while pending:
@@ -282,7 +283,7 @@ def _bound_values(node: ast.Name, function: Function, facts: AnnotationOrigins) 
     return values
 
 
-def _accumulated_values(nodes: list[ast.AST], names: set[str]) -> list[ast.expr]:
+def _accumulated_values(nodes: Sequence[ast.AST], names: AbstractSet[str]) -> list[ast.expr]:
     values: list[ast.expr] = []
     for node in nodes:
         match node:
@@ -433,7 +434,9 @@ def _failure_name(name: str) -> bool:
     return not _FAILURE_NAMES.isdisjoint(name.lower().split("_"))
 
 
-def _failure_consumers(facts: AnnotationOrigins, candidates: dict[Function, bool]) -> dict[Function, set[_FailureUse]]:
+def _failure_consumers(
+    facts: AnnotationOrigins, candidates: Mapping[Function, bool]
+) -> dict[Function, set[_FailureUse]]:
     uses: dict[Function, set[_FailureUse]] = {}
     for call in facts.context.nodes(ast.Call):
         if not isinstance(call.func, ast.Name):

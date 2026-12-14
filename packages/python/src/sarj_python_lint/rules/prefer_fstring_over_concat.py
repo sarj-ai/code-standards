@@ -390,7 +390,7 @@ def _verdict(node: ast.BinOp, evidence: _StringEvidence, context: PythonFileCont
 
 
 def _interpolation_parts(
-    operands: list[ast.expr], evidence: _StringEvidence, context: PythonFileContext
+    operands: Sequence[ast.expr], evidence: _StringEvidence, context: PythonFileContext
 ) -> _InterpolationParts | None:
     literals: list[str] = []
     dynamic: list[ast.expr] = []
@@ -432,13 +432,13 @@ def _bound_value(expression: ast.expr, context: PythonFileContext) -> ast.expr |
     return expression
 
 
-def _has_bound_join(dynamic: list[ast.expr], context: PythonFileContext) -> bool:
+def _has_bound_join(dynamic: Sequence[ast.expr], context: PythonFileContext) -> bool:
     if not any(_is_join_call(call) for call in context.nodes(ast.Call)):
         return False
     return any(_is_join_call(_bound_value(expression, context)) for expression in dynamic)
 
 
-def _is_structural_fragment(literals: list[str]) -> bool:
+def _is_structural_fragment(literals: Sequence[str]) -> bool:
     if any(
         _SOURCE_FRAGMENT_RE.search(text)
         or _CONFIG_FRAGMENT_RE.search(text)
@@ -454,7 +454,7 @@ def _is_structural_fragment(literals: list[str]) -> bool:
     )
 
 
-def _is_url_or_path_fragment(literals: list[str], dynamic: list[ast.expr]) -> bool:
+def _is_url_or_path_fragment(literals: Sequence[str], dynamic: Sequence[ast.expr]) -> bool:
     names = {_root_name(expr).casefold() for expr in dynamic}
     path_name = any(any(word in name for word in ("base", "path", "route", "url", "uri")) for name in names)
     return any("://" in text for text in literals) or (
@@ -462,14 +462,14 @@ def _is_url_or_path_fragment(literals: list[str], dynamic: list[ast.expr]) -> bo
     )
 
 
-def _is_unit_or_filename_fragment(literals: list[str]) -> bool:
+def _is_unit_or_filename_fragment(literals: Sequence[str]) -> bool:
     compact = [normalized for text in literals if (normalized := text.strip().casefold())]
     if compact and all(text in _COMPACT_UNITS for text in compact):
         return True
     return any(re.fullmatch(r"\.[a-z0-9]{1,8}", text) for text in compact)
 
 
-def _is_identifier_fragment(literals: list[str], dynamic: list[ast.expr]) -> bool:
+def _is_identifier_fragment(literals: Sequence[str], dynamic: Sequence[ast.expr]) -> bool:
     compact = [stripped for text in literals if (stripped := text.strip())]
     if any(text.startswith("@") or text.endswith(("_", ".")) or text == "py" for text in compact):
         return True
@@ -492,7 +492,7 @@ def _flatten(node: ast.expr) -> list[ast.expr]:
 
 
 def _unsupported_interpolation_operands(
-    literals: list[str], dynamic: list[ast.expr], evidence: _StringEvidence
+    literals: Sequence[str], dynamic: Sequence[ast.expr], evidence: _StringEvidence
 ) -> bool:
     if not literals or not dynamic:
         return True
@@ -538,14 +538,14 @@ def _root_name(expr: ast.expr) -> str:
     return expr.id if isinstance(expr, ast.Name) else ""
 
 
-def _is_blob_glue(operands: list[ast.expr], dynamic: list[ast.expr]) -> bool:
+def _is_blob_glue(operands: Sequence[ast.expr], dynamic: Sequence[ast.expr]) -> bool:
     text = _template_text(operands)
     if not text or any(fragment.strip() for fragment in text):
         return False
     return any(_has_string_literal_argument(expr) for expr in dynamic)
 
 
-def _template_text(operands: list[ast.expr]) -> list[str]:
+def _template_text(operands: Sequence[ast.expr]) -> list[str]:
     text: list[str] = []
     for operand in operands:
         if isinstance(operand, ast.Constant) and isinstance(operand.value, str):
@@ -658,7 +658,7 @@ def _is_string_expr(expr: ast.expr, evidence: _StringEvidence) -> bool:
     return (isinstance(index, ast.Slice) or integer_index) and _is_string_expr(value, evidence)
 
 
-def _shadowed_producers(statements: list[ast.stmt], before_line: int | None) -> frozenset[str]:
+def _shadowed_producers(statements: Sequence[ast.stmt], before_line: int | None) -> frozenset[str]:
     shadowed: set[str] = set()
     for statement in statements:
         if before_line is not None and statement.lineno >= before_line:
@@ -694,7 +694,7 @@ def _scope_shadowed_producers(scope: ast.AST, before_line: int | None) -> frozen
     return frozenset(shadowed)
 
 
-def _imported_modules(statements: list[ast.stmt], before_line: int | None) -> frozenset[str]:
+def _imported_modules(statements: Sequence[ast.stmt], before_line: int | None) -> frozenset[str]:
     modules: set[str] = set()
     for statement in statements:
         if before_line is not None and statement.lineno >= before_line:

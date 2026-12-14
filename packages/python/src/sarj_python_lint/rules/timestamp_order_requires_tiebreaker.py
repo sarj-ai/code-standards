@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, final, override
@@ -226,7 +227,7 @@ def _depths(sql: str) -> list[int]:
     return depths
 
 
-def _order_clause_items(sql: str, depths: list[int], item_start: int, clause_depth: int) -> _OrderClauseItems:
+def _order_clause_items(sql: str, depths: Sequence[int], item_start: int, clause_depth: int) -> _OrderClauseItems:
     clause_end = len(sql)
     boundary = ""
     item_starts = [item_start]
@@ -247,7 +248,7 @@ def _order_clause_items(sql: str, depths: list[int], item_start: int, clause_dep
 
 
 def _unstable_timestamp_item(
-    sql: str, depths: list[int], order_start: int, clause_depth: int, items: list[str]
+    sql: str, depths: Sequence[int], order_start: int, clause_depth: int, items: Sequence[str]
 ) -> str | None:
     for item_index, item in enumerate(items):
         timestamp = _TIMESTAMP_ITEM.fullmatch(item)
@@ -263,7 +264,7 @@ def _unstable_timestamp_item(
 
 def _selects_only_ordering_value(
     sql: str,
-    depths: list[int],
+    depths: Sequence[int],
     order_start: int,
     clause_depth: int,
     order_item: str,

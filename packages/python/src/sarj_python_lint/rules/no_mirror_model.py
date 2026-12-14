@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -187,9 +188,9 @@ class NoMirrorModel(ProjectRule):
 
 def _original(
     name: str,
-    fields: dict[str, tuple[str, str]],
-    originals: dict[tuple[tuple[str, tuple[str, str]], ...], tuple[str, str]],
-    namesakes: dict[tuple[str, tuple[tuple[str, tuple[str, str]], ...]], tuple[str, str]],
+    fields: Mapping[str, tuple[str, str]],
+    originals: Mapping[tuple[tuple[str, tuple[str, str]], ...], tuple[str, str]],
+    namesakes: Mapping[tuple[str, tuple[tuple[str, tuple[str, str]], ...]], tuple[str, str]],
 ) -> tuple[str, str] | None:
     key = tuple(sorted(fields.items()))
     imported = originals.get(key) if _field_count(fields) >= _MINIMUM_FIELDS else None
@@ -240,7 +241,7 @@ def _namesakes(
     return found
 
 
-def _field_count(fields: dict[str, tuple[str, str]]) -> int:
+def _field_count(fields: Mapping[str, tuple[str, str]]) -> int:
     return len(fields) - (_TYPE_PARAMETERS in fields)
 
 

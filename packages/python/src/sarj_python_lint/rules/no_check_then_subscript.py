@@ -22,7 +22,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -160,7 +160,7 @@ class NoCheckThenSubscript(Rule):
 def _check_if_node(
     if_node: ast.If,
     context: PythonFileContext,
-    module_annotations: dict[str, ast.expr],
+    module_annotations: Mapping[str, ast.expr],
     source_hash: str,
     code: str,
 ) -> Diagnostic | None:
@@ -303,7 +303,7 @@ def _resolve_mapping_type(
     map_text: str,
     enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
     enclosing_cls: ast.ClassDef | None,
-    module_annotations: dict[str, ast.expr],
+    module_annotations: Mapping[str, ast.expr],
 ) -> _MappingTypeInfo:
     annotation = _find_annotation(map_expr, map_text, enclosing_fn, enclosing_cls, module_annotations)
     if annotation is None:
@@ -316,7 +316,7 @@ def _find_annotation(
     map_text: str,
     enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
     enclosing_cls: ast.ClassDef | None,
-    module_annotations: dict[str, ast.expr],
+    module_annotations: Mapping[str, ast.expr],
 ) -> ast.expr | None:
     if isinstance(map_expr, ast.Name):
         if (
@@ -433,7 +433,7 @@ def _build_safe_fix(
     *,
     key_text: str,
     map_text: str,
-    uses: list[_SubscriptUse],
+    uses: Sequence[_SubscriptUse],
     context: PythonFileContext,
     enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
     source_hash: str,
@@ -537,7 +537,7 @@ def _name_used_in_stmts(stmts: Sequence[ast.stmt], target_name: str) -> bool:
     return any(isinstance(n, ast.Name) and n.id == target_name for stmt in stmts for n in ast.walk(stmt))
 
 
-def _leading_assign_target(if_node: ast.If, uses: list[_SubscriptUse]) -> str | None:
+def _leading_assign_target(if_node: ast.If, uses: Sequence[_SubscriptUse]) -> str | None:
     if len(if_node.body) < _MIN_ASSIGN_BODY_LEN or len(uses) != 1:
         return None
     first_stmt = if_node.body[0]

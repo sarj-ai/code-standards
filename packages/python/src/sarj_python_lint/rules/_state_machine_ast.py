@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
 
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -123,7 +123,7 @@ def _target_self_writes(target: ast.expr, value: ast.expr) -> Iterator[SelfWrite
             pass
 
 
-def scope_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+def scope_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:
     for statement in body:
         if isinstance(statement, _SCOPES):
             continue
@@ -153,7 +153,7 @@ def _children(statement: ast.stmt) -> list[ast.stmt]:
             return []
 
 
-def scope_expressions(body: list[ast.stmt]) -> Iterator[ast.expr]:
+def scope_expressions(body: Sequence[ast.stmt]) -> Iterator[ast.expr]:
     stack: list[ast.AST] = list(body)
     while stack:
         node = stack.pop()

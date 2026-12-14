@@ -22,7 +22,7 @@ from sarj_python_lint.rules._tag_dependent_constructions import tag_dependent_re
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -256,7 +256,7 @@ def _checks(body: list[ast.stmt], contracts: DeclaredContracts, context: PythonF
 
 
 def _block_checks(
-    block: list[ast.stmt], contracts: DeclaredContracts, context: PythonFileContext
+    block: Sequence[ast.stmt], contracts: DeclaredContracts, context: PythonFileContext
 ) -> Iterator[_Finding]:
     for index, statement in enumerate(block):
         match statement:
@@ -269,7 +269,7 @@ def _block_checks(
 
 
 def _if_statement_checks(
-    statement: ast.If, remaining: list[ast.stmt], contracts: DeclaredContracts, context: PythonFileContext
+    statement: ast.If, remaining: Sequence[ast.stmt], contracts: DeclaredContracts, context: PythonFileContext
 ) -> Iterator[_Finding]:
     yield from _chain(statement, contracts, context)
     for term in _terms(statement.test, ast.And):
@@ -285,7 +285,7 @@ def _if_statement_checks(
 
 def _guard_clause_checks(
     test: ast.expr,
-    remaining: list[ast.stmt],
+    remaining: Sequence[ast.stmt],
     contracts: DeclaredContracts,
     context: PythonFileContext,
     *,
@@ -305,7 +305,7 @@ def _guard_clause_checks(
                 yield finding
 
 
-def _until_rebound(statements: list[ast.stmt], receiver: str) -> list[ast.stmt]:
+def _until_rebound(statements: Sequence[ast.stmt], receiver: str) -> list[ast.stmt]:
     collected: list[ast.stmt] = []
     for stmt in statements:
         if _rebinds([stmt], receiver):
@@ -321,7 +321,7 @@ def _terminates(body: list[ast.stmt]) -> bool:
 def _match_checks(
     receiver: ast.expr,
     field: str,
-    cases: list[ast.match_case],
+    cases: Sequence[ast.match_case],
     contracts: DeclaredContracts,
     context: PythonFileContext,
 ) -> Iterator[_Finding]:
@@ -344,14 +344,14 @@ def _chain(statement: ast.If, contracts: DeclaredContracts, context: PythonFileC
 
 
 def _chain_findings(
-    terms: list[ast.expr], state: _State, contracts: DeclaredContracts, *, positive: bool
+    terms: Sequence[ast.expr], state: _State, contracts: DeclaredContracts, *, positive: bool
 ) -> Iterator[_Finding]:
     for finding in _sibling_checks(terms, state, is_none=True):
         if positive or _tied(terms, state, finding, contracts):
             yield finding
 
 
-def _tied(terms: list[ast.expr], state: _State, finding: _Finding, contracts: DeclaredContracts) -> bool:
+def _tied(terms: Sequence[ast.expr], state: _State, finding: _Finding, contracts: DeclaredContracts) -> bool:
     match finding.node:
         case ast.Compare(
             left=ast.Attribute(value=receiver, attr=field)
@@ -370,7 +370,7 @@ def _tests_together(cls: ast.ClassDef, fields: set[str]) -> bool:
     return any(fields <= _self_fields(node.test) for node in ast.walk(cls) if isinstance(node, ast.If | ast.Assert))
 
 
-def _narrowed_class(terms: list[ast.expr], receiver: str, contracts: DeclaredContracts) -> DeclaredClass | None:
+def _narrowed_class(terms: Sequence[ast.expr], receiver: str, contracts: DeclaredContracts) -> DeclaredClass | None:
     for term in terms:
         match term:
             case ast.UnaryOp(
@@ -390,7 +390,7 @@ def _self_fields(test: ast.expr) -> set[str]:
     }
 
 
-def _presence(body: list[ast.stmt], state: _State) -> Iterator[_Finding]:
+def _presence(body: Sequence[ast.stmt], state: _State) -> Iterator[_Finding]:
     for statement in scope_statements(body):
         match statement:
             case ast.If(test=test, body=inner) if _raises(inner):
@@ -401,7 +401,7 @@ def _presence(body: list[ast.stmt], state: _State) -> Iterator[_Finding]:
                 pass
 
 
-def _sibling_checks(tests: list[ast.expr], state: _State, *, is_none: bool) -> Iterator[_Finding]:
+def _sibling_checks(tests: Sequence[ast.expr], state: _State, *, is_none: bool) -> Iterator[_Finding]:
     for test in tests:
         read = _none_test(test, is_none=is_none)
         if read is not None and read.receiver == state.receiver and read.field != state.field:
@@ -426,7 +426,7 @@ def _receiver(node: ast.expr) -> bool:
     return isinstance(node, ast.Name)
 
 
-def _rebinds(body: list[ast.stmt], receiver: str) -> bool:
+def _rebinds(body: Sequence[ast.stmt], receiver: str) -> bool:
     root = receiver.split(".", 1)[0]
     return any(
         isinstance(node, ast.Name) and node.id == root and isinstance(node.ctx, ast.Store)
@@ -601,7 +601,7 @@ def _enum_or_literal_patterns(
     return None
 
 
-def _spelled(members: list[ast.expr]) -> str:
+def _spelled(members: Sequence[ast.expr]) -> str:
     return " or ".join(f"`{ast.unparse(member)}`" for member in members)
 
 
@@ -639,7 +639,7 @@ def _class_checks(cls: ast.ClassDef, contracts: DeclaredContracts, context: Pyth
 
 def _state_domains(
     cls: ast.ClassDef,
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef],
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
     contracts: DeclaredContracts,
     context: PythonFileContext,
 ) -> dict[str, _StateDomain]:
@@ -665,7 +665,7 @@ def _class_annotations(cls: ast.ClassDef) -> dict[str, ast.expr]:
 
 
 def _collect_self_writes(
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef], annotations: dict[str, ast.expr]
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], annotations: dict[str, ast.expr]
 ) -> _SelfWrites:
     writes: dict[str, list[ast.expr]] = {}
     mutated: set[str] = set()
@@ -683,7 +683,7 @@ def _collect_self_writes(
 
 def _infer_state_domain(
     annotation: ast.expr | None,
-    values: list[ast.expr],
+    values: Sequence[ast.expr],
     contracts: DeclaredContracts,
     context: PythonFileContext,
 ) -> _StateDomain | None:
@@ -701,7 +701,7 @@ def _infer_state_domain(
 
 def _nullable_self_fields(
     cls: ast.ClassDef,
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef],
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
     state_attrs: set[str],
     context: PythonFileContext,
 ) -> dict[str, str]:
@@ -718,7 +718,7 @@ def _nullable_self_fields(
 
 def _record_init_nullables(
     method: ast.FunctionDef | ast.AsyncFunctionDef,
-    state_attrs: set[str],
+    state_attrs: AbstractSet[str],
     nullable: dict[str, str],
     context: PythonFileContext,
 ) -> None:
@@ -739,9 +739,9 @@ def _method_self_assignments(method: ast.FunctionDef | ast.AsyncFunctionDef) -> 
 
 
 def _self_conjunction_checks(
-    body: list[ast.stmt],
+    body: Sequence[ast.stmt],
     state_domains: dict[str, _StateDomain],
-    nullable_fields: dict[str, str],
+    nullable_fields: Mapping[str, str],
     contracts: DeclaredContracts,
 ) -> Iterator[_Finding]:
     for expr in scope_expressions(body):
@@ -753,9 +753,9 @@ def _self_conjunction_checks(
 
 
 def _conjunction_findings(
-    terms: list[ast.expr],
+    terms: Sequence[ast.expr],
     state_domains: dict[str, _StateDomain],
-    nullable_fields: dict[str, str],
+    nullable_fields: Mapping[str, str],
     contracts: DeclaredContracts,
 ) -> Iterator[_Finding]:
     states = [state for term in terms if (state := _self_state_test(term, state_domains, contracts))]
@@ -764,7 +764,7 @@ def _conjunction_findings(
 
 
 def _conjunction_payload_hits(
-    terms: list[ast.expr], state: _State, nullable_fields: dict[str, str]
+    terms: Sequence[ast.expr], state: _State, nullable_fields: Mapping[str, str]
 ) -> Iterator[_Finding]:
     for term in terms:
         read = _none_test(term, is_none=False)
@@ -773,9 +773,9 @@ def _conjunction_payload_hits(
 
 
 def _phase_transition_resets(
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef],
-    state_domains: dict[str, _StateDomain],
-    nullable_fields: dict[str, str],
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
+    state_domains: Mapping[str, _StateDomain],
+    nullable_fields: Mapping[str, str],
     contracts: DeclaredContracts,
 ) -> Iterator[_Finding]:
     resets: dict[_StatePayloadKey, list[_TransitionWrite]] = {}
@@ -797,7 +797,7 @@ def _phase_transition_resets(
 
 
 def _transition_reset_findings(
-    key: _StatePayloadKey, reset_list: list[_TransitionWrite], pop_list: list[_TransitionWrite]
+    key: _StatePayloadKey, reset_list: Sequence[_TransitionWrite], pop_list: Sequence[_TransitionWrite]
 ) -> Iterator[_Finding]:
     if not pop_list:
         return
@@ -820,11 +820,11 @@ def _reset_message(field: str, state: str, reset_member: str, populated_members:
 
 
 def _record_block_transitions(
-    block: list[ast.stmt],
+    block: Sequence[ast.stmt],
     *,
     is_init: bool,
-    state_domains: dict[str, _StateDomain],
-    nullable_fields: dict[str, str],
+    state_domains: Mapping[str, _StateDomain],
+    nullable_fields: Mapping[str, str],
     contracts: DeclaredContracts,
     resets: dict[_StatePayloadKey, list[_TransitionWrite]],
     populates: dict[_StatePayloadKey, list[_TransitionWrite]],
@@ -843,9 +843,9 @@ def _record_block_transitions(
 
 
 def _extract_block_writes(
-    block: list[ast.stmt],
-    state_domains: dict[str, _StateDomain],
-    nullable_fields: dict[str, str],
+    block: Sequence[ast.stmt],
+    state_domains: Mapping[str, _StateDomain],
+    nullable_fields: Mapping[str, str],
     contracts: DeclaredContracts,
 ) -> _BlockWrites:
     state_writes: list[_StateWrite] = []
@@ -901,7 +901,7 @@ def _self_assignments(statement: ast.stmt) -> Iterator[_SelfAssign]:
 
 
 def _self_state_test(
-    node: ast.expr, state_domains: dict[str, _StateDomain], contracts: DeclaredContracts
+    node: ast.expr, state_domains: Mapping[str, _StateDomain], contracts: DeclaredContracts
 ) -> _State | None:
     match node:
         case ast.Compare(

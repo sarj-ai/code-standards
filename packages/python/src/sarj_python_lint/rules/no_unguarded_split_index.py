@@ -20,7 +20,7 @@ from sarj_python_lint.rules._suite_flow import previous_statements, statement_do
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -338,7 +338,7 @@ def _loop_binding_has_min_parts(name: str, binding: ast.AST, parent: ast.AST | N
     )
 
 
-def _node_in_suite(node: ast.AST, suite: list[ast.stmt], context: PythonFileContext) -> bool:
+def _node_in_suite(node: ast.AST, suite: Sequence[ast.stmt], context: PythonFileContext) -> bool:
     current: ast.AST | None = node
     while current is not None:
         if isinstance(current, ast.stmt) and current in suite:

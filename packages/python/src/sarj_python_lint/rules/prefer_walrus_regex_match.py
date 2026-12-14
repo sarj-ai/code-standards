@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -229,7 +229,7 @@ def _check_body(node: ast.AST, body: list[ast.stmt], context: _AnalysisContext) 
 def _body_state(
     node: ast.AST,
     owner: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
-    body: list[ast.stmt],
+    body: Sequence[ast.stmt],
     context: _AnalysisContext,
 ) -> _BodyState:
     shadowed = (
@@ -350,7 +350,7 @@ def _environment_before(body: list[ast.stmt], index: int, state: _BodyState) -> 
     return _RegexEnvironment(modules, compile_functions, compiled_names)
 
 
-def _regex_imports(body: list[ast.stmt]) -> _RegexImports:
+def _regex_imports(body: Sequence[ast.stmt]) -> _RegexImports:
     modules: set[str] = set()
     functions: set[str] = set()
     for statement in body:
@@ -359,11 +359,11 @@ def _regex_imports(body: list[ast.stmt]) -> _RegexImports:
 
 
 def _compiled_bindings(
-    body: list[ast.stmt],
+    body: Sequence[ast.stmt],
     regex_modules: frozenset[str],
     compile_functions: frozenset[str],
     *,
-    binding_counts: dict[str, int],
+    binding_counts: Mapping[str, int],
 ) -> frozenset[str]:
     assignments: dict[str, list[ast.expr]] = {}
     for statement in body:
@@ -437,7 +437,7 @@ def _is_compact_physical_pair(
     condition: ast.If,
     name: str,
     source: str,
-    source_lines: list[str],
+    source_lines: Sequence[str],
 ) -> bool:
     if assignment.end_lineno != assignment.lineno or condition.lineno != assignment.lineno + 1:
         return False
@@ -472,7 +472,7 @@ def _condition_kind(test_node: ast.AST, var_name: str) -> str | None:
     return None
 
 
-def _scope_binding_counts(body: list[ast.stmt]) -> dict[str, int]:
+def _scope_binding_counts(body: Sequence[ast.stmt]) -> dict[str, int]:
     counts: dict[str, int] = {}
 
     def record(name: str) -> None:
@@ -502,7 +502,7 @@ def _scope_binding_counts(body: list[ast.stmt]) -> dict[str, int]:
     return counts
 
 
-def _scope_non_import_bindings(body: list[ast.stmt]) -> frozenset[str]:
+def _scope_non_import_bindings(body: Sequence[ast.stmt]) -> frozenset[str]:
     names: set[str] = set()
     stack: list[ast.AST] = list(body)
     while stack:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, ClassVar, Literal, override
 
 from sarj_python_lint.rule_base import (
@@ -257,7 +258,7 @@ def _is_compact_physical_pair(
     return len(proposed) <= _MAX_REWRITE_COLUMNS
 
 
-def _has_trailing_comment(node: ast.stmt | ast.expr, source_lines: list[str]) -> bool:
+def _has_trailing_comment(node: ast.stmt | ast.expr, source_lines: Sequence[str]) -> bool:
     if node.end_lineno is None or node.end_col_offset is None:
         return True
     return "#" in source_lines[node.end_lineno - 1][node.end_col_offset :]

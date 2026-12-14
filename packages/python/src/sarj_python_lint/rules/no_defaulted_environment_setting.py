@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -154,7 +155,7 @@ class NoDefaultedEnvironmentSetting(ProjectRule):
 
 
 def _is_settings_class(
-    model: ast.ClassDef, known: set[ast.ClassDef], facts: AnnotationOrigins, contracts: DeclaredContracts
+    model: ast.ClassDef, known: AbstractSet[ast.ClassDef], facts: AnnotationOrigins, contracts: DeclaredContracts
 ) -> bool:
     if any(
         facts.qualified(base, base) in _SETTINGS_BASES

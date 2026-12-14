@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -218,7 +218,7 @@ def _entry_roots(tree: ast.Module, imports: ImportIndex) -> set[str]:
     return roots
 
 
-def _called_names(body: list[ast.stmt]) -> set[str]:
+def _called_names(body: Sequence[ast.stmt]) -> set[str]:
     names: set[str] = set()
     for statement in body:
         for node in walk_ast(statement):
@@ -227,7 +227,7 @@ def _called_names(body: list[ast.stmt]) -> set[str]:
     return names
 
 
-def _referenced_names(expressions: list[ast.expr]) -> set[str]:
+def _referenced_names(expressions: Sequence[ast.expr]) -> set[str]:
     names: set[str] = set()
     for expression in expressions:
         match expression:

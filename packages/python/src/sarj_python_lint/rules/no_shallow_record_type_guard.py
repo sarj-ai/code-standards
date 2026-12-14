@@ -23,7 +23,7 @@ from sarj_python_lint.rules._type_guard_symbols import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -268,7 +268,7 @@ def _record_fields(record: ast.ClassDef, context: PythonFileContext) -> list[tup
     return members
 
 
-def _named_fields_valid(fields: list[ast.AnnAssign]) -> bool:
+def _named_fields_valid(fields: Sequence[ast.AnnAssign]) -> bool:
     default_seen = False
     for field in fields:
         if field.value is not None and not isinstance(field.value, ast.Constant):

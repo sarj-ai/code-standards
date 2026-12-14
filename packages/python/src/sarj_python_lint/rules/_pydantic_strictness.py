@@ -10,7 +10,7 @@ from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -61,7 +61,7 @@ def config_strictness(value: ast.expr, context: PythonFileContext) -> Strict | N
             return None
 
 
-def keyword_strictness(keywords: list[ast.keyword]) -> Strict | None:
+def keyword_strictness(keywords: Sequence[ast.keyword]) -> Strict | None:
     return next((_literal_strictness(keyword.value) for keyword in keywords if keyword.arg == "strict"), Strict.UNSET)
 
 
@@ -288,7 +288,7 @@ def _metadata_strictness(call: ast.Call, qualified: str | None) -> Strict | None
     return None
 
 
-def _last_metadata_setting(items: list[ast.expr], context: PythonFileContext) -> Strict:
+def _last_metadata_setting(items: Sequence[ast.expr], context: PythonFileContext) -> Strict:
     for item in reversed(items):
         match item:
             case ast.Call(func=func):
@@ -357,7 +357,7 @@ def _wire_form(annotation: ast.expr, context: PythonFileContext, *, remaining: i
 
 
 def _wire_subscript(
-    wrapper: ast.expr, items: list[ast.expr], context: PythonFileContext, *, remaining: int
+    wrapper: ast.expr, items: Sequence[ast.expr], context: PythonFileContext, *, remaining: int
 ) -> bool | None:
     qualified = _import_name(wrapper, context)
     if qualified in _ANNOTATED:
@@ -375,7 +375,7 @@ def _wire_subscript(
             return None
 
 
-def _wire_forms(items: list[ast.expr], context: PythonFileContext, *, remaining: int) -> bool | None:
+def _wire_forms(items: Sequence[ast.expr], context: PythonFileContext, *, remaining: int) -> bool | None:
     forms = [_wire_form(item, context, remaining=remaining) for item in items]
     return None if not forms or None in forms else any(forms)
 

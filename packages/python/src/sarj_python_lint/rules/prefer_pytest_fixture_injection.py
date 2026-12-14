@@ -21,7 +21,7 @@ from sarj_python_lint.rules._paths import is_generated, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._local_source import LocalModule
@@ -328,7 +328,7 @@ def _setup_call(
 
 
 def _assigned_dependency_call(
-    body: list[ast.stmt], bindings: Counter[str], setup: ast.Call, facts: _ModuleFacts
+    body: Sequence[ast.stmt], bindings: Counter[str], setup: ast.Call, facts: _ModuleFacts
 ) -> ast.Call | None:
     resource = _assignment_name(body[0])
     if resource is None or bindings[resource] != 1 or len(body) < _SETUP_AND_CONSUMER:

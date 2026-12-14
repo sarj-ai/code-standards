@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import starmap
@@ -160,7 +161,7 @@ class PreferDeclarativeBatchValidation(ProjectRule):
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
     def _reshape_findings(
-        self, context: PythonFileContext, shaped: list[_Comprehension], facts: _Facts
+        self, context: PythonFileContext, shaped: Sequence[_Comprehension], facts: _Facts
     ) -> list[Diagnostic]:
         return [
             Diagnostic(
@@ -177,7 +178,7 @@ class PreferDeclarativeBatchValidation(ProjectRule):
         ]
 
     def _batch_findings(
-        self, context: PythonFileContext, candidates: list[ast.ListComp | ast.GeneratorExp | ast.For], facts: _Facts
+        self, context: PythonFileContext, candidates: Sequence[ast.ListComp | ast.GeneratorExp | ast.For], facts: _Facts
     ) -> list[Diagnostic]:
         findings: list[Diagnostic] = []
         for node in candidates:
@@ -842,7 +843,7 @@ def _append(statement: ast.stmt, name: str) -> ast.expr | None:
             return None
 
 
-def _locals_observed(loop: ast.For, names: set[str], facts: _Facts) -> bool:
+def _locals_observed(loop: ast.For, names: AbstractSet[str], facts: _Facts) -> bool:
     inside = frozenset(ast.walk(loop))
     return any(
         read not in inside and facts.bindings(name, read) == facts.bindings(name, loop)

@@ -22,7 +22,7 @@ from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingSha
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -377,7 +377,7 @@ def _literal_test_argument(
     return False
 
 
-def _has_shared_test_field(cases: list[ast.expr]) -> bool:
+def _has_shared_test_field(cases: Sequence[ast.expr]) -> bool:
     keys = [_test_record_keys(case) for case in cases]
     if None in keys:
         return False

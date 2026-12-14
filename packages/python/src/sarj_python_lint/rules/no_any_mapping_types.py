@@ -22,7 +22,7 @@ from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -355,7 +355,7 @@ def _stable_type_imports(
     tree: ast.Module,
     semantics: AnnotationSemantics,
     parents: Mapping[ast.AST, ast.AST],
-    implicit_aliases: list[tuple[ast.expr, ast.Assign]],
+    implicit_aliases: Sequence[tuple[ast.expr, ast.Assign]],
 ) -> bool:
     imports = semantics.imports
     nodes = tuple(walk_ast(tree))
@@ -489,7 +489,7 @@ def _bare_runtime_value(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> b
     return isinstance(parent, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.Return)) and parent.value is node
 
 
-def _mapping_provider_reference(node: ast.AST, providers: set[str], namespaces: set[str]) -> bool:
+def _mapping_provider_reference(node: ast.AST, providers: AbstractSet[str], namespaces: AbstractSet[str]) -> bool:
     if isinstance(node, ast.Name):
         return isinstance(node.ctx, ast.Load) and node.id in providers
     return isinstance(node, ast.Attribute) and node.attr in _MAPPING_NAMES and _expression_root(node) in namespaces
@@ -535,7 +535,9 @@ def _contains_type_reference(root: ast.expr, target: ast.expr, semantics: Annota
     return False
 
 
-def _canonical_type_import(node: ast.Import | ast.ImportFrom, imports: ImportIndex, sensitive: set[str]) -> bool:
+def _canonical_type_import(
+    node: ast.Import | ast.ImportFrom, imports: ImportIndex, sensitive: AbstractSet[str]
+) -> bool:
     for alias in node.names:
         if alias.name == "*":
             return False
@@ -553,7 +555,7 @@ def _canonical_type_import(node: ast.Import | ast.ImportFrom, imports: ImportInd
     return True
 
 
-def _type_attribute_mutation(call: ast.Call, imports: ImportIndex, sensitive: set[str]) -> bool:
+def _type_attribute_mutation(call: ast.Call, imports: ImportIndex, sensitive: AbstractSet[str]) -> bool:
     if not call.args:
         return False
     mutators = {"setattr", "delattr"}

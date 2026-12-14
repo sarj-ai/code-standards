@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Self, final, override
 
@@ -230,7 +231,7 @@ class _Path:
 type _Speaking = dict[str, frozenset[ast.Await]]
 
 
-def _unheard_speech(functions: list[ast.AsyncFunctionDef]) -> list[_Unheard]:
+def _unheard_speech(functions: Sequence[ast.AsyncFunctionDef]) -> list[_Unheard]:
     direct = {
         id(function): [_Wait(wait, frozenset({wait})) for wait in _uninspected_waits(function)]
         for function in functions
@@ -245,8 +246,8 @@ def _unheard_speech(functions: list[ast.AsyncFunctionDef]) -> list[_Unheard]:
 
 
 def _propagate(
-    functions: list[ast.AsyncFunctionDef],
-    direct: dict[int, list[_Wait]],
+    functions: Sequence[ast.AsyncFunctionDef],
+    direct: Mapping[int, list[_Wait]],
     speaking: _Speaking,
     reported: dict[int, _Unheard],
 ) -> _Speaking:
@@ -372,12 +373,14 @@ def _uninspected_waits(function: ast.AsyncFunctionDef) -> list[ast.Await]:
     ]
 
 
-def _unread_handle(reads: list[ast.Name], loops: list[_Region], handles: set[str], wait: ast.Await) -> bool:
+def _unread_handle(
+    reads: Sequence[ast.Name], loops: Sequence[_Region], handles: AbstractSet[str], wait: ast.Await
+) -> bool:
     name = _awaited_handle(wait.value)
     return name in handles and not _read_after(reads, loops, name, wait)
 
 
-def _speech_handles(nodes: list[ast.AST]) -> set[str]:
+def _speech_handles(nodes: Sequence[ast.AST]) -> set[str]:
     handles: set[str] = set()
     for node in nodes:
         match node:
@@ -392,7 +395,7 @@ def _speech_handles(nodes: list[ast.AST]) -> set[str]:
     return handles
 
 
-def _read_after(reads: list[ast.Name], loops: list[_Region], name: str | None, wait: ast.Await) -> bool:
+def _read_after(reads: Sequence[ast.Name], loops: Sequence[_Region], name: str | None, wait: ast.Await) -> bool:
     waiting = _Region.of(wait)
     around = [loop for loop in loops if loop.contains(waiting.start) and loop.contains(waiting.end)]
     return any(

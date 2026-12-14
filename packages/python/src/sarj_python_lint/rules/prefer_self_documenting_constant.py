@@ -24,7 +24,7 @@ from sarj_python_lint.rules._comments import split_identifier, standalone_commen
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
@@ -281,9 +281,7 @@ class PreferSelfDocumentingConstant(Rule):
         path = context.path
         source = context.source
         tree = context.tree
-        if tree is None:
-            return []
-        if not _has_syntactic_candidate(tree):
+        if tree is None or not _has_syntactic_candidate(tree):
             return []
         imports = context.imports
         enum_class_ids = _enum_class_ids(tree, imports, node_index=context.node_index)
@@ -335,9 +333,7 @@ class PreferSelfDocumentingConstant(Rule):
                     )
                     continue
                 scalar = _numeric_scalar(value)
-                if scalar is None:
-                    continue
-                if scalar in {-1, 0} and _POLICY_SENTINEL_RE.search(comment):
+                if scalar is None or (scalar in {-1, 0} and _POLICY_SENTINEL_RE.search(comment)):
                     continue
                 unit = _missing_unit(statement, name, comment, scalar)
                 if unit is None:
@@ -397,7 +393,7 @@ def _has_syntactic_candidate(tree: ast.Module) -> bool:
     )
 
 
-def _attached_comment(statement: ast.stmt, by_line: dict[int, tuple[int, str]]) -> str | None:
+def _attached_comment(statement: ast.stmt, by_line: Mapping[int, tuple[int, str]]) -> str | None:
     cursor = statement.lineno - 1
     entry = by_line.get(cursor)
     if entry is None or entry[0] != statement.col_offset:

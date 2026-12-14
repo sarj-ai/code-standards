@@ -17,7 +17,7 @@ from sarj_python_lint.rules._imports import ImportIndex
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -186,7 +186,7 @@ def _uncaught(statement: ast.Try, imports: ImportIndex) -> list[str]:
     return [f"`{failure.value}`" for failure in _ZoneFailure if failure in needed and failure not in caught]
 
 
-def _zone_lookup(body: list[ast.stmt], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> ast.Call | None:
+def _zone_lookup(body: Sequence[ast.stmt], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> ast.Call | None:
     for statement in body:
         for node in ast.walk(statement):
             match node:

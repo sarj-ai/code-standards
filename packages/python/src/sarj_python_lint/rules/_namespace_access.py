@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Final
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Set as AbstractSet
 
     from sarj_python_lint.rules._imports import ImportIndex
 
@@ -66,8 +66,8 @@ def _namespace_module_bindings(nodes: Iterable[ast.AST]) -> dict[str, str]:
 
 def _namespace_reference(
     node: ast.AST,
-    aliases: set[str],
-    modules: dict[str, str],
+    aliases: AbstractSet[str],
+    modules: Mapping[str, str],
     imports: ImportIndex,
     parents: Mapping[ast.AST, ast.AST],
 ) -> bool:

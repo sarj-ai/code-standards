@@ -263,7 +263,7 @@ def _imports_from_module(expression: ast.expr, qualified: str, context: PythonFi
     )
 
 
-def _own_statements(body: list[ast.stmt]) -> Iterator[ast.stmt]:
+def _own_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:
     for statement in body:
         yield statement
         match statement:

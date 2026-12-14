@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+from collections.abc import Sequence
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
@@ -167,7 +168,7 @@ def _same_translation(first: ast.ExceptHandler, second: ast.ExceptHandler, comme
     return _comments(first, comments) == _comments(second, comments)
 
 
-def _comments(handler: ast.ExceptHandler, comments: list[Comment]) -> list[str]:
+def _comments(handler: ast.ExceptHandler, comments: Sequence[Comment]) -> list[str]:
     return [
         comment.body for comment in comments if handler.lineno <= comment.line <= (handler.end_lineno or handler.lineno)
     ]

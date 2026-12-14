@@ -26,7 +26,7 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, parsed_tree
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
     from typing import Never
 
     from sarj_python_lint.rules._first_party import FirstPartyFacts
@@ -607,7 +607,7 @@ def _files(root: Path, pattern: str, *, distribution_only: bool = False) -> list
     return []
 
 
-def _child_directories(root: Path, directories: list[str], *, distribution_only: bool) -> list[str]:
+def _child_directories(root: Path, directories: Sequence[str], *, distribution_only: bool) -> list[str]:
     return sorted(
         name
         for name in directories

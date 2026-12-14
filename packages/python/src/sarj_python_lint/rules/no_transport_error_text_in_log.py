@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -217,7 +217,7 @@ def _catches_transport_error(
             return False
 
 
-def _scope_walk(statements: list[ast.stmt], *, shadowed: str | None = None) -> Iterator[ast.AST]:
+def _scope_walk(statements: Sequence[ast.stmt], *, shadowed: str | None = None) -> Iterator[ast.AST]:
     pending: list[ast.AST] = [item for item in reversed(statements) if not isinstance(item, _SCOPES)]
     while pending:
         node = pending.pop()
@@ -236,7 +236,7 @@ class _Sink:
 
 def _diagnostics(
     context: PythonFileContext,
-    statements: list[ast.stmt],
+    statements: Sequence[ast.stmt],
     error: str | None,
     arguments: ast.arguments | None = None,
     *,
@@ -266,7 +266,7 @@ def _diagnostics(
             )
 
 
-def _direct_coercion_logs(statements: list[ast.stmt], error: str) -> Iterator[ast.Call]:
+def _direct_coercion_logs(statements: Sequence[ast.stmt], error: str) -> Iterator[ast.Call]:
     for statement in statements:
         if not isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)) or any(
             isinstance(node, ast.Name) and node.id == error and isinstance(node.ctx, ast.Store)
@@ -334,7 +334,7 @@ def _bound_values(receiver: ast.expr) -> Iterator[ast.expr]:
 
 
 def _response_names(
-    statements: list[ast.stmt], imports: ImportIndex, arguments: ast.arguments | None
+    statements: Sequence[ast.stmt], imports: ImportIndex, arguments: ast.arguments | None
 ) -> frozenset[str]:
     bodies: set[str] = set()
     clients: set[str] = set()
@@ -387,7 +387,7 @@ def _http_kind(node: ast.expr | None, imports: ImportIndex) -> str | None:
     return "client" if symbol.endswith(_CLIENT_SUFFIXES) else None
 
 
-def _is_http_call(value: ast.expr, clients: set[str]) -> bool:
+def _is_http_call(value: ast.expr, clients: AbstractSet[str]) -> bool:
     inner = value.value if isinstance(value, ast.Await) else value
     if not (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr in _HTTP_VERBS):
         return False

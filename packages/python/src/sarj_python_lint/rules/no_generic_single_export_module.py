@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -79,11 +80,7 @@ class NoGenericSingleExportModule(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        if path.suffix != ".py":
-            return []
-        if context.generated:
-            return []
-        if _is_skipped_path(path):
+        if path.suffix != ".py" or context.generated or _is_skipped_path(path):
             return []
         if path.stem not in _JUNK_DRAWER_STEMS:
             return []
@@ -164,7 +161,7 @@ def _is_skipped_path(path: Path) -> bool:
     return "tests" in path.parts
 
 
-def _has_public_constant(targets: list[ast.expr]) -> bool:
+def _has_public_constant(targets: Sequence[ast.expr]) -> bool:
     assigned_names = (node for target in targets for node in walk_ast(target) if isinstance(node, ast.Name))
     return any(
         not name.id.startswith("_") and name.id == name.id.upper() and any(c.isalpha() for c in name.id)

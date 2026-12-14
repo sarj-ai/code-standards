@@ -24,7 +24,7 @@ from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingSha
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -471,7 +471,7 @@ class OpaqueContractFacts:
             return set()
         return {parameter}
 
-    def _rejects(self, body: list[ast.stmt]) -> bool:
+    def _rejects(self, body: Sequence[ast.stmt]) -> bool:
         if _rejects(body):
             return True
         if not body or not isinstance(body[-1], ast.Expr) or not isinstance(body[-1].value, ast.Call):
@@ -1303,7 +1303,7 @@ def _boolean_paths(node: ast.BoolOp, *, positive: bool) -> _BooleanPaths:
     return _BooleanPaths(all_required=required, branches=branches)
 
 
-def _joined_narrowing(origins: list[_Origin | None], *, required: bool, unchecked: _Origin) -> _Origin | None:
+def _joined_narrowing(origins: Sequence[_Origin | None], *, required: bool, unchecked: _Origin) -> _Origin | None:
     if not origins:
         return None
     if required:
@@ -1436,7 +1436,7 @@ def _unknown_slot(node: ast.expr, facts: MappingShapeFacts, at: ast.AST) -> bool
     return builtin_object(parsed, facts, at)
 
 
-def _rejects(body: list[ast.stmt]) -> bool:
+def _rejects(body: Sequence[ast.stmt]) -> bool:
     if not body:
         return False
     match body[-1]:

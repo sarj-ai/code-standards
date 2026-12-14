@@ -24,7 +24,7 @@ from sarj_python_lint.rules._suite_flow import previous_statements
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from typing import Literal
 
 
@@ -343,7 +343,7 @@ def _member_value(value: ast.expr, facts: AnnotationOrigins, base: str) -> str |
 
 def _missing_enum_members(
     entries: ast.Dict,
-    members: dict[str, str | int | ast.Call],
+    members: Mapping[str, str | int | ast.Call],
     reference: ast.AST | SymbolRef | None,
     facts: AnnotationOrigins,
 ) -> list[str] | None:

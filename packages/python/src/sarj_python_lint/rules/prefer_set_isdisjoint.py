@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence, Set as AbstractSet
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -143,7 +144,7 @@ class _Scanner:
         self.fields = fields
         self.key_views = key_views
 
-    def scan_body(self, body: list[ast.stmt], exact: set[str]) -> None:
+    def scan_body(self, body: Sequence[ast.stmt], exact: AbstractSet[str]) -> None:
         local = set(exact)
         for statement in body:
             self._scan_statement(statement, local)
@@ -228,7 +229,7 @@ class _Scanner:
             if isinstance(child, ast.expr):
                 self._scan_embedded(child, exact)
 
-    def _scan_comprehensions(self, generators: list[ast.comprehension], exact: set[str]) -> set[str]:
+    def _scan_comprehensions(self, generators: Sequence[ast.comprehension], exact: AbstractSet[str]) -> set[str]:
         nested = set(exact)
         for generator in generators:
             self._scan_embedded(generator.iter, nested)
@@ -295,7 +296,9 @@ class _Scanner:
                 pass
 
 
-def _is_intersection(node: ast.expr, exact: set[str], shadowed: frozenset[str], key_views: set[ast.Call]) -> bool:
+def _is_intersection(
+    node: ast.expr, exact: set[str], shadowed: frozenset[str], key_views: AbstractSet[ast.Call]
+) -> bool:
     match node:
         case ast.BinOp(left=left, op=ast.BitAnd(), right=right):
             return (_is_exact_set(left, exact, shadowed) or left in key_views) and _is_proven_iterable(
@@ -348,7 +351,7 @@ def _is_builtin_bool_call(node: ast.expr, shadowed: frozenset[str]) -> bool:
     )
 
 
-def _is_exact_set(node: ast.expr, exact: set[str], shadowed: frozenset[str]) -> bool:
+def _is_exact_set(node: ast.expr, exact: AbstractSet[str], shadowed: frozenset[str]) -> bool:
     if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
         return f"{node.value.id}.{node.attr}" in exact
     match node:
@@ -425,7 +428,7 @@ def _shadowed_builtins(tree: ast.Module, *, node_index: NodeIndex | None = None)
     return _TRACKED_BUILTINS if "*" in stored else frozenset(stored.intersection(_TRACKED_BUILTINS))
 
 
-def _invalidate_imported_bindings(aliases: list[ast.alias], exact: set[str]) -> None:
+def _invalidate_imported_bindings(aliases: Sequence[ast.alias], exact: set[str]) -> None:
     if any(alias.name == "*" for alias in aliases):
         exact.clear()
     else:

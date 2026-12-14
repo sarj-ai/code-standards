@@ -17,7 +17,7 @@ type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 _NON_UNIT_MARKS = frozenset({"benchmark", "lto", "lto_judge", "skip", "skipif", "xfail"})
 
 
-def collected_tests(statements: list[ast.stmt]) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:
+def collected_tests(statements: Sequence[ast.stmt]) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:
     for statement in statements:
         match statement:
             case ast.FunctionDef() | ast.AsyncFunctionDef() if statement.name.startswith("test"):

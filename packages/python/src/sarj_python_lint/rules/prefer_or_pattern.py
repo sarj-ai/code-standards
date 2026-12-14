@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
@@ -101,9 +102,7 @@ class PreferOrPattern(Rule):
         if context.tree is None:
             return []
         match_nodes = [node for node in context.nodes(ast.Match) if _has_structural_candidate(node)]
-        if not match_nodes:
-            return []
-        if context.generated:
+        if not match_nodes or context.generated:
             return []
         comment_scan, _first_code_line = all_comments(source)
         comments = [(comment.line, comment.column, comment.body, comment.standalone) for comment in comment_scan]
@@ -123,7 +122,7 @@ class PreferOrPattern(Rule):
         return diags
 
 
-def _mergeable_runs(node: ast.Match, comments: list[tuple[int, int, str, bool]]) -> list[list[ast.match_case]]:
+def _mergeable_runs(node: ast.Match, comments: Sequence[tuple[int, int, str, bool]]) -> list[list[ast.match_case]]:
     runs: list[list[ast.match_case]] = []
     current: list[ast.match_case] = []
     for index, case in enumerate(node.cases):
@@ -172,7 +171,7 @@ def _is_irrefutable(pattern: ast.pattern) -> bool:
     return False
 
 
-def _is_empty_body(body: list[ast.stmt]) -> bool:
+def _is_empty_body(body: Sequence[ast.stmt]) -> bool:
     if len(body) != 1:
         return False
     stmt = body[0]
@@ -185,7 +184,7 @@ def _arms_merge(
     first: ast.match_case,
     second: ast.match_case,
     subject: ast.expr,
-    comments: list[tuple[int, int, str, bool]],
+    comments: Sequence[tuple[int, int, str, bool]],
 ) -> bool:
     if not _arms_structurally_merge(first, second, subject):
         return False
@@ -218,7 +217,7 @@ def _body_uses_narrowed_names(case: ast.match_case, subject: ast.expr) -> bool:
 def _has_leading_comment(
     node: ast.Match,
     case_index: int,
-    comments: list[tuple[int, int, str, bool]],
+    comments: Sequence[tuple[int, int, str, bool]],
 ) -> bool:
     start = node.lineno + 1 if case_index == 0 else _arm_end(node.cases[case_index - 1]) + 1
     return bool(_comments_in(comments, start, node.cases[case_index].pattern.lineno - 1))
@@ -228,7 +227,7 @@ def _arm_end(case: ast.match_case) -> int:
     return case.body[-1].end_lineno or case.body[-1].lineno
 
 
-def _bodies_equal(first: list[ast.stmt], second: list[ast.stmt]) -> bool:
+def _bodies_equal(first: Sequence[ast.stmt], second: Sequence[ast.stmt]) -> bool:
     if len(first) != len(second):
         return False
     return all(ast.dump(a) == ast.dump(b) for a, b in zip(first, second, strict=True))
@@ -247,11 +246,11 @@ def _bound_names(pattern: ast.pattern) -> frozenset[str]:
     return frozenset(names)
 
 
-def _comments_in(comments: list[tuple[int, int, str, bool]], start: int, end: int) -> tuple[str, ...]:
+def _comments_in(comments: Sequence[tuple[int, int, str, bool]], start: int, end: int) -> tuple[str, ...]:
     return tuple(body for line, _column, body, _standalone in comments if start <= line <= end)
 
 
-def _message(run: list[ast.match_case]) -> str:
+def _message(run: Sequence[ast.match_case]) -> str:
     preview = _preview([case.pattern for case in run])
     prefix = f"{len(run)} consecutive `case` arms repeat an identical body — merge them "
     if preview is None:

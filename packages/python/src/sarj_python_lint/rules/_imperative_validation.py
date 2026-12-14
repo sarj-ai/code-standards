@@ -10,7 +10,7 @@ from sarj_python_lint.rules._exception_classes import exception_class_facts, pla
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._exception_classes import ExceptionClassFacts
@@ -79,7 +79,7 @@ def unhandled_exception_classes(context: PythonFileContext, reported: set[int]) 
     return findings
 
 
-def translated_outcome_classes(context: PythonFileContext, reported: set[int]) -> list[Diagnostic]:
+def translated_outcome_classes(context: PythonFileContext, reported: AbstractSet[int]) -> list[Diagnostic]:
     if "services" in context.path.parts[:-1]:
         return []
     findings: list[Diagnostic] = []
@@ -139,7 +139,7 @@ def _suppressed(raised: ast.Raise, context: PythonFileContext) -> bool:
 
 
 def _unnamed_candidate(
-    node: ast.ClassDef, facts: ExceptionClassFacts, context: PythonFileContext, reported: set[int]
+    node: ast.ClassDef, facts: ExceptionClassFacts, context: PythonFileContext, reported: AbstractSet[int]
 ) -> bool:
     known = facts.exception_class(node.name)
     if known is None or known.node is not node or node.lineno in reported or node.decorator_list or node.keywords:
@@ -148,7 +148,7 @@ def _unnamed_candidate(
     return node.name not in referenced and not context.suppressions.is_suppressed(node.lineno, CODE)
 
 
-def _unnamed_message(node: ast.ClassDef, handled: list[str]) -> str | None:
+def _unnamed_message(node: ast.ClassDef, handled: Sequence[str]) -> str | None:
     if not handled:
         return (
             f"No handler, isinstance check or exception mapping names `{node.name}` or its first-party bases, so the "
@@ -206,7 +206,9 @@ def _translation_cause(cause: ast.expr | None, caught: str | None) -> bool:
             return False
 
 
-def _static_response(call: ast.Call, statuses: list[ast.expr], details: list[ast.expr], caught: str | None) -> bool:
+def _static_response(
+    call: ast.Call, statuses: Sequence[ast.expr], details: Sequence[ast.expr], caught: str | None
+) -> bool:
     return (
         len(statuses) == 1
         and len(call.args) <= _MAX_RESPONSE_ARGUMENTS
@@ -266,7 +268,7 @@ class _Inputs:
     def single_input_test(self, test: ast.expr) -> bool:
         return self.derived(test) and len(self.weights(self.used(test))) == 1
 
-    def weights(self, keys: set[str]) -> set[str]:
+    def weights(self, keys: AbstractSet[str]) -> set[str]:
         return {weight for key in keys for weight in self.sources.get(key, {key})}
 
     def _fields(self, keys: set[str], name: str) -> frozenset[str]:
@@ -283,7 +285,7 @@ class _Inputs:
         }
         return all(self._pure(node, bound, receivers) for node in ast.walk(expression))
 
-    def _pure(self, node: ast.AST, bound: set[str], receivers: set[int]) -> bool:
+    def _pure(self, node: ast.AST, bound: set[str], receivers: AbstractSet[int]) -> bool:
         match node:
             case ast.Await() | ast.Lambda() | ast.NamedExpr() | ast.Yield() | ast.YieldFrom():
                 return False

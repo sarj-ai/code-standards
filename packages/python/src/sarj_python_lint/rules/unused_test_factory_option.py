@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence, Set as AbstractSet
 from typing import TYPE_CHECKING, ClassVar, TypeGuard, final
 
 from sarj_python_lint.rule_base import (
@@ -259,7 +260,7 @@ def _factory_findings(
     tree: ast.Module,
     function: ast.FunctionDef,
     path: Path,
-    lines: list[str],
+    lines: Sequence[str],
     code: str,
     *,
     node_index: NodeIndex | None = None,
@@ -335,8 +336,8 @@ def autofix_invariant_keyword_option(
 def _strict_factory_option(
     argument: ast.arg,
     default: ast.Constant,
-    bound: list[dict[str, ast.expr]],
-    rebound: set[str],
+    bound: Sequence[dict[str, ast.expr]],
+    rebound: AbstractSet[str],
     *,
     strict: bool,
 ) -> bool:
@@ -351,7 +352,7 @@ def _strict_factory_option(
     )
 
 
-def _bound_calls(function: ast.FunctionDef, calls: list[ast.Call]) -> list[dict[str, ast.expr]] | None:
+def _bound_calls(function: ast.FunctionDef, calls: Sequence[ast.Call]) -> list[dict[str, ast.expr]] | None:
     positional = [*function.args.posonlyargs, *function.args.args]
     keywords = {arg.arg for arg in (*function.args.args, *function.args.kwonlyargs)}
     required = {arg.arg for arg in positional[: len(positional) - len(function.args.defaults)]}
@@ -420,14 +421,16 @@ def _has_unambiguous_factory_name(tree: ast.Module, name: str, *, node_index: No
     return not any(node.rest == name for node in nodes(tree, ast.MatchMapping, index=node_index))
 
 
-def _has_dynamic_factory_arguments(calls: list[ast.Call]) -> bool:
+def _has_dynamic_factory_arguments(calls: Sequence[ast.Call]) -> bool:
     return any(
         any(isinstance(arg, ast.Starred) for arg in call.args) or any(kw.arg is None for kw in call.keywords)
         for call in calls
     )
 
 
-def _factory_argument_is_invariant(argument: ast.arg, default: ast.Constant, bound: list[dict[str, ast.expr]]) -> bool:
+def _factory_argument_is_invariant(
+    argument: ast.arg, default: ast.Constant, bound: Sequence[dict[str, ast.expr]]
+) -> bool:
     values = [arguments.get(argument.arg, default) for arguments in bound]
     return not (
         len(values) < _MIN_INVARIANT_CALLS

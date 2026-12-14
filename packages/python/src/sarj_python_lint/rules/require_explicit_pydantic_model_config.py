@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Mapping
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -164,7 +165,7 @@ def _all_bases_resolved(node: ast.ClassDef, models: dict[str, ModelClass]) -> bo
     return True
 
 
-def _is_root_model(node: ast.ClassDef, context: PythonFileContext, models: dict[str, ModelClass]) -> bool:
+def _is_root_model(node: ast.ClassDef, context: PythonFileContext, models: Mapping[str, ModelClass]) -> bool:
     pending = [node]
     seen: set[str] = set()
     while pending:
@@ -188,7 +189,7 @@ def _is_root_model(node: ast.ClassDef, context: PythonFileContext, models: dict[
     return False
 
 
-def _missing_keys(node: ast.ClassDef, entries: dict[str, ast.expr], *, is_root: bool) -> tuple[str, ...]:
+def _missing_keys(node: ast.ClassDef, entries: Mapping[str, ast.expr], *, is_root: bool) -> tuple[str, ...]:
     missing: list[str] = []
     if "frozen" not in entries and "validate_assignment" not in entries and not mutates_itself(node):
         missing.append("frozen")

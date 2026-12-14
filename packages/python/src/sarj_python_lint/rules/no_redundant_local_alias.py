@@ -21,7 +21,7 @@ from sarj_python_lint.rules._suppression_comments import comment_lines
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -266,7 +266,7 @@ def _matching_keywords(context: PythonFileContext) -> dict[ast.Name, str]:
     }
 
 
-def _local_assignments(context: PythonFileContext, names: set[str]) -> list[ast.Assign]:
+def _local_assignments(context: PythonFileContext, names: AbstractSet[str]) -> list[ast.Assign]:
     candidates = [
         node
         for node in context.nodes(ast.Assign)
@@ -515,7 +515,7 @@ def _stable_source(
     at: ast.Assign,
     provenance: ResourceProvenance,
     positions: Mapping[ast.stmt, int],
-    conditional_sources: set[tuple[ast.AST | None, str]],
+    conditional_sources: AbstractSet[tuple[ast.AST | None, str]],
 ) -> bool:
     scope = provenance.scope(at)
     if (scope, source.id) in conditional_sources:

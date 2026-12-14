@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
@@ -100,7 +101,7 @@ class _CallerIndex:
         self._session = context.session
         self._origins: dict[Path, AnnotationOrigins] = {}
 
-    def collect(self, contexts: list[PythonFileContext]) -> CaughtBuiltinCalls:
+    def collect(self, contexts: Sequence[PythonFileContext]) -> CaughtBuiltinCalls:
         result = CaughtBuiltinCalls()
         callbacks: dict[Function, AnnotationOrigins] = {}
         for context in contexts:

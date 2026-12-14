@@ -22,7 +22,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -179,7 +179,7 @@ def _models(context: PythonFileContext) -> dict[str, ast.ClassDef]:
     return models
 
 
-def _request_models(context: PythonFileContext, models: dict[str, ast.ClassDef]) -> list[ast.ClassDef]:
+def _request_models(context: PythonFileContext, models: Mapping[str, ast.ClassDef]) -> list[ast.ClassDef]:
     pending = [
         name
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
@@ -373,7 +373,7 @@ def _bounded_pattern(value: ast.expr) -> bool:
     return body.startswith("^") and body.endswith("$") and _UNBOUNDED.search(body) is None
 
 
-def _config_string_bounded(model: ast.ClassDef, models: dict[str, ast.ClassDef]) -> bool:
+def _config_string_bounded(model: ast.ClassDef, models: Mapping[str, ast.ClassDef]) -> bool:
     pending = [model]
     seen: set[str] = set()
     while pending:

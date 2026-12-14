@@ -8,7 +8,7 @@ from sarj_python_lint.rules._ast_names import dotted_parts
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -42,7 +42,7 @@ def helpers(function: Hook, context: PythonFileContext) -> list[Hook]:
     return [helper for helper in dict.fromkeys(found) if helper is not function]
 
 
-def _functions(body: list[ast.stmt]) -> dict[str, Hook]:
+def _functions(body: Sequence[ast.stmt]) -> dict[str, Hook]:
     return {node.name: node for node in body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)}
 
 
@@ -199,7 +199,7 @@ class ModelShape:
                 yield from _others(roots(test))
 
 
-def _others(names: set[str]) -> Iterator[tuple[LeafKind, str]]:
+def _others(names: AbstractSet[str]) -> Iterator[tuple[LeafKind, str]]:
     for name in names:
         yield "other", name
 

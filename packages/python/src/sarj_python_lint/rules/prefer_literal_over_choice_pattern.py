@@ -17,7 +17,7 @@ from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -191,7 +191,7 @@ def _module_constants(tree: ast.Module) -> dict[str, ast.expr]:
     return constants
 
 
-def _choice_helpers(tree: ast.Module, facts: AnnotationOrigins, constants: dict[str, ast.expr]) -> frozenset[str]:
+def _choice_helpers(tree: ast.Module, facts: AnnotationOrigins, constants: Mapping[str, ast.expr]) -> frozenset[str]:
     helpers: set[str] = set()
     for statement in tree.body:
         if not isinstance(statement, ast.FunctionDef) or (vararg := statement.args.vararg) is None:
@@ -214,7 +214,7 @@ def _helper_call_choices(call: ast.Call, helpers: frozenset[str]) -> tuple[str, 
 
 
 def _provider_choices(
-    call: ast.Call, facts: AnnotationOrigins, constants: dict[str, ast.expr], *, vararg: str | None
+    call: ast.Call, facts: AnnotationOrigins, constants: Mapping[str, ast.expr], *, vararg: str | None
 ) -> tuple[str, ...] | None:
     if facts.qualified(call.func, call) not in _PROVIDERS:
         return None
@@ -225,7 +225,7 @@ def _provider_choices(
 
 
 def _pattern_choices(
-    pattern: ast.expr, constants: dict[str, ast.expr], *, vararg: str | None
+    pattern: ast.expr, constants: Mapping[str, ast.expr], *, vararg: str | None
 ) -> tuple[str, ...] | None:
     match pattern:
         case ast.Constant(value=str() as text) if vararg is None:
@@ -250,7 +250,9 @@ def _text_choices(text: str) -> tuple[str, ...] | None:
     return _closed(match["body"].split("|"))
 
 
-def _joined_choices(value: ast.expr, constants: dict[str, ast.expr], *, vararg: str | None) -> tuple[str, ...] | None:
+def _joined_choices(
+    value: ast.expr, constants: Mapping[str, ast.expr], *, vararg: str | None
+) -> tuple[str, ...] | None:
     match value:
         case ast.Call(
             func=ast.Attribute(value=ast.Constant(value="|"), attr="join"), args=[ast.Name(id=name)], keywords=[]

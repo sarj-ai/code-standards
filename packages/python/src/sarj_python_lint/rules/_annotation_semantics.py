@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import NamedTuple, Self
@@ -169,7 +170,7 @@ def module_rebindings(tree: ast.Module) -> set[str]:
     return {name for name, count in counts.items() if count > 1}
 
 
-def scope_bound_names(statements: list[ast.stmt]) -> set[str]:
+def scope_bound_names(statements: Sequence[ast.stmt]) -> set[str]:
     return {name for statement in statements for name in _bound_names(statement)}
 
 

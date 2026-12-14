@@ -22,7 +22,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -238,7 +238,7 @@ def _discoverable_functions(tree: ast.Module) -> tuple[_FixtureFunction, ...]:
 
 
 def _decorators_before(
-    statements: list[ast.stmt],
+    statements: Sequence[ast.stmt],
     *,
     before_line: int,
     inherited: _FixtureDecorators = _NO_FIXTURE_DECORATORS,
@@ -247,7 +247,7 @@ def _decorators_before(
 
 
 def _decorator_states[K](
-    statements: list[ast.stmt], inherited: _FixtureDecorators, requests: Mapping[K, int]
+    statements: Sequence[ast.stmt], inherited: _FixtureDecorators, requests: Mapping[K, int]
 ) -> Iterator[tuple[K, _FixtureDecorators]]:
     lines = [statement.lineno for statement in statements]
     ordered = all(left <= right for left, right in pairwise(lines))
@@ -354,7 +354,7 @@ def _fixture_name(
     return None
 
 
-def _names_fixture(dec: ast.expr, fixture_names: frozenset[str], fixture_roots: dict[str, str]) -> bool:
+def _names_fixture(dec: ast.expr, fixture_names: frozenset[str], fixture_roots: Mapping[str, str]) -> bool:
     target = dec.func if isinstance(dec, ast.Call) else dec
     if isinstance(target, ast.Attribute):
         return target.attr == _FIXTURE and isinstance(target.value, ast.Name) and target.value.id in fixture_roots
@@ -520,7 +520,7 @@ def _optional_member(annotation: ast.expr) -> ast.expr | None:
     return None
 
 
-def _only_non_none(members: list[ast.expr]) -> ast.expr | None:
+def _only_non_none(members: Sequence[ast.expr]) -> ast.expr | None:
     concrete = [member for member in members if not (isinstance(member, ast.Constant) and member.value is None)]
     return concrete[0] if len(concrete) == 1 and len(concrete) < len(members) else None
 
@@ -568,7 +568,9 @@ def _bare_tuple_arity(value: ast.expr) -> int:
     return len(value.elts)
 
 
-def _collect_fixture_imports(statement: ast.stmt, names: set[str], roots: dict[str, str], modified: set[str]) -> None:
+def _collect_fixture_imports(
+    statement: ast.stmt, names: set[str], roots: dict[str, str], modified: AbstractSet[str]
+) -> None:
     match statement:
         case ast.Import():
             for alias in statement.names:

@@ -23,7 +23,7 @@ from sarj_python_lint.rules._project_index import SymbolRef
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet
@@ -198,7 +198,7 @@ class PreferRequiredConstructorParameters(ProjectRule):
 
 
 def _defaulted_findings(
-    context: PythonFileContext, arguments: ast.arguments, code: str, errors: set[str]
+    context: PythonFileContext, arguments: ast.arguments, code: str, errors: AbstractSet[str]
 ) -> Iterator[Diagnostic]:
     for parameter in _defaulted_parameters(arguments):
         yield Diagnostic(
@@ -271,7 +271,7 @@ def _utc_clock(context: PythonFileContext, default: ast.expr | None) -> bool:
             return False
 
 
-def _stored_clock(statement: ast.stmt, called: set[str]) -> ast.Name | None:
+def _stored_clock(statement: ast.stmt, called: AbstractSet[str]) -> ast.Name | None:
     match statement:
         case (
             ast.Assign(targets=[ast.Attribute(value=ast.Name(id="self"), attr=field)], value=ast.Name() as value)
@@ -406,7 +406,7 @@ def _constructed_fallbacks(
     return found - rebound
 
 
-def _guard(node: ast.AST, names: set[str]) -> _Guard | None:
+def _guard(node: ast.AST, names: AbstractSet[str]) -> _Guard | None:
     match node:
         case ast.If(
             test=ast.Compare(left=ast.Name(id=name), ops=[ast.Is()], comparators=[ast.Constant(value=None)]),
@@ -418,7 +418,7 @@ def _guard(node: ast.AST, names: set[str]) -> _Guard | None:
             return None
 
 
-def _constructed_name(node: ast.AST, names: set[str], called: set[str]) -> str | None:
+def _constructed_name(node: ast.AST, names: set[str], called: AbstractSet[str]) -> str | None:
     match node:
         case (
             ast.Assign(targets=[ast.Attribute(value=ast.Name(id="self"), attr=attr)], value=value)
@@ -438,7 +438,7 @@ def _local_nodes(node: ast.AST) -> Iterator[ast.AST]:
             yield from _local_nodes(child)
 
 
-def _fallback(node: ast.AST, names: set[str]) -> _Fallback | None:
+def _fallback(node: ast.AST, names: AbstractSet[str]) -> _Fallback | None:
     match node:
         case ast.BoolOp(op=ast.Or(), values=[ast.Name(id=name), fallback]) if name in names:
             return _Fallback(name, fallback)

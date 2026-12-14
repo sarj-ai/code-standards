@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from itertools import pairwise
 import re
@@ -726,7 +727,7 @@ def _injected_collaborator(
     return _behavioral_collaborator(node, candidates)
 
 
-def _factory_class_facts(tree: ast.Module, classes: list[ast.ClassDef], imports: ImportIndex) -> _FactoryClassFacts:
+def _factory_class_facts(tree: ast.Module, classes: Sequence[ast.ClassDef], imports: ImportIndex) -> _FactoryClassFacts:
     local_names = {node.name for node in classes}
     owned_names = _factory_owned_class_names(tree, classes, imports)
     interfaces = {node.name for node in classes if _factory_interface(node, imports)}
@@ -736,7 +737,9 @@ def _factory_class_facts(tree: ast.Module, classes: list[ast.ClassDef], imports:
     return _FactoryClassFacts(owned_names, frozenset(interfaces | values), frozenset(values))
 
 
-def _factory_owned_class_names(tree: ast.Module, classes: list[ast.ClassDef], imports: ImportIndex) -> frozenset[str]:
+def _factory_owned_class_names(
+    tree: ast.Module, classes: Sequence[ast.ClassDef], imports: ImportIndex
+) -> frozenset[str]:
     if any(
         isinstance(item, ast.ImportFrom) and any(alias.name == "*" for alias in item.names) for item in walk_ast(tree)
     ):
@@ -801,7 +804,7 @@ def _factory_value_base(base: ast.expr, imports: ImportIndex, local_names: set[s
     return _dotted_tail(base) not in local_names | {"object", "Generic", "Protocol", "ABC", None}
 
 
-def _inherit_factory_exclusions(classes: list[ast.ClassDef], excluded: set[str]) -> None:
+def _inherit_factory_exclusions(classes: Sequence[ast.ClassDef], excluded: set[str]) -> None:
     while grown := {
         node.name
         for node in classes
@@ -882,7 +885,7 @@ def _factory_collaborator(node: ast.ClassDef, facts: _FactoryClassFacts, imports
 
 
 def _factory_behavioral_collaborator(
-    node: ast.ClassDef, candidates: list[tuple[str, frozenset[str]]], imports: ImportIndex
+    node: ast.ClassDef, candidates: Sequence[tuple[str, frozenset[str]]], imports: ImportIndex
 ) -> str | None:
     public_methods = [
         method
@@ -913,7 +916,7 @@ def _factory_falls_through(statement: ast.stmt) -> bool:
     return _factory_statements_fall_through(statement.body) or _factory_statements_fall_through(statement.orelse)
 
 
-def _factory_statements_fall_through(statements: list[ast.stmt]) -> bool:
+def _factory_statements_fall_through(statements: Sequence[ast.stmt]) -> bool:
     return all(_factory_falls_through(statement) for statement in statements)
 
 
@@ -952,10 +955,10 @@ def _update_factory_origins(statement: ast.stmt, origins: dict[str, ast.expr | N
 
 def _factory_field_candidate(
     statement: ast.stmt,
-    origins: dict[str, ast.expr | None],
-    writes: dict[str, int],
+    origins: Mapping[str, ast.expr | None],
+    writes: Mapping[str, int],
     data_names: frozenset[str],
-    local_class_names: set[str],
+    local_class_names: AbstractSet[str],
 ) -> tuple[str, frozenset[str]] | None:
     if not isinstance(statement, ast.AnnAssign):
         return None
@@ -1054,7 +1057,7 @@ class _InvocationFlow:
     falls_through: bool
 
 
-def _statements_invoke_field(statements: list[ast.stmt], fields: frozenset[str]) -> _InvocationFlow:
+def _statements_invoke_field(statements: Sequence[ast.stmt], fields: frozenset[str]) -> _InvocationFlow:
     for statement in statements:
         if isinstance(statement, ast.If):
             flow = _conditional_invokes_field(statement, fields)
@@ -1177,7 +1180,7 @@ def _dotted_tail(node: ast.expr) -> str | None:
             return None
 
 
-def _local_port_names(classes: list[ast.ClassDef], imports: ImportIndex) -> set[str]:
+def _local_port_names(classes: Sequence[ast.ClassDef], imports: ImportIndex) -> set[str]:
     local_port_names = {
         node.name
         for node in classes
@@ -1208,7 +1211,7 @@ def _module_bound_names(tree: ast.Module) -> set[str]:
     return bound_names
 
 
-def _behavioral_collaborator(node: ast.ClassDef, candidates: list[tuple[str, frozenset[str]]]) -> str | None:
+def _behavioral_collaborator(node: ast.ClassDef, candidates: Sequence[tuple[str, frozenset[str]]]) -> str | None:
     for annotation, fields in candidates:
         if _behavioral_public_method_count(node, fields) >= _MIN_COLLABORATOR_METHODS:
             return annotation
@@ -1234,7 +1237,7 @@ def _method_invokes_field(
     return _statements_invoke_field(method.body, fields).found
 
 
-def _has_unsupported_control_flow(statements: list[ast.stmt]) -> bool:
+def _has_unsupported_control_flow(statements: Sequence[ast.stmt]) -> bool:
     stack = list(statements)
     while stack:
         statement = stack.pop()
@@ -1269,10 +1272,10 @@ def _self_field_assignment(node: ast.stmt) -> tuple[set[str], ast.expr] | None:
 
 
 def _stored_parameters_result(
-    fields_by_parameter: dict[str, set[str]],
+    fields_by_parameter: Mapping[str, set[str]],
     overwritten_fields: set[str],
-    field_write_counts: dict[str, int],
-    fallback_stored: set[str],
+    field_write_counts: Mapping[str, int],
+    fallback_stored: AbstractSet[str],
 ) -> _StoredParameters:
     return _StoredParameters(
         {
@@ -1321,7 +1324,7 @@ def _boolean_invokes_field(node: ast.BoolOp, fields: frozenset[str]) -> bool:
     return False
 
 
-def _boolean_static_truth(operator: ast.boolop, values: list[ast.expr]) -> bool | None:
+def _boolean_static_truth(operator: ast.boolop, values: Sequence[ast.expr]) -> bool | None:
     truths = [_static_truth(value) for value in values]
     if isinstance(operator, ast.And):
         if False in truths:
@@ -1346,7 +1349,7 @@ def _subscript_allows_none(annotation: ast.Subscript) -> bool:
             return False
 
 
-def _inherit_local_ports(classes: list[ast.ClassDef], local_port_names: set[str]) -> None:
+def _inherit_local_ports(classes: Sequence[ast.ClassDef], local_port_names: set[str]) -> None:
     for _round in range(len(classes)):
         grown = {
             node.name
@@ -1358,6 +1361,6 @@ def _inherit_local_ports(classes: list[ast.ClassDef], local_port_names: set[str]
         local_port_names |= grown
 
 
-def _count_field_writes(fields: set[str], field_write_counts: dict[str, int]) -> None:
+def _count_field_writes(fields: AbstractSet[str], field_write_counts: dict[str, int]) -> None:
     for field in fields:
         field_write_counts[field] = field_write_counts.get(field, 0) + 1

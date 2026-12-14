@@ -13,7 +13,7 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, S
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -488,7 +488,7 @@ class TestProvenance:
                 pass
 
     def _observe_assignment_grafts(
-        self, targets: list[ast.expr], value: ast.expr, bindings: Mapping[str, _Binding], imports: ImportIndex
+        self, targets: Sequence[ast.expr], value: ast.expr, bindings: Mapping[str, _Binding], imports: ImportIndex
     ) -> None:
         replacement = self._expression(value, bindings, imports)
         for target in targets:
@@ -600,7 +600,11 @@ class TestProvenance:
                     bindings[name] = _Binding()
 
     def _bind_assignment(
-        self, targets: list[ast.expr], expression: ast.expr | None, bindings: dict[str, _Binding], imports: ImportIndex
+        self,
+        targets: Sequence[ast.expr],
+        expression: ast.expr | None,
+        bindings: dict[str, _Binding],
+        imports: ImportIndex,
     ) -> None:
         value = self._expression(expression, bindings, imports) if expression is not None else None
         for target in targets:
@@ -698,7 +702,7 @@ def _fixture_public_name(function: _Function, decorator: ast.expr) -> str | None
     return function.name
 
 
-def _scope_writes(statements: list[ast.stmt]) -> frozenset[str]:
+def _scope_writes(statements: Sequence[ast.stmt]) -> frozenset[str]:
     return frozenset(
         name
         for statement in statements

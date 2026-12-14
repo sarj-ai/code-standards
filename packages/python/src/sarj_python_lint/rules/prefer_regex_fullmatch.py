@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Mapping, Set as AbstractSet
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
@@ -210,7 +211,7 @@ def _escapes(context: PythonFileContext, node: ast.Name) -> bool:
 
 
 def _resolves(
-    context: PythonFileContext, node: ast.expr, symbol: str, bindings: Counter[str], mutated: set[str]
+    context: PythonFileContext, node: ast.expr, symbol: str, bindings: Counter[str], mutated: AbstractSet[str]
 ) -> bool:
     root = _root_name(node)
     return (
@@ -273,7 +274,7 @@ def _match_pattern(
     call: ast.Call,
     bindings: Counter[str],
     mutated: set[str],
-    compiled: dict[str, tuple[ast.AST, ast.expr, str | bytes]],
+    compiled: Mapping[str, tuple[ast.AST, ast.expr, str | bytes]],
 ) -> str | bytes | None:
     if _resolves(context, call.func, "match", bindings, mutated):
         return _literal_pattern(call, compile_call=False)

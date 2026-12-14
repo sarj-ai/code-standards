@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -226,7 +227,7 @@ def _reader_model(
     return model if mapping else None
 
 
-def _reader_arms(body: list[ast.stmt]) -> list[ast.If]:
+def _reader_arms(body: Sequence[ast.stmt]) -> list[ast.If]:
     statements = list(body)
     if statements and isinstance(statements[0], ast.Expr) and isinstance(statements[0].value, ast.Constant):
         statements = statements[1:]

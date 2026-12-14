@@ -24,7 +24,7 @@ from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingSha
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint.rules._test_composition import Function
 
@@ -200,7 +200,9 @@ def _accessor(function: Function, facts: MappingShapeFacts) -> _Accessor | None:
     return None
 
 
-def _selection(node: ast.AST, parameters: list[ast.arg], facts: MappingShapeFacts) -> tuple[ast.arg, ast.arg] | None:
+def _selection(
+    node: ast.AST, parameters: Sequence[ast.arg], facts: MappingShapeFacts
+) -> tuple[ast.arg, ast.arg] | None:
     if not isinstance(node, ast.expr) or (read := MappingRead.of(node)) is None:
         return None
     if not isinstance(read.receiver, ast.Name) or not isinstance(read.key, ast.Name):
@@ -267,7 +269,7 @@ def _tested_type(read: ast.AST, function: Function, body: tuple[ast.AST, ...], f
     return ast.unparse(function.returns) if function.returns is not None else "a precise type"
 
 
-def _type_test(node: ast.AST, uses: set[ast.AST], facts: MappingShapeFacts) -> str | None:
+def _type_test(node: ast.AST, uses: AbstractSet[ast.AST], facts: MappingShapeFacts) -> str | None:
     match node:
         case ast.UnaryOp(op=ast.Not(), operand=value) if value in uses:
             return "truth"
@@ -306,7 +308,7 @@ def _builtin_kind(node: ast.expr, facts: MappingShapeFacts) -> str:
     return "type test"
 
 
-def _matched_type(cases: list[ast.match_case], facts: MappingShapeFacts) -> str | None:
+def _matched_type(cases: Sequence[ast.match_case], facts: MappingShapeFacts) -> str | None:
     for case in cases:
         if isinstance(pattern := case.pattern, ast.MatchClass):
             kind = _builtin_kind(pattern.cls, facts)
@@ -411,7 +413,7 @@ def _group(value: ast.expr, call: ast.Call, facts: MappingShapeFacts) -> _CallGr
     return _CallGroup(facts.context, facts.callbacks.enclosing_function(call), binding or ast.unparse(value))
 
 
-def _field_description(accessor: _Accessor, arguments: dict[str, ast.expr], function: Function) -> str:
+def _field_description(accessor: _Accessor, arguments: Mapping[str, ast.expr], function: Function) -> str:
     field_type = accessor.field_type
     default = accessor.default
     if isinstance(default, ast.Name):

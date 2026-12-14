@@ -9,7 +9,7 @@ from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from typing import Final
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -187,7 +187,7 @@ class _Analysis:
         finally:
             self.active.remove(function.node)
 
-    def _body(self, statements: list[ast.stmt], environment: dict[str, _Value]) -> _Result:
+    def _body(self, statements: Sequence[ast.stmt], environment: dict[str, _Value]) -> _Result:
         for statement in statements:
             result = self._statement(statement, environment)
             if result.returned:
@@ -258,7 +258,7 @@ class _Analysis:
             children.extend(value.function.closure.values())
         return any(self._retains_unknown(child, seen) for child in children)
 
-    def _loop(self, name: str, iterable: ast.expr, body: list[ast.stmt], environment: dict[str, _Value]) -> _Result:
+    def _loop(self, name: str, iterable: ast.expr, body: Sequence[ast.stmt], environment: dict[str, _Value]) -> _Result:
         value = self._expression(iterable, environment)
         if id(value) in self.iterating:
             raise _UnsafeError
@@ -297,7 +297,7 @@ class _Analysis:
                 raise _UnsafeError
 
     def _sequence(
-        self, node: ast.Tuple | ast.List | ast.Set, elements: list[ast.expr], environment: dict[str, _Value]
+        self, node: ast.Tuple | ast.List | ast.Set, elements: Sequence[ast.expr], environment: dict[str, _Value]
     ) -> _Value:
         values = [self._expression(element, environment) for element in elements]
         kinds = {ast.Tuple: _Kind.TUPLE, ast.List: _Kind.LIST, ast.Set: _Kind.SET}
@@ -308,7 +308,9 @@ class _Analysis:
             values = [_constant(value) for value in {item.literal for item in values}]
         return _Value(kind, items=values)
 
-    def _mapping(self, keys: list[ast.expr | None], values: list[ast.expr], environment: dict[str, _Value]) -> _Value:
+    def _mapping(
+        self, keys: Sequence[ast.expr | None], values: Sequence[ast.expr], environment: dict[str, _Value]
+    ) -> _Value:
         items: dict[object, _Value] = {}
         for key, expression in zip(keys, values, strict=True):
             if key is None:
@@ -341,9 +343,8 @@ class _Analysis:
             return _constant(not equal if isinstance(operator, ast.NotEq) else equal)
         return _Value(_Kind.BOOL)
 
-    def _name(self, name: str, node: ast.AST, environment: dict[str, _Value]) -> _Value:
-        if name in environment:
-            value = environment[name]
+    def _name(self, name: str, node: ast.AST, environment: Mapping[str, _Value]) -> _Value:
+        if (value := environment.get(name)) is not None:
             if value.kind is _Kind.UNBOUND:
                 raise _UnsafeError
             return value
@@ -418,7 +419,7 @@ class _Analysis:
             return _constant(len(value.literal))
         raise _UnsafeError
 
-    def _invoke(self, function: _Function, values: list[_Value], keywords: dict[str, _Value]) -> _Value:
+    def _invoke(self, function: _Function, values: Sequence[_Value], keywords: dict[str, _Value]) -> _Value:
         arguments = function.node.args
         positional = [*arguments.posonlyargs, *arguments.args]
         supplied = {argument.arg: value for argument, value in zip(positional, values, strict=False)}
@@ -543,7 +544,7 @@ class _Analysis:
         return None not in names and self._guarded_equality(guard.body[0], names)
 
     def _bytes_type_test(
-        self, condition: ast.expr, environment: dict[str, _Value], omitted: frozenset[str]
+        self, condition: ast.expr, environment: Mapping[str, _Value], omitted: frozenset[str]
     ) -> str | None:
         match condition:
             case ast.Compare(

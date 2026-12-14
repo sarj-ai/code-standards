@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -205,7 +206,7 @@ def _direct_sys_bindings(tree: ast.Module) -> frozenset[str]:
     return frozenset(bindings)
 
 
-def _module_statements(statements: list[ast.stmt]) -> list[ast.stmt]:
+def _module_statements(statements: Sequence[ast.stmt]) -> list[ast.stmt]:
     result: list[ast.stmt] = []
     pending = list(reversed(statements))
     while pending:

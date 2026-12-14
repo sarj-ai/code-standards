@@ -38,7 +38,7 @@ from sarj_python_lint.rules._suite_flow import control_condition, previous_state
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -685,12 +685,12 @@ class PreferStrEnum(ProjectRule):
     def _all_class_field_diags(
         self,
         path: Path,
-        classes: list[ast.ClassDef],
+        classes: Sequence[ast.ClassDef],
         raw_string_aliases: frozenset[str],
         enum_like_classes: frozenset[int],
         imports: ImportIndex | None,
         *,
-        unsafe_attribute_collections: dict[str, set[str]],
+        unsafe_attribute_collections: Mapping[str, set[str]],
         parents: Mapping[ast.AST, ast.AST],
     ) -> _ClassFieldDiagnostics:
         diagnostics: list[Diagnostic] = []
@@ -722,7 +722,7 @@ class PreferStrEnum(ProjectRule):
         enum_like_classes: frozenset[int],
         imports: ImportIndex,
         *,
-        unsafe_attribute_collections: dict[str, set[str]],
+        unsafe_attribute_collections: Mapping[str, set[str]],
     ) -> list[Diagnostic]:
         diags: list[Diagnostic] = []
         if id(cls) in enum_like_classes or any(_trailing_name(base) in _ENUM_BASE_NAMES for base in cls.bases):
@@ -755,7 +755,7 @@ _PROJECT_NON_STRING_FIELDS: WeakKeyDictionary[ProjectIndexSet, dict[Path, frozen
 
 
 def _compared_field_diagnostics(
-    context: PythonFileContext, existing: list[Diagnostic], code: str
+    context: PythonFileContext, existing: Sequence[Diagnostic], code: str
 ) -> Iterator[Diagnostic]:
     if context.has_wildcard_import or context.dynamic_namespace:
         return
@@ -830,7 +830,7 @@ def _project_non_string_fields(context: PythonFileContext) -> frozenset[str]:
 
 
 def _compared_field_domains(
-    context: PythonFileContext, fields: dict[str, ast.AnnAssign], prior: set[tuple[int, int]]
+    context: PythonFileContext, fields: Mapping[str, ast.AnnAssign], prior: AbstractSet[tuple[int, int]]
 ) -> dict[str, set[str]]:
     domains: dict[str, set[str]] = {}
     covered: set[str] = set()
@@ -994,7 +994,7 @@ def _fixed_dict_names(tree: ast.Module, context: PythonFileContext, names: set[s
 
 
 def _module_dict_literals(
-    tree: ast.Module, context: PythonFileContext, names: set[str]
+    tree: ast.Module, context: PythonFileContext, names: AbstractSet[str]
 ) -> Iterator[tuple[ast.Name, bool]]:
     for statement in tree.body:
         match statement:
@@ -1100,7 +1100,7 @@ def _lookup_conditions(child: ast.AST, parent: ast.AST) -> Iterator[tuple[ast.ex
             pass
 
 
-def _preceding_comprehension_filters(child: ast.AST, generators: list[ast.comprehension]) -> Iterator[ast.expr]:
+def _preceding_comprehension_filters(child: ast.AST, generators: Sequence[ast.comprehension]) -> Iterator[ast.expr]:
     for generator in generators:
         if generator is child:
             break
@@ -1253,7 +1253,7 @@ def _enum_like_class_ids(tree: ast.Module, *, node_index: NodeIndex | None = Non
     return frozenset(enum_class_ids)
 
 
-def _is_enum_reference(node: ast.expr, enum_names: set[str], enum_modules: set[str]) -> bool:
+def _is_enum_reference(node: ast.expr, enum_names: AbstractSet[str], enum_modules: AbstractSet[str]) -> bool:
     match node:
         case ast.Name(id=name):
             return name in enum_names or _looks_like_enum_base_name(name)
@@ -1272,7 +1272,7 @@ def _cluster_fires(key: str, entry: _ClusterEntry) -> bool:
     return closed and _string_domain_fires(key, eq_literals | in_literals)
 
 
-def _string_domain_fires(key: str, domain_literals: set[str]) -> bool:
+def _string_domain_fires(key: str, domain_literals: AbstractSet[str]) -> bool:
     if len(domain_literals) < _MIN_CLUSTER_SIZE:
         return False
     if not all(_LOWER_TOKEN_RE.fullmatch(lit) for lit in domain_literals):
@@ -1490,7 +1490,7 @@ def _collect_fallback_chain_names(node: ast.If, open_names: set[str]) -> None:
         current = current.orelse[0]
 
 
-def _statements_read_key(statements: list[ast.stmt], key: str) -> bool:
+def _statements_read_key(statements: Sequence[ast.stmt], key: str) -> bool:
     for statement in statements:
         for node in walk_ast(statement):
             if (
@@ -1941,7 +1941,7 @@ def _is_scanner_key(key: str) -> bool:
 
 
 def _class_choice_groups(
-    cls: ast.ClassDef, unsafe_attribute_collections: dict[str, set[str]]
+    cls: ast.ClassDef, unsafe_attribute_collections: Mapping[str, set[str]]
 ) -> list[tuple[str, set[str]]]:
     candidates: list[tuple[str, str, set[str]]] = []
     for stmt in cls.body:
@@ -2152,7 +2152,7 @@ def _accumulate_compare(
     node: ast.Compare,
     *,
     closed: bool,
-    closed_collections: dict[str, list[str]],
+    closed_collections: Mapping[str, list[str]],
 ) -> None:
     if not closed:
         return
@@ -2169,7 +2169,9 @@ def _accumulate_compare(
     )
 
 
-def _extract_named_membership(node: ast.Compare, closed_collections: dict[str, list[str]]) -> _ExtractedCompare | None:
+def _extract_named_membership(
+    node: ast.Compare, closed_collections: Mapping[str, list[str]]
+) -> _ExtractedCompare | None:
     if not (
         len(node.ops) == 1
         and isinstance(node.ops[0], (ast.In, ast.NotIn))
@@ -2220,7 +2222,7 @@ def _is_finite_string_pattern(pattern: ast.pattern) -> bool:
             return False
 
 
-def _statements_definitely_reject(statements: list[ast.stmt], key: str, imports: ImportIndex | None) -> bool:
+def _statements_definitely_reject(statements: Sequence[ast.stmt], key: str, imports: ImportIndex | None) -> bool:
     if not statements:
         return False
     if any(
@@ -2266,7 +2268,7 @@ class _GuardEvidence:
 def _closed_domain_evidence(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     imports: ImportIndex | None,
-    closed_collections: dict[str, list[str]],
+    closed_collections: Mapping[str, list[str]],
 ) -> _GuardEvidence:
     closed: set[int] = set()
     single: list[_SingleGuard] = []
@@ -2286,7 +2288,7 @@ def _closed_domain_evidence(
 def _collect_rejecting_if(
     node: ast.If,
     imports: ImportIndex | None,
-    closed_collections: dict[str, list[str]],
+    closed_collections: Mapping[str, list[str]],
     closed: set[int],
     single: list[_SingleGuard],
 ) -> bool:
@@ -2328,10 +2330,10 @@ def _statement_always_falls_through(statement: ast.stmt) -> bool:
 
 def _record_rejecting_membership_guard(
     test: ast.expr,
-    body: list[ast.stmt],
+    body: Sequence[ast.stmt],
     imports: ImportIndex | None,
     closed: set[int],
-    closed_collections: dict[str, list[str]],
+    closed_collections: Mapping[str, list[str]],
 ) -> None:
     if not isinstance(test, ast.Compare) or len(test.ops) != 1 or not isinstance(test.ops[0], ast.NotIn):
         return
@@ -2379,7 +2381,7 @@ def _positive_domain_comparisons(node: ast.expr) -> list[ast.Compare]:
 def _merge_cluster(
     clusters: dict[str, _ClusterEntry],
     key: str,
-    literals: list[str],
+    literals: Sequence[str],
     pos: tuple[int, int],
     *,
     operator: str,
@@ -2420,7 +2422,7 @@ class _ChoiceValues:
     generic: set[str]
 
 
-def _choice_values_for_field(choice_groups: list[tuple[str, set[str]]], name: str) -> _ChoiceValues:
+def _choice_values_for_field(choice_groups: Sequence[tuple[str, set[str]]], name: str) -> _ChoiceValues:
     associated_values = {
         value for binding, values in choice_groups if _choice_binding_field(binding) == name.lower() for value in values
     }
@@ -2539,7 +2541,9 @@ def _class_choice_fields(
     return [candidate for candidate in candidates.values() if candidate is not None]
 
 
-def _is_wire_call(value: ast.Call, callee: ast.expr, args: list[ast.expr], blocked_call_names: frozenset[str]) -> bool:
+def _is_wire_call(
+    value: ast.Call, callee: ast.expr, args: Sequence[ast.expr], blocked_call_names: frozenset[str]
+) -> bool:
     name = _trailing_name(callee)
     if name in _WIRE_CALL_NAMES and name not in blocked_call_names:
         return True
@@ -2661,7 +2665,10 @@ def _alias_binding_counts(tree: ast.AST, *, node_index: NodeIndex | None = None)
 
 
 def _collect_method_owned_attributes(
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef], attributes: set[str], *, child_nodes: ChildNodes = children
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
+    attributes: set[str],
+    *,
+    child_nodes: ChildNodes = children,
 ) -> None:
     for method in methods:
         stack: list[ast.AST] = list(method.body)
@@ -2705,7 +2712,7 @@ def _is_closed_annotation(
 
 def _closed_generator_targets(
     node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
-    annotations: dict[str, ast.expr],
+    annotations: Mapping[str, ast.expr],
     alias_names: frozenset[str],
     raw_string_aliases: frozenset[str],
     *,
@@ -2726,7 +2733,7 @@ def _closed_generator_targets(
     return closed
 
 
-def _choice_member_keys(class_diags: list[Diagnostic]) -> set[str]:
+def _choice_member_keys(class_diags: Sequence[Diagnostic]) -> set[str]:
     choice_field_names = {
         diag.message.split("`", maxsplit=2)[1].split(":", maxsplit=1)[0]
         for diag in class_diags
@@ -2736,7 +2743,7 @@ def _choice_member_keys(class_diags: list[Diagnostic]) -> set[str]:
 
 
 def _register_enum_subclasses(
-    classes: list[ast.ClassDef], enum_class_ids: set[int], enum_names: set[str], enum_modules: set[str]
+    classes: Sequence[ast.ClassDef], enum_class_ids: set[int], enum_names: set[str], enum_modules: set[str]
 ) -> bool:
     changed = False
     for cls in classes:
@@ -2772,7 +2779,7 @@ def _is_message_assignment(statement: ast.stmt) -> bool:
 
 def _single_guard_diagnostics(
     context: PythonFileContext,
-    guards: dict[ast.FunctionDef | ast.AsyncFunctionDef, tuple[_SingleGuard, ...]],
+    guards: Mapping[ast.FunctionDef | ast.AsyncFunctionDef, tuple[_SingleGuard, ...]],
     code: str,
 ) -> list[Diagnostic]:
     facts = AnnotationOrigins(context)

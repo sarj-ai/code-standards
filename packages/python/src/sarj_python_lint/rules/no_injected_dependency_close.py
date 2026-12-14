@@ -17,7 +17,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -202,7 +202,7 @@ def _constructs_cls(method: _Method) -> bool:
     )
 
 
-def _injected_attributes(initializer: _Method, methods: list[_Method]) -> frozenset[str]:
+def _injected_attributes(initializer: _Method, methods: Sequence[_Method]) -> frozenset[str]:
     if (receiver := _receiver(initializer)) is None:
         return frozenset()
     arguments = initializer.args
@@ -225,7 +225,7 @@ def _injected_attributes(initializer: _Method, methods: list[_Method]) -> frozen
     return frozenset(attribute for attribute in direct if writes.get(attribute, 0) == 1)
 
 
-def _attribute_writes(methods: list[_Method]) -> Mapping[str, int]:
+def _attribute_writes(methods: Sequence[_Method]) -> Mapping[str, int]:
     writes: dict[str, int] = {}
     for method in methods:
         receiver = _receiver(method)

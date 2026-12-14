@@ -25,7 +25,7 @@ from sarj_python_lint.rules.no_hidden_constructor_fallback import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
@@ -155,7 +155,7 @@ def _none_default_parameters(arguments: ast.arguments) -> dict[str, ast.arg]:
 
 def _hidden_dependencies(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
-    parameters: dict[str, ast.arg],
+    parameters: Mapping[str, ast.arg],
     resolver: RuntimeConfigResolver,
     shadowed: set[str],
 ) -> set[str]:

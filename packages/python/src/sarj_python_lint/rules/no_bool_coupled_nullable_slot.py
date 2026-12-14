@@ -28,7 +28,7 @@ from sarj_python_lint.rules._state_machine_ast import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -237,7 +237,7 @@ def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
     return min(candidates, key=lambda item: (item.node.lineno, item.node.col_offset))
 
 
-def _init_slots(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> _InitSlots:
+def _init_slots(cls: ast.ClassDef, methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> _InitSlots:
     false_flags: set[str] = set()
     true_flags: set[str] = set()
     nullables: set[str] = set()
@@ -250,7 +250,7 @@ def _init_slots(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.AsyncFunc
 
 
 def _record_init_method_slots(
-    body: list[ast.stmt], false_flags: set[str], true_flags: set[str], nullables: set[str]
+    body: Sequence[ast.stmt], false_flags: set[str], true_flags: set[str], nullables: set[str]
 ) -> None:
     for statement in scope_statements(body):
         for write in self_writes(statement):
@@ -268,7 +268,7 @@ def _classify_init_value(
         nullables.add(attr)
 
 
-def _live_activity(methods: list[ast.FunctionDef | ast.AsyncFunctionDef], init_slots: _InitSlots) -> _LiveActivity:
+def _live_activity(methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], init_slots: _InitSlots) -> _LiveActivity:
     live_false_flags: set[str] = set()
     live_true_flags: set[str] = set()
     populated_nullables: set[str] = set()
@@ -295,7 +295,7 @@ class _ToggleState:
 
 
 def _collect_evidence(
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef], activity: _LiveActivity
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], activity: _LiveActivity
 ) -> Iterator[_Evidence]:
     toggles = _ToggleState()
     for method in methods:
@@ -314,7 +314,7 @@ def _collect_evidence(
             yield _Evidence(anchor, pair.flag, pair.payload)
 
 
-def _guard_evidence(body: list[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
+def _guard_evidence(body: Sequence[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
     for expr in scope_expressions(body):
         match expr:
             case ast.BoolOp(op=ast.And(), values=terms):
@@ -325,14 +325,14 @@ def _guard_evidence(body: list[ast.stmt], activity: _LiveActivity) -> Iterator[_
                 pass
 
 
-def _sequential_guard_evidence(block: list[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
+def _sequential_guard_evidence(block: Sequence[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
     for index, stmt in enumerate(block):
         guarded_flags = _terminating_flag_guard(stmt, activity.all_flags)
         if guarded_flags:
             yield from _tail_presence_evidence(block[index + 1 :], guarded_flags, activity.populated_nullables)
 
 
-def _latch_evidence(block: list[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
+def _latch_evidence(block: Sequence[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
     for index, stmt in enumerate(block):
         if not isinstance(stmt, ast.If):
             continue
@@ -353,7 +353,7 @@ def _nested_latch_evidence(stmt: ast.If, activity: _LiveActivity) -> Iterator[_E
             yield _Evidence(stmt, flag, payload)
 
 
-def _early_exit_latch_evidence(stmt: ast.If, tail: list[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
+def _early_exit_latch_evidence(stmt: ast.If, tail: Sequence[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
     writes = _block_writes(tail, activity)
     if (payload := self_is_not_none(stmt.test, activity.populated_nullables)) is not None:
         if payload in writes.populated_nullables:
@@ -402,7 +402,7 @@ def _terminating_flag_guard(stmt: ast.stmt, all_flags: frozenset[str]) -> list[s
 
 
 def _tail_presence_evidence(
-    tail: list[ast.stmt], guarded_flags: list[str], nullables: frozenset[str]
+    tail: Sequence[ast.stmt], guarded_flags: Sequence[str], nullables: frozenset[str]
 ) -> Iterator[_Evidence]:
     written_attrs: set[str] = set()
     for later in tail:
@@ -411,7 +411,7 @@ def _tail_presence_evidence(
 
 
 def _statement_presence_evidence(
-    stmt: ast.stmt, guarded_flags: list[str], nullables: frozenset[str], written_attrs: set[str]
+    stmt: ast.stmt, guarded_flags: Sequence[str], nullables: frozenset[str], written_attrs: AbstractSet[str]
 ) -> Iterator[_Evidence]:
     for payload, anchor in _payload_presence_checks(stmt, nullables):
         if payload in written_attrs:
@@ -449,7 +449,7 @@ def _and_terms(node: ast.expr) -> list[ast.expr]:
 
 def _bool_guard_evidence(
     expr: ast.expr,
-    terms: list[ast.expr],
+    terms: Sequence[ast.expr],
     activity: _LiveActivity,
     *,
     slot_check: Callable[[ast.expr, frozenset[str]], str | None],
@@ -471,7 +471,7 @@ def _self_flag_read(node: ast.expr, flags: frozenset[str]) -> str | None:
             return None
 
 
-def _block_writes(block: list[ast.stmt], activity: _LiveActivity) -> _BlockWrites:
+def _block_writes(block: Sequence[ast.stmt], activity: _LiveActivity) -> _BlockWrites:
     true_flags: list[str] = []
     false_flags: list[str] = []
     populated_nullables: list[str] = []
@@ -491,7 +491,9 @@ def _block_writes(block: list[ast.stmt], activity: _LiveActivity) -> _BlockWrite
     return _BlockWrites(true_flags, false_flags, populated_nullables, cleared_nullables)
 
 
-def _flip_clears_evidence(block: list[ast.stmt], writes: _BlockWrites, activity: _LiveActivity) -> Iterator[_Evidence]:
+def _flip_clears_evidence(
+    block: Sequence[ast.stmt], writes: _BlockWrites, activity: _LiveActivity
+) -> Iterator[_Evidence]:
     for flag in writes.true_flags:
         if flag not in activity.live_false_flags:
             continue
@@ -511,7 +513,7 @@ def _flip_clears_evidence(block: list[ast.stmt], writes: _BlockWrites, activity:
 
 
 def _record_paired_toggles(
-    block: list[ast.stmt],
+    block: Sequence[ast.stmt],
     writes: _BlockWrites,
     toggles: _ToggleState,
 ) -> None:
@@ -529,7 +531,7 @@ def _record_paired_toggles(
         toggles.false_with_none.update(_Pair(flag, payload) for payload in writes.cleared_nullables)
 
 
-def _first_flag_statement(block: list[ast.stmt], flag: str, *, expected: bool) -> ast.stmt | None:
+def _first_flag_statement(block: Sequence[ast.stmt], flag: str, *, expected: bool) -> ast.stmt | None:
     for statement in block:
         if any(
             write.attr == flag and _is_bool_const(write.value, expected=expected) for write in self_writes(statement)

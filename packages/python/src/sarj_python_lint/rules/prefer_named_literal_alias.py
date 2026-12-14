@@ -27,7 +27,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from sarj_rule_contracts import DiagnosticSeverity
@@ -88,7 +88,7 @@ def _project_domains(context: PythonFileContext) -> _ProjectDomains:
 
 
 def _inline_advice(
-    literals: list[InlineLiteral], aliases: list[LiteralAlias], domains: _ProjectDomains, module_path: Path
+    literals: Sequence[InlineLiteral], aliases: Sequence[LiteralAlias], domains: _ProjectDomains, module_path: Path
 ) -> Iterator[tuple[ast.expr, str]]:
     inline_sets = [(item, _literal_set(item.node)) for item in literals]
     counts = Counter(members for _, members in inline_sets if len(members) > 1)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
@@ -302,7 +303,7 @@ def _supported_decorators(
 def _already_canonical(
     singleton: ast.FunctionDef | ast.AsyncFunctionDef,
     bulk: ast.FunctionDef | ast.AsyncFunctionDef,
-    methods: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
+    methods: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
     *,
     is_read: bool,
 ) -> bool:
@@ -340,8 +341,8 @@ def _compatible_write_pairs(owner: ast.ClassDef) -> list[_MethodPair]:
 
 
 def _status_write_pairs(
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef],
-    status_bulks: list[ast.FunctionDef | ast.AsyncFunctionDef],
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
+    status_bulks: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
 ) -> list[_MethodPair]:
     pairs: list[_MethodPair] = []
     for bulk in status_bulks:
@@ -353,7 +354,7 @@ def _status_write_pairs(
     return pairs
 
 
-def _specialized_status_pairs(methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> list[_MethodPair]:
+def _specialized_status_pairs(methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> list[_MethodPair]:
     singletons = [method for method in methods if method.name.startswith("set_to_")]
     bulks = [method for method in methods if method.name.startswith("set_many_to_")]
     pairs: list[_MethodPair] = []
@@ -414,7 +415,7 @@ def _compatible_status_wrapper(
 
 def _status_wrapper_key(
     wrapper: ast.FunctionDef | ast.AsyncFunctionDef,
-    parameters: list[ast.arg],
+    parameters: Sequence[ast.arg],
     bulk_key: ast.arg,
     item_type: ast.expr,
 ) -> ast.arg | None:
@@ -517,7 +518,7 @@ def _collection_item_type(annotation: ast.expr | None) -> ast.expr | None:
     return annotation.slice
 
 
-def _same_parameter_contracts(left: list[ast.arg], right: list[ast.arg]) -> bool:
+def _same_parameter_contracts(left: Sequence[ast.arg], right: Sequence[ast.arg]) -> bool:
     return len(left) == len(right) and all(
         left_parameter.arg == right_parameter.arg
         and left_parameter.annotation is not None
@@ -549,7 +550,7 @@ def _compatible_write_results(singleton: ast.expr | None, bulk: ast.expr | None)
 def _valid_write_delegation(
     wrapper: ast.FunctionDef | ast.AsyncFunctionDef,
     bulk: ast.FunctionDef | ast.AsyncFunctionDef,
-    methods: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
+    methods: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
 ) -> bool:
     expectation = _write_expectation(wrapper, bulk)
     if expectation is None:
@@ -591,8 +592,8 @@ class _DelegationTargets:
 def _delegation_targets(
     method: ast.FunctionDef | ast.AsyncFunctionDef,
     bulk: ast.FunctionDef | ast.AsyncFunctionDef,
-    methods: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
-    bindings: dict[str, str],
+    methods: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
+    bindings: Mapping[str, str],
     expectation: _WriteExpectation,
 ) -> _DelegationTargets:
     next_states: list[_DelegationState] = []
@@ -611,7 +612,7 @@ def _delegation_targets(
 
 def _resolve_delegation_call(
     call: ast.Call,
-    methods: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
+    methods: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
     bindings: dict[str, str],
     *,
     awaited: bool,
@@ -626,7 +627,7 @@ def _resolve_delegation_call(
     return None if called_bindings is None else _DelegationState(method=called, bindings=called_bindings)
 
 
-def _matches_write_expectation(bindings: dict[str, str], expectation: _WriteExpectation) -> bool:
+def _matches_write_expectation(bindings: Mapping[str, str], expectation: _WriteExpectation) -> bool:
     if bindings.get(expectation.bulk_key.arg) != expectation.expected_key:
         return False
     return expectation.status_parameter is None or (
@@ -656,7 +657,7 @@ def _write_expectation(
     return _expectation_with_status(wrapper, bulk, bulk_key, expected_key)
 
 
-def _expected_wrapper_key(wrapper_parameters: list[ast.arg], bulk_key: ast.arg) -> str | None:
+def _expected_wrapper_key(wrapper_parameters: Sequence[ast.arg], bulk_key: ast.arg) -> str | None:
     wrapper_collection_keys = [
         parameter for parameter in wrapper_parameters if _collection_item_type(parameter.annotation) is not None
     ]
@@ -689,7 +690,7 @@ def _expectation_with_status(
 
 
 def _delegation_calls(
-    method: ast.FunctionDef | ast.AsyncFunctionDef, bindings: dict[str, str]
+    method: ast.FunctionDef | ast.AsyncFunctionDef, bindings: Mapping[str, str]
 ) -> list[tuple[ast.Call, bool, dict[str, str]]]:
     calls: list[tuple[ast.Call, bool, dict[str, str]]] = []
     symbols = _DelegationSymbols(dict(bindings), {})

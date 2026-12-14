@@ -8,7 +8,7 @@ from sarj_python_lint.rules._ast_names import terminal_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -152,7 +152,7 @@ def _is_ellipsis(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and node.value is Ellipsis
 
 
-def config_entries(model: ast.ClassDef, models: dict[str, ModelClass]) -> dict[str, ast.expr]:
+def config_entries(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> dict[str, ast.expr]:
     entries: dict[str, ast.expr] = {}
     seen: set[str] = set()
     pending = [model]

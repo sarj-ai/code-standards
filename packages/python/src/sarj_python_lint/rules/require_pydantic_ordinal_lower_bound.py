@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
@@ -477,7 +478,7 @@ def _ordinal_class_findings(
     imports: ImportIndex,
     aliases: dict[str, ast.expr],
     path: Path,
-    source_lines: list[str],
+    source_lines: Sequence[str],
     *,
     code: str,
     severity: DiagnosticSeverity,

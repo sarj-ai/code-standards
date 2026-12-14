@@ -39,7 +39,7 @@ _MAX_UPSERT_CALL_DEPTH = 3
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -432,7 +432,7 @@ def _excluded_field(assignment: exp.Expr) -> str | None:
 
 
 def _redundant_updates(
-    declared: dict[str, Function], contract: _UpsertContract, context: PythonFileContext, owners: StoreOwners
+    declared: Mapping[str, Function], contract: _UpsertContract, context: PythonFileContext, owners: StoreOwners
 ) -> list[Function]:
     result: list[Function] = []
     for name, method in declared.items():
@@ -538,7 +538,7 @@ def _bound_column(node: exp.Expr) -> str | None:
 
 
 def _upsert_relations(
-    queries: tuple[StoreQuery, ...], declared: dict[ast.ClassDef, dict[str, Function]], context: PythonFileContext
+    queries: tuple[StoreQuery, ...], declared: Mapping[ast.ClassDef, dict[str, Function]], context: PythonFileContext
 ) -> dict[ast.ClassDef, set[tuple[str, ...]]]:
     upserts: dict[ast.ClassDef, set[tuple[str, ...]]] = {}
     reachable = {owner: _upsert_methods(value, context) for owner, value in declared.items()}
@@ -560,7 +560,7 @@ def _upsert_relations(
     return upserts
 
 
-def _abstract_setters(context: PythonFileContext, owners: dict[ast.ClassDef, dict[str, Function]]) -> set[Function]:
+def _abstract_setters(context: PythonFileContext, owners: Mapping[ast.ClassDef, dict[str, Function]]) -> set[Function]:
     result: set[Function] = set()
     for declared in owners.values():
         upsert = declared.get("upsert")
@@ -578,7 +578,7 @@ def _abstract(method: Function, context: PythonFileContext) -> bool:
     )
 
 
-def _upsert_methods(declared: dict[str, Function], context: PythonFileContext) -> set[Function]:
+def _upsert_methods(declared: Mapping[str, Function], context: PythonFileContext) -> set[Function]:
     upsert = declared.get("upsert")
     if upsert is None or not _instance_method(upsert, context):
         return set()

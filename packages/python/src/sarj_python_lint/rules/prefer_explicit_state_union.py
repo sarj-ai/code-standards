@@ -27,7 +27,7 @@ from sarj_python_lint.rules._state_machine_ast import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -209,7 +209,9 @@ def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
     return min(candidates, key=lambda item: (item.node.lineno, item.node.col_offset))
 
 
-def _init_nullable_slots(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> frozenset[str]:
+def _init_nullable_slots(
+    cls: ast.ClassDef, methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]
+) -> frozenset[str]:
     slots: set[str] = {write.attr for write in dataclass_field_defaults(cls) if is_none(write.value)}
     for method in methods:
         if method.name != "__init__":
@@ -225,7 +227,7 @@ def _is_private_slot(attr: str) -> bool:
     return attr.startswith("_") and not attr.startswith("__")
 
 
-def _slot_activity(methods: list[ast.FunctionDef | ast.AsyncFunctionDef], slots: frozenset[str]) -> _SlotActivity:
+def _slot_activity(methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], slots: frozenset[str]) -> _SlotActivity:
     assigned: set[str] = set()
     cleared: set[str] = set()
     for method in methods:
@@ -261,7 +263,7 @@ def _swap_evidence(body: list[ast.stmt], slots: frozenset[str]) -> Iterator[_Evi
                         yield _Evidence(anchor, cleared_attr, assigned_attr)
 
 
-def _block_slot_writes(block: list[ast.stmt], slots: frozenset[str]) -> _BlockSlotWrites:
+def _block_slot_writes(block: Sequence[ast.stmt], slots: frozenset[str]) -> _BlockSlotWrites:
     cleared: list[str] = []
     assigned: list[str] = []
     for statement in block:
@@ -275,14 +277,14 @@ def _block_slot_writes(block: list[ast.stmt], slots: frozenset[str]) -> _BlockSl
     return _BlockSlotWrites(cleared, assigned)
 
 
-def _first_slot_statement(block: list[ast.stmt], target_attr: str) -> ast.stmt | None:
+def _first_slot_statement(block: Sequence[ast.stmt], target_attr: str) -> ast.stmt | None:
     for statement in block:
         if any(write.attr == target_attr and is_none(write.value) for write in self_writes(statement)):
             return statement
     return None
 
 
-def _or_guard_evidence(body: list[ast.stmt], slots: frozenset[str], activity: _SlotActivity) -> Iterator[_Evidence]:
+def _or_guard_evidence(body: Sequence[ast.stmt], slots: frozenset[str], activity: _SlotActivity) -> Iterator[_Evidence]:
     live_slots = slots & activity.assigned & activity.cleared
     if len(live_slots) < _MIN_SLOTS:
         return
@@ -296,7 +298,9 @@ def _or_guard_evidence(body: list[ast.stmt], slots: frozenset[str], activity: _S
                 pass
 
 
-def _elif_guard_evidence(body: list[ast.stmt], slots: frozenset[str], activity: _SlotActivity) -> Iterator[_Evidence]:
+def _elif_guard_evidence(
+    body: Sequence[ast.stmt], slots: frozenset[str], activity: _SlotActivity
+) -> Iterator[_Evidence]:
     active_slots = slots & activity.assigned
     if len(active_slots) < _MIN_SLOTS:
         return

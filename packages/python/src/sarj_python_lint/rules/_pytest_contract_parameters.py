@@ -32,7 +32,7 @@ from sarj_python_lint.rules._test_composition import call_arguments
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import FixtureDeclaration
@@ -489,7 +489,7 @@ def _plain_test_class(owner: ast.ClassDef) -> bool:
     )
 
 
-def _disabled_member(statements: list[ast.stmt], name: str) -> bool:
+def _disabled_member(statements: Sequence[ast.stmt], name: str) -> bool:
     return any(_member_disabled(statement, name) for statement in statements)
 
 
@@ -516,7 +516,7 @@ def _known_true(value: ast.expr) -> bool:
     return isinstance(value, ast.Constant) and value.value is True
 
 
-def _collection_disabled(statements: list[ast.stmt]) -> bool:
+def _collection_disabled(statements: Sequence[ast.stmt]) -> bool:
     return any(
         (value := _named_assignment_value(statement, "__test__")) is not None and not _known_true(value)
         for statement in statements

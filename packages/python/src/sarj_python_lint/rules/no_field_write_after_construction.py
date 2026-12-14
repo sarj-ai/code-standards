@@ -19,7 +19,7 @@ from sarj_python_lint.rules._project_index import SymbolRef
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -236,7 +236,7 @@ def _own_scope(function: _Function) -> Iterator[ast.AST]:
             pending.extend(ast.iter_child_nodes(node))
 
 
-def _fresh_locals(scope: list[ast.AST], project: ProjectIndexSet, unit: SourceUnit) -> dict[str, _Fresh]:
+def _fresh_locals(scope: Sequence[ast.AST], project: ProjectIndexSet, unit: SourceUnit) -> dict[str, _Fresh]:
     stores = _store_counts(scope)
     accumulated = _accumulated_roots(scope)
     fresh_locals: dict[str, _Fresh] = {}
@@ -256,7 +256,7 @@ def _fresh_locals(scope: list[ast.AST], project: ProjectIndexSet, unit: SourceUn
     return fresh_locals
 
 
-def _store_counts(scope: list[ast.AST]) -> defaultdict[str, int]:
+def _store_counts(scope: Sequence[ast.AST]) -> defaultdict[str, int]:
     stores: defaultdict[str, int] = defaultdict(int)
     for node in scope:
         match node:
@@ -270,7 +270,7 @@ def _store_counts(scope: list[ast.AST]) -> defaultdict[str, int]:
     return stores
 
 
-def _accumulated_roots(scope: list[ast.AST]) -> set[str]:
+def _accumulated_roots(scope: Sequence[ast.AST]) -> set[str]:
     roots: set[str] = set()
     for node in scope:
         match node:
@@ -343,7 +343,7 @@ def _mutable_parent(project: ProjectIndexSet, base: SymbolRef, depth: int) -> bo
     return parent is not None and _mutable_model(project, parent, depth - 1)
 
 
-def _optional_writes(scope: list[ast.AST]) -> set[int]:
+def _optional_writes(scope: Sequence[ast.AST]) -> set[int]:
     return {
         id(target)
         for node in scope

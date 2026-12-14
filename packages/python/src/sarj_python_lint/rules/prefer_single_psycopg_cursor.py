@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from collections.abc import Set as AbstractSet
 from itertools import pairwise
 from typing import TYPE_CHECKING, final, override
 
@@ -136,7 +137,7 @@ def _first_reusable_cursor(body: list[ast.stmt], calls: set[ast.Call], context: 
 
 
 def _reusable_cursor(
-    left: ast.stmt, right: ast.stmt, calls: set[ast.Call], context: PythonFileContext
+    left: ast.stmt, right: ast.stmt, calls: AbstractSet[ast.Call], context: PythonFileContext
 ) -> ast.Call | None:
     match left, right:
         case (

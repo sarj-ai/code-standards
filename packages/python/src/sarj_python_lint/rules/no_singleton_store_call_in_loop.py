@@ -31,7 +31,7 @@ from sarj_python_lint.rules._test_composition import direct_nodes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -345,7 +345,7 @@ def _local_ancestry(declaration: ast.ClassDef, tree: ast.Module, imports: Import
 
 
 def _local_parents(
-    owner: ast.ClassDef, classes: dict[str, ast.ClassDef], imports: ImportIndex
+    owner: ast.ClassDef, classes: Mapping[str, ast.ClassDef], imports: ImportIndex
 ) -> list[ast.ClassDef] | None:
     parents: list[ast.ClassDef] = []
     for base in owner.bases:
@@ -441,7 +441,7 @@ def _stable_local_iterable(name: str, binding: ast.AST | None, owners: StoreOwne
             return None
 
 
-def _loop_carried(candidate: _RepeatedCall, arguments: list[ast.expr]) -> bool:
+def _loop_carried(candidate: _RepeatedCall, arguments: Sequence[ast.expr]) -> bool:
     loop = candidate.loop
     if loop is None:
         return False

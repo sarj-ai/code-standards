@@ -443,7 +443,7 @@ class _DataUnions:
             self.records[name] = _record(self.classes[name], self.context, self.provenance, self.classes)
         return self.records[name]
 
-    def _has_discriminator(self, records: list[_Record], budget: _Budget) -> bool:
+    def _has_discriminator(self, records: Sequence[_Record], budget: _Budget) -> bool:
         if budget.remaining <= 0:
             return True
         budget.remaining -= 1
@@ -607,7 +607,7 @@ def _record(
     node: ast.ClassDef,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    classes: dict[str, ast.ClassDef],
+    classes: Mapping[str, ast.ClassDef],
 ) -> _Record | None:
     required = record_required(node, context, provenance, classes)
     if required is None:
@@ -669,7 +669,7 @@ def record_required(
     node: ast.ClassDef,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    classes: dict[str, ast.ClassDef],
+    classes: Mapping[str, ast.ClassDef],
 ) -> bool | None:
     if record_parameters(node) is None:
         return None
@@ -707,7 +707,7 @@ def _configuration_model_variant(
     node: ast.ClassDef,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    classes: dict[str, ast.ClassDef],
+    classes: Mapping[str, ast.ClassDef],
 ) -> bool:
     if len(node.bases) != 1 or node.keywords or node.decorator_list:
         return False
@@ -718,7 +718,7 @@ def _configuration_model_base(
     base: ast.expr,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    classes: dict[str, ast.ClassDef],
+    classes: Mapping[str, ast.ClassDef],
 ) -> bool:
     parent = classes.get(base.id) if isinstance(base, ast.Name) else None
     if parent is None or parent.type_params or parent.decorator_list or parent.keywords or len(parent.bases) != 1:
@@ -769,7 +769,7 @@ def _configuration_model_base(
 
 
 def _direct_dataclass(
-    node: ast.ClassDef, context: PythonFileContext, provenance: ResourceProvenance, decorators: list[ast.expr]
+    node: ast.ClassDef, context: PythonFileContext, provenance: ResourceProvenance, decorators: Sequence[ast.expr]
 ) -> bool | None:
     if node.bases or node.keywords or len(decorators) != 1:
         return None
@@ -804,7 +804,7 @@ def _tag(value: str | bytes | int | None) -> _Tag:
     return type(value).__name__, value
 
 
-def _tag_groups(records: list[_Record], domains: list[_Domain]) -> list[list[_Record]]:
+def _tag_groups(records: Sequence[_Record], domains: Sequence[_Domain]) -> list[list[_Record]]:
     if any(not domain.values or domain.opaque or domain.unresolved for domain in domains):
         return []
     groups: dict[_Tag, list[_Record]] = {}
@@ -816,7 +816,7 @@ def _tag_groups(records: list[_Record], domains: list[_Domain]) -> list[list[_Re
     return list(groups.values())
 
 
-def _uncertain_domains(domains: list[_Domain]) -> bool:
+def _uncertain_domains(domains: Sequence[_Domain]) -> bool:
     return any(domain.opaque for domain in domains) or (
         any(domain.values for domain in domains) and any(domain.unresolved for domain in domains)
     )
@@ -989,7 +989,7 @@ def _scoped_module_mutations(provenance: ResourceProvenance, tree: ast.Module) -
     }
 
 
-def _module_attribute_mutations(provenance: ResourceProvenance, owners: dict[str, ast.AST]) -> set[str] | None:
+def _module_attribute_mutations(provenance: ResourceProvenance, owners: Mapping[str, ast.AST]) -> set[str] | None:
     changed: set[str] = set()
     count = 0
     for target in provenance.context.nodes(ast.Attribute):

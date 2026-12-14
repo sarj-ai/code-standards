@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -230,7 +230,7 @@ def _is_exempt_range_constructor(
     fn: ast.FunctionDef | ast.AsyncFunctionDef,
     owner: ast.AST | None,
     pair: _BoundPair,
-    range_classes: set[ast.ClassDef],
+    range_classes: AbstractSet[ast.ClassDef],
 ) -> bool:
     if (
         isinstance(owner, ast.ClassDef)
@@ -282,7 +282,7 @@ def _extract_function_params(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> dict
     return params
 
 
-def _find_pairs(items: dict[str, _FieldInfo]) -> Iterator[_BoundPair]:
+def _find_pairs(items: Mapping[str, _FieldInfo]) -> Iterator[_BoundPair]:
     matched: set[str] = set()
     for low_name, high_name in _CURATED_PAIRS:
         if (
@@ -320,7 +320,7 @@ def _matching_temporal_types(low: str | None, high: str | None) -> bool:
     return low is not None and low == high and low in _TEMPORAL_TYPES
 
 
-def _only_range_fields(fields: dict[str, _FieldInfo], pair: _BoundPair) -> bool:
+def _only_range_fields(fields: Mapping[str, _FieldInfo], pair: _BoundPair) -> bool:
     extras = [name for name in fields if name not in {pair.low, pair.high}]
     return not extras or (len(extras) == 1 and extras[0] in _DISCRIMINATOR_NAMES)
 

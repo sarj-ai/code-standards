@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, final, override
 
@@ -424,7 +425,7 @@ def _stable_model_read(read: ast.Name, context: PythonFileContext) -> bool:
 
 
 def _variant_specific_requirements(
-    requirements: list[_Requirement], fields: dict[str, ast.expr], context: PythonFileContext
+    requirements: Sequence[_Requirement], fields: Mapping[str, ast.expr], context: PythonFileContext
 ) -> list[_Requirement]:
     required_tags: dict[tuple[str, str], set[_Tag]] = {}
     for requirement in requirements:
@@ -501,7 +502,7 @@ def _advance_path(
 
 def _branch_paths(
     guard: ast.If,
-    remaining: list[ast.stmt],
+    remaining: Sequence[ast.stmt],
     path: _Path,
     fields: dict[str, ast.expr],
     instance: str,
@@ -519,7 +520,7 @@ def _branch_paths(
     return pending
 
 
-def _region_requirements(regions: list[_Region], guard: ast.If | None) -> list[_Requirement] | None:
+def _region_requirements(regions: Sequence[_Region], guard: ast.If | None) -> list[_Requirement] | None:
     requirements: list[_Requirement] = []
     for region in regions:
         if guard is None or len(region.tags) != 1 or len(region.missing) != 1 or region.present:
@@ -562,7 +563,7 @@ def _condition_regions(
     return result
 
 
-def _combine_regions(left: list[_Region], right: list[_Region]) -> list[_Region] | None:
+def _combine_regions(left: Sequence[_Region], right: Sequence[_Region]) -> list[_Region] | None:
     if len(left) * len(right) > _MAX_REGIONS:
         return None
     combined: list[_Region] = []
@@ -578,7 +579,7 @@ def _combine_regions(left: list[_Region], right: list[_Region]) -> list[_Region]
 
 
 def _comparison_regions(
-    node: ast.expr, fields: dict[str, ast.expr], instance: str, context: PythonFileContext, *, truth: bool
+    node: ast.expr, fields: Mapping[str, ast.expr], instance: str, context: PythonFileContext, *, truth: bool
 ) -> list[_Region] | None:
     if not isinstance(node, ast.Compare) or len(node.ops) != 1:
         return None

@@ -27,7 +27,7 @@ from sarj_python_lint.rules.prefer_match_exception_dispatch import PreferMatchEx
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -557,7 +557,7 @@ def _block_end(parent: ast.AST | None, node: ast.If) -> int:
             return node.end_lineno or node.lineno
 
 
-def _single_check_findings(context: PythonFileContext, existing: list[Diagnostic]) -> list[Diagnostic]:
+def _single_check_findings(context: PythonFileContext, existing: Sequence[Diagnostic]) -> list[Diagnostic]:
     imported = {
         alias.asname or alias.name.partition(".")[0]: (node.module or "")
         if isinstance(node, ast.ImportFrom)
@@ -623,7 +623,7 @@ def _bare_class_dispatch_subject(node: ast.If, parent: ast.AST | None, checks: _
 
 
 def _starts_if_check(
-    node: ast.If, parent: ast.AST | None, checks: _CheckParser, reported: set[int], subjects: dict[int, str]
+    node: ast.If, parent: ast.AST | None, checks: _CheckParser, reported: AbstractSet[int], subjects: dict[int, str]
 ) -> bool:
     branches = list(_chain(node))
     if (isinstance(parent, ast.If) and parent.orelse == [node]) or any(
@@ -821,7 +821,7 @@ def _guarded_dispatch_findings(
     context: PythonFileContext,
     local_classes: frozenset[str],
     unsafe_bindings: frozenset[str],
-    existing: list[Diagnostic],
+    existing: Sequence[Diagnostic],
 ) -> list[Diagnostic]:
     used = {finding.line for finding in existing}
     findings: list[Diagnostic] = []
@@ -848,7 +848,7 @@ def _guarded_dispatch_findings(
     return findings
 
 
-def _chain_lines(branches: list[ast.If]) -> set[int]:
+def _chain_lines(branches: Sequence[ast.If]) -> set[int]:
     lines = {branch.lineno for branch in branches}
     current = branches[-1]
     while len(current.orelse) == 1 and isinstance(current.orelse[0], ast.If):
@@ -859,7 +859,7 @@ def _chain_lines(branches: list[ast.If]) -> set[int]:
 
 def _guarded_dispatch_severity(
     context: PythonFileContext,
-    branches: list[ast.If],
+    branches: Sequence[ast.If],
     local_classes: frozenset[str],
     unsafe_bindings: frozenset[str],
 ) -> DiagnosticSeverity | None:
@@ -878,7 +878,7 @@ def _guarded_dispatch_severity(
     return Severity.WARNING if _stable_local_dispatch(context, branches[0], guarded) else None
 
 
-def _stable_local_dispatch(context: PythonFileContext, first: ast.If, branches: list[_GuardedBranch]) -> bool:
+def _stable_local_dispatch(context: PythonFileContext, first: ast.If, branches: Sequence[_GuardedBranch]) -> bool:
     subjects = {branch.dispatch.subject for branch in branches}
     if len(subjects) != 1 or context.dynamic_namespace:
         return False
@@ -900,7 +900,7 @@ def _stable_local_dispatch(context: PythonFileContext, first: ast.If, branches: 
     )
 
 
-def _stdlib_ast_dispatch(branches: list[TypeBranch]) -> bool:
+def _stdlib_ast_dispatch(branches: Sequence[TypeBranch]) -> bool:
     return all(all(kind.startswith("ast.") for kind in branch.types) for branch in branches)
 
 
@@ -939,7 +939,7 @@ def _reuse_or_construct_findings(
     context: PythonFileContext,
     all_nodes: tuple[ast.AST, ...],
     local_classes: frozenset[str],
-    existing: list[Diagnostic],
+    existing: Sequence[Diagnostic],
 ) -> list[Diagnostic]:
     occupied = {finding.line for finding in existing}
     stable: dict[str, bool] = {}
@@ -1071,8 +1071,8 @@ def _or_dispatch_findings(
     local_classes: frozenset[str],
     *,
     unsafe_bindings: frozenset[str],
-    covered: set[int],
-    occupied: set[tuple[int, int]],
+    covered: AbstractSet[int],
+    occupied: AbstractSet[tuple[int, int]],
 ) -> list[Diagnostic]:
     findings: list[Diagnostic] = []
     for node in all_nodes:
@@ -1105,7 +1105,7 @@ def _review_dispatch_findings(
     context: PythonFileContext,
     local_classes: frozenset[str],
     unsafe_bindings: frozenset[str],
-    existing: list[Diagnostic],
+    existing: Sequence[Diagnostic],
 ) -> list[Diagnostic]:
     evidence = _ReviewEvidence(context.imports, DeclaredContracts(context), local_classes, unsafe_bindings, {})
     used = {item.line for item in existing}
@@ -1245,7 +1245,7 @@ def _review_dispatch_proven(branches: Iterable[ast.If], evidence: _ReviewEvidenc
     return proven if len(proven) >= _MIN_BRANCHES and has_model_or_enum else None
 
 
-def _review_branches(statements: list[ast.stmt], index: int) -> Iterator[ast.If]:
+def _review_branches(statements: Sequence[ast.stmt], index: int) -> Iterator[ast.If]:
     first = statements[index]
     if not isinstance(first, ast.If):
         return
@@ -1415,7 +1415,7 @@ def _unshadowed_module_classes(
 
 
 def _nominal_class_ancestry(
-    declarations: list[ast.ClassDef], imports: ImportIndex, unsafe_bindings: frozenset[str]
+    declarations: Sequence[ast.ClassDef], imports: ImportIndex, unsafe_bindings: frozenset[str]
 ) -> frozenset[str]:
     proven: frozenset[str] = frozenset()
     while True:
@@ -1590,7 +1590,7 @@ def _sibling_findings(
 
 
 def _terminal_prefix(
-    statements: list[ast.stmt],
+    statements: Sequence[ast.stmt],
     index: int,
     imports: ImportIndex,
     local_classes: frozenset[str],
@@ -1622,7 +1622,7 @@ def _two_arm_ladder(statement: ast.If) -> tuple[ast.If, ast.If] | None:
 
 
 def _dispatch(
-    branches: list[ast.If],
+    branches: Sequence[ast.If],
     imports: ImportIndex,
     local_classes: frozenset[str],
     unsafe_bindings: frozenset[str],
@@ -1829,7 +1829,9 @@ def _type_references(
     return frozenset(reference for reference in references if reference is not None)
 
 
-def none_disjoint_class_references(context: PythonFileContext, references: set[ast.expr]) -> frozenset[ast.expr]:
+def none_disjoint_class_references(
+    context: PythonFileContext, references: AbstractSet[ast.expr]
+) -> frozenset[ast.expr]:
     tree = context.tree
     if not references or tree is None:
         return frozenset()
@@ -1903,7 +1905,7 @@ def _diagnostic(path: Path, code: str, node: ast.If, dispatch: _Dispatch, shape:
     )
 
 
-def body_terminates(body: list[ast.stmt]) -> bool:
+def body_terminates(body: Sequence[ast.stmt]) -> bool:
     if not body:
         return False
     last = body[-1]

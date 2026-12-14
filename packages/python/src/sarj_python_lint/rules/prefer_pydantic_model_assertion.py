@@ -28,7 +28,7 @@ from sarj_python_lint.rules._pytest import collected_tests
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._declared_contracts import DeclaredClass
@@ -131,7 +131,7 @@ class PreferPydanticModelAssertion(ProjectRule):
 
 
 def _assertion_runs(
-    statements: list[ast.stmt], context: PythonFileContext
+    statements: Sequence[ast.stmt], context: PythonFileContext
 ) -> Iterator[list[tuple[ast.Assert, ast.Attribute]]]:
     run: list[tuple[ast.Assert, ast.Attribute]] = []
     for statement in [*statements, ast.Pass()]:
@@ -181,7 +181,7 @@ def _boolean_or_none(expected: ast.expr, context: PythonFileContext) -> bool:
 def _report(
     context: PythonFileContext,
     contracts: DeclaredContracts,
-    run: list[tuple[ast.Assert, ast.Attribute]],
+    run: Sequence[tuple[ast.Assert, ast.Attribute]],
     findings: list[Diagnostic],
     code: str,
 ) -> None:
@@ -212,7 +212,7 @@ def _report(
 def _plain_projection(
     contracts: DeclaredContracts,
     model: DeclaredClass,
-    run: list[tuple[ast.Assert, ast.Attribute]],
+    run: Sequence[tuple[ast.Assert, ast.Attribute]],
     declared: Mapping[str, ast.AnnAssign],
     fields: set[str],
 ) -> bool:
@@ -251,7 +251,7 @@ def _ordinary_model_member(statement: ast.stmt, imports: ImportIndex, fields: se
             return False
 
 
-def _ordinary_decorator(decorator: ast.expr, imports: ImportIndex, fields: set[str]) -> bool:
+def _ordinary_decorator(decorator: ast.expr, imports: ImportIndex, fields: AbstractSet[str]) -> bool:
     match decorator:
         case ast.Name(id="classmethod" | "property" | "staticmethod" as name):
             return imports.builtin_is_unshadowed(name)

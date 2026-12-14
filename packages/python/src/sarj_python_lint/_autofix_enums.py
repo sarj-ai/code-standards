@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from io import StringIO
 import tokenize
 from typing import TYPE_CHECKING, final
@@ -129,7 +130,7 @@ class EnumFixes:
             and all(isinstance(value, ast.Constant) and isinstance(value.value, str) for value in exception.args)
         )
 
-    def _literal_calls(self, calls: list[ast.Call], name: str, domain: frozenset[str]) -> bool:
+    def _literal_calls(self, calls: Sequence[ast.Call], name: str, domain: frozenset[str]) -> bool:
         for call in calls:
             values = [*call.args, *(keyword.value for keyword in call.keywords if keyword.arg == name)]
             if len(values) != 1 or not isinstance(values[0], ast.Constant) or values[0].value not in domain:

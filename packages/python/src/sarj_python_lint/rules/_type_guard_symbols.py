@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._imports import TYPING_SOURCES
@@ -113,7 +114,7 @@ def _namespace_escapes(context: PythonFileContext, namespace_names: frozenset[st
 
 
 def _ambiguous_node(
-    node: ast.AST, context: PythonFileContext, mutation_targets: set[str], sensitive_names: frozenset[str]
+    node: ast.AST, context: PythonFileContext, mutation_targets: AbstractSet[str], sensitive_names: frozenset[str]
 ) -> bool:
     match node:
         case ast.Import() | ast.ImportFrom():

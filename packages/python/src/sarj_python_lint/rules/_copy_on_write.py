@@ -21,7 +21,7 @@ from sarj_python_lint.rules._test_composition import direct_nodes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
 
@@ -130,7 +130,7 @@ def _profile_element(value: _Value) -> _Value | None:
     return None if value.element_summary is None else value.element_summary.members[0]
 
 
-def _value_order(roots: list[_Value], *, summaries: bool = True) -> list[_Value]:
+def _value_order(roots: Sequence[_Value], *, summaries: bool = True) -> list[_Value]:
     ordered: list[_Value] = []
     seen: set[int] = set()
     pending: list[tuple[_Value | _OwnershipSummary, bool]] = [(value, False) for value in roots]
@@ -191,7 +191,7 @@ def _replace_owned_value(bindings: dict[str, _Value], owner: _Value, updated: _V
 
 
 def _rebuild_owned_parent(
-    value: _Value, replacements: dict[int, _Value], summary_changes: dict[int, bool]
+    value: _Value, replacements: Mapping[int, _Value], summary_changes: dict[int, bool]
 ) -> _Value | None:
     if value.origin is not None and _summary_changed(value.origin, replacements, summary_changes):
         return _Value(_Shape())
@@ -210,7 +210,7 @@ def _rebuild_owned_parent(
     return None
 
 
-def _summary_changed(summary: _OwnershipSummary, replacements: dict[int, _Value], changes: dict[int, bool]) -> bool:
+def _summary_changed(summary: _OwnershipSummary, replacements: Mapping[int, _Value], changes: dict[int, bool]) -> bool:
     if id(summary) not in changes:
         changes[id(summary)] = any(id(member) in replacements for member in summary.members)
     return changes[id(summary)]
@@ -437,7 +437,7 @@ class _Models:
         return _Shape(kind, element=self.shape(element, unit=owner, blocked=blocked, depth=depth + 1))
 
     @staticmethod
-    def _homogeneous_tuple(parts: list[ast.expr]) -> bool:
+    def _homogeneous_tuple(parts: Sequence[ast.expr]) -> bool:
         if len(parts) == 1:
             return True
         return len(parts) == _TWO_ARGUMENTS and isinstance(parts[1], ast.Constant) and parts[1].value is Ellipsis
@@ -568,7 +568,7 @@ class CopyOnWriteAnalysis:
         )
 
     def _parameter_bindings(
-        self, function: _Function, parameters: list[ast.arg], before_input: str | None
+        self, function: _Function, parameters: Sequence[ast.arg], before_input: str | None
     ) -> dict[str, _Value]:
         bindings: dict[str, _Value] = {}
         receiver = self._receiver(function, parameters)
@@ -679,7 +679,7 @@ class CopyOnWriteAnalysis:
                 bodies.add(parameter)
         return frozenset(bodies)
 
-    def _receiver(self, function: _Function, parameters: list[ast.arg]) -> _Value | None:
+    def _receiver(self, function: _Function, parameters: Sequence[ast.arg]) -> _Value | None:
         parent = self.context.parents.get(function)
         if not parameters or not isinstance(parent, ast.ClassDef):
             return None
@@ -741,7 +741,7 @@ class CopyOnWriteAnalysis:
             else None
         )
 
-    def _validator_descriptor(self, function: _Function, class_bindings: set[str]) -> str | None:
+    def _validator_descriptor(self, function: _Function, class_bindings: AbstractSet[str]) -> str | None:
         if not self._validator_provider.builtin_namespace_untouched:
             return None
         if len(function.decorator_list) == _MAX_BEFORE_VALIDATOR_DECORATORS:
@@ -835,7 +835,7 @@ class CopyOnWriteAnalysis:
         return _Value(_Shape(kind, element=shape), element=_Value(_Shape()))
 
     @staticmethod
-    def _collection_shape(values: list[_Value | None], profiles: dict[tuple[int, int], bool]) -> _Shape:
+    def _collection_shape(values: Sequence[_Value | None], profiles: dict[tuple[int, int], bool]) -> _Shape:
         elements = [value.shape for value in values if value is not None]
         if (
             elements
@@ -1046,7 +1046,7 @@ class CopyOnWriteAnalysis:
         _replace_owned_value(bindings, owner, updated)
 
     @staticmethod
-    def _join(branches: list[dict[str, _Value]], bindings: dict[str, _Value]) -> None:
+    def _join(branches: Sequence[dict[str, _Value]], bindings: dict[str, _Value]) -> None:
         bindings.clear()
         if not branches:
             return
@@ -1067,7 +1067,7 @@ class CopyOnWriteAnalysis:
                 summaries[key] = _summary_value(_OwnershipSummary(alternatives))
             bindings[name] = summaries[key]
 
-    def _scan(self, statements: list[ast.stmt], bindings: dict[str, _Value]) -> bool:
+    def _scan(self, statements: Sequence[ast.stmt], bindings: dict[str, _Value]) -> bool:
         return any(self._statement(statement, bindings) for statement in statements)
 
     def _statement(self, statement: ast.stmt, bindings: dict[str, _Value]) -> bool:

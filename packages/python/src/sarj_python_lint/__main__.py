@@ -93,7 +93,7 @@ def _checked_size(path: Path, size: int) -> Path:
     return path
 
 
-def expand_paths(paths: list[Path]) -> list[Path]:
+def expand_paths(paths: Sequence[Path]) -> list[Path]:
     out: list[Path] = []
     for p in paths:
         try:
@@ -131,7 +131,7 @@ def _canonical_rule_ids(rule_names: Sequence[str]) -> list[RuleId]:
 
 
 def _check(
-    rule_names: Sequence[str], paths: list[Path], *, jobs: int = 1, sources: SourceCatalog | None = None
+    rule_names: Sequence[str], paths: Sequence[Path], *, jobs: int = 1, sources: SourceCatalog | None = None
 ) -> list[Diagnostic]:
     with analysis():
         selected = _canonical_rule_ids(rule_names)
@@ -146,7 +146,7 @@ def _check(
 
 
 def _check_retained(
-    rule_names: Sequence[str], paths: list[Path], *, jobs: int, sources: SourceCatalog | None
+    rule_names: Sequence[str], paths: Sequence[Path], *, jobs: int, sources: SourceCatalog | None
 ) -> list[Diagnostic]:
     from sarj_python_lint._analysis_session import AnalysisSession  # ruff: ignore[import-outside-top-level] -- construct semantic state only for analysis.
     from sarj_python_lint.rules._paths import clear_path_caches  # ruff: ignore[import-outside-top-level] -- analysis owns semantic cache lifetime.
@@ -209,7 +209,7 @@ def _load_python_sources(
 
 
 def _prepare_project(
-    rules: list[Rule],
+    rules: Sequence[Rule],
     expanded: list[Path],
     loaded: dict[Path, str],
     session: AnalysisSession,
@@ -232,8 +232,8 @@ def _prepare_project(
 
 
 def _parallel_diagnostics(
-    rules: list[Rule],
-    loaded: dict[Path, str],
+    rules: Sequence[Rule],
+    loaded: Mapping[Path, str],
     session: AnalysisSession,
     *,
     jobs: int,
@@ -251,8 +251,8 @@ def _parallel_diagnostics(
 
 
 def _frozen_diagnostics(
-    rules: list[Rule],
-    remaining: dict[Path, str],
+    rules: Sequence[Rule],
+    remaining: Mapping[Path, str],
     session: AnalysisSession,
     resolutions: tuple[tuple[tuple[Path, str | None, int], Path | None], ...],
     *,
@@ -276,14 +276,14 @@ def _frozen_diagnostics(
 
 
 def check_source(
-    rules: list[Rule], p: Path, source: str, *, session: AnalysisSession | None = None
+    rules: Sequence[Rule], p: Path, source: str, *, session: AnalysisSession | None = None
 ) -> list[Diagnostic]:
     from sarj_python_lint._file_context import PythonFileContext  # ruff: ignore[import-outside-top-level] -- source checks own native AST context construction.
 
     return check_context(rules, PythonFileContext(p, source, session))
 
 
-def check_context(rules: list[Rule], context: PythonFileContext) -> list[Diagnostic]:
+def check_context(rules: Sequence[Rule], context: PythonFileContext) -> list[Diagnostic]:
     if rules and context.tree is None:
         msg = f"selected Python source could not be parsed: {context.path}"
         raise ValueError(msg)
@@ -299,7 +299,7 @@ def check_context(rules: list[Rule], context: PythonFileContext) -> list[Diagnos
 
 
 def _unused_suppressions(
-    judge: Rule, rules: list[Rule], context: PythonFileContext, uses: set[tuple[int, str]]
+    judge: Rule, rules: Sequence[Rule], context: PythonFileContext, uses: set[tuple[int, str]]
 ) -> list[Diagnostic]:
     from sarj_python_lint.rules.no_unused_suppression import NoUnusedSuppression  # ruff: ignore[import-outside-top-level] -- only unused-suppression judgement needs the comment scanner.
 
@@ -313,7 +313,7 @@ def _unused_suppressions(
 
 def analyze(
     rule_ids: Sequence[str],  # sarj-noqa: SARJ093 -- Public parsing boundary accepts raw names.
-    paths: list[Path],
+    paths: Sequence[Path],
     *,
     baseline: Path | None = None,
     root: Path | None = None,
@@ -397,7 +397,7 @@ class _DiagnosticOwners:
         )
         return _OwnerLocation(*owners.get(diagnostic.line, (diagnostic.line, diagnostic.col)))
 
-    def presence(self, diags: list[Diagnostic]) -> dict[tuple[Path, int, int], dict[str, set[Severity]]]:
+    def presence(self, diags: Sequence[Diagnostic]) -> dict[tuple[Path, int, int], dict[str, set[Severity]]]:
         present: dict[tuple[Path, int, int], dict[str, set[Severity]]] = {}
         for diagnostic in diags:
             if diagnostic.code == "SARJ094" and diagnostic.subject is not DiagnosticSubject.RETURN:
@@ -544,7 +544,7 @@ def _deduplicate_outcome_variants(diags: list[Diagnostic], tree: ast.Module | No
     ]
 
 
-def _proven_outcome_models(diags: list[Diagnostic], tree: ast.Module) -> dict[Path, list[ast.ClassDef]]:
+def _proven_outcome_models(diags: Sequence[Diagnostic], tree: ast.Module) -> dict[Path, list[ast.ClassDef]]:
     models = tuple(node for node in ast.walk(tree) if isinstance(node, ast.ClassDef))
     proven: dict[Path, list[ast.ClassDef]] = {}
     for diagnostic in diags:
@@ -560,7 +560,7 @@ def _model_contains_line(model: ast.ClassDef, line: int) -> bool:
 
 
 def _suppressed_diagnostics(
-    present: dict[tuple[Path, int, int], dict[str, set[Severity]]],
+    present: Mapping[tuple[Path, int, int], dict[str, set[Severity]]],
 ) -> set[tuple[tuple[Path, int, int], str, Severity]]:
     return {
         (location, generic, severity)
@@ -569,7 +569,7 @@ def _suppressed_diagnostics(
     }
 
 
-def _suppressed_codes(codes: dict[str, set[Severity]]) -> set[tuple[str, Severity]]:
+def _suppressed_codes(codes: Mapping[str, set[Severity]]) -> set[tuple[str, Severity]]:
     suppressed = _precedence_suppressions(codes)
     if "SARJ094" in codes:
         suppressed.update(_route_contract_suppressions(codes))
@@ -578,7 +578,7 @@ def _suppressed_codes(codes: dict[str, set[Severity]]) -> set[tuple[str, Severit
     return suppressed
 
 
-def _precedence_suppressions(codes: dict[str, set[Severity]]) -> set[tuple[str, Severity]]:
+def _precedence_suppressions(codes: Mapping[str, set[Severity]]) -> set[tuple[str, Severity]]:
     suppressed: set[tuple[str, Severity]] = set()
     for specific, generics in _DIAGNOSTIC_PRECEDENCE.items():
         if specific not in codes:
@@ -595,13 +595,13 @@ def _precedence_suppressions(codes: dict[str, set[Severity]]) -> set[tuple[str, 
     return suppressed
 
 
-def _route_contract_suppressions(codes: dict[str, set[Severity]]) -> set[tuple[str, Severity]]:
+def _route_contract_suppressions(codes: Mapping[str, set[Severity]]) -> set[tuple[str, Severity]]:
     return {
         (generic, severity) for generic in _DIAGNOSTIC_PRECEDENCE["SARJ094"] for severity in codes.get(generic, set())
     }
 
 
-def _typed_docstring_warning_is_superseded(codes: dict[str, set[Severity]]) -> bool:
+def _typed_docstring_warning_is_superseded(codes: Mapping[str, set[Severity]]) -> bool:
     if Severity.WARNING not in codes.get("SARJ092", set()):
         return False
     return any(Severity.ERROR in codes.get(generic, set()) for generic in ("SARJ086", "SARJ087"))
@@ -656,7 +656,7 @@ def _explain(wanted: str) -> int:
     return 0
 
 
-def _baseline_counts(diags: list[Diagnostic]) -> dict[str, dict[str, int]]:
+def _baseline_counts(diags: Sequence[Diagnostic]) -> dict[str, dict[str, int]]:
     normalize_path = lru_cache(maxsize=1)(_baseline_path)
     counts: dict[str, dict[str, int]] = {}
     for d in diags:
@@ -704,8 +704,8 @@ def _read_baseline(path: Path) -> dict[str, dict[str, int]]:
 
 
 def _apply_baseline(
-    diags: list[Diagnostic],
-    baseline: dict[str, dict[str, int]],
+    diags: Sequence[Diagnostic],
+    baseline: Mapping[str, dict[str, int]],
     *,
     root: Path | None = None,
 ) -> list[Diagnostic]:
@@ -729,7 +729,7 @@ def _apply_baseline(
 
 
 def _run_check(
-    rule: list[str], files: list[Path], baseline: Path | None, update_baseline: Path | None, *, jobs: int = 1
+    rule: Sequence[str], files: Sequence[Path], baseline: Path | None, update_baseline: Path | None, *, jobs: int = 1
 ) -> int:
     try:
         diags = analyze(rule, files, jobs=jobs)
