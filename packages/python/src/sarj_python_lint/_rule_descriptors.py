@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-guarded-flag-pair"),
+        module="sarj_python_lint.rules.no_guarded_flag_pair",
+        class_name="NoGuardedFlagPair",
+        code="SARJ739",
+        description="Replace two bool fields that a raise forbids in one combination with one three-state field.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-stringified-nominal-id"),
         module="sarj_python_lint.rules.no_stringified_nominal_id",
         class_name="NoStringifiedNominalId",

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "05a551453680d5729bcafd0e43d3261933d55d5c37ce1a479df909f0dee90e44",
-  "cliSha256": "1e4d15ce8c95ea6b36fa5a9e74fb2f5f7192c93cca08b8fb4a48daccc92d5139",
+  "catalogSha256": "0ae2afc593263928b70f5ac4c9fae4112c72ee2eef60117d7c17fc3736467efd",
+  "cliSha256": "aee204aee78de064ab9e591ecd06a97a8d66bf1a83fb9ad1b0ba908ec9d19d14",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -23652,6 +23652,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Specific module contains one public definition"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-guarded-flag-pair": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/exports.py",
+              "source": "from typing import Literal\n\nfrom pydantic import BaseModel\n\n\nclass ExportEntry(BaseModel):\n    name: str\n    upload: Literal[\"not_started\", \"pending\", \"settled\"] = \"not_started\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/exports.py",
+          "id": "one-state-field",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One Literal field names the three legal states"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/exports.py",
+              "source": "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n\nclass ExportEntry(BaseModel):\n    name: str\n    upload_started: bool = False\n    upload_pending: bool = False\n\n    @model_validator(mode=\"after\")\n    def check_upload(self) -> Self:\n        if self.upload_pending and not self.upload_started:\n            raise ValueError(\"a pending upload requires a started upload\")\n        return self\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/exports.py",
+          "id": "pending-requires-started",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A validator forbids one combination of two bool fields"
         }
       ],
       "optionsSchemaSource": null
