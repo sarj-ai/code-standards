@@ -36,7 +36,7 @@ export interface RemoteSourceFile extends RemoteNode {
 }
 type Field = RemoteNode | undefined;
 type List = readonly RemoteNode[] | undefined;
-interface Handle extends TsrsNodeHandle {
+export interface Handle extends TsrsNodeHandle {
   readonly kind: number;
   resolve(): RemoteNode | undefined;
 }

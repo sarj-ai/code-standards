@@ -5,6 +5,7 @@
  * untyped, so the port covers all of it.
  */
 
+import type { RestrictedLibrary } from "../docs/no-restricted-library-load.js";
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -13,13 +14,6 @@ import { findVariable, staticString } from "../utils/static-string.js";
 type IdentifierNode = Extract<Node, { type: "Identifier" }>;
 
 const NAME = "no-restricted-library-load";
-
-export interface RestrictedLibrary {
-  readonly id: string;
-  readonly module: string;
-  readonly replacement: string;
-  readonly note?: string;
-}
 
 interface Options {
   readonly libraries: readonly RestrictedLibrary[];

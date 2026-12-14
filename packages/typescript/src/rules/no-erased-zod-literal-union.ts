@@ -8,24 +8,19 @@
 
 import type { Symbol as TsSymbol, Type } from "tsrs/sync";
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { type NativeTypes, nativeTypes, type TsNode, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
+import type { Candidate } from "./no-zod-parse-typed-object.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-erased-zod-literal-union";
 const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
 const MAX_DEPTH = 4;
 const MAX_PROPERTIES = 128;
-
-interface Candidate {
-  readonly node: ESTree.CallExpression;
-  readonly callee: ESTree.MemberExpression;
-  readonly argument: Node;
-}
 
 interface Erasure {
   readonly candidate: Candidate;

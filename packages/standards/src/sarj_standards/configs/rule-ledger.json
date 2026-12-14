@@ -556,6 +556,7 @@
       "no-discarded-validation-result",
       "no-duplicate-lifecycle-refresh-listeners",
       "no-duplicate-test-case",
+      "no-duplicate-type-declaration",
       "no-dynamic-sql",
       "no-enum",
       "no-erased-zod-literal-union",

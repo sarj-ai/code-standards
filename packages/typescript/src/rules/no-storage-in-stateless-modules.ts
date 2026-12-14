@@ -5,6 +5,7 @@
  * covers all of it.
  */
 
+import type { RuleOptions } from "../docs/no-storage-in-stateless-modules.js";
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -13,11 +14,6 @@ import { sqlTextOf, stripSqlNoise } from "../utils/sql.js";
 import { getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-storage-in-stateless-modules";
-
-interface RuleOptions {
-  readonly modules?: readonly string[];
-  readonly methods?: readonly string[];
-}
 
 const DEFAULT_METHODS: readonly string[] = [
   "prepare",

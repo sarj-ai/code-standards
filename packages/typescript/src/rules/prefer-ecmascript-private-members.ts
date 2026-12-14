@@ -8,13 +8,12 @@
  * symbols in one tsrs request, then reports.
  */
 
-import { defineRule, type ESTree } from "../types.js";
+import { defineRule } from "../types.js";
 import {
   type ClassNode,
   convertibleMemberName,
   isUnobservedPrivateClass,
   type PrivateConvertibleMember,
-  type PrivateMemberFixPlan,
   privateMemberFixPlan,
   resolvePrivateMemberFixes,
 } from "../utils/class-private.js";
@@ -22,6 +21,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import type { TsrsServices } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
+import type { Finding } from "./interface-contract-members-private.js";
 
 const NAME = "prefer-ecmascript-private-members";
 
@@ -36,12 +36,6 @@ function isConvertible(member: PrivateConvertibleMember): boolean {
     !member.override &&
     !(member.type === "MethodDefinition" && (member.value.body ?? null) === null)
   );
-}
-
-interface Finding {
-  readonly key: ESTree.Node;
-  readonly name: string;
-  readonly plan: PrivateMemberFixPlan | undefined;
 }
 
 export default defineRule({

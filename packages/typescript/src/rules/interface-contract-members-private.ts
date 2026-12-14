@@ -58,7 +58,7 @@ function interfaceNames(native: NativeTypes, owner: ClassNode): ReadonlySet<stri
   return names;
 }
 
-interface Finding {
+export interface Finding {
   readonly key: ESTree.Node;
   readonly name: string;
   readonly plan: PrivateMemberFixPlan | undefined;

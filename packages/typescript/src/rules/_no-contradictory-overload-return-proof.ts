@@ -10,20 +10,12 @@
  * kind and range and symbols by id.
  */
 
-import { nullTolerantAst, type TsrsFile, type TsrsNode, type TsrsNodeHandle, type TsrsSymbol, type TsrsType } from "../utils/tsrs-services.js";
+import { nullTolerantAst, type TsrsFile, type TsrsNode, type TsrsSymbol, type TsrsType } from "../utils/tsrs-services.js";
+import type { Handle, RemoteNode } from "./_require-explicit-contract-implementation-typed.js";
 
 /** A tsrs remote node: TypeScript's node shape, every child optional. */
-export interface RemoteNode extends TsrsNode {
-  readonly parent?: RemoteNode | undefined;
-  // eslint-disable-next-line @sarj/no-open-record-in-domain-model -- Remote tsrs AST nodes expose dynamic TypeScript SyntaxKind-dependent child fields.
-  readonly [field: string]: unknown;
-}
 type Field = RemoteNode | undefined;
 type List = readonly RemoteNode[] | undefined;
-interface Handle extends TsrsNodeHandle {
-  readonly kind: number;
-  resolve(): RemoteNode | undefined;
-}
 interface Symbol extends TsrsSymbol {
   readonly id: number;
   readonly declarations: readonly Handle[];

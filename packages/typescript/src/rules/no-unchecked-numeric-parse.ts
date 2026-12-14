@@ -59,7 +59,7 @@ interface SymbolRequests {
   readonly getNonNullableType: { gen(type: TsrsType): TsrsRequest<TsrsType> };
 }
 
-interface TypeSymbols {
+export interface TypeSymbols {
   readonly getSymbol: { gen(): TsrsRequest<TsrsSymbol | undefined> };
   readonly getAliasSymbol: { gen(): TsrsRequest<TsrsSymbol | undefined> };
 }
