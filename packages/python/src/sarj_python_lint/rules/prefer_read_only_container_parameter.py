@@ -7,7 +7,7 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -15,6 +15,10 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
+from sarj_python_lint.rules.no_erased_enum_argument import (
+    _ArgumentResolver,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party call slot resolver.
+    _Slot,  # pyright: ignore[reportPrivateUsage] -- same slot record.
+)
 
 
 if TYPE_CHECKING:
@@ -82,6 +86,11 @@ _SIGNATURE_KEEPING_DECORATORS: Final = frozenset(
 )
 _PROTOCOLS: Final = frozenset({"typing.Protocol", "typing_extensions.Protocol"})
 _OPTIONAL: Final = frozenset({"typing.Optional", "typing_extensions.Optional"})
+_READ_ONLY_SLOTS: Final = frozenset(
+    f"{module}.{name}"
+    for module in ("collections.abc", "typing", "typing_extensions")
+    for name in ("AbstractSet", "Collection", "Iterable", "Mapping", "Sequence")
+)
 
 _BAD = """\
 def last_caller_turn(turns: list[str]) -> str | None:
@@ -97,7 +106,7 @@ def last_caller_turn(turns: Sequence[str]) -> str | None:
 
 
 @final
-class PreferReadOnlyContainerParameter(Rule):
+class PreferReadOnlyContainerParameter(ProjectRule):
     id = "prefer-read-only-container-parameter"
     code = "SARJ738"
     documentation = RuleDocumentation(
@@ -122,10 +131,16 @@ class PreferReadOnlyContainerParameter(Rule):
                 "included, is a read: iteration, an index or slice that is itself only read, a membership or identity "
                 "test, truthiness, `*`/`**` unpacking, a read-only method (`get`/`items`/`keys`/`values`, "
                 "`index`/`count`), an argument to a reading builtin (`len`, `sorted`, `any`, `tuple`, ...) or to "
-                "`str.join`."
+                "`str.join`, or an argument to a source-resolved first-party function whose matching parameter is "
+                "annotated `Sequence`, `Mapping`, `AbstractSet`, `Collection` or `Iterable` (optionally `| None`)."
             ),
             (
-                "Any other use keeps the rule silent: passing it to another function, returning or storing it, "
+                "Forwarding counts as a read only for an undecorated module-level function in the same module or "
+                "imported from first-party source, a class constructor with an undecorated `__init__`, or an "
+                "undecorated method called as `self.method(...)` inside its own class."
+            ),
+            (
+                "Any other use keeps the rule silent: passing it to any other function, returning or storing it, "
                 "equality tests (a tuple never equals a list), formatting it, rebinding it, or an unused parameter. "
                 "Functions with other decorators (routes, validators, tool registrations that read annotations), "
                 "Protocol members, stubs, and parameters with a non-None default are skipped."
@@ -169,6 +184,7 @@ class PreferReadOnlyContainerParameter(Rule):
             return []
         names = RuntimeNames(context)
         parents = context.parents
+        reader = _Reader(context, names)
         findings: list[Diagnostic] = []
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             if (
@@ -179,7 +195,7 @@ class PreferReadOnlyContainerParameter(Rule):
                 continue
             for candidate in _container_parameters(function, names):
                 parameter, kind = candidate.parameter, candidate.kind
-                if not _only_read(function, parameter.arg, kind, parents, names) or context.suppressions.is_suppressed(
+                if not _only_read(function, parameter.arg, kind, reader) or context.suppressions.is_suppressed(
                     parameter.lineno, self.code
                 ):
                     continue
@@ -198,6 +214,40 @@ class PreferReadOnlyContainerParameter(Rule):
                     )
                 )
         return findings
+
+
+@final
+class _Reader:
+    def __init__(self, context: PythonFileContext, names: RuntimeNames) -> None:
+        self.parents = context.parents
+        self.names = names
+        self._context = context
+        self._resolver: _ArgumentResolver | None = None
+
+    def forwarded(self, call: ast.Call, value: ast.expr) -> bool:
+        context = self._context
+        if context.has_wildcard_import or context.dynamic_namespace:
+            return False
+        if self._resolver is None:
+            self._resolver = _ArgumentResolver(context)
+        return any(found.value is value and _read_only_slot(found.slot) for found in self._resolver.slots(call))
+
+
+def _read_only_slot(slot: _Slot) -> bool:
+    declaration = slot.declaration
+    if not isinstance(declaration, ast.FunctionDef | ast.AsyncFunctionDef) or declaration.decorator_list:
+        return False
+    annotation = slot.annotation
+    match annotation:
+        case (
+            ast.BinOp(op=ast.BitOr(), left=member, right=ast.Constant(value=None))
+            | ast.BinOp(op=ast.BitOr(), left=ast.Constant(value=None), right=member)
+        ):
+            annotation = member
+        case _:
+            pass
+    head = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    return slot.facts.qualified(head, slot.annotation) in _READ_ONLY_SLOTS
 
 
 def _keeps_signature(decorator: ast.expr, names: RuntimeNames) -> bool:
@@ -267,8 +317,7 @@ def _only_read(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     name: str,
     kind: _ReadOnlyType,
-    parents: Mapping[ast.AST, ast.AST],
-    names: RuntimeNames,
+    reader: _Reader,
 ) -> bool:
     loads = 0
     for node in ast.walk(function):
@@ -280,7 +329,7 @@ def _only_read(
             case ast.Global(names=declared) | ast.Nonlocal(names=declared) if name in declared:
                 return False
             case ast.Name(id=found, ctx=ast.Load()) if found == name:
-                if not _read(node, kind, parents, names):
+                if not _read(node, kind, reader):
                     return False
                 loads += 1
             case ast.Name(id=found) if found == name:
@@ -295,13 +344,13 @@ def _binds(arguments: ast.arguments, name: str) -> bool:
     return any(parameter is not None and parameter.arg == name for parameter in every)
 
 
-def _read(node: ast.expr, kind: _ReadOnlyType, parents: Mapping[ast.AST, ast.AST], names: RuntimeNames) -> bool:
-    parent = parents.get(node)
+def _read(node: ast.expr, kind: _ReadOnlyType, reader: _Reader) -> bool:
+    parent = reader.parents.get(node)
     match parent:
         case ast.Attribute(value=value) if value is node:
-            return _read_method(parent, kind, parents)
+            return _read_method(parent, kind, reader.parents)
         case ast.Subscript(value=value, slice=index, ctx=ast.Load()) if value is node:
-            return not isinstance(index, ast.Slice) or _read(parent, kind, parents, names)
+            return not isinstance(index, ast.Slice) or _read(parent, kind, reader)
         case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable) if (
             iterable is node
         ):
@@ -309,13 +358,16 @@ def _read(node: ast.expr, kind: _ReadOnlyType, parents: Mapping[ast.AST, ast.AST
         case ast.Compare():
             return _membership_or_identity(node, parent)
         case ast.Call(func=callee, args=arguments) if any(argument is node for argument in arguments):
-            return _reading_call(callee, names)
+            return _reading_call(callee, reader.names) or reader.forwarded(parent, node)
         case ast.Starred() | ast.keyword(arg=None):
             return True
+        case ast.keyword():
+            call = reader.parents.get(parent)
+            return isinstance(call, ast.Call) and reader.forwarded(call, node)
         case ast.Dict(keys=keys, values=values):
             return any(key is None and value is node for key, value in zip(keys, values, strict=True))
         case _:
-            return _truth_test(node, parents)
+            return _truth_test(node, reader.parents)
 
 
 def _read_method(attribute: ast.Attribute, kind: _ReadOnlyType, parents: Mapping[ast.AST, ast.AST]) -> bool:
