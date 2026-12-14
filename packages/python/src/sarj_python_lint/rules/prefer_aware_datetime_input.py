@@ -81,7 +81,7 @@ class PreferAwareDatetimeInput(ProjectRule):
     id = "prefer-aware-datetime-input"
     code = "SARJ734"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare instants that a route parses from the client as AwareDatetime instead of datetime.",
         rationale=(
             "Pydantic parses an ISO timestamp without an offset into a naive `datetime`. A naive request value "
@@ -143,7 +143,7 @@ class PreferAwareDatetimeInput(ProjectRule):
         ordered = sorted(findings, key=lambda node: (node.lineno, node.col_offset))
         return [
             Diagnostic(
-                context.path, node.lineno, node.col_offset + 1, self.code, findings[node], severity=Severity.WARNING
+                context.path, node.lineno, node.col_offset + 1, self.code, findings[node], severity=Severity.ERROR
             )
             for node in ordered
             if not context.suppressions.is_suppressed(node.lineno, self.code)

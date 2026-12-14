@@ -589,7 +589,7 @@
       "level": "error"
     },
     "@sarj/no-renamed-zod-brand": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-silent-zod-recovery": {
       "level": "warn"
@@ -911,7 +911,7 @@
       "level": "warn"
     },
     "@sarj/no-zod-presence-refinement": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-zod-email-field": {
       "level": "warn"
@@ -956,7 +956,7 @@
       "level": "warn"
     },
     "@sarj/prefer-readonly-array-parameter": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-legacy-viewport-height-class": {
       "level": "warn",

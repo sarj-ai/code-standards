@@ -97,7 +97,7 @@ class NoRedeclaredSharedConstant(ProjectRule):
     id = "no-redeclared-shared-constant"
     code = "SARJ630"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Import a constant from the project's constants module instead of redeclaring it.",
         rationale=(
             "A module that declares its own copy of a constant the project already keeps in a shared constants "
@@ -180,7 +180,7 @@ class NoRedeclaredSharedConstant(ProjectRule):
                     self.code,
                     f"`{constant.name}` repeats `{original.name}` from `{original.module}`; import it instead of "
                     "redeclaring it.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

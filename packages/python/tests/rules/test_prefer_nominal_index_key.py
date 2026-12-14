@@ -93,10 +93,10 @@ def test_reports_index_that_erases_the_stored_value_key(body: str) -> None:
     assert "declare the key as" in message
 
 
-def test_finding_is_a_warning_at_the_annotation() -> None:
+def test_finding_is_an_error_at_the_annotation() -> None:
     body = "def index(rows: list[Order]) -> dict[UUID, Order]:\n    return {order.id: order for order in rows}\n"
     [finding] = PreferNominalIndexKey().check(Path("app/orders.py"), _RECORDS + body)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "`OrderId`" in finding.message
     assert "`order.id`" not in finding.message
     assert "`id`" in finding.message

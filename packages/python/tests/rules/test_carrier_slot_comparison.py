@@ -130,10 +130,10 @@ def test_ignores_test_modules() -> None:
     assert _check(body, "tests/test_docks.py") == []
 
 
-def test_finding_names_the_slot_and_type_as_a_warning() -> None:
+def test_finding_names_the_slot_and_type_as_an_error() -> None:
     [finding] = NoCarrierSlotComparedToNominal().check(
         Path("app/docks.py"),
         _RECORDS + "def same(visit: Visit, dock: str) -> bool:\n    return visit.dock_id == dock\n",
     )
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert finding.message == "`dock` is compared with a `DockId` but declares the bare carrier; annotate it `DockId`."

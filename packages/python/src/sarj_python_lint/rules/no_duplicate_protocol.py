@@ -71,7 +71,7 @@ class NoDuplicateProtocol(ProjectRule):
     id = "no-duplicate-protocol"
     code = "SARJ737"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Import one shared Protocol instead of redeclaring the same interface in another module.",
         rationale=(
             "Two modules that each declare a Protocol with the same name, bases and members describe one interface "
@@ -144,7 +144,7 @@ class NoDuplicateProtocol(ProjectRule):
                     self.code,
                     f"`{declared.name}` repeats the Protocol of the same name in `{modules[0]}`; "
                     "import that definition instead of redeclaring it.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

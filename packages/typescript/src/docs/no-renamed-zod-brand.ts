@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_RENAMED_ZOD_BRAND_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Reuse an identifier's Zod brand instead of declaring a qualified copy of it.",
   rationale:
     "A brand such as `PanelTenantId` declared beside an existing `TenantId` gives one identifier two nominal types. Values of the two brands only meet through a fresh parse of a raw string, and the copy can validate less than the original.",
