@@ -5,8 +5,15 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, check_source, main
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_typed_cli import PreferTypedCli
+
+
+_DEPENDENCY = "\nimport httpx\n"
+
+
+def _check(path: Path, source: str) -> list[Diagnostic]:
+    return PreferTypedCli().check(path, source + _DEPENDENCY)
 
 
 def test_documented_examples() -> None:
@@ -251,19 +258,19 @@ _TRANSPORT_NEAR_MISSES = (
 
 @pytest.mark.parametrize(("label", "source", "count"), CASES, ids=[case[0] for case in CASES])
 def test_cli_contracts(label: str, source: str, count: int) -> None:
-    findings = PreferTypedCli().check(Path("app/cli.py"), source)
+    findings = _check(Path("app/cli.py"), source)
     assert len(findings) == count, label
     assert all(finding.severity is Severity.ERROR for finding in findings)
 
 
 def test_exact_suppression_and_generated_source() -> None:
     source = "import sys\nmain(sys.argv[1:])  # sarj-noqa: SARJ533 -- transparent process launcher forwards arguments\n"
-    assert check_source([PreferTypedCli()], Path("app/cli.py"), source) == []
-    assert PreferTypedCli().check(Path("generated/cli.py"), CASES[0][1]) == []
+    assert check_source([PreferTypedCli()], Path("app/cli.py"), source + _DEPENDENCY) == []
+    assert _check(Path("generated/cli.py"), CASES[0][1]) == []
 
 
 def test_location_and_no_automatic_migration() -> None:
-    (finding,) = PreferTypedCli().check(Path("app/cli.py"), "import sys\nmain(sys.argv[1:])\n")
+    (finding,) = _check(Path("app/cli.py"), "import sys\nmain(sys.argv[1:])\n")
     assert (finding.line, finding.col) == (2, 6)
     assert finding.fixes == ()
     documentation = PreferTypedCli.documentation
@@ -273,14 +280,14 @@ def test_location_and_no_automatic_migration() -> None:
 
 def test_raw_argv_blocks_the_public_cli(tmp_path: Path) -> None:
     path = tmp_path / "cli.py"
-    path.write_text(CASES[0][1])
+    path.write_text(CASES[0][1] + _DEPENDENCY)
     assert main(["check", "--rule", PreferTypedCli.id, str(path)]) == 1
     path.write_text("import typer\ndef main(service: str): pass\ntyper.run(main)\n")
     assert main(["check", "--rule", PreferTypedCli.id, str(path)]) == 0
 
 
 def test_isolated_path_transport_and_renamed_equivalent() -> None:
-    assert PreferTypedCli().check(Path("app/worker.py"), _ISOLATED_TRANSPORT) == []
+    assert _check(Path("app/worker.py"), _ISOLATED_TRANSPORT) == []
     renamed = (
         _ISOLATED_TRANSPORT.replace("from pathlib import Path", "from pathlib import Path as Location")
         .replace("Path(", "Location(")
@@ -301,13 +308,13 @@ def test_isolated_path_transport_and_renamed_equivalent() -> None:
         .replace("main", "transport_entry")
     )
     renamed = re.sub(r"\bpath\b", "location", renamed)
-    assert PreferTypedCli().check(Path("tools/ipc/transport.py"), renamed) == []
+    assert _check(Path("tools/ipc/transport.py"), renamed) == []
 
 
 def test_native_worker_uses_the_source_proven_transport() -> None:
     root = Path(__file__).resolve().parents[4]
     worker = root / "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py"
-    assert PreferTypedCli().check(Path("arbitrary/isolated_worker.py"), worker.read_text()) == []
+    assert _check(Path("arbitrary/isolated_worker.py"), worker.read_text()) == []
 
 
 @pytest.mark.parametrize(
@@ -316,7 +323,7 @@ def test_native_worker_uses_the_source_proven_transport() -> None:
 def test_transport_near_misses_remain_errors(label: str, before: str, after: str) -> None:
     assert _ISOLATED_TRANSPORT.count(before) == 1, label
     source = _ISOLATED_TRANSPORT.replace(before, after)
-    (finding,) = PreferTypedCli().check(Path("app/worker.py"), source)
+    (finding,) = _check(Path("app/worker.py"), source)
     assert finding.code == PreferTypedCli.code, label
     assert finding.severity is Severity.ERROR, label
     assert finding.fixes == (), label
@@ -331,7 +338,7 @@ def test_transport_near_misses_remain_errors(label: str, before: str, after: str
     ids=("ordinary-parser", "untyped-registered-command"),
 )
 def test_transport_retention_preserves_other_cli_findings(additional: str) -> None:
-    (finding,) = PreferTypedCli().check(Path("app/worker.py"), _ISOLATED_TRANSPORT + additional)
+    (finding,) = _check(Path("app/worker.py"), _ISOLATED_TRANSPORT + additional)
     assert finding.code == PreferTypedCli.code
     assert finding.severity is Severity.ERROR
 
@@ -500,12 +507,12 @@ VECTOR_CASES: tuple[tuple[str, str, list[int]], ...] = (
 
 @pytest.mark.parametrize(("label", "source", "lines"), VECTOR_CASES, ids=[case[0] for case in VECTOR_CASES])
 def test_hand_parsed_argument_vectors(label: str, source: str, lines: list[int]) -> None:
-    findings = PreferTypedCli().check(Path("scripts/tool.py"), source)
+    findings = _check(Path("scripts/tool.py"), source)
     assert [finding.line for finding in findings] == lines, label
 
 
 def test_hand_parse_message_names_the_suppression_gap() -> None:
-    (finding,) = PreferTypedCli().check(Path("scripts/tool.py"), VECTOR_CASES[2][1])
+    (finding,) = _check(Path("scripts/tool.py"), VECTOR_CASES[2][1])
     assert "parses the process argument vector by hand" in finding.message
     assert finding.fixes == ()
 
@@ -523,7 +530,7 @@ def test_hand_parse_message_names_the_suppression_gap() -> None:
     ids=["rebound-vector", "unresolved-receiver"],
 )
 def test_vector_or_callee_requires_provenance(source: str) -> None:
-    assert PreferTypedCli().check(Path("scripts/tool.py"), source) == []
+    assert _check(Path("scripts/tool.py"), source) == []
 
 
 def test_registered_typer_main_accepts_a_typed_sequence_of_positional_values() -> None:
@@ -535,7 +542,7 @@ def main(argv: list[str]) -> None:
 if __name__ == "__main__":
     typer.run(main)
 """
-    assert PreferTypedCli().check(Path("scripts/tool.py"), source) == []
+    assert _check(Path("scripts/tool.py"), source) == []
 
 
 def test_unregistered_main_accepts_optional_spelling_as_vector_evidence() -> None:
@@ -547,5 +554,34 @@ def main(argv: Optional[Sequence[str]]) -> int:
         return 2
     return send(argv[0], argv[1])
 """
-    (finding,) = PreferTypedCli().check(Path("scripts/tool.py"), source)
+    (finding,) = _check(Path("scripts/tool.py"), source)
     assert finding.line == 5
+
+
+_STDLIB_SCRIPT = """#!/usr/bin/env python3
+import argparse, json, sys
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("report")
+    return check(json.load(open(parser.parse_args().report)))
+"""
+
+
+def test_stdlib_only_runner_abstains_until_it_imports_a_package(tmp_path: Path) -> None:
+    script = tmp_path / "check_report.py"
+    assert PreferTypedCli().check(script, _STDLIB_SCRIPT) == []
+    assert len(PreferTypedCli().check(script, "import httpx\n" + _STDLIB_SCRIPT)) == 1
+    assert len(PreferTypedCli().check(script, "from . import report\n" + _STDLIB_SCRIPT)) == 1
+    (tmp_path / "bootstrap_process.py").write_text("import subprocess\n")
+    (tmp_path / "client.py").write_text("import httpx\n")
+    assert PreferTypedCli().check(script, "import bootstrap_process\n" + _STDLIB_SCRIPT) == []
+    assert len(PreferTypedCli().check(script, "import client\n" + _STDLIB_SCRIPT)) == 1
+    assert len(PreferTypedCli().check(script, "import missing\n" + _STDLIB_SCRIPT)) == 1
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "tools"\ndependencies = ["typer>=0.12"]\n')
+    assert len(PreferTypedCli().check(script, _STDLIB_SCRIPT)) == 1
+
+
+def test_packaged_argv_reader_reports() -> None:
+    source = "import sys\nimport httpx\ndef main() -> None:\n    target = sys.argv[1]\n    httpx.get(target)\n"
+    (finding,) = PreferTypedCli().check(Path("scripts/fetch.py"), source)
+    assert finding.line == 4
