@@ -22,6 +22,14 @@ const UNRESOLVED_TYPE_NODES: ReadonlySet<string> = new Set([
   "TSAnyKeyword", "TSUnknownKeyword",
 ]);
 
+const WRAPPER_TYPES: ReadonlyMap<string, string> = new Map([
+  ["optional", "ZodOptional"], ["nullable", "ZodNullable"], ["default", "ZodDefault"], ["readonly", "ZodReadonly"],
+]);
+
+function typeName(type: ESTree.TSTypeReference): string | null {
+  return type.typeName.type === "TSQualifiedName" ? type.typeName.right.name : null;
+}
+
 function isModuleConst(node: ESTree.VariableDeclarator): boolean {
   const declaration = parentOf(node) as ESTree.VariableDeclaration;
   if (declaration.kind !== "const" || node.id.type !== "Identifier") return false;
@@ -92,23 +100,37 @@ export default defineRule({
       return object.type === "Identifier" ? bindingOf(object) : factoryNamespace(object);
     }
 
-    /** `const X: z.ZodRecord<K, V> = z.record(k, v)` at module level, both from one Zod namespace. */
+    /** `const X: z.ZodRecord<K, V> = z.record(k, v)` at module level, both from one Zod namespace and optionally wrapped alike on both sides. */
     function annotatedRecord(node: ESTree.VariableDeclarator) {
-      const call = node.init;
-      if (call?.type !== "CallExpression" || call.arguments.length !== 2 || !isModuleConst(node) || node.id.type !== "Identifier") return null;
-      const { callee } = call;
-      if (callee.type !== "MemberExpression" || callee.object.type !== "Identifier" || getPropertyName(callee) !== "record") return null;
-      const annotation = zodRecordAnnotation(node.id.typeAnnotation?.typeAnnotation);
-      if (annotation === null || bindingOf(callee.object) !== annotation.namespace) return null;
-      return { call, ...annotation };
+      if (!isModuleConst(node) || node.id.type !== "Identifier") return null;
+      const outer = node.id.typeAnnotation?.typeAnnotation;
+      const namespace = outer?.type === "TSTypeReference" ? namespaceOf(outer) : null;
+      let pair: { annotation: ESTree.TSType | undefined; expression: Node | null } | null = { annotation: outer, expression: node.init };
+      while (pair !== null && namespace !== null) {
+        const { annotation, expression } = pair;
+        if (annotation?.type !== "TSTypeReference" || namespaceOf(annotation) !== namespace || expression?.type !== "CallExpression" || expression.callee.type !== "MemberExpression") return null;
+        if (typeName(annotation) === "ZodRecord") return recordCall(annotation, expression, expression.callee, namespace);
+        pair = unwrapped(annotation, expression, expression.callee, namespace);
+      }
+      return null;
     }
 
-    /** `z.ZodRecord<K, V>` and the Zod namespace binding it is qualified by. */
-    function zodRecordAnnotation(annotation: ESTree.TSType | undefined) {
-      if (annotation?.type !== "TSTypeReference" || annotation.typeName.type !== "TSQualifiedName" || annotation.typeName.right.name !== "ZodRecord") return null;
-      const namespace = namespaceOf(annotation);
-      if (namespace === null || annotation.typeArguments?.params.length !== 2) return null;
-      return { namespace, typeArguments: annotation.typeArguments.params };
+    /** The record call and its annotation's type arguments, when `ns.record(k, v)` matches `ns.ZodRecord<K, V>`. */
+    function recordCall(annotation: ESTree.TSTypeReference, call: ESTree.CallExpression, callee: ESTree.MemberExpression, namespace: TsVariable) {
+      if (call.arguments.length !== 2 || callee.object.type !== "Identifier" || getPropertyName(callee) !== "record" || bindingOf(callee.object) !== namespace || annotation.typeArguments?.params.length !== 2) return null;
+      return { call, namespace, typeArguments: annotation.typeArguments.params };
+    }
+
+    /** The wrapped schema and annotation inside `ns.ZodPreprocess<T>` = `ns.preprocess(fn, t)`, or a wrapper type paired with its method call. */
+    function unwrapped(annotation: ESTree.TSTypeReference, call: ESTree.CallExpression, callee: ESTree.MemberExpression, namespace: TsVariable) {
+      const inner = annotation.typeArguments?.params.length === 1 ? annotation.typeArguments.params[0] : undefined;
+      const method = getPropertyName(callee);
+      if (inner === undefined || method === null) return null;
+      if (method === "preprocess") {
+        const preprocess = typeName(annotation) === "ZodPreprocess" && call.arguments.length === 2 && callee.object.type === "Identifier" && bindingOf(callee.object) === namespace;
+        return preprocess ? { annotation: inner, expression: call.arguments[1] ?? null } : null;
+      }
+      return WRAPPER_TYPES.get(method) === typeName(annotation) ? { annotation: inner, expression: callee.object } : null;
     }
 
     return {

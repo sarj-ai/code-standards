@@ -10,7 +10,7 @@ export const NAMED_CHILD_SCHEMA_TYPE_DOCUMENTATION = {
   category: "maintainability",
   autofix: "safe",
   limitations: [
-    "Only direct module-level const z.record calls with two arguments, a ZodRecord annotation, and an earlier local const child with a complete explicit Zod type are inspected.",
+    "Only module-level const z.record calls with two arguments, a ZodRecord annotation, and an earlier local const child with a complete explicit Zod type are inspected. A record wrapped by z.preprocess, .optional(), .nullable(), .default() or .readonly() is inspected only when the annotation wraps ZodRecord in the same ZodPreprocess, ZodOptional, ZodNullable, ZodDefault or ZodReadonly sequence.",
     "The entire generic child annotation must match token for token; input/output, defaults, transforms, readonly modifiers and brands are never compared by output shape alone.",
     "Bare leaf types, broad ZodType constraints, type queries, imported or unqualified type references, annotation cycles, comments on the repeated argument, mutable bindings and generated files are excluded.",
     "Import aliases and namespace imports resolve through scope bindings. Independent public contract pins can use one shared named type alias or an exact reasoned suppression; runtime validation and outer annotations are preserved.",
