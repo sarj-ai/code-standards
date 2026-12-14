@@ -370,3 +370,104 @@ def test_reported_bound_hooks_preserve_validator_behavior(source: str) -> None:
     fixed = fix_source(path, source, rule_ids=[rule.id])
     assert fixed == source
     assert fix_source(path, fixed, rule_ids=[rule.id]) == fixed
+
+
+_OFFSET_HOOK = (
+    "from datetime import datetime\nfrom typing import Annotated, Self\n"
+    "from pydantic import AfterValidator, BaseModel, field_validator, model_validator\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        pytest.param(
+            _OFFSET_HOOK + "def _future(value: datetime | None) -> datetime | None:\n"
+            "    if value is None:\n        return None\n"
+            "    if value.tzinfo is None or value.utcoffset() is None:\n        raise ValueError('needs an offset')\n"
+            "    if value <= datetime.now():\n        raise ValueError('past')\n    return value\n"
+            "Start = Annotated[datetime | None, AfterValidator(_future)]\n"
+            "class Batch(BaseModel):\n    start_at: Start = None\n",
+            [7],
+            id="alias-guard-reading-the-clock",
+        ),
+        pytest.param(
+            _OFFSET_HOOK
+            + "class Call(BaseModel):\n    started: datetime\n    who: str | None = None\n    what: str | None = None\n"
+            "    @model_validator(mode='after')\n    def _check(self) -> Self:\n"
+            "        if self.started.tzinfo is None:\n            raise ValueError('aware')\n"
+            "        if self.what and self.who is None:\n            raise ValueError('who')\n        return self\n",
+            [8, 10],
+            id="compound-model-guard",
+        ),
+        pytest.param(
+            _OFFSET_HOOK + "class Evidence(BaseModel):\n    scheduled_at: datetime | None\n    done: bool\n"
+            "    @property\n    def passed(self) -> bool:\n"
+            "        if self.scheduled_at is None or self.scheduled_at.utcoffset() is None:\n            return False\n"
+            "        return self.done\n",
+            [9],
+            id="model-property",
+        ),
+    ],
+)
+def test_offset_checks_point_to_aware_datetime(source: str, lines: list[int]) -> None:
+    findings = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert [finding.line for finding in findings] == lines
+    assert "AwareDatetime" in findings[-1].message
+
+
+@pytest.mark.parametrize(
+    "hook",
+    [
+        (
+            "@field_validator('at')\n    @classmethod\n    def _aware(cls, value: datetime) -> datetime:\n"
+            "        if value.tzinfo is None:\n            raise ValueError('aware')\n        return value\n"
+        ),
+        (
+            "@model_validator(mode='after')\n    def _aware(self) -> Self:\n"
+            "        if self.at.tzinfo is None:\n            raise ValueError('aware')\n        return self\n"
+        ),
+    ],
+    ids=("field-validator", "model-validator"),
+)
+def test_offset_hook_advice_names_aware_datetime(hook: str) -> None:
+    source = _OFFSET_HOOK + f"class Event(BaseModel):\n    at: datetime\n    {hook}"
+    [finding] = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert finding.severity is Severity.ERROR
+    assert "AwareDatetime" in finding.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _OFFSET_HOOK + "class Session(BaseModel):\n    created_at: datetime\n    def expires(self) -> datetime:\n"
+            "        moment = self.created_at\n        if self.created_at.tzinfo is None:\n"
+            "            moment = self.created_at.replace(tzinfo=None)\n        return moment\n",
+            id="legacy-conversion",
+        ),
+        pytest.param(
+            _OFFSET_HOOK + "class Window(BaseModel):\n    starts: str\n    def zoned(self, moment: datetime) -> bool:\n"
+            "        return moment.tzinfo is not None\n",
+            id="argument-not-field",
+        ),
+        pytest.param(
+            "from dataclasses import dataclass\nfrom datetime import datetime\n"
+            "@dataclass\nclass Policy:\n    created_at: datetime\n"
+            "    def valid(self) -> bool:\n        return self.created_at.tzinfo is not None\n",
+            id="dataclass",
+        ),
+        pytest.param(
+            _OFFSET_HOOK
+            + "def _zoned(value: datetime) -> datetime:\n    return value if value.tzinfo is not None else value.astimezone()\n"
+            "Zoned = Annotated[datetime, AfterValidator(_zoned)]\n",
+            id="converting-alias",
+        ),
+        pytest.param(
+            _OFFSET_HOOK + "from pydantic import AwareDatetime\nclass Event(BaseModel):\n    at: AwareDatetime\n",
+            id="aware",
+        ),
+    ],
+)
+def test_offset_negatives_stay_silent(source: str) -> None:
+    assert NoPydanticValidatorDecorator().check(Path("app/models.py"), source) == []
