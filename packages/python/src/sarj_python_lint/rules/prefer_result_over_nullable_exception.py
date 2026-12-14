@@ -20,6 +20,8 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -185,7 +187,7 @@ def _is_none(node: ast.expr) -> bool:
 class _ExceptionProof:
     def __init__(self, context: PythonFileContext, tree: ast.Module) -> None:
         self._context = context
-        self._local_classes = {
+        self._local_classes: Mapping[str, ast.ClassDef] = {
             statement.name: statement for statement in tree.body if isinstance(statement, ast.ClassDef)
         }
         project = context.session.project

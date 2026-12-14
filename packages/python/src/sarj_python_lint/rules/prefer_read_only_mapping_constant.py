@@ -76,7 +76,7 @@ class PreferReadOnlyMappingConstant(ProjectRule):
     id = "prefer-read-only-mapping-constant"
     code = "SARJ736"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Annotate a module dict constant that the project only reads as Final[Mapping[K, V]].",
         rationale=(
             "`Final` stops a module constant from being rebound but leaves the dictionary writable: any caller can "
@@ -168,7 +168,7 @@ class PreferReadOnlyMappingConstant(ProjectRule):
             line=constant.node.lineno,
             col=constant.node.col_offset + 1,
             code=self.code,
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
             message=(
                 f"`{constant.label}` is a `{constant.wrapper}` dict constant that the project only reads; "
                 f"`{constant.wrapper}` stops rebinding, not in-place writes. Annotate it "

@@ -5945,7 +5945,9 @@
       "task": "rule-audit/python/prefer-optional-slot-composite",
       "family": "python",
       "ruleId": "prefer-optional-slot-composite",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories: 2/2 at introduction, 2/2 flag-beside-payload widening, 4/4 function-locals widening, 3/3 set-and-cleared-together widening (11/11 true); 0/6 lane negatives; code-standards dogfood re-run 2026-12-14 on main: 0 findings.",
+      "outcome": "Promoted SARJ626 (prefer-optional-slot-composite) from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-literal-argument-domain",
@@ -5959,7 +5961,9 @@
       "task": "rule-audit/python/no-mutable-shared-cache-value",
       "family": "python",
       "ruleId": "no-mutable-shared-cache-value",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories and code-standards: 8/8 consumer and 7/7 code-standards memo caches true (fixed in #3335); 0/7 lane negatives; code-standards dogfood re-run 2026-12-14 on main: 0 findings.",
+      "outcome": "Promoted SARJ628 (no-mutable-shared-cache-value) from warning to error."
     },
     {
       "task": "rule-audit/python/no-copied-enum-members",
@@ -6035,7 +6039,9 @@
       "task": "rule-audit/python/prefer-read-only-mapping-constant",
       "family": "python",
       "ruleId": "prefer-read-only-mapping-constant",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories and code-standards: 100% labelled (31/31 + 25/25 sampled, 12/12 sampled, 10/10 code-standards dogfood, 12/12 ClassVar widening); 29 code-standards findings fixed in #3335; 4 release-script constants found on 2026-12-14 main annotated read-only in this change; dogfood re-run: 0 findings.",
+      "outcome": "Promoted SARJ736 (prefer-read-only-mapping-constant) from warning to error."
     },
     {
       "task": "rule-audit/python/no-duplicate-protocol",
@@ -6049,7 +6055,9 @@
       "task": "rule-audit/python/no-duplicate-record-class",
       "family": "python",
       "ruleId": "no-duplicate-record-class",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories: 12/12 true (platform 6/6, banking 5/5, ai 1/1); 0/6 lane negatives; 6 code-standards findings fixed in #3335; code-standards dogfood re-run 2026-12-14 on main: 0 findings.",
+      "outcome": "Promoted SARJ793 (no-duplicate-record-class) from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-aware-datetime-input",
@@ -6107,13 +6115,17 @@
       "task": "rule-audit/python/prefer-read-only-container-attribute",
       "family": "python",
       "ruleId": "prefer-read-only-container-attribute",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories and code-standards: 23/23 true (platform 8/8, banking 3/3, ai 4/4, code-standards 8/8); code-standards dogfood attributes annotated read-only in this change; dogfood re-run 2026-12-14: 0 findings.",
+      "outcome": "Promoted SARJ746 (prefer-read-only-container-attribute) from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-literal-mapping-value",
       "family": "python",
       "ruleId": "prefer-literal-mapping-value",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on three internal consumer repositories and code-standards: 5/5 true (platform 2/2, banking 2/2, code-standards 1/1); the code-standards finding is fixed in this change; dogfood re-run 2026-12-14: 0 findings.",
+      "outcome": "Promoted SARJ747 (prefer-literal-mapping-value) from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-read-only-container-parameter",

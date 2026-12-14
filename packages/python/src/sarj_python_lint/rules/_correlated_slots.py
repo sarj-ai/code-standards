@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Final
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 
@@ -110,8 +110,12 @@ def _own_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[a
 class _FunctionNullness:
     def __init__(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self._function = function
-        self._parents = {child: parent for parent in ast.walk(function) for child in ast.iter_child_nodes(parent)}
-        self._parameters = {argument.arg for argument in ast.walk(function.args) if isinstance(argument, ast.arg)}
+        self._parents: Mapping[ast.AST, ast.AST] = {
+            child: parent for parent in ast.walk(function) for child in ast.iter_child_nodes(parent)
+        }
+        self._parameters = frozenset(
+            argument.arg for argument in ast.walk(function.args) if isinstance(argument, ast.arg)
+        )
         self._values: dict[str, list[ast.expr]] = {}
         self._rebound: set[str] = set()
         for node in ast.walk(function):

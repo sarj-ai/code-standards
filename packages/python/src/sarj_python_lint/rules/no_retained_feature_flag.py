@@ -240,9 +240,11 @@ class _Analysis:
         self._stores = self._by_owner(context.nodes(ast.Assign, ast.AnnAssign, ast.AugAssign))
         self._walruses = self._by_owner(context.nodes(ast.NamedExpr))
         stored = self._by_owner([name for name in context.nodes(ast.Name) if isinstance(name.ctx, ast.Store)])
-        self._bound = {owner: {name.id for name in names} for owner, names in stored.items()}
+        self._bound: Mapping[_Function | None, set[str]] = {
+            owner: {name.id for name in names} for owner, names in stored.items()
+        }
         declared = self._by_owner(context.nodes(ast.Global))
-        self._globals = {
+        self._globals: Mapping[_Function | None, set[str]] = {
             owner: {name for declaration in declarations for name in declaration.names}
             for owner, declarations in declared.items()
         }

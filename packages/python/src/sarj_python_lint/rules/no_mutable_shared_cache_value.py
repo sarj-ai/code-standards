@@ -113,7 +113,7 @@ class NoMutableSharedCacheValue(Rule):
     id = "no-mutable-shared-cache-value"
     code = "SARJ628"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not hand every caller the same mutable object from a cache.",
         rationale=(
             "A `functools.cache` function, or a method that stores its result in an instance cache and returns "
@@ -200,7 +200,7 @@ class NoMutableSharedCacheValue(Rule):
                     self.code,
                     f"{subject}; an in-place change by one caller rewrites what every later caller reads. "
                     "Freeze the value or return a read-only type (tuple, frozenset, Mapping).",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

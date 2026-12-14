@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -316,7 +316,7 @@ def _mutated_names(tree: ast.Module) -> frozenset[str]:
 class _MutationVisitor(ast.NodeVisitor):
     def __init__(self, mutated: set[str], shadowed_non_escaping_calls: set[str]) -> None:
         self.mutated: set[str] = mutated
-        self._shadowed_non_escaping_calls: set[str] = shadowed_non_escaping_calls
+        self._shadowed_non_escaping_calls: AbstractSet[str] = shadowed_non_escaping_calls
         self._scopes: list[tuple[set[str], set[str]]] = []
         self._local_container_roots: list[dict[str, set[str]]] = []
         self._module_container_roots: dict[str, set[str]] = {}
