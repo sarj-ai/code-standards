@@ -1,5 +1,6 @@
 import ast
 import builtins
+from dataclasses import dataclass
 import sys
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
@@ -7,18 +8,22 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._first_party import is_first_party_module
 from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator, Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 _PAIR: Final = 2
@@ -91,12 +96,30 @@ def plan(request: RefundRequest | ReceiptRequest) -> LedgerJob:
 
 
 class _Switch(NamedTuple):
-    test: str
+    test: ast.expr
     names: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class _Call:
+    target: str
+    passed: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _Binding:
+    name: str
+    target: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Callers:
+    project: ProjectIndexSet
+    keywords: Mapping[str, tuple[frozenset[str], ...]]
+
+
 @final
-class NoCorrelatedConditionalArguments(Rule):
+class NoCorrelatedConditionalArguments(ProjectRule):
     id = "no-correlated-conditional-arguments"
     code = "SARJ778"
     documentation = RuleDocumentation(
@@ -139,6 +162,13 @@ class NoCorrelatedConditionalArguments(Rule):
                 "are usually independent facts. A method called on a parameter annotated with an imported "
                 "third-party type counts as a third-party callee."
             ),
+            (
+                "A default-or-copy construction is ignored: the call builds the type that the tested parameter is "
+                "annotated with (`Manifest(...)` switched on `current: Manifest | None`), so each argument is either a "
+                "default or the current record's own value. So is a call of a project function that another call "
+                "in the project gives only some of the switched keywords: the arguments are independent in the "
+                "callee's contract and correlated only at this call site."
+            ),
             "Positional arguments are not inspected; tests and generated files are skipped.",
         ),
         examples={
@@ -164,6 +194,14 @@ class NoCorrelatedConditionalArguments(Rule):
     )
     description = documentation.summary
 
+    def __init__(self) -> None:
+        self._callers: _Callers | None = None
+
+    @override
+    def prepare(self, indexes: ProjectIndexSet) -> None:
+        super().prepare(indexes)
+        self._callers = None
+
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path):
@@ -174,6 +212,8 @@ class NoCorrelatedConditionalArguments(Rule):
             if (
                 switch is None
                 or _skipped_callee(call, switch, context)
+                or _copies_tested_record(call, switch, context)
+                or self._independent_elsewhere(call, switch, context)
                 or context.suppressions.is_suppressed(call.lineno, self.code)
             ):
                 continue
@@ -184,13 +224,124 @@ class NoCorrelatedConditionalArguments(Rule):
                     call.lineno,
                     call.col_offset + 1,
                     self.code,
-                    f"`{_callee(call)}` gets {names} from one condition (`{switch.test}`) with a placeholder in the "
+                    f"`{_callee(call)}` gets {names} from one condition (`{ast.unparse(switch.test)}`) with a placeholder in the "
                     "other branch, so it also accepts the combinations this call never makes. Pass the value they "
                     "come from as one argument (the variant or an optional composite) instead.",
                     severity=Severity.WARNING,
                 )
             )
         return diagnostics
+
+    def _independent_elsewhere(self, call: ast.Call, switch: _Switch, context: PythonFileContext) -> bool:
+        project = self.project_indexes
+        if project is None or context.tree is None:
+            return False
+        unit = project.unit(context.path)
+        if unit is None or unit.module is None:
+            return False
+        target = _qualified(call.func, unit.module, _aliases(unit.module, context.tree, package=_is_package(unit)))
+        if target is None or not _project_function(project, target):
+            return False
+        if self._callers is None or self._callers.project is not project:
+            self._callers = _Callers(project, _call_keywords(project.source_units))
+        names = frozenset(switch.names)
+        return any(passed & names and not names <= passed for passed in self._callers.keywords.get(target, ()))
+
+
+def _copies_tested_record(call: ast.Call, switch: _Switch, context: PythonFileContext) -> bool:
+    match switch.test:
+        case ast.Name(id=subject) | ast.Compare(left=ast.Name(id=subject), comparators=[ast.Constant(value=None)]):
+            pass
+        case _:
+            return False
+    annotation = _parameter_annotation(call, subject, context)
+    callee = terminal_name(call.func)
+    return (
+        annotation is not None
+        and callee is not None
+        and any(terminal_name(member) == callee for member in _members(annotation))
+    )
+
+
+def _members(annotation: ast.expr) -> Iterator[ast.expr]:
+    match annotation:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            yield from _members(left)
+            yield from _members(right)
+        case ast.Subscript(value=ast.Name(id="Optional") | ast.Attribute(attr="Optional"), slice=inner):
+            yield inner
+        case _:
+            yield annotation
+
+
+def _call_keywords(units: Iterable[SourceUnit]) -> Mapping[str, tuple[frozenset[str], ...]]:
+    found: dict[str, list[frozenset[str]]] = {}
+    for unit in units:
+        for call in _unit_calls(unit):
+            found.setdefault(call.target, []).append(call.passed)
+    return {target: tuple(passed) for target, passed in found.items()}
+
+
+def _unit_calls(unit: SourceUnit) -> Iterator[_Call]:
+    if unit.tree is None or unit.module is None:
+        return
+    aliases = _aliases(unit.module, unit.tree, package=_is_package(unit))
+    for node in ast.walk(unit.tree):
+        if isinstance(node, ast.Call) and node.keywords:
+            target = _qualified(node.func, unit.module, aliases)
+            if target is not None:
+                yield _Call(target, frozenset(keyword.arg for keyword in node.keywords if keyword.arg is not None))
+
+
+def _is_package(unit: SourceUnit) -> bool:
+    return unit.path.name == "__init__.py"
+
+
+def _aliases(module: str, tree: ast.Module, *, package: bool) -> Mapping[str, str]:
+    parts = module.split(".") if package else module.split(".")[:-1]
+    return {
+        binding.name: binding.target
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for binding in _import_bindings(node, parts)
+    }
+
+
+def _import_bindings(node: ast.Import | ast.ImportFrom, parts: list[str]) -> Iterator[_Binding]:
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            bound = alias.name if alias.asname else alias.name.partition(".")[0]
+            yield _Binding(alias.asname or bound, bound)
+        return
+    if node.level > len(parts) + 1:
+        return
+    base = [*parts[: len(parts) + 1 - node.level], node.module or ""] if node.level else [node.module or ""]
+    for alias in node.names:
+        yield _Binding(alias.asname or alias.name, ".".join(part for part in (*base, alias.name) if part))
+
+
+def _qualified(function: ast.expr, module: str, aliases: Mapping[str, str]) -> str | None:
+    attributes: list[str] = []
+    while isinstance(function, ast.Attribute):
+        attributes.append(function.attr)
+        function = function.value
+    if not isinstance(function, ast.Name):
+        return None
+    if (root := aliases.get(function.id)) is None:
+        return None if attributes else f"{module}.{function.id}"
+    return ".".join((root, *reversed(attributes)))
+
+
+def _project_function(project: ProjectIndexSet, target: str) -> bool:
+    module, _, name = target.rpartition(".")
+    unit = project.source_unit(module)
+    return (
+        unit is not None
+        and unit.tree is not None
+        and any(
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == name for node in unit.tree.body
+        )
+    )
 
 
 def _correlated_switch(call: ast.Call) -> _Switch | None:
@@ -214,7 +365,7 @@ def _correlated_switch(call: ast.Call) -> _Switch | None:
         if (len(found) >= _PAIR and not all(isinstance(value, bool) for value in values)) or (
             len(names) > len(found) and None in values
         ):
-            return _Switch(ast.unparse(keyword.value.test), tuple(names))
+            return _Switch(_positive(keyword.value.test), tuple(names))
     return None
 
 
