@@ -36,8 +36,7 @@ class Finding:
 
         meta = next(meta for meta in textlint.REGISTRY.values() if meta.code == self.code)
         rollout = " warning:" if not meta.blocking else ""
-        position = "" if self.code == "SARJ310" and self.end_line is None else f":{self.line}:1"
-        return f"{self.path}{position}: {self.code}{rollout} {self.message}"
+        return f"{self.path}:{self.line}:1: {self.code}{rollout} {self.message}"
 
 
 @dataclass(frozen=True, kw_only=True)

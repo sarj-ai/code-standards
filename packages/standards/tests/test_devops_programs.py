@@ -55,7 +55,13 @@ _SHELL_CASES = (
     ("quoted-control-flow-data", "printf '%s\\n' 'if x; then y; fi'", False),
     ("quoted-command-substitution-data", "printf '%s\\n' '$(python3 -c 1)'", False),
     ("actual-command-substitution", "printf '%s\\n' \"$(python3 -c 1)\"", True),
-    ("command-chain", "make lint && make test", True),
+    ("command-chain", "make lint && make test", False),
+    ("guard-chain", 'test -n "$TOKEN" || exit 1', False),
+    ("guard-group", 'test -n "$TOKEN" || { echo missing; exit 1; }', False),
+    ("group-inline-source", "{ make lint; python3 -c 1; }", True),
+    ("pipeline", "make report | tee report.txt", False),
+    ("chain-inline-source", "make lint && python3 -c 1", True),
+    ("pipeline-into-interpreter", "printf 'print(1)' | python3", True),
     ("linear-command-list", "make lint\nmake test", False),
     ("semicolon-command-list", "make lint; make test", False),
     ("empty-native-argument-list", "printf '%s\\n' ''; printf done", False),
@@ -591,7 +597,7 @@ _CONFIG_CASES = (
     EvaluationCase(
         "compose-explicit-shell-program",
         Language.CONFIG,
-        "services:\n  test:\n    image: test\n    entrypoint: [sh, -c]\n    command: ['make lint && make test']\n",
+        "services:\n  test:\n    image: test\n    entrypoint: [sh, -c]\n    command: ['make lint && python3 -c 1']\n",
         ExpectedOutcome.MATCH,
         relative_path("compose.yaml"),
     ),
@@ -603,10 +609,10 @@ _CONFIG_CASES = (
         relative_path("compose.yaml"),
     ),
     EvaluationCase(
-        "compose-healthcheck-program",
+        "compose-healthcheck-exit-guard",
         Language.CONFIG,
         "services:\n  test:\n    image: test\n    healthcheck:\n      test: [CMD-SHELL, 'make probe || exit 1']\n",
-        ExpectedOutcome.MATCH,
+        ExpectedOutcome.NO_MATCH,
         relative_path("compose.yaml"),
     ),
     EvaluationCase(
@@ -626,7 +632,7 @@ _CONFIG_CASES = (
     EvaluationCase(
         "docker-mount-command-chain",
         Language.CONFIG,
-        "FROM test\nRUN --mount=type=cache,target=/cache make lint && make test\n",
+        "FROM test\nRUN --mount=type=cache,target=/cache make lint && python3 -c 1\n",
         ExpectedOutcome.MATCH,
         relative_path("Dockerfile.test"),
     ),
@@ -640,7 +646,7 @@ _CONFIG_CASES = (
     EvaluationCase(
         "mise-program",
         Language.CONFIG,
-        '[tasks.check]\nrun = "make lint && make test"\n',
+        '[tasks.check]\nrun = "make lint && python3 -c 1"\n',
         ExpectedOutcome.MATCH,
         relative_path("mise.toml"),
     ),
@@ -661,7 +667,7 @@ _CONFIG_CASES = (
     EvaluationCase(
         "make-oneshell-program",
         Language.CONFIG,
-        ".ONESHELL:\ncheck:\n\tmake lint &&\n\tmake test\n",
+        ".ONESHELL:\ncheck:\n\tif make lint; then\n\tmake test\n\tfi\n",
         ExpectedOutcome.MATCH,
         relative_path("Makefile"),
     ),
@@ -799,7 +805,7 @@ def test_make_variable_identity_is_resolved_without_running_make() -> None:
     source = "PYTHON := python3 # interpreter\ncheck:\n\t$(PYTHON) -X dev -c 'print(1)'\n"
     (block,) = execution_blocks("Makefile", source)
     assert block_embeds_program(block, parse_shell=parse_shell)
-    assert block.end_line is None
+    assert (block.line, block.end_line, block.end_column) == (3, 3, 32)
 
 
 def test_custom_docker_shell_cannot_turn_source_into_an_unchecked_program() -> None:
@@ -1081,7 +1087,7 @@ def test_mise_runtime_strings_retain_exact_native_source_lines(source: str, expe
 
 
 def test_mise_array_commands_report_at_their_individual_use_sites(tmp_path: Path) -> None:
-    source = '[tasks.probe]\nrun = [\n  "printf first && printf second", # first command use-site\n  "printf third && printf fourth",\n]\n'
+    source = '[tasks.probe]\nrun = [\n  "python3 -c 1", # first command use-site\n  "python3 -c 2",\n]\n'
     path = tmp_path / "mise.toml"
     path.write_text(source)
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"workflow-embedded-program"}))

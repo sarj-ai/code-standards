@@ -923,8 +923,6 @@ def _normalize_text(
 
 def _text_location(item: textlint.Finding, root: Path, document: SourceDocument) -> Location:
     path = _relative_path(document.path, root)
-    if item.code == "SARJ310" and item.end_line is None:
-        return Location(path)
     start = document.point(line=item.line, column=1)
     if item.end_line is not None and item.end_column is not None:
         end = document.point(line=item.end_line, column=item.end_column)

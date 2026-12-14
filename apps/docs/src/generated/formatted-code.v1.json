@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "c314680ac13f11770b205d97cacb532b15704b3ccdfe2f0a19a3287a763cd65f",
-  "cliSha256": "2ca82e5a3a5b371668b95b5d2dadabf385524058d358051c3c9d74815670fa73",
+  "catalogSha256": "6eff7134a58d4d9302a12eb5c272fdea7b5a7890c13de84a6f995a2f91b281fc",
+  "cliSha256": "462ce2dd220e4052cb528953b6f23c76ba95a90909fe4d5912df7922066b7a45",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -41756,7 +41756,7 @@
           "files": [
             {
               "path": "compose.yaml",
-              "source": "services:\n  app:\n    image: fixture\n    healthcheck:\n      disable: false\n      test: [CMD-SHELL, \"printf first && printf second\"]\n"
+              "source": "services:\n  app:\n    image: fixture\n    healthcheck:\n      disable: false\n      test: [CMD-SHELL, \"python3 -c pass\"]\n"
             }
           ],
           "fixedFiles": [],
@@ -41771,7 +41771,7 @@
           "files": [
             {
               "path": "compose.yaml",
-              "source": "services:\n  app:\n    image: fixture\n    healthcheck:\n      disable: \"true\"\n      test: [CMD-SHELL, \"printf first && printf second\"]\n"
+              "source": "services:\n  app:\n    image: fixture\n    healthcheck:\n      disable: \"true\"\n      test: [CMD-SHELL, \"python3 -c pass\"]\n"
             }
           ],
           "fixedFiles": [],
@@ -41831,7 +41831,7 @@
           "files": [
             {
               "path": "mise.toml",
-              "source": "[vars]\ntext = '''\nrun = \"printf inert; printf data\"\n'''\n\n[tasks.probe]\n\"run\" = \"printf first && printf second\"\n"
+              "source": "[vars]\ntext = '''\nrun = \"printf inert; printf data\"\n'''\n\n[tasks.probe]\n\"run\" = \"python3 -c 'print(1)'\"\n"
             }
           ],
           "fixedFiles": [],

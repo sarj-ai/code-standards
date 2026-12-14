@@ -519,6 +519,7 @@ class _MakeRecipes:
     pending: list[str] = field(default_factory=list)
     blocks: list[ExecutionBlock] = field(default_factory=list)
     start: int = 0
+    end: SourceEnd = SourceEnd(0, 0)
 
     def consume(self, line: str, number: int) -> None:
         if line.startswith(".RECIPEPREFIX"):
@@ -526,21 +527,23 @@ class _MakeRecipes:
             self.prefix = value[:1] or "\t"
         if self.pending and self.pending[-1].endswith("\\"):
             self.pending.append(line[1:] if line.startswith(self.prefix) else line)
+            self.end = SourceEnd(number, len(line) + 1)
             if not self.oneshell and not line.endswith("\\"):
                 self.flush()
             return
         if line.startswith(self.prefix):
-            self.add_recipe(line[1:].lstrip(" \t@-+"), number)
+            self.add_recipe(line[1:].lstrip(" \t@-+"), SourceEnd(number, len(line) + 1))
             return
         if self.oneshell and not line.strip():
             return
         self.flush()
         if (command := _make_inline_recipe(line)) is not None:
-            self.add_recipe(command.lstrip(" \t@-+"), number)
+            self.add_recipe(command.lstrip(" \t@-+"), SourceEnd(number, len(line) + 1))
 
-    def add_recipe(self, command: str, number: int) -> None:
+    def add_recipe(self, command: str, end: SourceEnd) -> None:
         if not self.pending:
-            self.start = number
+            self.start = end.line
+        self.end = end
         self.pending.append(command)
         if not self.oneshell and not command.endswith("\\"):
             self.flush()
@@ -562,6 +565,8 @@ class _MakeRecipes:
                         _make_source("\n".join(self.pending), variables, preserve_empty=True), self.shell_parser
                     ),
                     interpreter=interpreter,
+                    end_line=self.end.line,
+                    end_column=self.end.column,
                 )
             )
         self.pending = []
@@ -1715,6 +1720,27 @@ def _shell_statement_embeds_program(
 ) -> bool:
     if any(statement.get(key) for key in ("Negated", "Background", "Coprocess", "Disown")):
         return True
+    command = _mapping(statement.get("Cmd"))
+    if command.get("Type") == "BinaryCmd" and command.get("Op") in {"&&", "||", "|"}:
+        piped = {**input_sources, "0": True} if command.get("Op") == "|" else input_sources
+        return _shell_statement_embeds_program(
+            _mapping(command.get("X")), parse_shell, depth, forwarded, input_sources
+        ) or _shell_statement_embeds_program(_mapping(command.get("Y")), parse_shell, depth, forwarded, piped)
+    if command.get("Type") == "Block" and not statement.get("Redirs"):
+        return any(
+            _shell_statement_embeds_program(item, parse_shell, depth, forwarded, input_sources)
+            for item in _nodes(command.get("Stmts"))
+        )
+    return _shell_call_embeds_program(statement, parse_shell, depth, forwarded, input_sources)
+
+
+def _shell_call_embeds_program(
+    statement: Mapping[str, object],
+    parse_shell: ShellParser,
+    depth: int,
+    forwarded: tuple[str, ...] | None,
+    input_sources: dict[str, bool],
+) -> bool:
     command = _mapping(statement.get("Cmd"))
     if command.get("Type") != "CallExpr" or _contains_execution(statement):
         return True

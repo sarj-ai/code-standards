@@ -88,6 +88,20 @@ def test_python_docstrings_describe_rather_than_warn(rule: BaselineGateRegenerat
     assert [finding.line for finding in rule.check(Path("gate.py"), "# baseline may only shrink\nx = (\n")] == [1]
 
 
+@pytest.mark.parametrize(
+    ("name", "line"),
+    [
+        ("config.toml", 'reason = "the baseline can only shrink"'),
+        ("config.yaml", "  - description: the baseline can only shrink"),
+    ],
+)
+def test_config_reason_and_description_describe_rather_than_warn(
+    name: str, line: str, rule: BaselineGateRegenerationCommand
+) -> None:
+    assert rule.check(Path(name), f"{line}\n") == []
+    assert len(rule.check(Path(name), 'message = "the baseline can only shrink"\n')) == 1
+
+
 def test_update_flag_anywhere_in_the_file_documents_regeneration(rule: BaselineGateRegenerationCommand) -> None:
     source = 'HELP = "baseline ceilings that may only shrink"\n' + "x = 1\n" * 40 + 'OPT = "--update"\n'
     assert rule.check(Path("cli.py"), source) == []
