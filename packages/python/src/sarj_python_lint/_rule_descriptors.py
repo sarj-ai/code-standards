@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-literal-mapping-value"),
+        module="sarj_python_lint.rules.prefer_literal_mapping_value",
+        class_name="PreferLiteralMappingValue",
+        code="SARJ747",
+        description="Type a constant mapping's values with a `Literal` when they are fixed tokens fed into a `str` slot.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-read-only-container-attribute"),
         module="sarj_python_lint.rules.prefer_read_only_container_attribute",
         class_name="PreferReadOnlyContainerAttribute",

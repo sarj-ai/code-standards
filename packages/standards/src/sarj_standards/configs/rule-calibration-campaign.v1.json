@@ -6078,6 +6078,12 @@
       "family": "python",
       "ruleId": "prefer-read-only-container-attribute",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-literal-mapping-value",
+      "family": "python",
+      "ruleId": "prefer-literal-mapping-value",
+      "state": "pending"
     }
   ]
 }
