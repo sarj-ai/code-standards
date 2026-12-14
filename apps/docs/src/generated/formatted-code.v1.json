@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "6eff7134a58d4d9302a12eb5c272fdea7b5a7890c13de84a6f995a2f91b281fc",
-  "cliSha256": "462ce2dd220e4052cb528953b6f23c76ba95a90909fe4d5912df7922066b7a45",
+  "catalogSha256": "aa36e48578132e62d2642487ca8fa89ee4ec6f5230b77fbded019910c7a5edbb",
+  "cliSha256": "a74142897fb34fc109fbe007c471f1737d7496560972e47b22d02be4c463949d",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -19972,21 +19972,6 @@
     "python:no-blob-bytes-response": {
       "examples": [
         {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "app/documents.py",
-              "source": "from fastapi import APIRouter, Response\n\nrouter = APIRouter()\n\n\n@router.get(\"/documents/{document_id}/content\")\nasync def content(document_id: str) -> Response:\n    return Response(content=b\"\", media_type=\"application/pdf\")\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/documents.py",
-          "id": "route-returns-bytes",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "A route returns a PDF through the API"
-        },
-        {
           "expectedCount": 0,
           "files": [
             {
@@ -20000,6 +19985,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A route returns a signed download URL"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/documents.py",
+              "source": "from fastapi import APIRouter, Response\n\nrouter = APIRouter()\n\n\n@router.get(\"/documents/{document_id}/content\")\nasync def content(document_id: str) -> Response:\n    data = bucket.blob(document_id).download_as_bytes()\n    return Response(content=data, media_type=\"application/pdf\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/documents.py",
+          "id": "route-returns-stored-bytes",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A route downloads a stored PDF and returns its bytes"
         }
       ],
       "optionsSchemaSource": null

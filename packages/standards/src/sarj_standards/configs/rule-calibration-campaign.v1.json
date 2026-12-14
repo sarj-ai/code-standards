@@ -4868,8 +4868,8 @@
       "family": "python",
       "ruleId": "no-blob-bytes-response",
       "state": "pending",
-      "evidence": "Serving file bytes from a route holds a worker and the request timeout for the transfer. Third-party scan: 0 hits. A consumer repository reported 2 hits, both true positives (a media type held in a variable and content that names audio). Text-like types (text, JSON, JSON Lines, YAML, CSV, SDP, OpenMetrics, form-urlencoded, event-stream) and literal static FileResponse paths are accepted; the content name is matched on word boundaries. No crash was observed.",
-      "outcome": "Ship SARJ694 at WARNING without autofix. FileResponse, and Response or StreamingResponse with a non-text literal media type or a content expression whose terminal name has a blob word under a variable media type. Continue calibration before promotion."
+      "evidence": "On the 2026-12-11 consumer snapshots, reporting only bytes read from storage in the route removes all 6 findings (platform 2, ai 4) and adds none; a blind label found all 6 false, because each route returns short audio generated, processed or relayed for the request (two serve preview clips from a cache bucket), where a signed URL is wrong or churn.",
+      "outcome": "Keep SARJ694 at WARNING without autofix, reporting a non-static FileResponse and Response or StreamingResponse content from a storage download, read_bytes, an opened file or a filled download buffer; no current finding remains to calibrate promotion."
     },
     {
       "task": "rule-audit/python/no-false-default-in-patch-model",
