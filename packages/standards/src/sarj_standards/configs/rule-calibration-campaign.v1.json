@@ -6072,6 +6072,12 @@
       "family": "python",
       "ruleId": "no-partial-zoneinfo-guard",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-read-only-container-attribute",
+      "family": "python",
+      "ruleId": "prefer-read-only-container-attribute",
+      "state": "pending"
     }
   ]
 }

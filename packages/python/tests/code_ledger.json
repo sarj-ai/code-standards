@@ -533,5 +533,6 @@
   "SARJ740": "no-carrier-slot-compared-to-nominal",
   "SARJ744": "no-presence-mirror-flag",
   "SARJ742": "no-erased-literal-argument",
-  "SARJ745": "no-partial-zoneinfo-guard"
+  "SARJ745": "no-partial-zoneinfo-guard",
+  "SARJ746": "prefer-read-only-container-attribute"
 }
