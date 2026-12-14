@@ -94,7 +94,7 @@ class PreferLiteralMappingValue(Rule):
     id = "prefer-literal-mapping-value"
     code = "SARJ747"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Type a constant mapping's values with a `Literal` when they are fixed tokens fed into a `str` slot.",
         rationale=(
             "A module constant mapping annotated with `str` values that are all identifier-like tokens is a closed "
@@ -180,7 +180,7 @@ class PreferLiteralMappingValue(Rule):
                     self.code,
                     f"`{name}` maps to {len(values)} fixed tokens ({shown}) typed `str` and feeds {target}; "
                     "annotate the values and that slot with a named `Literal` or `StrEnum`.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
@@ -278,8 +278,10 @@ class _Sinks:
     def __init__(self, tree: ast.Module, parents: Mapping[ast.AST, ast.AST], mappings: Mapping[str, _Mapping]) -> None:
         self._parents = parents
         self._mappings = mappings
-        self._classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
-        self._functions = {
+        self._classes: Mapping[str, ast.ClassDef] = {
+            node.name: node for node in tree.body if isinstance(node, ast.ClassDef)
+        }
+        self._functions: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef] = {
             node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
         self._calls: dict[str, list[ast.Call]] = {}

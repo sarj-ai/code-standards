@@ -1,6 +1,6 @@
 import ast
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Self, final, override
+from typing import TYPE_CHECKING, Final, Literal, Self, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -38,7 +38,9 @@ _JSON = (
     "def projection(proof: Proof) -> JsonObject:\n"
     "    return JsonObject.model_validate(proof.model_dump(mode='json'))\n"
 )
-_DUMPS: Final[Mapping[str, str]] = {"model_validate": "model_dump", "model_validate_json": "model_dump_json"}
+type _Dump = Literal["model_dump", "model_dump_json"]
+
+_DUMPS: Final[Mapping[str, _Dump]] = {"model_validate": "model_dump", "model_validate_json": "model_dump_json"}
 _SERIALIZER_OPTIONS: Final = frozenset(
     {"by_alias", "exclude_unset", "exclude_defaults", "exclude_none", "round_trip", "context", "serialize_as_any"}
 )
@@ -165,7 +167,7 @@ def _message(call: ast.Call, receiver: ast.expr, trip: _RoundTrip, head: str, co
     return f"{head}; use `{origin}.model_copy(deep=True)`."
 
 
-def _round_trip(expression: ast.expr, dump: str) -> _RoundTrip | None:
+def _round_trip(expression: ast.expr, dump: _Dump) -> _RoundTrip | None:
     match expression:
         case ast.Call(func=ast.Attribute(value=source, attr=attr), keywords=keywords) if attr == dump:
             return None if _serializes(source, keywords) else _RoundTrip(source, merged=False)

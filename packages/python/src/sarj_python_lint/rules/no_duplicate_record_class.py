@@ -73,7 +73,7 @@ class NoDuplicateRecordClass(ProjectRule):
     id = "no-duplicate-record-class"
     code = "SARJ793"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Import one shared record class instead of redeclaring the same class in another module.",
         rationale=(
             "Two modules that each declare a class with the same name, bases and fields hold two copies of one "
@@ -151,7 +151,7 @@ class NoDuplicateRecordClass(ProjectRule):
                     self.code,
                     f"`{declared.name}` repeats the class of the same name in `{original.module}`; "
                     "import that definition instead of redeclaring it.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

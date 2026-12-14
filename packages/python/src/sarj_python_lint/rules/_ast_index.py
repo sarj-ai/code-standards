@@ -185,7 +185,7 @@ class NodeIndex:
                 bucket.append(current)
             flat += children(current)
             ends.append(len(flat))
-        self._buckets: dict[type[ast.AST], list[ast.AST]] = buckets
+        self._buckets: Mapping[type[ast.AST], list[ast.AST]] = buckets
         self._flat: list[ast.AST] = flat
         self._ends = ends
         self._parents: Mapping[ast.AST, ast.AST] | None = None

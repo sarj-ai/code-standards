@@ -246,7 +246,9 @@ class _Domains:
         self._context = context
         self._candidates = candidates
         self._calls = _direct_calls(tree, candidates)
-        self._aliases = {alias.name: alias.members for alias in literal_aliases(tree, context.imports)}
+        self._aliases: Mapping[str, frozenset[str]] = {
+            alias.name: alias.members for alias in literal_aliases(tree, context.imports)
+        }
         self._collections = _annotated_collections(tree)
         self._memo: dict[tuple[str, str], _Domain] = {}
 

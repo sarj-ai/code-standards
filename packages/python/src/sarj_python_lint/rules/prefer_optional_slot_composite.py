@@ -234,7 +234,7 @@ class PreferOptionalSlotComposite(Rule):
     id = "prefer-optional-slot-composite"
     code = "SARJ626"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Hold nullable slots or locals that are always set together as one optional value.",
         rationale=(
             "Two `None`-initialized slots on `self` that every method sets in the same block, and clears in the "
@@ -384,7 +384,7 @@ class PreferOptionalSlotComposite(Rule):
                     finding.node.col_offset + 1,
                     self.code,
                     f"`{cls.name}` {finding.message}",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
@@ -402,7 +402,7 @@ class PreferOptionalSlotComposite(Rule):
                     finding.node.col_offset + 1,
                     self.code,
                     f"`{function.name}` {finding.message}",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return diagnostics

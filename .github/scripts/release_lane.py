@@ -21,7 +21,7 @@ import typer
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 MAINTENANCE_REF = "refs/heads/maintenance/standards-8.101"
 LEGACY_COMMIT = "14270016f74006a1c8fe2765d5a4258c6b4d4cb8"
@@ -34,7 +34,7 @@ APPROVED_LOCK_SHA256 = "64dfbdabf646cef05c003036c6849c5922d67865e27e94012a3e37a6
 APPROVED_PATCHED_LOCK_SHA256 = "a7df5c1149f9b655cd587b49cc3e2bdc1c484e7bd5092aa43c6d6b8903c84698"
 APPROVED_GITLEAKS_SHA256 = "1fe4ec30d50367745d11b1e0fbb7bf384c1fc12abb0c1f6aa28a4c115b63158b"
 SECURITY_PROJECTIONS = frozenset({".gitleaks.toml"})
-DOCS_SECURITY_PROJECTIONS: Final[dict[str, str]] = {
+DOCS_SECURITY_PROJECTIONS: Final[Mapping[str, str]] = {
     "apps/docs/package.json": "f9115736acc3d86f75bbe99c9881d04178a697a2e7c2bce402126825dde4cd06",
     "apps/docs/package-lock.json": "6f884f90258886a3fc83717c99dad498bd056e4ed1f9ec92c19c9e098995fd0c",
     ".github/deploy/package.json": "ec9e370c0cea9794344e559177caabd93cc8b87bc626bc0b3adc24543927574e",
@@ -97,7 +97,7 @@ STANDARDS_8129_REACT_BUDGET_SHA256: Final[dict[str, str]] = {
     f"{PACKAGE}/src/sarj_standards/libs/linting/external.py": "544b53659ceb73a6dbd5b6e12fff7b7d38b1a4f9cc5ec5d287399e4f708f5709",
     f"{PACKAGE}/tests/test_external_diagnostics.py": "8eafe45b48bc86b9f507ee3e844c89f020291ee976e13e051feb932e98275d96",
 }
-STANDARDS_8129_APPROVED_SHA256: Final[dict[str, str]] = {
+STANDARDS_8129_APPROVED_SHA256: Final[Mapping[str, str]] = {
     ".github/scripts/setup-native-config-tests.sh": "ba4bb12b004afc80782b1be2f66e6ce3026153974cfc88a07fbed20a649d5360",
     ".github/workflows/commit-policy.yml": "1eb42f3cd1a5f1531bdd1311105ad3f375541e5585c5bc384b1cec5d21fbfd33",
     ".sarj-standards.toml": "2be1a237322f0d2aa7a7e49862934f0414a9999ccc77cea8d75817e87a868eef",
@@ -113,7 +113,7 @@ STANDARDS_8129_APPROVED_SHA256: Final[dict[str, str]] = {
 STANDARDS_8208_REF = "refs/heads/maintenance/standards-8.208"
 STANDARDS_8208_ANCHOR = "5e6e5623e5834ad2830c19b3c0e32096e86de7d0"
 STANDARDS_8208_ANCHOR_VERSION = "8.208.8"
-STANDARDS_8208_APPROVED_SHA256: Final[dict[str, str]] = {
+STANDARDS_8208_APPROVED_SHA256: Final[Mapping[str, str]] = {
     "packages/standards/src/sarj_standards/__main__.py": "71a2f98187cc2d64cbab34209b1e94103daefa9a8190e84918fa7217701e846c",
     "packages/standards/src/sarj_standards/cli/main.py": "53dd90d7e662902a1c0f4e2bf07bbde0e5dc40b74b4b295cb29e6da80ccddd06",
     "packages/standards/src/sarj_standards/libs/adoption/scaffold.py": "65c6108fb61467f6e2703c82e045af9065ddfed8cdcfdbb33de030b1c04f253a",
@@ -378,7 +378,7 @@ def _validate_gitleaks(root: Path, commit: str) -> None:
         raise ReleaseLaneError(msg)
 
 
-_MAINTENANCE_VALIDATORS: Final[dict[str, Callable[[Path, str], None]]] = {
+_MAINTENANCE_VALIDATORS: Final[Mapping[str, Callable[[Path, str], None]]] = {
     MAINTENANCE_REF: _validate_maintenance,
     STANDARDS_8129_REF: _validate_standards_8129,
     STANDARDS_8208_REF: _validate_standards_8208,

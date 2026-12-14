@@ -109,7 +109,7 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
     id = "prefer-read-only-container-attribute"
     code = "SARJ746"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Type a private list/dict/set attribute that is built in __init__ and only read as read-only.",
         rationale=(
             "A private container that `__init__` builds once and every later method only reads is a fixed table "
@@ -198,7 +198,7 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
             line=attribute.node.lineno,
             col=attribute.node.col_offset + 1,
             code=self.code,
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
             message=(
                 f"`{attribute.owner}.{attribute.name}` is a {attribute.kind} built in `__init__` and only read "
                 f"afterwards; annotate it `{_READ_ONLY[attribute.kind]}` (or store a tuple/frozenset) so the "
