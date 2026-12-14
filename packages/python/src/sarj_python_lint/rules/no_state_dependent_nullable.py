@@ -18,6 +18,7 @@ from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredCo
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._state_machine_ast import scope_expressions, scope_statements, statement_blocks
+from sarj_python_lint.rules._tag_dependent_constructions import tag_dependent_records
 
 
 if TYPE_CHECKING:
@@ -47,6 +48,19 @@ _NO_MATCH = (
     "@dataclass(frozen=True)\nclass Ready:\n    url: str\n\n"
     "def link(report: Pending | Ready) -> str:\n    match report:\n        case Ready(url=url):\n            return url\n"
     "        case Pending():\n            raise ValueError('not ready')\n"
+)
+_CONSTRUCTED = (
+    _ENUM + "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Export:\n    status: Status\n"
+    "    url: str | None = None\n\n"
+    "def export(data: bytes) -> Export:\n    if not data:\n        return Export(Status.PENDING)\n"
+    "    return Export(Status.READY, 'https://files.example/export')\n"
+)
+_CONSTRUCTED_INDEPENDENT = (
+    _ENUM + "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Export:\n    status: Status\n"
+    "    size: int | None = None\n\n"
+    "def export(data: bytes | None) -> Export:\n    if data is None:\n        return Export(Status.PENDING)\n"
+    "    if len(data) < 10:\n        return Export(Status.PENDING, len(data))\n    return Export(Status.READY, len(data))\n\n"
+    "TABLE = {'a': Export(Status.READY, 1), 'b': Export(Status.PENDING)}\n"
 )
 
 
@@ -128,6 +142,7 @@ class NoStateDependentNullable(ProjectRule):
             "A raising `or`-chain that rejects the wrong state or a missing field is often one function's precondition on two independent requirements, so it is reported only when the receiver's class, from its annotation or a `not isinstance(...)` term in the same chain, itself tests both fields in one `if` or `assert`. The guard compares `receiver.state` with `is`, `is not`, `==`, `!=`, `in` or `not in` against members of one first-party enum with a direct standard enum base, resolved through imports, or against members of a `Literal[...]` state attribute on `self`, a Pydantic model, or a dataclass. The receiver is a name or an attribute chain on a name, compared by its spelling, and must not be rebound inside the guarded block.",
             "Seven shapes are reported: five raising/asserting guards on any receiver (`or`-chain with negative state and `is None`, `and`-chain with positive state and `is None`, nested `if field is None: raise` or `assert field is not None` inside a positive `if`/`match` on state, and an early-exit negative state guard clause followed by `if field is None: raise` or `assert field is not None` in the same block), plus two stateful-class shapes on `self` when `self.<state>` is mutated across methods: a positive conjunction combining `self.<state>` with `self.<payload> is not None`, and a phase transition that resets `self.<payload>` to `None` (or `''`) for one state while another transition populates it for a different state.",
             "A None check on a non-`self` receiver that returns, continues or falls back to a default is not reported, because a filter cannot be told apart from a broken invariant. Immutable config attributes on `self` that are never mutated after `__init__`, Pydantic validator methods, tests and generated files are skipped.",
+            "Construction evidence is reported as a warning on the class: a dataclass or direct `BaseModel`/`NamedTuple` record whose two or more constructions in the same module (by class name, or `cls(...)` in its own methods; at least one inside a function, so tables of module-level constants are skipped) all pass one tag field as `Enum.MEMBER` with at least two members, and pass a field annotated with `None` or defaulting to a placeholder (None, '', 0, -1, an empty collection) a real value only for members that never omit it. Calls unpacking `*args`/`**kwargs` skip the class; positional arguments are bound only for classes without other bases; constructions in other modules are not seen.",
         ),
         examples={
             "status-guarded-none-check": RuleExample(
@@ -137,6 +152,24 @@ class NoStateDependentNullable(ProjectRule):
                 files={"app/reports.py": _MATCH},
                 focus_path="app/reports.py",
                 expected_count=1,
+                public=True,
+            ),
+            "field-passed-only-for-one-state": RuleExample(
+                scenario="constructed-state-field",
+                title="Only constructions with the READY state pass a URL",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/exports.py": _CONSTRUCTED},
+                focus_path="app/exports.py",
+                expected_count=1,
+                public=True,
+            ),
+            "field-independent-of-state": RuleExample(
+                scenario="constructed-state-field",
+                title="A size passed and omitted for the same state, and a module-level table",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/exports.py": _CONSTRUCTED_INDEPENDENT},
+                focus_path="app/exports.py",
+                expected_count=0,
                 public=True,
             ),
             "state-variants": RuleExample(
@@ -165,7 +198,7 @@ class NoStateDependentNullable(ProjectRule):
         for cls in context.nodes(ast.ClassDef):
             for finding in _class_checks(cls, contracts, context):
                 found.setdefault(finding.node, finding)
-        return [
+        diagnostics = [
             Diagnostic(
                 context.path,
                 finding.node.lineno,
@@ -177,6 +210,19 @@ class NoStateDependentNullable(ProjectRule):
             for finding in sorted(found.values(), key=lambda item: (item.node.lineno, item.node.col_offset))
             if not context.suppressions.is_suppressed(finding.node.lineno, self.code)
         ]
+        diagnostics.extend(
+            Diagnostic(
+                context.path,
+                record.cls.lineno,
+                record.cls.col_offset + 1,
+                self.code,
+                record.message,
+                severity=Severity.WARNING,
+            )
+            for record in tag_dependent_records(context.tree)
+            if not context.suppressions.is_suppressed(record.cls.lineno, self.code)
+        )
+        return diagnostics
 
 
 def _is_pydantic_validator(function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2b122b1811c3aa03ba97ee9fa461444b04e359a405ad19cd7840dec0c41f7dd4",
-  "cliSha256": "2d63382222b78df3c5eecee2a7b712c1c4352df104a899045450ad4272597a19",
+  "catalogSha256": "1da793212c7144e30aaa4fe17e3e5efc4fa1214807bd6815ad4084d72eeaea02",
+  "cliSha256": "098b9ae49b74f6905fce20954a958bdf0a7c75eb51f7c031cec9679f5b37dc59",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -27764,6 +27764,36 @@
     },
     "python:no-state-dependent-nullable": {
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/exports.py",
+              "source": "from enum import StrEnum\n\n\nclass Status(StrEnum):\n    PENDING = \"pending\"\n    READY = \"ready\"\n\n\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Export:\n    status: Status\n    size: int | None = None\n\n\ndef export(data: bytes | None) -> Export:\n    if data is None:\n        return Export(Status.PENDING)\n    if len(data) < 10:\n        return Export(Status.PENDING, len(data))\n    return Export(Status.READY, len(data))\n\n\nTABLE = {\"a\": Export(Status.READY, 1), \"b\": Export(Status.PENDING)}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/exports.py",
+          "id": "field-independent-of-state",
+          "outcome": "accept",
+          "scenarioId": "constructed-state-field",
+          "title": "A size passed and omitted for the same state, and a module-level table"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/exports.py",
+              "source": "from enum import StrEnum\n\n\nclass Status(StrEnum):\n    PENDING = \"pending\"\n    READY = \"ready\"\n\n\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Export:\n    status: Status\n    url: str | None = None\n\n\ndef export(data: bytes) -> Export:\n    if not data:\n        return Export(Status.PENDING)\n    return Export(Status.READY, \"https://files.example/export\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/exports.py",
+          "id": "field-passed-only-for-one-state",
+          "outcome": "reject",
+          "scenarioId": "constructed-state-field",
+          "title": "Only constructions with the READY state pass a URL"
+        },
         {
           "expectedCount": 0,
           "files": [

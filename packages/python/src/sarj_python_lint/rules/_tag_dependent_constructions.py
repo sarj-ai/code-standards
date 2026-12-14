@@ -1,0 +1,223 @@
+import ast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping, Sequence
+
+
+_MIN_CONSTRUCTIONS: Final = 2
+_MIN_MEMBERS: Final = 2
+_RECORD_BASES: Final = frozenset({"BaseModel", "NamedTuple"})
+_EMPTY_FACTORIES: Final = frozenset({"dict", "list", "tuple", "set", "frozenset"})
+
+
+@dataclass(frozen=True, slots=True)
+class _Field:
+    name: str
+    optional: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Dependent:
+    field: str
+    members: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Finding:
+    tag: str
+    dependents: tuple[_Dependent, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TagDependentRecord:
+    cls: ast.ClassDef
+    message: str
+
+
+def tag_dependent_records(tree: ast.Module) -> Iterator[TagDependentRecord]:
+    in_functions = _function_nodes(tree)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef) or (fields := _record_fields(node)) is None:
+            continue
+        calls = _constructions(tree, node)
+        if len(calls) < _MIN_CONSTRUCTIONS or not any(id(call) in in_functions for call in calls):
+            continue
+        bound = _bind(calls, [field.name for field in fields], positional=_binds_positionally(node))
+        if bound is not None and (finding := _finding(fields, bound)) is not None:
+            yield TagDependentRecord(node, _message(node, finding))
+
+
+def _message(cls: ast.ClassDef, finding: _Finding) -> str:
+    parts = ", ".join(f"`{dep.field}` only for {' or '.join(dep.members)}" for dep in finding.dependents)
+    return (
+        f"The constructions of `{cls.name}` in this module set {parts} "
+        f"(tag `{finding.tag}`), so the other tag/field combinations stay representable. Split it into one "
+        "frozen record per tag value with that state's fields required, joined by a union."
+    )
+
+
+def _function_nodes(tree: ast.Module) -> frozenset[int]:
+    nodes: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            nodes.update(id(child) for child in ast.walk(node))
+    return frozenset(nodes)
+
+
+def _last_name(node: ast.expr) -> str | None:
+    while isinstance(node, ast.Call):
+        node = node.func
+    match node:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name
+        case _:
+            return None
+
+
+def _binds_positionally(cls: ast.ClassDef) -> bool:
+    return not cls.bases or all(_last_name(base) == "NamedTuple" for base in cls.bases)
+
+
+def _record_fields(cls: ast.ClassDef) -> list[_Field] | None:
+    if not _is_record(cls):
+        return None
+    fields: list[_Field] = []
+    for statement in cls.body:
+        match statement:
+            case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=value) if (
+                not _is_class_var(annotation) and name != "model_config"
+            ):
+                optional = _admits_none(annotation) or (value is not None and _is_placeholder_default(value))
+                fields.append(_Field(name, optional=optional))
+            case _:
+                pass
+    return fields or None
+
+
+def _is_record(cls: ast.ClassDef) -> bool:
+    if any(_last_name(decorator) == "dataclass" for decorator in cls.decorator_list):
+        return True
+    return any(_last_name(base) in _RECORD_BASES for base in cls.bases)
+
+
+def _is_class_var(annotation: ast.expr) -> bool:
+    target = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    return _last_name(target) == "ClassVar"
+
+
+def _admits_none(annotation: ast.expr) -> bool:
+    pending = [annotation]
+    while pending:
+        match pending.pop():
+            case ast.Constant(value=None):
+                return True
+            case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+                pending.extend((left, right))
+            case ast.Subscript(value=value) if _last_name(value) == "Optional":
+                return True
+            case ast.Subscript(value=value, slice=ast.Tuple(elts=elts)) if _last_name(value) == "Union":
+                pending.extend(elts)
+            case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *_])) if _last_name(value) == "Annotated":
+                pending.append(first)
+            case _:
+                pass
+    return False
+
+
+def _is_placeholder_default(value: ast.expr) -> bool:
+    if _is_placeholder(value):
+        return True
+    match value:
+        case ast.Call(func=func, keywords=keywords) if _last_name(func) in {"field", "Field"}:
+            return any(
+                (keyword.arg == "default" and _is_placeholder(keyword.value))
+                or (keyword.arg == "default_factory" and _last_name(keyword.value) in _EMPTY_FACTORIES)
+                for keyword in keywords
+            )
+        case _:
+            return False
+
+
+def _is_placeholder(value: ast.expr) -> bool:
+    match value:
+        case (
+            ast.Constant(value=None | "")
+            | ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=1))
+            | ast.List(elts=[])
+            | ast.Tuple(elts=[])
+            | ast.Set(elts=[])
+            | ast.Dict(keys=[])
+        ):
+            return True
+        case ast.Constant(value=int() as number):
+            return not isinstance(number, bool) and number == 0
+        case ast.Call(func=ast.Name(id=name), args=[], keywords=[]):
+            return name in _EMPTY_FACTORIES
+        case _:
+            return False
+
+
+def _constructions(tree: ast.Module, cls: ast.ClassDef) -> list[ast.Call]:
+    own = {id(node) for statement in cls.body for node in ast.walk(statement)}
+    calls: list[ast.Call] = []
+    for node in ast.walk(tree):
+        match node:
+            case ast.Call(func=ast.Name(id=name)) if name == cls.name or (name == "cls" and id(node) in own):
+                calls.append(node)
+            case _:
+                pass
+    return calls
+
+
+def _bind(calls: Sequence[ast.Call], names: Sequence[str], *, positional: bool) -> list[dict[str, ast.expr]] | None:
+    bound: list[dict[str, ast.expr]] = []
+    for call in calls:
+        if (
+            any(isinstance(arg, ast.Starred) for arg in call.args)
+            or any(kw.arg is None for kw in call.keywords)
+            or (call.args and (not positional or len(call.args) > len(names)))
+        ):
+            return None
+        arguments = dict(zip(names, call.args, strict=False))
+        arguments.update({kw.arg: kw.value for kw in call.keywords if kw.arg is not None})
+        bound.append(arguments)
+    return bound
+
+
+def _finding(fields: Sequence[_Field], bound: Sequence[Mapping[str, ast.expr]]) -> _Finding | None:
+    for tag in fields:
+        members = [_member(arguments.get(tag.name)) for arguments in bound]
+        labels = [member for member in members if member is not None]
+        enums = {label.partition(".")[0] for label in labels}
+        if len(labels) != len(members) or len(enums) != 1 or len(set(labels)) < _MIN_MEMBERS:
+            continue
+        dependents = tuple(_dependents(fields, tag.name, labels, bound))
+        if dependents:
+            return _Finding(tag=tag.name, dependents=dependents)
+    return None
+
+
+def _member(value: ast.expr | None) -> str | None:
+    match value:
+        case ast.Attribute(value=ast.Name(id=enum_name), attr=member) if enum_name[:1].isupper() and member.isupper():
+            return f"{enum_name}.{member}"
+        case _:
+            return None
+
+
+def _dependents(
+    fields: Sequence[_Field], tag: str, labels: Sequence[str], bound: Sequence[Mapping[str, ast.expr]]
+) -> Iterator[_Dependent]:
+    for field in fields:
+        if field.name == tag or not field.optional:
+            continue
+        supplied: set[str] = set()
+        absent: set[str] = set()
+        for label, arguments in zip(labels, bound, strict=True):
+            value = arguments.get(field.name)
+            (absent if value is None or _is_placeholder(value) else supplied).add(label)
+        if supplied and absent and not supplied & absent:
+            yield _Dependent(field.name, tuple(sorted(supplied)))
