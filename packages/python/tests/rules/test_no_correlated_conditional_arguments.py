@@ -38,12 +38,13 @@ def test_documented_examples() -> None:
     verify_native_rule(NoCorrelatedConditionalArguments, analyze)
 
 
-def _lines(root: Path, body: str, *, name: str = "app/planner.py") -> list[int]:
+def _lines(root: Path, body: str, *, name: str = "app/planner.py", ledger: str = "", caller: str = "") -> list[int]:
     (root / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
     (root / "app").mkdir(exist_ok=True)
     (root / "app/__init__.py").write_text("", encoding="utf-8")
     (root / "app/models.py").write_text(_MODELS, encoding="utf-8")
-    (root / "app/ledger.py").write_text("", encoding="utf-8")
+    (root / "app/ledger.py").write_text(ledger, encoding="utf-8")
+    (root / "app/caller.py").write_text(caller, encoding="utf-8")
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_HEAD + body, encoding="utf-8")
@@ -92,6 +93,14 @@ def _lines(root: Path, body: str, *, name: str = "app/planner.py") -> list[int]:
         (
             "def dispatch(parcel: Parcel, lost: bool) -> None:\n"
             "    record_dispatch(outcome='lost' if lost else 'delivered', claim_id=parcel.id if lost else None)\n"
+        ),
+        (
+            "def refresh(current: RefundRequest | None) -> Parcel:\n"
+            "    return Parcel(\n"
+            "        id='new' if current is None else current.order_id,\n"
+            "        weight=1.0,\n"
+            "        carrier='post' if current is None else current.reason,\n"
+            "    )\n"
         ),
     ],
 )
@@ -198,6 +207,43 @@ def test_reports_arguments_switched_on_one_condition(tmp_path: Path, body: str) 
 )
 def test_ignores_independent_or_owned_arguments(tmp_path: Path, body: str) -> None:
     assert _lines(tmp_path, body) == []
+
+
+def test_ignores_default_or_copy_of_the_tested_record(tmp_path: Path) -> None:
+    body = (
+        "def refresh(current: Parcel | None) -> Parcel:\n"
+        "    return Parcel(\n"
+        "        id='new' if current is None else current.id,\n"
+        "        weight=1.0,\n"
+        "        carrier='post' if current is None else current.carrier,\n"
+        "    )\n"
+    )
+    assert _lines(tmp_path, body) == []
+
+
+_DISPATCH = (
+    "from app.models import Parcel\n\n\n"
+    "def record_dispatch(*, carrier: str | None = None, depot: str | None = None) -> None:\n    del carrier, depot\n"
+)
+_CORRELATED_CALL = (
+    "def dispatch(parcel: Parcel | None) -> None:\n"
+    "    record_dispatch(carrier=parcel.carrier if parcel else None, depot=parcel.id if parcel else None)\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("caller", "expected"),
+    [
+        ("from app.ledger import record_dispatch\n\nrecord_dispatch(carrier='post')\n", 0),
+        ("from app import ledger\n\nledger.record_dispatch(depot='central')\n", 0),
+        ("from app.ledger import record_dispatch\n\nrecord_dispatch(carrier='post', depot='central')\n", 1),
+        ("from app.models import Parcel\n\nParcel(id='p', weight=1.0, carrier='post')\n", 1),
+    ],
+)
+def test_ignores_a_callee_that_other_calls_give_some_of_the_keywords(
+    tmp_path: Path, caller: str, expected: int
+) -> None:
+    assert len(_lines(tmp_path, _CORRELATED_CALL, ledger=_DISPATCH, caller=caller)) == expected
 
 
 def test_ignores_tests(tmp_path: Path) -> None:

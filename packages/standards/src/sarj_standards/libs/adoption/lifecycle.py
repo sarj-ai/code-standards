@@ -618,7 +618,7 @@ def verify_custom_rules(root: Path, *, paths: Iterable[str] = (".",)) -> int:
 def inspect(root: Path) -> Inspection:
     adopted = manifest.load(root)
     ecosystems = scaffold.detect(root)
-    return Inspection(
+    return Inspection(  # sarj-noqa: SARJ778 -- flat `inspect --json` output contract.
         adopted_version=adopted.version if adopted else None,
         profile=adopted.profile if adopted else None,
         installed_version=manifest.adopted_version(),
