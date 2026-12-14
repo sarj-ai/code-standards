@@ -3855,8 +3855,8 @@
       "family": "typescript",
       "ruleId": "no-mutating-input-with-result",
       "state": "pending",
-      "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/no-mutating-input-with-result.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results.",
-      "outcome": "@sarj/no-mutating-input-with-result: Retain WARNING without autofix. Review mutable data-field writes through source-declared object inputs with visible result returns; preserve readonly/compiler ownership, commands and opaque contracts. Full campaign completion is not claimed."
+      "evidence": "On the 2026-12-11 consumer snapshots requiring the result to alias the written input or share its declared type drops 15 of 16 findings (15/15 blind-labelled false: out-parameters, accumulators, parser state and test recorders beside an unrelated result) and adds none; the one remaining finding was labelled churn.",
+      "outcome": "@sarj/no-mutating-input-with-result: Retain WARNING without autofix, reporting only writes to an input the function returns (directly or spread) or whose type its result repeats; promotion needs field precision on more than one remaining finding."
     },
     {
       "task": "rule-audit/typescript/no-negative-only-http-status-assertion",

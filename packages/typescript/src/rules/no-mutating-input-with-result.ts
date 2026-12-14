@@ -9,7 +9,7 @@
  * class contract (only inline type literals). The port accepts both, which matches ESLint.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
@@ -27,6 +27,20 @@ function command(annotation: ESTree.TSType): boolean {
     return result !== undefined && command(result);
   }
   return false;
+}
+
+/** The awaited result type of an async annotation, or the annotation itself. */
+function resultType(annotation: ESTree.TSType): ESTree.TSType {
+  if (annotation.type !== "TSTypeReference" || annotation.typeName.type !== "Identifier" || annotation.typeName.name !== "Promise") return annotation;
+  return annotation.typeArguments?.params.length === 1 ? annotation.typeArguments.params[0] ?? annotation : annotation;
+}
+
+/** The identifiers a returned value aliases: the value itself or what an object literal spreads. */
+function aliases(node: Node): readonly Identifier[] {
+  const value = unwrapExpression(node);
+  if (value.type === "Identifier") return [value];
+  if (value.type !== "ObjectExpression") return [];
+  return value.properties.flatMap(property => property.type === "SpreadElement" ? aliases(property.argument) : []);
 }
 
 function fields(annotation: ESTree.TSType, sourceCode: SourceCode): ReadonlySet<string> {
@@ -116,19 +130,26 @@ export default defineRule({
       const sourceCode = context.sourceCode;
       const annotation = node.returnType?.typeAnnotation;
       if (annotation === undefined || command(annotation) || !isPresent(node.body)) return;
-      const inputs = new Map<TsVariable, ReadonlySet<string>>();
+      const resultText = sourceCode.getText(resultType(annotation));
+      const inputs = new Map<TsVariable, { readonly names: ReadonlySet<string>; readonly sameType: boolean }>();
       for (const parameter of node.params as readonly Node[]) {
         if (parameter.type !== "Identifier" || !isPresent(parameter.typeAnnotation)) continue;
         const variable = findVariable(sourceCode.getScope(parameter), parameter.name);
         if (variable === null || variable.references.some(reference => reference.isWrite())) continue;
         const names = fields(parameter.typeAnnotation.typeAnnotation, sourceCode);
-        if (names.size > 0) inputs.set(variable, names);
+        if (names.size > 0) inputs.set(variable, { names, sameType: sourceCode.getText(parameter.typeAnnotation.typeAnnotation) === resultText });
       }
       if (inputs.size === 0) return;
-      let returned = node.body.type !== "BlockStatement";
-      const writes: { readonly node: ESTree.MemberExpression; readonly name: string }[] = [];
+      let returns = false;
+      const returned = new Set<TsVariable | null>();
+      const result = (value: Node): void => {
+        returns = true;
+        for (const alias of aliases(value)) returned.add(findVariable(sourceCode.getScope(alias), alias.name));
+      };
+      if (node.body.type !== "BlockStatement") result(node.body);
+      const writes: { readonly node: ESTree.MemberExpression; readonly sameType: boolean; readonly variable: TsVariable }[] = [];
       walkBody(node.body, current => {
-        if (current.type === "ReturnStatement" && current.argument !== null) returned = true;
+        if (current.type === "ReturnStatement" && current.argument !== null) result(current.argument);
         const candidate = current.type === "AssignmentExpression" ? current.left :
           current.type === "UpdateExpression" || current.type === "UnaryExpression" && current.operator === "delete" ? current.argument : null;
         if (candidate === null) return;
@@ -136,10 +157,11 @@ export default defineRule({
         if (target.type !== "MemberExpression" || target.object.type !== "Identifier") return;
         const variable = findVariable(sourceCode.getScope(target.object), target.object.name);
         const property = getPropertyName(target);
-        if (variable !== null && property !== null && inputs.get(variable)?.has(property)) writes.push({ node: target, name: target.object.name });
+        const input = variable === null ? undefined : inputs.get(variable);
+        if (variable !== null && input !== undefined && property !== null && input.names.has(property)) writes.push({ node: target, sameType: input.sameType, variable });
       });
-      const first = writes[0];
-      if (returned && first !== undefined) context.report({ node: first.node, messageId: "inputWrite", data: { name: first.name } });
+      const first = returns ? writes.find(write => write.sameType || returned.has(write.variable)) : undefined;
+      if (first !== undefined) context.report({ node: first.node, messageId: "inputWrite", data: { name: first.variable.name } });
     }
     return {
       before() {
