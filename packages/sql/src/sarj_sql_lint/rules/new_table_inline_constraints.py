@@ -23,6 +23,7 @@ from sarj_sql_lint.rule_base import (
     source_location,
 )
 from sarj_sql_lint.rules._constraint_analysis import (
+    Statement,
     TableKey,
     Token,
     consume,
@@ -51,12 +52,6 @@ if TYPE_CHECKING:
 _NON_NEWLINE = re.compile(r"[^\r\n]")
 _NON_PRODUCTION = frozenset({"test", "tests", "testing", "__tests__", "fixtures", "vendor", "node_modules"})
 _MAX_RELATION_PARTS = 2
-
-
-class _Statement(NamedTuple):
-    tokens: list[Token]
-    start: int
-    section: int
 
 
 class _FreshTable(NamedTuple):
@@ -171,7 +166,7 @@ class NewTableInlineConstraints(Rule):
         return findings
 
 
-def _statements(source: str) -> Iterator[_Statement]:
+def _statements(source: str) -> Iterator[Statement]:
     masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
     for start, end in dollar_quoted_spans(source):
         masked = masked[:start] + _NON_NEWLINE.sub(" ", masked[start:end]) + masked[end:]
@@ -182,9 +177,9 @@ def _statements(source: str) -> Iterator[_Statement]:
         tokens = tokenize(text)
         if tokens:
             line = source_location(source, start + tokens[0].start).line
-            yield _Statement(tokens, start, bisect_right(sections, line))
+            yield Statement(tokens, start, bisect_right(sections, line))
         elif text.strip():
-            yield _Statement([], start, -1)
+            yield Statement([], start, -1)
         start = end + 1
 
 
@@ -204,7 +199,7 @@ def _create_target(tokens: list[Token]) -> tuple[TableKey, int] | None:
     return identifier(tokens, cursor)
 
 
-def _definition_positions(statements: tuple[_Statement, ...]) -> dict[tuple[int, TableKey], tuple[_Definition, ...]]:
+def _definition_positions(statements: tuple[Statement, ...]) -> dict[tuple[int, TableKey], tuple[_Definition, ...]]:
     definitions: dict[tuple[int, TableKey], tuple[_Definition, ...]] = {}
     for statement in statements:
         if (table := _definition_target(statement.tokens)) is not None:
@@ -262,7 +257,7 @@ def _adds_unique_key(action: list[Token]) -> bool:
     return sequence(action, cursor, ("PRIMARY", "KEY")) or consume(action, cursor, "UNIQUE")
 
 
-def _track_creation(statement: _Statement, fresh: dict[TableKey, _FreshTable]) -> bool:
+def _track_creation(statement: Statement, fresh: dict[TableKey, _FreshTable]) -> bool:
     tokens = statement.tokens
     table = fresh_create_table(tokens)
     parsed = _create_target(tokens)
@@ -289,7 +284,7 @@ def _track_creation(statement: _Statement, fresh: dict[TableKey, _FreshTable]) -
 
 
 def _has_inline_candidate(
-    statement: _Statement,
+    statement: Statement,
     fresh: dict[TableKey, _FreshTable],
     definitions: dict[tuple[int, TableKey], tuple[_Definition, ...]],
     consumers: _IndexConsumers,
@@ -426,7 +421,7 @@ def _plain_unique_index(tokens: list[Token]) -> _UniqueIndex | None:
     return _UniqueIndex(name[0], table, columns[0]) if columns is not None and columns[1] == len(tokens) else None
 
 
-def _index_consumers(statements: tuple[_Statement, ...]) -> _IndexConsumers:
+def _index_consumers(statements: tuple[Statement, ...]) -> _IndexConsumers:
     exact: dict[TableKey, int] = {}
     by_name: dict[str, int] = {}
     for statement in statements:

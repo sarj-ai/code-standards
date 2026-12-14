@@ -18,6 +18,7 @@ from sarj_standards.libs.adoption import manifest
 from sarj_standards.libs.linting import duplicate_code, security_tools, stylelint
 from sarj_standards.libs.linting.devops_tools import TOOLS
 from sarj_standards.libs.linting.sqlfluff_protocol import SQLFLUFF_VERSION
+from sarj_standards.libs.repository.rule_maintenance import SyncResult
 
 
 _DESTINATION: Final = Path("apps/docs/src/generated/third-party-rules.v1.json")
@@ -195,12 +196,6 @@ class _MobileProviderSpec:
 class _ToolProjection:
     providers: tuple[_Provider, ...]
     rules: tuple[_Rule, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class SyncResult:
-    status: int
-    message: str
 
 
 def parse_enabled_ruff_rules(settings: str) -> frozenset[str]:

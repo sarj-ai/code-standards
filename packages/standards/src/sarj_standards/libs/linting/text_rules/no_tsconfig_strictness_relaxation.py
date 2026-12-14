@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 _MANAGED_PREFIX: Final = "@sarj/tsconfig"
 _EXAMPLE_PATH: Final = "tsconfig.json"
 _MAX_EXTENDS_DEPTH: Final = 16
-_RELAXED_TARGETS: Final[dict[str, bool]] = {
+_RELAXED_TARGETS: Final[Mapping[str, bool]] = {
     "strict": False,
     "alwaysStrict": False,
     "noImplicitAny": False,

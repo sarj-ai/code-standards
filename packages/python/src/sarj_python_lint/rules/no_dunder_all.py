@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, NamedTuple, final, override
+from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -13,15 +13,11 @@ from sarj_python_lint.rule_base import (
     RuleExample,
 )
 from sarj_python_lint.rules._ast_index import comprehension_results
+from sarj_python_lint.rules._ast_position import AstPosition
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
-
-
-class _Location(NamedTuple):
-    line: int
-    column: int
 
 
 @final
@@ -154,7 +150,7 @@ def _module_control_flow_bodies(statement: ast.stmt) -> list[ast.stmt]:
             return []
 
 
-def _dunder_all_location(statement: ast.stmt) -> _Location | None:
+def _dunder_all_location(statement: ast.stmt) -> AstPosition | None:
     visitor = _DunderAllVisitor()
     visitor.visit(statement)
     return min(visitor.locations, default=None)
@@ -165,10 +161,10 @@ _MUTATING_METHODS = frozenset({"append", "clear", "extend", "insert", "pop", "re
 
 class _ScopePruningVisitor(ast.NodeVisitor):
     def __init__(self) -> None:
-        self.locations: list[_Location] = []
+        self.locations: list[AstPosition] = []
 
     def _record(self, node: ast.expr | ast.stmt | ast.alias | ast.ExceptHandler | ast.pattern) -> None:
-        self.locations.append(_Location(node.lineno, node.col_offset + 1))
+        self.locations.append(AstPosition(node.lineno, node.col_offset + 1))
 
     @override
     def visit_Name(self, node: ast.Name) -> None:

@@ -178,7 +178,7 @@ _TEXT_SUFFIXES: Final = frozenset(
     }
 )
 _TEXT_NAMES: Final = frozenset({"dockerfile", "gnumakefile", "justfile", "makefile"})
-_TEXT_ENCODINGS: Final[dict[str, str]] = dict.fromkeys(
+_TEXT_ENCODINGS: Final[Mapping[str, str]] = dict.fromkeys(
     (".md", ".markdown", ".json", ".jsonc", ".yaml", ".yml"), "utf-8-sig"
 )
 _OPERATIONAL_ROOTS: Final = frozenset(

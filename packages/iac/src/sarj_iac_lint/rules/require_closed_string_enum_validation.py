@@ -3,12 +3,14 @@ import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import (
+    TernaryParts,
     call_arguments,
     comma_parts,
     literal_string,
     object_members,
     strip_outer_parentheses,
     template_expressions,
+    top_level_ternary,
 )
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
@@ -52,13 +54,6 @@ _MIN_TRY_ARGS = 2
 _BINARY_PAIR = 2
 _TRY_INDEX_OFFSET = 2
 _MAX_SHOWN_LITERALS = 3
-
-
-@dataclass(frozen=True, slots=True)
-class _TernaryParts:
-    condition: tuple[str, ...]
-    then_branch: tuple[str, ...]
-    else_branch: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,7 +234,7 @@ class RequireClosedStringEnumValidation(Rule):
             )
         return findings
 
-    def _module_literals(self, path: Path, top: tuple[Block, ...], *, cached: bool) -> dict[str, tuple[str, ...]]:
+    def _module_literals(self, path: Path, top: tuple[Block, ...], *, cached: bool) -> Mapping[str, tuple[str, ...]]:
         if cached and (existing := self._literals_by_dir.get(path.parent)) is not None:
             return existing
         literals = _module_compared_literals(self.session.blocks(path) or top)
@@ -291,7 +286,7 @@ def _condition_closes_variable(parts: tuple[str, ...], var_name: str) -> bool:
     parts = strip_outer_parentheses(parts)
     if not parts:
         return False
-    if (ternary := _top_level_ternary(parts)) is not None:
+    if (ternary := top_level_ternary(parts)) is not None:
         return _ternary_closes_variable(ternary, var_name)
     disjuncts = _split_top_level(parts, "||")
     if len(disjuncts) > 1:
@@ -302,7 +297,7 @@ def _condition_closes_variable(parts: tuple[str, ...], var_name: str) -> bool:
     return _atomic_closes_variable(parts, var_name)
 
 
-def _ternary_closes_variable(ternary: _TernaryParts, var_name: str) -> bool:
+def _ternary_closes_variable(ternary: TernaryParts, var_name: str) -> bool:
     if _is_null_comparison(ternary.condition, var_name, "==") and strip_outer_parentheses(ternary.then_branch) == (
         "true",
     ):
@@ -391,26 +386,6 @@ def _split_top_level(parts: tuple[str, ...], operator: str) -> list[tuple[str, .
             start = index + 1
     terms.append(parts[start:])
     return terms
-
-
-def _top_level_ternary(parts: tuple[str, ...]) -> _TernaryParts | None:
-    depth = 0
-    pending = 0
-    question: int | None = None
-    for index, part in enumerate(parts):
-        if part in _OPENERS:
-            depth += 1
-        elif part in _CLOSERS:
-            depth -= 1
-        elif part == "?" and depth == 0:
-            if pending == 0:
-                question = index
-            pending += 1
-        elif part == ":" and depth == 0 and pending:
-            pending -= 1
-            if pending == 0 and question is not None:
-                return _TernaryParts(parts[:question], parts[question + 1 : index], parts[index + 1 :])
-    return None
 
 
 def _module_compared_literals(module_blocks: Sequence[Block]) -> dict[str, tuple[str, ...]]:

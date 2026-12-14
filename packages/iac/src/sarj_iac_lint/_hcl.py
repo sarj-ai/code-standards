@@ -412,6 +412,33 @@ _OPENERS = frozenset("([{")
 _CLOSERS = frozenset(")]}")
 
 
+@dataclass(frozen=True, slots=True)
+class TernaryParts:
+    condition: tuple[str, ...]
+    then_branch: tuple[str, ...]
+    else_branch: tuple[str, ...]
+
+
+def top_level_ternary(parts: tuple[str, ...]) -> TernaryParts | None:
+    depth = 0
+    pending = 0
+    question: int | None = None
+    for index, part in enumerate(parts):
+        if part in _OPENERS:
+            depth += 1
+        elif part in _CLOSERS:
+            depth -= 1
+        elif part == "?" and depth == 0:
+            if pending == 0:
+                question = index
+            pending += 1
+        elif part == ":" and depth == 0 and pending:
+            pending -= 1
+            if pending == 0 and question is not None:
+                return TernaryParts(parts[:question], parts[question + 1 : index], parts[index + 1 :])
+    return None
+
+
 def comma_parts(parts: tuple[str, ...]) -> tuple[tuple[str, ...], ...]:
     values: list[tuple[str, ...]] = []
     start, depth = 0, 0

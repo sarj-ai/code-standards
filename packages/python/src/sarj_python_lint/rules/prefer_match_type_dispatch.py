@@ -23,7 +23,7 @@ from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._imports import ImportIndex
-from sarj_python_lint.rules.prefer_match_exception_dispatch import PreferMatchExceptionDispatch
+from sarj_python_lint.rules.prefer_match_exception_dispatch import PreferMatchExceptionDispatch, TypeBranch
 
 
 if TYPE_CHECKING:
@@ -63,11 +63,6 @@ _ORDINARY_AST_NODES = frozenset(
     for name, value in dict[str, object](vars(ast)).items()
     if type(value) is type and issubclass(value, ast.AST)
 )
-
-
-class _TypeBranch(NamedTuple):
-    subject: str
-    types: frozenset[str]
 
 
 class _ReviewBranch(NamedTuple):
@@ -905,12 +900,12 @@ def _stable_local_dispatch(context: PythonFileContext, first: ast.If, branches: 
     )
 
 
-def _stdlib_ast_dispatch(branches: list[_TypeBranch]) -> bool:
+def _stdlib_ast_dispatch(branches: list[TypeBranch]) -> bool:
     return all(all(kind.startswith("ast.") for kind in branch.types) for branch in branches)
 
 
 class _GuardedBranch(NamedTuple):
-    dispatch: _TypeBranch
+    dispatch: TypeBranch
     guard: ast.expr | None
     calls: bool
 
@@ -932,7 +927,7 @@ def _guarded_type_branch(
             parts = []
     match test:
         case ast.Compare(left=ast.Name(id=subject), ops=[ast.Is()], comparators=[ast.Constant(value=None)]):
-            dispatch = _TypeBranch(subject, frozenset({"None"}))
+            dispatch = TypeBranch(subject, frozenset({"None"}))
         case _:
             dispatch = _type_branch(test, imports, local_classes, unsafe_bindings)
     if dispatch is None:
@@ -1635,7 +1630,7 @@ def _dispatch(
     return _parsed_dispatch([_type_branch(branch.test, imports, local_classes, unsafe_bindings) for branch in branches])
 
 
-def _parsed_dispatch(parsed: Sequence[_TypeBranch | None]) -> _Dispatch | None:
+def _parsed_dispatch(parsed: Sequence[TypeBranch | None]) -> _Dispatch | None:
     if len(parsed) < _MIN_BRANCHES:
         return None
     if any(branch is None for branch in parsed):
@@ -1779,7 +1774,7 @@ def _type_branch(
     imports: ImportIndex,
     local_classes: frozenset[str],
     unsafe_bindings: frozenset[str],
-) -> _TypeBranch | None:
+) -> TypeBranch | None:
     if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or):
         return _or_type_branch(test, imports, local_classes, unsafe_bindings)
     if not (
@@ -1792,7 +1787,7 @@ def _type_branch(
     ):
         return None
     types = _type_references(test.args[1], imports, local_classes, unsafe_bindings)
-    return _TypeBranch(test.args[0].id, types) if types else None
+    return TypeBranch(test.args[0].id, types) if types else None
 
 
 def _or_type_branch(
@@ -1800,7 +1795,7 @@ def _or_type_branch(
     imports: ImportIndex,
     local_classes: frozenset[str],
     unsafe_bindings: frozenset[str],
-) -> _TypeBranch | None:
+) -> TypeBranch | None:
     parts = [_type_branch(value, imports, local_classes, unsafe_bindings) for value in test.values]
     if any(part is None for part in parts):
         return None
@@ -1812,7 +1807,7 @@ def _or_type_branch(
         if not combined_types.isdisjoint(part.types):
             return None
         combined_types.update(part.types)
-    return _TypeBranch(branches[0].subject, frozenset(combined_types))
+    return TypeBranch(branches[0].subject, frozenset(combined_types))
 
 
 def _type_references(

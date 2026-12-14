@@ -27,7 +27,7 @@ from sarj_iac_lint.rules._literal_policy import balanced_blocks
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
@@ -41,7 +41,7 @@ _MAX_METADATA_DEPTH = 32
 _COMPUTE_INSTANCES = frozenset({"google_compute_instance", "google_compute_instance_template"})
 
 
-_SCENARIOS: Final[dict[str, str]] = {
+_SCENARIOS: Final[Mapping[str, str]] = {
     "metadata-does-not-exempt-secret": "metadata-composition",
     "public-metadata-composition": "metadata-composition",
     "plain-vm-metadata-password": "vm-metadata",

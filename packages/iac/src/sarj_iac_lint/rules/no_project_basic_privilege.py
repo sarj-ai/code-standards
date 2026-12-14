@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 _BASIC_PRIVILEGES = frozenset({"roles/owner", "roles/editor"})
 _LABEL_COUNT = 2
 _BINDINGS_DEPTH = 2
-_SCOPES: Final[dict[str, str]] = {
+_SCOPES: Final[Mapping[str, str]] = {
     "google_project": "Project",
     "google_folder": "Folder",
     "google_organization": "Organization",

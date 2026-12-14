@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
+from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import parameters_with_defaults
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -28,11 +29,6 @@ if TYPE_CHECKING:
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
 _BUILTIN_SOURCES = frozenset({"builtins"})
 _NORMALIZATION_VALUE_COUNT = 2
-
-
-class _ParameterDefault(NamedTuple):
-    parameter: ast.arg
-    default: ast.expr | None
 
 
 @final
@@ -149,21 +145,11 @@ def _collapsed_empty_parameters(
 ) -> list[ast.arg]:
     return [
         argument
-        for argument, default in _parameters_with_defaults(function.args)
+        for argument, default in parameters_with_defaults(function.args)
         if argument.annotation is not None
         and _is_none(default)
         and _is_nullable_list(argument.annotation, imports)
         and _has_single_empty_collapse(function, argument.arg, imports)
-    ]
-
-
-def _parameters_with_defaults(arguments: ast.arguments) -> list[_ParameterDefault]:
-    positional = [*arguments.posonlyargs, *arguments.args]
-    positional_defaults: list[ast.expr | None] = [None] * (len(positional) - len(arguments.defaults))
-    positional_defaults.extend(arguments.defaults)
-    return [
-        *map(_ParameterDefault, positional, positional_defaults, strict=True),
-        *map(_ParameterDefault, arguments.kwonlyargs, arguments.kw_defaults, strict=True),
     ]
 
 

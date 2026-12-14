@@ -15,6 +15,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] -- a timed-out t
 import sys
 import tempfile
 import threading
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
 
 from sarj_standards.libs.diagnostics import (
@@ -482,23 +483,25 @@ def _notice(analyzer: str, message: str) -> None:
     sys.stderr.write(f"code-standards result cache: {analyzer} {message}\n")
 
 
-_DATACLASSES: Final[dict[str, type[DataclassInstance]]] = {
-    item.__name__: item
-    for item in (
-        CoverageNotice,
-        Diagnostic,
-        ExecutionIssue,
-        Fix,
-        Location,
-        Position,
-        Region,
-        RelatedLocation,
-        RuleExecution,
-        TextEdit,
-        ToolReport,
-    )
-}
-_ENUMS: Final[dict[str, type[StrEnum]]] = {
+_DATACLASSES: Final[Mapping[str, type[DataclassInstance]]] = MappingProxyType(
+    {
+        item.__name__: item
+        for item in (
+            CoverageNotice,
+            Diagnostic,
+            ExecutionIssue,
+            Fix,
+            Location,
+            Position,
+            Region,
+            RelatedLocation,
+            RuleExecution,
+            TextEdit,
+            ToolReport,
+        )
+    }
+)
+_ENUMS: Final[Mapping[str, type[StrEnum]]] = {
     item.__name__: item
     for item in (CacheStatus, Completion, CoverageDisposition, FixSafety, RuleExecutionState, Severity)
 }

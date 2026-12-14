@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -168,7 +168,7 @@ def _settings_models(contracts: DeclaredContracts) -> Iterator[DeclaredClass]:
 
 
 def _already_grouped(
-    prefix: str, fields: dict[str, ast.AnnAssign], namespaces: frozenset[str], *, nested_fields: frozenset[str]
+    prefix: str, fields: Mapping[str, ast.AnnAssign], namespaces: frozenset[str], *, nested_fields: frozenset[str]
 ) -> bool:
     if any(name.partition("_")[0] == prefix for name in namespaces):
         return True
@@ -178,7 +178,7 @@ def _already_grouped(
 
 
 def _settings_groups(
-    fields: dict[str, ast.AnnAssign], *, nested_fields: frozenset[str] = frozenset()
+    fields: Mapping[str, ast.AnnAssign], *, nested_fields: frozenset[str] = frozenset()
 ) -> dict[str, dict[str, ast.AnnAssign]]:
     groups: dict[str, dict[str, ast.AnnAssign]] = defaultdict(dict)
     for name, field in fields.items():

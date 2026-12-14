@@ -32,7 +32,7 @@ _LOG_METHODS: Final = frozenset(
     {"bind", "critical", "debug", "error", "exception", "info", "log", "opt", "trace", "warn", "warning"}
 )
 _TRANSITION_ENUM_SUFFIXES: Final = ("Status", "State", "Phase", "Stage")
-_NEGATED: Final[dict[type[ast.cmpop], ast.cmpop]] = {ast.IsNot: ast.Is(), ast.NotEq: ast.Eq(), ast.NotIn: ast.In()}
+_NEGATED: Final[Mapping[type[ast.cmpop], ast.cmpop]] = {ast.IsNot: ast.Is(), ast.NotEq: ast.Eq(), ast.NotIn: ast.In()}
 
 _MATCH = """\
 from dataclasses import dataclass

@@ -35,7 +35,7 @@ from sarj_standards.libs.release.process import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from zipfile import ZipInfo
 
 
@@ -58,7 +58,7 @@ class CheckKind(StrEnum):
 _SARIF_CHECK_KINDS: Final = frozenset({CheckKind.PYTHON, CheckKind.JAVASCRIPT})
 
 
-_JOB_NAMES: Final[dict[CheckKind, str]] = {
+_JOB_NAMES: Final[Mapping[CheckKind, str]] = {
     CheckKind.STATIC: "standards static analysis",
     CheckKind.DOCS: "documentation build",
     CheckKind.PYTHON: "codeql (python)",

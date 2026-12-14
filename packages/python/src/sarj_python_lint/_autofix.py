@@ -46,7 +46,7 @@ from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint.rule_base import Diagnostic
@@ -86,7 +86,7 @@ _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
 _MAX_FIX_PASSES: Final = 256
 _TRIPLE_QUOTE_LENGTH: Final = 3
-_PURE_STRING_TRANSFORMS: Final[dict[str, str]] = {
+_PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
     "strip": "stripped_value",
     "lower": "lowered_value",
     "upper": "uppered_value",

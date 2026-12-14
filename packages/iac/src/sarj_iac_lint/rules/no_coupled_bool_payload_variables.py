@@ -3,7 +3,15 @@ import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_iac_lint._hcl import comma_parts, object_members, strip_outer_parentheses, template_expressions, tokens
+from sarj_iac_lint._hcl import (
+    TernaryParts,
+    comma_parts,
+    object_members,
+    strip_outer_parentheses,
+    template_expressions,
+    tokens,
+    top_level_ternary,
+)
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -53,13 +61,6 @@ _EMPTY_REFS: Final = _RefSet(_EMPTY_STRS, _EMPTY_STRS)
 class _CandidateBlock:
     gates: frozenset[str]
     payloads: frozenset[str]
-
-
-@dataclass(frozen=True, slots=True)
-class _TernaryParts:
-    condition: tuple[str, ...]
-    then_branch: tuple[str, ...]
-    else_branch: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -515,7 +516,7 @@ def _gate_vars_of(block: Block, attr_names: tuple[str, ...], ctx: _ModuleContext
 def _is_top_level_conditional(value: str) -> bool:
     if "?" not in value or ":" not in value:
         return False
-    return _top_level_ternary(strip_outer_parentheses(safe_tokens(value))) is not None
+    return top_level_ternary(strip_outer_parentheses(safe_tokens(value))) is not None
 
 
 def _extract_relevant_refs(
@@ -645,7 +646,7 @@ def _record_ternaries(
                 local_ternary_gates.setdefault(local_name, set()).update(cond_bools)
 
 
-def _iter_ternaries(parts: tuple[str, ...]) -> Iterator[_TernaryParts]:
+def _iter_ternaries(parts: tuple[str, ...]) -> Iterator[TernaryParts]:
     parts = strip_outer_parentheses(parts)
     if not parts:
         return
@@ -661,7 +662,7 @@ def _iter_ternaries(parts: tuple[str, ...]) -> Iterator[_TernaryParts]:
             if item != parts:
                 yield from _iter_ternaries(item)
         return
-    if (split := _top_level_ternary(parts)) is not None:
+    if (split := top_level_ternary(parts)) is not None:
         yield split
         yield from _iter_ternaries(split.condition)
         yield from _iter_ternaries(split.then_branch)
@@ -670,27 +671,7 @@ def _iter_ternaries(parts: tuple[str, ...]) -> Iterator[_TernaryParts]:
     yield from _nested_ternaries(parts)
 
 
-def _top_level_ternary(parts: tuple[str, ...]) -> _TernaryParts | None:
-    depth = 0
-    pending = 0
-    question: int | None = None
-    for index, lexeme in enumerate(parts):
-        if lexeme in _OPENERS:
-            depth += 1
-        elif lexeme in {")", "]", "}"}:
-            depth -= 1
-        elif lexeme == "?" and depth == 0:
-            if pending == 0:
-                question = index
-            pending += 1
-        elif lexeme == ":" and depth == 0 and pending:
-            pending -= 1
-            if pending == 0 and question is not None:
-                return _TernaryParts(parts[:question], parts[question + 1 : index], parts[index + 1 :])
-    return None
-
-
-def _nested_ternaries(parts: tuple[str, ...]) -> Iterator[_TernaryParts]:
+def _nested_ternaries(parts: tuple[str, ...]) -> Iterator[TernaryParts]:
     index = 0
     while index < len(parts):
         opener = parts[index]

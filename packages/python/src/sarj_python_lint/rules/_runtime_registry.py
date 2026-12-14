@@ -164,7 +164,7 @@ class _RegistryState:
             raise KeyError(key)
         return self.resolve(entry)
 
-    def materialize(self, *, defaults: bool) -> dict[str, type[Rule]]:
+    def materialize(self, *, defaults: bool) -> Mapping[str, type[Rule]]:
         cached = self.complete.get(defaults)
         if cached is not None:
             return cached
@@ -252,7 +252,7 @@ class _RuleMapping(Mapping[str, type[Rule]]):
         return reversed(self.state.keys(defaults=self.defaults))
 
     def copy(self) -> dict[str, type[Rule]]:
-        return self.state.materialize(defaults=self.defaults).copy()
+        return dict(self.state.materialize(defaults=self.defaults))
 
     def keys(self) -> KeysView[str]:
         return self.state.materialize(defaults=self.defaults).keys()

@@ -464,7 +464,7 @@ def _plan_directives(kept: Sequence[Path], changes: _Changes) -> None:
 
 
 @cache
-def _renamed_rules() -> dict[str, tuple[str, ...]]:
+def _renamed_rules() -> Mapping[str, tuple[str, ...]]:
     return {rule: targets for rule, targets in oxlint_ids.bundled().oxlint_ids.items() if targets != (rule,)}
 
 

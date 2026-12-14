@@ -17,6 +17,7 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, S
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -236,7 +237,7 @@ class DeclaredContracts:
 
     def model_fields(
         self, model: DeclaredClass, *, inherited: bool = False, seen: frozenset[ast.ClassDef] = frozenset()
-    ) -> dict[str, ast.AnnAssign]:
+    ) -> Mapping[str, ast.AnnAssign]:
         if model.unit.tree is None:
             return {}
         key = (model.declaration, inherited)
