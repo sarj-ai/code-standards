@@ -27,6 +27,7 @@ from sarj_python_lint.rules.iac_source_coupled_test import IacSourceCoupledTest
 from sarj_python_lint.rules.invalid_pydantic_field_default import (
     InvalidPydanticFieldDefault,
 )
+from sarj_python_lint.rules.literal_argument_erasure import NoErasedLiteralArgument
 from sarj_python_lint.rules.mock_without_spec import MockWithoutSpec
 from sarj_python_lint.rules.named_record_at_boundaries import NamedRecordAtBoundaries
 from sarj_python_lint.rules.negative_only_http_status_assertion import (
@@ -454,6 +455,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoErasedLiteralArgument.id: NoErasedLiteralArgument,
         NoPresenceMirrorFlag.id: NoPresenceMirrorFlag,
         NoCarrierSlotComparedToNominal.id: NoCarrierSlotComparedToNominal,
         PreferNominalRouteParameter.id: PreferNominalRouteParameter,

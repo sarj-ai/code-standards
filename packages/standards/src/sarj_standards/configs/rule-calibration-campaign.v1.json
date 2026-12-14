@@ -6060,6 +6060,12 @@
       "family": "python",
       "ruleId": "no-presence-mirror-flag",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-erased-literal-argument",
+      "family": "python",
+      "ruleId": "no-erased-literal-argument",
+      "state": "pending"
     }
   ]
 }

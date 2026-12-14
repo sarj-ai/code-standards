@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "5048f6c5fdf8aa790cc6b41b3a23882a46b4a7bba1ff5fb87f1f88d2b55a0de3",
-  "cliSha256": "9c5349857e83ddfb8ce3604a055c73455c7e133473bdb5dccd112cc1aeac1d4a",
+  "catalogSha256": "cd6065788587981cdb2e7133f914333f59c86f89dd80e19117afbfb697292419",
+  "cliSha256": "f24a8fb5be882f8a7a6ce6bf9b95580808e6c201e42ae186cef15669ba409169",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -22421,6 +22421,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The receivers declare the job kind enum; the title stays text"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-erased-literal-argument": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/rooms.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\ntype RoomRole = Literal[\"origin\", \"answer\"]\n\n\n@dataclass(frozen=True)\nclass RoomMarker:\n    attempt: str\n    role: str\n\n\ndef report(attempt: str, outcome: str | None) -> None: ...\n\n\ndef mark(attempt: str, role: RoomRole) -> RoomMarker:\n    return RoomMarker(attempt, role)\n\n\ndef close(attempt: str, outcome: Literal[\"kept\", \"dropped\"] | None) -> None:\n    report(attempt, outcome)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/rooms.py",
+          "id": "room-role-erased",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A room role and an outcome are passed to `str` slots"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/rooms.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Literal\n\ntype RoomRole = Literal[\"origin\", \"answer\"]\n\n\n@dataclass(frozen=True)\nclass RoomMarker:\n    attempt: str\n    role: RoomRole\n\n\ndef report(attempt: str, outcome: Literal[\"kept\", \"dropped\"] | None) -> None: ...\n\n\ndef mark(attempt: str, role: RoomRole) -> RoomMarker:\n    return RoomMarker(attempt, role)\n\n\ndef close(attempt: str, outcome: Literal[\"kept\", \"dropped\"] | None) -> None:\n    report(attempt, outcome)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/rooms.py",
+          "id": "room-role-kept",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The receivers declare the `Literal` they receive"
         }
       ],
       "optionsSchemaSource": null
