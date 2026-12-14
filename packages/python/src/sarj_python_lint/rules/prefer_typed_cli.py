@@ -2,8 +2,13 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+import sys
+import tomllib
 from typing import TYPE_CHECKING, ClassVar, final, override
 
+from packaging.requirements import InvalidRequirement, Requirement
+
+from sarj_python_lint.json_boundary import is_object_mapping
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -16,10 +21,14 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import union_members
+from sarj_python_lint.rules._ast_index import object_list
+from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._test_composition import Function, call_arguments
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
 
 _RAW_PARSERS = frozenset({"argparse.ArgumentParser", "getopt.getopt", "getopt.gnu_getopt", "optparse.OptionParser"})
@@ -32,11 +41,13 @@ _PARSE_MESSAGE = (
 )
 _SUPPRESSED_PARSE = """import sys
 
+from deploy.environments import resolve_environment
+
 
 def main(argv: list[str] | None = None) -> int:
     arguments = argv
     if arguments is None:
-        arguments = sys.argv[1:]  # sarj-noqa: SARJ533 -- CI runs this resolver before dependencies.
+        arguments = sys.argv[1:]  # sarj-noqa: SARJ533 -- callers still pass the legacy argument order.
     if len(arguments) != 4 or arguments[0] != "--stack" or arguments[2] != "--ref":
         return 2
     print(resolve_environment(arguments[1], arguments[3]))
@@ -63,7 +74,7 @@ def main(
 if __name__ == "__main__":
     typer.run(main)
 """
-_BAD = "import sys\ndef main(arguments: list[str]) -> None:\n    deploy(arguments[0])\nmain(sys.argv[1:])\n"
+_BAD = "import sys\nfrom app.deploy import deploy\ndef main(arguments: list[str]) -> None:\n    deploy(arguments[0])\nmain(sys.argv[1:])\n"
 _GOOD = "import typer\ndef main(service: str, attempts: int = 3) -> None:\n    deploy(service, attempts)\nif __name__ == '__main__':\n    typer.run(main)\n"
 
 
@@ -83,6 +94,7 @@ class PreferTypedCli(Rule):
             "Hand parsing of the process argument vector is reported once per function when no unsuppressed sys.argv read already reports the command line: an integer index, a compared or unpacked slice, a compared len(), a comparison with string literals, unpacking, index/pop/remove, or a loop that compares each argument. The vector is followed from a suppressed sys.argv read through local assignments, a parameter it falls back from, and arguments of same-module functions and methods; a module-level main(argv) typed as a string sequence counts without a visible read. A vector that is only indexed and also handed whole to a call is treated as a forwarded command.",
             "Checks parameters of source-visible functions passed directly to typer.run or registered with a stable local Typer application's command/callback decorator. Missing annotations and bare Any/object, including Annotated wrappers, are reported. Ordinary functions and unrelated command decorators are excluded.",
             "Stable local import and application aliases are followed. Shadowed or mutated imports, wildcard imports, dynamic namespaces and generated/vendor files abstain. Imported command functions, dynamic registrations and composite erased types require separate type checking.",
+            "A module whose imports are all standard-library modules, or same-directory script modules whose own imports are all standard-library modules, is exempt unless the nearest pyproject.toml lists `typer` in `[project].dependencies`: it runs where Typer may not be installed, such as before dependency installation or under a bare interpreter. Any other import, including a relative one, keeps the module in scope.",
             "No automatic rewrite: positional/option compatibility and conversion behavior require review. This policy does not claim every argparse or Click program is incorrectly validated.",
         ),
         examples={
@@ -151,6 +163,7 @@ class PreferTypedCli(Rule):
             )
             or context.tree is None
             or context.generated
+            or _typer_free_script(context.tree, context)
         ):
             return []
         facts = AnnotationOrigins(context)
@@ -182,6 +195,60 @@ class PreferTypedCli(Rule):
             for node in parses
             if not context.suppressions.is_suppressed(node.lineno, self.code)
         ]
+
+
+def _stdlib_only(tree: ast.Module, directory: Path, *, siblings: bool) -> bool:
+    for node in ast.walk(tree):
+        match node:
+            case ast.Import(names=aliases):
+                modules = [alias.name for alias in aliases]
+            case ast.ImportFrom(module=str() as module, level=0):
+                modules = [module]
+            case ast.ImportFrom():
+                return False
+            case _:
+                continue
+        if not all(_stdlib_module(module, directory, siblings=siblings) for module in modules):
+            return False
+    return True
+
+
+def _stdlib_module(module: str, directory: Path, *, siblings: bool) -> bool:
+    top = module.partition(".")[0]
+    if top in sys.stdlib_module_names:
+        return True
+    sibling = directory / f"{top}.py"
+    if not siblings or top != module or not sibling.is_file():
+        return False
+    try:
+        return _stdlib_only(ast.parse(sibling.read_text(encoding="utf-8")), directory, siblings=False)
+    except OSError, SyntaxError, UnicodeDecodeError, ValueError:
+        return False
+
+
+def _typer_free_script(tree: ast.Module, context: PythonFileContext) -> bool:
+    return _stdlib_only(tree, context.path.parent, siblings=True) and not _declares_typer(context)
+
+
+def _declares_typer(context: PythonFileContext) -> bool:
+    if (root := distribution_root(context.path, facts=context.session.first_party)) is None:
+        return False
+    try:
+        document = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    except OSError, UnicodeDecodeError, tomllib.TOMLDecodeError:
+        return False
+    project = document.get("project")
+    dependencies = project.get("dependencies") if is_object_mapping(project) else None
+    return object_list(dependencies) and any(_typer(raw) for raw in dependencies)
+
+
+def _typer(raw: object) -> bool:
+    if not isinstance(raw, str):
+        return False
+    try:
+        return Requirement(raw).name.casefold() == "typer"
+    except InvalidRequirement:
+        return False
 
 
 def _raw_cli_inputs(facts: AnnotationOrigins) -> set[ast.expr]:

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "688f6a1436a529e8a0d3bdc4f78da95d3fca1f73fed513849de344f7dd8a2e59",
-  "cliSha256": "699a4c8da9188fbb487f307eabf8c6be4f2a6edba0881ef58f427daeb0bb4226",
+  "catalogSha256": "e70482c795cf24d92d33a017786c0151001beb2fdbbe065a7d7cea8423c45c06",
+  "cliSha256": "8ab12630329a624c5c07a19a933320b76d29479a7940291242234a7a0ffa9e29",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -34711,7 +34711,7 @@
           "files": [
             {
               "path": "app/cli.py",
-              "source": "import sys\n\n\ndef main(arguments: list[str]) -> None:\n    deploy(arguments[0])\n\n\nmain(sys.argv[1:])\n"
+              "source": "import sys\nfrom app.deploy import deploy\n\n\ndef main(arguments: list[str]) -> None:\n    deploy(arguments[0])\n\n\nmain(sys.argv[1:])\n"
             }
           ],
           "fixedFiles": [],
@@ -34726,7 +34726,7 @@
           "files": [
             {
               "path": "scripts/resolve_environment.py",
-              "source": "import sys\n\n\ndef main(argv: list[str] | None = None) -> int:\n    arguments = argv\n    if arguments is None:\n        arguments = sys.argv[\n            1:\n        ]  # sarj-noqa: SARJ533 -- CI runs this resolver before dependencies.\n    if len(arguments) != 4 or arguments[0] != \"--stack\" or arguments[2] != \"--ref\":\n        return 2\n    print(resolve_environment(arguments[1], arguments[3]))\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n"
+              "source": "import sys\n\nfrom deploy.environments import resolve_environment\n\n\ndef main(argv: list[str] | None = None) -> int:\n    arguments = argv\n    if arguments is None:\n        arguments = sys.argv[\n            1:\n        ]  # sarj-noqa: SARJ533 -- callers still pass the legacy argument order.\n    if len(arguments) != 4 or arguments[0] != \"--stack\" or arguments[2] != \"--ref\":\n        return 2\n    print(resolve_environment(arguments[1], arguments[3]))\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n"
             }
           ],
           "fixedFiles": [],
