@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-read-only-container-parameter"),
+        module="sarj_python_lint.rules.prefer_read_only_container_parameter",
+        class_name="PreferReadOnlyContainerParameter",
+        code="SARJ738",
+        description="Annotate a list, dict or set parameter that the function only reads as Sequence, Mapping or Collection.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-literal-mapping-value"),
         module="sarj_python_lint.rules.prefer_literal_mapping_value",
         class_name="PreferLiteralMappingValue",

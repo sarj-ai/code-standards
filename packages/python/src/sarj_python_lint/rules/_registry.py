@@ -195,6 +195,7 @@ from sarj_python_lint.rules.prefer_pydantic_json_value import PreferPydanticJson
 from sarj_python_lint.rules.prefer_pytest_fixture_contract import PreferPytestFixtureContract
 from sarj_python_lint.rules.prefer_pytest_fixture_injection import PreferPytestFixtureInjection
 from sarj_python_lint.rules.prefer_read_only_container_attribute import PreferReadOnlyContainerAttribute
+from sarj_python_lint.rules.prefer_read_only_container_parameter import PreferReadOnlyContainerParameter
 from sarj_python_lint.rules.prefer_read_only_mapping_constant import PreferReadOnlyMappingConstant
 from sarj_python_lint.rules.prefer_regex_fullmatch import PreferRegexFullmatch
 from sarj_python_lint.rules.prefer_required_constructor_parameters import PreferRequiredConstructorParameters
@@ -458,6 +459,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferReadOnlyContainerParameter.id: PreferReadOnlyContainerParameter,
         PreferLiteralMappingValue.id: PreferLiteralMappingValue,
         PreferReadOnlyContainerAttribute.id: PreferReadOnlyContainerAttribute,
         NoPartialZoneinfoGuard.id: NoPartialZoneinfoGuard,
