@@ -90,3 +90,107 @@ def test_ignores_a_parameter_that_is_written_escapes_or_is_not_a_container(tmp_p
 def test_ignores_tests(tmp_path: Path) -> None:
     body = "def first(items: list[str]) -> str:\n    return items[0]\n"
     assert _check(tmp_path, body, name="tests/test_replies.py") == []
+
+
+_COUNTERS = """\
+from collections.abc import Iterable, Mapping, Sequence
+from typing import AbstractSet
+
+
+def count(words: Sequence[str]) -> int:
+    return len(words)
+
+
+def count_maybe(words: Sequence[str] | None = None) -> int:
+    return len(words or ())
+
+
+def lookup(key: str, *, labels: Mapping[str, str]) -> str | None:
+    return labels.get(key)
+
+
+def known(name: str, names: AbstractSet[str]) -> bool:
+    return name in names
+
+
+def total(values: Iterable[int]) -> int:
+    return sum(values)
+
+
+def grow(words: list[str]) -> None:
+    words.append("x")
+
+
+def wrap(func: object) -> object:
+    return func
+
+
+@wrap
+def wrapped(words: Sequence[str]) -> int:
+    return len(words)
+
+
+class Counter:
+    def __init__(self, words: Sequence[str]) -> None:
+        self.size = len(words)
+
+    def count(self, words: Sequence[str]) -> int:
+        return len(words)
+
+    def forward(self, words: list[str]) -> int:
+        return self.count(words)
+
+    def keep(self, words: list[str]) -> None:
+        self.grow(words)
+
+    def grow(self, words: list[str]) -> None:
+        words.append("x")
+"""
+
+
+def _check_forwarding(tmp_path: Path, body: str) -> list[int]:
+    (tmp_path / "app").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "app" / "counters.py").write_text(_COUNTERS, encoding="utf-8")
+    header = "from app.counters import Counter, count, count_maybe, grow, known, lookup, total, wrapped\n\n\n"
+    path = tmp_path / "app" / "replies.py"
+    path.write_text(header + body, encoding="utf-8")
+    findings = analyze([_RULE], [path, tmp_path / "app" / "counters.py"])
+    return [finding.line - header.count("\n") for finding in findings if finding.path == path]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def forward(words: list[str]) -> int:\n    return count(words)\n",
+        "def forward(words: list[str] | None) -> int:\n    return count_maybe(words)\n",
+        "def forward(labels: dict[str, str]) -> str | None:\n    return lookup('a', labels=labels)\n",
+        "def forward(names: set[str]) -> bool:\n    return known('a', names)\n",
+        "def forward(values: list[int]) -> int:\n    return total(values) + len(values)\n",
+        "def forward(words: list[str]) -> int:\n    return Counter(words).size\n",
+        "def forward(words: list[str]) -> int:\n    return count(words[1:])\n",
+    ],
+)
+def test_reports_a_container_parameter_forwarded_to_a_read_only_parameter(tmp_path: Path, body: str) -> None:
+    assert _check_forwarding(tmp_path, body) == [1]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def forward(words: list[str]) -> None:\n    grow(words)\n",
+        "def forward(words: list[str]) -> int:\n    return wrapped(words)\n",
+        "def forward(words: list[str]) -> int:\n    return count(words) + unknown(words)\n",
+        "def forward(words: list[str], counter: Counter) -> int:\n    return counter.count(words)\n",
+    ],
+)
+def test_ignores_a_container_parameter_forwarded_to_a_mutable_or_unknown_parameter(tmp_path: Path, body: str) -> None:
+    assert _check_forwarding(tmp_path, body) == []
+
+
+def test_reports_forwarding_to_an_own_method_with_a_read_only_parameter(tmp_path: Path) -> None:
+    path = tmp_path / "app" / "counters.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_COUNTERS, encoding="utf-8")
+    forward = _COUNTERS.splitlines().index("    def forward(self, words: list[str]) -> int:") + 1
+    assert [finding.line for finding in analyze([_RULE], [path])] == [forward]
