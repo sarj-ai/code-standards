@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-partial-zoneinfo-guard"),
+        module="sarj_python_lint.rules.no_partial_zoneinfo_guard",
+        class_name="NoPartialZoneinfoGuard",
+        code="SARJ745",
+        description="A try around ZoneInfo(name) catches only some of the ways a zone name fails to load.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-erased-literal-argument"),
         module="sarj_python_lint.rules.literal_argument_erasure",
         class_name="NoErasedLiteralArgument",

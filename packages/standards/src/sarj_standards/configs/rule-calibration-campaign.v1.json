@@ -6066,6 +6066,12 @@
       "family": "python",
       "ruleId": "no-erased-literal-argument",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-partial-zoneinfo-guard",
+      "family": "python",
+      "ruleId": "no-partial-zoneinfo-guard",
+      "state": "pending"
     }
   ]
 }

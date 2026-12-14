@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "cd6065788587981cdb2e7133f914333f59c86f89dd80e19117afbfb697292419",
-  "cliSha256": "c3d39b11eaa3e54b4e7708ff1cd27853bb544a30d0fc1d5931df2366d1be4156",
+  "catalogSha256": "688f6a1436a529e8a0d3bdc4f78da95d3fca1f73fed513849de344f7dd8a2e59",
+  "cliSha256": "8cf395efbabee39398278f9a173041a99f3a6a445bd96a6b6b77c9379faa3a4e",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -25635,6 +25635,41 @@
           "outcome": "reject",
           "scenarioId": "truthiness-value-filter",
           "title": "Truthiness can accept integers and reject the empty string"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-partial-zoneinfo-guard": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/zones.py",
+              "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef resolve_zone(name: str) -> ZoneInfo:\n    try:\n        return ZoneInfo(name)\n    except ZoneInfoNotFoundError, ValueError, OSError:\n        return ZoneInfo(\"UTC\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/zones.py",
+          "id": "fallback-catches-every-failure",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A fallback to UTC catches every zone failure"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/zones.py",
+              "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef resolve_zone(name: str) -> ZoneInfo:\n    try:\n        return ZoneInfo(name)\n    except ZoneInfoNotFoundError:\n        return ZoneInfo(\"UTC\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/zones.py",
+          "id": "fallback-misses-malformed-and-long-names",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A fallback to UTC catches only an unknown zone"
         }
       ],
       "optionsSchemaSource": null
