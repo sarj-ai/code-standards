@@ -21,6 +21,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._sql import sql_string_value
+from sarj_python_lint.rules._store_writes import sql_arg, sql_args, sql_identifier
 
 
 if TYPE_CHECKING:
@@ -32,8 +33,10 @@ if TYPE_CHECKING:
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Kind = Literal["pool", "connection", "cursor"]
 _MUTATIONS = (exp.Insert, exp.Update, exp.Delete, exp.Merge)
+_BLOCKING_ADVISORY_LOCKS = frozenset({"pg_advisory_xact_lock", "pg_advisory_xact_lock_shared"})
 _BAD = 'from psycopg_pool import AsyncConnectionPool\nasync def save(pool: AsyncConnectionPool):\n    async with pool.connection() as conn:\n        await conn.execute("SELECT id FROM items FOR UPDATE")\n        await conn.execute("UPDATE items SET n = 1")\n'
 _GOOD = _BAD.replace("as conn:", "as conn, conn.transaction():")
+_ADVISORY = _BAD.replace("SELECT id FROM items FOR UPDATE", "SELECT pg_advisory_xact_lock(hashtext('items'))")
 
 
 @final
@@ -51,6 +54,7 @@ class RequireExplicitPsycopgTransaction(Rule):
             "Reports import-proven Psycopg connections and cursors from typed parameters or constructor-injected pools. Dynamic factories, interprocedural SQL, and untyped ownership are not inferred.",
             "Inspects literal SQL, simple local/module constants, and psycopg.sql.SQL wrappers. Dynamic SQL and unsupported SQL syntax are excluded.",
             "A locking SELECT followed by a write on the same connection outside transaction() is reported; a single statement containing a mutation is treated as atomic. Multiple writes on a reachable local path are a warning because independent writes can be intentional.",
+            "Advisory locking reads are limited to a bare SELECT with one direct blocking transaction-lock call as its projection. Unqualified calls are assumed to resolve to PostgreSQL built-ins. Try-lock results and argument values are not analyzed.",
             "A later commit() on the same connection is taken as proof of an implicit non-autocommit transaction and exempts the preceding statements; a write after a commit that followed an earlier write or lock is reported. Autocommit configured elsewhere cannot be seen, so a needless commit() on an autocommit connection is missed.",
             "Loops, exception handlers, match statements, comprehensions, and nested closures are not analyzed as execution paths. Manual BEGIN statements are not inferred. Tests, support fixtures, and generated files are excluded.",
             "The rule cannot prove isolation level, database constraints, or application-level atomicity; fault-injection integration tests remain necessary.",
@@ -70,6 +74,24 @@ class RequireExplicitPsycopgTransaction(Rule):
                 files={"repository.py": _GOOD},
                 focus_path="repository.py",
                 expected_count=0,
+                public=True,
+            ),
+            "unprotected-advisory-lock": RuleExample(
+                title="Retain a transaction advisory lock through the write",
+                outcome=ExampleOutcome.MATCH,
+                files={"repository.py": _ADVISORY},
+                focus_path="repository.py",
+                expected_count=1,
+                scenario="advisory-lock",
+                public=True,
+            ),
+            "explicit-advisory-lock-transaction": RuleExample(
+                title="Hold the advisory lock for the complete operation",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"repository.py": _ADVISORY.replace("as conn:", "as conn, conn.transaction():")},
+                focus_path="repository.py",
+                expected_count=0,
+                scenario="advisory-lock",
                 public=True,
             ),
         },
@@ -414,5 +436,25 @@ def _sql_effects(sql: str) -> _SqlEffects:
     for query in queries:
         if query is not None:
             mutation = mutation or query.find(*_MUTATIONS) is not None
-            locking = locking or query.find(exp.Lock) is not None
+            locking = locking or _takes_advisory_transaction_lock(query) or query.find(exp.Lock) is not None
     return _SqlEffects(mutation=mutation, locking=locking)
+
+
+def _takes_advisory_transaction_lock(query: exp.Expr) -> bool:
+    if not isinstance(query, exp.Select):
+        return False
+    children = tuple(query.iter_expressions())
+    if len(children) != 1 or children[0].arg_key != "expressions":
+        return False
+    projection: exp.Expr | None = children[0]
+    if isinstance(projection, exp.Alias):
+        projection = sql_arg(projection, "this")
+    if isinstance(projection, exp.Dot):
+        schema = sql_arg(projection, "this")
+        if not isinstance(schema, exp.Identifier) or sql_identifier(schema) != "pg_catalog":
+            return False
+        projection = sql_arg(projection, "expression")
+    if not isinstance(projection, exp.Anonymous) or not projection.name.isascii():
+        return False
+    name = sql_identifier(sql_arg(projection, "this")) or projection.name.lower()
+    return name in _BLOCKING_ADVISORY_LOCKS and len(sql_args(projection, "expressions")) in {1, 2}
