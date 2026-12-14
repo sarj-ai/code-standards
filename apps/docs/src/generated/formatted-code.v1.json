@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "70361ecfed45fd1cd30d63208ff11ba88db18193a980e3deaf63b88708df683c",
-  "cliSha256": "d42a3a543df851e57ee56649bf9d7c1e17ed4672ef28fb710e94c67ae45dfbf1",
+  "catalogSha256": "6085ca2db88e9be423eece3dec43bbfbff18c9009525f4310035b4f95a430fb2",
+  "cliSha256": "da88118b27141751b1bd51847cf4843dfbe5e7620a835cae4affbccd521c1640",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -20259,6 +20259,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Declare the secret required on the settings model"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-carrier-slot-compared-to-nominal": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from dataclasses import dataclass\nfrom typing import NewType\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\n@dataclass\nclass Shipment:\n    carrier_id: CarrierId | None = None\n\n\n@dataclass\nclass Booking:\n    carrier_pin: str\n\n\ndef is_assigned(shipment: Shipment, carrier: str) -> bool:\n    return shipment.carrier_id == carrier\n\n\ndef is_booked(shipment: Shipment, booking: Booking) -> bool:\n    return shipment.carrier_id == booking.carrier_pin\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "compared-carrier-slots",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A `str` parameter and a `str` field are compared with a carrier ID"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from dataclasses import dataclass\nfrom typing import NewType\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\n@dataclass\nclass Shipment:\n    carrier_id: CarrierId | None = None\n\n\n@dataclass\nclass Booking:\n    carrier_pin: CarrierId\n\n\ndef is_assigned(shipment: Shipment, carrier: CarrierId) -> bool:\n    return shipment.carrier_id == carrier\n\n\ndef is_booked(shipment: Shipment, booking: Booking) -> bool:\n    return shipment.carrier_id == booking.carrier_pin\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "typed-slots",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The parameter and the field declare the NewType"
         }
       ],
       "optionsSchemaSource": null

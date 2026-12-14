@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from sarj_python_lint.rules._runtime_registry import DEFAULT_REGISTRY as DEFAULT_REGISTRY, REGISTRY as REGISTRY
 from sarj_python_lint.rules.async_cleanup_registered_synchronously import AsyncCleanupRegisteredSynchronously
 from sarj_python_lint.rules.async_mock_call_without_await_assertion import AsyncMockCallWithoutAwaitAssertion
+from sarj_python_lint.rules.carrier_slot_comparison import NoCarrierSlotComparedToNominal
 from sarj_python_lint.rules.complex_postgres_query_requires_architecture_review import (
     ComplexPostgresQueryRequiresArchitectureReview,
 )
@@ -452,6 +453,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoCarrierSlotComparedToNominal.id: NoCarrierSlotComparedToNominal,
         PreferNominalRouteParameter.id: PreferNominalRouteParameter,
         PreferAwareDatetimeInput.id: PreferAwareDatetimeInput,
         NoDuplicateProtocol.id: NoDuplicateProtocol,
