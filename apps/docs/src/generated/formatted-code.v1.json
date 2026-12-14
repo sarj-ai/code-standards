@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a3a2f42b29485c36e6871aaefc4bf0a4572ddfc583fd08594f0d5a2b33f80135",
-  "cliSha256": "67df8ffbbe7ba492413420a31d26263fcd60bd21c4f58c4edaacfa276e73c0e4",
+  "catalogSha256": "3b6e376de64ff29533a569170bf3b1e5b14a34f6549ef3dcf5bcf456885b6f36",
+  "cliSha256": "dcf985727d4a9f0ee43dd54b47e4b6354a5e737d887ea8356ba7381454a33bc8",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -22534,6 +22534,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The receivers declare the NewType"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-erased-nominal-return": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\nclass Shipment(BaseModel):\n    carrier_id: CarrierId | None = None\n\n\nclass Booking(BaseModel):\n    shipment: Shipment\n\n    def carrier(self) -> str | None:\n        return self.shipment.carrier_id\n\n    def required_carrier(self) -> str:\n        if self.shipment.carrier_id is not None:\n            return self.shipment.carrier_id\n        raise LookupError\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "erased-carrier-return",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Methods return a carrier ID as `str`"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\nclass Shipment(BaseModel):\n    carrier_id: CarrierId | None = None\n\n\nclass Booking(BaseModel):\n    shipment: Shipment\n\n    def carrier(self) -> CarrierId | None:\n        return self.shipment.carrier_id\n\n    def required_carrier(self) -> CarrierId:\n        if self.shipment.carrier_id is not None:\n            return self.shipment.carrier_id\n        raise LookupError\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "typed-carrier-return",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The return annotations declare the NewType"
         }
       ],
       "optionsSchemaSource": null

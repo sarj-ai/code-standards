@@ -146,6 +146,7 @@ from sarj_python_lint.rules.no_vague_suppression_description import (
 from sarj_python_lint.rules.no_whole_request_response_payload_in_log import (
     NoWholeRequestResponsePayloadInLog,
 )
+from sarj_python_lint.rules.nominal_return_erasure import NoErasedNominalReturn
 from sarj_python_lint.rules.opaque_parametrize_case_needs_id import OpaqueParametrizeCaseNeedsId
 from sarj_python_lint.rules.over_mocked_test import OverMockedTest
 from sarj_python_lint.rules.phase_label_comment import TestPhaseLabelComment
@@ -459,6 +460,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoErasedNominalReturn.id: NoErasedNominalReturn,
         PreferReadOnlyContainerParameter.id: PreferReadOnlyContainerParameter,
         PreferLiteralMappingValue.id: PreferLiteralMappingValue,
         PreferReadOnlyContainerAttribute.id: PreferReadOnlyContainerAttribute,

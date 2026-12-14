@@ -536,5 +536,6 @@
   "SARJ745": "no-partial-zoneinfo-guard",
   "SARJ746": "prefer-read-only-container-attribute",
   "SARJ747": "prefer-literal-mapping-value",
-  "SARJ738": "prefer-read-only-container-parameter"
+  "SARJ738": "prefer-read-only-container-parameter",
+  "SARJ790": "no-erased-nominal-return"
 }
