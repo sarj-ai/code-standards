@@ -21,6 +21,9 @@ def _source(body: str, *, transaction: str = "", annotation: str = "AsyncConnect
 
 _WRITES = 'await cur.execute("INSERT INTO items VALUES (1)")\nawait cur.execute("UPDATE totals SET n = n + 1")'
 _LOCK = 'await cur.execute("SELECT id FROM items FOR UPDATE")\nawait cur.execute("UPDATE items SET n = 1")'
+_ADVISORY_READ = 'await conn.execute("SELECT pg_advisory_xact_lock(1)")'
+_WRITE = 'await cur.execute("INSERT INTO items VALUES (1)")'
+_ADVISORY = f"{_ADVISORY_READ}\n{_WRITE}"
 CASES = (
     EvaluationCase("two-writes", Language.PYTHON, _source(_WRITES), ExpectedOutcome.MATCH),
     EvaluationCase("locking-read", Language.PYTHON, _source(_LOCK), ExpectedOutcome.MATCH),
@@ -145,17 +148,88 @@ def test_documented_examples() -> None:
     verify_native_rule(RequireExplicitPsycopgTransaction, analyze)
 
 
+@pytest.mark.parametrize(
+    ("query", "locks"),
+    [
+        pytest.param("SELECT pg_advisory_xact_lock(hashtext('items'))", True, id="nested-key"),
+        pytest.param("SELECT PG_CATALOG.PG_ADVISORY_XACT_LOCK(1, 2) AS held", True, id="qualified-alias"),
+        pytest.param('SELECT "pg_catalog"."pg_advisory_xact_lock_shared"(1)', True, id="quoted-shared"),
+        pytest.param("SELECT pg_advisory_xact_lock_shared(1, 2)", True, id="shared-pair"),
+        pytest.param("SELECT pg_advisory_lock(1)", False, id="session-lock"),
+        pytest.param("SELECT pg_try_advisory_xact_lock(1)", False, id="try-lock"),
+        pytest.param("SELECT app.pg_advisory_xact_lock(1)", False, id="unrelated-schema"),
+        pytest.param('SELECT "PG_CATALOG".pg_advisory_xact_lock(1)', False, id="quoted-schema-case"),
+        pytest.param('SELECT "PG_ADVISORY_XACT_LOCK"(1)', False, id="quoted-function-case"),
+        pytest.param("SELECT other_pg_advisory_xact_lock(1)", False, id="lookalike"),
+        pytest.param("SELECT pg_advisory_xact_loc\N{KELVIN SIGN}(1)", False, id="unicode-lookalike"),
+        pytest.param("SELECT pg_advisory_xact_lock()", False, id="wrong-arity"),
+        pytest.param("SELECT 1 -- pg_advisory_xact_lock(1)", False, id="comment"),
+        pytest.param("SELECT 'pg_advisory_xact_lock(1)'", False, id="string"),
+        pytest.param("SELECT CASE WHEN false THEN pg_advisory_xact_lock(1) END", False, id="conditional"),
+        pytest.param("WITH unused AS (SELECT pg_advisory_xact_lock(1)) SELECT 1", False, id="unused-cte"),
+        pytest.param("SELECT pg_advisory_xact_lock(id) FROM items", False, id="possibly-empty-source"),
+        pytest.param("SELECT pg_advisory_xact_lock(1) WHERE false", False, id="filtered"),
+        pytest.param("SELECT pg_advisory_xact_lock(1) LIMIT 0", False, id="limited"),
+        pytest.param("SELECT pg_advisory_xact_lock(1), generate_series(1, 0)", False, id="empty-projection"),
+        pytest.param("SELECT pg_advisory_xact_lock(", False, id="malformed-sql"),
+    ],
+)
+def test_advisory_lock_projection(query: str, locks: bool) -> None:
+    source = _source(f"await conn.execute({query!r})\n{_WRITE}")
+    diagnostics = RequireExplicitPsycopgTransaction().check(Path("repository.py"), source)
+    assert [(item.line, item.col) for item in diagnostics] == ([(4, 15)] if locks else [])
+
+
+@pytest.mark.parametrize(
+    ("source", "line", "column"),
+    [
+        pytest.param(_source(_ADVISORY, transaction=", conn.transaction()"), None, None, id="explicit-transaction"),
+        pytest.param(_source(f"{_ADVISORY}\nawait conn.commit()"), None, None, id="final-commit"),
+        pytest.param(_source(f"{_ADVISORY_READ}\nawait conn.commit()\n{_WRITE}"), 4, 15, id="commit-between"),
+        pytest.param(_source(_ADVISORY_READ), None, None, id="lock-alone"),
+        pytest.param(_source(f"{_ADVISORY_READ}\nreturn\n{_WRITE}"), None, None, id="early-return"),
+        pytest.param(
+            _source(
+                'await cur.execute("WITH held AS (SELECT pg_advisory_xact_lock(1)) INSERT INTO items SELECT 1 FROM held")'
+            ),
+            None,
+            None,
+            id="single-sql-statement",
+        ),
+        pytest.param(
+            _source(_ADVISORY_READ)
+            + f"    async with pool.connection() as other, other.cursor() as cur:\n        {_WRITE}\n",
+            None,
+            None,
+            id="different-connections",
+        ),
+        pytest.param(
+            _source(f"async with pool.connection() as other, other.transaction():\n{indent(_ADVISORY, '    ')}"),
+            5,
+            19,
+            id="transaction-on-other-connection",
+        ),
+    ],
+)
+def test_advisory_lock_uses_connection_transaction(source: str, line: int | None, column: int | None) -> None:
+    diagnostics = RequireExplicitPsycopgTransaction().check(Path("repository.py"), source)
+    expected = [] if line is None else [(line, column)]
+    assert [(item.line, item.col) for item in diagnostics] == expected
+
+
 @pytest.mark.parametrize("path", ["tests/test_repository.py", "conftest.py", "generated/repository_pb2.py"])
-def test_excluded_files(path: str) -> None:
-    assert not RequireExplicitPsycopgTransaction().check(Path(path), _source(_WRITES))
+@pytest.mark.parametrize("body", [_WRITES, _ADVISORY], ids=["multiple-writes", "advisory-lock"])
+def test_excluded_files(path: str, body: str) -> None:
+    assert not RequireExplicitPsycopgTransaction().check(Path(path), _source(body))
 
 
-def test_suppression_is_exact_and_diagnostics_are_stable() -> None:
-    source = _source(_LOCK.replace("\n", "  # sarj-noqa: SARJ462\n", 1))
+@pytest.mark.parametrize("body", [_LOCK, _ADVISORY], ids=["row-lock", "advisory-lock"])
+def test_suppression_is_exact_and_diagnostics_are_stable(body: str) -> None:
+    source = _source(body.replace("\n", "  # sarj-noqa: SARJ462\n", 1))
     rule = RequireExplicitPsycopgTransaction()
     assert not rule.check(Path("repository.py"), source)
     source = source.replace("SARJ462", "SARJ415")
-    assert len(rule.check(Path("repository.py"), source)) == 1
+    assert [(item.line, item.col) for item in rule.check(Path("repository.py"), source)] == [(4, 15)]
     assert rule.check(Path("repository.py"), source) == rule.check(Path("repository.py"), source)
 
 
@@ -172,6 +246,25 @@ class Repository:
             await cur.execute("UPDATE items SET n = 1")
 """
     assert len(RequireExplicitPsycopgTransaction().check(Path("repository.py"), source)) == 1
+
+
+def test_injected_class_pool_and_advisory_sql_constant() -> None:
+    source = """from typing import TYPE_CHECKING
+from psycopg.sql import SQL
+if TYPE_CHECKING:
+    from psycopg_pool import AsyncConnectionPool as Pool
+QUERY = "SELECT pg_advisory_xact_lock(hashtext('items'))"
+class Repository:
+    def __init__(self, pool: Pool):
+        self.pool = pool
+    async def save(self):
+        async with self.pool.connection() as conn, conn.cursor() as cur:
+            lock = SQL(QUERY)
+            await conn.execute(lock)
+            await cur.execute("INSERT INTO items VALUES (1)")
+"""
+    diagnostics = RequireExplicitPsycopgTransaction().check(Path("repository.py"), source)
+    assert [(item.line, item.col) for item in diagnostics] == [(12, 19)]
 
 
 def test_separate_connections_do_not_share_write_history() -> None:

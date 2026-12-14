@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "fbf0e7d99194cb93127ddf2862b9db78a282b38d82a01198bef007c476241b28",
-  "cliSha256": "102f6defe8eaa49f8fbc6cf55e4e129474322f91c0c9e50b7894f14460ba6525",
+  "catalogSha256": "7bd365f2bae588949a0fed8c25b31df5a8306b488634b64d9da751e283f0b020",
+  "cliSha256": "6ca5b7b4fde1c0323435eaa0ff48c2039f92e1252609265d00ac89ae12a73576",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -36583,6 +36583,21 @@
           "files": [
             {
               "path": "repository.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nasync def save(pool: AsyncConnectionPool):\n    async with pool.connection() as conn, conn.transaction():\n        await conn.execute(\"SELECT pg_advisory_xact_lock(hashtext('items'))\")\n        await conn.execute(\"UPDATE items SET n = 1\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "repository.py",
+          "id": "explicit-advisory-lock-transaction",
+          "outcome": "accept",
+          "scenarioId": "advisory-lock",
+          "title": "Hold the advisory lock for the complete operation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "repository.py",
               "source": "from psycopg_pool import AsyncConnectionPool\n\n\nasync def save(pool: AsyncConnectionPool):\n    async with pool.connection() as conn, conn.transaction():\n        await conn.execute(\"SELECT id FROM items FOR UPDATE\")\n        await conn.execute(\"UPDATE items SET n = 1\")\n"
             }
           ],
@@ -36592,6 +36607,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Retain locks for the atomic operation"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "repository.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nasync def save(pool: AsyncConnectionPool):\n    async with pool.connection() as conn:\n        await conn.execute(\"SELECT pg_advisory_xact_lock(hashtext('items'))\")\n        await conn.execute(\"UPDATE items SET n = 1\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "repository.py",
+          "id": "unprotected-advisory-lock",
+          "outcome": "reject",
+          "scenarioId": "advisory-lock",
+          "title": "Retain a transaction advisory lock through the write"
         },
         {
           "expectedCount": 1,
