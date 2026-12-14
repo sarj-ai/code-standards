@@ -97,6 +97,55 @@ def test_ignores_slots_that_are_not_one_value(take: str, release: str) -> None:
     assert _lines(_SESSION.format(take=take, release=release)) == []
 
 
+def test_reports_slots_set_and_cleared_together_without_a_joint_check() -> None:
+    release = (
+        "        if self._pool is not None:\n            await self._pool.close()\n"
+        "        self._pool = None\n        self._registry = None\n"
+    )
+    assert _lines(_SESSION.format(take=_TAKE_BOTH, release=release)) == [7]
+
+
+def test_reports_three_slots_reset_with_an_unrelated_slot() -> None:
+    source = (
+        "class Turn:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._gap: float | None = None\n"
+        "        self._raw_gap: float | None = None\n"
+        "        self._held: float | None = None\n"
+        "        self._first_token: float | None = None\n\n"
+        "    def set_gap(self, raw: float, held: float) -> None:\n"
+        "        self._raw_gap = raw\n"
+        "        self._held = held\n"
+        "        self._gap = raw - held\n\n"
+        "    def set_first_token(self, value: float) -> None:\n"
+        "        self._first_token = value\n\n"
+        "    def take(self) -> float | None:\n"
+        "        if self._gap is None or self._first_token is None:\n"
+        "            return None\n"
+        "        total = self._gap + self._first_token\n"
+        "        self._gap = None\n"
+        "        self._raw_gap = None\n"
+        "        self._held = None\n"
+        "        self._first_token = None\n"
+        "        return total\n"
+    )
+    assert _lines(source) == [9]
+
+
+@pytest.mark.parametrize(
+    "release",
+    [
+        pytest.param("        self._pool = None\n", id="one-cleared"),
+        pytest.param(
+            "        self._pool = None\n    def drop(self) -> None:\n        self._registry = None\n",
+            id="cleared-in-different-methods",
+        ),
+    ],
+)
+def test_ignores_slots_not_cleared_as_a_unit(release: str) -> None:
+    assert _lines(_SESSION.format(take=_TAKE_BOTH, release=release)) == []
+
+
 def test_ignores_lazily_built_dependencies_without_a_joint_check() -> None:
     source = (
         "class Engine:\n"

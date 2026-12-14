@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "3e1e121a1e530e814d5df74d63463619c5d1dc9c50a1163e6097821602749860",
-  "cliSha256": "688d1a294ec7dc5bb6d378524f0a5b710bda5380bfb168d6ea9d1f63c3f5acb9",
+  "catalogSha256": "33eccfa3655456e2976a412105bd88e6b100b59d0172ec9a6a76975e6ecd43c3",
+  "cliSha256": "689a6784dbb8a645bb5e0b802fda82e74a74a7fdcc12e6eb5a0389c806d5b439",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -32993,6 +32993,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/pause.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, slots=True)\nclass _Gap:\n    raw: float\n    held: float\n\n\nclass PauseMeter:\n    def __init__(self) -> None:\n        self._gap: _Gap | None = None\n\n    def record(self, raw: float, *, held: float) -> None:\n        self._gap = _Gap(raw, held)\n\n    def last_gap(self) -> float | None:\n        return self._gap.raw - self._gap.held if self._gap is not None else None\n\n    def reset(self) -> None:\n        self._gap = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pause.py",
+          "id": "one-optional-record",
+          "outcome": "accept",
+          "scenarioId": "optional-slot-lifecycle",
+          "title": "One optional frozen record holds the pause and is cleared in one statement"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/echo.py",
               "source": "from dataclasses import dataclass, field\n\n\n@dataclass(frozen=True, slots=True)\nclass _Heard:\n    cycle: int\n    at: float\n\n\n@dataclass(slots=True)\nclass EchoTiming:\n    sent_at: dict[int, float] = field(default_factory=dict)\n    heard: _Heard | None = None\n\n    def hear(self, cycle: int, now: float) -> None:\n        if self.heard is None:\n            self.heard = _Heard(cycle, now)\n\n    def round_trip(self, cycle: int) -> float | None:\n        if self.heard is not None and self.heard.cycle == cycle:\n            return self.heard.at - self.sent_at[cycle]\n        return None\n"
             }
@@ -33018,6 +33033,21 @@
           "outcome": "accept",
           "scenarioId": "flag-payload-composite",
           "title": "One optional value replaces the overflow flag and its count"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/pause.py",
+              "source": "class PauseMeter:\n    def __init__(self) -> None:\n        self._gap: float | None = None\n        self._raw_gap: float | None = None\n\n    def record(self, raw: float, *, held: float) -> None:\n        self._raw_gap = raw\n        self._gap = raw - held\n\n    def last_gap(self) -> float | None:\n        return self._gap\n\n    def last_raw_gap(self) -> float | None:\n        return self._raw_gap\n\n    def reset(self) -> None:\n        self._gap = None\n        self._raw_gap = None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/pause.py",
+          "id": "slots-set-and-cleared-together",
+          "outcome": "reject",
+          "scenarioId": "optional-slot-lifecycle",
+          "title": "A pause and its raw length are set together and cleared together"
         },
         {
           "expectedCount": 1,
