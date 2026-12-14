@@ -101,6 +101,7 @@ from sarj_python_lint.rules.no_nullable_dependency_fallback import NoNullableDep
 from sarj_python_lint.rules.no_offset_pagination import NoOffsetPagination
 from sarj_python_lint.rules.no_permissive_pydantic_input_config import NoPermissivePydanticInputConfig
 from sarj_python_lint.rules.no_positional_psycopg_row_escape import NoPositionalPsycopgRowEscape
+from sarj_python_lint.rules.no_presence_mirror_flag import NoPresenceMirrorFlag
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import (
     NoPsycopgExecutionOutsideInjectedOwner,
 )
@@ -453,6 +454,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoPresenceMirrorFlag.id: NoPresenceMirrorFlag,
         NoCarrierSlotComparedToNominal.id: NoCarrierSlotComparedToNominal,
         PreferNominalRouteParameter.id: PreferNominalRouteParameter,
         PreferAwareDatetimeInput.id: PreferAwareDatetimeInput,

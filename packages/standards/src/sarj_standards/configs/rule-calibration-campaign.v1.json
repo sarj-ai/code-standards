@@ -6054,6 +6054,12 @@
       "family": "python",
       "ruleId": "no-carrier-slot-compared-to-nominal",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-presence-mirror-flag",
+      "family": "python",
+      "ruleId": "no-presence-mirror-flag",
+      "state": "pending"
     }
   ]
 }
