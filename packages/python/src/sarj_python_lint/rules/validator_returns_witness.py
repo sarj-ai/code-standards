@@ -174,8 +174,7 @@ class ValidatorReturnsWitness(ProjectRule):
 
     def __init__(self) -> None:
         super().__init__()
-        self._catalog_key: int | None = None
-        self._catalog: _ValidatorCatalog | None = None
+        self._cached_catalog: tuple[int, _ValidatorCatalog] | None = None
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -197,11 +196,13 @@ class ValidatorReturnsWitness(ProjectRule):
 
     def _validator_catalog(self, project: ProjectIndexSet) -> _ValidatorCatalog:
         key = id(project)
-        if self._catalog_key == key and self._catalog is not None:
-            return self._catalog
+        match self._cached_catalog:
+            case (cached_key, cached) if cached_key == key:
+                return cached
+            case _:
+                pass
         catalog = _build_validator_catalog(project)
-        self._catalog_key = key
-        self._catalog = catalog
+        self._cached_catalog = (key, catalog)
         return catalog
 
 

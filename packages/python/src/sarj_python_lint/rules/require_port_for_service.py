@@ -4,7 +4,7 @@ import ast
 from dataclasses import dataclass
 from itertools import pairwise
 import re
-from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
+from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
     is_suppressed,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import self_field_root
+from sarj_python_lint.rules._ast_names import parameters_with_defaults, self_field_root
 from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -33,11 +33,6 @@ if TYPE_CHECKING:
 
 _SERVICE_NAME_RE = re.compile(r"(?:Service|Store|DAO|Dao|Gateway|Provider)$")
 _SERVICE_CLASS_RE = re.compile(r"\bclass\s+\w+(?:Service|Store|DAO|Dao|Gateway|Provider)\b")
-
-
-class _ParameterDefault(NamedTuple):
-    parameter: ast.arg
-    default: ast.expr | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -623,20 +618,8 @@ def _handles_http_requests(node: ast.ClassDef) -> bool:
         _is_http_parameter(param, default)
         for method in class_methods(node)
         if not method.name.startswith("_")
-        for param, default in _params_with_defaults(method)
+        for param, default in parameters_with_defaults(method.args)
     )
-
-
-def _params_with_defaults(
-    method: ast.FunctionDef | ast.AsyncFunctionDef,
-) -> list[_ParameterDefault]:
-    args = method.args
-    positional = [*args.posonlyargs, *args.args]
-    padding: list[ast.expr | None] = [None] * (len(positional) - len(args.defaults))
-    return [
-        *map(_ParameterDefault, positional, [*padding, *args.defaults], strict=True),
-        *map(_ParameterDefault, args.kwonlyargs, args.kw_defaults, strict=True),
-    ]
 
 
 def _is_http_parameter(param: ast.arg, default: ast.expr | None) -> bool:
@@ -719,7 +702,7 @@ def _injected_collaborator(
         return None
     stored_parameters = self_stored_parameters(init, imports)
     candidates: list[tuple[str, frozenset[str]]] = []
-    for param, default in _params_with_defaults(init):
+    for param, default in parameters_with_defaults(init.args):
         if param.arg == "self":
             continue
         annotation = annotation_tail(param.annotation)

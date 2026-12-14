@@ -1,11 +1,25 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
+
+
+class ParameterDefault(NamedTuple):
+    parameter: ast.arg
+    default: ast.expr | None
+
+
+def parameters_with_defaults(arguments: ast.arguments) -> list[ParameterDefault]:
+    positional = [*arguments.posonlyargs, *arguments.args]
+    padding: list[ast.expr | None] = [None] * (len(positional) - len(arguments.defaults))
+    return [
+        *map(ParameterDefault, positional, [*padding, *arguments.defaults], strict=True),
+        *map(ParameterDefault, arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+    ]
 
 
 def root_name(node: ast.AST) -> str | None:

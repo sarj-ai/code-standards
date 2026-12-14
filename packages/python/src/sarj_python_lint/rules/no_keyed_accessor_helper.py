@@ -24,7 +24,7 @@ from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingSha
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint.rules._test_composition import Function
 
@@ -34,7 +34,7 @@ _MAX_FIELDS = 8
 _TYPE_PREDICATES = frozenset(
     {"typing.TypeGuard", "typing.TypeIs", "typing_extensions.TypeGuard", "typing_extensions.TypeIs"}
 )
-_FIELD_TYPES: Final[dict[str, str]] = {
+_FIELD_TYPES: Final[Mapping[str, str]] = {
     "bool": "StrictBool",
     "int": "StrictInt",
     "str": "StrictStr",

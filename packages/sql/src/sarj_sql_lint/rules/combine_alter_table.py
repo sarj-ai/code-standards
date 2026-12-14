@@ -26,6 +26,7 @@ from sarj_sql_lint.rule_base import (
     sql_comments,
 )
 from sarj_sql_lint.rules._constraint_analysis import (
+    Statement,
     TableKey,
     Token,
     consume,
@@ -76,12 +77,6 @@ _REPLICA_IDENTITY_ACTIONS = (
     ("REPLICA", "IDENTITY", "DEFAULT"),
     ("REPLICA", "IDENTITY", "NOTHING"),
 )
-
-
-class _Statement(NamedTuple):
-    tokens: list[Token]
-    start: int
-    section: int
 
 
 class _Target(NamedTuple):
@@ -218,7 +213,7 @@ def combine_alter_table(path: Path, source: str) -> str:
     return apply_edits(source, edits)
 
 
-def _combinations(path: Path, source: str) -> Iterator[tuple[_Statement, _Alter, int]]:
+def _combinations(path: Path, source: str) -> Iterator[tuple[Statement, _Alter, int]]:
     source = sql_before_copy_input(source)
     if (
         not _NON_PRODUCTION.isdisjoint(part.casefold() for part in path.parts)
@@ -251,7 +246,7 @@ def _combinations(path: Path, source: str) -> Iterator[tuple[_Statement, _Alter,
         previous_section = statement.section
 
 
-def _statements(source: str) -> Iterator[_Statement]:
+def _statements(source: str) -> Iterator[Statement]:
     masked_chars = list(mask_sql(source, mask_dollar_literals=True))
     for start, end in dollar_quoted_spans(source):
         masked_chars[start:end] = _NON_NEWLINE.sub(" ", source[start:end])
@@ -268,9 +263,9 @@ def _statements(source: str) -> Iterator[_Statement]:
         tokens = tokenize(text)
         if tokens:
             line = source_location(source, start + tokens[0].start).line
-            yield _Statement(tokens, start, bisect_right(sections, line))
+            yield Statement(tokens, start, bisect_right(sections, line))
         elif text.strip() or end < len(source):
-            yield _Statement([], start, -1)
+            yield Statement([], start, -1)
         start = end + 1
 
 

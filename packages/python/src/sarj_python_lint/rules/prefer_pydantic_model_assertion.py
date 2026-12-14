@@ -28,7 +28,7 @@ from sarj_python_lint.rules._pytest import collected_tests
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._declared_contracts import DeclaredClass
@@ -40,7 +40,7 @@ _MIN_FIELDS = 2
 _MODEL = "from pydantic import BaseModel\nclass User(BaseModel):\n    id: int\n    name: str\n"
 _IDENTITY_MODEL = _MODEL + "    active: bool\n"
 type _ScalarType = type[int | str]
-_SCALAR_TYPES: Final[dict[str, _ScalarType]] = {"int": int, "str": str}
+_SCALAR_TYPES: Final[Mapping[str, _ScalarType]] = {"int": int, "str": str}
 _DUMP_HOOKS = frozenset({"model_dump", "model_post_init"})
 _CONFIG_OPTIONS = frozenset({"extra", "frozen", "strict"})
 
@@ -213,7 +213,7 @@ def _plain_projection(
     contracts: DeclaredContracts,
     model: DeclaredClass,
     run: list[tuple[ast.Assert, ast.Attribute]],
-    declared: dict[str, ast.AnnAssign],
+    declared: Mapping[str, ast.AnnAssign],
     fields: set[str],
 ) -> bool:
     imports = contracts.imports_for(model.unit)

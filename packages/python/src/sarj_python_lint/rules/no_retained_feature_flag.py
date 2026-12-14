@@ -338,7 +338,7 @@ class _Analysis:
             for enclosing in self._enclosing(function)
         )
 
-    def _environment(self, function: _Function) -> dict[str, _Kind]:
+    def _environment(self, function: _Function) -> Mapping[str, _Kind]:
         if (known := self._environments.get(function)) is not None:
             return known
         outer = self._owner(function)

@@ -77,7 +77,7 @@ class _Reference:
 _REFERENCE = re.compile(r"^(module|local|var)\.([^\.]+)(?:\.(.*))?$")
 _META_ARGUMENTS = frozenset({"source", "version", "providers", "depends_on", "count", "for_each"})
 _NON_VALUES = frozenset({"description", "depends_on"})
-_ADDRESS_ATTRIBUTES: Final[dict[str, frozenset[str]]] = {
+_ADDRESS_ATTRIBUTES: Final[Mapping[str, frozenset[str]]] = {
     "moved": frozenset({"from", "to"}),
     "removed": frozenset({"from"}),
     "import": frozenset({"to"}),

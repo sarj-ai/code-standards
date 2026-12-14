@@ -77,7 +77,7 @@ _BUILTIN_EXCEPTION_TYPES = frozenset(
 )
 
 
-class _TypeBranch(NamedTuple):
+class TypeBranch(NamedTuple):
     subject: str
     types: frozenset[str]
 
@@ -249,8 +249,8 @@ def _validated_branches(
     candidates: list[ast.If],
     subject: str,
     imports: ImportIndex,
-) -> list[tuple[ast.If, _TypeBranch, bool]] | None:
-    branches: list[tuple[ast.If, _TypeBranch, bool]] = []
+) -> list[tuple[ast.If, TypeBranch, bool]] | None:
+    branches: list[tuple[ast.If, TypeBranch, bool]] = []
     for statement in candidates:
         branch = _type_branch(statement.test, imports)
         if branch is None or branch.subject != subject:
@@ -290,7 +290,7 @@ def _nested_statement_lists(body: list[ast.stmt]) -> tuple[list[ast.stmt], ...]:
 
 
 def _is_classifier(
-    branches: list[tuple[ast.If, _TypeBranch, bool]],
+    branches: list[tuple[ast.If, TypeBranch, bool]],
     statements: list[ast.stmt],
     fallback_index: int,
 ) -> bool:
@@ -313,7 +313,7 @@ def _is_classifier(
     return len(seen) >= _MIN_TYPE_BRANCHES
 
 
-def _type_branch(test: ast.expr, imports: ImportIndex) -> _TypeBranch | None:
+def _type_branch(test: ast.expr, imports: ImportIndex) -> TypeBranch | None:
     if not (
         isinstance(test, ast.Call)
         and isinstance(test.func, ast.Name)
@@ -324,7 +324,7 @@ def _type_branch(test: ast.expr, imports: ImportIndex) -> _TypeBranch | None:
     ):
         return None
     types = _exception_type_references(test.args[1], imports)
-    return _TypeBranch(test.args[0].id, types) if types else None
+    return TypeBranch(test.args[0].id, types) if types else None
 
 
 def _exception_type_references(expression: ast.expr, imports: ImportIndex) -> frozenset[str] | None:

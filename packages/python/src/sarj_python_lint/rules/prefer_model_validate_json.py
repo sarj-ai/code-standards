@@ -23,10 +23,12 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_METHOD_REPLACEMENTS: Final[dict[str, str]] = {
+_METHOD_REPLACEMENTS: Final[Mapping[str, str]] = {
     "model_validate": "model_validate_json",
     "validate_python": "validate_json",
 }

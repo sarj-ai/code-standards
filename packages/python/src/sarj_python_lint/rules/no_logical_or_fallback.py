@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -31,7 +31,7 @@ type _ExprKey = tuple[str, ...]
 type _ScalarKind = Literal["int", "float", "Decimal", "bool"]
 
 _OR_WORD_RE: Final = re.compile(r"\bor\b")
-_FALSY_SCALARS: Final[dict[str, _ScalarKind]] = {
+_FALSY_SCALARS: Final[Mapping[str, _ScalarKind]] = {
     "builtins.int": "int",
     "builtins.float": "float",
     "builtins.bool": "bool",
@@ -55,7 +55,7 @@ _TRANSPARENT_CLASS_WRAPPERS: Final = frozenset(
 )
 _INIT_METHOD_NAMES: Final = frozenset({"__init__", "__post_init__"})
 _BINARY_OPERANDS: Final = 2
-_FALSY_LABELS: Final[dict[_ScalarKind, str]] = {
+_FALSY_LABELS: Final[Mapping[_ScalarKind, str]] = {
     "int": "`0`",
     "float": "`0.0`",
     "Decimal": "`Decimal(0)`",
@@ -915,7 +915,7 @@ class _AnnotationIndex:
         self._raw_classes[cls] = info
         return info
 
-    def _ensure_fn_raw(self, fn: _FunctionNode) -> dict[str, _RawAnnotation]:
+    def _ensure_fn_raw(self, fn: _FunctionNode) -> Mapping[str, _RawAnnotation]:
         if (cached := self._fn_raw.get(fn)) is not None:
             return cached
         raw: dict[str, _RawAnnotation] = {

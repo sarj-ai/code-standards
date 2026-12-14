@@ -27,7 +27,7 @@ _DYNAMIC_MEMBERS = frozenset(
         "f_builtins",
     }
 )
-_MODULE_APIS: Final[dict[str, frozenset[str]]] = {
+_MODULE_APIS: Final[Mapping[str, frozenset[str]]] = {
     "sys": frozenset({"modules", "_getframe"}),
     "inspect": frozenset({"currentframe"}),
     "importlib": frozenset({"import_module"}),

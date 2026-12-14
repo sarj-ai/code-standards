@@ -30,7 +30,7 @@ type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 _MAX_BRANCH_DEPTH = 32
 _PRIMITIVES = frozenset({"str", "int", "float", "bool", "bytes", "complex"})
-_MUTATORS: Final[dict[_Kind, frozenset[str]]] = {
+_MUTATORS: Final[Mapping[_Kind, frozenset[str]]] = {
     "list": frozenset(
         {
             "append",
@@ -70,7 +70,7 @@ _MUTATORS: Final[dict[_Kind, frozenset[str]]] = {
         }
     ),
 }
-_OPERATOR_WRITES: Final[dict[str, tuple[frozenset[_Kind], int]]] = {
+_OPERATOR_WRITES: Final[Mapping[str, tuple[frozenset[_Kind], int]]] = {
     "operator.setitem": (frozenset({"list", "dict"}), 3),
     "operator.delitem": (frozenset({"list", "dict"}), 2),
     "operator.iadd": (frozenset({"list"}), 2),
@@ -81,7 +81,7 @@ _OPERATOR_WRITES: Final[dict[str, tuple[frozenset[_Kind], int]]] = {
     "operator.ixor": (frozenset({"set"}), 2),
     "operator.ior": (frozenset({"dict", "set"}), 2),
 }
-_IDENTITY_ARGUMENTS: Final[dict[str, int]] = {
+_IDENTITY_ARGUMENTS: Final[Mapping[str, int]] = {
     "typing.cast": 1,
     "typing.assert_type": 0,
     "typing_extensions.cast": 1,

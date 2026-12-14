@@ -33,6 +33,7 @@ from sarj_sql_lint.rules._column_contracts import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
 
@@ -48,7 +49,7 @@ _NULLABILITY_CLAUSE = re.compile(r"required|optional", re.IGNORECASE | re.ASCII)
 _POSITIVE = re.compile(r"(?:must\s+be\s+)?(?:strictly\s+)?positive", re.IGNORECASE | re.ASCII)
 _NONNEGATIVE = re.compile(r"(?:must\s+be\s+)?non[ -]?negative", re.IGNORECASE | re.ASCII)
 _INTERVAL_VALUE = re.compile(rf"\s*({_NUMBER})\s*([A-Za-z]+)\s*", re.ASCII)
-_SECONDS: Final[dict[str, Decimal]] = {
+_SECONDS: Final[Mapping[str, Decimal]] = {
     "ms": Decimal("0.001"),
     "millisecond": Decimal("0.001"),
     "milliseconds": Decimal("0.001"),
@@ -68,7 +69,7 @@ _SECONDS: Final[dict[str, Decimal]] = {
     "week": Decimal(604_800),
     "weeks": Decimal(604_800),
 }
-_INTEGER_BITS: Final[dict[str, int]] = {"SMALLINT": 16, "INT": 32, "BIGINT": 64}
+_INTEGER_BITS: Final[Mapping[str, int]] = {"SMALLINT": 16, "INT": 32, "BIGINT": 64}
 _INTEGERS = frozenset(_INTEGER_BITS)
 _NUMERIC = _INTEGERS | {"DECIMAL", "DOUBLE", "FLOAT"}
 

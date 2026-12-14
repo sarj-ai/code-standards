@@ -25,7 +25,7 @@ type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValu
 type JsonObject = dict[str, JsonValue]
 
 
-_PACKAGES: Final[dict[str, tuple[str, str]]] = {
+_PACKAGES: Final[Mapping[str, tuple[str, str]]] = {
     "oxfmt": ("oxfmt", "oxfmt"),
 }
 _OXFMT_ARGUMENT_COUNT: Final = 2
@@ -41,7 +41,7 @@ _SEMVER = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?
 REJECTED_EXIT_CODE: Final = 2
 _GENERIC_FAILURE: Final = "native byte bridge rejected its payload or execution\n"
 _NODE_PATH_FAILURE_PREFIX: Final = "native Node runtime path rejected: "
-_NODE_PATH_FAILURE_REASONS: Final[dict[str, str]] = {
+_NODE_PATH_FAILURE_REASONS: Final[Mapping[str, str]] = {
     "native Node runtime is absent from the callback environment": "Node is absent from the callback PATH",
     "native bridge runtime must be a canonical Node path": (
         "selected Node must resolve to a canonical node or node.exe file"
@@ -51,7 +51,7 @@ _NODE_PATH_FAILURE_REASONS: Final[dict[str, str]] = {
     "native bridge file changed while reading": "selected Node metadata changed while reading",
     "Node runtime identity changed during inspection": "selected Node identity changed during inspection",
 }
-_NODE_PATH_OS_FAILURE_REASONS: Final[dict[int, str]] = {
+_NODE_PATH_OS_FAILURE_REASONS: Final[Mapping[int, str]] = {
     errno.ENOENT: "selected Node filesystem entry is missing",
     errno.EACCES: "selected Node filesystem metadata is not accessible",
     errno.EPERM: "selected Node filesystem metadata access is not permitted",

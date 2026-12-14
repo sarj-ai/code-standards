@@ -16,7 +16,7 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_su
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
     from types import UnionType
 
@@ -38,7 +38,7 @@ _JSON = (
     "def projection(proof: Proof) -> JsonObject:\n"
     "    return JsonObject.model_validate(proof.model_dump(mode='json'))\n"
 )
-_DUMPS: Final[dict[str, str]] = {"model_validate": "model_dump", "model_validate_json": "model_dump_json"}
+_DUMPS: Final[Mapping[str, str]] = {"model_validate": "model_dump", "model_validate_json": "model_dump_json"}
 _SERIALIZER_OPTIONS: Final = frozenset(
     {"by_alias", "exclude_unset", "exclude_defaults", "exclude_none", "round_trip", "context", "serialize_as_any"}
 )

@@ -60,7 +60,7 @@ _COMPOUND_VARIANTS = "Model the allowed combinations with a nested type or varia
 _SIZED = frozenset({"str", "list", "tuple", "set", "frozenset", "dict", "Sequence", "Mapping", "AbstractSet"})
 _SELECTORS = ast.Is | ast.IsNot | ast.Eq | ast.NotEq | ast.In | ast.NotIn
 _ORDERS = ast.Lt | ast.LtE | ast.Gt | ast.GtE
-_HOOKS: Final[dict[str, str]] = {
+_HOOKS: Final[Mapping[str, str]] = {
     "field_validator": _FIELD,
     "validator": _FIELD,
     "model_validator": _CROSS_FIELD,

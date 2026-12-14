@@ -17,13 +17,15 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _BAD_REQUEST = 400
 _NOT_FOUND = 404
 _FOLDED = frozenset({_BAD_REQUEST, _NOT_FOUND})
-_STATUS_NAMES: Final[dict[str, int]] = {
+_STATUS_NAMES: Final[Mapping[str, int]] = {
     "BAD_REQUEST": _BAD_REQUEST,
     "HTTP_400_BAD_REQUEST": _BAD_REQUEST,
     "NOT_FOUND": _NOT_FOUND,

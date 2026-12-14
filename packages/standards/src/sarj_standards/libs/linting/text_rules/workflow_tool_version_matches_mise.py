@@ -16,7 +16,7 @@ from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, scala
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from yaml.nodes import Node
@@ -46,7 +46,7 @@ class _MiseFile(BaseModel):
     tools: dict[str, object] = {}
 
 
-_SETUP_INPUTS: Final[dict[str, _Setup]] = {
+_SETUP_INPUTS: Final[Mapping[str, _Setup]] = {
     "hashicorp/setup-terraform": _Setup("terraform_version", "terraform"),
     "terraform-linters/setup-tflint": _Setup("tflint_version", "tflint"),
     "astral-sh/setup-uv": _Setup("version", "uv"),

@@ -20,6 +20,8 @@ from sarj_python_lint.rules._suite_flow import previous_statements, statement_do
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -40,7 +42,7 @@ _MAX_GUARD_DEPTH: Final = 4
 _TWO_PARTS: Final = 2
 _MIN_NEG_OUT_OF_RANGE: Final = -2
 _MAXSPLIT_ARG_COUNT: Final = 2
-_FLIP_OP: Final[dict[type[ast.cmpop], type[ast.cmpop]]] = {
+_FLIP_OP: Final[Mapping[type[ast.cmpop], type[ast.cmpop]]] = {
     ast.Eq: ast.Eq,
     ast.Gt: ast.Lt,
     ast.GtE: ast.LtE,

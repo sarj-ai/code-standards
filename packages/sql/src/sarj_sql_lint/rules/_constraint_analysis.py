@@ -19,6 +19,12 @@ class Token(NamedTuple):
 type TableKey = tuple[str, ...]
 
 
+class Statement(NamedTuple):
+    tokens: list[Token]
+    start: int
+    section: int
+
+
 def migration_section_lines(source: str) -> tuple[int, ...]:
     return tuple(comment.line for comment in sql_comments(source) if not comment.block and _SECTION.match(comment.body))
 
