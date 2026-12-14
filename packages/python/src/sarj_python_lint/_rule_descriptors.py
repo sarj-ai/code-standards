@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-carrier-slot-compared-to-nominal"),
+        module="sarj_python_lint.rules.carrier_slot_comparison",
+        class_name="NoCarrierSlotComparedToNominal",
+        code="SARJ740",
+        description="Type a parameter or field with the NewType ID it is compared against instead of the bare carrier.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-nominal-route-parameter"),
         module="sarj_python_lint.rules.route_nominal_parameter",
         class_name="PreferNominalRouteParameter",
