@@ -797,6 +797,20 @@ def test_preserves_unrelated_ignores_and_unproven_exhaustiveness_calls(source: s
     assert _check(source) == []
 
 
+def test_only_reports_exhaustiveness_calls_spanning_an_argument_ignore() -> None:
+    source = """from typing import assert_never as unreachable
+
+other(value)  # pyright: ignore[reportArgumentType]
+unreachable(value)
+unreachable(
+    value,
+)  # pyright: ignore[reportArgumentType]
+"""
+    [finding] = _check(source)
+
+    assert (finding.code, finding.line) == ("SARJ032", 5)
+
+
 def test_warning_extension_does_not_weaken_existing_errors() -> None:
     source = f"""{_ENUM_PREAMBLE}
 from typing import assert_never

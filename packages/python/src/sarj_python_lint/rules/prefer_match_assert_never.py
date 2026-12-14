@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from bisect import bisect_left
 from dataclasses import dataclass
 from functools import cache
 from itertools import chain
@@ -283,17 +284,22 @@ def _suppressed_exhaustiveness_calls(context: PythonFileContext, code: str) -> l
     comments = scan_comments_or_none(context.source)
     if comments is None:
         return []
-    ignored_lines = {
+    ignored_lines = sorted(
         comment.line for comment in comments if not comment.standalone and _ignores_argument_type(comment.body)
-    }
+    )
+    if not ignored_lines:
+        return []
     findings: list[Diagnostic] = []
     for call in context.nodes(ast.Call):
-        if not context.imports.resolves(call.func, sources=_TYPING_SOURCES, symbol="assert_never"):
+        last_line = call.end_lineno or call.lineno
+        candidate = bisect_left(ignored_lines, call.lineno)
+        if (
+            candidate == len(ignored_lines)
+            or ignored_lines[candidate] > last_line
+            or not context.imports.resolves(call.func, sources=_TYPING_SOURCES, symbol="assert_never")
+        ):
             continue
-        call_lines = range(call.lineno, (call.end_lineno or call.lineno) + 1)
-        if not any(line in ignored_lines for line in call_lines):
-            continue
-        if any(context.suppressions.is_suppressed(line, code) for line in call_lines):
+        if any(context.suppressions.is_suppressed(line, code) for line in range(call.lineno, last_line + 1)):
             continue
         findings.append(
             Diagnostic(
