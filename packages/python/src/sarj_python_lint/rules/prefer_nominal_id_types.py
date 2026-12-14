@@ -34,7 +34,7 @@ from sarj_python_lint.rules._project_index import field_vote
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -166,7 +166,7 @@ class _BoundaryOwnership:
     def redundant(
         self,
         node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
-        roles: list[_IdRole],
+        roles: Sequence[_IdRole],
         *,
         has_original: bool,
     ) -> bool:
@@ -531,9 +531,9 @@ class PreferNominalIdTypes(ProjectRule):
     def _parameter_nominal_diagnostics(
         self,
         contracts: DeclaredContracts,
-        boundaries: list[_Function | ast.ClassDef],
+        boundaries: Sequence[_Function | ast.ClassDef],
         facts: _TypeFacts,
-        existing: list[Diagnostic],
+        existing: Sequence[Diagnostic],
     ) -> list[Diagnostic]:
         context = contracts.context
         path = context.path
@@ -575,7 +575,7 @@ class PreferNominalIdTypes(ProjectRule):
         return findings
 
     def _project_nominal_diagnostics(
-        self, contracts: DeclaredContracts, facts: _TypeFacts, existing: list[Diagnostic]
+        self, contracts: DeclaredContracts, facts: _TypeFacts, existing: Sequence[Diagnostic]
     ) -> list[Diagnostic]:
         context = contracts.context
         if is_test_path(context.path) or is_test_support_path(context.path) or "scripts" in context.path.parts:
@@ -589,7 +589,7 @@ class PreferNominalIdTypes(ProjectRule):
         ]
 
     def _declared_field_diagnostics(
-        self, contracts: DeclaredContracts, node: ast.ClassDef, facts: _TypeFacts, occupied: set[int]
+        self, contracts: DeclaredContracts, node: ast.ClassDef, facts: _TypeFacts, occupied: AbstractSet[int]
     ) -> Iterator[Diagnostic]:
         context = contracts.context
         project = contracts.project
@@ -677,9 +677,9 @@ class PreferNominalIdTypes(ProjectRule):
     def _additional_boundary_diagnostics(
         self,
         context: PythonFileContext,
-        boundaries: list[_AdditionalBoundary],
+        boundaries: Sequence[_AdditionalBoundary],
         facts: _TypeFacts,
-        existing: list[Diagnostic],
+        existing: Sequence[Diagnostic],
     ) -> list[Diagnostic]:
         imports = context.annotation_imports
         domains = facts.validated_roles or {}
@@ -713,7 +713,7 @@ class PreferNominalIdTypes(ProjectRule):
         return diagnostics
 
     def _return_warnings(
-        self, context: PythonFileContext, returns: list[tuple[_Function, str]], facts: _TypeFacts
+        self, context: PythonFileContext, returns: Sequence[tuple[_Function, str]], facts: _TypeFacts
     ) -> list[Diagnostic]:
         imports = context.annotation_imports
         diagnostics: list[Diagnostic] = []
@@ -740,9 +740,9 @@ class PreferNominalIdTypes(ProjectRule):
     def _canonical_role_diagnostics(
         self,
         context: PythonFileContext,
-        slots: list[_IdRole],
+        slots: Sequence[_IdRole],
         facts: _TypeFacts,
-        existing: list[Diagnostic],
+        existing: Sequence[Diagnostic],
     ) -> list[Diagnostic]:
         domains = facts.validated_roles or {}
         string_roles = facts.string_roles or {}
@@ -768,7 +768,7 @@ class PreferNominalIdTypes(ProjectRule):
             diagnostics.append(Diagnostic(context.path, line, col, self.code, message, severity=Severity.WARNING))
         return diagnostics
 
-    def _domain_diagnostics(self, context: PythonFileContext, existing: list[Diagnostic]) -> list[Diagnostic]:
+    def _domain_diagnostics(self, context: PythonFileContext, existing: Sequence[Diagnostic]) -> list[Diagnostic]:
         diagnostics: list[Diagnostic] = []
         path = context.path
         for argument, domains in context.domain_boundaries.required.items():
@@ -1080,7 +1080,7 @@ def _framework_field_boundary(
     return None
 
 
-def _superseded_by(existing: list[Diagnostic], field_findings: list[Diagnostic]) -> list[Diagnostic]:
+def _superseded_by(existing: Sequence[Diagnostic], field_findings: Sequence[Diagnostic]) -> list[Diagnostic]:
     errors = {finding.line for finding in field_findings if finding.severity is Severity.ERROR}
     occupied = {finding.line for finding in existing}
     return [finding for finding in existing if finding.line not in errors] + [
@@ -1159,7 +1159,7 @@ def _nested_routes(context: PythonFileContext) -> list[_Function]:
 
 
 def _named_returns(
-    tree: ast.Module, nested_routes: list[_Function], imports: ImportIndex, shadowed_names: frozenset[str]
+    tree: ast.Module, nested_routes: Sequence[_Function], imports: ImportIndex, shadowed_names: frozenset[str]
 ) -> list[tuple[_Function, str]]:
     functions = list(nested_routes)
     for node in tree.body:
@@ -1339,7 +1339,7 @@ def _role(
     return _IdRole(name=name, annotation=annotation, carrier=carrier)
 
 
-def _qualifying_roles(roles: list[_IdRole], *, established: dict[str, str] | None = None) -> list[_IdRole]:
+def _qualifying_roles(roles: Sequence[_IdRole], *, established: dict[str, str] | None = None) -> list[_IdRole]:
     by_shape: dict[str, list[_IdRole]] = {}
     for role in roles:
         by_shape.setdefault(role.carrier.shape, []).append(role)
@@ -1352,7 +1352,7 @@ def _qualifying_roles(roles: list[_IdRole], *, established: dict[str, str] | Non
     return [role for role in roles if role.carrier.shape in qualifying_shapes or _established_raw_id(role, established)]
 
 
-def _established_raw_id(role: _IdRole, established: dict[str, str] | None) -> bool:
+def _established_raw_id(role: _IdRole, established: Mapping[str, str] | None) -> bool:
     if not role.carrier.raw or established is None or not role.name.endswith(("_id", "_ids")):
         return False
     if established.get(role.name) == role.carrier.shape:
@@ -1379,7 +1379,7 @@ def _established_return_role(
     return role
 
 
-def _role_keys(roles: list[_IdRole]) -> set[tuple[str, str]]:
+def _role_keys(roles: Sequence[_IdRole]) -> set[tuple[str, str]]:
     return {(role.name, role.carrier.shape) for role in roles}
 
 
@@ -1445,7 +1445,7 @@ def _is_pydantic_wire_alias_call(value: ast.expr | None, imports: ImportIndex) -
 
 
 def _closed_string_message(
-    slot: _IdRole, candidates: list[StringDomain], focus_path: Path, context: PythonFileContext
+    slot: _IdRole, candidates: Sequence[StringDomain], focus_path: Path, context: PythonFileContext
 ) -> str | None:
     visible = [
         domain for domain in candidates if not domain.name.startswith("_") or domain.path in {context.path, focus_path}
@@ -1780,7 +1780,7 @@ def _collection_element(slice_node: ast.expr, wrapper: str) -> ast.expr | None:
     return None
 
 
-def _union_carrier(members: list[ast.expr], imports: ImportIndex, facts: _TypeFacts) -> _Carrier | None:
+def _union_carrier(members: Sequence[ast.expr], imports: ImportIndex, facts: _TypeFacts) -> _Carrier | None:
     carriers: list[_Carrier] = []
     for member in members:
         if _is_none(member):
@@ -1972,7 +1972,7 @@ def _imported_facts(
     return _TypeFacts(raw, nominal)
 
 
-def _requested_imports(local: str, symbol: str | None, needed: set[str]) -> dict[str, str]:
+def _requested_imports(local: str, symbol: str | None, needed: AbstractSet[str]) -> dict[str, str]:
     if symbol is not None:
         return {symbol: local} if local in needed else {}
     return {name.removeprefix(f"{local}."): name for name in needed if name.startswith(f"{local}.")}
@@ -2037,7 +2037,7 @@ def _boundary_annotations(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Cla
     return annotations
 
 
-def _boundary_message(roles: list[_IdRole], *, established: bool) -> str:
+def _boundary_message(roles: Sequence[_IdRole], *, established: bool) -> str:
     names = ", ".join(f"`{name}`" for name in dict.fromkeys(role.name for role in roles))
     if len(roles) == 1:
         return (
@@ -2077,7 +2077,7 @@ def _canonical_source(source: NominalSource, *, symbol: str = "NewType") -> bool
 
 
 def _canonical_roles(
-    sources: dict[str, NominalSource], resolved: dict[tuple[str, str | None], _TypeFacts]
+    sources: Mapping[str, NominalSource], resolved: Mapping[tuple[str, str | None], _TypeFacts]
 ) -> dict[str, str]:
     candidates: dict[str, list[str]] = {}
     for module, source in sources.items():
@@ -2121,7 +2121,7 @@ def _canonical_string_roles(sources: Iterable[NominalSource]) -> dict[str, list[
 
 
 def _canonical_validated_roles(
-    sources: dict[str, NominalSource], nominal_roles: dict[str, str]
+    sources: Mapping[str, NominalSource], nominal_roles: Mapping[str, str]
 ) -> dict[str, _ValidatedDomain]:
     candidates: dict[str, list[_ValidatedDomain | None]] = {}
     for source in sources.values():
@@ -2133,7 +2133,7 @@ def _canonical_validated_roles(
 
 
 def _validated_declarations(
-    source: NominalSource, nominal_roles: dict[str, str]
+    source: NominalSource, nominal_roles: Mapping[str, str]
 ) -> list[tuple[str, _ValidatedDomain | None]]:
     if not _has_validation_source(source) or source.tree is None:
         return []

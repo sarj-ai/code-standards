@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal, final, override
 
 from sarj_python_lint.rule_base import (
@@ -170,7 +171,9 @@ def _raw_result_diagnostics(context: PythonFileContext, code: str) -> list[Diagn
     return findings
 
 
-def _returned_aliases(context: PythonFileContext, facts: AnnotationOrigins, aliases: dict[str, ast.expr]) -> set[str]:
+def _returned_aliases(
+    context: PythonFileContext, facts: AnnotationOrigins, aliases: Mapping[str, ast.expr]
+) -> set[str]:
     used: set[str] = set()
     for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
         if function.returns is None:

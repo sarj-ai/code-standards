@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -280,7 +280,7 @@ def _build_diagnostic(node: ast.BoolOp, lhs: ast.expr, scalar_kind: _ScalarKind,
     )
 
 
-def _has_bool_disjunction_rhs(values: list[ast.expr]) -> bool:
+def _has_bool_disjunction_rhs(values: Sequence[ast.expr]) -> bool:
     return any(isinstance(value, ast.Compare | ast.BoolOp | ast.UnaryOp) for value in values)
 
 
@@ -313,7 +313,7 @@ class _CandidateCollector:
         self.candidates: list[_OrCandidate] = []
 
     def walk_block(
-        self, stmts: list[ast.stmt], ctx: _WalkContext, narrowed: frozenset[_ExprKey]
+        self, stmts: Sequence[ast.stmt], ctx: _WalkContext, narrowed: frozenset[_ExprKey]
     ) -> frozenset[_ExprKey]:
         cur = narrowed
         for stmt in stmts:
@@ -398,7 +398,7 @@ class _CandidateCollector:
 
     def _walk_assign(
         self,
-        targets: list[ast.expr],
+        targets: Sequence[ast.expr],
         value: ast.expr,
         ctx: _WalkContext,
         narrowed: frozenset[_ExprKey],
@@ -459,7 +459,7 @@ class _CandidateCollector:
         return post
 
     def _walk_with(
-        self, items: list[ast.withitem], body: list[ast.stmt], ctx: _WalkContext, narrowed: frozenset[_ExprKey]
+        self, items: Sequence[ast.withitem], body: Sequence[ast.stmt], ctx: _WalkContext, narrowed: frozenset[_ExprKey]
     ) -> frozenset[_ExprKey]:
         cur = narrowed
         for item in items:
@@ -493,7 +493,7 @@ class _CandidateCollector:
         return _invalidate_keys(narrowed, frozenset(all_mutated))
 
     def _walk_match(
-        self, subject: ast.expr, cases: list[ast.match_case], ctx: _WalkContext, narrowed: frozenset[_ExprKey]
+        self, subject: ast.expr, cases: Sequence[ast.match_case], ctx: _WalkContext, narrowed: frozenset[_ExprKey]
     ) -> frozenset[_ExprKey]:
         self._walk_expr(subject, ctx, narrowed, _PLAIN_EXPR)
         all_mutated: set[_ExprKey] = set()
@@ -717,7 +717,7 @@ class _CandidateCollector:
             self._walk_expr(kw.value, ctx, narrowed, _PLAIN_EXPR)
 
     def _walk_comprehensions(
-        self, gens: list[ast.comprehension], ctx: _WalkContext, narrowed: frozenset[_ExprKey]
+        self, gens: Sequence[ast.comprehension], ctx: _WalkContext, narrowed: frozenset[_ExprKey]
     ) -> _CompWalkResult:
         cur = narrowed
         bound: set[str] = set()
@@ -1115,7 +1115,7 @@ def _expand_typing_subscript(node: ast.Subscript, context: PythonFileContext) ->
             return _TypingExpansion(items=(node.slice,))
 
 
-def _choose_scalar_kind(scalar_kinds: set[_ScalarKind]) -> _ScalarKind | None:
+def _choose_scalar_kind(scalar_kinds: AbstractSet[_ScalarKind]) -> _ScalarKind | None:
     return next((candidate for candidate in _SCALAR_PRIORITY if candidate in scalar_kinds), None)
 
 
@@ -1215,7 +1215,7 @@ def _collect_class_defs(stmts: list[ast.stmt]) -> list[ast.ClassDef]:
     return found
 
 
-def _iter_fn_owned_stmts(stmts: list[ast.stmt]) -> Iterator[ast.stmt]:
+def _iter_fn_owned_stmts(stmts: Sequence[ast.stmt]) -> Iterator[ast.stmt]:
     for stmt in stmts:
         yield stmt
         match stmt:
@@ -1408,7 +1408,7 @@ def _none_compare(expr: ast.expr) -> _NoneCheck | None:
     return _NoneCheck(key, expects_none) if key is not None else None
 
 
-def _stmt_always_exits(stmts: list[ast.stmt]) -> bool:
+def _stmt_always_exits(stmts: Sequence[ast.stmt]) -> bool:
     for stmt in stmts:
         match stmt:
             case ast.Return() | ast.Raise() | ast.Break() | ast.Continue():
@@ -1446,7 +1446,7 @@ def _orelse_invalidates_key(orelse: list[ast.stmt], key: _ExprKey, orelse_mutate
     return bool(orelse) and not _stmt_always_exits(orelse) and _key_affected(key, orelse_mutated)
 
 
-def _body_assigns_non_none(stmts: list[ast.stmt], key: _ExprKey) -> bool:
+def _body_assigns_non_none(stmts: Sequence[ast.stmt], key: _ExprKey) -> bool:
     assigned = False
     for stmt in stmts:
         match stmt:
@@ -1463,7 +1463,9 @@ def _body_assigns_non_none(stmts: list[ast.stmt], key: _ExprKey) -> bool:
     return assigned
 
 
-def _if_branch_assignment_state(body: list[ast.stmt], orelse: list[ast.stmt], key: _ExprKey, *, current: bool) -> bool:
+def _if_branch_assignment_state(
+    body: Sequence[ast.stmt], orelse: Sequence[ast.stmt], key: _ExprKey, *, current: bool
+) -> bool:
     if (
         orelse
         and (_body_assigns_non_none(body, key) or _stmt_always_exits(body))
@@ -1498,7 +1500,7 @@ def _target_keys(target: ast.expr) -> frozenset[_ExprKey]:
             return frozenset()
 
 
-def _targets_keys(targets: list[ast.expr]) -> frozenset[_ExprKey]:
+def _targets_keys(targets: Sequence[ast.expr]) -> frozenset[_ExprKey]:
     if len(targets) == 1:
         return _target_keys(targets[0])
     found: set[_ExprKey] = set()
@@ -1507,11 +1509,11 @@ def _targets_keys(targets: list[ast.expr]) -> frozenset[_ExprKey]:
     return frozenset(found)
 
 
-def _block_mutated_if_needed(stmts: list[ast.stmt], narrowed: frozenset[_ExprKey]) -> frozenset[_ExprKey]:
+def _block_mutated_if_needed(stmts: Sequence[ast.stmt], narrowed: frozenset[_ExprKey]) -> frozenset[_ExprKey]:
     return _assigned_keys_in_block(stmts) if narrowed else frozenset()
 
 
-def _assigned_keys_in_block(stmts: list[ast.stmt]) -> frozenset[_ExprKey]:
+def _assigned_keys_in_block(stmts: Sequence[ast.stmt]) -> frozenset[_ExprKey]:
     mutated: set[_ExprKey] = set()
     for stmt in _iter_fn_owned_stmts(stmts):
         _record_mutated_keys(stmt, mutated)

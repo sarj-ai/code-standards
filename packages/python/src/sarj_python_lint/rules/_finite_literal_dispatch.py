@@ -11,7 +11,7 @@ from sarj_python_lint.rules._suite_flow import literal_truth, previous_statement
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -93,7 +93,7 @@ def _terminal_partition(node: ast.If, context: PythonFileContext) -> bool:
     return following is not None and not _same_statements(node.body, [following])
 
 
-def _same_statements(first: list[ast.stmt], second: list[ast.stmt]) -> bool:
+def _same_statements(first: Sequence[ast.stmt], second: Sequence[ast.stmt]) -> bool:
     try:
         return [ast.dump(statement) for statement in first] == [ast.dump(statement) for statement in second]
     except RecursionError:
@@ -273,7 +273,7 @@ def _guard_survivors(
 
 
 def _branch_survivors(
-    body: list[ast.stmt],
+    body: Sequence[ast.stmt],
     subject: str,
     values: frozenset[_FiniteValue],
     context: PythonFileContext,
@@ -353,7 +353,7 @@ def _uses_subject(test: ast.AST, subject: str, context: PythonFileContext) -> bo
     )
 
 
-def _finite_values(items: list[ast.expr]) -> frozenset[_FiniteValue] | None:
+def _finite_values(items: Sequence[ast.expr]) -> frozenset[_FiniteValue] | None:
     values: set[_FiniteValue] = set()
     for item in items:
         value = _finite_value(item)
@@ -402,7 +402,9 @@ def _implicit_match_values(node: ast.Match, values: frozenset[_FiniteValue], con
     return False
 
 
-def rejecting_body(body: list[ast.stmt], boundary: ast.AST, context: PythonFileContext, depth: int = 0) -> bool | None:
+def rejecting_body(
+    body: Sequence[ast.stmt], boundary: ast.AST, context: PythonFileContext, depth: int = 0
+) -> bool | None:
     if depth >= _MAX_REJECTION_DEPTH:
         return None
     decisions = [_rejection_statement(statement, context, depth) for statement in body]
@@ -430,7 +432,11 @@ def rejecting_body(body: list[ast.stmt], boundary: ast.AST, context: PythonFileC
 
 
 def _unproven_body_rejection(
-    body: list[ast.stmt], decisions: list[bool | None], boundary: ast.AST, context: PythonFileContext, depth: int
+    body: Sequence[ast.stmt],
+    decisions: Sequence[bool | None],
+    boundary: ast.AST,
+    context: PythonFileContext,
+    depth: int,
 ) -> bool | None:
     if None not in decisions:
         return False

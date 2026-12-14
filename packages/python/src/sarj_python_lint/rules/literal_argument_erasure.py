@@ -1,5 +1,6 @@
 import ast
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
@@ -113,7 +114,7 @@ class _LiteralSources(_AnnotatedSources):
             return self._named(_Reference(owner, node, at or annotation), node.id, remaining - 1)
         return None
 
-    def _union(self, reference: _Reference, members: list[ast.expr], remaining: int) -> _Domain | None:
+    def _union(self, reference: _Reference, members: Sequence[ast.expr], remaining: int) -> _Domain | None:
         owner, _, at = reference
         present = [member for member in members if not _is_none(member)]
         parts = [self._domain(_Reference(owner, member, at), remaining) for member in present]
@@ -324,5 +325,5 @@ def _is_none(expression: ast.expr) -> bool:
     return isinstance(expression, ast.Constant) and expression.value is None
 
 
-def _literal_text(members: list[str]) -> str:
+def _literal_text(members: Sequence[str]) -> str:
     return "Literal[" + ", ".join(repr(member) for member in members) + "]"

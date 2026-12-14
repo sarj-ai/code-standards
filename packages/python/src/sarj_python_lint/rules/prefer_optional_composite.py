@@ -34,7 +34,7 @@ from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import p
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -200,7 +200,7 @@ def _model_diagnostics(model: ast.ClassDef, context: PythonFileContext, code: st
 
 
 def _supported_groups(
-    candidates: dict[str, dict[str, ast.AnnAssign]], evidence: tuple[set[str], ...]
+    candidates: Mapping[str, dict[str, ast.AnnAssign]], evidence: tuple[set[str], ...]
 ) -> Iterator[tuple[str, list[ast.AnnAssign]]]:
     for prefix, fields in candidates.items():
         for correlated in evidence:
@@ -228,7 +228,7 @@ def _correlated_fields(model: ast.ClassDef, context: PythonFileContext, names: s
     yield from _sql_correlations(model, context, names)
 
 
-def _guarded_arguments(call: ast.Call, context: PythonFileContext, names: set[str]) -> Iterator[set[str]]:
+def _guarded_arguments(call: ast.Call, context: PythonFileContext, names: AbstractSet[str]) -> Iterator[set[str]]:
     sources: dict[ast.AST, set[str]] = defaultdict(set)
     for keyword in call.keywords:
         if keyword.arg is None or keyword.arg not in names:
@@ -324,7 +324,7 @@ class _FieldRead:
 
 
 def _instance_field(
-    value: ast.expr, model: ast.ClassDef, context: PythonFileContext, names: set[str]
+    value: ast.expr, model: ast.ClassDef, context: PythonFileContext, names: AbstractSet[str]
 ) -> _FieldRead | None:
     match value:
         case ast.Attribute(value=ast.Name() as receiver, attr=name):
@@ -585,7 +585,7 @@ def _sql_fragment(node: ast.expr, context: PythonFileContext) -> str | None:
 
 
 def _joined_projections(
-    statement: exp.Select, names: set[str], updates: dict[tuple[str, ...], list[set[str]]]
+    statement: exp.Select, names: set[str], updates: Mapping[tuple[str, ...], list[set[str]]]
 ) -> Iterator[set[str]]:
     columns = _projected_columns(statement, names)
     for join in sql_children(statement, "joins"):
@@ -600,7 +600,7 @@ def _joined_projections(
             yield fields
 
 
-def _projected_columns(statement: exp.Select, names: set[str]) -> dict[str, exp.Column]:
+def _projected_columns(statement: exp.Select, names: AbstractSet[str]) -> dict[str, exp.Column]:
     columns: dict[str, exp.Column] = {}
     for projection in statement.selects:
         name = projection.alias_or_name
@@ -615,9 +615,9 @@ def _projected_columns(statement: exp.Select, names: set[str]) -> dict[str, exp.
 def _joined_write_fields(
     statement: exp.Select,
     keys: Iterator[exp.Column],
-    columns: dict[str, exp.Column],
+    columns: Mapping[str, exp.Column],
     fields: set[str],
-    updates: dict[tuple[str, ...], list[set[str]]],
+    updates: Mapping[tuple[str, ...], list[set[str]]],
 ) -> Iterator[set[str]]:
     for key in keys:
         anchors = {name for name, column in columns.items() if column.table == key.table and column.name == key.name}
@@ -642,9 +642,9 @@ def _outer_join_keys(join: exp.Join, alias: str) -> Iterator[exp.Column]:
 def _written_with_join_key(
     statement: exp.Select,
     outer: exp.Column,
-    projections: dict[str, exp.Column],
+    projections: Mapping[str, exp.Column],
     fields: set[str],
-    updates: dict[tuple[str, ...], list[set[str]]],
+    updates: Mapping[tuple[str, ...], list[set[str]]],
 ) -> Iterator[set[str]]:
     source = sql_child(statement, "from_")
     table = sql_child(source, "this") if source is not None else None
@@ -788,7 +788,7 @@ def _optional_annotation(
     )
 
 
-def _unshadowed_annotation(annotation: ast.expr, class_names: set[str]) -> ast.expr | None:
+def _unshadowed_annotation(annotation: ast.expr, class_names: AbstractSet[str]) -> ast.expr | None:
     parsed = AnnotationSemantics.parse(annotation)
     if parsed is None or any(isinstance(node, ast.Name) and node.id in class_names for node in ast.walk(parsed)):
         return None
@@ -848,14 +848,16 @@ def _nullable(annotation: ast.expr, context: PythonFileContext, *, seen: frozens
     )
 
 
-def _nullable_union(members: list[ast.expr], context: PythonFileContext, seen: frozenset[str]) -> bool:
+def _nullable_union(members: Sequence[ast.expr], context: PythonFileContext, seen: frozenset[str]) -> bool:
     return any(
         (isinstance(member, ast.Constant) and member.value is None) or _nullable(member, context, seen=seen)
         for member in members
     )
 
 
-def _required_names(model: ast.ClassDef, optional: list[ast.AnnAssign], context: PythonFileContext) -> frozenset[str]:
+def _required_names(
+    model: ast.ClassDef, optional: Sequence[ast.AnnAssign], context: PythonFileContext
+) -> frozenset[str]:
     optional_nodes = {id(member) for member in optional}
     class_names = scope_bound_names(model.body)
     required: set[str] = set()
@@ -917,7 +919,7 @@ def _metadata_annotation(
     return False
 
 
-def _field_groups(fields: list[ast.AnnAssign], required: frozenset[str]) -> dict[str, dict[str, ast.AnnAssign]]:
+def _field_groups(fields: Sequence[ast.AnnAssign], required: frozenset[str]) -> dict[str, dict[str, ast.AnnAssign]]:
     candidates: dict[str, dict[str, ast.AnnAssign]] = defaultdict(dict)
     for field in fields:
         if not isinstance(field.target, ast.Name):

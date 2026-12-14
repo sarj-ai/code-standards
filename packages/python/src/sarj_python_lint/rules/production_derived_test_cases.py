@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Container, Mapping
+    from collections.abc import Container, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -64,7 +64,7 @@ class _ImportedCollection(NamedTuple):
     symbol: str
 
 
-def _scope_binding_counts(statements: list[ast.stmt]) -> dict[str, int]:
+def _scope_binding_counts(statements: Sequence[ast.stmt]) -> dict[str, int]:
     counts: dict[str, int] = {}
     stack: list[ast.AST] = [*reversed(statements)]
     while stack:
@@ -103,7 +103,7 @@ def _node_binding_names(node: ast.AST) -> set[str]:
 
 def _imported_bindings(
     tree: ast.Module,
-    binding_counts: dict[str, int],
+    binding_counts: Mapping[str, int],
     path: Path,
     facts: FirstPartyFacts,
 ) -> dict[str, _ImportedCollection]:
@@ -144,7 +144,7 @@ def _is_membership_contract(name: str) -> bool:
     return not _MEMBERSHIP_TOKENS.isdisjoint(name.lower().split("_"))
 
 
-def _pytest_bindings(tree: ast.Module, binding_counts: dict[str, int]) -> _PytestBindings:
+def _pytest_bindings(tree: ast.Module, binding_counts: Mapping[str, int]) -> _PytestBindings:
     modules: set[str] = set()
     marks: set[str] = set()
     for node in tree.body:
@@ -247,7 +247,7 @@ def _collected_tests(tree: ast.Module) -> list[_CollectedTest]:
 def _independently_asserted_collections(
     tree: ast.Module,
     imported: Mapping[str, _ImportedCollection],
-    tests: list[_CollectedTest],
+    tests: Sequence[_CollectedTest],
 ) -> set[str]:
     expected = _independent_expected_bindings(tree.body, _scope_binding_counts(tree.body))
     asserted = _asserted_collections(tree.body, imported, expected, blocked=set(), proven_reads={})
@@ -290,7 +290,7 @@ def _independently_asserted_collections(
 
 
 def _captured_unchanged_defaults(
-    test: _CollectedTest, names: Container[str], bindings: dict[str, int]
+    test: _CollectedTest, names: Container[str], bindings: Mapping[str, int]
 ) -> dict[str, tuple[int, int]]:
     function = test.function
     defaults = list(zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True))
@@ -311,7 +311,7 @@ def _captured_unchanged_defaults(
 def _direct_production_reimports(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     imported: Mapping[str, _ImportedCollection],
-    bindings: dict[str, int],
+    bindings: Mapping[str, int],
 ) -> dict[str, tuple[int, int]]:
     proven: dict[str, tuple[int, int]] = {}
     for statement in function.body:
@@ -329,7 +329,7 @@ def _direct_production_reimports(
     return proven
 
 
-def _local_expected_bindings(function: ast.FunctionDef | ast.AsyncFunctionDef, bindings: dict[str, int]) -> set[str]:
+def _local_expected_bindings(function: ast.FunctionDef | ast.AsyncFunctionDef, bindings: Mapping[str, int]) -> set[str]:
     expected = _independent_expected_bindings(function.body, bindings)
     reads = Counter(
         node.id for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
@@ -345,7 +345,7 @@ def _local_expected_bindings(function: ast.FunctionDef | ast.AsyncFunctionDef, b
 
 
 def _asserted_collections(
-    statements: list[ast.stmt],
+    statements: Sequence[ast.stmt],
     imported: Mapping[str, _ImportedCollection],
     expected: set[str],
     *,
@@ -370,7 +370,7 @@ def _asserted_collections(
     return asserted
 
 
-def _independent_expected_bindings(statements: list[ast.stmt], binding_counts: dict[str, int]) -> set[str]:
+def _independent_expected_bindings(statements: Sequence[ast.stmt], binding_counts: Mapping[str, int]) -> set[str]:
     return {
         target.id
         for statement in statements
@@ -385,7 +385,7 @@ def _assignment_targets(statement: ast.Assign | ast.AnnAssign) -> list[ast.expr]
     return statement.targets if isinstance(statement, ast.Assign) else [statement.target]
 
 
-def _is_independent_expected(node: ast.expr, expected: set[str]) -> bool:
+def _is_independent_expected(node: ast.expr, expected: AbstractSet[str]) -> bool:
     return (isinstance(node, ast.Name) and node.id in expected) or _is_literal_table(node)
 
 
@@ -529,7 +529,7 @@ class ProductionDerivedTestCases(Rule):
         return findings
 
 
-def _collect_pytest_modules(node: ast.Import, binding_counts: dict[str, int], modules: set[str]) -> None:
+def _collect_pytest_modules(node: ast.Import, binding_counts: Mapping[str, int], modules: set[str]) -> None:
     modules.update(
         local
         for alias in node.names

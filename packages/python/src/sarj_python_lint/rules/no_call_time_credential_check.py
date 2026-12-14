@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, final, override
 
@@ -247,7 +248,7 @@ def _constructor(call: ast.Call) -> bool:
     return name is not None and (name == "cls" or name[:1].isupper())
 
 
-def _uses(expression: ast.expr, chain: ast.expr, names: set[str]) -> bool:
+def _uses(expression: ast.expr, chain: ast.expr, names: AbstractSet[str]) -> bool:
     shape = ast.dump(chain)
     return any(
         (isinstance(node, ast.Name) and node.id in names)
@@ -256,7 +257,7 @@ def _uses(expression: ast.expr, chain: ast.expr, names: set[str]) -> bool:
     )
 
 
-def _kept(parent: ast.AST | None, call: ast.Call, returned: set[str]) -> bool:
+def _kept(parent: ast.AST | None, call: ast.Call, returned: AbstractSet[str]) -> bool:
     match parent:
         case ast.Return():
             return True

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, final, override
 
@@ -529,7 +530,7 @@ class _OutcomeCalls:
     def _expanded_members(
         self,
         reference: _Reference,
-        children: list[ast.expr],
+        children: Sequence[ast.expr],
         seen: frozenset[tuple[Path, str]],
         depth: int,
     ) -> list[_Reference] | None:
@@ -595,7 +596,7 @@ class _OutcomeCalls:
         alias = provider.annotation_semantics.aliases.get(symbol.name)
         return _Reference(provider, alias) if alias is not None else None
 
-    def _tagged(self, members: list[_Reference]) -> bool:
+    def _tagged(self, members: Sequence[_Reference]) -> bool:
         if len(members) < _MIN_VARIANTS or len(members) > _MAX_DEPTH:
             return False
         variants = [self._record(member) for member in members]
@@ -822,7 +823,7 @@ def _reference_binding(context: PythonFileContext, expression: ast.expr, anchor:
     return binding if isinstance(binding, ast.alias | ast.ClassDef | ast.Name) else None
 
 
-def _disjoint(domains: list[frozenset[_Tag]]) -> bool:
+def _disjoint(domains: Sequence[frozenset[_Tag]]) -> bool:
     seen: set[_Tag] = set()
     for domain in domains:
         if not seen.isdisjoint(domain):

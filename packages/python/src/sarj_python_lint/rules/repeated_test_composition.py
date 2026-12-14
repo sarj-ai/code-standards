@@ -30,7 +30,7 @@ from sarj_python_lint.rules._test_composition import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -234,7 +234,7 @@ def _subject_called(context: PythonFileContext, function: Function, call: ast.Ca
 
 
 def _client_key(
-    context: PythonFileContext, call: ast.Call, aliases: dict[str, ast.expr], blocked: frozenset[str]
+    context: PythonFileContext, call: ast.Call, aliases: Mapping[str, ast.expr], blocked: frozenset[str]
 ) -> str | None:
     parent = context.parents.get(call)
     if (
@@ -263,7 +263,7 @@ def _client_key(
 
 
 def _transport_options(
-    context: PythonFileContext, transport: ast.expr, aliases: dict[str, ast.expr], blocked: frozenset[str]
+    context: PythonFileContext, transport: ast.expr, aliases: Mapping[str, ast.expr], blocked: frozenset[str]
 ) -> list[tuple[str, str]] | None:
     if not isinstance(transport, ast.Call):
         return None

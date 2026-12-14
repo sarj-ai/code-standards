@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
@@ -32,8 +33,6 @@ from sarj_python_lint.rules._value_models import stable_native, value_model
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import DiagnosticSeverity
     from sarj_python_lint.rules._imports import ImportIndex
@@ -509,7 +508,7 @@ class _Checker:
             if value_model(model, self.contracts, include_settings=True, include_typing_records=True)
         ]
 
-    def _bounded_columns(self, models: list[DeclaredClass], unit: SourceUnit) -> dict[str, str]:
+    def _bounded_columns(self, models: Sequence[DeclaredClass], unit: SourceUnit) -> dict[str, str]:
         columns: dict[str, str] = {}
         for model in models:
             for name, field in self.contracts.model_fields(model).items():
@@ -517,7 +516,7 @@ class _Checker:
                     columns.setdefault(name, model.declaration.name)
         return columns
 
-    def _bare_fields(self, models: list[DeclaredClass]) -> list[ast.AnnAssign]:
+    def _bare_fields(self, models: Sequence[DeclaredClass]) -> list[ast.AnnAssign]:
         return [
             field
             for model in models

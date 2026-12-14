@@ -24,7 +24,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -140,7 +140,7 @@ class NoPositionalPsycopgRowEscape(Rule):
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
 
     def _cursor_diagnostic(
-        self, path: Path, cursor: _Cursor, imports: ImportIndex, shadowed: frozenset[str], source_lines: list[str]
+        self, path: Path, cursor: _Cursor, imports: ImportIndex, shadowed: frozenset[str], source_lines: Sequence[str]
     ) -> Diagnostic | None:
         for fetch in _escaping_fetches(cursor.body, cursor.name):
             shape = _cursor_shape(cursor, fetch, imports, shadowed)
@@ -197,7 +197,7 @@ def _class_connection_attributes(tree: ast.Module, imports: ImportIndex) -> dict
 def _initializer_connection_shapes(
     cls: ast.ClassDef,
     init: ast.FunctionDef | ast.AsyncFunctionDef,
-    parameters: dict[str, ast.expr],
+    parameters: Mapping[str, ast.expr],
     properties: frozenset[str],
     imports: ImportIndex,
     *,
@@ -304,11 +304,11 @@ def _initial_bindings(function: ast.FunctionDef | ast.AsyncFunctionDef, imports:
 
 
 def _walk_cursors(
-    statements: list[ast.stmt],
+    statements: Sequence[ast.stmt],
     owner: ast.ClassDef | None,
     *,
     imports: ImportIndex,
-    visible: dict[str, _Shape],
+    visible: Mapping[str, _Shape],
     class_attrs: dict[tuple[int, str], _Shape],
     invalidated_attrs: frozenset[str],
     shadowed: frozenset[str],
@@ -360,7 +360,7 @@ def _context_cursor(
     imports: ImportIndex,
     nested: dict[str, _Shape],
     *,
-    class_attrs: dict[tuple[int, str], _Shape],
+    class_attrs: Mapping[tuple[int, str], _Shape],
     current_invalidated: set[str],
     shadowed: frozenset[str],
 ) -> Iterator[_Cursor]:
@@ -509,7 +509,7 @@ def _child_statement_blocks(statement: ast.stmt) -> Iterator[list[ast.stmt]]:
 def _connection_context_shape(
     expression: ast.expr,
     imports: ImportIndex,
-    visible: dict[str, _Shape],
+    visible: Mapping[str, _Shape],
     shadowed: frozenset[str],
 ) -> _Shape | None:
     call = _as_call(expression)
@@ -548,9 +548,9 @@ def _connect_call_shape(call: ast.Call, imports: ImportIndex, shadowed: frozense
 def _receiver_shape(
     receiver: ast.expr,
     owner: ast.ClassDef | None,
-    visible: dict[str, _Shape],
-    class_attrs: dict[tuple[int, str], _Shape],
-    invalidated_attrs: set[str],
+    visible: Mapping[str, _Shape],
+    class_attrs: Mapping[tuple[int, str], _Shape],
+    invalidated_attrs: AbstractSet[str],
 ) -> _Shape:
     if isinstance(receiver, ast.Name):
         return visible.get(receiver.id, _Shape.UNKNOWN)
@@ -688,7 +688,7 @@ def _setattr_row_factory_target(call: ast.Call) -> str | None:
             return None
 
 
-def _escaping_fetches(body: list[ast.stmt], cursor: str) -> list[ast.Call]:
+def _escaping_fetches(body: Sequence[ast.stmt], cursor: str) -> list[ast.Call]:
     nodes = list(_scope_nodes(body, stop_rebinding=cursor))
     fetches = [node for node in nodes if isinstance(node, ast.Call) and _fetch_cursor(node) == cursor]
     if not fetches:
@@ -707,7 +707,7 @@ class _Flow:
     falls_through: bool = True
 
 
-def _flow_block(statements: list[ast.stmt], cursor: str, incoming: dict[str, _OriginSet]) -> _Flow:
+def _flow_block(statements: Sequence[ast.stmt], cursor: str, incoming: Mapping[str, _OriginSet]) -> _Flow:
     flow = _Flow(dict(incoming), set())
     for statement in statements:
         for mutated in _statement_mutation_roots(statement):
@@ -814,7 +814,7 @@ def _flow_context(statement: ast.With | ast.AsyncWith, cursor: str, flow: _Flow)
         flow.origins = branch.origins
 
 
-def _value_origins(value: ast.expr | None, state: dict[str, _OriginSet], cursor: str) -> _OriginSet:
+def _value_origins(value: ast.expr | None, state: Mapping[str, _OriginSet], cursor: str) -> _OriginSet:
     unwrapped = _strip_await(value)
     match unwrapped:
         case ast.Call() if _fetch_cursor(unwrapped) == cursor:

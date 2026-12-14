@@ -21,7 +21,7 @@ from sarj_python_lint.rules._sql import POSTGRES_UNQUOTED_IDENTIFIER, sql_string
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -113,11 +113,11 @@ def _tokens_with_depth(sql: str) -> list[_SqlToken]:
     return tokens
 
 
-def _is_keyword(tokens: list[_SqlToken], index: int, keyword: str) -> bool:
+def _is_keyword(tokens: Sequence[_SqlToken], index: int, keyword: str) -> bool:
     return tokens[index].value == keyword and (index == 0 or tokens[index - 1].value != ".")
 
 
-def _is_projection_star(tokens: list[_SqlToken], star_index: int, context: _Projection) -> bool:
+def _is_projection_star(tokens: Sequence[_SqlToken], star_index: int, context: _Projection) -> bool:
     previous = tokens[star_index - 1].value if star_index else ""
     return (
         previous in {".", ","}

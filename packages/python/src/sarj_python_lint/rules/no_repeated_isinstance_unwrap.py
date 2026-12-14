@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -235,7 +236,7 @@ def _unwrap_receiver(expression: ast.IfExp, facts: AnnotationOrigins) -> ast.Nam
             return None
 
 
-def _client_parameter(receiver: ast.Name, facts: AnnotationOrigins, packages: set[str]) -> bool:
+def _client_parameter(receiver: ast.Name, facts: AnnotationOrigins, packages: AbstractSet[str]) -> bool:
     parameter = facts.binding(receiver.id, receiver)
     if not isinstance(parameter, ast.arg) or parameter.annotation is None:
         return False

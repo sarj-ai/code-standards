@@ -22,7 +22,7 @@ from sarj_python_lint.rules._suite_flow import statement_dominates
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -134,7 +134,7 @@ class NoModelFieldsSetMerge(Rule):
         ]
 
 
-def _diagnostic(context: PythonFileContext, matches: dict[ast.Compare, str]) -> Diagnostic:
+def _diagnostic(context: PythonFileContext, matches: Mapping[ast.Compare, str]) -> Diagnostic:
     first = min(matches, key=lambda node: (node.lineno, node.col_offset))
     fields = ", ".join(f"`{name}`" for name in sorted(set(matches.values())))
     return Diagnostic(
@@ -319,7 +319,7 @@ def _assignment(statement: ast.stmt) -> tuple[ast.expr, ast.expr] | None:
             return None
 
 
-def _guarded_write(statement: ast.stmt, field: _Field, previous: list[ast.stmt], function: Function) -> bool:
+def _guarded_write(statement: ast.stmt, field: _Field, previous: Sequence[ast.stmt], function: Function) -> bool:
     if isinstance(statement, ast.Return):
         return statement.value is not None and _copies_incoming(statement.value, field)
     if (assignment := _assignment(statement)) is None:
@@ -345,7 +345,7 @@ def _copies_incoming(value: ast.expr, field: _Field) -> bool:
     return any(field.is_incoming(item) for update in _copy_updates(value) for item in update.values)
 
 
-def _initialized_from_field(target: ast.Name, previous: list[ast.stmt], field: _Field) -> bool:
+def _initialized_from_field(target: ast.Name, previous: Sequence[ast.stmt], field: _Field) -> bool:
     for statement in reversed(previous):
         if (assignment := _assignment(statement)) is not None and ast.compare(target, assignment[0]):
             return field.is_incoming(assignment[1])

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
@@ -318,7 +319,9 @@ def _always_fails(stmt: ast.stmt) -> bool:
     return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and _called_method(stmt.value) == _FAIL
 
 
-def _tautologies(tree: ast.Module, exempt: set[ast.AST], *, node_index: NodeIndex | None = None) -> list[_Tautology]:
+def _tautologies(
+    tree: ast.Module, exempt: AbstractSet[ast.AST], *, node_index: NodeIndex | None = None
+) -> list[_Tautology]:
     found: list[_Tautology] = []
     for node in walk_ast(tree, index=node_index):
         if not isinstance(node, ast.Assert) or node in exempt:

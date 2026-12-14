@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Set as AbstractSet
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -256,7 +257,7 @@ def _dotted_tail(node: ast.expr) -> str | None:
 
 
 def _collect_injected_fields(
-    init: ast.FunctionDef | ast.AsyncFunctionDef, collaborator_parameters: set[str], fields: set[str]
+    init: ast.FunctionDef | ast.AsyncFunctionDef, collaborator_parameters: AbstractSet[str], fields: set[str]
 ) -> None:
     for statement in init.body:
         if not isinstance(statement, (ast.Assign, ast.AnnAssign)):

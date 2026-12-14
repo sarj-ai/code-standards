@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 import json
 from typing import TypeIs
 
@@ -13,7 +14,7 @@ def parse_json(text: str) -> object:
 
 
 def _unique_pairs[T](  # sarj-noqa: SARJ760 -- sarj-python-lint cannot depend on code-standards.
-    pairs: list[tuple[str, T]],
+    pairs: Sequence[tuple[str, T]],
 ) -> dict[str, T]:
     result: dict[str, T] = {}
     for key, value in pairs:

@@ -23,7 +23,7 @@ from sarj_python_lint.rules.no_analytical_aggregation_in_postgres_store import a
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Set as AbstractSet
     from pathlib import Path
 
     from sqlglot import exp
@@ -208,8 +208,8 @@ def _visible_constructors(
     owner: ast.AST,
     imports: frozenset[_ConstructorImport],
     parents: Mapping[ast.AST, ast.AST],
-    binding_counts: dict[tuple[int, str], int],
-    wildcard_scopes: set[int],
+    binding_counts: Mapping[tuple[int, str], int],
+    wildcard_scopes: AbstractSet[int],
 ) -> frozenset[str]:
     scope_chain: list[int] = []
     current = owner

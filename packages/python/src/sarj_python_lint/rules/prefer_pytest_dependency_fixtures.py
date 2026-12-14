@@ -40,7 +40,7 @@ from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import fixture_dec
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Mapping
+    from collections.abc import Collection, Iterator, Mapping, Set as AbstractSet
 
     from sarj_python_lint.rules._project_index import SourceUnit, SymbolRef
     from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import FixtureDeclaration
@@ -310,7 +310,7 @@ class PreferPytestDependencyFixtures(ProjectRule):
         return self._fixture_diagnostics(context, hits, errors)
 
     def _fixture_diagnostics(
-        self, context: PythonFileContext, hits: set[ast.expr], errors: set[ast.Name]
+        self, context: PythonFileContext, hits: AbstractSet[ast.expr], errors: AbstractSet[ast.Name]
     ) -> list[Diagnostic]:
         return [
             Diagnostic(
@@ -329,7 +329,7 @@ class PreferPytestDependencyFixtures(ProjectRule):
 def _shared_module_collaborators(
     context: PythonFileContext,
     contracts: DeclaredContracts,
-    hits: set[ast.expr],
+    hits: AbstractSet[ast.expr],
     functions: Collection[ast.FunctionDef | ast.AsyncFunctionDef],
 ) -> set[ast.Name]:
     inventory = context.binding_inventory
@@ -497,7 +497,7 @@ def _borrowed_fixture_owner(
     context: PythonFileContext,
     contracts: DeclaredContracts,
     requested: Collection[ast.arg],
-    parametrized: set[str],
+    parametrized: AbstractSet[str],
 ) -> ast.arg | None:
     if len(call.args) != 1 or call.keywords:
         return None
@@ -824,7 +824,7 @@ def _call_dependencies(
     call: ast.Call,
     context: PythonFileContext,
     contracts: DeclaredContracts,
-    aliases: dict[str, ast.expr],
+    aliases: Mapping[str, ast.expr],
     consumers: dict[SymbolRef, _FunctionConsumer | None],
 ) -> Iterator[ast.expr]:
     spec = constructor(context, call.func, contracts.project, minimum_collaborators=1)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -551,7 +552,7 @@ class _AnnotatedSources:
         return None if list_element else _Contract(_Reference(owner, node, at), optional=False)
 
     def _union_contract(
-        self, owner: PythonFileContext, members: list[ast.expr], at: ast.expr, remaining: int
+        self, owner: PythonFileContext, members: Sequence[ast.expr], at: ast.expr, remaining: int
     ) -> _Contract | None:
         non_none = [member for member in members if not _is_none(member)]
         if len(non_none) != 1 or (contract := self._contract(_Reference(owner, non_none[0], at), remaining)) is None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -33,7 +34,7 @@ def constraint_fix(
     return (Fix(title, AutofixPolicy.SAFE, python_source_hash(context.source), edits),)
 
 
-def _spans_source(node: ast.Name, lines: list[str]) -> bool:
+def _spans_source(node: ast.Name, lines: Sequence[str]) -> bool:
     if node.end_lineno != node.lineno or node.end_col_offset is None or not 0 < node.lineno <= len(lines):
         return False
     return lines[node.lineno - 1].encode("utf-8")[node.col_offset : node.end_col_offset] == node.id.encode("utf-8")
@@ -58,7 +59,7 @@ def _edits(
     return (_replace(rewrite.primitive, name), _span(_end(previous), _end(call), ""))
 
 
-def _keyword_removal(keyword: ast.keyword, others: list[ast.expr | ast.keyword]) -> TextEdit:
+def _keyword_removal(keyword: ast.keyword, others: Sequence[ast.expr | ast.keyword]) -> TextEdit:
     following = [item for item in others if _start(item) > _start(keyword)]
     if following:
         return _span(_start(keyword), _start(following[0]), "")

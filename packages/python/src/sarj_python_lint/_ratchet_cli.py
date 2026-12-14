@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed local Ruff introspection only
@@ -113,7 +114,7 @@ def _run(args: _Options) -> int:
     return _report_gate(measurement, baseline, packages)
 
 
-def _report_gate(measurement: Measurement, baseline: Baseline, packages: list[str]) -> int:
+def _report_gate(measurement: Measurement, baseline: Baseline, packages: Sequence[str]) -> int:
     sys.stdout.write(
         f"{measurement.total} suppressions across {len(measurement.codes)} codes "
         f"in {len(packages)} package(s) (baseline total {sum(baseline.codes.values())})\n"
@@ -242,7 +243,7 @@ def _update(
     measurement: Measurement,
     baseline: Baseline,
     baseline_path: Path,
-    packages: list[str],
+    packages: Sequence[str],
     *,
     allow_increase: bool,
 ) -> int:

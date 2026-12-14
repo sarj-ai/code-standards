@@ -24,7 +24,7 @@ from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -300,7 +300,7 @@ class StableRetryIdempotencyKey(ProjectRule):
         self,
         resolver: _PolicyResolver,
         scope_index: _ModuleScopeIndex,
-        local_policies: dict[_Function, frozenset[str]],
+        local_policies: Mapping[_Function, frozenset[str]],
         findings: dict[tuple[int, int], Diagnostic],
     ) -> None:
         for call in resolver.context.nodes(ast.Call):
@@ -337,7 +337,7 @@ class StableRetryIdempotencyKey(ProjectRule):
         self,
         resolver: _PolicyResolver,
         scope_index: _ModuleScopeIndex,
-        local_policies: dict[_Function, frozenset[str]],
+        local_policies: Mapping[_Function, frozenset[str]],
         findings: dict[tuple[int, int], Diagnostic],
     ) -> None:
         for loop in resolver.context.nodes(ast.For, ast.AsyncFor):
@@ -748,8 +748,8 @@ def _generated_operation_is_write(module_name: ast.Name, context: PythonFileCont
 
 def _resolve_same_file_callee(
     func: ast.expr,
-    class_methods: dict[str, _Function],
-    module_functions: dict[str, _Function],
+    class_methods: Mapping[str, _Function],
+    module_functions: Mapping[str, _Function],
 ) -> _Function | None:
     match func:
         case ast.Attribute(value=ast.Name(id="self"), attr=name):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from collections.abc import Sequence, Set as AbstractSet
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -442,7 +443,7 @@ def _safe_parameter_transform(node: ast.expr, parameter: str) -> tuple[str, ...]
     return ("encode", "utf-8")
 
 
-def _is_high_value_group(arg_names: list[str]) -> bool:
+def _is_high_value_group(arg_names: Sequence[str]) -> bool:
     return sum(1 for name in arg_names if _RISKY_NAME_PART_RE.search(name)) >= _MIN_SAME_TYPE
 
 
@@ -450,7 +451,7 @@ def _is_dunder_prefixed(arg: str) -> bool:
     return arg.startswith("__") and not arg.endswith("__")
 
 
-def _is_conventional_order(arg_names: list[str]) -> bool:
+def _is_conventional_order(arg_names: Sequence[str]) -> bool:
     names = set(arg_names)
     return any(names <= vocabulary for vocabulary in _CONVENTIONAL_ORDER_GROUPS)
 
@@ -460,11 +461,11 @@ _NUMERIC_SUFFIX_RE = re.compile(r"_?\d+$")
 _LETTER_SUFFIX_RE = re.compile(r"_[a-z]$")
 
 
-def _is_symmetric_numbering(arg_names: list[str]) -> bool:
+def _is_symmetric_numbering(arg_names: Sequence[str]) -> bool:
     return _shares_one_stem(arg_names, _NUMERIC_SUFFIX_RE) or _shares_one_stem(arg_names, _LETTER_SUFFIX_RE)
 
 
-def _shares_one_stem(arg_names: list[str], suffix: re.Pattern[str]) -> bool:
+def _shares_one_stem(arg_names: Sequence[str], suffix: re.Pattern[str]) -> bool:
     if not all(suffix.search(name) for name in arg_names):
         return False
     stems = {suffix.sub("", name) for name in arg_names}
@@ -509,7 +510,7 @@ def _rebound_hmac_names(tree: ast.Module, top_level_imports: set[str]) -> set[st
     return rebound
 
 
-def _record_hmac_import_rebindings(tree: ast.Module, top_level_imports: set[str], rebound: set[str]) -> None:
+def _record_hmac_import_rebindings(tree: ast.Module, top_level_imports: AbstractSet[str], rebound: set[str]) -> None:
     for node in walk(tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -525,7 +526,7 @@ def _record_hmac_import_rebindings(tree: ast.Module, top_level_imports: set[str]
                 rebound.add(binding)
 
 
-def _record_named_hmac_rebindings(tree: ast.Module, top_level_imports: set[str], rebound: set[str]) -> None:
+def _record_named_hmac_rebindings(tree: ast.Module, top_level_imports: AbstractSet[str], rebound: set[str]) -> None:
     rebound.update(
         node.name
         for node in walk(tree)

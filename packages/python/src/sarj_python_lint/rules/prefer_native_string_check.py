@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Set as AbstractSet
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -161,8 +162,8 @@ def _cached_constructor(
     receiver: ast.Name,
     at: ast.Call,
     provenance: ResourceProvenance,
-    uncertain_names: set[str],
-    mutated_bindings: set[ast.AST | None],
+    uncertain_names: AbstractSet[str],
+    mutated_bindings: AbstractSet[ast.AST | None],
 ) -> ast.Call | None:
     if (
         receiver.id in uncertain_names
@@ -211,7 +212,7 @@ def _plain_string_adapter(
     node: ast.expr,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
     unsafe_imports: set[str],
 ) -> bool:
     if not isinstance(node, ast.Call):
@@ -237,7 +238,7 @@ def _plain_json_mapping_adapter(
     node: ast.expr,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
     unsafe_imports: set[str],
 ) -> bool:
     if not isinstance(node, ast.Call):
@@ -265,7 +266,7 @@ def _builtin_type(
     node: ast.expr,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
     unsafe_imports: set[str],
     *,
     symbol: str,
@@ -364,8 +365,8 @@ def _resolves(
     node: ast.expr,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
-    unsafe_imports: set[str],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
+    unsafe_imports: AbstractSet[str],
     *,
     sources: frozenset[str],
     symbol: str,
@@ -410,7 +411,7 @@ def _import_reference(
     node: ast.expr,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
 ) -> _ImportReference | None:
     root = node
     while isinstance(root, ast.Attribute):
@@ -430,7 +431,7 @@ def _reference_key(
     node: ast.expr,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
 ) -> str | None:
     reference = _import_reference(node, context, provenance, imports)
     if reference is None:
@@ -445,7 +446,7 @@ def _reference_key(
 def _unsafe_imports(
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
 ) -> set[str]:
     unsafe = _mutated_imports(context, provenance, imports)
     for read in (*context.nodes(ast.Name), *context.nodes(ast.Attribute)):
@@ -471,7 +472,7 @@ def _unsafe_imports(
 def _mutated_imports(
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
 ) -> set[str]:
     unsafe = _rebound_imports(context, imports)
     for attribute in context.nodes(ast.Attribute):
@@ -497,7 +498,7 @@ def _mutated_imports(
 
 def _rebound_imports(
     context: PythonFileContext,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
 ) -> set[str]:
     uncertain_names = _nonlocal_names(context)
     return {
@@ -519,7 +520,7 @@ def _import_escapes(
     key: str,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
 ) -> bool:
     parent = context.parents.get(read)
     if key in {"pydantic.TypeAdapter", "fastapi.encoders.jsonable_encoder"}:
@@ -541,7 +542,7 @@ def _builtin_mutation(
     call: ast.Call,
     context: PythonFileContext,
     provenance: ResourceProvenance,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
 ) -> bool:
     return (
         isinstance(call.func, ast.Name)
@@ -558,7 +559,7 @@ def _mark_unsafe_import(
     key: str,
     at: ast.AST,
     context: PythonFileContext,
-    imports: dict[ast.Import | ast.ImportFrom, ImportIndex],
+    imports: Mapping[ast.Import | ast.ImportFrom, ImportIndex],
     unsafe: set[str],
 ) -> None:
     unsafe.add(key)

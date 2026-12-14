@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -168,7 +169,7 @@ def _stable_bindings(tree: ast.Module) -> dict[str, ast.AST]:
     return {name: value for name, value in bindings.items() if writes[name] == 1}
 
 
-def _resolve(node: ast.AST, bindings: dict[str, ast.AST]) -> ast.AST | None:
+def _resolve(node: ast.AST, bindings: Mapping[str, ast.AST]) -> ast.AST | None:
     seen: set[str] = set()
     while isinstance(node, ast.Name):
         if node.id in seen or node.id not in bindings:
@@ -251,7 +252,7 @@ def _field_factory(node: ast.stmt, imports: ImportIndex) -> ast.expr | None:
     return next((keyword.value for keyword in node.value.keywords if keyword.arg == "default_factory"), None)
 
 
-def _factory_result(factory: ast.expr, bindings: dict[str, ast.AST]) -> ast.expr | None:
+def _factory_result(factory: ast.expr, bindings: Mapping[str, ast.AST]) -> ast.expr | None:
     resolved = _resolve(factory, bindings)
     if not isinstance(resolved, ast.Lambda | ast.FunctionDef) or not _no_arguments(resolved.args):
         return None
@@ -276,7 +277,7 @@ def _no_arguments(arguments: ast.arguments) -> bool:
     return not (arguments.posonlyargs or arguments.args or arguments.kwonlyargs or arguments.vararg or arguments.kwarg)
 
 
-def _shared_mutable(reference: ast.Name, bindings: dict[str, ast.AST], imports: ImportIndex) -> bool:
+def _shared_mutable(reference: ast.Name, bindings: Mapping[str, ast.AST], imports: ImportIndex) -> bool:
     value = _resolve(reference, bindings)
     if isinstance(value, ast.List | ast.Dict | ast.Set | ast.ListComp | ast.DictComp | ast.SetComp):
         return True

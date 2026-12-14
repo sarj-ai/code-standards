@@ -35,7 +35,7 @@ from sarj_python_lint.rules._pytest import dunder_test_owner as _test_attribute_
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -169,7 +169,7 @@ def _is_collectible_test_class(
 
 
 def _has_only_safe_pytest_marks(
-    decorators: list[ast.expr],
+    decorators: Sequence[ast.expr],
     imports: ImportIndex,
     shadowed: frozenset[str] = frozenset(),
 ) -> bool:
@@ -368,7 +368,7 @@ def _is_docstring_suppressed(source_lines: list[str], expression: ast.Expr, code
     return any(is_suppressed(source_lines, line, code) for line in range(expression.lineno, end + 1))
 
 
-def _attribute_test_opt_outs(statements: list[ast.stmt]) -> frozenset[str]:
+def _attribute_test_opt_outs(statements: Sequence[ast.stmt]) -> frozenset[str]:
     opted_out: set[str] = set()
     for statement in _lexical_statements(statements):
         match statement:
@@ -384,7 +384,7 @@ def _attribute_test_opt_outs(statements: list[ast.stmt]) -> frozenset[str]:
     return frozenset(opted_out)
 
 
-def _lexical_statements(statements: list[ast.stmt]) -> Iterator[ast.stmt]:
+def _lexical_statements(statements: Sequence[ast.stmt]) -> Iterator[ast.stmt]:
     pending = list(reversed(statements))
     while pending:
         current = pending.pop()
@@ -467,8 +467,8 @@ def _direct_bound_names(statement: ast.stmt) -> set[str]:
 
 def _consume_scope_docstrings(
     tree: ast.Module,
-    bindings: dict[str, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | None],
-    binding_counts: dict[str, int],
+    bindings: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | None],
+    binding_counts: Mapping[str, int],
     consumed: set[int],
     *,
     node_index: NodeIndex | None = None,

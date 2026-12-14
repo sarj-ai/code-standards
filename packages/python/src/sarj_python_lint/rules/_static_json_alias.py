@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 
@@ -34,7 +35,11 @@ def private_static_json_alias(tree: ast.Module, name: str, semantics: Annotation
 
 
 def _private_annotations(
-    tree: ast.Module, name: str, semantics: AnnotationSemantics, nodes: tuple[ast.AST, ...], parents: dict[int, ast.AST]
+    tree: ast.Module,
+    name: str,
+    semantics: AnnotationSemantics,
+    nodes: tuple[ast.AST, ...],
+    parents: Mapping[int, ast.AST],
 ) -> list[ast.expr]:
     annotations: list[ast.expr] = []
     for function in tree.body:
@@ -68,7 +73,7 @@ def _references_name(node: ast.AST, name: str) -> bool:
 
 
 def _function_stays_local(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, nodes: tuple[ast.AST, ...], parents: dict[int, ast.AST]
+    function: ast.FunctionDef | ast.AsyncFunctionDef, nodes: tuple[ast.AST, ...], parents: Mapping[int, ast.AST]
 ) -> bool:
     if not function.name.startswith("_") or function.name.startswith("__") or function.decorator_list:
         return False

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
@@ -124,7 +125,7 @@ class NoCopiedInheritedDocstring(Rule):
     def _compare(
         self,
         node: ast.ClassDef,
-        inherited: dict[str, _InheritedMethod],
+        inherited: Mapping[str, _InheritedMethod],
         path: Path,
         diags: list[Diagnostic],
         imports: ImportIndex,
@@ -210,7 +211,7 @@ def _base_name(base: ast.expr) -> str | None:
 
 def _local_class_alias(
     statement: ast.stmt,
-    visible: dict[str, ast.ClassDef],
+    visible: Mapping[str, ast.ClassDef],
 ) -> _ClassAlias | None:
     match statement:
         case ast.Assign() if len(statement.targets) == 1:

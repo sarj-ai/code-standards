@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
@@ -307,7 +307,7 @@ def _aliases(module: str, tree: ast.Module, *, package: bool) -> Mapping[str, st
     }
 
 
-def _import_bindings(node: ast.Import | ast.ImportFrom, parts: list[str]) -> Iterator[_Binding]:
+def _import_bindings(node: ast.Import | ast.ImportFrom, parts: Sequence[str]) -> Iterator[_Binding]:
     if isinstance(node, ast.Import):
         for alias in node.names:
             bound = alias.name if alias.asname else alias.name.partition(".")[0]

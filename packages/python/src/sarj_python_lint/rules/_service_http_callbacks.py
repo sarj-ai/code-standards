@@ -10,7 +10,7 @@ from sarj_python_lint.rules._imports import ImportIndex
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
@@ -192,7 +192,7 @@ def _wrapper_decorators(declaration: ast.ClassDef, context: PythonFileContext) -
     )
 
 
-def _active_native_factory(declaration: ast.ClassDef, entries: set[str], context: PythonFileContext) -> bool:
+def _active_native_factory(declaration: ast.ClassDef, entries: AbstractSet[str], context: PythonFileContext) -> bool:
     methods = {
         method.name: method for method in declaration.body if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
     }
@@ -357,7 +357,7 @@ def _returns_native_client(method: ast.FunctionDef | ast.AsyncFunctionDef, conte
     )
 
 
-def _native_fields(members: list[ast.AST], context: PythonFileContext) -> set[str]:
+def _native_fields(members: Sequence[ast.AST], context: PythonFileContext) -> set[str]:
     native: set[str] = set()
     unknown: set[str] = set()
     for node in members:

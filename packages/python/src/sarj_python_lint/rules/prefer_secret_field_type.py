@@ -21,7 +21,7 @@ from sarj_python_lint.rules._value_models import value_model
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -132,7 +132,7 @@ class PreferSecretFieldType(ProjectRule):
 
 
 def _dataclass_findings(
-    tree: ast.Module, secret_names: set[str], origins: AnnotationOrigins, code: str
+    tree: ast.Module, secret_names: AbstractSet[str], origins: AnnotationOrigins, code: str
 ) -> Iterator[Diagnostic]:
     context = origins.context
     for declaration in _shown_dataclasses(tree, context):

@@ -12,7 +12,7 @@ from sarj_python_lint.rules._ast_names import root_name as _root_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -518,7 +518,7 @@ def _owner_from_targets(node: ast.ImportFrom, module: str) -> dict[str, str]:
     return targets
 
 
-def _owner_attribute_targets(node: ast.Attribute, origins: dict[str, set[str]]) -> frozenset[str]:
+def _owner_attribute_targets(node: ast.Attribute, origins: Mapping[str, set[str]]) -> frozenset[str]:
     parts: list[str] = []
     current: ast.expr = node
     while isinstance(current, ast.Attribute):

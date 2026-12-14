@@ -430,7 +430,7 @@ def _is_assign_or_call(snippet: str) -> bool:
     return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call)
 
 
-def _license_header_lines(standalone: list[PositionedComment]) -> frozenset[int]:
+def _license_header_lines(standalone: Sequence[PositionedComment]) -> frozenset[int]:
     anchors = [line for line, _, body in standalone if line <= _LICENSE_HEADER_MAX_LINE and has_legal_notice(body)]
     return frozenset(
         line
@@ -618,7 +618,7 @@ class NoCommentCruft(Rule):
 
     def _flag_leading_preamble(
         self,
-        standalone: list[PositionedComment],
+        standalone: Sequence[PositionedComment],
         first_code_line: int,
         path: Path,
         diags: dict[int, Diagnostic],

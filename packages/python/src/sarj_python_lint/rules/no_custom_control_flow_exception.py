@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from functools import partial
 from typing import TYPE_CHECKING, final, override
 
@@ -741,7 +742,7 @@ def _stable_marker(marker: ast.ClassDef, context: PythonFileContext, provenance:
 
 def _marker_base(
     base: ast.expr,
-    markers: dict[str, ast.ClassDef],
+    markers: Mapping[str, ast.ClassDef],
     context: PythonFileContext,
     *,
     payload: bool,
@@ -1028,7 +1029,7 @@ def _builtin_base(
 
 
 def _direct_raises(
-    markers: dict[str, ast.ClassDef], context: PythonFileContext, provenance: ResourceProvenance
+    markers: Mapping[str, ast.ClassDef], context: PythonFileContext, provenance: ResourceProvenance
 ) -> set[ast.ClassDef]:
     candidates = set(markers.values())
     raised_markers: set[ast.ClassDef] = set()

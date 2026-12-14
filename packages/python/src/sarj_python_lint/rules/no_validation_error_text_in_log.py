@@ -18,7 +18,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import DiagnosticSeverity
@@ -249,7 +249,7 @@ def _catches_validation_error(node: ast.expr | None, imports: ImportIndex) -> bo
             return False
 
 
-def _scope_walk(statements: list[ast.stmt]) -> Iterator[ast.AST]:
+def _scope_walk(statements: Sequence[ast.stmt]) -> Iterator[ast.AST]:
     pending: list[ast.AST] = list(reversed(statements))
     while pending:
         node = pending.pop()
@@ -257,7 +257,7 @@ def _scope_walk(statements: list[ast.stmt]) -> Iterator[ast.AST]:
         pending.extend(reversed([child for child in ast.iter_child_nodes(node) if not isinstance(child, _SCOPES)]))
 
 
-def _validated_inputs(body: list[ast.stmt]) -> frozenset[str] | None:
+def _validated_inputs(body: Sequence[ast.stmt]) -> frozenset[str] | None:
     validates = False
     inputs: set[str] = set()
     for node in _scope_walk(body):

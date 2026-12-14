@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -157,7 +157,7 @@ class _Flow:
 
 
 def _scan(
-    statements: list[ast.stmt], imports: ImportIndex, found: dict[ast.Call, None], *, error: bool, guarded: bool
+    statements: Sequence[ast.stmt], imports: ImportIndex, found: dict[ast.Call, None], *, error: bool, guarded: bool
 ) -> None:
     for statement in statements:
         match statement:
@@ -259,7 +259,7 @@ def _compare_polarity(node: ast.Compare) -> str | None:
     return _flip(result) if operator in {ast.NotEq, ast.NotIn} else result
 
 
-def _membership_polarity(numbers: list[int]) -> str | None:
+def _membership_polarity(numbers: Sequence[int]) -> str | None:
     if all(_OK_MIN <= item < _REDIRECT for item in numbers):
         return "success"
     if all(item == _TOO_MANY or _SERVER_ERROR <= item < _CEILING for item in numbers):
@@ -342,7 +342,7 @@ def _catches_status_error(node: ast.expr | None, imports: ImportIndex) -> bool:
             return False
 
 
-def _destructive_calls(body: list[ast.stmt]) -> Iterator[ast.Call]:
+def _destructive_calls(body: Sequence[ast.stmt]) -> Iterator[ast.Call]:
     for node in _scope_walk(body):
         if not isinstance(node, ast.Call):
             continue
@@ -374,7 +374,7 @@ def _receiver_tail(receiver: ast.expr) -> str:
             return ""
 
 
-def _scope_walk(statements: list[ast.stmt]) -> Iterator[ast.AST]:
+def _scope_walk(statements: Sequence[ast.stmt]) -> Iterator[ast.AST]:
     pending: list[ast.AST] = [item for item in reversed(statements) if not isinstance(item, _SCOPES)]
     while pending:
         node = pending.pop()

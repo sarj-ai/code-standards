@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
@@ -354,7 +354,7 @@ def _models_built_from_cursor(
     return frozenset(models)
 
 
-def _models_from_direct_fetch(scoped_nodes: list[ast.AST], cursor: str) -> set[str]:
+def _models_from_direct_fetch(scoped_nodes: Sequence[ast.AST], cursor: str) -> set[str]:
     models: set[str] = set()
     for node in scoped_nodes:
         if not isinstance(node, ast.Call):
@@ -365,7 +365,7 @@ def _models_from_direct_fetch(scoped_nodes: list[ast.AST], cursor: str) -> set[s
     return models
 
 
-def _fetched_values(scoped_nodes: list[ast.AST], cursor: str) -> list[_FetchedValue]:
+def _fetched_values(scoped_nodes: Sequence[ast.AST], cursor: str) -> list[_FetchedValue]:
     fetched: list[_FetchedValue] = []
     for node in scoped_nodes:
         match node:
@@ -396,7 +396,7 @@ def _fetch_method(expression: ast.expr, cursor: str) -> str | None:
     return expression.func.attr
 
 
-def _models_from_value(scoped_nodes: list[ast.AST], fetched: _FetchedValue) -> set[str]:
+def _models_from_value(scoped_nodes: Sequence[ast.AST], fetched: _FetchedValue) -> set[str]:
     models: set[str] = set()
     for node in scoped_nodes:
         if not isinstance(node, ast.Call) or node.lineno <= fetched.line:
@@ -409,7 +409,7 @@ def _models_from_value(scoped_nodes: list[ast.AST], fetched: _FetchedValue) -> s
     return models
 
 
-def _models_from_collection(scoped_nodes: list[ast.AST], fetched: _FetchedValue) -> set[str]:
+def _models_from_collection(scoped_nodes: Sequence[ast.AST], fetched: _FetchedValue) -> set[str]:
     models: set[str] = set()
     for node in scoped_nodes:
         if not isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp)) or node.lineno <= fetched.line:
@@ -458,7 +458,7 @@ def _model_name(node: ast.expr) -> str | None:
     return dotted
 
 
-def _is_rebound_between(scoped_nodes: list[ast.AST], name: str, start: int, end: int) -> bool:
+def _is_rebound_between(scoped_nodes: Sequence[ast.AST], name: str, start: int, end: int) -> bool:
     return any(
         start < node.lineno < end and _writes_name(node, name) for node in scoped_nodes if isinstance(node, ast.stmt)
     )

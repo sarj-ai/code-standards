@@ -24,7 +24,7 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SymbolRef
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._analysis_session import AnalysisSession
@@ -137,7 +137,7 @@ def _project_findings(project: ProjectIndexSet, session: AnalysisSession) -> Map
     return built
 
 
-def _repeats(copies: list[_Subset]) -> Iterator[Diagnostic]:
+def _repeats(copies: Sequence[_Subset]) -> Iterator[Diagnostic]:
     enum = copies[0].domain.enum
     named = [copy for copy in copies if copy.name]
     inline = [copy for copy in copies if not copy.name]
@@ -161,7 +161,7 @@ def _repeats(copies: list[_Subset]) -> Iterator[Diagnostic]:
             )
 
 
-def _named_repeats(named: list[_Subset], owner: _Subset | None, enum: SymbolRef) -> Iterator[Diagnostic]:
+def _named_repeats(named: Sequence[_Subset], owner: _Subset | None, enum: SymbolRef) -> Iterator[Diagnostic]:
     advice = "Import that constant." if owner else f"Declare the subset once beside `{enum.name}` and import it."
     for copy in named:
         if copy is not owner:
@@ -235,7 +235,7 @@ def _stable(target: ast.Name, value: ast.expr, context: PythonFileContext) -> bo
             )
 
 
-def _domain(elements: list[ast.Attribute], contracts: DeclaredContracts) -> _Domain | None:
+def _domain(elements: Sequence[ast.Attribute], contracts: DeclaredContracts) -> _Domain | None:
     enum = closed_enum_class(elements[0].value, contracts)
     if enum is None or enum.declared.unit.module is None or len(enum.members) < _MIN_ENUM_MEMBERS:
         return None

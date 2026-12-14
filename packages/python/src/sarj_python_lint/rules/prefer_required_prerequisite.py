@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -234,7 +235,9 @@ def _excluded_source(context: PythonFileContext) -> bool:
     )
 
 
-def _overloaded_names(functions: list[ast.FunctionDef | ast.AsyncFunctionDef], facts: AnnotationOrigins) -> set[str]:
+def _overloaded_names(
+    functions: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], facts: AnnotationOrigins
+) -> set[str]:
     return {
         function.name
         for function in functions
@@ -388,7 +391,7 @@ def _absence_parameter(test: ast.expr) -> ast.Name | None:
     return None
 
 
-def _raises_value_error(body: list[ast.stmt], facts: AnnotationOrigins) -> bool:
+def _raises_value_error(body: Sequence[ast.stmt], facts: AnnotationOrigins) -> bool:
     if len(body) == _MESSAGE_AND_RAISE:
         assignment = body[0]
         if not isinstance(assignment, ast.Assign) or len(assignment.targets) != 1:

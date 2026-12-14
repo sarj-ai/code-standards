@@ -46,7 +46,7 @@ from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint.rule_base import Diagnostic
@@ -748,7 +748,7 @@ def _is_export_insert(call: ast.Call) -> bool:
             return False
 
 
-def _export_sequence(source: _Source, sequence: ast.List | ast.Tuple, remaining: list[ast.expr]) -> str:
+def _export_sequence(source: _Source, sequence: ast.List | ast.Tuple, remaining: Sequence[ast.expr]) -> str:
     contents = ", ".join(source.segment(element) for element in remaining)
     if isinstance(sequence, ast.Tuple):
         suffix = "," if len(remaining) == 1 else ""
@@ -1181,7 +1181,7 @@ def _printf_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     return []
 
 
-def _printf_template(template: str, values: list[ast.expr], context: PythonFileContext) -> str | None:
+def _printf_template(template: str, values: Sequence[ast.expr], context: PythonFileContext) -> str | None:
     if "{" in template or "}" in template or not all(_exact_primitive(value, context) for value in values):
         return None
     pieces: list[str] = []
@@ -1285,7 +1285,7 @@ def _empty_collection_parameters(arguments: ast.arguments) -> bool:
     )
 
 
-def _literal_iteration_names(target: ast.expr, values: list[ast.expr]) -> frozenset[str] | None:
+def _literal_iteration_names(target: ast.expr, values: Sequence[ast.expr]) -> frozenset[str] | None:
     if isinstance(target, ast.Name):
         return frozenset({target.id}) if all(isinstance(value, ast.Constant) for value in values) else None
     if not isinstance(target, (ast.Tuple, ast.List)):
@@ -1463,7 +1463,7 @@ def _stepdown_move(
     ]
 
 
-def _stepdown_blank_end(lines: list[str], end: int) -> int:
+def _stepdown_blank_end(lines: Sequence[str], end: int) -> int:
     while end < len(lines) and not lines[end].strip():
         end += 1
     return end
@@ -1486,7 +1486,7 @@ def _postponed_module_annotations(tree: ast.Module) -> bool:
 
 
 def _inert_stepdown_caller(
-    helper: ast.FunctionDef | ast.AsyncFunctionDef, later: list[ast.stmt], *, postponed_annotations: bool
+    helper: ast.FunctionDef | ast.AsyncFunctionDef, later: Sequence[ast.stmt], *, postponed_annotations: bool
 ) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
     callers = [
         node
@@ -1529,8 +1529,8 @@ def _stepdown_comments(
 def _stepdown_stationary_move(
     source: _Source,
     helper: ast.FunctionDef | ast.AsyncFunctionDef,
-    stationary: list[ast.stmt],
-    comments: list[tokenize.TokenInfo],
+    stationary: Sequence[ast.stmt],
+    comments: Sequence[tokenize.TokenInfo],
 ) -> bool:
     definitions = [node for node in stationary if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
     if source.rewrite_checks.observes_namespace or not all(
@@ -1544,7 +1544,7 @@ def _stepdown_stationary_move(
 
 
 def _stationary_suite_comment(
-    comment: tokenize.TokenInfo, definitions: list[ast.FunctionDef | ast.AsyncFunctionDef], source: _Source
+    comment: tokenize.TokenInfo, definitions: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], source: _Source
 ) -> bool:
     body = comment.string.removeprefix("#").strip()
     if has_legal_notice(body) or not body or _STEPDOWN_DIRECTIVE.search(body):
@@ -1715,7 +1715,7 @@ def _apply_validated_edits(path: Path, current: str, edits: Sequence[TextEdit]) 
 
 
 def _convergence_error(
-    path: Path, *, reason: Literal["pass budget exhausted", "source cycle"], passes: int, codes: set[str]
+    path: Path, *, reason: Literal["pass budget exhausted", "source cycle"], passes: int, codes: AbstractSet[str]
 ) -> ValueError:
     participants = ", ".join(sorted(codes)) or "none"
     msg = f"Python autofixes did not converge: {path} ({reason}; passes={passes}; rules={participants})"
@@ -1734,7 +1734,7 @@ def _candidate_edits(context: PythonFileContext, diagnostics: Sequence[Diagnosti
     ]
 
 
-def _coherent_edits(candidates: list[_FixCandidate]) -> _FixPass:
+def _coherent_edits(candidates: Sequence[_FixCandidate]) -> _FixPass:
     accepted: list[TextEdit] = []
     codes: list[str] = []
     known: set[TextEdit] = set()

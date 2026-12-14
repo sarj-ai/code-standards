@@ -33,7 +33,7 @@ from sarj_python_lint.rules._test_composition import direct_nodes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
     from typing import Literal
 
@@ -568,7 +568,7 @@ class RequirePydanticForMappingShape(Rule):
 
 
 def _recursive_receiver_errors(
-    fields: set[ast.expr], contracts: _ReturnContracts, facts: MappingShapeFacts
+    fields: AbstractSet[ast.expr], contracts: _ReturnContracts, facts: MappingShapeFacts
 ) -> set[ast.expr]:
     if not contracts.follow_elements or not any(owner.recursive_alias_seen for owner in contracts.owners.values()):
         return set()
@@ -583,7 +583,7 @@ def _recursive_receiver_errors(
 
 
 def _field_diagnostics(
-    fields: dict[ast.expr, str], facts: MappingShapeFacts, code: str, errors: set[ast.expr]
+    fields: Mapping[ast.expr, str], facts: MappingShapeFacts, code: str, errors: set[ast.expr]
 ) -> list[Diagnostic]:
     context = facts.context
     positions: dict[tuple[int, int], Diagnostic] = {}
@@ -613,7 +613,7 @@ def _field_diagnostics(
 
 
 def _fixed_field_level(
-    field: ast.expr, message: str, errors: set[ast.expr], patterns: MappingReadPatterns
+    field: ast.expr, message: str, errors: AbstractSet[ast.expr], patterns: MappingReadPatterns
 ) -> DiagnosticSeverity:
     if (
         message == _FIELD_MESSAGE
@@ -806,7 +806,7 @@ def _fixed_reads(facts: MappingShapeFacts, probes: set[ast.expr], contracts: _Re
     return findings
 
 
-def _iterated_read(node: ast.expr, read: MappingRead, probes: set[ast.expr], facts: MappingShapeFacts) -> bool:
+def _iterated_read(node: ast.expr, read: MappingRead, probes: AbstractSet[ast.expr], facts: MappingShapeFacts) -> bool:
     if not iterated_keys(read.key, facts) or membership_projection(node, read, facts):
         return False
     if node in probes:
@@ -1101,7 +1101,7 @@ def _comparison_fields(node: ast.Compare, facts: MappingShapeFacts) -> Iterator[
             yield field
 
 
-def _field_comparison(node: ast.Compare, operands: list[ast.expr], index: int, field: ast.expr) -> bool:
+def _field_comparison(node: ast.Compare, operands: Sequence[ast.expr], index: int, field: ast.expr) -> bool:
     if (read := MappingRead.of(field)) is not None and not _string(read.key):
         return index == 0 or not isinstance(node.ops[index - 1], ast.In | ast.NotIn)
     return any(_literal(other) for offset, other in enumerate(operands) if offset != index)
@@ -1160,7 +1160,7 @@ def _header_coercions(facts: MappingShapeFacts) -> list[ast.Call]:
     return [call for call in candidates if not _inside_coercion(call, eligible, facts)]
 
 
-def _inside_coercion(call: ast.Call, candidates: set[ast.Call], facts: MappingShapeFacts) -> bool:
+def _inside_coercion(call: ast.Call, candidates: AbstractSet[ast.Call], facts: MappingShapeFacts) -> bool:
     parent = facts.context.parents.get(call)
     while parent is not None and not isinstance(parent, ast.stmt | ast.Lambda):
         if parent in candidates:

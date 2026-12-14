@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import math
 from typing import TYPE_CHECKING, final, override
@@ -214,7 +215,7 @@ def _field_contract(field: ast.AnnAssign, context: PythonFileContext) -> tuple[s
     return None if bounds is None else (kind, bounds)
 
 
-def _literal_bounds(calls: list[ast.Call], kind: str) -> dict[str, int | float] | None:
+def _literal_bounds(calls: Sequence[ast.Call], kind: str) -> dict[str, int | float] | None:
     if any(call.args for call in calls):
         return None
     bounds: dict[str, int | float] = {}
@@ -266,7 +267,7 @@ def _number(node: ast.expr) -> int | float | None:
             return None
 
 
-def _empty_interval(kind: str, bounds: dict[str, int | float]) -> bool:
+def _empty_interval(kind: str, bounds: Mapping[str, int | float]) -> bool:
     lowers = [_Bound(value, name == "gt") for name, value in bounds.items() if name in {"gt", "ge", "min_length"}]
     uppers = [_Bound(value, name == "lt") for name, value in bounds.items() if name in {"lt", "le", "max_length"}]
     if not lowers or not uppers:

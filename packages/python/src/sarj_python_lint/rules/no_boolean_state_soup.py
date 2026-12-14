@@ -28,7 +28,7 @@ from sarj_python_lint.rules._state_machine_ast import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -402,7 +402,7 @@ def _paired_reader(methods: Sequence[_Method], writer: _Method, flags: _PairedFl
     return next((method.name for method in methods if method is not writer and _reads_pair(method.body, names)), None)
 
 
-def _reads_pair(body: list[ast.stmt], flags: frozenset[str]) -> bool:
+def _reads_pair(body: Sequence[ast.stmt], flags: frozenset[str]) -> bool:
     found: set[str] = set()
     for expression in scope_expressions(body):
         match expression:
@@ -452,7 +452,7 @@ def _latch_evidence(cls: ast.ClassDef, module: ast.Module) -> _SoupEvidence | No
 
 
 def _event_latches(
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef], unset: frozenset[str]
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], unset: frozenset[str]
 ) -> frozenset[str] | None:
     later = [method for method in methods if method.name != "__init__"]
     if any(_self_aug_attr(statement) in unset for method in later for statement in scope_statements(method.body)):
@@ -472,13 +472,15 @@ def _is_true(value: ast.expr) -> bool:
     return isinstance(value, ast.Constant) and value.value is True
 
 
-def _method_readers(methods: list[ast.FunctionDef | ast.AsyncFunctionDef], latches: frozenset[str]) -> tuple[str, ...]:
+def _method_readers(
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], latches: frozenset[str]
+) -> tuple[str, ...]:
     return tuple(
         method.name for method in methods if method.name != "__init__" and _method_guards_multiple(method.body, latches)
     )
 
 
-def _init_false_attrs(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> frozenset[str]:
+def _init_false_attrs(cls: ast.ClassDef, methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> frozenset[str]:
     writes = [*dataclass_field_defaults(cls)]
     for method in methods:
         if method.name == "__init__":
@@ -534,7 +536,7 @@ def _instance_readers(module: ast.Module, class_name: str, latches: frozenset[st
     )
 
 
-def _instances(body: list[ast.stmt], class_name: str) -> set[str]:
+def _instances(body: Sequence[ast.stmt], class_name: str) -> set[str]:
     names: set[str] = set()
     for statement in scope_statements(body):
         match statement:
@@ -548,7 +550,7 @@ def _instances(body: list[ast.stmt], class_name: str) -> set[str]:
     return names
 
 
-def _instance_guards(body: list[ast.stmt], instances: set[str], latches: frozenset[str]) -> set[str]:
+def _instance_guards(body: list[ast.stmt], instances: AbstractSet[str], latches: frozenset[str]) -> set[str]:
     tests: list[ast.expr] = [statement.test for statement in scope_statements(body) if isinstance(statement, ast.If)]
     tests.extend(
         expr.test if isinstance(expr, ast.IfExp) else expr
@@ -566,7 +568,7 @@ def _instance_guards(body: list[ast.stmt], instances: set[str], latches: frozens
     }
 
 
-def _init_bool_attrs(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> frozenset[str]:
+def _init_bool_attrs(cls: ast.ClassDef, methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> frozenset[str]:
     attrs: set[str] = set()
     for write in dataclass_field_defaults(cls):
         match write.value:
@@ -588,7 +590,7 @@ def _init_bool_attrs(cls: ast.ClassDef, methods: list[ast.FunctionDef | ast.Asyn
 
 
 def _mutated_bool_attrs(
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef], init_bools: frozenset[str]
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], init_bools: frozenset[str]
 ) -> frozenset[str]:
     mutated: set[str] = set()
     for method in methods:
@@ -607,7 +609,7 @@ def _self_aug_attr(statement: ast.stmt) -> str | None:
             return None
 
 
-def _method_guards_multiple(body: list[ast.stmt], mutated: frozenset[str]) -> bool:
+def _method_guards_multiple(body: Sequence[ast.stmt], mutated: frozenset[str]) -> bool:
     guarded: set[str] = set()
     for statement in scope_statements(body):
         match statement:

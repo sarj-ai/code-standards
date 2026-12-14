@@ -1073,7 +1073,7 @@ def _link_namespace_value(
     module: str,
     target: SymbolRef,
     classes: Mapping[SymbolRef, ClassSummary],
-    values: dict[str, set[SymbolRef]],
+    values: Mapping[str, set[SymbolRef]],
     links: dict[str, set[str]],
 ) -> None:
     qualified = _qualified_symbol(target)
@@ -1085,7 +1085,7 @@ def _link_namespace_value(
 
 
 def _namespace_closure(
-    values: dict[str, set[SymbolRef]], links: Mapping[str, set[str]]
+    values: Mapping[str, set[SymbolRef]], links: Mapping[str, set[str]]
 ) -> Mapping[str, frozenset[SymbolRef]]:
     changed = True
     while changed:
@@ -1629,7 +1629,7 @@ class _NominalIndex:
     uses: Mapping[str, frozenset[SymbolRef]]
 
     @classmethod
-    def collect(cls, collected: list[_UnitSymbols]) -> Self:
+    def collect(cls, collected: Sequence[_UnitSymbols]) -> Self:
         named: dict[str, set[SymbolRef]] = {}
         types: dict[SymbolRef, NominalType] = {}
         uses: dict[str, set[SymbolRef]] = {}
@@ -1777,7 +1777,7 @@ def _field_component(annotation: ast.expr, imports: ImportIndex) -> ast.expr | N
     return component
 
 
-def _single_present_member(members: list[ast.expr]) -> ast.expr | None:
+def _single_present_member(members: Sequence[ast.expr]) -> ast.expr | None:
     present = [item for item in members if not _none_constant(item)]
     return present[0] if len(present) == 1 else None
 
@@ -1852,7 +1852,7 @@ def _refined_alias_carrier(value: ast.expr, imports: ImportIndex) -> str | None:
     return None
 
 
-def _literal_carrier(items: list[ast.expr]) -> str | None:
+def _literal_carrier(items: Sequence[ast.expr]) -> str | None:
     carriers = {type(item.value).__name__ if isinstance(item, ast.Constant) else None for item in items}
     if len(carriers) != 1:
         return None

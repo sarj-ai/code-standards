@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from enum import Flag, auto
 from itertools import chain
 from typing import TYPE_CHECKING, final, override
@@ -374,7 +375,7 @@ def _reachable_function(
     return None
 
 
-def _simple_finalizer(statements: list[ast.stmt]) -> bool:
+def _simple_finalizer(statements: Sequence[ast.stmt]) -> bool:
     return all(
         isinstance(node, ast.Expr | ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Delete | ast.Pass)
         for node in statements
@@ -387,7 +388,7 @@ class _Flow(Flag):
     RETURNS_NONE = auto()
 
 
-def _normal_flow(statements: list[ast.stmt]) -> _Flow:
+def _normal_flow(statements: Sequence[ast.stmt]) -> _Flow:
     exits = _Flow.CONTINUES
     for statement in statements:
         if _Flow.CONTINUES not in exits:

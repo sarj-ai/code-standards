@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, final
 
@@ -139,7 +140,7 @@ def child_owner_namespaces(context: PythonFileContext) -> dict[str, set[str]]:
     return namespaces
 
 
-def child_owner_member(node: ast.Attribute, namespaces: dict[str, set[str]]) -> bool:
+def child_owner_member(node: ast.Attribute, namespaces: Mapping[str, set[str]]) -> bool:
     root: ast.expr = node.value
     while isinstance(root, ast.Attribute):
         root = root.value

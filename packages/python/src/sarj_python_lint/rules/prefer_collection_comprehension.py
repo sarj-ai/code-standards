@@ -23,7 +23,7 @@ from sarj_python_lint.rules._comments import comment_line_numbers
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
@@ -326,7 +326,7 @@ def _boolean_search_findings(
     namespace_observers: frozenset[int],
     *,
     any_all_shadowed: bool,
-    existing: list[Diagnostic],
+    existing: Sequence[Diagnostic],
 ) -> Iterator[Diagnostic]:
     if any_all_shadowed:
         return
@@ -362,7 +362,7 @@ class _ReturnSearchMatch:
 
 
 def _boolean_pair_candidate(
-    first: ast.stmt, second: ast.stmt, *, occupied: set[int], context: PythonFileContext
+    first: ast.stmt, second: ast.stmt, *, occupied: AbstractSet[int], context: PythonFileContext
 ) -> _FlagSearchMatch | _ReturnSearchMatch | None:
     if (flag_match := _flag_break_match(first, second)) is not None:
         return (
@@ -532,7 +532,7 @@ def _prepared_list_findings(
     owner: _Callable,
     comments: frozenset[int],
     namespace_observers: frozenset[int],
-    existing: list[Diagnostic],
+    existing: Sequence[Diagnostic],
 ) -> Iterator[Diagnostic]:
     occupied = {finding.line for finding in existing}
     for finding, loop in _prepared_list_candidates(owner, comments, namespace_observers):
@@ -572,7 +572,7 @@ def _prepared_list_candidates(
                 yield _Candidate(_CollectionKind.LIST, initialized.name), loop
 
 
-def _prepared_loop(block: list[ast.stmt], index: int, name: str) -> ast.For | None:
+def _prepared_loop(block: Sequence[ast.stmt], index: int, name: str) -> ast.For | None:
     for statement in block[index + 1 :]:
         match statement:
             case ast.Assign() | ast.AnnAssign():
@@ -621,7 +621,7 @@ def _prepared_list_builder(
     )
 
 
-def _continue_filters(body: list[ast.stmt]) -> list[ast.expr]:
+def _continue_filters(body: Sequence[ast.stmt]) -> list[ast.expr]:
     guards: list[ast.expr] = []
     for statement in body:
         match statement:
@@ -671,7 +671,7 @@ def _preserves_dict_key_order(loop: ast.For, kind: _CollectionKind) -> bool:
 
 def _owner_candidates(
     owner: _Callable,
-    source_lines: list[str],
+    source_lines: Sequence[str],
     comments: frozenset[int],
     namespace_observers: frozenset[int],
     *,
@@ -719,7 +719,7 @@ def _candidate(
     *,
     init: ast.stmt,
     loop: ast.stmt,
-    source_lines: list[str],
+    source_lines: Sequence[str],
     comments: frozenset[int],
     set_shadowed: bool,
 ) -> _Candidate | None:
@@ -1102,7 +1102,7 @@ def _observer_import_symbols(node: ast.ImportFrom, observers: dict[str, set[str]
     return {alias.asname or alias.name for alias in node.names if alias.name in observers[node.module]}
 
 
-def _is_namespace_observer(function: ast.expr, symbols: set[str], modules: dict[str, set[str]]) -> bool:
+def _is_namespace_observer(function: ast.expr, symbols: AbstractSet[str], modules: Mapping[str, set[str]]) -> bool:
     match function:
         case ast.Name(id=name):
             return name in symbols

@@ -23,7 +23,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -194,7 +194,7 @@ def _match_target(call: ast.Call, context: PythonFileContext) -> _MatchTarget | 
     )
 
 
-def _outer_kwargs_compatible(keywords: list[ast.keyword]) -> bool:
+def _outer_kwargs_compatible(keywords: Sequence[ast.keyword]) -> bool:
     return all(kw.arg is not None and kw.arg in _COMPATIBLE_OUTER_KWARGS for kw in keywords)
 
 

@@ -25,7 +25,7 @@ from sarj_python_lint.rules._store_writes import sql_arg, sql_args, sql_identifi
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -197,7 +197,7 @@ def _annotation(node: ast.expr | None, imports: ImportIndex) -> _Kind | None:
     return None
 
 
-def _functions(statements: list[ast.stmt], imports: ImportIndex) -> Iterator[tuple[_Function, dict[str, _Binding]]]:
+def _functions(statements: Sequence[ast.stmt], imports: ImportIndex) -> Iterator[tuple[_Function, dict[str, _Binding]]]:
     for statement in statements:
         match statement:
             case ast.FunctionDef() | ast.AsyncFunctionDef():
@@ -244,7 +244,7 @@ def _load_key(node: ast.expr) -> str:
     return _key(node)
 
 
-def _constants(statements: list[ast.stmt]) -> dict[str, ast.expr]:
+def _constants(statements: Sequence[ast.stmt]) -> dict[str, ast.expr]:
     values: dict[str, ast.expr] = {}
     for statement in statements:
         if isinstance(statement, ast.Assign):
@@ -262,7 +262,7 @@ class _Analysis:
     constants: dict[str, ast.expr]
     findings: dict[int, ast.Call]
 
-    def block(self, statements: list[ast.stmt], state: _State) -> _State | None:
+    def block(self, statements: Sequence[ast.stmt], state: _State) -> _State | None:
         for statement in statements:
             match statement:
                 case ast.With() | ast.AsyncWith():

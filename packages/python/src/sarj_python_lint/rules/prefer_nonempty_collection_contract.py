@@ -18,7 +18,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -222,7 +222,7 @@ def _is_boundary_validator(fn: ast.FunctionDef | ast.AsyncFunctionDef, context: 
     return False
 
 
-def _entry_emptiness_raises(body: Sequence[ast.stmt], params: set[str]) -> list[tuple[str, ast.If]]:
+def _entry_emptiness_raises(body: Sequence[ast.stmt], params: AbstractSet[str]) -> list[tuple[str, ast.If]]:
     stmts = list(body)
     if (
         stmts
@@ -239,7 +239,7 @@ def _entry_emptiness_raises(body: Sequence[ast.stmt], params: set[str]) -> list[
     return hits
 
 
-def _mutated_or_rebound_params(fn: ast.FunctionDef | ast.AsyncFunctionDef, params: set[str]) -> set[str]:
+def _mutated_or_rebound_params(fn: ast.FunctionDef | ast.AsyncFunctionDef, params: AbstractSet[str]) -> set[str]:
     excluded: set[str] = set()
     stack: list[ast.AST] = list(fn.body)
     while stack:
@@ -257,7 +257,7 @@ def _mutated_or_rebound_params(fn: ast.FunctionDef | ast.AsyncFunctionDef, param
     return excluded
 
 
-def _edge_subscript_reads(fn: ast.FunctionDef | ast.AsyncFunctionDef, params: set[str]) -> list[ast.Subscript]:
+def _edge_subscript_reads(fn: ast.FunctionDef | ast.AsyncFunctionDef, params: AbstractSet[str]) -> list[ast.Subscript]:
     if not params:
         return []
     found: list[ast.Subscript] = []

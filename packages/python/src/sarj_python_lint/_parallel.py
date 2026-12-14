@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 import gc
@@ -50,7 +51,7 @@ _state: _WorkerState | None = None
 
 
 def _initialize(
-    rule_types: list[type[Rule]],
+    rule_types: Sequence[type[Rule]],
     snapshot: ProjectSourceSnapshot | None,
     source_snapshot: PreparedSourceSnapshot | None = None,
     frozen: FrozenResolutions | None = None,
@@ -130,7 +131,7 @@ def _selected_worker_source(session: AnalysisSession, path: Path) -> str:
 
 def check_parallel(
     rule_types: list[type[Rule]],
-    loaded: dict[Path, str],
+    loaded: Mapping[Path, str],
     project: ProjectIndexSet | None,
     *,
     jobs: int,
@@ -189,8 +190,8 @@ def check_parallel(
 
 
 def _literal_dependency_snapshot(
-    rule_types: list[type[Rule]],
-    loaded: dict[Path, str],
+    rule_types: Sequence[type[Rule]],
+    loaded: Mapping[Path, str],
     project: ProjectIndexSet | None,
     session: AnalysisSession | None,
 ) -> dict[Path, LiteralDomainIndex | None] | None:

@@ -19,7 +19,7 @@ from sarj_python_lint.rules._test_composition import direct_nodes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -245,7 +245,7 @@ def _open_parser_nodes(
 
 
 def _parser_schema(
-    call: ast.Call, context: PythonFileContext, imports: ImportIndex, records: dict[str, ast.ClassDef]
+    call: ast.Call, context: PythonFileContext, imports: ImportIndex, records: Mapping[str, ast.ClassDef]
 ) -> ast.expr | None:
     if not imports.resolves(call.func, sources=_PYDANTIC, symbol="TypeAdapter"):
         schema = _inline_root_schema(call, context)

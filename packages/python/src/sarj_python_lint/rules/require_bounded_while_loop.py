@@ -19,7 +19,7 @@ from sarj_python_lint.rules._suite_flow import following_statements
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -562,7 +562,7 @@ def _expr_compares_any(
     return False
 
 
-def _is_anext_sentinel_exit(expr: ast.expr, anext_targets: dict[str, str | None]) -> bool:
+def _is_anext_sentinel_exit(expr: ast.expr, anext_targets: Mapping[str, str | None]) -> bool:
     if not anext_targets:
         return False
     stack: list[ast.expr] = [expr]
@@ -585,7 +585,7 @@ def _is_anext_sentinel_exit(expr: ast.expr, anext_targets: dict[str, str | None]
 def _pair_matches_anext_sentinel(
     target_expr: ast.expr,
     sentinel_expr: ast.expr,
-    anext_targets: dict[str, str | None],
+    anext_targets: Mapping[str, str | None],
 ) -> bool:
     key = _expr_key(target_expr)
     if key is None or key not in anext_targets:
@@ -673,7 +673,7 @@ def _has_len_cap(expr: ast.expr, grown_cols: set[str]) -> bool:
     return False
 
 
-def _expr_has_grown_len(expr: ast.expr, grown_cols: set[str]) -> bool:
+def _expr_has_grown_len(expr: ast.expr, grown_cols: AbstractSet[str]) -> bool:
     stack: list[ast.expr] = [expr]
     while stack:
         match stack.pop():
@@ -691,7 +691,7 @@ def _expr_has_grown_len(expr: ast.expr, grown_cols: set[str]) -> bool:
     return False
 
 
-def _drains_condition_collection(loop: ast.While, shrunk_cols: set[str]) -> bool:
+def _drains_condition_collection(loop: ast.While, shrunk_cols: AbstractSet[str]) -> bool:
     if not shrunk_cols:
         return False
     target: str | None = None
@@ -718,7 +718,7 @@ def _has_cycle_seen_guard(loop: ast.While, facts: _LoopFacts) -> bool:
 
 def _expr_tests_membership(
     expr: ast.expr,
-    names: set[str],
+    names: AbstractSet[str],
     op_types: tuple[type[ast.cmpop], ...],
 ) -> bool:
     for node in ast.walk(expr):

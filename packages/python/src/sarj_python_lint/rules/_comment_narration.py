@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from bisect import bisect_left
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, Literal, NamedTuple, final
 
@@ -73,7 +74,7 @@ class CommentNarration:
         index = bisect_left(self.comment_lines, first.lineno)
         return index < len(self.comment_lines) and self.comment_lines[index] <= (last.end_lineno or last.lineno)
 
-    def _accumulation(self, owner: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, lines: list[str]) -> bool:
+    def _accumulation(self, owner: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, lines: Sequence[str]) -> bool:
         if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)) or len(owner.body) != len(lines) + 2:
             return False
         name = empty_collection_name(owner.body[0], self.context)

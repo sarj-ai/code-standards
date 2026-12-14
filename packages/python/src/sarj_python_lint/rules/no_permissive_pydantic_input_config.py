@@ -26,7 +26,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._model_scope import ModelClass
@@ -126,7 +126,7 @@ class NoPermissivePydanticInputConfig(Rule):
         ]
 
 
-def _config_findings(tree: ast.Module, models: dict[str, ModelClass]) -> Iterator[tuple[ast.expr | ast.stmt, str]]:
+def _config_findings(tree: ast.Module, models: Mapping[str, ModelClass]) -> Iterator[tuple[ast.expr | ast.stmt, str]]:
     for declaration in tree.body:
         if not isinstance(declaration, ast.ClassDef):
             continue
@@ -161,21 +161,21 @@ def _settings_config(declaration: ast.ClassDef) -> bool:
     )
 
 
-def _ignores_extra(model: ModelClass, models: dict[str, ModelClass]) -> bool:
+def _ignores_extra(model: ModelClass, models: Mapping[str, ModelClass]) -> bool:
     entries = config_entries(model.node, models)
     if model.settings or SPREAD in entries or not _resolved(model.node, models):
         return False
     return ("extra" not in entries or _text(entries["extra"]) == "ignore") and _defaulted(model.node, models)
 
 
-def _resolved(model: ast.ClassDef, models: dict[str, ModelClass]) -> bool:
+def _resolved(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
     return all(
         (isinstance(base, ast.Name) and base.id in models) or terminal_name(base) in {"BaseModel", "BaseSettings"}
         for base in model.bases
     )
 
 
-def _defaulted(model: ast.ClassDef, models: dict[str, ModelClass]) -> bool:
+def _defaulted(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
     pending, seen = [model], set[str]()
     while pending:
         current = pending.pop()
@@ -193,7 +193,7 @@ def _defaulted(model: ast.ClassDef, models: dict[str, ModelClass]) -> bool:
     return False
 
 
-def _input_models(context: PythonFileContext, models: dict[str, ModelClass]) -> frozenset[str]:
+def _input_models(context: PythonFileContext, models: Mapping[str, ModelClass]) -> frozenset[str]:
     return frozenset(name for name in (*_route_bodies(context), *_tool_schemas(context)) if name in models)
 
 

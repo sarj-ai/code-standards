@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -172,7 +172,7 @@ def _factory_reference_escapes(
     kind: str,
     tree: ast.Module,
     parents: Mapping[ast.AST, ast.AST],
-    events: dict[int, dict[str, tuple[_BindingEvent, ...]]],
+    events: Mapping[int, dict[str, tuple[_BindingEvent, ...]]],
 ) -> bool:
     if not _resolves_factory_binding(node, kind, tree, parents, events):
         return False
@@ -194,7 +194,7 @@ def _resolves_factory_binding(
     kind: str,
     tree: ast.Module,
     parents: Mapping[ast.AST, ast.AST],
-    events: dict[int, dict[str, tuple[_BindingEvent, ...]]],
+    events: Mapping[int, dict[str, tuple[_BindingEvent, ...]]],
 ) -> bool:
     position = (node.lineno, node.col_offset)
     crossed_function = False
@@ -306,7 +306,7 @@ def _resolves_collections_namedtuple(
     call: ast.Call,
     tree: ast.Module,
     parents: Mapping[ast.AST, ast.AST],
-    events: dict[int, dict[str, tuple[_BindingEvent, ...]]],
+    events: Mapping[int, dict[str, tuple[_BindingEvent, ...]]],
 ) -> bool:
     match call.func:
         case ast.Name(id=root):
@@ -447,7 +447,7 @@ def _non_none_annotation_keys(node: ast.Dict) -> set[str]:
 
 def _scope_factory_resolution(
     scope: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
-    events: dict[int, dict[str, tuple[_BindingEvent, ...]]],
+    events: Mapping[int, dict[str, tuple[_BindingEvent, ...]]],
     root: str,
     position: tuple[int, int],
     expected: str,
@@ -468,7 +468,7 @@ def _scope_factory_resolution(
 
 
 def _collect_module_import_events(
-    names: list[ast.alias], collected: dict[str, list[_BindingEvent]], *, direct: bool
+    names: Sequence[ast.alias], collected: dict[str, list[_BindingEvent]], *, direct: bool
 ) -> None:
     for alias in names:
         local = alias.asname or alias.name.partition(".")[0]

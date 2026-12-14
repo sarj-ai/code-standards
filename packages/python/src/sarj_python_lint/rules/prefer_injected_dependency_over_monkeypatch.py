@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
@@ -529,7 +529,7 @@ def _parameter_rebound_before(
     use: ast.AST,
     handle: str,
     nodes: tuple[ast.AST, ...],
-    parameters: set[str],
+    parameters: AbstractSet[str],
 ) -> bool:
     if handle not in parameters:
         return False
@@ -589,7 +589,7 @@ def _bound_targets(node: ast.AST) -> set[str]:
             return set()
 
 
-def _alias_binding(node: ast.AST, handles: set[str]) -> tuple[str, str] | None:
+def _alias_binding(node: ast.AST, handles: AbstractSet[str]) -> tuple[str, str] | None:
     if isinstance(node, (ast.Assign, ast.AnnAssign)):
         value = node.value
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]

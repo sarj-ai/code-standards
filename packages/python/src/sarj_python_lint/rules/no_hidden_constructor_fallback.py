@@ -24,7 +24,7 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
@@ -320,7 +320,7 @@ def _expression_fallbacks(
     return {}
 
 
-def _none_comparison_parameter(test: ast.expr, candidates: set[str], *, expect_not: bool) -> str | None:
+def _none_comparison_parameter(test: ast.expr, candidates: AbstractSet[str], *, expect_not: bool) -> str | None:
     if not isinstance(test, ast.Compare) or len(test.ops) != 1 or len(test.comparators) != 1:
         return None
     operator = test.ops[0]
@@ -388,7 +388,7 @@ class RuntimeConfigResolver:
     def is_runtime_config(self, expression: ast.expr, shadowed: set[str]) -> bool:
         return self._is_settings_attribute(expression, shadowed)
 
-    def _is_settings_attribute(self, expression: ast.expr, shadowed: set[str]) -> bool:
+    def _is_settings_attribute(self, expression: ast.expr, shadowed: AbstractSet[str]) -> bool:
         parts = _attribute_parts(expression)
         if parts is None or len(parts) < _QUALIFIED_NAME_PARTS:
             return False
@@ -547,7 +547,7 @@ def _absolute_module(node: ast.ImportFrom, current_module: str | None, *, is_pac
     return ".".join([*package[:keep], *suffix])
 
 
-def _resolve_expression(expression: ast.expr, imports: dict[str, _Binding]) -> tuple[str, ...] | None:
+def _resolve_expression(expression: ast.expr, imports: Mapping[str, _Binding]) -> tuple[str, ...] | None:
     parts = _attribute_parts(expression)
     if parts is None:
         return None
@@ -604,7 +604,7 @@ def _class_decorators_preserve_type(node: ast.ClassDef, imports: dict[str, _Bind
 
 
 def _stable_import_reference(
-    expression: ast.expr, imports: dict[str, _Binding], stable: frozenset[str]
+    expression: ast.expr, imports: Mapping[str, _Binding], stable: frozenset[str]
 ) -> tuple[str, ...] | None:
     parts = _attribute_parts(expression)
     if parts is None or parts[0] not in stable:
@@ -776,7 +776,7 @@ def _candidate_calls_class(
 def _module_calls_class(
     tree: ast.Module,
     module: str,
-    imports: dict[str, _Binding],
+    imports: Mapping[str, _Binding],
     root: Path,
     target_module: str,
     *,
@@ -991,7 +991,7 @@ class LocalBindingCollector(ast.NodeVisitor):
         self.visit(node.elt)
         self._visit_generators(node.generators)
 
-    def _visit_generators(self, generators: list[ast.comprehension]) -> None:
+    def _visit_generators(self, generators: Sequence[ast.comprehension]) -> None:
         for generator in generators:
             self.visit(generator.iter)
             for condition in generator.ifs:
@@ -1006,7 +1006,7 @@ def _bind_import_modules(statement: ast.Import, bindings: dict[str, _Binding]) -
 
 
 def _comprehension_calls(
-    generators: list[ast.comprehension],
+    generators: Sequence[ast.comprehension],
     values: tuple[ast.expr, ...],
     shadowed: frozenset[str],
     nested_scope_base: frozenset[str] | None,
@@ -1042,7 +1042,7 @@ def _function_calls(
     return
 
 
-def _hidden_constructor_message(hidden: list[_HiddenParameter]) -> str:
+def _hidden_constructor_message(hidden: Sequence[_HiddenParameter]) -> str:
     names = ", ".join(f"`{match.parameter.arg}`" for match in hidden)
     noun = "parameter" if len(hidden) == 1 else "parameters"
     verb = "falls" if len(hidden) == 1 else "fall"

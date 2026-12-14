@@ -696,7 +696,7 @@ def _bound_fix(owner: ast.stmt, bound: _ManualBound, facts: AnnotationOrigins) -
     return fixes
 
 
-def _plain_field_default(annotation: ast.expr, call: ast.Call, lines: list[str]) -> bool:
+def _plain_field_default(annotation: ast.expr, call: ast.Call, lines: Sequence[str]) -> bool:
     if annotation.end_lineno != call.lineno or annotation.end_col_offset is None:
         return False
     return lines[call.lineno - 1].encode("utf-8")[annotation.end_col_offset : call.col_offset].strip() == b"="
@@ -723,7 +723,7 @@ def _preserve_import_uses(findings: list[Diagnostic], facts: AnnotationOrigins) 
     return [replace(finding, fixes=()) if index in blocked else finding for index, finding in enumerate(findings)]
 
 
-def _fix_edits_by_line(findings: list[Diagnostic]) -> dict[int, list[_FindingEdit]]:
+def _fix_edits_by_line(findings: Sequence[Diagnostic]) -> dict[int, list[_FindingEdit]]:
     edits_by_line: dict[int, list[_FindingEdit]] = defaultdict(list)
     for index, finding in enumerate(findings):
         for fix in finding.fixes:

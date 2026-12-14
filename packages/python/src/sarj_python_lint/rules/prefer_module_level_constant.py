@@ -21,7 +21,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from pydantic import NonNegativeInt
@@ -326,14 +326,14 @@ def _classify(
             return None
 
 
-def _is_large_enough(candidate: _Candidate, node: ast.AST, parents: dict[int, ast.AST]) -> bool:
+def _is_large_enough(candidate: _Candidate, node: ast.AST, parents: Mapping[int, ast.AST]) -> bool:
     if candidate.kind in {_REGEX_KIND, _REGEX_METHOD_KIND}:
         return True
     minimum = _MIN_LOOP_ELEMENTS if _has_loop_ancestor(node, parents) else _MIN_ELEMENTS
     return candidate.size >= minimum
 
 
-def _has_loop_ancestor(node: ast.AST, parents: dict[int, ast.AST]) -> bool:
+def _has_loop_ancestor(node: ast.AST, parents: Mapping[int, ast.AST]) -> bool:
     current: ast.AST | None = node
     while (current := parents.get(id(current))) is not None:
         if isinstance(current, (ast.For, ast.AsyncFor, ast.While, ast.comprehension)):
@@ -499,7 +499,7 @@ def _rebinds_name(node: ast.AST, name: str) -> bool:
 
 def _is_safe_read(
     node: ast.Name,
-    parents: dict[int, ast.AST],
+    parents: Mapping[int, ast.AST],
     candidate: _Candidate,
     imports: ImportIndex,
     unsafe_bindings: frozenset[str],
@@ -550,7 +550,7 @@ def _safe_methods_for(candidate: _Candidate) -> frozenset[str]:
 
 def _is_safe_method_call(
     attribute: ast.Attribute,
-    parents: dict[int, ast.AST],
+    parents: Mapping[int, ast.AST],
     safe_methods: frozenset[str],
 ) -> bool:
     if not isinstance(attribute.ctx, ast.Load) or attribute.attr not in safe_methods:

@@ -25,7 +25,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
@@ -202,7 +202,7 @@ class PreferConstantTimeSecretCompare(Rule):
 
 
 def _unsafe_authentication_pair(
-    comparison: ast.Compare, operands: list[ast.expr], operand_roles: list[_Role]
+    comparison: ast.Compare, operands: Sequence[ast.expr], operand_roles: list[_Role]
 ) -> list[_Role] | None:
     for index, operation in enumerate(comparison.ops):
         if not isinstance(operation, (ast.Eq, ast.NotEq)):
@@ -213,7 +213,7 @@ def _unsafe_authentication_pair(
     return None
 
 
-def _message(roles: list[_Role]) -> str:
+def _message(roles: Sequence[_Role]) -> str:
     if any(role.password for role in roles):
         return "password equality may leak information; use the password-hashing library's verification API"
     return (
@@ -498,7 +498,7 @@ def _enclosing_scope(
     return module
 
 
-def _is_password_confirmation_pair(operands: list[ast.expr]) -> bool:
+def _is_password_confirmation_pair(operands: Sequence[ast.expr]) -> bool:
     if len(operands) != _PAIR_OPERAND_COUNT:
         return False
     names = [_terminal_name(operand) for operand in operands]

@@ -27,7 +27,7 @@ _EVIDENCE_PREVIEW_CHARS = 512
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -263,7 +263,7 @@ def _disables_named_collection(node: ast.Assign | ast.AnnAssign, name: str) -> b
     )
 
 
-def _disabled_test_object_ids(body: list[ast.stmt]) -> frozenset[tuple[str, ...]]:
+def _disabled_test_object_ids(body: Sequence[ast.stmt]) -> frozenset[tuple[str, ...]]:
     aliases = _object_aliases(body)
     identities: set[tuple[str, ...]] = set()
     for statement in body:
@@ -280,7 +280,7 @@ def _disabled_test_object_ids(body: list[ast.stmt]) -> frozenset[tuple[str, ...]
     return frozenset(identities)
 
 
-def _object_aliases(body: list[ast.stmt]) -> dict[tuple[str, ...], frozenset[tuple[str, ...]]]:
+def _object_aliases(body: Sequence[ast.stmt]) -> dict[tuple[str, ...], frozenset[tuple[str, ...]]]:
     mutable_aliases: dict[tuple[str, ...], set[tuple[str, ...]]] = {}
     for statement in body:
         if not isinstance(statement, (ast.Assign, ast.AnnAssign)) or statement.value is None:
@@ -297,7 +297,7 @@ def _object_aliases(body: list[ast.stmt]) -> dict[tuple[str, ...], frozenset[tup
 
 def _resolve_aliases(
     identity: tuple[str, ...],
-    aliases: dict[tuple[str, ...], frozenset[tuple[str, ...]]],
+    aliases: Mapping[tuple[str, ...], frozenset[tuple[str, ...]]],
 ) -> frozenset[tuple[str, ...]]:
     pending = [identity]
     seen: set[tuple[str, ...]] = set()
@@ -380,7 +380,7 @@ def _runs(
         yield current
 
 
-def _module_loaders(statements: list[ast.stmt]) -> frozenset[str]:
+def _module_loaders(statements: Sequence[ast.stmt]) -> frozenset[str]:
     counts = Counter(statement.name for statement in statements if isinstance(statement, _FUNC_NODES))
     loaders: set[str] = set()
     for statement in statements:
@@ -417,7 +417,7 @@ def _module_loaders(statements: list[ast.stmt]) -> frozenset[str]:
 
 def _is_whole_executable_body(
     test: ast.FunctionDef | ast.AsyncFunctionDef,
-    run: list[ast.Assert],
+    run: Sequence[ast.Assert],
     loaders: frozenset[str],
 ) -> bool:
     body = test.body[1:] if ast.get_docstring(test, clean=False) is not None else test.body
@@ -565,5 +565,5 @@ def _propagate_mutating_aliases(tree: ast.Module, aliases: set[str]) -> bool:
     return changed
 
 
-def _is_repeated_case_run(current: list[ast.Assert], values: set[str]) -> bool:
+def _is_repeated_case_run(current: Sequence[ast.Assert], values: AbstractSet[str]) -> bool:
     return len(current) >= _MIN_CASES and len(values) >= _MIN_DISTINCT_CASES

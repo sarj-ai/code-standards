@@ -9,7 +9,7 @@ from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -222,7 +222,7 @@ def _reflection_carrier(node: ast.Call | ast.Subscript) -> ast.AST | None:
     return None
 
 
-def _typing_receiver(node: ast.Name, provenance: ResourceProvenance, receivers: set[int]) -> str | None:
+def _typing_receiver(node: ast.Name, provenance: ResourceProvenance, receivers: AbstractSet[int]) -> str | None:
     if node.id in provenance.mutated | provenance.external_bindings:
         return None
     binding = _name_binding(node, provenance)
@@ -236,9 +236,7 @@ def _typing_receiver(node: ast.Name, provenance: ResourceProvenance, receivers: 
         if _name_binding(read, provenance) is not binding:
             continue
         parent = provenance.context.parents.get(read)
-        if isinstance(parent, ast.Attribute) and parent.value is read:
-            continue
-        if id(read) in receivers:
+        if (isinstance(parent, ast.Attribute) and parent.value is read) or id(read) in receivers:
             continue
         return None
     return binding.name

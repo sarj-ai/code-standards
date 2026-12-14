@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -348,7 +349,7 @@ def _literal_carrier(value: ast.Subscript) -> str | None:
     return _constant_carrier(members)
 
 
-def _constant_carrier(members: list[ast.expr]) -> str | None:
+def _constant_carrier(members: Sequence[ast.expr]) -> str | None:
     values = [member.value for member in members if isinstance(member, ast.Constant)]
     if len(values) != len(members) or not values:
         return None

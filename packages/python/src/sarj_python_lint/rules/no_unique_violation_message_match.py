@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -250,7 +250,7 @@ def _builtins_are_available(
     )
 
 
-def _binds_name(node: ast.AST, names: set[str]) -> bool:
+def _binds_name(node: ast.AST, names: AbstractSet[str]) -> bool:
     if isinstance(node, ast.arg):
         return node.arg in names
     if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
@@ -277,7 +277,7 @@ def _stable_message_aliases(handler: ast.ExceptHandler, exception_name: str) -> 
     return frozenset(aliases)
 
 
-def _classification_matches(statements: list[ast.stmt], context: _HandlerContext) -> list[ast.expr]:
+def _classification_matches(statements: Sequence[ast.stmt], context: _HandlerContext) -> list[ast.expr]:
     found: dict[int, ast.expr] = {}
     for statement in statements:
         for node in _walk_same_scope(statement):
@@ -290,7 +290,7 @@ def _classification_matches(statements: list[ast.stmt], context: _HandlerContext
     return list(found.values())
 
 
-def _branch_translates(statements: list[ast.stmt]) -> bool:
+def _branch_translates(statements: Sequence[ast.stmt]) -> bool:
     return any(
         isinstance(node, (ast.Raise, ast.Return)) for statement in statements for node in _walk_same_scope(statement)
     )

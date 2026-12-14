@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from io import StringIO
 import tokenize
 from typing import TYPE_CHECKING, NamedTuple, final
@@ -92,7 +93,7 @@ class ParameterFixes:
         call_edits = self._remove_keyword_arguments(argument, calls)
         return [] if call_edits is None else [*edits, *call_edits]
 
-    def _remove_keyword_arguments(self, argument: ast.arg, calls: list[ast.Call]) -> list[TextEdit] | None:
+    def _remove_keyword_arguments(self, argument: ast.arg, calls: Sequence[ast.Call]) -> list[TextEdit] | None:
         edits: list[TextEdit] = []
         for call in calls:
             keyword = next((item for item in call.keywords if item.arg == argument.arg), None)
@@ -129,7 +130,7 @@ class ParameterFixes:
             return [] if call_edits is None else [TextEdit(position, position, "*, "), *call_edits]
         return []
 
-    def _keyword_call_edits(self, function: ast.FunctionDef, calls: list[ast.Call]) -> list[TextEdit] | None:
+    def _keyword_call_edits(self, function: ast.FunctionDef, calls: Sequence[ast.Call]) -> list[TextEdit] | None:
         edits: list[TextEdit] = []
         for call in calls:
             if self._comments(call.lineno, call.end_lineno or call.lineno):
@@ -178,7 +179,7 @@ class ParameterFixes:
             and self.provenance.builtin_namespace_untouched
         )
 
-    def _factory_body(self, function: ast.FunctionDef, argument: ast.arg, calls: list[ast.Call]) -> list[TextEdit]:
+    def _factory_body(self, function: ast.FunctionDef, argument: ast.arg, calls: Sequence[ast.Call]) -> list[TextEdit]:
         candidate = factory_rule.autofix_invariant_keyword_option(self.context, function, argument)
         if candidate is None or not _singleton(candidate[0]):
             return []
@@ -283,7 +284,7 @@ class ParameterFixes:
         self,
         function: ast.FunctionDef,
         argument: ast.arg,
-        parts: list[_Part],
+        parts: Sequence[_Part],
         *,
         start: int,
         end: int,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, override
@@ -203,7 +204,7 @@ def _parameter_stem_groups(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list
     ]
 
 
-def _parameters_are_distinguished(groups: list[set[str]], content: set[str]) -> bool:
+def _parameters_are_distinguished(groups: Sequence[set[str]], content: set[str]) -> bool:
     if len(groups) < _MULTI_PARAMETER_MIN:
         return True
     for index, group in enumerate(groups):

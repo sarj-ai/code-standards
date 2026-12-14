@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from io import StringIO
 import re
@@ -170,7 +171,7 @@ def _local_operands(owner: ast.FunctionDef, guard: ast.If, operands: frozenset[s
     return len(required) == _OPERAND_COUNT and {argument.arg for argument in required} == operands
 
 
-def _forwarded_parameter_call(context: PythonFileContext, owner: ast.FunctionDef, calls: list[ast.Call]) -> bool:
+def _forwarded_parameter_call(context: PythonFileContext, owner: ast.FunctionDef, calls: Sequence[ast.Call]) -> bool:
     parent = _forwarding_parent(context, owner, calls)
     if parent is None or not _required_parameters(parent):
         return False
@@ -186,7 +187,7 @@ def _forwarded_parameter_call(context: PythonFileContext, owner: ast.FunctionDef
 
 
 def _forwarding_parent(
-    context: PythonFileContext, owner: ast.FunctionDef, calls: list[ast.Call]
+    context: PythonFileContext, owner: ast.FunctionDef, calls: Sequence[ast.Call]
 ) -> ast.FunctionDef | None:
     parent = context.parents.get(owner)
     if not isinstance(parent, ast.FunctionDef) or len(parent.body) != _GUARDED_OWNER_STATEMENTS or len(calls) != 1:
@@ -283,7 +284,7 @@ def _captured_namespace_untouched(
 
 
 def _captured_read_safe(
-    context: PythonFileContext, node: ast.Name, captures: _Captures, guards: list[ast.Call]
+    context: PythonFileContext, node: ast.Name, captures: _Captures, guards: Sequence[ast.Call]
 ) -> bool:
     if node.id == captures.compare.arg:
         return False
@@ -335,7 +336,7 @@ def _contains_local_hmac(path: Path, root: Path) -> bool:
     return False
 
 
-def _namespace_node_safe(node: ast.AST, ancestors: set[ast.AST]) -> bool:
+def _namespace_node_safe(node: ast.AST, ancestors: AbstractSet[ast.AST]) -> bool:
     match node:
         case (
             ast.AsyncFunctionDef()
@@ -375,7 +376,7 @@ def _same_import_binding(provenance: ResourceProvenance, node: ast.Name, alias: 
     return provenance.binding(node.id, node) is alias and provenance.runtime_binding(node.id, node) is alias
 
 
-def _allowed_call(node: ast.AST, guards: list[ast.Call], alias: str, owner: str) -> bool:
+def _allowed_call(node: ast.AST, guards: Sequence[ast.Call], alias: str, owner: str) -> bool:
     if not isinstance(node, ast.Call) or node in guards:
         return True
     return isinstance(node.func, ast.Name) and node.func.id in {alias, owner}

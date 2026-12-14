@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -78,7 +79,7 @@ def _class_diagnostics(
 
 
 def _constructor_fields(
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef],
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
     facts: AnnotationOrigins,
     project: ProjectIndexSet,
     unit: SourceUnit,
@@ -118,7 +119,7 @@ def _constructor_fields(
     return fields
 
 
-def _simple_constructor(methods: list[ast.FunctionDef | ast.AsyncFunctionDef]) -> ast.FunctionDef | None:
+def _simple_constructor(methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> ast.FunctionDef | None:
     constructors = [method for method in methods if method.name == "__init__"]
     if len(constructors) != 1 or not isinstance(constructor := constructors[0], ast.FunctionDef):
         return None
@@ -310,7 +311,7 @@ def _none_guard(node: ast.expr) -> ast.expr | None:
     return left if isinstance(right, ast.Constant) and right.value is None else None
 
 
-def _immediate_rejection(body: list[ast.stmt]) -> bool:
+def _immediate_rejection(body: Sequence[ast.stmt]) -> bool:
     if len(body) == _REJECTION_STATEMENTS:
         first = body[0]
         if not isinstance(first, ast.Assign) or len(first.targets) != 1 or not isinstance(first.targets[0], ast.Name):
@@ -321,7 +322,7 @@ def _immediate_rejection(body: list[ast.stmt]) -> bool:
     return isinstance(last, ast.Raise) and last.exc is not None
 
 
-def _called_after(statements: list[ast.stmt], selected: ast.expr) -> bool:
+def _called_after(statements: Sequence[ast.stmt], selected: ast.expr) -> bool:
     target = ast.dump(selected)
     pending: list[ast.AST] = list(statements)
     while pending:

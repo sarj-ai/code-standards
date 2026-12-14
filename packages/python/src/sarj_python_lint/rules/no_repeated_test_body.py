@@ -25,7 +25,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -207,7 +207,7 @@ class _Outline:
 
 class _Shape:
     def __init__(
-        self, node: ast.FunctionDef | ast.AsyncFunctionDef, comments: dict[int, str], imports: ImportIndex
+        self, node: ast.FunctionDef | ast.AsyncFunctionDef, comments: Mapping[int, str], imports: ImportIndex
     ) -> None:
         super().__init__()
         self.node: ast.FunctionDef | ast.AsyncFunctionDef = node
@@ -342,8 +342,8 @@ def duplicate_test_owner_ids(tree: ast.Module, source: str) -> frozenset[int]:
 
 
 def _collect_duplicate_bucket(
-    bucket: list[_Outline],
-    comments: dict[int, str],
+    bucket: Sequence[_Outline],
+    comments: Mapping[int, str],
     imports: ImportIndex,
     positions: dict[int, int],
     found: list[list[_Shape]],
@@ -392,7 +392,7 @@ def _consecutive_embedded_source_groups(members: list[_Shape], positions: dict[i
     ]
 
 
-def _consecutive_groups(members: list[_Shape], positions: dict[int, int]) -> list[list[_Shape]]:
+def _consecutive_groups(members: Sequence[_Shape], positions: Mapping[int, int]) -> list[list[_Shape]]:
     ordered = sorted(members, key=lambda member: positions[id(member.node)])
     runs: list[list[_Shape]] = []
     for member in ordered:
@@ -402,7 +402,7 @@ def _consecutive_groups(members: list[_Shape], positions: dict[int, int]) -> lis
     return runs
 
 
-def _shares_embedded_source_signal(members: list[_Shape]) -> bool:
+def _shares_embedded_source_signal(members: Sequence[_Shape]) -> bool:
     common = members[0].embedded_source_signals
     for member in members[1:]:
         common = common.intersection(member.embedded_source_signals)
@@ -414,13 +414,13 @@ def _comment_lines(source: str) -> dict[int, str]:
     return {line: text for line, _, text in (*standalone, *trailing_comments(source))}
 
 
-def _documentation(node: ast.FunctionDef | ast.AsyncFunctionDef, comments: dict[int, str]) -> tuple[str, ...]:
+def _documentation(node: ast.FunctionDef | ast.AsyncFunctionDef, comments: Mapping[int, str]) -> tuple[str, ...]:
     docstring = ast.get_docstring(node, clean=False) or ""
     end = node.end_lineno or node.lineno
     return (docstring, *(comments[line] for line in range(node.lineno, end + 1) if line in comments))
 
 
-def _erases_a_fixture_document(members: list[_Shape]) -> bool:
+def _erases_a_fixture_document(members: Sequence[_Shape]) -> bool:
     if all(member.embedded_source_checker for member in members):
         return False
     columns: list[tuple[object, ...]] = list(zip(*(member.literals for member in members), strict=True))
@@ -448,7 +448,7 @@ def _is_fixture_document(value: object) -> bool:
     )
 
 
-def _erases_contract_identity(members: list[_Shape]) -> bool:
+def _erases_contract_identity(members: Sequence[_Shape]) -> bool:
     columns: list[tuple[object, ...]] = list(zip(*(member.literals for member in members), strict=True))
     if any(
         len(set(column)) > 1 and all(isinstance(value, str) and value.startswith("/") for value in column)
@@ -475,7 +475,7 @@ def _asserted_membership_needles(node: ast.FunctionDef | ast.AsyncFunctionDef) -
     return tuple(needles)
 
 
-def _has_enough_duplicate_evidence(members: list[_Shape]) -> bool:
+def _has_enough_duplicate_evidence(members: Sequence[_Shape]) -> bool:
     if len(members) > _MIN_GROUP or not _differing_literals(members[0].literals, members[1].literals):
         return True
     names = [member.node.name for member in members]
@@ -638,7 +638,7 @@ def _call_name(node: ast.Call) -> str:
             return ""
 
 
-def _bound_names(body: list[ast.stmt]) -> frozenset[str]:
+def _bound_names(body: Sequence[ast.stmt]) -> frozenset[str]:
     stored = {
         child.id
         for stmt in body
@@ -699,7 +699,7 @@ def _walk(node: ast.AST) -> Iterator[ast.AST]:
         yield from _walk(child)
 
 
-def _message(group: list[_Shape]) -> str:
+def _message(group: Sequence[_Shape]) -> str:
     original, duplicate = group[0], group[1]
     others = len(group) - _MIN_GROUP
     also = f" (and {others} more in this module)" if others > 0 else ""
@@ -735,7 +735,7 @@ def _differing_literals(
     ]
 
 
-def _render_differences(differences: list[_LiteralDifference]) -> str:
+def _render_differences(differences: Sequence[_LiteralDifference]) -> str:
     shown = ", ".join(f"{_render(was)} -> {_render(now)}" for was, now in differences[:_MAX_LITERALS_SHOWN])
     extra = len(differences) - _MAX_LITERALS_SHOWN
     return f"{shown} (and {extra} more literals)" if extra > 0 else shown

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 
 
-def plain_parameters(parameters: list[ast.type_param]) -> frozenset[str] | None:
+def plain_parameters(parameters: Sequence[ast.type_param]) -> frozenset[str] | None:
     if any(
         not isinstance(item, ast.TypeVar) or item.bound is not None or item.default_value is not None
         for item in parameters
@@ -19,7 +20,7 @@ def record_parameters(node: ast.ClassDef) -> frozenset[str] | None:
     return parameters
 
 
-def specialized(expression: ast.expr, parameters: list[ast.type_param]) -> bool:
+def specialized(expression: ast.expr, parameters: Sequence[ast.type_param]) -> bool:
     if not parameters:
         return not isinstance(expression, ast.Subscript)
     if not isinstance(expression, ast.Subscript) or plain_parameters(parameters) is None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -475,7 +476,7 @@ def _bound_violation(
     return None
 
 
-def _length_bound_violation(length: int, bounds: dict[str, _LiteralValue]) -> _BoundViolation | None:
+def _length_bound_violation(length: int, bounds: Mapping[str, _LiteralValue]) -> _BoundViolation | None:
     for name in ("min_length", "max_length"):
         bound = bounds.get(name, _MISSING)
         if not isinstance(bound, int) or isinstance(bound, bool) or bound < 0:
@@ -485,7 +486,7 @@ def _length_bound_violation(length: int, bounds: dict[str, _LiteralValue]) -> _B
     return None
 
 
-def _numeric_bound_violation(default: float, bounds: dict[str, _LiteralValue]) -> _BoundViolation | None:
+def _numeric_bound_violation(default: float, bounds: Mapping[str, _LiteralValue]) -> _BoundViolation | None:
     for name in ("gt", "ge", "lt", "le"):
         bound = bounds.get(name, _MISSING)
         if not isinstance(bound, (int, float)) or isinstance(bound, bool):

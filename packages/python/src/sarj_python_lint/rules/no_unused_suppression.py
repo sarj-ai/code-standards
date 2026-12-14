@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -73,7 +74,7 @@ class NoUnusedSuppression(Rule):
     _uses: frozenset[tuple[int, str]] = frozenset()
     _judged: frozenset[str] = frozenset()
 
-    def judge(self, uses: set[tuple[int, str]], judged: frozenset[str]) -> None:
+    def judge(self, uses: AbstractSet[tuple[int, str]], judged: frozenset[str]) -> None:
         self._uses, self._judged = frozenset(uses), judged
 
     @override

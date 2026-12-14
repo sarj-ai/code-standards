@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -377,9 +377,9 @@ def _flag_if_above_single_caller(
     name: str,
     *,
     node: ast.stmt,
-    graph: dict[str, set[str]],
+    graph: Mapping[str, set[str]],
     defs: Mapping[str, ast.stmt],
-    ref_lines: dict[tuple[str, str], int],
+    ref_lines: Mapping[tuple[str, str], int],
     transparent: Mapping[int, str],
     statements: Sequence[ast.stmt],
 ) -> list[Diagnostic]:
@@ -425,7 +425,7 @@ def _record_ref_line(ref_lines: dict[tuple[str, str], int], caller: str, callee:
         ref_lines[key] = lineno
 
 
-def _family_external_refs(classes: list[ast.ClassDef]) -> dict[int, frozenset[str]]:
+def _family_external_refs(classes: Sequence[ast.ClassDef]) -> dict[int, frozenset[str]]:
     name_to_ids: dict[str, list[int]] = {}
     for c in classes:
         name_to_ids.setdefault(c.name, []).append(id(c))
@@ -455,7 +455,7 @@ def _family_external_refs(classes: list[ast.ClassDef]) -> dict[int, frozenset[st
     return external
 
 
-def _reachable(start: int, adjacency: dict[int, set[int]]) -> set[int]:
+def _reachable(start: int, adjacency: Mapping[int, set[int]]) -> set[int]:
     seen: set[int] = set()
     stack = list(adjacency[start])
     while stack:
@@ -808,7 +808,7 @@ def _resolved_loads(
 def _resolved_comprehension_loads(
     node: ast.ListComp | ast.SetComp | ast.GeneratorExp | ast.DictComp,
     candidates: frozenset[str],
-    blocked: set[str],
+    blocked: AbstractSet[str],
 ) -> Iterator[ast.Name]:
     comp_blocked = set(blocked)
     for generator in node.generators:
@@ -896,7 +896,7 @@ def _is_type_checking_test(test: ast.expr) -> bool:
             return False
 
 
-def _reaches(graph: dict[str, set[str]], start: str, target: str) -> bool:
+def _reaches(graph: Mapping[str, set[str]], start: str, target: str) -> bool:
     seen: set[str] = set()
     stack = [start]
     while stack:
@@ -911,8 +911,8 @@ def _reaches(graph: dict[str, set[str]], start: str, target: str) -> bool:
 
 
 def _module_call_graph(
-    defs: list[_Def],
-    all_defs: dict[str, _Def],
+    defs: Sequence[_Def],
+    all_defs: Mapping[str, _Def],
     graph: dict[str, set[str]],
     ref_lines: dict[tuple[str, str], int],
     parents: Mapping[int, ast.AST],
@@ -942,7 +942,7 @@ def _module_call_graph(
         pinned.update(_nested_class_name_loads(definition) & all_defs.keys())
 
 
-def _runtime_nodes(stmts: list[ast.stmt]) -> Iterator[ast.expr]:
+def _runtime_nodes(stmts: Sequence[ast.stmt]) -> Iterator[ast.expr]:
     stack: list[ast.AST] = list(stmts)
     while stack:
         node = stack.pop()
@@ -1169,7 +1169,7 @@ def _receiver_aliases(
     method: ast.FunctionDef | ast.AsyncFunctionDef,
     receivers: dict[str, str],
     counts: Counter[str],
-    mutable_closures: set[str],
+    mutable_closures: AbstractSet[str],
 ) -> dict[str, str]:
     for statement in method.body:
         value = statement.value if isinstance(statement, (ast.Assign, ast.AnnAssign)) else None

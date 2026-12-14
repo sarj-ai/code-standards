@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 import sys
 from typing import TYPE_CHECKING, final
 
@@ -168,7 +169,7 @@ def project_root(path: Path, *, facts: FirstPartyFacts | None = None) -> Path | 
     return _fresh_facts(facts).project_root(path)
 
 
-def _declares_module(package_dir: Path, segments: list[str]) -> bool:
+def _declares_module(package_dir: Path, segments: Sequence[str]) -> bool:
     target = package_dir.joinpath(*segments)
     try:
         return target.is_dir() or (target.parent / f"{target.name}.py").exists()

@@ -20,7 +20,7 @@ from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
 _MODEL_FIELDS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
@@ -154,7 +154,7 @@ class ProducerCorrelations:
                 yield record
 
     def _model_record(
-        self, unit: SourceUnit, model: ast.ClassDef, facts: AnnotationOrigins, classes: dict[str, ast.ClassDef]
+        self, unit: SourceUnit, model: ast.ClassDef, facts: AnnotationOrigins, classes: Mapping[str, ast.ClassDef]
     ) -> _Record | None:
         base = model.bases[0] if model.bases else None
         pydantic = base is not None and facts.qualified(base, base) in _MODEL_BASES
@@ -181,7 +181,7 @@ class ProducerCorrelations:
         return _Record(model, tags, payloads) if tags else None
 
     def _payloads(
-        self, model: ast.ClassDef, fields: dict[str, ast.AnnAssign], facts: AnnotationOrigins, *, required: bool
+        self, model: ast.ClassDef, fields: Mapping[str, ast.AnnAssign], facts: AnnotationOrigins, *, required: bool
     ) -> tuple[str, ...]:
         if self.grouped:
             return tuple(
@@ -484,7 +484,7 @@ def _replacement_names(tree: ast.Module) -> set[str]:
     return names
 
 
-def _replacement_receiver(call: ast.Call, context: PythonFileContext, names: set[str]) -> ast.expr | None:
+def _replacement_receiver(call: ast.Call, context: PythonFileContext, names: AbstractSet[str]) -> ast.expr | None:
     match call.func:
         case ast.Attribute(value=receiver, attr="model_copy"):
             return receiver if any(kw.arg in {"update", None} for kw in call.keywords) else None
@@ -537,7 +537,7 @@ def _literal_tag(value: ast.expr) -> str | None:
     return None
 
 
-def _guarded_groups(record: _Record, producers: list[_Producer]) -> list[tuple[str, ...]]:
+def _guarded_groups(record: _Record, producers: Sequence[_Producer]) -> list[tuple[str, ...]]:
     groups: dict[tuple[str, ...], list[str]] = {}
     for payload in record.payloads:
         states = [_guard(producer.keywords.get(payload)) for producer in producers]
@@ -559,7 +559,7 @@ def _guard(value: ast.expr | None) -> str | None:
             return None
 
 
-def _message(record: _Record, producers: list[_Producer]) -> str | None:
+def _message(record: _Record, producers: Sequence[_Producer]) -> str | None:
     correlations: dict[str, str] = {}
     for tag, domain in record.tags.items():
         grouped = _grouped_producers(producers, tag, domain)
@@ -576,7 +576,7 @@ def _message(record: _Record, producers: list[_Producer]) -> str | None:
     )
 
 
-def _grouped_producers(producers: list[_Producer], field: str, domain: _Domain) -> dict[str, list[_Producer]]:
+def _grouped_producers(producers: Sequence[_Producer], field: str, domain: _Domain) -> dict[str, list[_Producer]]:
     grouped: dict[str, list[_Producer]] = {}
     for producer in producers:
         if (tag := _tag_value(producer, field, domain)) is None:
@@ -585,7 +585,7 @@ def _grouped_producers(producers: list[_Producer], field: str, domain: _Domain) 
     return grouped
 
 
-def _present_tags(grouped: dict[str, list[_Producer]], payload: str, *, allow_opaque: bool) -> list[str]:
+def _present_tags(grouped: Mapping[str, list[_Producer]], payload: str, *, allow_opaque: bool) -> list[str]:
     present: list[str] = []
     for tag, producers in grouped.items():
         states = {

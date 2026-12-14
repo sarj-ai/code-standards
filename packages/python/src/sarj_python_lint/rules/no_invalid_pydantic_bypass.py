@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import starmap
 from typing import TYPE_CHECKING, Final, TypeIs, final, override
@@ -454,7 +455,7 @@ def _annotated_fields(annotation: ast.expr, context: PythonFileContext) -> list[
 
 
 def _bypass_target(
-    call: ast.Call, models: dict[ast.ClassDef, _Model], provenance: ResourceProvenance
+    call: ast.Call, models: Mapping[ast.ClassDef, _Model], provenance: ResourceProvenance
 ) -> _BypassTarget | None:
     if not isinstance(call.func, ast.Attribute) or call.args:
         return None
@@ -466,7 +467,7 @@ def _bypass_target(
 
 
 def _construction_target(
-    call: ast.Call, receiver: ast.expr, models: dict[ast.ClassDef, _Model], provenance: ResourceProvenance
+    call: ast.Call, receiver: ast.expr, models: Mapping[ast.ClassDef, _Model], provenance: ResourceProvenance
 ) -> _BypassTarget | None:
     model = _named_model(receiver, models, provenance)
     if model is None:
@@ -478,7 +479,7 @@ def _construction_target(
 
 
 def _copy_target(
-    call: ast.Call, receiver: ast.expr, models: dict[ast.ClassDef, _Model], provenance: ResourceProvenance
+    call: ast.Call, receiver: ast.expr, models: Mapping[ast.ClassDef, _Model], provenance: ResourceProvenance
 ) -> _BypassTarget | None:
     constructor = _copy_constructor(receiver, call, provenance)
     if not isinstance(constructor, ast.Call):
@@ -505,7 +506,7 @@ def _copy_constructor(receiver: ast.expr, call: ast.Call, provenance: ResourcePr
 
 
 def _named_model(
-    expression: ast.expr, models: dict[ast.ClassDef, _Model], provenance: ResourceProvenance
+    expression: ast.expr, models: Mapping[ast.ClassDef, _Model], provenance: ResourceProvenance
 ) -> _Model | None:
     if not isinstance(expression, ast.Name):
         return None
@@ -523,7 +524,7 @@ def _dict_values(node: ast.Dict) -> dict[str, ast.expr] | None:
 
 
 def _invalid_values(
-    call: ast.Call, model: _Model, values: dict[str, ast.expr], *, construction: bool, context: PythonFileContext
+    call: ast.Call, model: _Model, values: Mapping[str, ast.expr], *, construction: bool, context: PythonFileContext
 ) -> list[Diagnostic]:
     findings: list[Diagnostic] = []
     missing = [name for name, field in model.fields.items() if field.required and name not in values]
@@ -653,7 +654,7 @@ def _builtin_incompatible(kind: str, value: object) -> bool:
 
 def _container_incompatible(
     kind: str,
-    members: list[ast.expr],
+    members: Sequence[ast.expr],
     value: object,  # sarj-noqa: SARJ528 -- native literal container shape and unchecked members are validated recursively here.
     context: PythonFileContext,
 ) -> bool:
@@ -677,7 +678,7 @@ def _is_literal_items(value: object) -> TypeIs[list[object] | set[object] | froz
 
 
 def _tuple_incompatible(
-    members: list[ast.expr],
+    members: Sequence[ast.expr],
     value: tuple[  # sarj-noqa: SARJ528 -- tuple shape is known; each native literal member still needs its annotation check.
         object, ...
     ],
@@ -718,7 +719,7 @@ def _subscript_string_domain(annotation: ast.Subscript, context: PythonFileConte
     return _literal_string_values(members) if _typing_wrapper(annotation, "Literal", context) else None
 
 
-def _literal_string_values(members: list[ast.expr]) -> frozenset[str | None] | None:
+def _literal_string_values(members: Sequence[ast.expr]) -> frozenset[str | None] | None:
     if all(
         isinstance(member, ast.Constant) and (isinstance(member.value, str) or member.value is None)
         for member in members

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence, Set as AbstractSet
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -122,7 +123,7 @@ class NoRawConnectionInTests(Rule):
         return sorted([*diagnostics, *connections], key=lambda item: (item.line, item.col))
 
 
-def _sql_diagnostics(context: PythonFileContext, calls: list[ast.Call], code: str) -> list[Diagnostic]:
+def _sql_diagnostics(context: PythonFileContext, calls: Sequence[ast.Call], code: str) -> list[Diagnostic]:
     return [
         Diagnostic(
             path=context.path,
@@ -141,7 +142,9 @@ def _unowned_statement(call: ast.Call, context: PythonFileContext) -> bool:
     return sql is not None and _UNOWNED_STATEMENT.search(strip_sql_noise(sql)) is not None
 
 
-def _connection_diagnostics(context: PythonFileContext, sql_scopes: set[ast.AST], code: str) -> list[Diagnostic]:
+def _connection_diagnostics(
+    context: PythonFileContext, sql_scopes: AbstractSet[ast.AST], code: str
+) -> list[Diagnostic]:
     tree = context.tree
     if tree is None:
         return []
@@ -282,7 +285,7 @@ def _is_migration_test(path: Path) -> bool:
 
 
 def _proven_pool_names(
-    scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, nodes: list[ast.AST]
+    scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, nodes: Sequence[ast.AST]
 ) -> frozenset[str]:
     names: set[str] = set()
     if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -321,7 +324,7 @@ def _tail(node: ast.expr | None) -> str:
 
 
 def _is_internal_fixture_connection(
-    scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, connection_call: ast.Call, nodes: list[ast.AST]
+    scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, connection_call: ast.Call, nodes: Sequence[ast.AST]
 ) -> bool:
     if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)) or not _is_pytest_fixture(scope):
         return False

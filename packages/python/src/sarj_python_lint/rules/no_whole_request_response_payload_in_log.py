@@ -22,7 +22,7 @@ from sarj_python_lint.rules._logging import LOG_METHODS, is_logger_expr
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -305,7 +305,7 @@ def _is_payload_reference(value: ast.expr, *, label: str | None = None) -> bool:
     return bool(_REQUEST_RESPONSE.intersection(tokens) and _PAYLOAD_TERMINALS.intersection(tokens))
 
 
-def _analysis_facts(context: PythonFileContext, calls: list[ast.Call]) -> _AnalysisFacts:
+def _analysis_facts(context: PythonFileContext, calls: Sequence[ast.Call]) -> _AnalysisFacts:
     suites: dict[int, _SuiteFacts] = {}
     statement_suites: dict[int, int] = {}
     parents = context.parents
@@ -339,7 +339,7 @@ def _statement_list(value: object) -> list[ast.stmt] | None:
     return [item for item in ast_items if isinstance(item, ast.stmt)]
 
 
-def _facts_for_statements(statements: list[ast.stmt]) -> _SuiteFacts:
+def _facts_for_statements(statements: Sequence[ast.stmt]) -> _SuiteFacts:
     counts: Counter[str] = Counter()
     candidates: dict[str, _Binding] = {}
     mutated: set[str] = set()

@@ -18,7 +18,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -182,7 +182,7 @@ def _hardening(literals: tuple[str, ...]) -> set[str]:
     return kinds
 
 
-def _record_netloc(checks: dict[str, str], sides: Iterable[ast.expr], parsed: dict[str, str]) -> None:
+def _record_netloc(checks: dict[str, str], sides: Iterable[ast.expr], parsed: Mapping[str, str]) -> None:
     for side in sides:
         name = _netloc_owner(side, parsed)
         if name is not None:
@@ -235,7 +235,7 @@ def _parsed_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str,
     return parsed
 
 
-def _netloc_owner(node: ast.expr, parsed: dict[str, str]) -> str | None:
+def _netloc_owner(node: ast.expr, parsed: Mapping[str, str]) -> str | None:
     match node:
         case ast.Attribute(value=ast.Name(id=name), attr="netloc"):
             return parsed.get(name)

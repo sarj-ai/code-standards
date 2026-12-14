@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence, Set as AbstractSet
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -215,7 +216,7 @@ def _collections(init: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
 
 
 def _stores_row(
-    init: ast.FunctionDef | ast.AsyncFunctionDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]
+    init: ast.FunctionDef | ast.AsyncFunctionDef, methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]
 ) -> bool:
     fields = {
         name
@@ -258,7 +259,7 @@ def _mutations(method: ast.FunctionDef | ast.AsyncFunctionDef, collections: set[
 
 
 def _delegates(
-    init: ast.FunctionDef | ast.AsyncFunctionDef, methods: list[ast.FunctionDef | ast.AsyncFunctionDef]
+    init: ast.FunctionDef | ast.AsyncFunctionDef, methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]
 ) -> bool:
     parameters = {argument.arg for argument in _init_arguments(init) if not _collection_annotation(argument.annotation)}
     injected = {
@@ -300,7 +301,7 @@ def _self_target(statement: ast.Assign | ast.AnnAssign) -> str | None:
             return None
 
 
-def _delegation(node: ast.AST, injected: set[str], operation: str) -> bool:
+def _delegation(node: ast.AST, injected: AbstractSet[str], operation: str) -> bool:
     match node:
         case ast.Call(func=ast.Attribute(value=ast.Call(func=ast.Name(id="super")))):
             return True
@@ -310,7 +311,7 @@ def _delegation(node: ast.AST, injected: set[str], operation: str) -> bool:
             return False
 
 
-def _initialized_collection(statement: ast.stmt, seeded: set[str]) -> str | None:
+def _initialized_collection(statement: ast.stmt, seeded: AbstractSet[str]) -> str | None:
     match statement:
         case (
             ast.Assign(targets=[ast.Attribute(value=ast.Name(id="self"), attr=name)], value=value)
@@ -331,7 +332,7 @@ def _collection(value: ast.expr) -> bool:
             return False
 
 
-def _mutation(node: ast.AST, collections: set[str]) -> str | None:
+def _mutation(node: ast.AST, collections: AbstractSet[str]) -> str | None:
     match node:
         case ast.Call(func=ast.Attribute(value=ast.Attribute(value=ast.Name(id="self"), attr=name), attr=method)) if (
             name in collections and method in _MUTATORS

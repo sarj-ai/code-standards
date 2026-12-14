@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from collections.abc import Sequence
 from io import StringIO
 import re
 from textwrap import dedent
@@ -84,7 +85,7 @@ def _indent_of(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
-def _statement_end(lines: list[str], index: int) -> int:
+def _statement_end(lines: Sequence[str], index: int) -> int:
     snippet = dedent("\n".join(lines[index:]))
     try:
         for token in tokenize.generate_tokens(StringIO(snippet).readline):
@@ -95,7 +96,7 @@ def _statement_end(lines: list[str], index: int) -> int:
     return index
 
 
-def _is_group_label(lines: list[str], index: int) -> bool:
+def _is_group_label(lines: Sequence[str], index: int) -> bool:
     first = lines[index]
     shape = _statement_shape(first)
     if shape is None:
@@ -125,7 +126,7 @@ def _statement_shape(line: str) -> str | None:
     return None
 
 
-def _region_size(lines: list[str], index: int) -> int:
+def _region_size(lines: Sequence[str], index: int) -> int:
     indent = _indent_of(lines[index])
     size = 0
     cursor = index
@@ -198,7 +199,7 @@ def _structural_code_tokens(code: str) -> set[str]:
 
 
 def _numbered_walkthrough_lines(
-    tree: ast.Module, standalone: list[PositionedComment], *, node_index: NodeIndex | None = None
+    tree: ast.Module, standalone: Sequence[PositionedComment], *, node_index: NodeIndex | None = None
 ) -> frozenset[int]:
     owners = [*nodes(tree, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, index=node_index)]
 
@@ -327,7 +328,7 @@ class NoRestatedComment(Rule):
     def _restates_below(
         body: str,
         line: int,
-        lines: list[str],
+        lines: Sequence[str],
         action_assignment: ast.stmt | None,
     ) -> bool:
         if _protected_comment_body(body):
@@ -361,7 +362,7 @@ class NoRestatedComment(Rule):
         return restates(tokens, full_tokens) and any(restates((token,), structural_tokens) for token in tokens)
 
 
-def _protect_walkthrough_run(entries: list[tuple[int, int]], protected: set[int]) -> None:
+def _protect_walkthrough_run(entries: Sequence[tuple[int, int]], protected: set[int]) -> None:
     run: list[tuple[int, int]] = []
     for entry in entries:
         if run and entry[1] != run[-1][1] + 1:
@@ -374,7 +375,11 @@ def _protect_walkthrough_run(entries: list[tuple[int, int]], protected: set[int]
 
 
 def _action_assignments(
-    candidates: list[PositionedComment], lines: list[str], tree: ast.Module, *, node_index: NodeIndex | None = None
+    candidates: Sequence[PositionedComment],
+    lines: Sequence[str],
+    tree: ast.Module,
+    *,
+    node_index: NodeIndex | None = None,
 ) -> dict[int, ast.Assign | ast.AnnAssign]:
     action_lines = {
         line + 1

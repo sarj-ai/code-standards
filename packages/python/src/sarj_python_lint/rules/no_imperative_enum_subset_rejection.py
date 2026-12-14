@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -246,7 +246,7 @@ def _is_http_exception(func: ast.expr) -> bool:
             return False
 
 
-def _has_validation_status_code(args: list[ast.expr], keywords: list[ast.keyword]) -> bool:
+def _has_validation_status_code(args: Sequence[ast.expr], keywords: Sequence[ast.keyword]) -> bool:
     status_expr: ast.expr | None = None
     for kw in keywords:
         if kw.arg == "status_code":

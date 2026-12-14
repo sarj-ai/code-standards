@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -64,7 +64,7 @@ _NON_CACHEABLE_CALLEE_NAMES = frozenset(
 
 def _check_comprehension_node(
     node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
-    source_lines: list[str],
+    source_lines: Sequence[str],
     code: str,
     path: Path,
     parents: Mapping[ast.AST, ast.AST],

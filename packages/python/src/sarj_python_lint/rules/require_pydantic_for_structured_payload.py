@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -97,7 +98,7 @@ class RequirePydanticForStructuredPayload(Rule):
 
 def _nested_payload_bindings(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
-    parameters: dict[str, str | None],
+    parameters: Mapping[str, str | None],
     structured_fields: frozenset[tuple[str, str]],
 ) -> set[str]:
     result: set[str] = set()
@@ -134,7 +135,7 @@ def _structured_record_fields(tree: ast.Module, imports: ImportIndex) -> frozens
     return frozenset(fields)
 
 
-def _direct_named_records(classes: list[ast.ClassDef], imports: ImportIndex) -> set[str]:
+def _direct_named_records(classes: Sequence[ast.ClassDef], imports: ImportIndex) -> set[str]:
     return {node.name for node in classes if any(_is_named_record_base(base, imports) for base in node.bases)}
 
 
@@ -144,7 +145,7 @@ def _is_named_record_base(base: ast.expr, imports: ImportIndex) -> bool:
     )
 
 
-def _inherited_named_records(classes: list[ast.ClassDef], named_records: set[str]) -> set[str]:
+def _inherited_named_records(classes: Sequence[ast.ClassDef], named_records: AbstractSet[str]) -> set[str]:
     return {
         node.name
         for node in classes
@@ -152,7 +153,7 @@ def _inherited_named_records(classes: list[ast.ClassDef], named_records: set[str
     }
 
 
-def _named_record_fields(node: ast.ClassDef, named_records: set[str]) -> set[tuple[str, str]]:
+def _named_record_fields(node: ast.ClassDef, named_records: AbstractSet[str]) -> set[tuple[str, str]]:
     return {
         (node.name, statement.target.id)
         for statement in node.body
@@ -180,7 +181,7 @@ def _fixed_key_accesses(function: ast.FunctionDef | ast.AsyncFunctionDef, raw_na
     ]
 
 
-def _is_fixed_subscript(node: ast.AST, raw_names: set[str]) -> bool:
+def _is_fixed_subscript(node: ast.AST, raw_names: AbstractSet[str]) -> bool:
     return (
         isinstance(node, ast.Subscript)
         and isinstance(node.value, ast.Name)
@@ -190,7 +191,7 @@ def _is_fixed_subscript(node: ast.AST, raw_names: set[str]) -> bool:
     )
 
 
-def _is_fixed_mapping_call(node: ast.AST, raw_names: set[str]) -> bool:
+def _is_fixed_mapping_call(node: ast.AST, raw_names: AbstractSet[str]) -> bool:
     if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
         return False
     owner = node.func.value

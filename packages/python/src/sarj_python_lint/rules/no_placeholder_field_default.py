@@ -16,7 +16,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -237,7 +237,7 @@ class NoPlaceholderFieldDefault(Rule):
         )
 
 
-def _factory_fills(tree: ast.Module, classes: dict[str, ast.ClassDef]) -> Iterator[_Finding]:
+def _factory_fills(tree: ast.Module, classes: Mapping[str, ast.ClassDef]) -> Iterator[_Finding]:
     for function in _functions(tree):
         owner = next((cls for cls in classes.values() if function in cls.body), None)
         optional = _optional_parameters(function)
@@ -279,7 +279,7 @@ def _sibling_fills(classes: Iterable[ast.ClassDef]) -> Iterator[_Finding]:
             yield from _class_sibling_fills(init, [item for item in _methods(cls) if item is not init])
 
 
-def _class_sibling_fills(init: _Function, methods: list[_Function]) -> Iterator[_Finding]:
+def _class_sibling_fills(init: _Function, methods: Sequence[_Function]) -> Iterator[_Finding]:
     writes = [write for method in methods for write in _self_writes(method.body)]
     guards = [guard for method in methods for guard in _none_guards(method)]
     initial = {write.name: write.statement for write in _self_writes(init.body)}
@@ -315,7 +315,7 @@ def _nullable_fields(cls: ast.ClassDef) -> set[str]:
     }
 
 
-def _unwritten_placeholders(cls: ast.ClassDef, written: set[str]) -> Iterator[tuple[str, ast.stmt]]:
+def _unwritten_placeholders(cls: ast.ClassDef, written: AbstractSet[str]) -> Iterator[tuple[str, ast.stmt]]:
     for item in cls.body:
         match item:
             case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=value) if (
@@ -326,7 +326,7 @@ def _unwritten_placeholders(cls: ast.ClassDef, written: set[str]) -> Iterator[tu
                 continue
 
 
-def _read_only_under(name: str, methods: list[_Function], nullable: set[str]) -> str | None:
+def _read_only_under(name: str, methods: Sequence[_Function], nullable: set[str]) -> str | None:
     slots: set[str | None] = set()
     for method in methods:
         parents = {child: node for node in ast.walk(method) for child in ast.iter_child_nodes(node)}
@@ -334,7 +334,7 @@ def _read_only_under(name: str, methods: list[_Function], nullable: set[str]) ->
     return slots.pop() if len(slots) == 1 else None
 
 
-def _guard_slot(read: ast.AST, parents: dict[ast.AST, ast.AST], nullable: set[str]) -> str | None:
+def _guard_slot(read: ast.AST, parents: Mapping[ast.AST, ast.AST], nullable: set[str]) -> str | None:
     child, parent = read, parents.get(read)
     while parent is not None:
         match parent:
@@ -349,7 +349,7 @@ def _guard_slot(read: ast.AST, parents: dict[ast.AST, ast.AST], nullable: set[st
     return None
 
 
-def _presence_slot(test: ast.expr, nullable: set[str]) -> str | None:
+def _presence_slot(test: ast.expr, nullable: AbstractSet[str]) -> str | None:
     match test:
         case ast.Compare(left=left, ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]):
             slot = self_field(left)
@@ -368,7 +368,7 @@ def _methods(cls: ast.ClassDef) -> Iterator[_Function]:
 
 
 def _placeholder_slot(
-    name: str, declaration: ast.stmt, initial: dict[str, ast.stmt], writes: list[_Write], guards: list[_Guard]
+    name: str, declaration: ast.stmt, initial: Mapping[str, ast.stmt], writes: Sequence[_Write], guards: list[_Guard]
 ) -> str | None:
     value = _assigned_value(declaration)
     sites = [write.statement for write in writes if write.name == name]
@@ -382,11 +382,11 @@ def _placeholder_slot(
     return None if reset else slot
 
 
-def _augmented(sites: list[ast.stmt]) -> bool:
+def _augmented(sites: Sequence[ast.stmt]) -> bool:
     return any(isinstance(site, ast.AugAssign) for site in sites)
 
 
-def _enclosing_slot(site: ast.stmt, guards: list[_Guard]) -> str | None:
+def _enclosing_slot(site: ast.stmt, guards: Sequence[_Guard]) -> str | None:
     return next((guard.slot for guard in guards if id(site) in guard.inner), None)
 
 
@@ -438,7 +438,9 @@ def _blocks(function: _Function) -> Iterator[list[ast.stmt]]:
                 continue
 
 
-def _construction(statement: ast.stmt, owner: ast.ClassDef | None, classes: dict[str, ast.ClassDef]) -> _Built | None:
+def _construction(
+    statement: ast.stmt, owner: ast.ClassDef | None, classes: Mapping[str, ast.ClassDef]
+) -> _Built | None:
     match statement:
         case ast.Assign(targets=[ast.Name(id=variable)], value=ast.Call(func=ast.Name(id="cls"))) if owner is not None:
             return _Built(variable, owner)
@@ -493,7 +495,7 @@ def _is_scalar_placeholder(value: ast.expr) -> bool:
             return False
 
 
-def _attribute_fills(statements: list[ast.stmt], variable: str) -> Iterator[_Fill]:
+def _attribute_fills(statements: Sequence[ast.stmt], variable: str) -> Iterator[_Fill]:
     for statement in statements:
         match statement:
             case ast.Assign(targets=[ast.Attribute(value=ast.Name(id=name), attr=attr)], value=value) if (
@@ -514,7 +516,7 @@ def _is_fill(value: ast.expr, default: ast.expr | None, optional: frozenset[str]
             return default is None or ast.dump(value) != ast.dump(default)
 
 
-def _self_writes(body: list[ast.stmt]) -> Iterator[_Write]:
+def _self_writes(body: Sequence[ast.stmt]) -> Iterator[_Write]:
     for statement in body:
         for node in ast.walk(statement):
             match node:

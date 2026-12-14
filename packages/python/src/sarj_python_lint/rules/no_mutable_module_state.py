@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Sequence, Set as AbstractSet
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
@@ -361,7 +362,7 @@ class _MutationVisitor(ast.NodeVisitor):
     def _visit_comprehension(
         self,
         node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
-        generators: list[ast.comprehension],
+        generators: Sequence[ast.comprehension],
         outputs: tuple[ast.expr, ...],
     ) -> None:
         if len(self.mutated) == len(self._targets):
@@ -437,7 +438,9 @@ def _build_scope_bindings(scope_node: _ScopeNode) -> _ScopeBindings:
             return _ScopeBindings(locals=frozenset(comp_locals), globals=frozenset())
 
 
-def _collect_scope_bindings(body: list[ast.stmt], *, initial_locals: set[str] | None = None) -> _ScopeBindings:
+def _collect_scope_bindings(
+    body: Sequence[ast.stmt], *, initial_locals: AbstractSet[str] | None = None
+) -> _ScopeBindings:
     locals_: set[str] = set(initial_locals) if initial_locals is not None else set()
     globals_: set[str] = set()
     stack: list[ast.AST] = list(body)

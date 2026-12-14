@@ -12,7 +12,7 @@ from sarj_python_lint.rules._ast_index import nodes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
 
 _LICENSE_RE = re.compile(
@@ -572,7 +572,10 @@ def _is_wall_statement(node: ast.stmt) -> bool:
 
 
 def _collect_statement_walls(
-    statements: list[ast.stmt], comments: dict[int, tuple[int, str]], source: str, walls: dict[int, frozenset[int]]
+    statements: Sequence[ast.stmt],
+    comments: Mapping[int, tuple[int, str]],
+    source: str,
+    walls: dict[int, frozenset[int]],
 ) -> None:
     attached: list[tuple[int, int, bool]] = []
     for index, statement in enumerate(statements):
@@ -617,7 +620,7 @@ def _weak_walkthrough_comment(body: str, statement: str) -> bool:
     return matched / len(described) >= _WALL_MIN_MATCHED_RATIO and novel <= _WALL_MAX_NOVEL_WORDS
 
 
-def _comment_clusters(attached: list[tuple[int, int, bool]]) -> list[list[tuple[int, int, bool]]]:
+def _comment_clusters(attached: Sequence[tuple[int, int, bool]]) -> list[list[tuple[int, int, bool]]]:
     clusters: list[list[tuple[int, int, bool]]] = []
     for item in attached:
         if clusters and item[0] <= clusters[-1][-1][0] + 2:

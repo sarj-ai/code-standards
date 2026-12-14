@@ -30,7 +30,7 @@ from sarj_python_lint.rules.no_optional_nominal_rewrap import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint.rules._project_index import ProjectIndexSet
     from sarj_python_lint.rules.no_optional_nominal_rewrap import _Model  # pyright: ignore[reportPrivateUsage] -- Type the result of the existing receiver resolver.
@@ -224,7 +224,7 @@ def _empty(expression: ast.expr | None) -> bool:
             return False
 
 
-def _collect_evidence(contexts: list[PythonFileContext]) -> dict[ast.expr, str]:
+def _collect_evidence(contexts: Sequence[PythonFileContext]) -> dict[ast.expr, str]:
     candidates = {
         field.annotation: name for context in contexts if not context.generated for field, name in _fields(context)
     }
@@ -240,7 +240,7 @@ def _collect_evidence(contexts: list[PythonFileContext]) -> dict[ast.expr, str]:
 
 
 def _record_evidence(
-    context: PythonFileContext, candidates: dict[ast.expr, str], names: frozenset[str], evidence: dict[ast.expr, str]
+    context: PythonFileContext, candidates: Mapping[ast.expr, str], names: frozenset[str], evidence: dict[ast.expr, str]
 ) -> None:
     if (tree := context.tree) is None:
         return

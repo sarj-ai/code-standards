@@ -18,7 +18,7 @@ from sarj_python_lint.rules._warning_sites import warning_diagnostics
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -145,7 +145,9 @@ def _input_name(function: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
     return names[0] if names else None
 
 
-def _own_returns(statements: list[ast.stmt], name: str | None, *, guarded: bool) -> Iterator[tuple[ast.Return, bool]]:
+def _own_returns(
+    statements: Sequence[ast.stmt], name: str | None, *, guarded: bool
+) -> Iterator[tuple[ast.Return, bool]]:
     for statement in statements:
         match statement:
             case ast.Return():
@@ -186,7 +188,7 @@ def _input_check(test: ast.expr, name: str | None) -> bool:
             return False
 
 
-def _terminates(statements: list[ast.stmt]) -> bool:
+def _terminates(statements: Sequence[ast.stmt]) -> bool:
     return any(_statement_terminates(statement) for statement in statements)
 
 

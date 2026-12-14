@@ -16,7 +16,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -210,7 +210,7 @@ def _is_bool_annotation(annotation: ast.expr) -> bool:
             return False
 
 
-def _init_flags(body: list[ast.stmt]) -> Iterator[str]:
+def _init_flags(body: Sequence[ast.stmt]) -> Iterator[str]:
     for statement in body:
         match statement:
             case ast.Assign(

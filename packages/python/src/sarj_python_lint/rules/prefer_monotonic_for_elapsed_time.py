@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -137,7 +137,9 @@ def _elapsed_field_starts(context: PythonFileContext) -> Iterator[ast.Call]:
         yield from _field_starts(context, owner, occurrences)
 
 
-def _field_starts(context: PythonFileContext, owner: ast.ClassDef, occurrences: list[ast.Attribute]) -> list[ast.Call]:
+def _field_starts(
+    context: PythonFileContext, owner: ast.ClassDef, occurrences: Sequence[ast.Attribute]
+) -> list[ast.Call]:
     starts: list[ast.Call] = []
     measured = False
     for node in occurrences:
@@ -309,7 +311,7 @@ def _clock_is_mutated(context: PythonFileContext) -> bool:
     return False
 
 
-def _clock_reference_escapes(context: PythonFileContext, node: ast.AST, clocks: list[ast.Name]) -> bool:
+def _clock_reference_escapes(context: PythonFileContext, node: ast.AST, clocks: Sequence[ast.Name]) -> bool:
     parent = context.parents.get(node)
     if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and any(node.id == clock.id for clock in clocks):
         return not (

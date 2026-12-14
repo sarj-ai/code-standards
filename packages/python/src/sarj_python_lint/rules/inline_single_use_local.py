@@ -171,7 +171,7 @@ class InlineSingleUseLocal(Rule):
 
 
 def _function_findings(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, lines: list[str], comments: frozenset[int]
+    function: ast.FunctionDef | ast.AsyncFunctionDef, lines: Sequence[str], comments: frozenset[int]
 ) -> Iterator[_Finding]:
     usage = _ScopeUsage.of(function)
     for body in _blocks(function.body):
@@ -184,7 +184,7 @@ def _finding(
     assignment: ast.stmt,
     consumer: ast.stmt,
     usage: _ScopeUsage,
-    lines: list[str],
+    lines: Sequence[str],
     comments: frozenset[int],
 ) -> _Finding | None:
     match assignment:
@@ -315,7 +315,7 @@ def _numeric_operand(value: ast.expr) -> bool:
 
 
 def _first_safe_read(
-    consumer: ast.stmt, reads: list[ast.Name], parameters: frozenset[str]
+    consumer: ast.stmt, reads: Sequence[ast.Name], parameters: frozenset[str]
 ) -> tuple[ast.Name, bool] | None:
     if (headers := _headers(consumer)) is None:
         return None
@@ -357,7 +357,9 @@ def _deferred_operands(node: ast.AST) -> Iterable[ast.AST]:
             return ()
 
 
-def _variant_blocked(consumer: ast.stmt, name: str, first: ast.Name, reads: list[ast.Name], *, walrus: bool) -> bool:
+def _variant_blocked(
+    consumer: ast.stmt, name: str, first: ast.Name, reads: Sequence[ast.Name], *, walrus: bool
+) -> bool:
     if walrus:
         return len(reads) > _MAX_WALRUS_READS or not _direct_argument_of_top_call(consumer, first, reads)
     return _returns_name(consumer, name) or _raise_argument(consumer, first)
@@ -373,13 +375,13 @@ def _compact_value(value: ast.expr, segment: str) -> bool:
     )
 
 
-def _single_line_segment(value: ast.expr, lines: list[str]) -> str | None:
+def _single_line_segment(value: ast.expr, lines: Sequence[str]) -> str | None:
     if value.lineno != value.end_lineno or value.end_col_offset is None or value.lineno > len(lines):
         return None
     return lines[value.lineno - 1].encode()[value.col_offset : value.end_col_offset].decode(errors="replace")
 
 
-def _fits(read: ast.Name, name: str, replacement: str, lines: list[str]) -> bool:
+def _fits(read: ast.Name, name: str, replacement: str, lines: Sequence[str]) -> bool:
     line = lines[read.lineno - 1]
     return len(line) - len(name) + len(replacement) <= _MAX_LINE_LENGTH
 
@@ -543,7 +545,7 @@ def _evaluation(node: ast.AST) -> Iterator[ast.AST]:
     yield node
 
 
-def _unsafe_before(before: list[ast.AST], headers: list[ast.AST]) -> bool:
+def _unsafe_before(before: Sequence[ast.AST], headers: Sequence[ast.AST]) -> bool:
     callees = {
         id(part)
         for header in headers
@@ -583,7 +585,7 @@ def _call_arguments(call: ast.Call) -> list[ast.expr]:
     return [*call.args, *(keyword.value for keyword in call.keywords)]
 
 
-def _direct_argument_of_top_call(statement: ast.stmt, first: ast.Name, reads: list[ast.Name]) -> bool:
+def _direct_argument_of_top_call(statement: ast.stmt, first: ast.Name, reads: Sequence[ast.Name]) -> bool:
     match statement:
         case ast.Expr(value=value) | ast.Assign(value=value) | ast.Return(value=value) | ast.AnnAssign(value=value):
             pass

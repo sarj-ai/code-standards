@@ -20,7 +20,7 @@ from sarj_python_lint.rules._sql import is_store_module, sql_string_value, strip
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
@@ -312,7 +312,7 @@ def _has_intervening_sql_rebinding(
     owner: ast.FunctionDef | ast.AsyncFunctionDef,
     assignment: ast.Assign | ast.AnnAssign | ast.NamedExpr,
     call: ast.Call,
-    used: set[str],
+    used: AbstractSet[str],
 ) -> bool:
     return any(
         isinstance(candidate, ast.Name)

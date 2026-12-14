@@ -22,7 +22,7 @@ from sarj_python_lint.rules._statement_blocks import statement_blocks
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -438,9 +438,9 @@ def _check_call_site(
     call: ast.Call,
     later: Sequence[ast.stmt],
     analysis: _BlockAnalysis,
-    seen_lines: set[int],
+    seen_lines: AbstractSet[int],
     *,
-    allowed_kinds: set[_ValidatorKind],
+    allowed_kinds: AbstractSet[_ValidatorKind],
     extra_targets: tuple[str, ...],
 ) -> Diagnostic | None:
     if call.lineno in seen_lines or analysis.context.suppressions.is_suppressed(

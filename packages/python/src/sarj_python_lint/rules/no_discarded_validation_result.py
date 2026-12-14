@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import cached_property
@@ -470,7 +471,7 @@ class _ValidationResults:
         provenance: ResourceProvenance,
         annotation: ast.expr,
         binding: ast.alias,
-        attributes: list[str],
+        attributes: Sequence[str],
         *,
         remaining: int,
         seen: frozenset[ast.AST],

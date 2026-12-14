@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Set as AbstractSet
+    from collections.abc import Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -88,7 +88,7 @@ class NoFastapiOnEvent(Rule):
 
 def _scope_diagnostics(
     path: Path,
-    statements: list[ast.stmt],
+    statements: Sequence[ast.stmt],
     imports: ImportIndex,
     *,
     extra_app_names: frozenset[str] = frozenset(),
@@ -140,7 +140,7 @@ def _update_app_names(statement: ast.stmt, names: set[str], imports: ImportIndex
             names.discard(name)
 
 
-def _is_app_expression(node: ast.expr, names: set[str], imports: ImportIndex) -> bool:
+def _is_app_expression(node: ast.expr, names: AbstractSet[str], imports: ImportIndex) -> bool:
     match node:
         case ast.Name():
             return node.id in names
