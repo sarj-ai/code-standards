@@ -50,6 +50,22 @@ def test_allows_no_content_or_unresolved(decorator: str) -> None:
     assert _lines(decorator) == []
 
 
+@pytest.mark.parametrize(
+    "route",
+    [
+        pytest.param("@router.\uff44elete('/{item_id}')", id="normalized-method"),
+        pytest.param("@router.\uff41pi_route('/{item_id}', methods=['DELETE'])", id="normalized-api-route"),
+        pytest.param("remove = router.delete\n@remove('/{item_id}')", id="aliased-method"),
+        pytest.param(
+            "route = router.api_route\n@route('/{item_id}', methods=['DELETE'])",
+            id="aliased-api-route",
+        ),
+    ],
+)
+def test_reports_delete_with_normalized_or_aliased_decorators(route: str) -> None:
+    assert _lines(route) == [7 + route.count("\n")]
+
+
 def test_skips_test_modules() -> None:
     assert _lines("@router.delete('/{item_id}')", path="tests/test_api.py") == []
 

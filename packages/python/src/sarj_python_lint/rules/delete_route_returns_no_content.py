@@ -79,6 +79,9 @@ class DeleteRouteReturnsNoContent(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        source = context.symbol_source
+        if "delete" not in source and "api_route" not in source:
+            return []
         return [
             Diagnostic(
                 context.path,
