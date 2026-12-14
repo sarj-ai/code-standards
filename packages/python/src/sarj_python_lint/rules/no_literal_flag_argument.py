@@ -184,7 +184,7 @@ def _literal_keywords(trees: Iterable[ast.Module]) -> Mapping[str, Mapping[str, 
     for tree in trees:
         for node in ast.walk(tree):
             match node:
-                case ast.Call(func=ast.Attribute(attr=name) | ast.Name(id=name), keywords=keywords):
+                case ast.Call(func=ast.Attribute(attr=name) | ast.Name(id=name), keywords=keywords) if keywords:
                     passed = literal.setdefault(name, {})
                     for keyword in keywords:
                         if keyword.arg is not None:

@@ -55,6 +55,7 @@ def test_reports_flag_whose_callers_in_other_modules_pass_literals(project: Path
         ("n.set_status(i, active=flag)", 0),
         ("n.set_status(i, active=True); n.set_status(i, active=flag)", 0),
         ("n.set_status(i)", 0),
+        ("n.set_status(i); n.set_status(i, active=True)", 1),
         ("n.set_status(i, active=True)", 1),
     ],
 )
