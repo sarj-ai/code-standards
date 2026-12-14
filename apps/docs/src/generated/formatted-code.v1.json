@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "10b1ba8b5fead113377de2219949278b9323c76f1fbd80df4a7d9b476e5bd0e1",
-  "cliSha256": "d31557e71841dbc0575be45193779fd564c705f25aa3312ae6659c75842ce081",
+  "catalogSha256": "8ffb64bf304971772f44140fcbf99ae0f7030ff978b681003e8894ff666468c0",
+  "cliSha256": "57bfb16df563d601719b4396acd85149bb0535351dc9c53cb21b53101bb9d4c3",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -31139,6 +31139,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The parameters name their closed sets"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-literal-mapping-value": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/delivery.py",
+              "source": "from typing import Final, Literal\n\nfrom pydantic import BaseModel\n\ntype Channel = Literal[\"sms\", \"voice\", \"email\"]\n\n_CHANNEL_NAMES: Final[dict[int, Channel]] = {1: \"sms\", 2: \"voice\", 3: \"email\"}\n_CHANNEL_LABELS: Final[dict[int, str]] = {1: \"Text message\", 2: \"Phone call\"}\n\n\nclass Delivery(BaseModel):\n    recipient: str\n    channel: Channel | None = None\n    label: str = \"\"\n\n\ndef delivery(recipient: str, code: int) -> Delivery:\n    return Delivery(\n        recipient=recipient,\n        channel=_CHANNEL_NAMES.get(code),\n        label=_CHANNEL_LABELS[code],\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/delivery.py",
+          "id": "literal-mapping-values",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The mapping and the field name the closed set; labels stay `str`"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/delivery.py",
+              "source": "from typing import Final\n\nfrom pydantic import BaseModel\n\n_CHANNEL_NAMES: Final[dict[int, str]] = {1: \"sms\", 2: \"voice\", 3: \"email\"}\n\n\nclass Delivery(BaseModel):\n    recipient: str\n    channel: str | None = None\n\n\ndef delivery(recipient: str, code: int) -> Delivery:\n    return Delivery(recipient=recipient, channel=_CHANNEL_NAMES.get(code))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/delivery.py",
+          "id": "token-values-into-str-field",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Channel tokens from a constant mapping feed a `str` field"
         }
       ],
       "optionsSchemaSource": null
