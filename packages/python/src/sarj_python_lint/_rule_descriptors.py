@@ -750,7 +750,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_blob_bytes_response",
         class_name="NoBlobBytesResponse",
         code="SARJ694",
-        description="Routes do not return blob bytes through `Response`, `StreamingResponse` or `FileResponse`.",
+        description="Routes do not return stored file or object bytes through `Response`, `StreamingResponse` or `FileResponse`.",
         aliases=(),
         enabled_by_default=True,
     ),

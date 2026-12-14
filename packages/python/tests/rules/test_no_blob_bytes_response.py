@@ -23,53 +23,62 @@ def _check(body: str, path: Path = _PATH, header: str = _HEADER) -> list[int]:
 
 
 @pytest.mark.parametrize(
-    "expression",
+    "lines",
     [
-        pytest.param("Response(content=data, media_type='application/pdf')", id="pdf"),
-        pytest.param("Response(data, media_type='application/octet-stream')", id="octet-stream"),
-        pytest.param("Response(data, 200, None, 'image/png')", id="positional-media-type"),
-        pytest.param("StreamingResponse(chunks(), media_type='audio/mpeg')", id="streaming-audio"),
-        pytest.param("StreamingResponse(chunks(), media_type='video/mp4')", id="streaming-video"),
-        pytest.param("StreamingResponse(chunks(), media_type='application/zip')", id="zip"),
-        pytest.param("StreamingResponse(chunks(), media_type='Application/PDF; charset=x')", id="case-and-parameters"),
-        pytest.param("FileResponse(path)", id="file-response"),
-        pytest.param("FileResponse(path, media_type='text/plain')", id="file-response-text"),
+        pytest.param(
+            [
+                "data = bucket.blob(key).download_as_bytes()",
+                "return Response(content=data, media_type='application/pdf')",
+            ],
+            id="gcs-download",
+        ),
+        pytest.param(["data: bytes = await blob.download_as_text()", "return Response(data)"], id="annotated-await"),
+        pytest.param(["return Response(Path(p).read_bytes(), media_type='image/png')"], id="read-bytes"),
+        pytest.param(
+            ["with open(p, 'rb') as f:", "    return Response(f.read(), media_type='application/zip')"], id="open-read"
+        ),
+        pytest.param(
+            ["async with aiofiles.open(p, 'rb') as f:", "    return Response(await f.read())"], id="aiofiles-read"
+        ),
+        pytest.param(["return Response(open(p, 'rb').read(), media_type=kind)"], id="inline-open"),
+        pytest.param(["return Response(container.download_blob(key).readall())"], id="azure-download"),
+        pytest.param(
+            ["obj = s3.get_object(Bucket=b, Key=key)", "return StreamingResponse(obj['Body'].iter_chunks())"],
+            id="s3-get-object",
+        ),
+        pytest.param(
+            ["buffer = io.BytesIO()", "s3.download_fileobj(b, key, buffer)", "return Response(buffer.getvalue())"],
+            id="download-fileobj",
+        ),
+        pytest.param(["return FileResponse(path)"], id="file-response"),
+        pytest.param(["return FileResponse(path, media_type='text/plain')"], id="file-response-text"),
     ],
 )
-def test_reports_blob_responses(expression: str) -> None:
-    body = f"@router.get('/documents/{{id}}/content')\nasync def f(id: str):\n    data = b''\n    return {expression}\n"
+def test_reports_stored_bytes(lines: list[str]) -> None:
+    body = "@router.get('/files/{key}')\nasync def f(key: str):\n" + "".join(f"    {line}\n" for line in lines)
 
-    assert _check(body) == [7]
-
-
-@pytest.mark.parametrize(
-    "expression",
-    [
-        pytest.param("Response(content=result.audio, media_type=result.content_type)", id="audio-attribute"),
-        pytest.param("Response(result.pdf_bytes, media_type=kind)", id="positional-bytes-name"),
-        pytest.param("StreamingResponse(recording_chunks(), media_type=kind)", id="streaming-recording"),
-    ],
-)
-def test_reports_blob_named_content_with_unknown_media_type(expression: str) -> None:
-    assert _check(f"@router.get('/x')\nasync def f(result, kind):\n    return {expression}\n") == [6]
+    assert len(_check(body)) == 1
 
 
-def test_reports_through_alias_and_decorator_free_nested_helper_in_route() -> None:
+def test_reports_through_alias() -> None:
     header = "import fastapi.responses as r\nfrom fastapi import APIRouter\nrouter = APIRouter()\n"
-    body = "@router.get('/x')\nasync def f():\n    return r.StreamingResponse(g(), media_type='audio/wav')\n"
+    body = "@router.get('/x')\nasync def f(p):\n    return r.StreamingResponse(open(p, 'rb'), media_type='audio/wav')\n"
 
     assert _check(body, header=header) == [6]
 
 
 def test_reports_starlette_and_from_import_alias() -> None:
     header = "from starlette.responses import Response as R\nfrom fastapi import APIRouter\nrouter = APIRouter()\n"
-    body = "@router.get('/x')\nasync def f():\n    return R(b'', media_type='application/pdf')\n"
+    body = "@router.get('/x')\nasync def f(p):\n    return R(Path(p).read_bytes(), media_type='application/pdf')\n"
 
     assert _check(body, header=header) == [6]
 
 
 def test_reports_response_bound_to_a_name_before_return() -> None:
-    body = "@router.get('/x')\nasync def f():\n    response = Response(b'', media_type='application/pdf')\n    return response\n"
+    body = (
+        "@router.get('/x')\nasync def f(p):\n    response = Response(Path(p).read_bytes(), media_type='image/png')\n"
+        "    return response\n"
+    )
 
     assert _check(body) == [6]
 
@@ -86,20 +95,17 @@ def test_diagnostic_metadata() -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param("return Response(content=x, media_type='application/json')", id="json"),
-        pytest.param("return Response(content=x, media_type='application/problem+json')", id="plus-json"),
-        pytest.param("return StreamingResponse(g(), media_type='text/event-stream')", id="event-stream"),
-        pytest.param("return StreamingResponse(g(), media_type='application/x-ndjson')", id="ndjson"),
-        pytest.param("return Response(content=x, media_type='text/csv')", id="text-csv"),
-        pytest.param("return Response(content=x, media_type='application/xml')", id="xml"),
-        pytest.param("return Response(content=x, media_type=kind)", id="variable-media-type"),
-        pytest.param("return Response(content=metrics(), media_type=kind)", id="variable-media-type-text-content"),
+        pytest.param("return Response(content=result.audio, media_type=result.content_type)", id="synthesized-audio"),
+        pytest.param("return Response(content=synthesize(x), media_type='audio/wav')", id="synthesized-call"),
+        pytest.param("return Response(content=resp.content, media_type='audio/wav')", id="relayed-response"),
+        pytest.param("return Response(b'', media_type='application/pdf')", id="literal-bytes"),
+        pytest.param("return StreamingResponse(chunks(), media_type='video/mp4')", id="generated-stream"),
+        pytest.param("return Response(content=await image.read(), media_type=kind)", id="upload-read"),
+        pytest.param("return Response(Path('static/logo.png').read_bytes(), media_type='image/png')", id="static"),
+        pytest.param("data = x.download_as_bytes()\n    return Response(content=len(data))", id="derived-value"),
         pytest.param("return Response(status_code=204)", id="no-content"),
-        pytest.param("return StreamingResponse(g())", id="no-media-type"),
         pytest.param("return signed_url(x)", id="signed-url"),
-        pytest.param(
-            "return Response(b'', media_type='application/pdf')  # sarj-noqa: SARJ694 -- tiny", id="suppressed"
-        ),
+        pytest.param("return Response(Path(x).read_bytes())  # sarj-noqa: SARJ694 -- tiny", id="suppressed"),
     ],
 )
 def test_near_misses(body: str) -> None:
@@ -115,50 +121,6 @@ def test_file_exclusions(path: str, prefix: str) -> None:
     body = "@router.get('/x')\nasync def f(p):\n    return FileResponse(p)\n"
 
     assert not _check(body, Path(path), prefix + _HEADER)
-
-
-@pytest.mark.parametrize(
-    "expression",
-    [
-        pytest.param("StreamingResponse(stream_events(recording_id), media_type=kind)", id="argument-names-blob"),
-        pytest.param("Response(content=json_bytes, media_type=kind)", id="json-bytes"),
-        pytest.param("Response(content=dumps(image_urls), media_type=kind)", id="image-urls"),
-        pytest.param("Response(content=subimages_count, media_type=kind)", id="substring-only"),
-    ],
-)
-def test_blob_word_must_be_the_content_terminal_on_word_boundaries(expression: str) -> None:
-    assert not _check(f"@router.get('/x')\nasync def f(x):\n    return {expression}\n")
-
-
-@pytest.mark.parametrize(
-    "expression",
-    [
-        pytest.param("Response(content=audio_bytes, media_type=kind)", id="snake"),
-        pytest.param("Response(content=self.recordingData, media_type=kind)", id="camel-attribute"),
-        pytest.param("Response(content=await image.read(), media_type=kind)", id="read-receiver"),
-    ],
-)
-def test_blob_named_terminal_is_reported(expression: str) -> None:
-    assert _check(f"@router.get('/x')\nasync def f(x):\n    return {expression}\n")
-
-
-@pytest.mark.parametrize(
-    "media_type",
-    [
-        "application/yaml",
-        "application/x-yaml",
-        "application/jsonl",
-        "application/json-seq",
-        "application/sdp",
-        "application/openmetrics-text; version=1.0.0",
-        "application/x-www-form-urlencoded",
-        "text/csv",
-        "text/event-stream",
-        "application/vnd.api+json",
-    ],
-)
-def test_text_like_media_types_are_accepted(media_type: str) -> None:
-    assert not _check(f"@router.get('/x')\nasync def f(x):\n    return Response(x, media_type='{media_type}')\n")
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -18,48 +17,29 @@ from sarj_python_lint.rules._api_contract import call_argument, route_functions
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _RESPONSE_SOURCES: Final = frozenset({"fastapi", "fastapi.responses", "starlette.responses"})
 _BYTE_RESPONSES: Final = frozenset({"Response", "StreamingResponse"})
-_MEDIA_TYPE_POSITION: Final = 4
-_BLOB_WORDS: Final = frozenset(
-    {"audio", "image", "images", "video", "videos", "pdf", "blob", "blobs", "binary", "attachment", "recording"}
+_STORAGE_READS: Final = frozenset(
+    {"download_as_bytes", "download_as_string", "download_as_text", "download_blob", "get_object", "read_bytes"}
 )
-_TEXT_WORDS: Final = frozenset(
-    {"json", "text", "csv", "html", "xml", "yaml", "url", "urls", "id", "ids", "name", "names", "path", "paths", "meta"}
-)
-_READ_METHODS: Final = frozenset({"read", "getvalue", "getbuffer", "tobytes"})
-_WORD_BOUNDARY: Final = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
-_TEXT_TYPES: Final = frozenset(
-    {
-        "application/json",
-        "application/jsonl",
-        "application/json-seq",
-        "application/x-ndjson",
-        "application/x-jsonlines",
-        "application/xml",
-        "application/javascript",
-        "application/yaml",
-        "application/x-yaml",
-        "application/sdp",
-        "application/openmetrics-text",
-        "application/x-www-form-urlencoded",
-    }
-)
-_TEXT_SUFFIXES: Final = ("+json", "+xml", "+yaml")
+_STORAGE_FILLS: Final = frozenset({"download_fileobj", "download_to_file"})
 _STATIC_NAMES: Final = frozenset({"index.html", "robots.txt"})
 _MESSAGE = (
-    "This route sends file or blob bytes through the API process. Return a short-lived signed storage URL (or a "
-    "redirect to one) so the client downloads straight from object storage."
+    "This route sends a stored file or object's bytes through the API process. Return a short-lived signed storage "
+    "URL (or a redirect to one) so the client downloads straight from object storage."
 )
 _BAD = (
     "from fastapi import APIRouter, Response\n"
     "router = APIRouter()\n"
     "@router.get('/documents/{document_id}/content')\n"
     "async def content(document_id: str) -> Response:\n"
-    "    return Response(content=b'', media_type='application/pdf')\n"
+    "    data = bucket.blob(document_id).download_as_bytes()\n"
+    "    return Response(content=data, media_type='application/pdf')\n"
 )
 _GOOD = (
     "from fastapi import APIRouter\n"
@@ -75,7 +55,7 @@ class NoBlobBytesResponse(Rule):
     code = "SARJ694"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Routes do not return blob bytes through `Response`, `StreamingResponse` or `FileResponse`.",
+        summary="Routes do not return stored file or object bytes through `Response`, `StreamingResponse` or `FileResponse`.",
         rationale=(
             "Serving file bytes from a route holds a worker, its memory and the request timeout for the whole "
             "transfer, and the bytes cross the API process and the edge twice. Object storage serves downloads "
@@ -83,32 +63,29 @@ class NoBlobBytesResponse(Rule):
         ),
         remediation=(
             "Return a short-lived signed URL for a server-chosen object, or redirect to it, and let the client "
-            "download from object storage. Keep a reasoned suppression for a small generated payload that has no "
-            "stored object."
+            "download from object storage."
         ),
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Reports `FileResponse`, and `Response` or `StreamingResponse` with a literal `media_type` that is "
-                "not text-like (for example application/pdf, application/octet-stream, image, audio or video "
-                "types), when it is created inside a function that FastAPI registers as a route. Text-like types are "
-                "`text/*`, JSON, JSON Lines, JSON Seq, NDJSON, XML, YAML, CSV, SDP, OpenMetrics, form-urlencoded, "
-                "event-stream and `+json`, `+xml` or `+yaml` suffixes. A `FileResponse` for a literal static path "
-                "(a favicon, `index.html`, `robots.txt` or a path through a `static` directory) is not reported."
+                "Reports, inside a function that FastAPI registers as a route, a `FileResponse` whose path is not a "
+                "literal static path (a favicon, `index.html`, `robots.txt` or a path through a `static` directory), "
+                "and a `Response` or `StreamingResponse` whose content is read from storage in that function: a "
+                "`download_as_bytes`, `download_as_string`, `download_as_text`, `download_blob`, `get_object` or "
+                "`read_bytes` call, `.read()` on a handle from `open`, `io.open` or `aiofiles.open`, or a buffer "
+                "filled by `download_fileobj` or `download_to_file`, directly or through a local name."
             ),
             (
-                "A media type held in a variable is reported only when the content argument's own terminal name "
-                "(a variable, attribute, call or `.read()` receiver) has a word that is audio, image, video, pdf, "
-                "blob, binary, attachment or recording, and no text-like word such as json, text, csv or url. "
-                "Words are split on underscores and camel case, so `image_urls` and `json_bytes` are not reported. "
-                "Responses with no media type are not reported. Upload parameters are covered by `server-proxied-file-upload`."
+                "Bytes synthesized, converted or relayed from another service in the request are not reported, "
+                "because no stored object exists to sign. Upload parameters are covered by "
+                "`server-proxied-file-upload`."
             ),
             "Tests and generated files are excluded.",
         ),
         examples={
-            "route-returns-bytes": RuleExample(
-                title="A route returns a PDF through the API",
+            "route-returns-stored-bytes": RuleExample(
+                title="A route downloads a stored PDF and returns its bytes",
                 outcome=ExampleOutcome.MATCH,
                 files={"app/documents.py": _BAD},
                 focus_path="app/documents.py",
@@ -132,34 +109,66 @@ class NoBlobBytesResponse(Rule):
         return [
             Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING)
             for function, _routes in route_functions(context)
-            for node in ast.walk(function)
-            if isinstance(node, ast.Call)
-            and _is_blob_response(node, context)
-            and not context.suppressions.is_suppressed(node.lineno, self.code)
+            for node in _blob_responses(function, context)
+            if not context.suppressions.is_suppressed(node.lineno, self.code)
         ]
 
 
-def _is_blob_response(call: ast.Call, context: PythonFileContext) -> bool:
+def _blob_responses(function: ast.AST, context: PythonFileContext) -> Iterator[ast.Call]:
+    stored: set[str] = set()
+    nodes = (node for node in ast.walk(function) if isinstance(node, (ast.stmt, ast.expr)))
+    for node in sorted(nodes, key=lambda node: (node.lineno, node.col_offset)):
+        if (name := _stored_binding(node, stored)) is not None:
+            stored.add(name)
+        elif isinstance(node, ast.Call) and _is_blob_response(node, context, stored):
+            yield node
+
+
+def _stored_binding(node: ast.AST, stored: set[str]) -> str | None:
+    match node:
+        case ast.With(items=items) | ast.AsyncWith(items=items):
+            return next(
+                (
+                    item.optional_vars.id
+                    for item in items
+                    if isinstance(item.optional_vars, ast.Name) and _reads_storage(item.context_expr, stored)
+                ),
+                None,
+            )
+        case (
+            ast.Assign(targets=[ast.Name(id=name)], value=source)
+            | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as source)
+        ) if _reads_storage(source, stored):
+            return name
+        case ast.Call(func=ast.Attribute(attr=method), args=[*_, ast.Name(id=name)]) if method in _STORAGE_FILLS:
+            return name
+        case _:
+            return None
+
+
+def _is_blob_response(call: ast.Call, context: PythonFileContext, stored: set[str]) -> bool:
     symbol = context.imports.resolved_symbol(call.func, sources=_RESPONSE_SOURCES)
     if symbol == "FileResponse":
         path = call_argument(call, 0, "path")
         return path is None or not _is_static_path(path)
-    if symbol not in _BYTE_RESPONSES:
-        return False
-    media_type = next((keyword.value for keyword in call.keywords if keyword.arg == "media_type"), None)
-    if media_type is None and len(call.args) >= _MEDIA_TYPE_POSITION:
-        media_type = call.args[_MEDIA_TYPE_POSITION - 1]
-    if isinstance(media_type, ast.Constant) and isinstance(media_type.value, str):
-        return not _is_text_type(media_type.value)
-    if media_type is None:
-        return False
     content = call_argument(call, 0, "content")
-    return content is not None and _names_blob(_terminal_name(content))
+    return symbol in _BYTE_RESPONSES and content is not None and _reads_storage(content, stored)
 
 
-def _is_text_type(media_type: str) -> bool:
-    value = media_type.split(";", maxsplit=1)[0].strip().lower()
-    return value.startswith("text/") or value in _TEXT_TYPES or value.endswith(_TEXT_SUFFIXES)
+def _reads_storage(node: ast.expr, stored: set[str]) -> bool:
+    match node:
+        case ast.Await(value=inner) | ast.Subscript(value=inner):
+            return _reads_storage(inner, stored)
+        case ast.Name(id=name):
+            return name in stored
+        case ast.Call(func=ast.Name(id="open") | ast.Attribute(attr="open", value=ast.Name(id="aiofiles" | "io"))):
+            return not _is_static_path(node)
+        case ast.Call(func=ast.Attribute(attr=method)) if method in _STORAGE_READS:
+            return not _is_static_path(node)
+        case ast.Call(func=ast.Attribute(value=receiver)):
+            return _reads_storage(receiver, stored)
+        case _:
+            return False
 
 
 def _is_static_path(path: ast.expr) -> bool:
@@ -169,26 +178,3 @@ def _is_static_path(path: ast.expr) -> bool:
             if "static" in parts or parts[-1] in _STATIC_NAMES or parts[-1].startswith("favicon"):
                 return True
     return False
-
-
-def _terminal_name(node: ast.expr) -> str | None:
-    match node:
-        case ast.Await(value=inner):
-            return _terminal_name(inner)
-        case ast.Name(id=name):
-            return name
-        case ast.Attribute(attr=name):
-            return name
-        case ast.Call(func=ast.Attribute(value=receiver, attr=method)) if method in _READ_METHODS:
-            return _terminal_name(receiver)
-        case ast.Call(func=func):
-            return _terminal_name(func)
-        case _:
-            return None
-
-
-def _names_blob(name: str | None) -> bool:
-    if name is None:
-        return False
-    words = set(_WORD_BOUNDARY.sub("_", name).lower().split("_"))
-    return not words.isdisjoint(_BLOB_WORDS) and words.isdisjoint(_TEXT_WORDS)
