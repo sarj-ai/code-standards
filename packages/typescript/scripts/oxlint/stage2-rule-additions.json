@@ -932,7 +932,7 @@
       "level": "warn"
     },
     "@sarj/no-duplicate-type-declaration": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-erased-zod-number-domain": {
       "level": "warn"

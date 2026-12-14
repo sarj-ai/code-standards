@@ -5,7 +5,7 @@ import type { RuleDocumentation } from "../documentation.js";
 const SHARED = "export type SlotKind = 'text' | 'number';\nexport interface Slot {\n  id: string;\n  kind: SlotKind;\n}\n";
 
 export const NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare each named type shape once and import it, instead of copying it into another module.",
   rationale:
     "A module that re-declares another module's interface, object type, literal union or Zod schema under the same name keeps two definitions of one shape. Only one of them is edited when the domain changes, and the copies drift apart without a type error.",

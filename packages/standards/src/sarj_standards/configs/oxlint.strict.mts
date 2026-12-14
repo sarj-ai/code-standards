@@ -1001,7 +1001,7 @@ const RULES = {
   "@sarj/no-discarded-validation-result": "error",
   "@sarj/no-duplicate-lifecycle-refresh-listeners": "error",
   "@sarj/no-duplicate-test-case": "error",
-  "@sarj/no-duplicate-type-declaration": "warn",
+  "@sarj/no-duplicate-type-declaration": "error",
   "@sarj/no-dynamic-sql": ["error", {}],
   "@sarj/no-enum": ["error", {}],
   "@sarj/no-erased-zod-literal-union": "warn",

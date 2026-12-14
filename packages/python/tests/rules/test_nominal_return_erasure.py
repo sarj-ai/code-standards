@@ -145,11 +145,11 @@ def test_ignores_test_modules() -> None:
     assert _check("def dock(visit: Visit) -> str:\n    return visit.dock_id\n", "tests/test_docks.py") == []
 
 
-def test_finding_names_the_function_and_type_as_a_warning() -> None:
+def test_finding_names_the_function_and_type_as_an_error() -> None:
     [finding] = NoErasedNominalReturn().check(
         Path("app/docks.py"), _RECORDS + "def dock(visit: Visit) -> str:\n    return visit.dock_id\n"
     )
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "`dock` returns `DockId`" in finding.message
 
 
@@ -194,7 +194,7 @@ def test_return_declaration_identity(
     findings = analyze([NoErasedNominalReturn.id], [target])
 
     assert sorted(item.line for item in findings) == expected
-    assert all(item.severity is Severity.WARNING for item in findings)
+    assert all(item.severity is Severity.ERROR for item in findings)
 
 
 @pytest.mark.parametrize(
@@ -222,4 +222,4 @@ def test_conditional_return(declaration_project: Path, annotation: str, alternat
     findings = analyze([NoErasedNominalReturn.id], [target])
 
     assert [item.line for item in findings] == expected
-    assert all(item.col == 12 and item.severity is Severity.WARNING for item in findings)
+    assert all(item.col == 12 and item.severity is Severity.ERROR for item in findings)

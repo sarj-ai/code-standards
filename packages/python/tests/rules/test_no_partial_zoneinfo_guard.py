@@ -27,7 +27,7 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY[_RULE]
     assert rule is NoPartialZoneinfoGuard
     assert rule.documentation is not None
-    assert rule.documentation.default_level is Severity.WARNING
+    assert rule.documentation.default_level is Severity.ERROR
     assert rule.documentation.autofix is AutofixPolicy.NONE
 
 
@@ -148,7 +148,7 @@ def test_reports_keyword_lookup(tmp_path: Path, imports: str, constructor: str, 
         7 + imports.count("\n"),
         16,
         "SARJ745",
-        Severity.WARNING,
+        Severity.ERROR,
     )
     assert f"`{constructor}(key=name)` can also raise `ValueError` and `OSError`" in finding.message
 

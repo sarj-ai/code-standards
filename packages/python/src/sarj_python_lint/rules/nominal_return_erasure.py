@@ -132,7 +132,7 @@ class NoErasedNominalReturn(ProjectRule):
     id = "no-erased-nominal-return"
     code = "SARJ790"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Annotate a function that returns a NewType ID with that ID instead of the bare carrier.",
         rationale=(
             "A NewType ID is a subtype of its carrier, so `def carrier(self) -> str: return shipment.carrier_id` "
@@ -220,7 +220,7 @@ class NoErasedNominalReturn(ProjectRule):
             line=item.value.lineno,
             col=item.value.col_offset + 1,
             code=self.code,
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
             message=(
                 f"`{function.name}` returns `{nominal}` here but its return annotation erases it to the bare "
                 f"carrier; annotate the return `{nominal}` so callers keep the ID type."

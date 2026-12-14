@@ -154,7 +154,7 @@ class NoErasedLiteralArgument(ProjectRule):
     id = "no-erased-literal-argument"
     code = "SARJ742"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Type a `str` field or parameter with the string `Literal` it receives instead of erasing it.",
         rationale=(
             "When a value typed with a string `Literal` (or a `Literal` alias) flows unchanged into a first-party "
@@ -241,7 +241,7 @@ class NoErasedLiteralArgument(ProjectRule):
             line=item.argument.lineno,
             col=item.argument.col_offset + 1,
             code=self.code,
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
             message=(
                 f"`{item.slot.owner}` parameter `{item.slot.name}` is `str` but receives `{shown}` here; "
                 "annotate it with that Literal so the closed set survives."

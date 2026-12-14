@@ -98,7 +98,7 @@ class NoStringifiedNominalId(ProjectRule):
     id = "no-stringified-nominal-id"
     code = "SARJ775"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Type a `str` field or parameter with the NewType ID it receives instead of passing `str(id)`.",
         rationale=(
             "`Message(shipment_id=str(shipment_id))` turns a typed `ShipmentId` into plain text because the "
@@ -180,7 +180,7 @@ class NoStringifiedNominalId(ProjectRule):
                         line=argument.lineno,
                         col=argument.col_offset + 1,
                         code=self.code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message=(
                             f"`{slot.owner}` parameter `{slot.name}` is `str` but receives `str({found.text})` of "
                             f"`{found.nominal}`; annotate it `{found.nominal}` and pass the ID unchanged."

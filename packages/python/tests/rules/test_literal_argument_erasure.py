@@ -132,11 +132,11 @@ def test_ignores_test_modules() -> None:
     assert _check("def run(side: BerthSide) -> None:\n    assign(side)\n", "tests/test_berths.py") == []
 
 
-def test_finding_names_the_slot_and_literal_as_a_warning() -> None:
+def test_finding_names_the_slot_and_literal_as_an_error() -> None:
     [finding] = NoErasedLiteralArgument().check(
         Path("app/berths.py"), _RECORDS + "def run(side: BerthSide) -> None:\n    assign(side)\n"
     )
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "`assign` parameter `side` is `str`" in finding.message
     assert "`BerthSide`" in finding.message
 

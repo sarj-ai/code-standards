@@ -89,7 +89,7 @@ class NoPartialZoneinfoGuard(Rule):
     id = "no-partial-zoneinfo-guard"
     code = "SARJ745"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A try around ZoneInfo(name) catches only some of the ways a zone name fails to load.",
         rationale=(
             "`ZoneInfo(name)` raises `ZoneInfoNotFoundError` for an unknown key, `ValueError` for a malformed one "
@@ -163,7 +163,7 @@ class NoPartialZoneinfoGuard(Rule):
                         line=call.lineno,
                         col=call.col_offset + 1,
                         code=self.code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message=(
                             f"`{ast.unparse(call)}` can also raise {' and '.join(missing)}, which this guard does not "
                             "catch; catch `ZoneInfoNotFoundError, ValueError, OSError`, or type the value as "
