@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from sarj_standards import api
+from sarj_standards.libs.diagnostics import (
+    AnalysisReport,
+    Completion,
+    Diagnostic,
+    Location,
+    Position,
+    Severity,
+    ToolReport,
+    baseline,
+)
+from sarj_standards.libs.linting.analysis import baseline_alternates, report_from_tools
+
+
+_COPY = "apps/web/src/a.ts"
+_DUPLICATE_RULE = "@sarj/no-duplicate-type-declaration"
+
+
+def _report(*diagnostics: Diagnostic) -> AnalysisReport:
+    return report_from_tools(Path(), (ToolReport("oxlint", Completion.COMPLETE, diagnostics=diagnostics),))
+
+
+def _duplicate(name: str = "Invoice", other: str = "apps/web/src/b.ts:12") -> Diagnostic:
+    (finding,) = _report(
+        Diagnostic(
+            "sarj(no-duplicate-type-declaration)",
+            f"`{name}` repeats the declaration in {other}. Import that declaration (export it if needed) instead of "
+            "keeping a copy that can drift.",
+            Severity.ERROR,
+            "oxlint",
+            Location(_COPY, position=Position(4, 6, 0)),
+            rule_id=_DUPLICATE_RULE,
+        )
+    ).diagnostics
+    return finding
+
+
+def _visible(current: Diagnostic, accepted: dict[str, int]) -> tuple[Diagnostic, ...]:
+    return api._without_baselined_diagnostics(_report(current), accepted).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+
+def _row(diagnostic: Diagnostic) -> dict[str, int]:
+    assert diagnostic.fingerprint is not None
+    return {diagnostic.fingerprint: 1}
+
+
+def test_moving_the_cited_declaration_keeps_the_baselined_row() -> None:
+    assert _duplicate().fingerprint == _duplicate(other="apps/web/src/b.ts:13").fingerprint
+    assert _visible(_duplicate(other="apps/web/src/b.ts:40"), _row(_duplicate())) == ()
+
+
+@pytest.mark.parametrize(
+    "current",
+    [
+        pytest.param(_duplicate(name="Receipt"), id="renamed-type"),
+        pytest.param(_duplicate(other="apps/web/src/c.ts:12"), id="other-copy"),
+    ],
+)
+def test_another_type_or_cited_copy_is_new(current: Diagnostic) -> None:
+    assert _visible(current, _row(_duplicate())) == (current,)
+
+
+@pytest.mark.parametrize("line", [12, 11, 13, 400])
+def test_rows_written_with_the_cited_line_keep_matching(line: int) -> None:
+    written = "cf12666912b023976664a108791d574626a45a4b40e3d2d6ba5291811f03a8ba"
+
+    assert _visible(_duplicate(other=f"apps/web/src/b.ts:{line}"), {written: 1}) == ()
+    assert _visible(_duplicate(name="Receipt", other=f"apps/web/src/b.ts:{line}"), {written: 1}) != ()
+
+
+def test_zod_brand_rule_masks_the_cited_line() -> None:
+    def brand(line: int) -> Diagnostic:
+        (finding,) = _report(
+            Diagnostic(
+                "sarj(no-redeclared-zod-brand)",
+                f'Brand "OrderId" is also declared in apps/web/src/ids.tsx:{line} over a different schema.',
+                Severity.ERROR,
+                "oxlint",
+                Location(_COPY),
+                rule_id="@sarj/no-redeclared-zod-brand",
+            )
+        ).diagnostics
+        return finding
+
+    assert brand(3).fingerprint == brand(30).fingerprint
+
+
+def test_python_line_reference_fingerprints_are_unchanged() -> None:
+    (finding,) = report_from_tools(
+        Path(),
+        (
+            ToolReport(
+                "sarj-python-lint",
+                Completion.COMPLETE,
+                diagnostics=(
+                    Diagnostic(
+                        "SARJ001",
+                        "`parse_tz` repeats `validate_tz` at schedules.py:7; keep one implementation and import it.",
+                        Severity.ERROR,
+                        "sarj-python-lint",
+                        Location("app/windows.py"),
+                        rule_id="duplicate-module-helper",
+                    ),
+                ),
+            ),
+        ),
+    ).diagnostics
+
+    assert finding.fingerprint == "931f22787fe72c5e1df5061a1b8ba777f756c66e9cf6c54459cdb984c2812385"
+
+
+def test_baseline_update_rewrites_an_old_row_in_the_masked_form() -> None:
+    written = _duplicate().fingerprint
+    budget = baseline.Budget({"cf12666912b023976664a108791d574626a45a4b40e3d2d6ba5291811f03a8ba": 1}, None)
+
+    retained = baseline.within_budget(
+        (_duplicate(other="apps/web/src/b.ts:13"),), budget, alternates=baseline_alternates
+    )
+
+    assert retained == (_duplicate(other="apps/web/src/b.ts:13"),)
+    assert f'"fingerprint": "{written}"' in baseline.render(retained)

@@ -70,9 +70,11 @@ _EXCEPTION_PROPAGATION_FINGERPRINT_ANCHOR = (
     "exception propagate while preserving intentional boundary contracts."
 )
 _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR = "Keep agent instructions within 1,000 words."
-_LINE_REFERENCE = re.compile(r"(?<=\bline )\d+|(?<=\.py:)\d+")
+_LINE_REFERENCE = re.compile(r"(\bline |\.(?:py|[cm]?tsx?):)\d+")
 _LINE_REFERENCE_RULES = frozenset(
     {
+        ("oxlint", "@sarj/no-duplicate-type-declaration"),
+        ("oxlint", "@sarj/no-redeclared-zod-brand"),
         ("sarj-python-lint", "duplicate-module-helper"),
         ("sarj-python-lint", "duplicate-pytest-fixture-params"),
         ("sarj-python-lint", "no-duplicate-dunder-all-entry"),
@@ -382,13 +384,13 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-empty-string-absence-default":
         return diagnostic.message.partition(" and is checked for absence at ")[0]
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
-        return _LINE_REFERENCE.sub("N", diagnostic.message)
+        return _LINE_REFERENCE.sub(r"\1N", diagnostic.message)
     return diagnostic.message
 
 
 def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
-        yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
+        yield from _legacy_line_reference_fingerprints(diagnostic)
     pattern = _RULE_MEASURES.get(f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}")
     found = None if pattern is None else pattern.search(diagnostic.message)
     if found is None:
@@ -398,6 +400,19 @@ def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     for value in range(measured + 1, measured + _RATCHET_SEARCH_SPAN):
         anchor = f"{diagnostic.message[:start]}{value}{diagnostic.message[end:]}"
         yield diagnostic_fingerprint(diagnostic, anchor=anchor)
+
+
+def _legacy_line_reference_fingerprints(diagnostic: Diagnostic) -> Iterator[str]:
+    yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
+    references = list(_LINE_REFERENCE.finditer(diagnostic.message))
+    if len(references) != 1:
+        return
+    head, tail = diagnostic.message[: references[0].end(1)], diagnostic.message[references[0].end() :]
+    line = int(diagnostic.message[references[0].end(1) : references[0].end()])
+    for distance in range(1, _RATCHET_SEARCH_SPAN):
+        for value in (line - distance, line + distance):
+            if value > 0:
+                yield diagnostic_fingerprint(diagnostic, anchor=f"{head}{value}{tail}")
 
 
 def _diagnostic_key(diagnostic: Diagnostic) -> _DiagnosticKey:
