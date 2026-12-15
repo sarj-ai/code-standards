@@ -6172,6 +6172,12 @@
       "family": "python",
       "ruleId": "no-guarded-flag-pair",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-unhandled-clipboard-write",
+      "family": "typescript",
+      "ruleId": "no-unhandled-clipboard-write",
+      "state": "pending"
     }
   ]
 }
