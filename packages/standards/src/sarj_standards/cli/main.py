@@ -2702,24 +2702,39 @@ def cmd_baseline(args: _Args) -> int:
             print(f"error: {issue.kind}: {issue.message}", file=sys.stderr)
         return 2
     eligible = _eligible_baseline_diagnostics(reports, args.baseline_rules, budget=budget)
+    if (rendered := _render_diagnostic_baseline(args, root, output, selected, eligible)) is None:
+        return 2
+    return _write_diagnostic_baseline(root, output, rendered, len(eligible))
+
+
+def _render_diagnostic_baseline(
+    args: _Args, root: Path, output: Path, selected: Sequence[str] | None, eligible: Sequence[Diagnostic]
+) -> str | None:
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
+
     provenance = {
         "bundle_version": __version__,
         "consumer_base_sha": baseline.repository_base_sha(root),
         "catalog_digest": baseline.bundled_catalog_digest(),
     }
-    if args.baseline_cmd == "update" and args.baseline_rules:
-        if not output.is_file():
-            print(f"error: scoped diagnostic baseline update requires an existing baseline: {output}", file=sys.stderr)
-            return 2
-        rendered = baseline.merge_scoped(
-            output,
-            eligible,
-            selectors=_baseline_merge_selectors(args.baseline_rules),
-            **provenance,
-        )
-    else:
-        rendered = baseline.render(eligible, **provenance)
-    return _write_diagnostic_baseline(root, output, rendered, len(eligible))
+    update = args.baseline_cmd == "update"
+    scope = (
+        tuple(Path(path).relative_to(root.resolve()).as_posix() for path in selected)
+        if update and selected is not None and args.files
+        else ()
+    )
+    if not update or not (args.baseline_rules or (scope and output.is_file())):
+        return baseline.render(eligible, **provenance)
+    if not output.is_file():
+        print(f"error: scoped diagnostic baseline update requires an existing baseline: {output}", file=sys.stderr)
+        return None
+    return baseline.merge_scoped(
+        output,
+        eligible,
+        selectors=_baseline_merge_selectors(args.baseline_rules),
+        paths=scope,
+        **provenance,
+    )
 
 
 def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int:
@@ -3733,7 +3748,10 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
             ),
         ] = None,
         files: Annotated[
-            list[str] | None, typer.Argument(help="paths to analyze (default: the whole repository)")
+            list[str] | None,
+            typer.Argument(
+                help="paths to analyze; only their baseline rows are replaced (default: the whole repository)"
+            ),
         ] = None,
     ) -> int:
         return handler(
