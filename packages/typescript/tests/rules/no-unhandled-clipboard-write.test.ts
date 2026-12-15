@@ -8,14 +8,23 @@ import { FIXTURES, ruleTester, typed, withDefaults } from "./_tester.js";
 
 const WRITE = 'navigator.clipboard.writeText("example")';
 const BUTTON = `<button onClick={async () => ${WRITE}}>Copy</button>`;
+const COPIED = '() => { document.title = "Copied"; }';
+const RECOVER = '() => { document.title = "Copy manually"; }';
 const OPTIONS = [{ components: [{ module: "@design/actions", export: "Button" }] }] as const;
 const ERROR = { messageId: "noUnhandledClipboardWrite" };
 
 ruleTester({ lang: "tsx" }).run("no-unhandled-clipboard-write", rule, withDefaults({ filename: join(FIXTURES, "copy.tsx") }, typed({
   valid: [
+    `<button onClick={async () => { throw new Error("Copy unavailable"); await ${WRITE}; }}>Copy</button>`,
     `<button onClick={async () => { try { await ${WRITE}; } catch { offerManualCopy(); } }}>Copy</button>`,
-    `<button onClick={() => ${WRITE}.catch(offerManualCopy)}>Copy</button>`,
-    `<button onClick={() => ${WRITE}.then(onCopied, offerManualCopy)}>Copy</button>`,
+    `<button onClick={() => ${WRITE}.catch(${RECOVER})}>Copy</button>`,
+    `<button onClick={() => ${WRITE}.then(${COPIED}, ${RECOVER})}>Copy</button>`,
+    `<button onClick={() => ${WRITE}.then(${COPIED}).catch(${RECOVER})}>Copy</button>`,
+    `const callbacks = [${COPIED}, ${RECOVER}] as const;
+    <button onClick={() => ${WRITE}.then(...callbacks)}>Copy</button>`,
+    `export {};
+    declare global { interface Promise<T> { finally(fallback: () => T): Promise<T>; } }
+    <button onClick={() => ${WRITE}.finally(${RECOVER})}>Copy</button>`,
     `<button onClick={async () => { ${WRITE}; }}>Copy</button>`,
     `<button onClick={() => { const later = async () => ${WRITE}; useLater(later); }}>Copy</button>`,
     `const copy = async () => ${WRITE}; <button onClick={copy}>Copy</button>`,
@@ -52,6 +61,22 @@ ruleTester({ lang: "tsx" }).run("no-unhandled-clipboard-write", rule, withDefaul
   ],
   invalid: [
     { code: BUTTON, errors: [ERROR] },
+    {
+      code: `<button onClick={async () => { await ${WRITE}; throw new Error("Later operation unavailable"); }}>Copy</button>`,
+      errors: [ERROR],
+    },
+    { code: `<button onClick={() => { return ${WRITE}.then(${COPIED}); }}>Copy</button>`, errors: [ERROR] },
+    {
+      code: `<button onClick={async () => { await ${WRITE}.finally(${COPIED}); }}>Copy</button>`,
+      errors: [ERROR],
+    },
+    {
+      code: `<button onClick={async () => {
+        await ${WRITE}.finally(${COPIED});
+        await ${WRITE};
+      }}>Copy</button>`,
+      errors: [{ ...ERROR, line: 3 }],
+    },
     { code: `<button onClick={() => { return ${WRITE}; }}>Copy</button>`, errors: [ERROR] },
     { code: `<button {...props} onClick={async () => ${WRITE}}>Copy</button>`, errors: [ERROR] },
     {

@@ -15,6 +15,7 @@ interface ClipboardWrite {
   readonly call: ESTree.CallExpression;
   readonly clipboard: Identifier;
   readonly method: Identifier;
+  readonly continuation: Identifier | undefined;
 }
 
 function ownsClick(opening: ESTree.JSXOpeningElement, components: readonly ComponentImport[], source: SourceCode): boolean {
@@ -31,18 +32,35 @@ function directWrite(handler: ESTree.ArrowFunctionExpression | ESTree.Function, 
   const body = handler.body;
   if (handler.generator || body === null) return null;
   if (body.type !== "BlockStatement") return clipboardWrite(body, source);
+  // Prefer an existing direct-write diagnostic when a handler also contains a chain.
+  let firstChain: ClipboardWrite | null = null;
   for (const statement of body.body) {
-    if (statement.type === "ReturnStatement") return clipboardWrite(statement.argument, source);
-    if (statement.type !== "ExpressionStatement" || statement.expression.type !== "AwaitExpression") continue;
-    const write = clipboardWrite(statement.expression, source);
-    if (write !== null) return write;
+    if (statement.type === "ThrowStatement") break;
+    const returns = statement.type === "ReturnStatement";
+    const awaits = statement.type === "ExpressionStatement" && statement.expression.type === "AwaitExpression";
+    if (!returns && !awaits) continue;
+    const write = clipboardWrite(returns ? statement.argument : statement.expression, source);
+    if (write !== null && write.continuation === undefined) return write;
+    firstChain ??= write;
+    if (returns) break;
   }
-  return null;
+  return firstChain;
 }
 
 function clipboardWrite(expression: ESTree.Expression | null, source: SourceCode): ClipboardWrite | null {
-  const call = expression?.type === "AwaitExpression" ? expression.argument : expression;
-  if (call?.type !== "CallExpression" || call.optional || call.arguments.length !== 1) return null;
+  const result = expression?.type === "AwaitExpression" ? expression.argument : expression;
+  if (result?.type !== "CallExpression" || result.optional) return null;
+  let call: Node = result;
+  let continuation: Identifier | undefined;
+  const chain = result.callee;
+  // A success-only then or finally leaves the result able to reject. A spread can supply a rejection handler.
+  if (chain.type === "MemberExpression" && !chain.optional && !chain.computed && chain.property.type === "Identifier" &&
+    (chain.property.name === "then" || chain.property.name === "finally") &&
+    result.arguments.length <= 1 && result.arguments[0]?.type !== "SpreadElement") {
+    call = chain.object;
+    continuation = chain.property;
+  }
+  if (call.type !== "CallExpression" || call.optional || call.arguments.length !== 1) return null;
   const method = call.callee;
   if (method.type !== "MemberExpression" || method.optional || method.computed ||
     method.property.type !== "Identifier" || method.property.name !== "writeText") return null;
@@ -52,7 +70,7 @@ function clipboardWrite(expression: ESTree.Expression | null, source: SourceCode
   const navigator = clipboard.object;
   if (navigator.type !== "Identifier" || navigator.name !== "navigator" ||
     (findVariable(source.getScope(navigator), navigator.name)?.defs.length ?? 0) !== 0) return null;
-  return { call, clipboard: clipboard.property, method: method.property };
+  return { call, clipboard: clipboard.property, method: method.property, continuation };
 }
 
 export default defineRule({
@@ -99,11 +117,17 @@ export default defineRule({
         if (candidates.length === 0) return;
         const tsrs = tsrsServices(context);
         const proven = tsrs?.run((file) => {
-          const properties: Node[] = candidates.flatMap(({ clipboard, method }) => [clipboard, method]);
-          const symbols = file.symbolsOf(properties);
-          return candidates.filter((_, index) =>
-            file.isDefaultLibrarySymbol(symbols[index * 2]) && file.isDefaultLibrarySymbol(symbols[index * 2 + 1])
+          const properties: Node[] = candidates.flatMap(({ clipboard, method, continuation }) =>
+            continuation === undefined ? [clipboard, method] : [clipboard, method, continuation]
           );
+          const symbols = file.symbolsOf(properties);
+          let offset = 0;
+          return candidates.filter(({ continuation }) => {
+            const start = offset;
+            offset += continuation === undefined ? 2 : 3;
+            return file.isDefaultLibrarySymbol(symbols[start]) && file.isDefaultLibrarySymbol(symbols[start + 1]) &&
+              (continuation === undefined || file.isDefaultLibrarySymbol(symbols[start + 2]));
+          });
         });
         for (const { call } of proven ?? []) context.report({ node: call, messageId: "noUnhandledClipboardWrite" });
       },
