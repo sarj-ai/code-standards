@@ -879,6 +879,74 @@ def test_lists_four_missing_union_members() -> None:
     assert "`Extra0`, `Extra1`, `Extra2`, `Extra3` and 2 more through the catch-all. Group them" in finding.message
 
 
+@pytest.mark.parametrize(
+    ("earlier", "excluded"),
+    [
+        ("case Renamed() | Moved(): return 'handled'", ("Renamed", "Moved")),
+        ("case Renamed(): raise ValueError", ("Renamed", "Moved")),
+        ("case Renamed() | Moved() if ready(): return 'handled'", ()),
+        (
+            "case Renamed() if ready(): return 'guarded'\n        case Renamed(): return 'handled'",
+            ("Renamed", "Moved"),
+        ),
+        ("case Renamed(kind='name'): return 'handled'", ()),
+        ("case Renamed():\n            if ready(): return 'handled'", ()),
+        ("case Renamed(): pass\n        case Moved(): return 'handled'", ()),
+    ],
+    ids=["or", "raise-and-subclass", "guarded-or", "guard-then-exit", "constrained", "conditional", "overlap"],
+)
+def test_prior_class_match_exit_preserves_only_reachable_missing_variants(
+    earlier: str, excluded: tuple[str, ...]
+) -> None:
+    source = f"""{_UNION_PREAMBLE}
+class Moved(Renamed): ...
+class UnknownChange(BaseModel): ...
+
+def label(change: Change | Moved | UnknownChange):
+    match change:
+        {earlier}
+"""
+    source += _UNION_DISPATCH.format(subject="change", fallthrough="return 'other'")
+
+    findings = _check(source)
+
+    missing = sorted({"Renamed", "Moved", "UnknownChange"}.difference(excluded))
+    members = ", ".join(f"`{name}`" for name in missing)
+    remedy = "Add an explicit arm for it." if len(missing) == 1 else "Group them in an explicit arm."
+    assert [finding.message for finding in findings] == [
+        f"Union dispatch routes {members} through the catch-all. {remedy}"
+    ]
+
+
+def test_prior_class_match_exit_does_not_dominate_another_branch() -> None:
+    source = _union_source("""def label(change: Change):
+    if ready():
+        match change:
+            case Renamed():
+                return 'handled'""")
+
+    [finding] = _check(source)
+
+    assert "`Renamed`" in finding.message
+
+
+def test_prior_class_match_exit_covers_imported_variant(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "dispatch"\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "changes.py").write_text(_UNION_PREAMBLE, encoding="utf-8")
+    source = """from changes import Change, Created, Deleted, Renamed as Earlier
+
+def label(change: Change):
+    match change:
+        case Earlier():
+            return 'handled'
+"""
+    source += _UNION_DISPATCH.format(subject="change", fallthrough="return 'other'")
+    path = tmp_path / "dispatch.py"
+    path.write_text(source, encoding="utf-8")
+
+    assert analyze([PreferMatchAssertNever.id], [path], jobs=1) == []
+
+
 @pytest.mark.parametrize("alias", ["type Change = Annotated[{union}, Field(discriminator='kind')]", "Change = {union}"])
 def test_class_union_alias_imported_from_another_module(tmp_path: Path, alias: str) -> None:
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "dispatch"\nversion = "1.0.0"\n', encoding="utf-8")
