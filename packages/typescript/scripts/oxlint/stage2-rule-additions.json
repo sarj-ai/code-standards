@@ -497,6 +497,10 @@
       "level": "error",
       "note": "Modern Web Guidance: source-semantic gap."
     },
+    "@sarj/no-unhandled-clipboard-write": {
+      "level": "warn",
+      "note": "Modern Web Guidance: handle browser clipboard rejections at proven button click boundaries."
+    },
     "@sarj/no-message-origin-string-matching": {
       "level": "error",
       "note": "Modern Web Guidance: source-semantic gap."
