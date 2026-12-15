@@ -51,8 +51,8 @@ def _walk(node: ast.AST) -> Iterator[ast.AST]:
 
 @dataclass(frozen=True, slots=True)
 class _TreeIndex:
-    nodes: list[ast.AST]
-    parents: dict[int, ast.AST]
+    nodes: tuple[ast.AST, ...]
+    parents: Mapping[int, ast.AST]
 
 
 @final
@@ -262,7 +262,7 @@ def _tree_index(tree: ast.Module) -> _TreeIndex:
         for child in _child_nodes(node):
             parents[id(child)] = node
             stack.append(child)
-    return _TreeIndex(nodes=nodes, parents=parents)
+    return _TreeIndex(nodes=tuple(nodes), parents=parents)
 
 
 def _last_by_name[DefT: _Def](defs: Sequence[DefT]) -> dict[str, DefT]:

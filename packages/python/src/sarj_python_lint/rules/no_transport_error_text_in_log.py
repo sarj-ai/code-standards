@@ -231,7 +231,7 @@ def _scope_walk(statements: Sequence[ast.stmt], *, shadowed: str | None = None) 
 class _Sink:
     call: ast.Call
     kind: str
-    arguments: list[ast.expr]
+    arguments: tuple[ast.expr, ...]
 
 
 def _diagnostics(
@@ -316,10 +316,10 @@ def _sink(node: ast.AST) -> _Sink | None:
                 *(keyword.value for keyword in node.keywords if keyword.arg not in _NON_MESSAGE_KEYWORDS),
                 *_bound_values(receiver),
             ]
-            return _Sink(node, "log call", arguments)
+            return _Sink(node, "log call", tuple(arguments))
         case ast.Raise(exc=ast.Call() as constructor):
             return _Sink(
-                constructor, "raised exception", [*constructor.args, *(item.value for item in constructor.keywords)]
+                constructor, "raised exception", (*constructor.args, *(item.value for item in constructor.keywords))
             )
         case _:
             return None

@@ -46,8 +46,8 @@ _FALLBACK_VALUES = 2
 
 @dataclass(frozen=True, slots=True)
 class _ScopeUsage:
-    parents: dict[ast.AST, ast.AST]
-    calls: dict[str, list[ast.Call]]
+    parents: Mapping[ast.AST, ast.AST]
+    calls: Mapping[str, list[ast.Call]]
 
 
 @final

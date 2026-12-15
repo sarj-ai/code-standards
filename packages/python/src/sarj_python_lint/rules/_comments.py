@@ -375,9 +375,9 @@ class _CommentScan[T](NamedTuple):
 
 
 class _Scan(NamedTuple):
-    standalone: list[PositionedComment]
-    trailing: list[PositionedComment]
-    nested: set[int]
+    standalone: tuple[PositionedComment, ...]
+    trailing: tuple[PositionedComment, ...]
+    nested: frozenset[int]
     first_code_line: int
     ordered: _Ordered
 
@@ -423,7 +423,7 @@ def _scan_memo(source: str) -> _Scan:
     try:
         result = _scan(source)
     except UnicodeError:
-        result = _Scan([], [], set(), _NO_CODE_LINE, [])
+        result = _Scan((), (), frozenset(), _NO_CODE_LINE, [])
     _last_scan = _ScanMemo(source, result, cached.comment_lines if cached is not None else None)
     return result
 
@@ -455,18 +455,18 @@ def _scan(source: str) -> _Scan:
             prev_end_row = tok.end[0]
         if tok.type not in _NON_CODE_TOKENS:
             first_code_line = min(first_code_line, tok.start[0])
-    return _Scan(standalone, trailing, nested, first_code_line, ordered)
+    return _Scan(tuple(standalone), tuple(trailing), frozenset(nested), first_code_line, ordered)
 
 
-def trailing_comments(source: str) -> list[PositionedComment]:
+def trailing_comments(source: str) -> tuple[PositionedComment, ...]:
     return _scan_memo(source).trailing
 
 
-def nested_comment_lines(source: str) -> set[int]:
+def nested_comment_lines(source: str) -> frozenset[int]:
     return _scan_memo(source).nested
 
 
-def standalone_comments(source: str) -> _CommentScan[list[PositionedComment]]:
+def standalone_comments(source: str) -> _CommentScan[tuple[PositionedComment, ...]]:
     scan = _scan_memo(source)
     return _CommentScan(scan.standalone, scan.first_code_line)
 

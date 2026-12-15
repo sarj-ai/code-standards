@@ -75,13 +75,13 @@ class _ReturnDomain:
 
 class _LiteralComparison(NamedTuple):
     subject: ast.expr
-    literals: list[str]
+    literals: tuple[str, ...]
     operator: str
 
 
 class _ExtractedCompare(NamedTuple):
     key: str
-    literals: list[str]
+    literals: tuple[str, ...]
     operator: str
 
 
@@ -92,8 +92,8 @@ class _LocalBinding(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class _ClassFieldDiagnostics:
-    diagnostics: list[Diagnostic]
-    member_keys: dict[int, set[str]]
+    diagnostics: tuple[Diagnostic, ...]
+    member_keys: Mapping[int, set[str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -709,7 +709,7 @@ class PreferStrEnum(ProjectRule):
         diagnostics: list[Diagnostic] = []
         member_keys: dict[int, set[str]] = {}
         if imports is None:
-            return _ClassFieldDiagnostics(diagnostics, member_keys)
+            return _ClassFieldDiagnostics(tuple(diagnostics), member_keys)
         for cls in classes:
             annotation_scope = _scoped_annotation_imports(cls, imports, parents)
             current = self._class_field_diags(
@@ -725,7 +725,7 @@ class PreferStrEnum(ProjectRule):
             member_keys.update(
                 (id(method), keys) for method in cls.body if isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef))
             )
-        return _ClassFieldDiagnostics(diagnostics, member_keys)
+        return _ClassFieldDiagnostics(tuple(diagnostics), member_keys)
 
     def _class_field_diags(
         self,
@@ -2194,7 +2194,7 @@ def _extract_named_membership(
         return None
     key = _name_key(node.left)
     values = closed_collections.get(node.comparators[0].id)
-    return _ExtractedCompare(key, values, _MEMBERSHIP) if key is not None and values is not None else None
+    return _ExtractedCompare(key, tuple(values), _MEMBERSHIP) if key is not None and values is not None else None
 
 
 def _accumulate_match(clusters: dict[str, _ClusterEntry], node: ast.Match, imports: ImportIndex | None) -> None:
@@ -2431,8 +2431,8 @@ def _match_pattern_literals(pattern: ast.pattern) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class _ChoiceValues:
-    associated: set[str]
-    generic: set[str]
+    associated: frozenset[str]
+    generic: frozenset[str]
 
 
 def _choice_values_for_field(choice_groups: Sequence[tuple[str, set[str]]], name: str) -> _ChoiceValues:
@@ -2442,7 +2442,7 @@ def _choice_values_for_field(choice_groups: Sequence[tuple[str, set[str]]], name
     generic_values = {
         value for binding, values in choice_groups if _choice_binding_field(binding) is None for value in values
     }
-    return _ChoiceValues(associated=associated_values, generic=generic_values)
+    return _ChoiceValues(associated=frozenset(associated_values), generic=frozenset(generic_values))
 
 
 def _choice_binding_field(binding: str) -> str | None:
@@ -2467,9 +2467,9 @@ def _literal_comparison(node: ast.Compare) -> _LiteralComparison | None:
         case ast.Eq() | ast.NotEq():
             operator = _EQ if isinstance(op, ast.Eq) else _NE
             if (value := _str_const(right)) is not None:
-                return _LiteralComparison(left, [value], operator)
+                return _LiteralComparison(left, (value,), operator)
             if (value := _str_const(left)) is not None:
-                return _LiteralComparison(right, [value], operator)
+                return _LiteralComparison(right, (value,), operator)
         case ast.In() | ast.NotIn():
             if not isinstance(right, ast.Tuple | ast.List | ast.Set) or not right.elts:
                 return None
@@ -2479,7 +2479,7 @@ def _literal_comparison(node: ast.Compare) -> _LiteralComparison | None:
                 if value is None:
                     return None
                 values.append(value)
-            return _LiteralComparison(left, values, _MEMBERSHIP)
+            return _LiteralComparison(left, tuple(values), _MEMBERSHIP)
         case _:
             pass
     return None

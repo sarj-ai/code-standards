@@ -182,7 +182,7 @@ def _is_fully_static_string(node: ast.expr) -> bool:
 class _OrderClauseItems:
     end: int
     boundary: str
-    item_starts: list[int]
+    item_starts: tuple[int, ...]
 
 
 def _timestamp_ending_order_clause(sql: str) -> str | None:
@@ -244,7 +244,7 @@ def _order_clause_items(sql: str, depths: Sequence[int], item_start: int, clause
                 boundary = boundary_match.group(0).upper()
                 break
         index += 1
-    return _OrderClauseItems(end=clause_end, boundary=boundary, item_starts=item_starts)
+    return _OrderClauseItems(end=clause_end, boundary=boundary, item_starts=tuple(item_starts))
 
 
 def _unstable_timestamp_item(

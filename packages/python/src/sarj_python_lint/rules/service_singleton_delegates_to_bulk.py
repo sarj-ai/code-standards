@@ -234,7 +234,7 @@ def _local_ancestors(owner: ast.ClassDef, classes: Mapping[str, ast.ClassDef]) -
 
 @dataclass(frozen=True, slots=True)
 class _Surface:
-    methods: dict[str, _Method]
+    methods: Mapping[str, _Method]
     uncertain: frozenset[str]
     unknown_base: bool
 
@@ -242,7 +242,7 @@ class _Surface:
 @dataclass(frozen=True, slots=True)
 class _Call:
     name: str
-    bindings: dict[str, _Symbol]
+    bindings: Mapping[str, _Symbol]
     await_result: bool = False
 
 

@@ -51,14 +51,14 @@ class _Binding:
 
 @dataclass(frozen=True, slots=True)
 class _SuiteFacts:
-    bindings: dict[str, _Binding]
-    statement_positions: dict[int, int]
+    bindings: Mapping[str, _Binding]
+    statement_positions: Mapping[int, int]
 
 
 @dataclass(frozen=True, slots=True)
 class _AnalysisFacts:
-    suites: dict[int, _SuiteFacts]
-    statement_suites: dict[int, int]
+    suites: Mapping[int, _SuiteFacts]
+    statement_suites: Mapping[int, int]
     parents: Mapping[ast.AST, ast.AST]
 
 

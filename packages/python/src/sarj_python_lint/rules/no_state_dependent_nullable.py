@@ -118,13 +118,13 @@ class _TransitionWrite(NamedTuple):
 
 
 class _SelfWrites(NamedTuple):
-    writes: dict[str, list[ast.expr]]
-    mutated: set[str]
+    writes: Mapping[str, list[ast.expr]]
+    mutated: frozenset[str]
 
 
 class _BlockWrites(NamedTuple):
-    states: list[_StateWrite]
-    payloads: list[_PayloadWrite]
+    states: tuple[_StateWrite, ...]
+    payloads: tuple[_PayloadWrite, ...]
 
 
 @final
@@ -678,7 +678,7 @@ def _collect_self_writes(
                 writes.setdefault(assigned.attr, []).append(assigned.value)
                 if is_mutator:
                     mutated.add(assigned.attr)
-    return _SelfWrites(writes, mutated)
+    return _SelfWrites(writes, frozenset(mutated))
 
 
 def _infer_state_domain(
@@ -861,7 +861,7 @@ def _extract_block_writes(
                     state_writes.append(_StateWrite(assigned.attr, member))
             elif assigned.attr in nullable_fields:
                 payload_writes.append(_PayloadWrite(assigned.attr, statement, assigned.value))
-    return _BlockWrites(state_writes, payload_writes)
+    return _BlockWrites(tuple(state_writes), tuple(payload_writes))
 
 
 def _classify_transition_write(

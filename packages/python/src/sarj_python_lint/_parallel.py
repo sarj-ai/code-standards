@@ -43,7 +43,7 @@ class FrozenResolutions:
 
 @dataclass(frozen=True, slots=True)
 class _FileResult:
-    diagnostics: list[Diagnostic]
+    diagnostics: tuple[Diagnostic, ...]
     needs_serial: bool = False
 
 
@@ -108,19 +108,19 @@ def _check_file(item: tuple[Path, str | None]) -> _FileResult:
         raise RuntimeError(msg)
     path, source = item
     if _state.needs_serial:
-        return _FileResult([], needs_serial=True)
+        return _FileResult((), needs_serial=True)
     try:
         if source is None:
             source = _selected_worker_source(_state.session, path)
         diagnostics = check_source(_state.rules, path, source, session=_state.session)
     except NeedsSerialSourceError:
         _state.needs_serial = True
-        return _FileResult([], needs_serial=True)
+        return _FileResult((), needs_serial=True)
     project = _state.session.project
     if project is not None and not project.value_origins_complete:
         _state.needs_serial = True
-        return _FileResult([], needs_serial=True)
-    return _FileResult(diagnostics)
+        return _FileResult((), needs_serial=True)
+    return _FileResult(tuple(diagnostics))
 
 
 def _selected_worker_source(session: AnalysisSession, path: Path) -> str:

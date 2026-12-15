@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from io import StringIO
 import json
 import re
@@ -69,10 +69,10 @@ _BARE_TYPE_IGNORE_KEY: Final = "type-ignore"
 
 @dataclass(frozen=True, slots=True)
 class Measurement:
-    codes: Counter[str]
-    packages: Counter[str]
-    files: dict[str, int]
-    file_selectors: dict[str, Counter[str]]
+    codes: Mapping[str, int]
+    packages: Mapping[str, int]
+    files: Mapping[str, int]
+    file_selectors: Mapping[str, Counter[str]]
 
     @property
     def total(self) -> int:
@@ -82,11 +82,11 @@ class Measurement:
 
 @dataclass(frozen=True, slots=True)
 class Baseline:
-    codes: dict[str, int] = field(default_factory=dict[str, int])
-    packages: dict[str, int] = field(default_factory=dict[str, int])
+    codes: Mapping[str, int] = MappingProxyType({})
+    packages: Mapping[str, int] = MappingProxyType({})
     per_file_ceiling: int = DEFAULT_PER_FILE_CEILING
-    file_exceptions: dict[str, int] = field(default_factory=dict[str, int])
-    file_selector_ceilings: dict[str, dict[str, int]] | None = None
+    file_exceptions: Mapping[str, int] = MappingProxyType({})
+    file_selector_ceilings: Mapping[str, dict[str, int]] | None = None
     excluded_subtrees: tuple[str, ...] = ()
 
 

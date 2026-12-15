@@ -111,10 +111,10 @@ class _LiveActivity(NamedTuple):
 
 
 class _BlockWrites(NamedTuple):
-    true_flags: list[str]
-    false_flags: list[str]
-    populated_nullables: list[str]
-    cleared_nullables: list[str]
+    true_flags: tuple[str, ...]
+    false_flags: tuple[str, ...]
+    populated_nullables: tuple[str, ...]
+    cleared_nullables: tuple[str, ...]
 
 
 class _Pair(NamedTuple):
@@ -488,7 +488,7 @@ def _block_writes(block: Sequence[ast.stmt], activity: _LiveActivity) -> _BlockW
                     cleared_nullables.append(write.attr)
                 else:
                     populated_nullables.append(write.attr)
-    return _BlockWrites(true_flags, false_flags, populated_nullables, cleared_nullables)
+    return _BlockWrites(tuple(true_flags), tuple(false_flags), tuple(populated_nullables), tuple(cleared_nullables))
 
 
 def _flip_clears_evidence(

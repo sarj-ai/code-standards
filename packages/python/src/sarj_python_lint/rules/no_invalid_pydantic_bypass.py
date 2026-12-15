@@ -56,7 +56,7 @@ class _Field:
 @dataclass(frozen=True, slots=True)
 class _Model:
     node: ast.ClassDef
-    fields: dict[str, _Field]
+    fields: Mapping[str, _Field]
 
 
 type _BypassTarget = tuple[_Model, dict[str, ast.expr] | None, bool]

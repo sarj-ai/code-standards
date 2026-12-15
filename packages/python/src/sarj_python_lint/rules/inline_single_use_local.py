@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from itertools import pairwise
@@ -414,8 +415,8 @@ def _plain_lookup(value: ast.expr) -> bool:
 
 @dataclass(frozen=True)
 class _ScopeUsage:
-    loads: dict[str, list[ast.Name]]
-    stores: dict[str, int]
+    loads: Mapping[str, list[ast.Name]]
+    stores: Mapping[str, int]
     excluded: frozenset[str]
     stable_parameters: frozenset[str]
 

@@ -75,7 +75,7 @@ class _LoopReplacement:
 
 @dataclass(frozen=True)
 class _OwnerBindings:
-    names: dict[str, list[ast.Name | ast.arg]]
+    names: Mapping[str, list[ast.Name | ast.arg]]
     external: frozenset[str]
     local_nodes: frozenset[int]
     captured: frozenset[str]

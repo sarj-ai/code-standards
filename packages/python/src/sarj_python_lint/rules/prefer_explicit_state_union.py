@@ -107,8 +107,8 @@ class _Evidence(NamedTuple):
 
 
 class _BlockSlotWrites(NamedTuple):
-    cleared: list[str]
-    assigned: list[str]
+    cleared: tuple[str, ...]
+    assigned: tuple[str, ...]
 
 
 @final
@@ -274,7 +274,7 @@ def _block_slot_writes(block: Sequence[ast.stmt], slots: frozenset[str]) -> _Blo
                 cleared.append(write.attr)
             else:
                 assigned.append(write.attr)
-    return _BlockSlotWrites(cleared, assigned)
+    return _BlockSlotWrites(tuple(cleared), tuple(assigned))
 
 
 def _first_slot_statement(block: Sequence[ast.stmt], target_attr: str) -> ast.stmt | None:

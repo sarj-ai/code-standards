@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+from collections.abc import Mapping
 from dataclasses import dataclass
 import inspect
 from itertools import pairwise
@@ -727,7 +728,7 @@ def _single_presence_guard(node: ast.If) -> bool:
 class _CheckParser:
     imports: ImportIndex
     classes: frozenset[str]
-    imported: dict[str, str]
+    imported: Mapping[str, str]
 
     def subject(self, test: ast.expr, *, negated: bool = False) -> str | None:
         match test:

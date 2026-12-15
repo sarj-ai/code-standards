@@ -73,15 +73,15 @@ class _Requirement:
 
 @dataclass(frozen=True, slots=True)
 class _Region:
-    tags: dict[str, frozenset[_Tag]]
+    tags: Mapping[str, frozenset[_Tag]]
     missing: frozenset[str] = frozenset()
     present: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
 class _Path:
-    statements: list[ast.stmt]
-    regions: list[_Region]
+    statements: tuple[ast.stmt, ...]
+    regions: tuple[_Region, ...]
     guard: ast.If | None = None
 
 
@@ -462,7 +462,7 @@ def _validator_requirements(
     body = validator.body
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
         body = body[1:]
-    pending = [_Path(body, [_Region({})])]
+    pending = [_Path(tuple(body), (_Region({}),))]
     requirements: list[_Requirement] = []
     visited = 0
     while pending:
@@ -497,7 +497,7 @@ def _advance_path(
     condition = _condition_regions(first.test, fields, instance, context, truth=True)
     combined = _combine_regions(path.regions, condition) if condition is not None else None
     found = _region_requirements(combined, path.guard or first) if combined is not None else None
-    return ([_Path(remaining, path.regions, path.guard)], found) if found is not None else None
+    return ([_Path(tuple(remaining), path.regions, path.guard)], found) if found is not None else None
 
 
 def _branch_paths(
@@ -516,7 +516,7 @@ def _branch_paths(
         if combined is None:
             return None
         if combined:
-            pending.append(_Path([*branch, *remaining], combined, path.guard or guard))
+            pending.append(_Path((*branch, *remaining), tuple(combined), path.guard or guard))
     return pending
 
 
@@ -743,7 +743,7 @@ def _is_none(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and node.value is None
 
 
-def _rejection_body(body: list[ast.stmt], context: PythonFileContext) -> bool:
+def _rejection_body(body: Sequence[ast.stmt], context: PythonFileContext) -> bool:
     if len(body) == 1:
         return _rejection(body[0], context)
     match body:

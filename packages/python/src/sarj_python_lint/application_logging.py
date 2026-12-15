@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -43,7 +44,7 @@ class ApplicationLoggingUse:
 
 @dataclass(frozen=True, slots=True)
 class _ModuleImportState:
-    import_lines: dict[str, int]
+    import_lines: Mapping[str, int]
     star_import_line: int
     module_names: frozenset[str]
     root_names: frozenset[str]

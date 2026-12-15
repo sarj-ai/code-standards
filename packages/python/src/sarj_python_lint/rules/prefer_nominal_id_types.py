@@ -135,20 +135,20 @@ class _ValidatedDomain:
 
 @dataclass(frozen=True, slots=True)
 class _TypeFacts:
-    raw_aliases: dict[str, str]
-    nominal_aliases: dict[str, str]
-    value_roles: dict[str, str] | None = None
+    raw_aliases: Mapping[str, str]
+    nominal_aliases: Mapping[str, str]
+    value_roles: Mapping[str, str] | None = None
     shadowed_names: frozenset[str] = frozenset()
-    validated_roles: dict[str, _ValidatedDomain] | None = None
-    string_roles: dict[str, list[StringDomain]] | None = None
+    validated_roles: Mapping[str, _ValidatedDomain] | None = None
+    string_roles: Mapping[str, list[StringDomain]] | None = None
 
 
 @dataclass(frozen=True)
 class _ScopeFacts:
-    sources: dict[str, NominalSource]
+    sources: Mapping[str, NominalSource]
     resolved: dict[tuple[str, str | None], _TypeFacts]
-    roles: dict[str, str]
-    validated_roles: dict[str, _ValidatedDomain]
+    roles: Mapping[str, str]
+    validated_roles: Mapping[str, _ValidatedDomain]
     string_declarations: Iterable[NominalSource]
 
     @cached_property
@@ -158,10 +158,10 @@ class _ScopeFacts:
 
 @dataclass(frozen=True, slots=True)
 class _BoundaryOwnership:
-    classes: dict[ast.ClassDef, set[tuple[str, str]]]
-    original_classes: dict[ast.ClassDef, list[_IdRole]]
-    constructors: dict[ast.FunctionDef | ast.AsyncFunctionDef, ast.ClassDef]
-    original_constructor_roles: dict[ast.ClassDef, set[tuple[str, str]]]
+    classes: Mapping[ast.ClassDef, set[tuple[str, str]]]
+    original_classes: Mapping[ast.ClassDef, list[_IdRole]]
+    constructors: Mapping[ast.FunctionDef | ast.AsyncFunctionDef, ast.ClassDef]
+    original_constructor_roles: Mapping[ast.ClassDef, set[tuple[str, str]]]
 
     def redundant(
         self,
@@ -1339,7 +1339,7 @@ def _role(
     return _IdRole(name=name, annotation=annotation, carrier=carrier)
 
 
-def _qualifying_roles(roles: Sequence[_IdRole], *, established: dict[str, str] | None = None) -> list[_IdRole]:
+def _qualifying_roles(roles: Sequence[_IdRole], *, established: Mapping[str, str] | None = None) -> list[_IdRole]:
     by_shape: dict[str, list[_IdRole]] = {}
     for role in roles:
         by_shape.setdefault(role.carrier.shape, []).append(role)

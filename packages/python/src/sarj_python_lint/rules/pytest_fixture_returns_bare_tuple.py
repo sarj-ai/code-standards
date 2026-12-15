@@ -36,7 +36,7 @@ _FUNC_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 class _FixtureDecorators(NamedTuple):
     names: frozenset[str]
-    roots: dict[str, str]
+    roots: Mapping[str, str]
     modified: frozenset[str]
 
 

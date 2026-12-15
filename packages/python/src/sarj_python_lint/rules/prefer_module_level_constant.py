@@ -205,9 +205,9 @@ class _Candidate:
 
 @dataclass(frozen=True, slots=True)
 class _Scope:
-    nodes: list[ast.AST]
-    parents: dict[int, ast.AST]
-    nested: set[int]
+    nodes: tuple[ast.AST, ...]
+    parents: Mapping[int, ast.AST]
+    nested: frozenset[int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,7 +268,7 @@ def _scope_of(func: _Function) -> _Scope:
             nested.add(id(node))
         child_nested = is_nested or isinstance(node, _INNER_SCOPE_NODES)
         stack.extend((child, node, child_nested) for child in children(node))
-    return _Scope(nodes=nodes, parents=parents, nested=nested)
+    return _Scope(nodes=tuple(nodes), parents=parents, nested=frozenset(nested))
 
 
 def _reads_frame_locals(scope: _Scope) -> bool:

@@ -379,8 +379,8 @@ class _OwnerLocation(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class _DiagnosticOwners:
-    docstrings: dict[int, _OwnerLocation]
-    signatures: dict[int, _OwnerLocation]
+    docstrings: Mapping[int, _OwnerLocation]
+    signatures: Mapping[int, _OwnerLocation]
     fields: tuple[ast.AnnAssign, ...]
 
     def location(self, diagnostic: Diagnostic) -> _OwnerLocation:
