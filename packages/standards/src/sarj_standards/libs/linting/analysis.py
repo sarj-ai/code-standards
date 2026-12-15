@@ -365,6 +365,14 @@ def _normalized_tool_report(report: ToolReport) -> ToolReport:
 
 
 def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
+    if diagnostic.source == "sarj-iac-lint" and diagnostic.rule_id == "prefer-write-only-secret":
+        from sarj_iac_lint.rules.prefer_write_only_secret import (  # ruff: ignore[import-outside-top-level] -- Load the IaC registry only for IaC findings.
+            ITERATED_COMPUTED_PREFIX,
+            WRITE_ONLY_REMEDIATION,
+        )
+
+        if diagnostic.message.startswith(ITERATED_COMPUTED_PREFIX):
+            return WRITE_ONLY_REMEDIATION
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-create-verb-in-post-path":
         return _POST_CREATE_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "prefer-exception-propagation":

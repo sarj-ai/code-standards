@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, final, override
 
-from sarj_iac_lint._hcl import tokens
+from sarj_iac_lint._hcl import literal_string, object_members, strip_outer_parentheses, tokens
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -34,6 +34,11 @@ _COMPUTED = re.compile(
 _GENERATED = re.compile(r"(?<![\w.])(?:random_password|random_bytes|tls_private_key)\.")
 _VARIABLE = re.compile(r"(?<![\w.])var\.(\w+)")
 _EMPTY_SESSION = TerraformSession({})
+_KEYLESS_ACCESS = "use keyless access (workload identity, impersonation or IAM authentication) instead of storing it"
+WRITE_ONLY_REMEDIATION = (
+    "secret_data saves the secret in Terraform state; write it with secret_data_wo and secret_data_wo_version instead"
+)
+ITERATED_COMPUTED_PREFIX = "each.value can include a provider-computed secret that stays in Terraform state"
 
 
 @final
@@ -57,7 +62,7 @@ class PreferWriteOnlySecret(Rule):
         limitations=(
             "Reports secret_data on Secret Manager secret versions whose value or for_each reads a managed random_password, random_bytes or tls_private_key, or a variable declared sensitive in the same module directory, unless secret_data is in ignore_changes. Locals, data sources and other references are not followed.",
             "Reports every managed random_password, random_bytes and tls_private_key resource; ephemeral blocks are the strong form.",
-            "secret_data copied from a service account key, an HMAC key secret or a Redis AUTH string gets a keyless-access message, since the provider keeps those in state anyway; database user passwords and Kubernetes Secret data are not reported.",
+            "secret_data copied from a service account key, an HMAC key secret or a Redis AUTH string gets a keyless-access message, since the provider keeps those in state anyway. For for_each, this covers direct each.value over inline objects with a provider-computed secret as a member value. Database user passwords and Kubernetes Secret data are not reported.",
         ),
         examples={
             "secret-data": RuleExample(
@@ -113,22 +118,12 @@ class PreferWriteOnlySecret(Rule):
                 continue
             kind, name = block.labels
             data = block.attribute("secret_data")
-            if kind in _VERSIONS and data is not None and _stored(block, data.value, sensitive):
-                source_key = _COMPUTED.search(data.value)
-                findings.append(
-                    Diagnostic(
-                        path,
-                        data.line,
-                        data.col,
-                        self.code,
-                        f"{source_key.group(0)} is a provider-computed secret that stays in Terraform state; use "
-                        "keyless access (workload identity, impersonation or IAM authentication) instead of storing it"
-                        if source_key
-                        else "secret_data saves the secret in Terraform state; write it with secret_data_wo and "
-                        "secret_data_wo_version instead",
-                        severity=DefaultLevel.ERROR,
+            if kind in _VERSIONS and data is not None:
+                message = _stored_message(block, data.value, sensitive)
+                if message is not None:
+                    findings.append(
+                        Diagnostic(path, data.line, data.col, self.code, message, severity=DefaultLevel.ERROR)
                     )
-                )
             elif kind in _GENERATORS:
                 findings.append(
                     Diagnostic(
@@ -144,14 +139,32 @@ class PreferWriteOnlySecret(Rule):
         return findings
 
 
-def _stored(block: Block, value: str, sensitive: set[str]) -> bool:
-    each = block.attribute("for_each")
-    text = f"{value} {each.value if each is not None else ''}"
-    secret = (
-        _GENERATED.search(text) is not None
-        or _COMPUTED.search(text) is not None
-        or not sensitive.isdisjoint(_VARIABLE.findall(text))
-    )
+def _stored_message(block: Block, value: str, sensitive: set[str]) -> str | None:
     lifecycle = block.child("lifecycle")
     ignored = lifecycle.attribute("ignore_changes") if lifecycle is not None else None
-    return secret and (ignored is None or {"secret_data", "all"}.isdisjoint(tokens(ignored.value)))
+    if ignored is not None and not {"secret_data", "all"}.isdisjoint(tokens(ignored.value)):
+        return None
+    if (direct := _COMPUTED.search(value)) is not None and literal_string(value) is None:
+        return f"{direct[0]} is a provider-computed secret that stays in Terraform state; {_KEYLESS_ACCESS}"
+
+    each = block.attribute("for_each")
+    if each is not None and (source := _computed_each_value(value, each.value)) is not None:
+        return f"{ITERATED_COMPUTED_PREFIX} ({source}); {_KEYLESS_ACCESS}"
+
+    expressions = (value,) if each is None else (value, each.value)
+    if any(_GENERATED.search(expr) or not sensitive.isdisjoint(_VARIABLE.findall(expr)) for expr in expressions):
+        return WRITE_ONLY_REMEDIATION
+    return None
+
+
+def _computed_each_value(value: str, collection: str) -> str | None:
+    if strip_outer_parentheses(tokens(value)) != ("each.value",):
+        return None
+    members = object_members(strip_outer_parentheses(tokens(collection)))
+    if members is None:
+        return None
+    for member in members.values():
+        reference = "".join(strip_outer_parentheses(member))
+        if _COMPUTED.fullmatch(reference):
+            return reference
+    return None
