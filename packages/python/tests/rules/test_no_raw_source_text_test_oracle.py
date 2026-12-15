@@ -112,6 +112,22 @@ def test_reports_once_for_multiple_assertions_on_one_source():
     )
 
 
+def test_preserves_distinct_origins_through_raw_aliases() -> None:
+    diagnostics = check("""
+        def test_policy():
+            first = Path("workflow.yml").read_text()
+            normalized = first.strip()
+            unrelated = {"name": "permissions:"}
+            assert "permissions:" in normalized
+            assert "jobs:" in first
+            assert "name" in unrelated
+            second = Path("other.yml").read_bytes().decode()
+            assert "permissions:" in second
+    """)
+
+    assert [diagnostic.line for diagnostic in diagnostics] == [13, 17]
+
+
 def test_reports_each_independent_source_in_one_test():
     diagnostics = check("""
         def test_policy():

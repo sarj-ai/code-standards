@@ -779,7 +779,7 @@ class FunctionAnalyzer(ast.NodeVisitor):
             return
         if not isinstance(target, ast.Name):
             return
-        raw_origins = _expression_origins(value, self._raw_origins, self._flow)
+        initial_flow = self._flow
         if _ephemeral_path_expression(value, self._ephemeral_paths):
             self._ephemeral_paths.add(target.id)
         if _source_path_collection(value, self._paths, self._sources, self._provenance):
@@ -792,6 +792,7 @@ class FunctionAnalyzer(ast.NodeVisitor):
                 value, self._raw_origins | self._bag_origins, self._flow
             ) or {value.lineno}
         if _raw_text_expression(value, self._flow):
+            raw_origins = _expression_origins(value, self._raw_origins, initial_flow)
             self._raw.add(target.id)
             self._raw_origins[target.id] = raw_origins or {value.lineno}
 
