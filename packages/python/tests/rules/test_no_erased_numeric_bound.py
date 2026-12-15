@@ -531,6 +531,78 @@ def test_positional_len_ignores_an_unproven_dataclass_slot(tmp_path: Path, recor
     assert _messages(tmp_path, {"app/reader.py": imports + record + call}) == []
 
 
+_COPY_MODEL = (
+    "from typing import ClassVar, Final\n"
+    "from pydantic import BaseModel, ConfigDict, NonNegativeInt, field_validator\n"
+    "_CONFIG: Final[ConfigDict] = ConfigDict(frozen=True, extra='forbid', strict=True)\n"
+    "class Snapshot(BaseModel):\n"
+    "    model_config: ClassVar[ConfigDict] = _CONFIG\n"
+    "    count: int = 0\n"
+    "    fingerprint: str | None = None\n"
+)
+_COPY_HELPER = (
+    "def sanitize(value: str) -> Snapshot:\n"
+    "    if value:\n"
+    "        return Snapshot(fingerprint=value)\n"
+    "    return Snapshot()\n"
+)
+_COPY_UPDATE = (
+    "def snapshot(value: str, words: list[str]) -> Snapshot:\n"
+    "    return sanitize(value).model_copy(update={'count': len(words), 'fingerprint': None})\n"
+)
+
+
+def test_model_copy_reports_a_bare_count_on_a_local_pydantic_model(tmp_path: Path) -> None:
+    [message] = _messages(tmp_path, {"app/snapshot.py": _COPY_MODEL + _COPY_HELPER + _COPY_UPDATE})
+    assert "`Snapshot.count` is a bare number but receives a `len()` count" in message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_COPY_UPDATE.replace("'fingerprint': None", "'count': 0"), id="duplicate-keys"),
+        pytest.param(_COPY_UPDATE.replace("'count':", "select_field():"), id="computed-key"),
+        pytest.param(_COPY_UPDATE.replace("'fingerprint': None", "**overrides"), id="unpacking"),
+        pytest.param(_COPY_UPDATE.replace("update={", "deep=True, update={"), id="extra-argument"),
+        pytest.param(_COPY_UPDATE.replace("len(words)", "len(words) - 1"), id="arithmetic"),
+        pytest.param(_COPY_UPDATE.replace("len(words)", "len(*words)"), id="starred-len"),
+        pytest.param(_COPY_UPDATE.replace("    return", "    len = len_words\n    return"), id="shadowed-len"),
+        pytest.param(_COPY_UPDATE.replace("'count':", "'other':"), id="unknown-field"),
+        pytest.param(_COPY_UPDATE.replace("sanitize(value)", "value"), id="opaque-receiver"),
+        pytest.param("sanitize = external_sanitizer\n" + _COPY_UPDATE, id="ambiguous-helper"),
+    ],
+)
+def test_model_copy_ignores_an_unproven_count_update(tmp_path: Path, source: str) -> None:
+    assert _messages(tmp_path, {"app/snapshot.py": _COPY_MODEL + _COPY_HELPER + source}) == []
+
+
+@pytest.mark.parametrize(
+    ("model", "helper"),
+    [
+        pytest.param(_COPY_MODEL.replace("count: int", "count: NonNegativeInt"), _COPY_HELPER, id="bounded"),
+        pytest.param(_COPY_MODEL.replace("count: int", "count: float"), _COPY_HELPER, id="wrong-kind"),
+        pytest.param(_COPY_MODEL.replace("(BaseModel)", "(SnapshotBase)"), _COPY_HELPER, id="indirect-base"),
+        pytest.param(_COPY_MODEL.replace("(BaseModel)", ""), _COPY_HELPER, id="plain-class"),
+        pytest.param(
+            _COPY_MODEL + "    def model_copy(self, *, update):\n        return self\n", _COPY_HELPER, id="override"
+        ),
+        pytest.param(
+            _COPY_MODEL + "    @field_validator('count')\n    def normalize(cls, value):\n        return value\n",
+            _COPY_HELPER,
+            id="custom-validation",
+        ),
+        pytest.param(_COPY_MODEL + "setattr(Snapshot, 'model_copy', custom_copy)\n", _COPY_HELPER, id="patched-copy"),
+        pytest.param(_COPY_MODEL + "_CONFIG.update(strict=False)\n", _COPY_HELPER, id="shared-config-mutated"),
+        pytest.param(_COPY_MODEL, _COPY_HELPER.replace(" -> Snapshot", ""), id="untyped-helper"),
+        pytest.param(
+            _COPY_MODEL, _COPY_HELPER.replace("return Snapshot()", "return AnotherModel()"), id="different-return"
+        ),
+    ],
+)
+def test_model_copy_ignores_an_unproven_target_model(tmp_path: Path, model: str, helper: str) -> None:
+    assert _messages(tmp_path, {"app/snapshot.py": model + helper + _COPY_UPDATE}) == []
+
+
 _SHARE = "type Share = Annotated[float, Field(ge=0, le=1)]\n"
 
 

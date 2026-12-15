@@ -37,6 +37,7 @@ _OPEN_PARAMETER: Final = re.compile(
 )
 _HTTP_METHOD_PARAMETERS: Final = frozenset({"method", "http_method"})
 _HTTP_METHODS: Final = frozenset(method.value for method in HTTPMethod)
+_RPC_METHOD: Final = re.compile(r"[a-z][a-z0-9_]{0,40}(?:/[a-z][a-z0-9_]{0,40})*")
 _RECEIVERS: Final = frozenset({"self", "cls"})
 _BINDING_DECORATORS: Final = frozenset({"classmethod", "staticmethod"})
 _KEY_VIEWS: Final = frozenset({"items", "keys"})
@@ -132,6 +133,17 @@ class _Candidate(NamedTuple):
     parameters: tuple[_Parameter, ...]
 
 
+class _Inference(NamedTuple):
+    values: frozenset[str | None]
+    uses_module_final: bool = False
+
+
+class _FinalAssignment(NamedTuple):
+    target: ast.Name
+    annotation_root: ast.Name
+    value: str
+
+
 @final
 class PreferLiteralArgumentDomain(Rule):
     id = "prefer-literal-argument-domain"
@@ -160,7 +172,8 @@ class PreferLiteralArgumentDomain(Rule):
                 "Every call must supply the argument, or the parameter must have a string default. An argument "
                 "counts when it is a string literal, `None`, a conditional expression of those, a local assigned "
                 "once to a conditional of string literals before a direct call statement in the same block, a "
-                "parameter of the calling function annotated with a module `Literal` alias, or a `str` parameter "
+                "uniquely bound same-module `Final` string constant, a parameter of the calling function "
+                "annotated with a module `Literal` alias, or a `str` parameter "
                 "of another qualifying private function, the key of a `for` loop over a module or `self` "
                 "attribute annotated as a `Counter`/`dict`/`Mapping`/`set` keyed by a module `Literal` alias, or "
                 "an element of a `for` loop over list, tuple or set displays of string literals or of tuples with "
@@ -171,8 +184,14 @@ class PreferLiteralArgumentDomain(Rule):
                 "Reports errors for at least two distinct lowercase token values on parameters with names other "
                 "than open-text names (message, label, name, key, text, path, url and similar). A `method` or "
                 "`http_method` parameter gets a warning when every proven value is a standard uppercase HTTP "
-                "method and there are at least two distinct values. Public functions, tests and generated files "
-                "are skipped."
+                "method and there are at least two distinct values. Findings that use module `Final` constants "
+                "are warnings too. Public functions, tests and generated files are skipped."
+            ),
+            (
+                "A private `method` parameter gets a warning when its unchanged binding supplies the `method` "
+                "value of a literal JSON-RPC 2.0 envelope with an `id` and unique string keys. Locally resolved calls "
+                "must collectively supply at least two distinct lowercase tokens or slash-separated token strings "
+                "through literals, same-module `Final` strings, or unchanged private parameters."
             ),
         ),
         examples={
@@ -216,17 +235,18 @@ class PreferLiteralArgumentDomain(Rule):
     def _finding(
         self, context: PythonFileContext, domains: _Domains, candidate: _Candidate, parameter: _Parameter
     ) -> Diagnostic | None:
-        values = domains.parameter(candidate, parameter)
-        if values is None or context.suppressions.is_suppressed(parameter.node.lineno, self.code):
+        inference = domains.parameter(candidate, parameter)
+        if inference is None and parameter.node.arg == "method" and _rpc_envelope(context, candidate, parameter):
+            inference = domains.parameter(candidate, parameter, rpc=True)
+        if inference is None or context.suppressions.is_suppressed(parameter.node.lineno, self.code):
             return None
-        strings = frozenset(value for value in values if value is not None)
+        strings = frozenset(value for value in inference.values if value is not None)
         if len(strings) < _MIN_VALUES:
             return None
-        severity = Severity.ERROR
-        if parameter.node.arg in _HTTP_METHOD_PARAMETERS:
-            severity = Severity.WARNING
-        elif not all(_TOKEN.fullmatch(value) for value in strings):
+        is_method = parameter.node.arg in _HTTP_METHOD_PARAMETERS
+        if not is_method and not all(_TOKEN.fullmatch(value) for value in strings):
             return None
+        severity = Severity.WARNING if is_method or inference.uses_module_final else Severity.ERROR
         shown = ", ".join(f'"{value}"' for value in sorted(strings)[:_PREVIEW])
         more = ", ..." if len(strings) > _PREVIEW else ""
         return Diagnostic(
@@ -241,6 +261,31 @@ class PreferLiteralArgumentDomain(Rule):
         )
 
 
+def _rpc_envelope(context: PythonFileContext, candidate: _Candidate, parameter: _Parameter) -> bool:
+    if "jsonrpc" not in context.symbol_source or context.dynamic_namespace or context.has_wildcard_import:
+        return False
+    return any(
+        isinstance(node, ast.Dict)
+        and (value := _rpc_method_value(node)) is not None
+        and value.id == parameter.node.arg
+        and _stable_parameter(context, candidate.function, parameter.node, value)
+        for node in ast.walk(candidate.function)
+    )
+
+
+def _rpc_method_value(envelope: ast.Dict) -> ast.Name | None:
+    fields: dict[str, ast.expr] = {}
+    for key, value in zip(envelope.keys, envelope.values, strict=True):
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str) or key.value in fields:
+            return None
+        fields[key.value] = value
+    match fields.get("jsonrpc"), fields.get("method"):
+        case ast.Constant(value="2.0"), ast.Name() as method if "id" in fields:
+            return method
+        case _:
+            return None
+
+
 class _Domains:
     def __init__(self, tree: ast.Module, context: PythonFileContext, candidates: Mapping[str, _Candidate]) -> None:
         self._context = context
@@ -250,53 +295,88 @@ class _Domains:
             alias.name: alias.members for alias in literal_aliases(tree, context.imports)
         }
         self._collections = _annotated_collections(tree)
-        self._memo: dict[tuple[str, str], _Domain] = {}
+        self._final_assignments = _module_final_assignments(tree, context.imports)
+        self._memo: dict[ast.arg, _Inference | None] = {}
+        self._rpc_memo: dict[ast.arg, _Inference | None] = {}
 
-    def parameter(self, candidate: _Candidate, parameter: _Parameter) -> _Domain:
-        key = (candidate.function.name, parameter.node.arg)
-        if key in self._memo:
-            return self._memo[key]
-        self._memo[key] = None
+    def parameter(self, candidate: _Candidate, parameter: _Parameter, *, rpc: bool = False) -> _Inference | None:
+        key = parameter.node
+        memo = self._rpc_memo if rpc else self._memo
+        if key in memo:
+            return memo[key]
+        memo[key] = None
         values: set[str | None] = set()
+        uses_module_final = False
         for call in self._calls.get(candidate.function.name, ()):
-            if _unpacks(call):
+            if _unpacks(call) or (rpc and not _targets_rpc_helper(call, candidate.function, self._context)):
                 return None
             argument = _argument(call, parameter)
-            domain = (
-                _string(_default(candidate.function, parameter)) if argument is None else self._value(argument, call)
+            inference = (
+                _inference(_string(_default(candidate.function, parameter)))
+                if argument is None
+                else self._value(argument, call, rpc=rpc)
             )
-            if domain is None:
+            if inference is None:
                 return None
-            values |= domain
+            values |= inference.values
+            uses_module_final |= inference.uses_module_final
         result = frozenset(values)
-        if parameter.node.arg in _HTTP_METHOD_PARAMETERS and not result <= _HTTP_METHODS:
+        if rpc:
+            if not result or not all(isinstance(value, str) and _RPC_METHOD.fullmatch(value) for value in result):
+                return None
+        elif parameter.node.arg in _HTTP_METHOD_PARAMETERS and not result <= _HTTP_METHODS:
             return None
-        self._memo[key] = result
-        return result
+        inferred = _Inference(result, uses_module_final)
+        memo[key] = inferred
+        return inferred
 
-    def _value(self, argument: ast.expr, call: ast.Call) -> _Domain:
+    def _value(self, argument: ast.expr, call: ast.Call, *, rpc: bool) -> _Inference | None:
         if (literal := _literal(argument)) is not None:
-            return literal
-        if (
-            not isinstance(argument, ast.Name)
-            or (caller := _enclosing_function(argument, self._context.parents)) is None
-        ):
+            return _Inference(literal)
+        if not isinstance(argument, ast.Name):
+            return None
+        if (constant := self._module_final(argument)) is not None:
+            return _Inference(frozenset({constant}), uses_module_final=True)
+        if (caller := _enclosing_function(argument, self._context.parents)) is None:
             return None
         if (parameter := _parameter(caller, argument.id)) is not None:
-            domain = self._forwarded(caller, parameter)
-            if domain and domain <= _HTTP_METHODS:
-                bindings = self._context.binding_inventory
-                if (
-                    bindings.scope(argument) is not caller
-                    or bindings.bindings.get(caller, {}).get(argument.id) != (parameter,)
-                    or argument.id in bindings.external_bindings
-                ):
-                    return None
-            return domain
+            inferred = self._forwarded(caller, parameter, rpc=rpc)
+            requires_stable_binding = rpc or (
+                inferred is not None and (inferred.uses_module_final or inferred.values <= _HTTP_METHODS)
+            )
+            if requires_stable_binding and not _stable_parameter(self._context, caller, parameter, argument):
+                return None
+            return inferred
+        if rpc:
+            return None
         if (local := self._local_conditional(caller, argument, call)) is not None:
-            return local
+            return _Inference(local)
         keyed = self._loop_key(caller, argument.id)
-        return keyed if keyed is not None else self._loop_element(caller, argument.id)
+        return _inference(keyed if keyed is not None else self._loop_element(caller, argument.id))
+
+    def _module_final(self, argument: ast.Name) -> str | None:
+        assignment = self._final_assignments.get(argument.id)
+        context = self._context
+        if assignment is None or context.has_wildcard_import or context.dynamic_namespace:
+            return None
+        inventory = context.binding_inventory
+        scope = inventory.scope(argument)
+        if scope is context.tree and argument.lineno <= assignment.target.lineno:
+            return None
+        bindings = context.runtime_bindings
+        if bindings.lookup(scope, argument.id) != (assignment.target,):
+            return None
+        root = assignment.annotation_root
+        match bindings.lookup(context.tree, root.id):
+            case (ast.alias() as alias,) if (
+                root.id not in inventory.mutated
+                and (statement := context.parents.get(alias)) is not None
+                and context.parents.get(statement) is context.tree
+                and alias.lineno < assignment.target.lineno
+            ):
+                return assignment.value
+            case _:
+                return None
 
     def _local_conditional(self, caller: _Function, argument: ast.Name, call: ast.Call) -> _Domain:
         parents = self._context.parents
@@ -326,14 +406,18 @@ class _Domains:
             case _:
                 return None
 
-    def _forwarded(self, caller: _Function, parameter: ast.arg) -> _Domain:
-        if parameter.annotation is not None and (domain := self._annotation(parameter.annotation)) is not None:
-            return domain
+    def _forwarded(self, caller: _Function, parameter: ast.arg, *, rpc: bool) -> _Inference | None:
+        if (
+            not rpc
+            and parameter.annotation is not None
+            and (domain := self._annotation(parameter.annotation)) is not None
+        ):
+            return _Inference(domain)
         candidate = self._candidates.get(caller.name)
         if candidate is None or candidate.function is not caller:
             return None
         forwarded = next((item for item in candidate.parameters if item.node is parameter), None)
-        return None if forwarded is None else self.parameter(candidate, forwarded)
+        return None if forwarded is None else self.parameter(candidate, forwarded, rpc=rpc)
 
     def _loop_key(self, caller: _Function, name: str) -> _Domain:
         loops = [node for node in ast.walk(caller) if isinstance(node, ast.For) and _binds_key(node.target, name)]
@@ -421,6 +505,56 @@ class _Domains:
                 return frozenset(members) if members else None
             case _:
                 return None
+
+
+def _inference(values: _Domain) -> _Inference | None:
+    return _Inference(values) if values is not None else None
+
+
+def _targets_rpc_helper(call: ast.Call, function: _Function, context: PythonFileContext) -> bool:
+    match call.func:
+        case ast.Name(id=name) as callee:
+            return context.runtime_bindings.lookup(context.binding_inventory.scope(callee), name) == (function,)
+        case ast.Attribute(value=ast.Name() as receiver):
+            owner = context.parents.get(function)
+            caller = _enclosing_function(receiver, context.parents)
+            if (
+                not isinstance(owner, ast.ClassDef)
+                or caller is None
+                or context.parents.get(caller) is not owner
+                or caller.decorator_list
+                or function.decorator_list
+            ):
+                return False
+            positional = [*caller.args.posonlyargs, *caller.args.args]
+            return bool(positional and _stable_parameter(context, caller, positional[0], receiver))
+        case _:
+            return False
+
+
+def _stable_parameter(context: PythonFileContext, function: _Function, parameter: ast.arg, read: ast.Name) -> bool:
+    bindings = context.binding_inventory
+    return (
+        bindings.scope(read) is function
+        and bindings.bindings.get(function, {}).get(read.id) == (parameter,)
+        and read.id not in bindings.external_bindings
+    )
+
+
+def _module_final_assignments(tree: ast.Module, imports: ImportIndex) -> dict[str, _FinalAssignment]:
+    assignments: dict[str, _FinalAssignment] = {}
+    for statement in tree.body:
+        match statement:
+            case ast.AnnAssign(
+                target=ast.Name() as target, annotation=annotation, value=ast.Constant(value=str() as value)
+            ):
+                final = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+                root = final.value if isinstance(final, ast.Attribute) else final
+                if isinstance(root, ast.Name) and imports.resolves(final, sources=TYPING_SOURCES, symbol="Final"):
+                    assignments[target.id] = _FinalAssignment(target, root, value)
+            case _:
+                continue
+    return assignments
 
 
 def _candidates(tree: ast.Module) -> dict[str, _Candidate]:
