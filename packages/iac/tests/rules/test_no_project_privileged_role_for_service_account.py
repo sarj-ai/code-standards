@@ -7,6 +7,7 @@ from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_project_privileged_role_for_service_account import (
     NoProjectPrivilegedRoleForServiceAccount,
 )
+from sarj_iac_lint.rules.no_project_secret_access_for_service_account import NoProjectSecretAccessForServiceAccount
 
 
 _RUNTIME_MEMBER = '  member = "serviceAccount:${google_service_account.runtime.email}"\n'
@@ -114,6 +115,12 @@ def _role_set_grant(condition_for_each: str) -> str:
     [
         pytest.param('each.value == "roles/secretmanager.secretAccessor" ? [1] : []', 1, id="other-role-condition"),
         pytest.param('"roles/storage.objectAdmin" == each.key ? [1] : []', 0, id="same-role-condition"),
+        pytest.param('each.value == "roles/storage.objectAdmin" ? [] : [true]', 1, id="inverted-branches"),
+        pytest.param(
+            '(("roles/storage.objectAdmin") == (each.key)) ? ([]) : ([1,])',
+            1,
+            id="inverted-parenthesized-branches",
+        ),
         pytest.param("each.value == local.conditioned_role ? [1] : []", 1, id="unproven-role-condition"),
         pytest.param("var.restrict ? [1] : []", 0, id="role-independent-condition"),
         pytest.param("[1]", 0, id="unconditional-dynamic"),
@@ -121,3 +128,23 @@ def _role_set_grant(condition_for_each: str) -> str:
 )
 def test_dynamic_condition_exempts_only_the_role_it_covers(condition_for_each: str, expected: int) -> None:
     assert _count(_role_set_grant(condition_for_each)) == expected
+
+
+def test_inverted_condition_covers_secret_accessor_in_mixed_binding() -> None:
+    source = (
+        _role_set_grant('each.value == "roles/storage.objectAdmin" ? [] : [true]')
+        .replace("google_project_iam_member", "google_project_iam_binding")
+        .replace(_RUNTIME_MEMBER, '  members = toset(["group:eng@example.com", "serviceAccount:${var.email}"])\n')
+    )
+    path = Path("main.tf")
+    findings = NoProjectPrivilegedRoleForServiceAccount().check(path, source)
+    assert [(finding.code, finding.line, finding.col) for finding in findings] == [("SARJ235", 2, 1)]
+    assert NoProjectSecretAccessForServiceAccount().check(path, source) == []
+
+
+def test_literal_role_does_not_determine_the_iterator_condition() -> None:
+    source = _role_set_grant('each.value == "worker" ? [true] : []').replace(
+        "  for_each = local.gpu_roles\n  role = each.value",
+        '  for_each = toset(["worker"])\n  role = "roles/storage.objectAdmin"',
+    )
+    assert _count(source) == 0

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sarj_iac_lint._hcl import comma_parts, literal_string, strip_outer_parentheses, tokens
+from sarj_iac_lint._hcl import comma_parts, literal_string, strip_outer_parentheses, tokens, top_level_ternary
 from sarj_iac_lint.rules._literal_policy import balanced_blocks, grant_roles, local_collections
 
 
@@ -42,29 +42,62 @@ def unconditioned_service_account_grants(source: str, denied_roles: frozenset[st
 
 
 def _conditioned(block: Block, role: str) -> bool:
-    return any(_condition_applies(child, role) for child in block.blocks)
+    role_attribute = block.attribute("role")
+    iterated_role = role if role_attribute is not None and role_attribute.value.strip() in _EACH_ROLE else None
+    return any(_condition_applies(child, iterated_role) for child in block.blocks)
 
 
-def _condition_applies(child: Block, role: str) -> bool:
+def _condition_applies(child: Block, iterated_role: str | None) -> bool:
     match child.type, child.labels:
         case "condition", _:
             return True
         case "dynamic", ("condition",):
-            return _dynamic_condition_role(child) in {None, role}
+            return iterated_role is None or _dynamic_condition_applies(child, iterated_role)
         case _:
             return False
 
 
-def _dynamic_condition_role(block: Block) -> str | None:
+def _dynamic_condition_applies(block: Block, role: str) -> bool:
     each = block.attribute("for_each")
     parts = strip_outer_parentheses(tokens(each.value)) if each is not None else ()
-    if "?" not in parts:
+    ternary = top_level_ternary(parts)
+    if ternary is None or (compared_role := _compared_role(ternary.condition)) is None:
+        return True
+    matches = role == compared_role
+    then_nonempty = _literal_tuple_nonempty(ternary.then_branch)
+    else_nonempty = _literal_tuple_nonempty(ternary.else_branch)
+    if compared_role and then_nonempty is not None and else_nonempty is not None:
+        return then_nonempty if matches else else_nonempty
+    return matches
+
+
+def _compared_role(parts: tuple[str, ...]) -> str | None:
+    parts = strip_outer_parentheses(parts)
+    if "==" not in parts:
         return None
-    match strip_outer_parentheses(parts[: parts.index("?")]):
-        case (left, "==", right) if left in _EACH_ROLE:
+    equal = parts.index("==")
+    match strip_outer_parentheses(parts[:equal]), strip_outer_parentheses(parts[equal + 1 :]):
+        case ((left,), (right,)) if left in _EACH_ROLE:
             return literal_string(right) or ""
-        case (left, "==", right) if right in _EACH_ROLE:
+        case ((left,), (right,)) if right in _EACH_ROLE:
             return literal_string(left) or ""
+        case _:
+            return None
+
+
+def _literal_tuple_nonempty(parts: tuple[str, ...]) -> bool | None:
+    parts = strip_outer_parentheses(parts)
+    if parts[:1] != ("[",) or parts[-1:] != ("]",):
+        return None
+    match comma_parts(parts[1:-1]):
+        case ():
+            return False
+        case ((element,),) if (
+            element in {"true", "false"}
+            or (element.isascii() and element.isdecimal())
+            or literal_string(element) is not None
+        ):
+            return True
         case _:
             return None
 
