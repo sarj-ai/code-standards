@@ -98,6 +98,82 @@ def test_follows_forwarded_private_parameters_and_literal_callers(tmp_path: Path
     assert '`source` to `_send` as one of 2 fixed values ("keypad", "model")' in message
 
 
+def test_warns_for_module_final_strings_forwarded_to_an_async_method(tmp_path: Path) -> None:
+    source = """\
+from typing import Final as Fixed
+import typing as types
+
+KEYPAD: Fixed = "keypad"
+MODEL: types.Final[str] = "model"
+
+
+class Handoff:
+    async def route(self, r: str) -> None:
+        await self._record(r, KEYPAD)
+        await self._record(r, source=MODEL)
+
+    async def _record(self, r: str, source: str) -> None:
+        await self._send(r, source)
+
+    async def _send(self, r: str, source: str) -> None:
+        emit(r, source)
+"""
+    record, send = _diagnostics(tmp_path, source, "app/handoff.py")
+    assert record.severity is send.severity is Severity.WARNING
+    assert '`source` to `_record` as one of 2 fixed values ("keypad", "model")' in record.message
+    assert '`source` to `_send` as one of 2 fixed values ("keypad", "model")' in send.message
+
+
+def test_stops_forwarding_module_final_values_after_rebinding(tmp_path: Path) -> None:
+    source = """\
+from typing import Final
+
+KEYPAD: Final = "keypad"
+MODEL: Final = "model"
+
+
+class Handoff:
+    async def route(self, r: str) -> None:
+        await self._record(r, KEYPAD)
+        await self._record(r, MODEL)
+
+    async def _record(self, r: str, source: str) -> None:
+        source = lookup()
+        await self._send(r, source)
+
+    async def _send(self, r: str, source: str) -> None:
+        emit(r, source)
+"""
+    [record] = _diagnostics(tmp_path, source, "app/handoff.py")
+    assert '`source` to `_record` as one of 2 fixed values ("keypad", "model")' in record.message
+
+
+@pytest.mark.parametrize(
+    ("declaration", "body"),
+    [
+        ("KEYPAD = 'keypad'", "    _send(r, KEYPAD)\n"),
+        ("from other import KEYPAD", "    _send(r, KEYPAD)\n"),
+        ("KEYPAD: Final = 'keypad' if toggled() else 'retry'", "    _send(r, KEYPAD)\n"),
+        ("KEYPAD: Final = lookup()", "    _send(r, KEYPAD)\n"),
+        ("if toggled():\n    KEYPAD: Final = 'keypad'", "    _send(r, KEYPAD)\n"),
+        ("KEYPAD: Final = 'keypad'\nKEYPAD = lookup()", "    _send(r, KEYPAD)\n"),
+        ("KEYPAD: Final = 'keypad'", "    KEYPAD = lookup()\n    _send(r, KEYPAD)\n"),
+        ("KEYPAD: Final = 'keypad'", "    global KEYPAD\n    KEYPAD = lookup()\n    _send(r, KEYPAD)\n"),
+        ("KEYPAD: Final = 'keypad'", "    _send(r, KEYPAD)\n    _send(r, *extra)\n"),
+        ("KEYPAD: Final = 'keypad'", "    _send(r, KEYPAD)\n    registry.append(_send)\n"),
+        ("KEYPAD: Final = 'keypad'", "    _send(r, KEYPAD)\n    globals()['KEYPAD'] = lookup()\n"),
+        ("from other import Final\nKEYPAD: Final = 'keypad'", "    _send(r, KEYPAD)\n"),
+        ("KEYPAD: Final = 'model'", "    _send(r, KEYPAD)\n"),
+        ("KEYPAD: Final = 'press any key'", "    _send(r, KEYPAD)\n"),
+    ],
+)
+def test_ignores_unproven_or_open_module_final_domains(tmp_path: Path, declaration: str, body: str) -> None:
+    source = (
+        f"from typing import Final\n{declaration}\n{_SEND}def route(r: str) -> None:\n    _send(r, 'model')\n{body}"
+    )
+    assert _check(tmp_path, source) == []
+
+
 def test_warns_for_closed_http_methods_through_a_private_forwarder(tmp_path: Path) -> None:
     source = """\
 class Client:
@@ -187,6 +263,101 @@ def test_reads_keys_of_literal_keyed_self_collections(tmp_path: Path) -> None:
     )
     [message] = _check(tmp_path, source)
     assert '("late", "overloaded")' in message
+
+
+def test_warns_only_at_the_rpc_envelope_with_closed_forwarded_methods(tmp_path: Path) -> None:
+    source = """\
+class Client:
+    async def initialize(self):
+        await self._send("initialize")
+
+    async def list_tools(self):
+        await self._request("tools/list")
+        self._headers("tools/list")
+
+    async def call_tool(self):
+        await self._request("tools/call")
+        self._headers("tools/call")
+
+    def _headers(self, method: str):
+        return {"mcp-method": method}
+
+    async def _request(self, method: str):
+        return await self._send(method)
+
+    async def _send(self, method: str):
+        await self.transport({"jsonrpc": "2.0", "id": 1, "method": method})
+"""
+    [finding] = _diagnostics(tmp_path, source, "app/client.py")
+    assert finding.severity is Severity.WARNING
+    assert '`method` to `_send` as one of 3 fixed values ("initialize", "tools/call", "tools/list")' in finding.message
+
+
+_RPC_ENVELOPE = '{"jsonrpc": "2.0", "id": 1, "method": method}'
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [
+        pytest.param('{"jsonrpc": "1.0", "id": 1, "method": method}', id="version"),
+        pytest.param('{"jsonrpc": "2.0", "method": method}', id="notification"),
+        pytest.param('{"jsonrpc": "2.0", "id": 1, "method": method, "method": other}', id="duplicate"),
+        pytest.param('{"jsonrpc": "2.0", "id": 1, "method": method, **extra}', id="spread"),
+        pytest.param('{"jsonrpc": "2.0", "id": 1, "method": method, key: other}', id="dynamic-key"),
+        pytest.param('{"jsonrpc": "2.0", "id": 1, "method": method.lower()}', id="transformed"),
+    ],
+)
+def test_does_not_infer_rpc_from_an_unproven_envelope(tmp_path: Path, envelope: str) -> None:
+    source = f"def _send(method: str):\n    emit({envelope})\n\n_send('tools/list')\n_send('initialize')\n"
+    assert _check(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param("_send(user_method)", id="unknown"),
+        pytest.param("_send(*methods)", id="unpacked-call"),
+        pytest.param("_send(None)", id="none"),
+        pytest.param("_send('https://example.com/api')", id="url"),
+        pytest.param("_send('/v1/tools')", id="path"),
+        pytest.param("register(_send)", id="escaped"),
+    ],
+)
+def test_requires_every_rpc_argument_to_be_a_known_method(tmp_path: Path, extra: str) -> None:
+    source = (
+        f"def _send(method: str):\n    emit({_RPC_ENVELOPE})\n\n_send('tools/list')\n_send('initialize')\n{extra}\n"
+    )
+    assert _check(tmp_path, source) == []
+
+
+@pytest.mark.parametrize("rebound", ["_request", "_send"])
+def test_skips_rebound_rpc_parameters(tmp_path: Path, rebound: str) -> None:
+    source = f"""\
+def _request(method: str):
+    _send(method)
+
+def _send(method: str):
+    emit({_RPC_ENVELOPE})
+
+_request("tools/list")
+_request("initialize")
+"""
+    declaration = f"def {rebound}(method: str):\n"
+    assert _check(tmp_path, source.replace(declaration, declaration + "    method = lookup()\n")) == []
+
+
+def test_does_not_use_rpc_calls_from_an_unrelated_receiver(tmp_path: Path) -> None:
+    source = f"""\
+class Client:
+    def _send(self, method: str):
+        emit({_RPC_ENVELOPE})
+
+class Other:
+    def invoke(self):
+        self._send("tools/list")
+        self._send("initialize")
+"""
+    assert _check(tmp_path, source) == []
 
 
 @pytest.mark.parametrize(

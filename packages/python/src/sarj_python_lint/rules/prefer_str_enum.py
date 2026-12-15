@@ -60,6 +60,19 @@ class _LiteralAliases(NamedTuple):
     names: frozenset[str]
 
 
+@dataclass(frozen=True, slots=True)
+class _ReturnDomain:
+    tokens: frozenset[str]
+    has_conditional: bool
+
+    def is_domain_specific(self) -> bool:
+        return (
+            len(self.tokens) >= _MIN_CLUSTER_SIZE
+            and not self.tokens <= EXTERNAL_VOCAB
+            and any(character.isalpha() for token in self.tokens for character in token)
+        )
+
+
 class _LiteralComparison(NamedTuple):
     subject: ast.expr
     literals: list[str]
@@ -219,7 +232,7 @@ class PreferStrEnum(ProjectRule):
         limitations=(
             "Automatic fixes reuse one existing canonical module Literal alias only when its finite string domain strictly contains a closed private nested helper's handled literal match cases and every direct caller supplies a handled-case literal. Reachable fallback exceptions retain manual ownership because their tracebacks can expose private helper frames. An unhandled alias member must keep the existing rejecting fallback reachable; exact handled-domain aliases remain manual because narrowing would introduce an unreachable-pattern type error. Only the str parameter annotation changes; defaults, comments, generics, aliases/escapes, reflection/frame access, shared bodies and runtime enum creation remain manual.",
             "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
-            "Rejecting dispatch, sibling choice collections, literal-only string returns and unguarded parameter lookups in a fixed string-keyed mapping are errors. Literal-only returns accept short lowercase tokens that may start with a digit or contain + (such as 2-3 and 4+) when at least one returned token has a letter; prose, bracketed placeholders and fixed message text are left to other rules. Fields compared with fixed tokens are warnings.",
+            "Rejecting dispatch, sibling choice collections, direct literal-only string returns and unguarded parameter lookups in a fixed string-keyed mapping are errors. Literal-only returns accept short lowercase tokens that may start with a digit or contain + (such as 2-3 and 4+) when at least one returned token has a letter; prose, bracketed placeholders and fixed message text are left to other rules. Return domains inferred from both arms of a conditional expression and fields compared with fixed tokens are warnings.",
             "A leading rejecting guard can prove a single accepted string token on an unrebound plain-str parameter. Use a Literal at a typed boundary or remove the parameter when the value is fixed. These guard findings have no automatic fix.",
             "A uniquely declared raw-string field compared with multiple short tokens in its module receives a warning. Conflicting annotations in the same distribution and fields already reported by rejecting dispatch or choice collections abstain.",
             "Generated code, external vocabularies, open-ended name domains, and test-only comparison clusters are excluded.",
@@ -909,13 +922,8 @@ def _literal_return_diagnostics(context: PythonFileContext, code: str) -> list[D
         )
         if not optional and not _is_builtin_str(parsed, imports):
             continue
-        tokens = _return_tokens(function.body, optional=optional)
-        if (
-            len(tokens) < _MIN_CLUSTER_SIZE
-            or tokens <= EXTERNAL_VOCAB
-            or not any(character.isalpha() for token in tokens for character in token)
-            or has_own_yield(function)
-        ):
+        domain = _return_tokens(function.body, optional=optional)
+        if domain is None or not domain.is_domain_specific() or has_own_yield(function):
             continue
         diagnostics.append(
             Diagnostic(
@@ -923,27 +931,32 @@ def _literal_return_diagnostics(context: PythonFileContext, code: str) -> list[D
                 line=annotation.lineno,
                 col=annotation.col_offset + 1,
                 code=code,
-                message=f"Returns only {len(tokens)} fixed tokens — annotate a named `Literal` or `StrEnum`",
-                severity=Severity.ERROR,
+                message=f"Returns only {len(domain.tokens)} fixed tokens — annotate a named `Literal` or `StrEnum`",
+                severity=Severity.WARNING if domain.has_conditional else Severity.ERROR,
             )
         )
     return diagnostics
 
 
-def _return_tokens(body: list[ast.stmt], *, optional: bool) -> set[str]:
-    returns = (
-        statement for block in statement_blocks(body) for statement in block if isinstance(statement, ast.Return)
-    )
+def _return_tokens(body: list[ast.stmt], *, optional: bool) -> _ReturnDomain | None:
+    pending = [
+        statement.value for block in statement_blocks(body) for statement in block if isinstance(statement, ast.Return)
+    ]
     tokens: set[str] = set()
-    for statement in returns:
-        value = statement.value
+    has_conditional = False
+    while pending:
+        value = pending.pop()
+        if isinstance(value, ast.IfExp):
+            has_conditional = True
+            pending.extend((value.body, value.orelse))
+            continue
         if optional and (value is None or _is_none_annotation(value)):
             continue
         token = _str_const(value) if value is not None else None
         if token is None or _RETURN_TOKEN_RE.fullmatch(token) is None:
-            return set()
+            return None
         tokens.add(token)
-    return tokens
+    return _ReturnDomain(tokens=frozenset(tokens), has_conditional=has_conditional)
 
 
 def _dict_lookup_diagnostics(context: PythonFileContext, tree: ast.Module, code: str) -> list[Diagnostic]:

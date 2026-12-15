@@ -142,6 +142,61 @@ def test_literal_returns_leave_open_and_typed_domains_alone(source: str) -> None
 
 
 @pytest.mark.parametrize(
+    ("source", "count"),
+    [
+        ('def bucket(first: bool) -> str:\n    return "first" if first else "later"\n', 2),
+        (
+            (
+                "def status(waiting: bool, valid: bool) -> str:\n"
+                '    if waiting:\n        return "pending"\n'
+                '    return "ready" if valid else "failed"\n'
+            ),
+            3,
+        ),
+        (
+            (
+                "def status(waiting: bool, valid: bool) -> str | None:\n"
+                '    return None if waiting else ("ready" if valid else "failed")\n'
+            ),
+            2,
+        ),
+    ],
+    ids=["conditional", "early-return", "nested-optional"],
+)
+def test_warns_for_returns_with_only_conditional_literal_tokens(source: str, count: int) -> None:
+    [diagnostic] = _check(source)
+    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.fixes == ()
+    assert f"Returns only {count} fixed tokens" in diagnostic.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'def status(ok: bool, fallback: str) -> str:\n    return "ready" if ok else fallback\n',
+        (
+            "def status(waiting: bool, valid: bool) -> str:\n"
+            '    if waiting:\n        return "pending"\n'
+            '    return "ready" if valid else load_status()\n'
+        ),
+        'def status(ok: bool) -> str:\n    return "ready" if ok else "The call failed."\n',
+        'def status(ok: bool) -> str:\n    yield "waiting"\n    return "ready" if ok else "failed"\n',
+        'def status(ok: bool) -> str | None:\n    return "ready" if ok else None\n',
+        "def status(ok: bool) -> str | None:\n    return None if ok else None\n",
+        (
+            "def status(waiting: bool, valid: bool) -> str:\n"
+            '    if waiting:\n        return "pending"\n'
+            '    return "ready" if valid else None\n'
+        ),
+        'def scheme(secure: bool) -> str:\n    return "https" if secure else "http"\n',
+    ],
+    ids=["variable", "call", "prose", "generator", "one-optional-token", "only-none", "plain-str-none", "external"],
+)
+def test_ignores_returns_with_unproven_conditional_tokens(source: str) -> None:
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
     ("source", "line", "parameter"),
     [
         (
