@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from enum import Flag, auto
 from itertools import pairwise
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -15,11 +16,12 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import nodes
+from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -55,6 +57,7 @@ class NoSwallowedAsyncioCancellation(Rule):
         limitations=(
             "Only explicit, import-proven asyncio.CancelledError handlers in async functions are inspected; broad handlers, contextlib.suppress, tests, support fixtures, and generated files are excluded.",
             "Only straight-line handlers with a return or normal fallthrough are reported. Compound handlers, re-raising, and translated exceptions are excluded. Any attribute call named uncancel is conservatively excluded without proving its receiver, so unrelated methods can hide a finding.",
+            "A wait loop may save the caught exception in a local initialized to None and raise it on exit. This exclusion requires the original binding and a proven raise on the normal paths out of the loop.",
             "A single-name task created by asyncio.create_task, immediately cancelled before a try that only awaits it, is intentionally excluded as child cleanup; this does not prove concurrent caller cancellation cannot occur.",
             "Try statements with control-transferring or compound finalizers are excluded, including handlers nested beneath them. Runtime helper effects and interprocedural task ownership are not inferred.",
             "Only a try body consisting of one awaited, unmodified canonical asyncio.sleep call with literal arguments is blocking. Unresolved operations and child cancellation remain advisory.",
@@ -112,6 +115,8 @@ def _function_diagnostics(function: ast.AsyncFunctionDef, context: PythonFileCon
                 continue
             if context.suppressions.is_suppressed(handler.lineno, code):
                 continue
+            if _defers_cancellation(node, handler, function, previous, context):
+                continue
             diagnostics.append(
                 Diagnostic(
                     path=context.path,
@@ -123,6 +128,124 @@ def _function_diagnostics(function: ast.AsyncFunctionDef, context: PythonFileCon
                 )
             )
     return diagnostics
+
+
+def _defers_cancellation(
+    node: ast.Try,
+    handler: ast.ExceptHandler,
+    function: ast.AsyncFunctionDef,
+    previous: Mapping[int, ast.stmt],
+    context: PythonFileContext,
+) -> bool:
+    match context.parents.get(node):
+        case ast.While(body=[only_statement], orelse=[]) as loop if (
+            only_statement is node and context.parents.get(loop) is function
+        ):
+            pass
+        case _:
+            return False
+    caught = handler.type
+    if node.handlers != [handler] or node.orelse or node.finalbody or caught is None or not _single_await(node):
+        return False
+    match handler.body:
+        case [ast.Assign(targets=[ast.Name(id=saved) as capture], value=ast.Name(id=exception))] if (
+            exception == handler.name and exception != saved
+        ):
+            pass
+        case _:
+            return False
+    match previous.get(id(loop)):
+        case (
+            ast.Assign(targets=[ast.Name(id=name) as initial], value=ast.Constant(value=None))
+            | ast.AnnAssign(target=ast.Name(id=name) as initial, value=ast.Constant(value=None), simple=1)
+        ) if name == saved:
+            pass
+        case _:
+            return False
+    if _has_yield(loop.test) or not _static_cancellation_import(caught, context):
+        return False
+    inventory = context.binding_inventory
+    if saved in inventory.external_bindings or set(inventory.bindings.get(function, {}).get(saved, ())) != {
+        initial,
+        capture,
+    }:
+        return False
+    exits = _saved_cancellation_exits(function.body[function.body.index(loop) + 1 :], saved)
+    return _TailExit.CANCELLATION in exits and not exits & (_TailExit.FALLTHROUGH | _TailExit.UNPROVEN)
+
+
+def _static_cancellation_import(caught: ast.expr, context: PythonFileContext) -> bool:
+    root = root_name(caught)
+    inventory = context.binding_inventory
+    return (
+        root is not None
+        and root not in inventory.mutated
+        and _catches_cancellation(caught, context.module_imports)
+        and not inventory.wildcard
+        and not context.dynamic_namespace
+    )
+
+
+def _single_await(node: ast.Try) -> bool:
+    return (
+        len(node.body) == 1
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Await)
+        and not _has_yield(node.body[0])
+    )
+
+
+class _TailExit(Flag):
+    FALLTHROUGH = auto()
+    CANCELLATION = auto()
+    OTHER_EXCEPTION = auto()
+    UNPROVEN = auto()
+
+
+def _saved_cancellation_exits(statements: Sequence[ast.stmt], saved: str) -> _TailExit:
+    exits = _TailExit.FALLTHROUGH
+    for statement in statements:
+        if _TailExit.FALLTHROUGH not in exits:
+            break
+        exits = (exits & ~_TailExit.FALLTHROUGH) | _saved_cancellation_exit(statement, saved)
+    return exits
+
+
+def _saved_cancellation_exit(statement: ast.stmt, saved: str) -> _TailExit:
+    match statement:
+        case ast.Raise(exc=ast.Name(id=name)) if name == saved and not _has_yield(statement):
+            return _TailExit.CANCELLATION
+        case ast.Raise() if not _has_yield(statement):
+            return _TailExit.OTHER_EXCEPTION
+        case ast.If(test=test, body=body, orelse=otherwise) if not _has_yield(test):
+            match test:
+                case ast.Compare(left=ast.Name(id=name), ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]) if (
+                    name == saved
+                ):
+                    return _guarded_cancellation_exits(body, saved)
+                case ast.Compare(left=ast.Name(id=name), ops=[ast.Is()], comparators=[ast.Constant(value=None)]) if (
+                    name == saved
+                ):
+                    return _guarded_cancellation_exits(otherwise, saved)
+                case ast.Constant(value=True):
+                    return _saved_cancellation_exits(body, saved)
+                case ast.Constant(value=False):
+                    return _saved_cancellation_exits(otherwise, saved)
+                case _:
+                    return _saved_cancellation_exits(body, saved) | _saved_cancellation_exits(otherwise, saved)
+        case _ if isinstance(statement, _SIMPLE_STATEMENTS) and not _has_yield(statement):
+            return _TailExit.FALLTHROUGH
+        case _:
+            return _TailExit.UNPROVEN
+
+
+def _guarded_cancellation_exits(statements: Sequence[ast.stmt], saved: str) -> _TailExit:
+    exits = _saved_cancellation_exits(statements, saved)
+    return _TailExit.UNPROVEN if _TailExit.OTHER_EXCEPTION in exits else exits
+
+
+def _has_yield(node: ast.AST) -> bool:
+    return any(isinstance(child, ast.Yield | ast.YieldFrom) for child in ast.walk(node))
 
 
 def _caller_sleep(node: ast.Try, context: PythonFileContext) -> bool:
