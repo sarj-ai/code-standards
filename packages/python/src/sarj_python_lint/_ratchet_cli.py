@@ -36,8 +36,8 @@ _DEFAULT_BASELINE_NAME = "suppression-baseline.json"
 class _Options:
     root: Path
     baseline: Path | None
-    package: list[str]
-    exclude_subtree: list[str]
+    package: tuple[str, ...]
+    exclude_subtree: tuple[str, ...]
     per_file_ceiling: int | None
     update: bool
     allow_increase: bool
@@ -225,7 +225,9 @@ def _command(
     _version: Annotated[bool, typer.Option("--version", callback=_show_version, is_eager=True)] = False,
 ) -> None:
     context.ensure_object(_Result).code = _run(
-        _Options(root, baseline, package or [], exclude_subtree or [], per_file_ceiling, update, allow_increase)
+        _Options(
+            root, baseline, tuple(package or ()), tuple(exclude_subtree or ()), per_file_ceiling, update, allow_increase
+        )
     )
 
 

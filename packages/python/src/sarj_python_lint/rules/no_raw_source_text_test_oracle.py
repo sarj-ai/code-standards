@@ -86,26 +86,26 @@ class _SourceKinds:
 
 @dataclass(frozen=True, slots=True)
 class _TextFlow:
-    raw_names: set[str]
-    path_names: set[str]
-    ephemeral_path_names: set[str]
+    raw_names: frozenset[str]
+    path_names: frozenset[str]
+    ephemeral_path_names: frozenset[str]
     sources: _SourceKinds
     api: _ApiProvenance
-    byte_writes: set[tuple[str, str]]
-    bags: set[str]
+    byte_writes: frozenset[tuple[str, str]]
+    bags: frozenset[str]
     bag_scope: _BagScope | None
 
 
 @dataclass(frozen=True, slots=True)
 class _FlowState:
-    collections: set[str]
-    ephemeral_paths: set[str]
-    paths: set[str]
-    raw: set[str]
-    raw_origins: dict[str, set[int]]
-    byte_writes: set[tuple[str, str]]
-    bags: set[str]
-    bag_origins: dict[str, set[int]]
+    collections: frozenset[str]
+    ephemeral_paths: frozenset[str]
+    paths: frozenset[str]
+    raw: frozenset[str]
+    raw_origins: Mapping[str, set[int]]
+    byte_writes: frozenset[tuple[str, str]]
+    bags: frozenset[str]
+    bag_origins: Mapping[str, set[int]]
 
 
 _TEXT_TRANSFORMS = frozenset(
@@ -658,7 +658,7 @@ class FunctionAnalyzer(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _oracle_origins(self, node: ast.expr, fallback: int) -> set[int]:
-        original = replace(self._flow, bags=set(), bag_scope=None)
+        original = replace(self._flow, bags=frozenset(), bag_scope=None)
         if _raw_text_oracle(node, original) or (
             self._unittest_style and isinstance(node, ast.Call) and _unittest_raw_text_oracle(node, original)
         ):
@@ -814,13 +814,13 @@ class FunctionAnalyzer(ast.NodeVisitor):
         ):
             return
         flow = _TextFlow(
-            self._raw - {generator.target.id},
-            self._paths | {generator.target.id},
-            self._ephemeral_paths - {generator.target.id},
+            frozenset(self._raw - {generator.target.id}),
+            frozenset(self._paths | {generator.target.id}),
+            frozenset(self._ephemeral_paths - {generator.target.id}),
             self._sources,
             _ApiProvenance(self._provenance.imports, self._provenance.shadowed | {generator.target.id}),
-            self._byte_writes,
-            self._bags,
+            frozenset(self._byte_writes),
+            frozenset(self._bags),
             self._bag_scope,
         )
         if not _raw_text_expression(value.elt, flow):
@@ -849,13 +849,13 @@ class FunctionAnalyzer(ast.NodeVisitor):
 
     def _snapshot(self) -> _FlowState:
         return _FlowState(
-            set(self._collections),
-            set(self._ephemeral_paths),
-            set(self._paths),
-            set(self._raw),
+            frozenset(self._collections),
+            frozenset(self._ephemeral_paths),
+            frozenset(self._paths),
+            frozenset(self._raw),
             {name: set(origins) for name, origins in self._raw_origins.items()},
-            set(self._byte_writes),
-            set(self._bags),
+            frozenset(self._byte_writes),
+            frozenset(self._bags),
             {name: set(origins) for name, origins in self._bag_origins.items()},
         )
 
@@ -886,13 +886,13 @@ class FunctionAnalyzer(ast.NodeVisitor):
     @property
     def _flow(self) -> _TextFlow:
         return _TextFlow(
-            self._raw,
-            self._paths,
-            self._ephemeral_paths,
+            frozenset(self._raw),
+            frozenset(self._paths),
+            frozenset(self._ephemeral_paths),
             self._sources,
             self._provenance,
-            self._byte_writes,
-            self._bags,
+            frozenset(self._byte_writes),
+            frozenset(self._bags),
             self._bag_scope,
         )
 
@@ -1012,8 +1012,8 @@ def _api_resolves(
 
 def _is_source_open(
     node: ast.expr,
-    path_names: set[str],
-    ephemeral_path_names: set[str],
+    path_names: AbstractSet[str],
+    ephemeral_path_names: AbstractSet[str],
     sources: _SourceKinds,
     api: _ApiProvenance,
 ) -> bool:
@@ -1041,7 +1041,7 @@ def _is_source_open(
 
 def _source_path_expression(
     node: ast.AST,
-    path_names: set[str],
+    path_names: AbstractSet[str],
     sources: _SourceKinds,
     api: _ApiProvenance,
 ) -> bool:
@@ -1099,7 +1099,7 @@ def _ephemeral_path_expression(node: ast.AST, ephemeral_path_names: AbstractSet[
 
 def _source_path_collection(
     node: ast.AST,
-    path_names: set[str],
+    path_names: AbstractSet[str],
     sources: _SourceKinds,
     api: _ApiProvenance,
 ) -> bool:
@@ -1112,8 +1112,8 @@ def _source_path_collection(
 
 def _raw_source_read(
     node: ast.expr,
-    path_names: set[str],
-    ephemeral_path_names: set[str],
+    path_names: AbstractSet[str],
+    ephemeral_path_names: AbstractSet[str],
     sources: _SourceKinds,
     api: _ApiProvenance,
 ) -> bool:
@@ -1486,14 +1486,14 @@ class _BagScope:
         return receiver == parameter and self.source(node.args[0], flow, node.args[0], path=True)
 
     def text_flow(self, sources: _SourceKinds) -> _TextFlow:
-        flow = _TextFlow(set(), set(), set(), sources, self.api, set(), set(), self)
+        flow = _TextFlow(frozenset(), frozenset(), frozenset(), sources, self.api, frozenset(), frozenset(), self)
         for statement in self.function.body:
             match statement:
                 case ast.Assign(targets=[ast.Name(id=name), *_], value=value):
                     if _source_path_expression(value, flow.path_names, sources, self.api):
-                        flow.path_names.add(name)
+                        flow = replace(flow, path_names=flow.path_names | {name})
                     if _raw_text_expression(value, flow):
-                        flow.raw_names.add(name)
+                        flow = replace(flow, raw_names=flow.raw_names | {name})
                 case _:
                     pass
         return flow
@@ -1628,19 +1628,17 @@ def _comprehension_is_statically_empty(generators: Sequence[ast.comprehension]) 
 def _bind_comprehension_target(generator: ast.comprehension, flow: _TextFlow) -> _TextFlow:
     raw_lines = _raw_text_line_iteration(generator.iter, flow)
     names = {child.id for child in walk_ast(generator.target) if isinstance(child, ast.Name)}
-    scoped = _TextFlow(
-        flow.raw_names - names,
+    line_names = {generator.target.id} if raw_lines and isinstance(generator.target, ast.Name) else set[str]()
+    return _TextFlow(
+        (flow.raw_names - names) | line_names,
         flow.path_names - names,
         flow.ephemeral_path_names - names,
         flow.sources,
         _ApiProvenance(flow.api.imports, flow.api.shadowed | names),
-        {write for write in flow.byte_writes if names.isdisjoint(write)},
+        frozenset(write for write in flow.byte_writes if names.isdisjoint(write)),
         flow.bags - names,
         flow.bag_scope,
     )
-    if raw_lines and isinstance(generator.target, ast.Name):
-        scoped.raw_names.add(generator.target.id)
-    return scoped
 
 
 def _pattern_bound_names(pattern: ast.pattern) -> Iterator[str]:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 import tomllib
@@ -33,7 +34,7 @@ class EntryPoint:
     line: int
     root: Path | None
     module: str | None
-    declarations: dict[str, list[Declaration]]
+    declarations: Mapping[str, list[Declaration]]
 
 
 def entry_point(context: PythonFileContext) -> EntryPoint | None:

@@ -42,7 +42,7 @@ class _Domain:
 @dataclass(frozen=True, slots=True)
 class _Record:
     model: ast.ClassDef
-    tags: dict[str, _Domain]
+    tags: Mapping[str, _Domain]
     payloads: tuple[str, ...]
 
 
@@ -50,7 +50,7 @@ class _Record:
 class _Producer:
     facts: AnnotationOrigins
     unit: SourceUnit
-    keywords: dict[str, ast.expr]
+    keywords: Mapping[str, ast.expr]
 
 
 @final

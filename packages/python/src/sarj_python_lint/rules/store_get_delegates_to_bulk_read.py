@@ -580,13 +580,13 @@ def _valid_write_delegation(
 @dataclass(frozen=True, slots=True)
 class _DelegationState:
     method: str
-    bindings: dict[str, str]
+    bindings: Mapping[str, str]
 
 
 @dataclass(frozen=True, slots=True)
 class _DelegationTargets:
     reached_bulk: bool
-    next_states: list[_DelegationState]
+    next_states: tuple[_DelegationState, ...]
 
 
 def _delegation_targets(
@@ -604,10 +604,10 @@ def _delegation_targets(
         if resolved.method == bulk.name:
             return _DelegationTargets(
                 reached_bulk=_matches_write_expectation(resolved.bindings, expectation),
-                next_states=next_states,
+                next_states=tuple(next_states),
             )
         next_states.append(resolved)
-    return _DelegationTargets(reached_bulk=False, next_states=next_states)
+    return _DelegationTargets(reached_bulk=False, next_states=tuple(next_states))
 
 
 def _resolve_delegation_call(

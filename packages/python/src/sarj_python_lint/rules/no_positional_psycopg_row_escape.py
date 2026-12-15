@@ -53,7 +53,7 @@ class _Shape(StrEnum):
 class _Cursor:
     call: ast.Call
     name: str
-    body: list[ast.stmt]
+    body: tuple[ast.stmt, ...]
     inherited_shape: _Shape
 
 
@@ -394,7 +394,7 @@ def _context_cursor(
     elif explicit is not None:
         inherited = explicit
     if inherited is not _Shape.UNKNOWN:
-        yield _Cursor(call, item.optional_vars.id, statement.body, inherited)
+        yield _Cursor(call, item.optional_vars.id, tuple(statement.body), inherited)
 
 
 def _invalidate_reassigned_bindings(statement: ast.stmt, visible: dict[str, _Shape]) -> None:

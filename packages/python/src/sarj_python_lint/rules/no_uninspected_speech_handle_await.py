@@ -224,7 +224,7 @@ class _Wait:
 
 @dataclass(frozen=True, slots=True)
 class _Path:
-    statements: list[ast.stmt]
+    statements: tuple[ast.stmt, ...]
     exits: bool
 
 
@@ -286,7 +286,7 @@ def _local_callee(value: ast.expr) -> str | None:
 
 def _following_action(function: ast.AsyncFunctionDef, wait: ast.Await) -> str | None:
     found = _following(function.body, _position(wait.lineno, wait.col_offset))
-    statements = found.statements if found is not None else []
+    statements = found.statements if found is not None else ()
     actions = [
         name
         for statement in statements
@@ -302,12 +302,12 @@ def _following(body: list[ast.stmt], point: int) -> _Path | None:
             continue
         inner = next(
             (found for block in _blocks(statement) if (found := _following(block, point)) is not None),
-            _Path([], exits=False),
+            _Path((), exits=False),
         )
         if inner.exits:
             return inner
         rest = _until_exit(body[index + 1 :])
-        return _Path([*inner.statements, *rest.statements], exits=rest.exits)
+        return _Path((*inner.statements, *rest.statements), exits=rest.exits)
     return None
 
 
@@ -315,10 +315,10 @@ def _until_exit(statements: list[ast.stmt]) -> _Path:
     for index, statement in enumerate(statements):
         match statement:
             case ast.Return() | ast.Raise() | ast.Break() | ast.Continue():
-                return _Path(statements[: index + 1], exits=True)
+                return _Path(tuple(statements[: index + 1]), exits=True)
             case _:
                 pass
-    return _Path(statements, exits=False)
+    return _Path(tuple(statements), exits=False)
 
 
 def _blocks(statement: ast.stmt) -> list[list[ast.stmt]]:

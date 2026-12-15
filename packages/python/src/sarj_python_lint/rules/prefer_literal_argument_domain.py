@@ -124,7 +124,7 @@ class _Parameter(NamedTuple):
 
 
 class _RowWrite(NamedTuple):
-    rows: list[ast.expr] | None
+    rows: tuple[ast.expr, ...] | None
     binds: bool
 
 
@@ -765,10 +765,10 @@ def _names(target: ast.expr) -> list[str]:
     return [item.id for item in target.elts if isinstance(item, ast.Name)] if isinstance(target, ast.Tuple) else []
 
 
-def _rows(node: ast.expr | None) -> list[ast.expr] | None:
+def _rows(node: ast.expr | None) -> tuple[ast.expr, ...] | None:
     match node:
         case ast.List(elts=rows) | ast.Tuple(elts=rows) | ast.Set(elts=rows):
-            return None if any(isinstance(row, ast.Starred) for row in rows) else list(rows)
+            return None if any(isinstance(row, ast.Starred) for row in rows) else tuple(rows)
         case _:
             return None
 
@@ -779,13 +779,13 @@ def _row_write(node: ast.AST, name: str) -> _RowWrite | None:
             ast.Assign(targets=[ast.Name(id=target)], value=value)
             | ast.AnnAssign(target=ast.Name(id=target), value=value)
         ) if target == name:
-            return _RowWrite([] if value is None else _rows(value), binds=True)
+            return _RowWrite(() if value is None else _rows(value), binds=True)
         case ast.AugAssign(target=ast.Name(id=target), op=ast.Add(), value=value) if target == name:
             return _RowWrite(_rows(value), binds=False)
         case ast.Call(func=ast.Attribute(value=ast.Name(id=target), attr=grow), args=[item], keywords=[]) if (
             target == name and grow in _GROWERS
         ):
-            return _RowWrite([item] if grow == "append" else _rows(item), binds=False)
+            return _RowWrite((item,) if grow == "append" else _rows(item), binds=False)
         case _:
             return None
 

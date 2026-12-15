@@ -33,7 +33,7 @@ type _Tag = tuple[str, str | bytes | int | None]
 
 @dataclass(frozen=True, slots=True)
 class _Record:
-    fields: dict[str, ast.AnnAssign]
+    fields: Mapping[str, ast.AnnAssign]
     required: bool
 
 

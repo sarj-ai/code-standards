@@ -119,8 +119,8 @@ class _RegexBindings(NamedTuple):
 
 
 class _InterpolationParts(NamedTuple):
-    literals: list[str]
-    dynamic: list[ast.expr]
+    literals: tuple[str, ...]
+    dynamic: tuple[ast.expr, ...]
 
 
 class PreferFstringOverConcat(Rule):
@@ -407,7 +407,7 @@ def _interpolation_parts(
             return None
         else:
             dynamic.append(operand)
-    return _InterpolationParts(literals, dynamic)
+    return _InterpolationParts(tuple(literals), tuple(dynamic))
 
 
 def _literal_string(expression: ast.expr, context: PythonFileContext) -> str | None:

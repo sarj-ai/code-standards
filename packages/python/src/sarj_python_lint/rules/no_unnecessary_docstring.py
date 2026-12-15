@@ -92,7 +92,7 @@ _SUPPRESSION_RE = re.compile(
 
 
 class _ModuleEnvironment(NamedTuple):
-    imports: dict[str, str]
+    imports: Mapping[str, str]
     shadowed: frozenset[str]
 
 
@@ -330,7 +330,7 @@ def _retains_docstring(
     owner: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
     docstring: str,
     consumed_owner_ids: frozenset[int],
-    imports: dict[str, str],
+    imports: Mapping[str, str],
     shadowed: frozenset[str],
 ) -> bool:
     return (
@@ -345,7 +345,7 @@ def _long_framework_help(
     owner: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
     docstring: str,
     help_owner_ids: frozenset[int],
-    imports: dict[str, str],
+    imports: Mapping[str, str],
 ) -> bool:
     if (
         len([line for line in docstring.splitlines() if line.strip()]) <= _HELP_MAX_LINES
@@ -644,7 +644,7 @@ def _function_binds_docstring_name(owner: ast.FunctionDef | ast.AsyncFunctionDef
 
 def _framework_consumes_docstring(
     owner: ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef,
-    imports: dict[str, str],
+    imports: Mapping[str, str],
     shadowed: frozenset[str],
 ) -> bool:
     if isinstance(owner, ast.Module):
@@ -1036,11 +1036,11 @@ type _MetadataOwner = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 
 
 class _MetadataOwners(NamedTuple):
-    keys: dict[int, str]
-    aliases: dict[str, str]
-    short_names: dict[str, tuple[str, ...]]
+    keys: Mapping[int, str]
+    aliases: Mapping[str, str]
+    short_names: Mapping[str, tuple[str, ...]]
     bindings: _MetadataBindings
-    declarations: dict[str, tuple[_MetadataOwner, ...]]
+    declarations: Mapping[str, tuple[_MetadataOwner, ...]]
 
 
 class _MetadataProject(NamedTuple):
@@ -1057,7 +1057,7 @@ class _MetadataBindings(NamedTuple):
     parents: Mapping[ast.AST, ast.AST]
     scope_names: dict[ast.AST, frozenset[str]]
     class_names: dict[ast.AST, frozenset[str]]
-    counts: dict[str, int]
+    counts: Mapping[str, int]
     opaque_modules: frozenset[str]
 
 

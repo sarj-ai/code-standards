@@ -39,11 +39,11 @@ class _RegexEnvironment(NamedTuple):
 
 class _AnalysisContext(NamedTuple):
     environment: _RegexEnvironment
-    module_body: list[ast.stmt]
+    module_body: tuple[ast.stmt, ...]
     module_non_imports: frozenset[str]
     parents: Mapping[ast.AST, ast.AST]
     source: str
-    source_lines: list[str]
+    source_lines: tuple[str, ...]
     path: Path
     code: str
 
@@ -51,7 +51,7 @@ class _AnalysisContext(NamedTuple):
 class _BodyState(NamedTuple):
     environment: _RegexEnvironment
     annotated_names: frozenset[str]
-    binding_counts: dict[str, int]
+    binding_counts: Mapping[str, int]
 
 
 _CALL_CANDIDATE_RE = re.compile(r"\.\s*(?:search|match|fullmatch)\b")
@@ -159,11 +159,11 @@ class PreferWalrusRegexMatch(Rule):
         )
         analysis_context = _AnalysisContext(
             _RegexEnvironment(module_names, compile_functions, module_compiled),
-            tree.body,
+            tuple(tree.body),
             module_non_imports,
             parents,
             source,
-            source_lines,
+            tuple(source_lines),
             path,
             self.code,
         )

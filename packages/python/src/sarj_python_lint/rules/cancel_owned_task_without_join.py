@@ -38,8 +38,8 @@ _GOOD = _BAD + "        await asyncio.gather(task, return_exceptions=True)\n"
 
 @dataclass(frozen=True, slots=True)
 class _TaskObservations:
-    joins: set[ast.stmt]
-    done_guards: set[ast.If]
+    joins: frozenset[ast.stmt]
+    done_guards: frozenset[ast.If]
 
 
 @final
@@ -163,7 +163,8 @@ def _enclosing_finalizer(proof: AsyncApiProof, statement: ast.stmt) -> ast.Try |
 
 
 def _task_observations(proof: AsyncApiProof, binding: ast.Name, finalizer: ast.Try) -> _TaskObservations | None:
-    observations = _TaskObservations(set(), set())
+    joins: set[ast.stmt] = set()
+    done_guards: set[ast.If] = set()
     owner = proof.provenance.scope(binding)
     for read in proof.provenance.binding_reads(binding.id, binding):
         if proof.provenance.scope(read) is not owner:
@@ -172,12 +173,12 @@ def _task_observations(proof: AsyncApiProof, binding: ast.Name, finalizer: ast.T
             case ast.Call():
                 continue
             case ast.If() as guard if _enclosing_finalizer(proof, guard) is finalizer:
-                observations.done_guards.add(guard)
+                done_guards.add(guard)
             case ast.Expr() as join if _enclosing_finalizer(proof, join) is finalizer:
-                observations.joins.add(join)
+                joins.add(join)
             case _:
                 return None
-    return observations
+    return _TaskObservations(frozenset(joins), frozenset(done_guards))
 
 
 def _task_use(proof: AsyncApiProof, read: ast.Name) -> ast.Call | ast.If | ast.Expr | None:

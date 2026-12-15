@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 import re
 from typing import TYPE_CHECKING, final, override
@@ -155,7 +156,7 @@ _EXAMPLE = "from enum import StrEnum\nfrom pydantic import Field\nfrom pydantic_
 @dataclass(frozen=True, slots=True)
 class _FieldOptions:
     default: ast.expr | None
-    options: dict[str, ast.expr]
+    options: Mapping[str, ast.expr]
 
 
 @dataclass(frozen=True, slots=True)
@@ -836,7 +837,7 @@ def _url_type(default: ast.expr | None) -> str | None:
 
 def _numeric_type(
     primitive: str,
-    options: dict[str, ast.expr],
+    options: Mapping[str, ast.expr],
     *,
     field: ast.AnnAssign,
     default: ast.expr | None,
@@ -860,7 +861,7 @@ def _numeric_literal(expression: ast.expr | None) -> int | float | None:
     return None
 
 
-def _bounded_numeric_type(options: dict[str, ast.expr], suffix: str) -> str | None:
+def _bounded_numeric_type(options: Mapping[str, ast.expr], suffix: str) -> str | None:
     for key, prefix in (("gt", "Positive"), ("ge", "NonNegative")):
         if _numeric_literal(options.get(key)) == 0 and not ({"gt", "ge"} - {key}).intersection(options):
             return prefix + suffix

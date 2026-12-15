@@ -230,7 +230,7 @@ def _classifier_starts(
 
 @dataclass(frozen=True, slots=True)
 class _AdjacentBareIfs:
-    candidates: list[ast.If]
+    candidates: tuple[ast.If, ...]
     cursor: int
 
 
@@ -243,7 +243,7 @@ def _adjacent_bare_ifs(statements: Sequence[ast.stmt], start: int) -> _AdjacentB
             break
         candidates.append(candidate)
         cursor += 1
-    return _AdjacentBareIfs(candidates=candidates, cursor=cursor)
+    return _AdjacentBareIfs(candidates=tuple(candidates), cursor=cursor)
 
 
 def _validated_branches(

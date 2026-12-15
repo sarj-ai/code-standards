@@ -74,8 +74,8 @@ class _Operation:
 
 @dataclass(frozen=True)
 class _Uses:
-    invalid: set[str]
-    readers: dict[str, list[ast.expr]]
+    invalid: frozenset[str]
+    readers: Mapping[str, list[ast.expr]]
 
 
 @dataclass(frozen=True)
@@ -582,7 +582,7 @@ def _uses(
             invalid.add(name)
         else:
             readers[name].append(read)
-    return _Uses(invalid, readers)
+    return _Uses(frozenset(invalid), readers)
 
 
 def _statement(node: ast.AST, context: PythonFileContext) -> ast.stmt | None:

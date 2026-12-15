@@ -52,8 +52,8 @@ class _ModelMock:
 
 @dataclass(frozen=True, slots=True)
 class _Analysis:
-    grafts: list[tuple[ast.AST, str]]
-    model_mocks: list[tuple[ast.Call, str]]
+    grafts: tuple[tuple[ast.AST, str], ...]
+    model_mocks: tuple[tuple[ast.Call, str], ...]
 
 
 @final
@@ -101,10 +101,10 @@ class TestProvenance:
             raise ReferenceError(msg)
         return context
 
-    def method_grafts(self) -> list[tuple[ast.AST, str]]:
+    def method_grafts(self) -> tuple[tuple[ast.AST, str], ...]:
         return self._analyzed.grafts
 
-    def model_data_mocks(self) -> list[tuple[ast.Call, str]]:
+    def model_data_mocks(self) -> tuple[tuple[ast.Call, str], ...]:
         return self._analyzed.model_mocks
 
     @cached_property
@@ -133,7 +133,7 @@ class TestProvenance:
         models = [
             (call, model.contract.name) for call, model in self._models.items() if model.fields and not model.behavioral
         ]
-        return _Analysis(grafts=self._grafts, model_mocks=models)
+        return _Analysis(grafts=tuple(self._grafts), model_mocks=tuple(models))
 
     def _class(self, symbol: SymbolRef) -> tuple[SourceUnit, ast.ClassDef] | None:
         if symbol in self._classes:

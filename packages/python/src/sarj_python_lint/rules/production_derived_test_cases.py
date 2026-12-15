@@ -50,13 +50,13 @@ _TEST_SUPPORT_TOKENS = frozenset(
 
 
 class _PytestBindings(NamedTuple):
-    modules: set[str]
-    marks: set[str]
+    modules: frozenset[str]
+    marks: frozenset[str]
 
 
 class _CollectedTest(NamedTuple):
     function: ast.FunctionDef | ast.AsyncFunctionDef
-    class_bindings: set[str]
+    class_bindings: frozenset[str]
 
 
 class _ImportedCollection(NamedTuple):
@@ -159,13 +159,13 @@ def _pytest_bindings(tree: ast.Module, binding_counts: Mapping[str, int]) -> _Py
                 )
             case _:
                 pass
-    return _PytestBindings(modules, marks)
+    return _PytestBindings(frozenset(modules), frozenset(marks))
 
 
 def _direct_imported_collection(
     node: ast.expr,
     imported: Mapping[str, _ImportedCollection],
-    blocked: set[str],
+    blocked: AbstractSet[str],
     builtin_wrappers: frozenset[str],
 ) -> ast.Name | None:
     if isinstance(node, ast.Name) and node.id in imported and node.id not in blocked and not _is_registry(node.id):
@@ -205,9 +205,9 @@ def _is_imported_collection_wrapper(
 
 def _parametrize_cases(
     decorator: ast.expr,
-    pytest_modules: set[str],
-    pytest_marks: set[str],
-    blocked: set[str],
+    pytest_modules: AbstractSet[str],
+    pytest_marks: AbstractSet[str],
+    blocked: AbstractSet[str],
 ) -> ast.expr | None:
     if not isinstance(decorator, ast.Call):
         return None
@@ -233,11 +233,11 @@ def _collected_tests(tree: ast.Module) -> list[_CollectedTest]:
     tests: list[_CollectedTest] = []
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
-            tests.append(_CollectedTest(node, set()))
+            tests.append(_CollectedTest(node, frozenset()))
         elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
             class_bindings = set(_scope_binding_counts(node.body))
             tests.extend(
-                _CollectedTest(child, class_bindings)
+                _CollectedTest(child, frozenset(class_bindings))
                 for child in node.body
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name.startswith("test_")
             )

@@ -216,7 +216,7 @@ class _Declaration:
 
 @dataclass(frozen=True, slots=True)
 class _KeyDomain:
-    missing: list[str]
+    missing: tuple[str, ...]
     enum_reference: ast.AST | SymbolRef | None = None
     enum_name: str | None = None
 
@@ -225,7 +225,7 @@ def _resolve_key_domain(key: ast.expr, at: ast.expr, entries: ast.Dict, facts: A
     match key:
         case ast.Subscript():
             missing = _missing_strings(key, at, entries, facts)
-            return _KeyDomain(missing=missing) if missing else None
+            return _KeyDomain(missing=tuple(missing)) if missing else None
         case ast.Name() | ast.Attribute():
             pass
         case _:
@@ -236,7 +236,7 @@ def _resolve_key_domain(key: ast.expr, at: ast.expr, entries: ast.Dict, facts: A
             if members := _enum_members(enum, origin):
                 if (missing := _missing_enum_members(entries, members, reference, facts)) is None:
                     return None
-                return _KeyDomain(missing=missing, enum_reference=reference, enum_name=enum.name)
+                return _KeyDomain(missing=tuple(missing), enum_reference=reference, enum_name=enum.name)
         case _Declaration(node=ast.Name() as alias, facts=origin):
             value = origin.alias_value(alias, alias)
             match origin.context.parents.get(alias):
@@ -247,7 +247,7 @@ def _resolve_key_domain(key: ast.expr, at: ast.expr, entries: ast.Dict, facts: A
             match value:
                 case ast.Subscript():
                     missing = _missing_strings(value, value, entries, origin)
-                    return _KeyDomain(missing=missing) if missing else None
+                    return _KeyDomain(missing=tuple(missing)) if missing else None
                 case _:
                     pass
         case _:

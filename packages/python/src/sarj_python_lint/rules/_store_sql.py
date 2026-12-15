@@ -55,7 +55,7 @@ class _QueryVariants:
 @dataclass(frozen=True)
 class _AppendDefinition:
     assignment: ast.Assign
-    writes: list[ast.AST | None]
+    writes: tuple[ast.AST | None, ...]
     function: Function
 
 
@@ -242,7 +242,7 @@ def _append_definition(expression: ast.Name, context: PythonFileContext) -> _App
         return None
     if any(expression.id in node.names for node in context.nodes(ast.Global, ast.Nonlocal)):
         return None
-    return _AppendDefinition(initial[0], assignments, function)
+    return _AppendDefinition(initial[0], tuple(assignments), function)
 
 
 def _literal_append(

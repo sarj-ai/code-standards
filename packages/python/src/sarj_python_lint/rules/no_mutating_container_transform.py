@@ -112,7 +112,7 @@ class _Mutation:
 @dataclass(frozen=True, slots=True)
 class _Evaluation:
     node: ast.AST
-    origins: dict[str, _Borrowed]
+    origins: Mapping[str, _Borrowed]
 
 
 @dataclass(frozen=True, slots=True)
@@ -547,7 +547,7 @@ def _evaluated_children(current: _Evaluation, eager_generators: frozenset[ast.Ge
             return [_Evaluation(child, current.origins) for child in ast.iter_child_nodes(current.node)]
 
 
-def _boolean_operands(node: ast.BoolOp, origins: dict[str, _Borrowed]) -> list[_Evaluation]:
+def _boolean_operands(node: ast.BoolOp, origins: Mapping[str, _Borrowed]) -> list[_Evaluation]:
     operands: list[_Evaluation] = []
     for operand in node.values:
         operands.append(_Evaluation(operand, origins))
@@ -557,7 +557,7 @@ def _boolean_operands(node: ast.BoolOp, origins: dict[str, _Borrowed]) -> list[_
     return operands
 
 
-def _conditional_operands(node: ast.IfExp, origins: dict[str, _Borrowed]) -> list[_Evaluation]:
+def _conditional_operands(node: ast.IfExp, origins: Mapping[str, _Borrowed]) -> list[_Evaluation]:
     truth = _literal_truth(node.test)
     if truth is None:
         alternatives = [node.body, node.orelse]
@@ -568,7 +568,7 @@ def _conditional_operands(node: ast.IfExp, origins: dict[str, _Borrowed]) -> lis
     return [_Evaluation(node.test, origins), *(_Evaluation(child, origins) for child in alternatives)]
 
 
-def _comparison_operands(node: ast.Compare, origins: dict[str, _Borrowed]) -> list[_Evaluation]:
+def _comparison_operands(node: ast.Compare, origins: Mapping[str, _Borrowed]) -> list[_Evaluation]:
     left = node.left
     operands = [_Evaluation(left, origins)]
     for operation, right in zip(node.ops, node.comparators, strict=True):
@@ -579,7 +579,7 @@ def _comparison_operands(node: ast.Compare, origins: dict[str, _Borrowed]) -> li
     return operands
 
 
-def _comprehension_operands(node: _Comprehension, origins: dict[str, _Borrowed]) -> list[_Evaluation]:
+def _comprehension_operands(node: _Comprehension, origins: Mapping[str, _Borrowed]) -> list[_Evaluation]:
     scoped = _comprehension_origins(node, origins)
     operands = [_Evaluation(node.generators[0].iter, origins)]
     for index, generator in enumerate(node.generators):

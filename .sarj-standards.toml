@@ -1,5 +1,5 @@
 # Managed by `code-standards setup`; commit this file.
-bundle = "9.645.0"
+bundle = "9.646.0"
 rule_profile = "all"
 schema = 4
 

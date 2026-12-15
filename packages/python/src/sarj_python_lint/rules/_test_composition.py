@@ -32,7 +32,7 @@ class Constructor:
 @dataclass(frozen=True)
 class WiringScope:
     parameters: frozenset[str]
-    aliases: dict[str, ast.expr]
+    aliases: Mapping[str, ast.expr]
     blocked: frozenset[str]
 
 

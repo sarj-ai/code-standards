@@ -38,7 +38,7 @@ _SERVICE_CLASS_RE = re.compile(r"\bclass\s+\w+(?:Service|Store|DAO|Dao|Gateway|P
 
 @dataclass(frozen=True, slots=True)
 class _StoredParameters:
-    fields_by_parameter: dict[str, frozenset[str]]
+    fields_by_parameter: Mapping[str, frozenset[str]]
     fallback_stored: frozenset[str]
 
 
