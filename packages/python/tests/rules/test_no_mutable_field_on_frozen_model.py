@@ -726,3 +726,96 @@ def fill(bundle: Bundle) -> None:
     bundle.tools.append("search")
 """
     assert [f.line for f in _check(source)] == [6]
+
+
+def test_skips_named_tuple_handles_passed_to_mutating_module_functions() -> None:
+    source = """\
+from typing import NamedTuple
+
+
+class Site(NamedTuple):
+    node: dict[str, object]
+    owner: dict[str, object] | None
+    labels: list[str]
+    tags: list[str]
+    notes: list[str]
+
+
+def _relabel(node: dict[str, object], labels: list[str]) -> None:
+    node.pop("enum", None)
+    node["description"] = ", ".join(labels)
+
+
+def _release(*, owner: dict[str, object], tags: list[str]) -> None:
+    owner["required"] = []
+    tags = sorted(tags)
+    tags.append("x")
+
+
+def _copy(notes: list[str]) -> None:
+    notes = list(notes)
+    notes.append("x")
+
+
+def fold(site: Site) -> None:
+    _relabel(site.node, site.labels)
+    if site.owner is not None:
+        _release(owner=site.owner, tags=site.tags)
+    _copy(site.notes)
+"""
+    assert [f.line for f in _check(source)] == [7, 8, 9]
+
+
+def test_mutating_function_skip_does_not_change_frozen_dataclasses() -> None:
+    source = """\
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Site:
+    node: dict[str, object]
+
+
+def _relabel(node: dict[str, object]) -> None:
+    node["description"] = "x"
+
+
+def fold(site: Site) -> None:
+    _relabel(site.node)
+"""
+    assert [f.line for f in _check(source)] == [6]
+
+
+@pytest.mark.parametrize(
+    "root",
+    ["dict[str, JsonValue]", "list[object]", "dict[str, Any]", "list[Schema]"],
+)
+def test_leaves_open_json_root_parsers_to_sarj552(root: str) -> None:
+    source = f"""\
+from collections.abc import Mapping
+from typing import Any
+
+from pydantic import ConfigDict, JsonValue, RootModel
+
+type Schema = Mapping[str, object]
+
+
+class Payload(RootModel[{root}]):
+    model_config = ConfigDict(frozen=True)
+"""
+    assert _check(source) == []
+
+
+def test_strict_model_sequence_advice_names_sequence() -> None:
+    source = """\
+from pydantic import BaseModel, ConfigDict
+
+
+class SelectionRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, strict=True)
+    words: list[str]
+"""
+    findings = _check(source)
+    assert len(findings) == 1
+    assert "use `Sequence[T]`" in findings[0].message
+    assert "strict mode rejects a list for `tuple[T, ...]`" in findings[0].message
