@@ -119,17 +119,22 @@ class _JSONPoint:
 
 
 @dataclass(frozen=True, slots=True)
-class _JSONContext:
+class _JSONScan:
     source: str
-    locations: dict[_JSONPath, _JSONPoint]
     newlines: tuple[int, ...]
-    ends: dict[_JSONPath, int]
 
-    def locate(self, value: JSONValue, start: int = 0, path: _JSONPath = ()) -> int:
+    def locate(
+        self,
+        value: JSONValue,
+        locations: dict[_JSONPath, _JSONPoint],
+        ends: dict[_JSONPath, int],
+        start: int = 0,
+        path: _JSONPath = (),
+    ) -> int:
         start = self.space(start)
         number = bisect_left(self.newlines, start)
         line_start = self.newlines[number - 1] + 1 if number else 0
-        self.locations.setdefault(path, _JSONPoint(number + 1, start - line_start + 1))
+        locations.setdefault(path, _JSONPoint(number + 1, start - line_start + 1))
         if isinstance(value, (dict, list)):
             cursor = self.space(start + 1)
             items = value.items() if isinstance(value, dict) else enumerate(value)
@@ -137,21 +142,27 @@ class _JSONContext:
                 if isinstance(value, dict):
                     number = bisect_left(self.newlines, cursor)
                     line_start = self.newlines[number - 1] + 1 if number else 0
-                    self.locations[*path, key] = _JSONPoint(number + 1, cursor - line_start + 1)
+                    locations[*path, key] = _JSONPoint(number + 1, cursor - line_start + 1)
                     cursor = json.JSONDecoder().raw_decode(self.source, cursor)[1]
                     cursor = self.space(cursor) + 1
-                cursor = self.space(self.locate(child, cursor, (*path, key)))
+                cursor = self.space(self.locate(child, locations, ends, cursor, (*path, key)))
                 if self.source[cursor : cursor + 1] == ",":
                     cursor = self.space(cursor + 1)
             end = cursor + 1
         else:
             end = json.JSONDecoder().raw_decode(self.source, start)[1]
-        self.ends[path] = bisect_left(self.newlines, end) + 1
+        ends[path] = bisect_left(self.newlines, end) + 1
         return end
 
     def space(self, cursor: int) -> int:
         match = _SPACE.match(self.source, cursor)
         return match.end() if match is not None else cursor
+
+
+@dataclass(frozen=True, slots=True)
+class _JSONContext:
+    locations: Mapping[_JSONPath, _JSONPoint]
+    ends: Mapping[_JSONPath, int]
 
     def point(self, path: _JSONPath) -> _JSONPoint:
         while path and path not in self.locations:
@@ -168,14 +179,16 @@ def _json_blocks(source: str) -> tuple[_hcl.Block, ...]:
         parse_float=_JSONNumber,
     )
     root = _mapping(payload)
-    context = _JSONContext(source, {}, tuple(match.start() for match in re.finditer(r"\n", source)), {})
+    locations: dict[_JSONPath, _JSONPoint] = {}
+    ends: dict[_JSONPath, int] = {}
     try:
-        context.locate(root)
+        _JSONScan(source, tuple(match.start() for match in re.finditer(r"\n", source))).locate(root, locations, ends)
     except (
         RecursionError
     ) as exc:  # sarj-noqa: SARJ585 -- Native JSON parse rejection normalizes unsupported nesting as ValueError.
         message = "Terraform JSON exceeds supported nesting"
         raise ValueError(message) from exc
+    context = _JSONContext(locations, ends)
     result: list[_hcl.Block] = []
     for kind, value in root.items():
         if kind == "//":

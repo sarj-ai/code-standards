@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 import re
@@ -24,8 +25,6 @@ from sarj_standards.libs.linting.prepared_devops import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from sarj_standards.libs.diagnostics import Diagnostic
     from sarj_standards.libs.linting.external import ProcessExecutor
 
@@ -55,9 +54,9 @@ class _NativeConfig(BaseModel):
 
     kind: NativeKind
     native_version: str = Field(min_length=1)
-    manifests: list[str] = Field(min_length=1)
-    artifacts: dict[str, str]
-    executables: list[str] = Field(default_factory=list)
+    manifests: Sequence[str] = Field(min_length=1)
+    artifacts: Mapping[str, str]
+    executables: Sequence[str] = ()
     environment_file: str | None = Field(default=None, min_length=1)
 
 

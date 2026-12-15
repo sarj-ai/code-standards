@@ -48,8 +48,8 @@ class _Request:
 
 @dataclass(frozen=True, slots=True)
 class _FormatterInputs:
-    owners: list[directive_formatter.FormatterOwner]
-    requests: list[_Request]
+    owners: tuple[directive_formatter.FormatterOwner, ...]
+    requests: tuple[_Request, ...]
 
 
 def equivalent_paths(root: Path, paths: Iterable[str], *, staged: bool) -> frozenset[str]:
@@ -152,7 +152,8 @@ def _formatter_requests(
 def _batches(
     requests: Iterable[tuple[directive_formatter.FormatterOwner, _Request]], postimages: dict[str, str]
 ) -> Iterator[tuple[_FormatterInputs, bytes]]:
-    batch = _FormatterInputs([], [])
+    owners: list[directive_formatter.FormatterOwner] = []
+    batch_requests: list[_Request] = []
     encoded: list[bytes] = []
     size = 2
     for owner, request in requests:
@@ -160,17 +161,18 @@ def _batches(
         if len(item) + 2 >= _MAX_INPUT_BYTES:
             continue
         if encoded and (len(encoded) == _MAX_FILES or size + 1 + len(item) >= _MAX_INPUT_BYTES):
-            yield batch, b"[" + b",".join(encoded) + b"]"
-            batch = _FormatterInputs([], [])
+            yield _FormatterInputs(tuple(owners), tuple(batch_requests)), b"[" + b",".join(encoded) + b"]"
+            owners = []
+            batch_requests = []
             encoded = []
             size = 2
         size += len(item) + bool(encoded)
         encoded.append(item)
-        batch.owners.append(owner)
-        batch.requests.append(request)
+        owners.append(owner)
+        batch_requests.append(request)
         postimages[request.path] = hashlib.sha256(request.after.encode("utf-8")).hexdigest()
     if encoded:
-        yield batch, b"[" + b",".join(encoded) + b"]"
+        yield _FormatterInputs(tuple(owners), tuple(batch_requests)), b"[" + b",".join(encoded) + b"]"
 
 
 def _shared_owner(

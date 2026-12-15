@@ -66,7 +66,7 @@ def source_location(source: str, offset: int) -> SourceLocation:
 
 class _ScanResult(NamedTuple):
     masked_source: str
-    executable_spans: list[tuple[int, int]]
+    executable_spans: tuple[tuple[int, int], ...]
     comments: list[SourceComment]
     comment_spans: tuple[tuple[int, int], ...]
     identifier_spans: tuple[tuple[int, int], ...]
@@ -598,7 +598,7 @@ class _SqlMasker:
         body_spans = self.bodies.finish(len(self.source))
         return _ScanResult(
             "".join(self.out),
-            body_spans,
+            tuple(body_spans),
             self.comments,
             tuple(self.comment_spans),
             tuple(self.identifier_spans),

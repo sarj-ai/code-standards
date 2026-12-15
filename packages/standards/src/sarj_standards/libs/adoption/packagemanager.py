@@ -140,7 +140,7 @@ def _declared_manager(package_json: Path) -> PackageManager | None:
 @dataclass(frozen=True)
 class Overrides:
     key_path: tuple[str, ...]
-    entries: dict[str, OverrideValue]
+    entries: Mapping[str, OverrideValue]
 
     def as_document(self) -> dict[str, OverrideValue]:
         document: dict[str, OverrideValue] = dict(self.entries)

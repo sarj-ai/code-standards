@@ -2819,7 +2819,7 @@ def _baseline_analysis_reports(args: _Args, root: Path, selected: list[str] | No
 
 @dataclass(frozen=True, slots=True)
 class _BaselineScanRules:
-    rules: list[str] | None
+    rules: tuple[str, ...] | None
     upstream_typescript: bool
 
 
@@ -2835,7 +2835,7 @@ def _baseline_scan_rules(args: _Args) -> _BaselineScanRules:
                 msg = f"unknown or invalid rule selector: {selector}"
                 raise ValueError(msg)
         scoped_rules = [selector for selector in scoped_rules if not selector.startswith("oxlint:")]
-    return _BaselineScanRules(scoped_rules, upstream_typescript)
+    return _BaselineScanRules(None if scoped_rules is None else tuple(scoped_rules), upstream_typescript)
 
 
 def _baseline_upstream_typescript_report(

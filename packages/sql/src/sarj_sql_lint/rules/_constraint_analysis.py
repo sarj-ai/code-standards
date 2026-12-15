@@ -21,7 +21,7 @@ type TableKey = tuple[str, ...]
 
 
 class Statement(NamedTuple):
-    tokens: list[Token]
+    tokens: tuple[Token, ...]
     start: int
     section: int
 
@@ -61,7 +61,7 @@ def tokenize(text: str) -> list[Token] | None:
     return tokens if depth == 0 else None
 
 
-def fresh_create_table(tokens: list[Token]) -> TableKey | None:
+def fresh_create_table(tokens: Sequence[Token]) -> TableKey | None:
     cursor = 0
     if not consume(tokens, cursor, "CREATE"):
         return None
@@ -84,7 +84,7 @@ def fresh_create_table(tokens: list[Token]) -> TableKey | None:
     return table if cursor < len(tokens) and tokens[cursor].text == "(" else None
 
 
-def table_actions(tokens: list[Token]) -> tuple[TableKey, list[list[Token]]] | None:
+def table_actions(tokens: Sequence[Token]) -> tuple[TableKey, list[list[Token]]] | None:
     if not sequence(tokens, 0, ("ALTER", "TABLE")):
         return None
     cursor = 2
@@ -104,7 +104,7 @@ def table_actions(tokens: list[Token]) -> tuple[TableKey, list[list[Token]]] | N
     return table, segments
 
 
-def alter_table(tokens: list[Token]) -> tuple[TableKey, list[list[Token]], bool, TableKey | None] | None:
+def alter_table(tokens: Sequence[Token]) -> tuple[TableKey, list[list[Token]], bool, TableKey | None] | None:
     parsed = table_actions(tokens)
     if parsed is None:
         return None
@@ -124,7 +124,7 @@ def alter_table(tokens: list[Token]) -> tuple[TableKey, list[list[Token]], bool,
     )
 
 
-def drop_table(tokens: list[Token]) -> TableKey | None:
+def drop_table(tokens: Sequence[Token]) -> TableKey | None:
     if not sequence(tokens, 0, ("DROP", "TABLE")):
         return None
     cursor = 2
@@ -234,7 +234,7 @@ def consume(tokens: Sequence[Token], cursor: int, expected: str) -> bool:
     return cursor < len(tokens) and not tokens[cursor].quoted and tokens[cursor].text.upper() == expected
 
 
-def sequence(tokens: list[Token], cursor: int, expected: tuple[str, ...]) -> bool:
+def sequence(tokens: Sequence[Token], cursor: int, expected: tuple[str, ...]) -> bool:
     return all(consume(tokens, cursor + offset, word) for offset, word in enumerate(expected))
 
 
@@ -281,7 +281,7 @@ def _is_foreign_key_action(action: list[Token], cursor: int) -> bool:
     )
 
 
-def _valid_identifier_list(tokens: list[Token]) -> bool:
+def _valid_identifier_list(tokens: Sequence[Token]) -> bool:
     expect_identifier = True
     for token in tokens:
         if expect_identifier:

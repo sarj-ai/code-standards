@@ -63,7 +63,7 @@ type _PackageValue = JsonValue | OverrideValue | dict[str, _PackageValue]
 @dataclass(frozen=True, slots=True)
 class _ParsedJsonObject:
     kind: ClassVar[Literal["parsed"]] = "parsed"
-    document: dict[str, JsonValue]
+    document: Mapping[str, JsonValue]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1524,7 +1524,7 @@ def _plan_existing_pyright(pyright: Path, plan: Plan, python_target: str | None)
     if isinstance(result, _InvalidJsonObject):
         plan.errors.append(f"cannot safely wire {pyright}: {result.error}")
     else:
-        document = result.document
+        document = dict(result.document)
         existing_pyright_extend = document.get("extends")
         if existing_pyright_extend not in {None, _LEGACY_PYRIGHT_POLICY_PARENT, _PYRIGHT_POLICY_PARENT}:
             plan.errors.append(
@@ -1803,10 +1803,10 @@ def _merged_npm_overrides(
         data["scripts"] = scripts
         changed = True
     if updated_runtime != runtime_dependencies:
-        data["dependencies"] = updated_runtime
+        data["dependencies"] = dict(updated_runtime)
         changed = True
     if updated_peers != existing_peers:
-        data["devDependencies"] = updated_peers
+        data["devDependencies"] = dict(updated_peers)
         changed = True
     if overrides is not None:
         changed = _merge_override_entries(data, overrides, client=client) or changed
@@ -1823,8 +1823,8 @@ def _retained_dependencies(
 
 
 class _PinnedPeers(NamedTuple):
-    runtime: dict[str, _PackageValue]
-    development: dict[str, _PackageValue]
+    runtime: Mapping[str, _PackageValue]
+    development: Mapping[str, _PackageValue]
 
 
 def _pinned_peers(runtime: Mapping[str, _PackageValue], development: Mapping[str, _PackageValue]) -> _PinnedPeers:

@@ -39,7 +39,7 @@ from sarj_sql_lint.rules._copy_input import sql_before_copy_input
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
 
@@ -263,13 +263,13 @@ def _statements(source: str) -> Iterator[Statement]:
         tokens = tokenize(text)
         if tokens:
             line = source_location(source, start + tokens[0].start).line
-            yield Statement(tokens, start, bisect_right(sections, line))
+            yield Statement(tuple(tokens), start, bisect_right(sections, line))
         elif text.strip() or end < len(source):
-            yield Statement([], start, -1)
+            yield Statement((), start, -1)
         start = end + 1
 
 
-def _compatible_alter(tokens: list[Token]) -> _Alter | None:
+def _compatible_alter(tokens: Sequence[Token]) -> _Alter | None:
     if not sequence(tokens, 0, ("ALTER", "TABLE")):
         return None
     cursor = 2

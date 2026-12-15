@@ -45,7 +45,7 @@ _UNIQUE_INDEX_PREFIX_TOKENS = 3
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
 
@@ -71,8 +71,8 @@ class _UniqueIndex(NamedTuple):
 
 
 class _IndexConsumers(NamedTuple):
-    exact: dict[TableKey, int]
-    by_name: dict[str, int]
+    exact: Mapping[TableKey, int]
+    by_name: Mapping[str, int]
 
 
 @final
@@ -177,13 +177,13 @@ def _statements(source: str) -> Iterator[Statement]:
         tokens = tokenize(text)
         if tokens:
             line = source_location(source, start + tokens[0].start).line
-            yield Statement(tokens, start, bisect_right(sections, line))
+            yield Statement(tuple(tokens), start, bisect_right(sections, line))
         elif text.strip():
-            yield Statement([], start, -1)
+            yield Statement((), start, -1)
         start = end + 1
 
 
-def _create_target(tokens: list[Token]) -> tuple[TableKey, int] | None:
+def _create_target(tokens: Sequence[Token]) -> tuple[TableKey, int] | None:
     if not consume(tokens, 0, "CREATE"):
         return None
     cursor = 1
@@ -211,7 +211,7 @@ def _definition_positions(statements: tuple[Statement, ...]) -> dict[tuple[int, 
     return definitions
 
 
-def _defined_key_columns(tokens: list[Token]) -> frozenset[str] | None:
+def _defined_key_columns(tokens: Sequence[Token]) -> frozenset[str] | None:
     if (indexed := _plain_unique_index(tokens)) is not None:
         return indexed.columns
     altered = table_actions(tokens)
@@ -229,7 +229,7 @@ def _defined_key_columns(tokens: list[Token]) -> frozenset[str] | None:
     return columns[0] if columns is not None else None
 
 
-def _definition_target(tokens: list[Token]) -> TableKey | None:
+def _definition_target(tokens: Sequence[Token]) -> TableKey | None:
     if (parsed := _create_target(tokens)) is not None:
         return parsed[0]
     if sequence(tokens, 0, ("CREATE", "UNIQUE", "INDEX")):
@@ -381,13 +381,13 @@ def _reference_precedes_origin(
     )
 
 
-def _after_unique_nulls(tokens: list[Token], cursor: int) -> int:
+def _after_unique_nulls(tokens: Sequence[Token], cursor: int) -> int:
     if sequence(tokens, cursor, ("NULLS", "NOT", "DISTINCT")):
         return cursor + 3
     return cursor + 2 if sequence(tokens, cursor, ("NULLS", "DISTINCT")) else cursor
 
 
-def _column_list(tokens: list[Token], opening: int) -> tuple[frozenset[str], int] | None:
+def _column_list(tokens: Sequence[Token], opening: int) -> tuple[frozenset[str], int] | None:
     if opening >= len(tokens) or tokens[opening].text != "(":
         return None
     closing = matching_paren(tokens, opening)
@@ -407,7 +407,7 @@ def _column_list(tokens: list[Token], opening: int) -> tuple[frozenset[str], int
     return frozenset(name[0][0] for name in names if name is not None), closing + 1
 
 
-def _plain_unique_index(tokens: list[Token]) -> _UniqueIndex | None:
+def _plain_unique_index(tokens: Sequence[Token]) -> _UniqueIndex | None:
     if not sequence(tokens, 0, ("CREATE", "UNIQUE", "INDEX")):
         return None
     name = identifier(tokens, 3)
@@ -438,7 +438,7 @@ def _has_later_index_consumer(indexed: _UniqueIndex, start: int, consumers: _Ind
     return max(consumers.exact.get(index_name, -1), consumers.exact.get(indexed.name, -1)) > start
 
 
-def _consumed_indexes(tokens: list[Token]) -> Iterator[TableKey]:
+def _consumed_indexes(tokens: Sequence[Token]) -> Iterator[TableKey]:
     if sequence(tokens, 0, ("ALTER", "INDEX")) or sequence(tokens, 0, ("DROP", "INDEX")):
         cursor = 2
         if consume(tokens, cursor, "CONCURRENTLY"):
@@ -458,7 +458,7 @@ def _consumed_indexes(tokens: list[Token]) -> Iterator[TableKey]:
                 yield parsed[0]
 
 
-def _preserves_fresh_tables(tokens: list[Token]) -> bool:
+def _preserves_fresh_tables(tokens: Sequence[Token]) -> bool:
     return (
         sequence(tokens, 0, ("SET", "LOCAL", "LOCK_TIMEOUT"))
         or sequence(tokens, 0, ("SET", "LOCAL", "STATEMENT_TIMEOUT"))

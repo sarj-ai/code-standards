@@ -30,7 +30,7 @@ class _Variable:
     name: str
 
 
-type _Value = _String | _Variable | dict[str, _Value] | list[_Value] | bool | int | None
+type _Value = _String | _Variable | Mapping[str, _Value] | tuple[_Value, ...] | bool | int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,15 +113,15 @@ class _Constructor:
             case _:
                 return self.scalar()
 
-    def array(self, depth: int) -> list[_Value]:
+    def array(self, depth: int) -> tuple[_Value, ...]:
         self.cursor += 1
         values: list[_Value] = []
         if self.take("]"):
-            return values
+            return ()
         while True:
             values.append(self.value(depth))
             if self.take("]"):
-                return values
+                return tuple(values)
             if not self.take(","):
                 raise _UnsupportedError
 
@@ -363,9 +363,9 @@ def _constructor_variables(value: _Value) -> frozenset[str]:
             variables.add(item.name)
         elif isinstance(item, _String):
             variables.update(item.variables)
-        elif isinstance(item, dict):
+        elif isinstance(item, Mapping):
             pending.extend(item.values())
-        elif isinstance(item, list):
+        elif isinstance(item, tuple):
             pending.extend(item)
     return frozenset(variables)
 
@@ -391,25 +391,25 @@ def _writes_output(writer: Mapping[str, JsonValue], *, output: str, name: str) -
 
 
 def _markup_uses(payload: _Value) -> tuple[frozenset[str], ...]:
-    if not isinstance(payload, dict):
+    if not isinstance(payload, Mapping):
         return ()
     blocks = payload.get("blocks")
-    if not isinstance(blocks, list):
+    if not isinstance(blocks, tuple):
         return ()
     uses: list[frozenset[str]] = []
     for block in blocks:
-        if not isinstance(block, dict):
+        if not isinstance(block, Mapping):
             continue
         kind = block.get("type")
         if kind == _String("section"):
             uses.append(_sink_variables(block.get("text")))
-        if kind == _String("section") and isinstance(fields := block.get("fields"), list):
+        if kind == _String("section") and isinstance(fields := block.get("fields"), tuple):
             uses.extend(_sink_variables(item) for item in fields)
     return tuple(uses)
 
 
 def _sink_variables(value: _Value) -> frozenset[str]:
-    if not isinstance(value, dict) or value.get("type") != _String("mrkdwn"):
+    if not isinstance(value, Mapping) or value.get("type") != _String("mrkdwn"):
         return frozenset()
     text = value.get("text")
     if isinstance(text, _Variable):

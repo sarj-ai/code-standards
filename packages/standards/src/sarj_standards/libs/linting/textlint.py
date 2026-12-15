@@ -66,7 +66,7 @@ if TYPE_CHECKING:
 
 
 class _ShellOperands(NamedTuple):
-    operands: list[str]
+    operands: tuple[str, ...]
     explicit_pattern: bool
 
 
@@ -2190,7 +2190,7 @@ class _ShellLogicalLine(NamedTuple):
 
 class _ShellSegment(NamedTuple):
     separator: str | None
-    tokens: list[str]
+    tokens: tuple[str, ...]
 
 
 def _shell_logical_lines(source: str) -> list[_ShellLogicalLine]:
@@ -2265,13 +2265,13 @@ def _shell_segments(tokens: Sequence[str]) -> list[_ShellSegment]:
     for token in tokens:
         if token in _SHELL_SEPARATORS:
             if current:
-                segments.append(_ShellSegment(separator, current))
+                segments.append(_ShellSegment(separator, tuple(current)))
                 current = []
             separator = token
             continue
         current.append(token)
     if current:
-        segments.append(_ShellSegment(separator, current))
+        segments.append(_ShellSegment(separator, tuple(current)))
     return segments
 
 
@@ -2310,7 +2310,7 @@ def _shell_asserts_source(tokens: Sequence[str], path_names: set[str], tainted: 
     return direct_assert
 
 
-def _assertion_argv(tokens: list[str]) -> list[str]:
+def _assertion_argv(tokens: Sequence[str]) -> Sequence[str]:
     if tokens and _shell_command(tokens[0]) in {"command", "env", "sudo"}:
         return _command_argv(tokens)
     return tokens
@@ -2362,7 +2362,7 @@ def _shell_operands(tokens: Sequence[str], value_options: frozenset[str], patter
                 explicit_pattern = explicit_pattern or _has_attached_pattern_value(item, pattern_options)
             continue
         operands.append(item)
-    return _ShellOperands(operands, explicit_pattern)
+    return _ShellOperands(tuple(operands), explicit_pattern)
 
 
 def _shell_reads_iac(tokens: Sequence[str], path_names: set[str]) -> bool:
@@ -2375,7 +2375,7 @@ def _shell_reads_iac(tokens: Sequence[str], path_names: set[str]) -> bool:
 
 def _shell_embeds_iac_read(tokens: Sequence[str], path_names: set[str]) -> bool:
     for index, item in enumerate(tokens):
-        if item == "$" and tokens[index + 1 : index + 3] == ["(", "cat"]:
+        if item == "$" and tuple(tokens[index + 1 : index + 3]) == ("(", "cat"):
             try:
                 end = tokens.index(")", index + 3)
             except ValueError:

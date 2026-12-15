@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence, Set as AbstractSet
+from collections.abc import Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from importlib.resources import as_file, files
 import json
@@ -82,9 +82,9 @@ class _ParserReport(RootModel[dict[str, _ModuleReport]]):
 
 @dataclass(frozen=True, slots=True)
 class _ImportFacts:
-    proven: dict[str, str]
+    proven: Mapping[str, str]
     shadowed: frozenset[str]
-    mutated_attributes: dict[str, frozenset[str]]
+    mutated_attributes: Mapping[str, frozenset[str]]
 
 
 class RuleDependencies:

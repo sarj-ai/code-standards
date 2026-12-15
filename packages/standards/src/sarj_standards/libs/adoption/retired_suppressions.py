@@ -305,39 +305,45 @@ def _rewrite_ratchet_suppressions(text: str, retired: Mapping[str, str | None]) 
         return text
     removed = {f"sarj-noqa:{code}" for code, replacement in retired.items() if replacement is None}
     obsolete = removed.intersection(budgets.values)
-    nested_changed = _remove_retired_file_selector_budgets(parsed, removed)
-    if not obsolete and not nested_changed:
+    pruned = _without_retired_file_selector_budgets(parsed, removed)
+    if not obsolete and pruned is None:
         return text
-    for key in obsolete:
-        del budgets.values[key]  # sarj-noqa: SARJ442 — migration intentionally removes retired JSON keys in place
+    document = parsed if pruned is None else pruned
+    if obsolete:
+        document = _JsonObject({**document.values, "codes": _without_keys(budgets, obsolete)})
     line_ending = "\r\n" if "\r\n" in payload else "\n"
     trailing = line_ending if payload.endswith(("\n", "\r")) else ""
-    rendered = json.dumps(parsed.values, default=_json_object_values, ensure_ascii=False, indent=2)
+    rendered = json.dumps(document.values, default=_json_object_values, ensure_ascii=False, indent=2)
     rendered = rendered.replace("\n", line_ending)
     return f"{bom}{rendered}{trailing}"
 
 
-def _remove_retired_file_selector_budgets(document: _JsonObject, removed: set[str]) -> bool:
+def _without_retired_file_selector_budgets(document: _JsonObject, removed: set[str]) -> _JsonObject | None:
     files = document.values.get("files")
     if not isinstance(files, _JsonObject):
-        return False
+        return None
     selectors = files.values.get("selectors")
     if not isinstance(selectors, _JsonObject):
-        return False
+        return None
     changed = False
-    for path, raw_budgets in tuple(selectors.values.items()):
-        if not isinstance(raw_budgets, _JsonObject):
+    kept: dict[str, _DecodedJsonValue] = {}
+    for path, raw_budgets in selectors.values.items():
+        if not isinstance(raw_budgets, _JsonObject) or not (obsolete := removed.intersection(raw_budgets.values)):
+            kept[path] = raw_budgets
             continue
-        obsolete = removed.intersection(raw_budgets.values)
-        for selector in obsolete:
-            del raw_budgets.values[selector]  # sarj-noqa: SARJ442 — migration removes retired JSON keys in place
-            changed = True
-        if obsolete and not raw_budgets.values:
-            del selectors.values[path]  # sarj-noqa: SARJ442 — migration removes empty JSON entries in place
-    return changed
+        changed = True
+        if (remaining := _without_keys(raw_budgets, obsolete)).values:
+            kept[path] = remaining
+    if not changed:
+        return None
+    return _JsonObject({**document.values, "files": _JsonObject({**files.values, "selectors": _JsonObject(kept)})})
 
 
-def _json_object_values(value: object) -> dict[str, _DecodedJsonValue]:
+def _without_keys(document: _JsonObject, keys: set[str]) -> _JsonObject:
+    return _JsonObject({key: value for key, value in document.values.items() if key not in keys})
+
+
+def _json_object_values(value: object) -> Mapping[str, _DecodedJsonValue]:
     if isinstance(value, _JsonObject):
         return value.values
     raise TypeError(type(value).__name__)
@@ -345,7 +351,7 @@ def _json_object_values(value: object) -> dict[str, _DecodedJsonValue]:
 
 @dataclass(frozen=True, slots=True)
 class _JsonObject:
-    values: dict[str, _DecodedJsonValue]
+    values: Mapping[str, _DecodedJsonValue]
 
 
 type _DecodedJsonValue = str | int | float | bool | list[_DecodedJsonValue] | _JsonObject | None
