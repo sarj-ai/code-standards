@@ -1,6 +1,7 @@
 import ast
 from collections import defaultdict
 from dataclasses import dataclass
+from itertools import chain
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -19,6 +20,8 @@ from sarj_python_lint.rules.no_erased_enum_argument import (
     _Argument,  # pyright: ignore[reportPrivateUsage] -- same resolved argument record.
     _ArgumentResolver,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party call slot resolver.
     _Owner,  # pyright: ignore[reportPrivateUsage] -- same slot owner record.
+    _ProjectCalls,  # pyright: ignore[reportPrivateUsage] -- same project call-site index as SARJ776.
+    _receiver,  # pyright: ignore[reportPrivateUsage] -- same cross-module slot identity as SARJ776.
     _signature_slots,  # pyright: ignore[reportPrivateUsage] -- same argument-to-parameter matching.
     _Slot,  # pyright: ignore[reportPrivateUsage] -- same slot record.
 )
@@ -32,13 +35,21 @@ from sarj_python_lint.rules.no_optional_nominal_rewrap import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator, Mapping
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._enum_resolver import ResolvedClass
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+    from sarj_python_lint.rules.no_erased_enum_argument import _Receiver  # pyright: ignore[reportPrivateUsage] -- the shared slot identity.
     from sarj_python_lint.rules.no_nominal_rebrand import _Brand  # pyright: ignore[reportPrivateUsage] -- the value resolver returns the shared brand.
 
 
 _ID_SLOT: Final = re.compile(r"(^|_)id$")
+_PLAIN: Final = "plain"
+_CONVERSION_DEPTH: Final = 2
+_WORD: Final = re.compile(r"[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+")
+_UUID_FACTORIES: Final = frozenset({"uuid.UUID", "uuid.uuid1", "uuid.uuid3", "uuid.uuid4", "uuid.uuid5", "uuid.uuid7"})
 _PATH: Final = "app/shipments.py"
 _BAD: Final = """\
 from typing import NewType
@@ -89,18 +100,54 @@ class _Erased:
     carrier: str
 
     @property
-    def key(self) -> str | None:
+    def key(self) -> str:
         if self.brand is None:
-            return None
+            return _PLAIN
         declaration = self.brand.declaration
-        return f"{declaration.id}:{declaration.lineno}:{declaration.col_offset}"
+        return f"{self.brand.declaration_path.resolve()}:{declaration.lineno}:{declaration.col_offset}"
 
 
 @dataclass(frozen=True, slots=True)
 class _Received:
     argument: ast.expr
     slot: _Slot
-    erased: _Erased
+    key: str
+    erased: _Erased | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _Module:
+    resolver: _ArgumentResolver
+    sources: _ValueSources
+
+
+@final
+class _Writers:
+    def __init__(self, project: ProjectIndexSet) -> None:
+        self.calls = _ProjectCalls(project)
+        self._assigns = _units_assigning(project.source_units)
+        self._modules: dict[Path, _Module | None] = {}
+
+    def called(self, context: PythonFileContext, name: str, receiver: _Receiver) -> Iterator[_Received]:
+        for site in self.calls.sites(context, name):
+            if (module := self._module(site.resolver)) is None:
+                continue
+            for found in _slots(site.call, site.resolver):
+                if _receiver(found.slot) == receiver and (item := _writer(module, found.value, found.slot)) is not None:
+                    yield item
+
+    def assigned(self, context: PythonFileContext, receiver: _Receiver) -> Iterator[_Received]:
+        here = context.path.resolve()
+        for unit in self._assigns.get(receiver.name, ()):
+            if unit.path.resolve() != here and (caller := self.calls.caller(unit, context)) is not None:
+                module = self._module(caller.resolver)
+                yield from _assigned(module, receiver) if module is not None else ()
+
+    def _module(self, resolver: _ArgumentResolver) -> _Module | None:
+        path = resolver.local.context.path
+        if path not in self._modules:
+            self._modules[path] = _module(resolver)
+        return self._modules[path]
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +207,15 @@ class NoErasedNominalArgument(ProjectRule):
                 "go to an optional slot or sit in the body of an `if x` / `if x is not None` test. `str(x)` is left "
                 "to SARJ775. Tests and generated files are skipped."
             ),
+            (
+                "A slot stays silent when another writer outside tests, a call anywhere in the project or an "
+                "assignment to the field, passes a different NewType, also through `str(x)` or `UUID(x)`: a generic "
+                "slot that callers feed several ID kinds cannot take any one of them. Raw values (literals, values "
+                "typed with the bare carrier, conversions of raw values) silence it when they come from the same "
+                "module, or when the slot's name does not name the NewType (`task_id` receiving `RunId`). A slot "
+                "named for its NewType (`run_id` receiving `RunId`, or `id`) keeps firing: its raw writers wrap the "
+                "value once where it enters. Writers whose value does not resolve are not counted."
+            ),
         ),
         examples={
             "erased-carrier-id": RuleExample(
@@ -182,6 +238,14 @@ class NoErasedNominalArgument(ProjectRule):
     )
     description = documentation.summary
 
+    def __init__(self) -> None:
+        self._writers: _Writers | None = None
+
+    @override
+    def prepare(self, indexes: ProjectIndexSet) -> None:
+        super().prepare(indexes)
+        self._writers = None
+
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if (
@@ -192,20 +256,40 @@ class NoErasedNominalArgument(ProjectRule):
             or is_test_path(context.path)
         ):
             return []
-        sources = _ValueSources(context, _NominalBindings(context, tree))
+        local = _Module(_ArgumentResolver(context), _ValueSources(context, _NominalBindings(context, tree)))
         findings: list[Diagnostic] = []
-        for values in _received(context, sources).values():
-            if len({item.erased.key for item in values}) != 1 or values[0].erased.key is None:
+        for values in _received(context, local).values():
+            reported = [(item, erased) for item in values if (erased := item.erased) is not None]
+            if (
+                not reported
+                or len({item.key for item in values}) != 1
+                or self._fed_elsewhere(context, local, *reported[0])
+            ):
                 continue
             findings.extend(
-                self._diagnostic(context, item)
-                for item in values
+                self._diagnostic(context, item, erased)
+                for item, erased in reported
                 if not context.suppressions.is_suppressed(item.argument.lineno, self.code)
             )
         return findings
 
-    def _diagnostic(self, context: PythonFileContext, item: _Received) -> Diagnostic:
-        erased = item.erased
+    def _fed_elsewhere(self, context: PythonFileContext, local: _Module, item: _Received, erased: _Erased) -> bool:
+        slot, receiver = item.slot, _receiver(item.slot)
+        field = isinstance(slot.declaration, ast.ClassDef)
+        if field and _differs(_assigned(local, receiver), item, tolerate_plain=False):
+            return True
+        project = self.project_indexes
+        if project is None:
+            return False
+        if self._writers is None or self._writers.calls.project is not project:
+            self._writers = _Writers(project)
+        writers = self._writers
+        values = chain(
+            writers.called(context, slot.owner, receiver), writers.assigned(context, receiver) if field else ()
+        )
+        return _differs(values, item, tolerate_plain=_names(slot.name, erased))
+
+    def _diagnostic(self, context: PythonFileContext, item: _Received, erased: _Erased) -> Diagnostic:
         nominal = erased.brand.declaration.id if erased.brand is not None else erased.carrier
         return Diagnostic(
             path=context.path,
@@ -220,17 +304,117 @@ class NoErasedNominalArgument(ProjectRule):
         )
 
 
-def _received(context: PythonFileContext, sources: _ValueSources) -> dict[int, list[_Received]]:
-    resolver = _ArgumentResolver(context)
+def _received(context: PythonFileContext, module: _Module) -> dict[int, list[_Received]]:
     received: defaultdict[int, list[_Received]] = defaultdict(list)
     for call in context.nodes(ast.Call):
-        for found in _slots(call, resolver):
+        for found in _slots(call, module.resolver):
             argument, slot = found.value, found.slot
             if not _ID_SLOT.search(slot.name) or slot.facts.context.generated:
                 continue
-            if (erased := _erased(argument, slot, sources, resolver)) is not None:
-                received[id(slot.annotation)].append(_Received(argument, slot, erased))
+            if (item := _writer(module, argument, slot)) is not None:
+                received[id(slot.annotation)].append(item)
     return received
+
+
+def _units_assigning(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit, ...]]:
+    found: dict[str, list[SourceUnit]] = {}
+    for unit in units:
+        if unit.tree is None or is_test_path(unit.path):
+            continue
+        names = {
+            node.attr
+            for node in ast.walk(unit.tree)
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
+        }
+        for name in names:
+            found.setdefault(name, []).append(unit)
+    return {name: tuple(writers) for name, writers in found.items()}
+
+
+def _module(resolver: _ArgumentResolver) -> _Module | None:
+    context = resolver.local.context
+    tree = context.tree
+    if tree is None or context.generated or context.has_wildcard_import or context.dynamic_namespace:
+        return None
+    return _Module(resolver, _ValueSources(context, _NominalBindings(context, tree)))
+
+
+def _assigned(module: _Module, receiver: _Receiver) -> Iterator[_Received]:
+    resolver = module.resolver
+    for node in resolver.local.context.nodes(ast.Assign, ast.AnnAssign):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            if node.value is None or not isinstance(target, ast.Attribute) or target.attr != receiver.name:
+                continue
+            model = _target_class(resolver, target.value)
+            slot = _field(resolver, model, receiver.name) if model is not None else None
+            if (
+                slot is not None
+                and _receiver(slot) == receiver
+                and (item := _writer(module, node.value, slot)) is not None
+            ):
+                yield item
+
+
+def _target_class(resolver: _ArgumentResolver, target: ast.expr) -> ResolvedClass | None:
+    if (model := resolver.value_type(target)) is not None or not isinstance(target, ast.Name):
+        return model
+    match resolver.local.provenance.runtime_binding(target.id, target):
+        case ast.arg(annotation=ast.expr() as annotation):
+            return resolver.reference(annotation, resolver.local, annotation)
+        case _:
+            return None
+
+
+def _field(resolver: _ArgumentResolver, model: ResolvedClass, name: str) -> _Slot | None:
+    return resolver._fields(model, 0).get(name)  # pyright: ignore[reportPrivateUsage] -- the record fields SARJ776 resolves.
+
+
+def _writer(module: _Module, value: ast.expr, slot: _Slot) -> _Received | None:
+    if (erased := _erased(value, slot, module.sources, module.resolver)) is not None:
+        return _Received(value, slot, erased.key, erased if erased.brand is not None else None)
+    key = _plain_key(value, module, 0)
+    return None if key is None else _Received(value, slot, key)
+
+
+def _plain_key(value: ast.expr, module: _Module, depth: int) -> str | None:
+    match value:
+        case ast.Constant(value=bool() | None):
+            return None
+        case ast.Constant(value=str() | int()) | ast.JoinedStr() | ast.BinOp():
+            return _PLAIN
+        case ast.Call(func=function, args=args, keywords=[]) if (
+            _is_conversion(value, module.resolver)
+            or module.resolver.local.qualified(function, value) in _UUID_FACTORIES
+        ):
+            return _PLAIN if len(args) != 1 else _converted_key(args[0], module, depth + 1)
+        case _:
+            return None
+
+
+def _converted_key(value: ast.expr, module: _Module, depth: int) -> str | None:
+    if depth > _CONVERSION_DEPTH:
+        return None
+    if isinstance(value, ast.Call) and (key := _plain_key(value, module, depth)) is not None:
+        return key
+    if not isinstance(value, ast.Name | ast.Attribute | ast.Call | ast.Await):
+        return _plain_key(value, module, depth)
+    if (found := module.sources.value_brand(value)) is None:
+        return None
+    return _PLAIN if found.brand is None else _Erased(found.brand, "").key
+
+
+def _differs(values: Iterable[_Received], item: _Received, *, tolerate_plain: bool) -> bool:
+    return any(value.key not in {item.key, _PLAIN if tolerate_plain else item.key} for value in values)
+
+
+def _names(slot: str, erased: _Erased) -> bool:
+    brand = erased.brand
+    head = slot.removesuffix("id").rstrip("_").rpartition("_")[2]
+    if brand is None or not head:
+        return brand is not None
+    words = [match.group().lower() for match in _WORD.finditer(brand.declaration.id.removesuffix("Id"))]
+    return bool(words) and words[-1] == head
 
 
 def _slots(call: ast.Call, resolver: _ArgumentResolver) -> Iterator[_Argument]:
