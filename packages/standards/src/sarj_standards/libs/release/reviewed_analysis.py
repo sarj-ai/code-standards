@@ -20,7 +20,8 @@ from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.release.ci_artifacts import (
     RepositoryId,
     SourceCommit,
-    TestedArtifact,
+    WorkflowArtifacts,
+    WorkflowJobs,
     WorkflowRunAttempt,
     WorkflowRunId,
     github_api as _api,
@@ -154,25 +155,6 @@ class _Runs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
     total_count: int = Field(ge=0)
     workflow_runs: tuple[_Run, ...]
-
-
-class _Job(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
-    name: str
-    status: str
-    conclusion: str | None
-
-
-class _Jobs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
-    total_count: int = Field(ge=0)
-    jobs: tuple[_Job, ...]
-
-
-class _Artifacts(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
-    total_count: int = Field(ge=0)
-    artifacts: tuple[TestedArtifact, ...]
 
 
 class _SarifDriver(BaseModel):
@@ -392,10 +374,10 @@ def _reuse(
     if run is None:
         return FreshAnalysis(reason="no recent successful own-repository merged-PR CI")
     tree = runner(("git", "rev-parse", f"{sha}^{{tree}}"), cwd=root, capture_output=True).stdout.strip()
-    jobs = _Jobs.model_validate_json(
+    jobs = WorkflowJobs.model_validate_json(
         _api(root, f"repos/{repository}/actions/runs/{run.run_id}/attempts/{run.run_attempt}/jobs?per_page=100", runner)
     )
-    artifacts = _Artifacts.model_validate_json(
+    artifacts = WorkflowArtifacts.model_validate_json(
         _api(root, f"repos/{repository}/actions/runs/{run.run_id}/artifacts?per_page=100", runner)
     )
     if jobs.total_count != len(jobs.jobs) or artifacts.total_count != len(artifacts.artifacts):
@@ -436,8 +418,8 @@ def _verified_checks(
     run: _Run,
     *,
     base: str,
-    jobs: _Jobs,
-    artifacts: _Artifacts,
+    jobs: WorkflowJobs,
+    artifacts: WorkflowArtifacts,
     destination: Path,
     downloader: ProcessFileRunner,
 ) -> tuple[CheckKind, ...]:

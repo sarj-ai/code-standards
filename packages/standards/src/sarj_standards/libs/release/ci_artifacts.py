@@ -72,17 +72,17 @@ class _Runs(BaseModel):
     workflow_runs: tuple[_Run, ...]
 
 
-class _Job(BaseModel):
+class WorkflowJob(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
     name: str
     status: str
     conclusion: str | None
 
 
-class _Jobs(BaseModel):
+class WorkflowJobs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
     total_count: int = Field(ge=0)
-    jobs: tuple[_Job, ...]
+    jobs: tuple[WorkflowJob, ...]
 
 
 class _ArtifactRun(BaseModel):
@@ -103,7 +103,7 @@ class TestedArtifact(BaseModel):
     workflow_run: _ArtifactRun
 
 
-class _Artifacts(BaseModel):
+class WorkflowArtifacts(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
     total_count: int = Field(ge=0)
     artifacts: tuple[TestedArtifact, ...]
@@ -199,7 +199,7 @@ def _is_exact_run(run: _Run, repository: str, sha: str) -> bool:
 def _standards_job_status(
     root: Path, repository: str, run: RunIdentity, runner: ProcessRunner
 ) -> Literal["pending", "skipped", "package", "full"]:
-    jobs = _Jobs.model_validate_json(
+    jobs = WorkflowJobs.model_validate_json(
         github_api(
             root, f"repos/{repository}/actions/runs/{run.run_id}/attempts/{run.attempt}/jobs?per_page=100", runner
         )
@@ -229,7 +229,7 @@ def _standards_job_status(
     return _aggregate_status(jobs)
 
 
-def _aggregate_status(jobs: _Jobs) -> Literal["pending", "package", "full"]:
+def _aggregate_status(jobs: WorkflowJobs) -> Literal["pending", "package", "full"]:
     preferred = [job for job in jobs.jobs if job.name == _PACKAGE_GATE]
     selected = preferred or [job for job in jobs.jobs if job.name == "CI complete"]
     if not selected:
@@ -249,7 +249,7 @@ def _aggregate_status(jobs: _Jobs) -> Literal["pending", "package", "full"]:
 def _artifact_for_run(
     root: Path, repository: str, sha: str, run: RunIdentity, runner: ProcessRunner, *, artifact_name: str
 ) -> TestedArtifact | None:
-    artifacts = _Artifacts.model_validate_json(
+    artifacts = WorkflowArtifacts.model_validate_json(
         github_api(root, f"repos/{repository}/actions/runs/{run.run_id}/artifacts?per_page=100", runner)
     )
     if artifacts.total_count != len(artifacts.artifacts):

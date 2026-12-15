@@ -110,7 +110,7 @@ class NoPresenceMirrorFlag(ProjectRule):
     id = "no-presence-mirror-flag"
     code = "SARJ744"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Derive a bool field that every construction fills from a sibling field's presence.",
         rationale=(
             "When every place that builds a record writes `has_route=route_id is not None, route_id=route_id`, "
@@ -195,7 +195,7 @@ class NoPresenceMirrorFlag(ProjectRule):
                         line=field.lineno,
                         col=field.col_offset + 1,
                         code=self.code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message=(
                             f"Every `{record.name}` is built with `{flag}` set from `{mirror.source}` "
                             f"({_describe(mirror)}), so the record can hold a `{flag}` that disagrees with "

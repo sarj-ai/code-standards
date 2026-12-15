@@ -255,7 +255,7 @@ class PreferNamedStateTransition(ProjectRule):
     id = "prefer-named-state-transition"
     code = "SARJ602"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary=(
             "Name each state transition instead of choosing it by parameters: a source and target of one state "
             "enum, or a state with its payload."
@@ -400,7 +400,7 @@ class PreferNamedStateTransition(ProjectRule):
                     f"source of `{transition.column}` in one `UPDATE`, so every pair of members is a legal call. "
                     "Give each transition its own method with its source fixed, or type the target and source as "
                     "`Literal` subsets.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return diagnostics
@@ -419,7 +419,7 @@ class PreferNamedStateTransition(ProjectRule):
                 f"then special-cases `{gated.member}`, so the caller picks the transition and every other "
                 "status-payload pair is a legal call too. Give that transition its own method with a required "
                 "payload, or type the target as a `Literal` subset.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
         ]
 
@@ -446,7 +446,7 @@ class PreferNamedStateTransition(ProjectRule):
                     f"chooses a `{switched.enum}` transition by argument and the callee accepts every other "
                     "combination too. Call one named transition per outcome, or pass one variant value that carries only "
                     "its own payload.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return diagnostics

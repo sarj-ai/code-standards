@@ -278,7 +278,7 @@ class NoPydanticValidatorDecorator(ProjectRule):
                 line=node.lineno,
                 col=node.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=_AWARE,
             )
             for node in chain(_metadata_offset_guards(context), _model_offset_checks(context))

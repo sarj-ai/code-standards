@@ -66,11 +66,11 @@ def test_reports_wrapped_raw_field(body: str) -> None:
     assert "annotate the field as" in message
 
 
-def test_finding_names_the_field_and_type_as_a_warning() -> None:
+def test_finding_names_the_field_and_type_as_an_error() -> None:
     [finding] = NoNominalWrapOfRawField().check(
         Path("app/ledgers.py"), _RECORDS + "def run(ledger: Ledger) -> None:\n    use(LedgerId(ledger.id))\n"
     )
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "`Ledger.id`" in finding.message
     assert "`LedgerId`" in finding.message
 

@@ -151,11 +151,11 @@ def test_ignores_test_modules() -> None:
     assert _check("def run(visit: Visit) -> None:\n    reserve(visit.dock_id)\n", "tests/test_docks.py") == []
 
 
-def test_finding_names_the_slot_and_type_as_a_warning() -> None:
+def test_finding_names_the_slot_and_type_as_an_error() -> None:
     [finding] = NoErasedNominalArgument().check(
         Path("app/docks.py"), _RECORDS + "def run(visit: Visit) -> None:\n    reserve(visit.dock_id)\n"
     )
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "`reserve` parameter `dock_id` is `str`" in finding.message
     assert "`DockId`" in finding.message
 

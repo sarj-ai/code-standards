@@ -70,7 +70,7 @@ class NoSqlAbsenceSentinel(Rule):
     id = "no-sql-absence-sentinel"
     code = "SARJ735"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Return NULL from a Postgres result column instead of folding it into '' or -1 with COALESCE.",
         rationale=(
             "`COALESCE(author.email, '') AS author_email` turns a missing value into one that looks real. The "
@@ -147,7 +147,7 @@ class NoSqlAbsenceSentinel(Rule):
                     self.code,
                     f"Result column {names} folds NULL into a sentinel with COALESCE, so the row cannot tell an "
                     "absent value from a real one. Select the nullable value and type the field `T | None`.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return diagnostics

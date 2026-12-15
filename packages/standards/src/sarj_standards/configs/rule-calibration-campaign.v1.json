@@ -5894,7 +5894,9 @@
       "task": "rule-audit/python/prefer-named-state-transition",
       "family": "python",
       "ruleId": "prefer-named-state-transition",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 2/2 at introduction, 1/1 switched-transition widening, 1/1 callee-chosen-transition widening (4/4 true); 0/5 lane negatives for each; code-standards dogfood re-run 2026-12-15 on main over every tracked Python file: 0 findings.",
+      "outcome": "Promoted SARJ602 (prefer-named-state-transition) from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-nominal-index-key",
@@ -5931,7 +5933,9 @@
       "task": "rule-audit/python/no-mirror-model",
       "family": "python",
       "ruleId": "no-mirror-model",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 1/1 at introduction, 1/1 imported-namesake widening (2/2 true); 0/6 and 0/4 lane negatives; the 2 code-standards dogfood findings (release API models copied from the module they import) are fixed in this change; dogfood re-run 2026-12-15 over every tracked Python file: 0 findings.",
+      "outcome": "Promoted SARJ623 (no-mirror-model) from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-renamed-zod-brand",
@@ -5985,7 +5989,9 @@
       "task": "rule-audit/python/no-nominal-wrap-of-raw-field",
       "family": "python",
       "ruleId": "no-nominal-wrap-of-raw-field",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 31/32 true (27/28 fields at introduction with one polymorphic-subject false positive, 2/2 enum-wrap widening, 2/2 cursor-row widening; 96.9%); 0/8, 0/6 and 0/7 lane negatives; code-standards dogfood re-run 2026-12-15 on main over every tracked Python file: 0 findings.",
+      "outcome": "Promoted SARJ777 (no-nominal-wrap-of-raw-field) from warning to error."
     },
     {
       "task": "rule-audit/python/no-erased-enum-argument",
@@ -6029,13 +6035,17 @@
       "task": "rule-audit/python/no-erased-nominal-argument",
       "family": "python",
       "ruleId": "no-erased-nominal-argument",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 63/65 at introduction; the slot-writer precision fix (#3422) dropped both false positives and 0 true positives, leaving 29/29 labelled; sampled second repository 6/6; code-standards dogfood re-run 2026-12-15 on main over every tracked Python file: 0 findings.",
+      "outcome": "Promoted SARJ789 (no-erased-nominal-argument) from warning to error."
     },
     {
       "task": "rule-audit/python/no-sql-absence-sentinel",
       "family": "python",
       "ruleId": "no-sql-absence-sentinel",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 2/2 true; 0/5 lane negatives; code-standards dogfood re-run 2026-12-15 on main over every tracked Python file: 0 findings.",
+      "outcome": "Promoted SARJ735 (no-sql-absence-sentinel) from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-read-only-mapping-constant",
@@ -6097,7 +6107,9 @@
       "task": "rule-audit/python/no-presence-mirror-flag",
       "family": "python",
       "ruleId": "no-presence-mirror-flag",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 2/2 true; 0/5 lane negatives; code-standards dogfood re-run 2026-12-15 on main over every tracked Python file: 0 findings.",
+      "outcome": "Promoted SARJ744 (no-presence-mirror-flag) from warning to error."
     },
     {
       "task": "rule-audit/python/no-erased-literal-argument",
@@ -6165,13 +6177,17 @@
       "task": "rule-audit/typescript/prefer-readonly-record-constant",
       "family": "typescript",
       "ruleId": "prefer-readonly-record-constant",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 201/201 true (module Record constants never written; every Readonly rewrite type-checks together); 0/13 test negatives; code-standards dogfood re-run 2026-12-15 on main over every tracked TypeScript file: 0 findings (positive control fires).",
+      "outcome": "Promoted prefer-readonly-record-constant from warning to error."
     },
     {
       "task": "rule-audit/python/no-guarded-flag-pair",
       "family": "python",
       "ruleId": "no-guarded-flag-pair",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 3/3 true across two repositories; 0/6 lane negatives; code-standards dogfood re-run 2026-12-15 on main over every tracked Python file: 0 findings.",
+      "outcome": "Promoted SARJ739 (no-guarded-flag-pair) from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-unhandled-clipboard-write",
