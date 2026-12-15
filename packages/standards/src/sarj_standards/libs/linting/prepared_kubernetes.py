@@ -75,7 +75,7 @@ def _text(table: Mapping[str, object], key: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class PodSpecProjection:
-    spec: dict[str, object] | None  # sarj-noqa: SARJ528 -- Native YAML extensions.
+    spec: Mapping[str, object] | None
     path: tuple[str, ...] = ()
 
 

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 import shutil
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Literal, assert_never
 
 from sarj_standards._meta import CONFIGS_DIR
@@ -105,7 +106,7 @@ class InitPlan:
     scaffold: scaffold.Plan
     sync: SyncPlan | None
     install_commands: tuple[lifecycle.Command, ...]
-    preconditions: dict[Path, bytes | None] = field(default_factory=dict)
+    preconditions: Mapping[Path, bytes | None] = MappingProxyType({})
 
 
 @dataclass(frozen=True, slots=True)

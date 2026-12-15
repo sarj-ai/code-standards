@@ -223,7 +223,7 @@ class _Package(_Wire):
     main: str | None = None
 
 
-class _Suppressions(RootModel[dict[str, dict[str, _Count]]]):
+class _Suppressions(RootModel[Mapping[str, dict[str, _Count]]]):
     model_config = ConfigDict(frozen=True)
 
 

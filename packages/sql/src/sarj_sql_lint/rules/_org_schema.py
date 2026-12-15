@@ -66,7 +66,7 @@ class ForeignKey(NamedTuple):
 
 
 class Statement(NamedTuple):
-    tokens: list[Token]
+    tokens: tuple[Token, ...]
     start: int
 
 
@@ -118,7 +118,7 @@ def up_statements(source: str) -> Iterator[Statement]:
             offset = start + tokens[0].start
             if down_line is not None and source_location(source, offset).line >= down_line:
                 return
-            yield Statement(tokens, start)
+            yield Statement(tuple(tokens), start)
         start = end + 1
 
 

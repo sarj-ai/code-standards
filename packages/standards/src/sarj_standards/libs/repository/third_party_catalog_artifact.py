@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -159,7 +160,7 @@ class _ReactDoctorProjection(_FrozenModel):
 class _Peers(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", frozen=True, strict=True)
 
-    peers: dict[str, str]
+    peers: Mapping[str, str]
 
 
 class _CatalogArtifact(_FrozenModel):
@@ -614,7 +615,7 @@ class _StylesheetConfig(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
 
     default_severity: Literal["error", "warning"] = Field(alias="defaultSeverity")
-    rules: dict[str, _StylesheetRulePrimary | tuple[_StylesheetRulePrimary, _StylesheetRuleOptions]]
+    rules: Mapping[str, _StylesheetRulePrimary | tuple[_StylesheetRulePrimary, _StylesheetRuleOptions]]
 
     def level(self, rule: str) -> Literal["error", "warning"]:
         definition = self.rules[rule]

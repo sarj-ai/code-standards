@@ -45,9 +45,9 @@ class RuleDocumentation(Protocol):
 
 
 class _NativeLedgerState(NamedTuple):
-    rules: dict[str, list[str]]
-    codes: dict[str, list[str]]
-    renames: dict[tuple[str, str], str]
+    rules: Mapping[str, list[str]]
+    codes: Mapping[str, list[str]]
+    renames: Mapping[tuple[str, str], str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +121,8 @@ def inventory(root: Path, *, python_entries: Sequence[RuleInventoryEntry] | None
 def sync_ledger(root: Path, *, check: bool, writer: Callable[[Path, str], None] | None = None) -> SyncResult:
     path = root / "packages/standards/src/sarj_standards/configs/rule-ledger.json"
     previous = _load_ledger(path)
-    rules, codes, source_renames = _native_ledger_state()
+    native = _native_ledger_state()
+    rules, codes, source_renames = dict(native.rules), dict(native.codes), dict(native.renames)
     rules[ledger.OXLINT] = repository.typescript_rule_names(root)
     rules["text"] = sorted(textlint.REGISTRY)
     codes["text"] = sorted(meta.code for meta in textlint.REGISTRY.values())

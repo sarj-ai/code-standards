@@ -71,10 +71,10 @@ class _Result(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True, strict=True)
 
     source: str
-    warnings: list[_Warning]
+    warnings: tuple[_Warning, ...]
     ignored: bool = False
-    invalid_option_warnings: list[_Issue] = Field(default_factory=list, alias="invalidOptionWarnings")
-    parse_errors: list[_Issue] = Field(default_factory=list, alias="parseErrors")
+    invalid_option_warnings: tuple[_Issue, ...] = Field(default=(), alias="invalidOptionWarnings")
+    parse_errors: tuple[_Issue, ...] = Field(default=(), alias="parseErrors")
 
 
 class _Results(RootModel[list[_Result]]):

@@ -58,7 +58,7 @@ class _Binding:
 
 @dataclass(frozen=True, slots=True)
 class _Strict:
-    options: dict[str, JsonValue]
+    options: Mapping[str, JsonValue]
 
 
 def translate(text: str) -> Translation:

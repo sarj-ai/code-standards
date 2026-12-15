@@ -185,7 +185,7 @@ def _collect_indexes(source: str) -> dict[_TableKey, set[tuple[str, ...]]]:
 @dataclass(frozen=True, slots=True)
 class ConstraintIndexKeys:
     start: int
-    keys: dict[_TableKey, set[tuple[str, ...]]]
+    keys: Mapping[_TableKey, set[tuple[str, ...]]]
 
 
 def constraint_index_keys(masked: str) -> Iterator[ConstraintIndexKeys]:

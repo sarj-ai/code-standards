@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
@@ -78,7 +79,7 @@ class UniqueSpec:
 class TableDef:
     table_key: TableKey
     offset: int
-    columns: dict[str, exp.ColumnDef]
+    columns: Mapping[str, exp.ColumnDef]
     column_order: tuple[exp.ColumnDef, ...]
     pk_columns: frozenset[str]
     table_uniques: tuple[UniqueSpec, ...]
@@ -96,9 +97,9 @@ class AddedColumn:
 class MigrationSchema:
     tables: tuple[TableDef, ...]
     added_columns: tuple[AddedColumn, ...]
-    checks_by_table: dict[TableKey, list[exp.Expr]]
-    set_not_null_by_table: dict[TableKey, set[str]]
-    alter_uniques_by_table: dict[TableKey, list[UniqueSpec]]
+    checks_by_table: Mapping[TableKey, list[exp.Expr]]
+    set_not_null_by_table: Mapping[TableKey, set[str]]
+    alter_uniques_by_table: Mapping[TableKey, list[UniqueSpec]]
 
     def all_checks(self, key: TableKey) -> list[exp.Expr]:
         return self.checks_by_table.get(key, [])

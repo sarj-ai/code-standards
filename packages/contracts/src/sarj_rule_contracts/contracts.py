@@ -5,6 +5,7 @@ from enum import StrEnum
 import json
 from pathlib import PurePosixPath
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, NewType, Self
 
 
@@ -202,10 +203,10 @@ class RuleExample:
     expected_count: int
     title: str
     public: bool = False
-    fixed_files: Mapping[str, str] = field(default_factory=dict[str, str])
+    fixed_files: Mapping[str, str] = MappingProxyType({})
     scenario: str = "primary"
     rule_options_json: str | None = None
-    installed_dependencies: Mapping[str, str] = field(default_factory=dict[str, str])
+    installed_dependencies: Mapping[str, str] = MappingProxyType({})
 
     @property
     def focus_source(self) -> str:

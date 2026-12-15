@@ -657,7 +657,7 @@ type BranchPreparation = NewBranch | ExistingManagedBranch
 
 
 class ProvisionedTools(NamedTuple):
-    environment: dict[str, str]
+    environment: Mapping[str, str]
     command_prefix: tuple[str, ...]
 
 

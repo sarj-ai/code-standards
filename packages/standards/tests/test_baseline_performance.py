@@ -45,7 +45,7 @@ def test_mixed_baseline_scans_overlap_once_and_preserve_selected_debt(
     ) -> AnalysisReport:
         assert "jobs" in kwargs
         assert "rules" in kwargs
-        assert kwargs["rules"] == ["python:no-dunder-all"]
+        assert kwargs["rules"] == ("python:no-dunder-all",)
         assert kwargs["jobs"] == 1
         calls.append("native")
         ready.wait()

@@ -1645,7 +1645,7 @@ def test_scoped_baseline_update_normalizes_native_sarj_rule_source(
         )
         == 0
     )
-    assert captured == [([expected], False, True)]
+    assert captured == [((expected,), False, True)]
 
 
 def test_scoped_baseline_update_runs_only_shellcheck_for_native_selector(
