@@ -194,3 +194,60 @@ def test_reports_forwarding_to_an_own_method_with_a_read_only_parameter(tmp_path
     path.write_text(_COUNTERS, encoding="utf-8")
     forward = _COUNTERS.splitlines().index("    def forward(self, words: list[str]) -> int:") + 1
     assert [finding.line for finding in analyze([_RULE], [path])] == [forward]
+
+
+_TURNS = """\
+import ast
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Turn:
+    index: int | None
+    order: int
+
+
+def guard(node: ast.expr) -> str | None:
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def label(node: ast.expr) -> str:
+    return type(node).__name__
+
+
+"""
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def pick(name: str | None, names: set[str]) -> str:\n    return name if name in names else ''\n",
+        "def pick(node: ast.expr, names: set[str]) -> str:\n    name = guard(node)\n    return name if name in names else ''\n",
+        "def pick(node: ast.expr, names: set[str]) -> str:\n    if (name := guard(node)) not in names:\n        return ''\n    return name\n",
+        "def pick(nodes: Sequence[ast.expr], names: set[str]) -> list[str]:\n    return [name for node in nodes if (name := guard(node)) in names]\n",
+        "def pick(key: str, raw: typing.Mapping[str, str], names: set[str]) -> str:\n    name = raw.get(key)\n    return name if name in names else ''\n",
+        "def pick(node: ast.ImportFrom, modules: dict[str, int]) -> int:\n    return modules[node.module] if node.module in modules else 0\n",
+        "def pick(turns: Sequence[Turn], numbers: dict[int, int]) -> list[int]:\n    return [numbers[turn.index] for turn in turns if turn.index in numbers]\n",
+    ],
+)
+def test_ignores_a_container_that_narrows_a_nullable_membership_operand(tmp_path: Path, body: str) -> None:
+    assert _check(tmp_path, _TURNS + body) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def pick(name: str, names: set[str]) -> str:\n    return name if name in names else ''\n",
+        "def pick(node: ast.expr, names: set[str]) -> str:\n    name = label(node)\n    return name if name in names else ''\n",
+        "def pick(node: ast.ImportFrom, names: set[str]) -> int:\n    return node.level if node.level in names else 0\n",
+        "def pick(turns: Sequence[Turn], numbers: dict[int, int]) -> list[int]:\n    return [numbers[turn.order] for turn in turns if turn.order in numbers]\n",
+        "def pick(raw, names: set[str]) -> bool:\n    return raw.name in names\n",
+        "def pick(name: str | None, names: set[str]) -> bool:\n    return name in names\n",
+        "def pick(name: str | None, names: set[str]) -> str:\n    return name if name is not None and name in names else ''\n",
+        "def pick(node: ast.expr, names: set[str]) -> str:\n    if isinstance(name := guard(node), str) and name in names:\n        return name\n    return ''\n",
+        "def pick(name: str | None, names: set[str]) -> bool:\n    if name not in names:\n        return False\n    return name == 'a'\n",
+    ],
+)
+def test_reports_a_container_whose_membership_operand_is_not_nullable(tmp_path: Path, body: str) -> None:
+    assert _check(tmp_path, _TURNS + body) == [_TURNS.count("\n") + 1]
