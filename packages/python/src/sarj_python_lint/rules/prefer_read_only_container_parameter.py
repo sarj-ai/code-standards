@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 from sarj_python_lint.rules.no_erased_enum_argument import (
@@ -22,9 +23,11 @@ from sarj_python_lint.rules.no_erased_enum_argument import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+    from sarj_python_lint.rules._enum_resolver import ResolvedClass
 
 
 class _ReadOnlyType(StrEnum):
@@ -91,6 +94,29 @@ _READ_ONLY_SLOTS: Final = frozenset(
     for module in ("collections.abc", "typing", "typing_extensions")
     for name in ("AbstractSet", "Collection", "Iterable", "Mapping", "Sequence")
 )
+_AST_NULLABLE_FIELDS: Final[Mapping[str, frozenset[str]]] = {
+    "ast.AnnAssign": frozenset({"value"}),
+    "ast.Assert": frozenset({"msg"}),
+    "ast.AsyncFunctionDef": frozenset({"returns"}),
+    "ast.ExceptHandler": frozenset({"name", "type"}),
+    "ast.FunctionDef": frozenset({"returns"}),
+    "ast.ImportFrom": frozenset({"module"}),
+    "ast.MatchAs": frozenset({"name", "pattern"}),
+    "ast.MatchMapping": frozenset({"rest"}),
+    "ast.MatchStar": frozenset({"name"}),
+    "ast.Raise": frozenset({"cause", "exc"}),
+    "ast.Return": frozenset({"value"}),
+    "ast.Slice": frozenset({"lower", "step", "upper"}),
+    "ast.Yield": frozenset({"value"}),
+    "ast.alias": frozenset({"asname"}),
+    "ast.arg": frozenset({"annotation"}),
+    "ast.arguments": frozenset({"kwarg", "vararg"}),
+    "ast.keyword": frozenset({"arg"}),
+    "ast.match_case": frozenset({"guard"}),
+    "ast.withitem": frozenset({"optional_vars"}),
+}
+
+_MAX_REFERENCE: Final = 8
 
 _BAD = """\
 def last_caller_turn(turns: list[str]) -> str | None:
@@ -144,6 +170,17 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "equality tests (a tuple never equals a list), formatting it, rebinding it, or an unused parameter. "
                 "Functions with other decorators (routes, validators, tool registrations that read annotations), "
                 "Protocol members, stubs, and parameters with a non-None default are skipped."
+            ),
+            (
+                "A membership test that narrows a nullable left operand also keeps it silent, because the type "
+                "checker narrows `x in container` from `T | None` to `T` only for a concrete `dict` or `set`. It "
+                "counts when no earlier `and`/`or` operand already checks the same name or attribute for `None` "
+                "(`x is not None`, `isinstance(x, ...)`, `x`, `not x`) and the function uses it again outside a "
+                "comparison or truth test. The operand "
+                "counts as nullable when it is a name annotated, assigned or walrus-bound with `None` in its type "
+                "(a `None` constant or branch, one-argument `.get(...)`, or a same-module function returning "
+                "`... | None`), or an attribute declared `| None` on a source-resolved class (also for a loop "
+                "variable over a `Sequence[Model]`-style parameter) or on a standard-library `ast` node."
             ),
             (
                 "A subclass override that needs the mutable type is not seen; widening the base parameter then "
@@ -225,12 +262,171 @@ class _Reader:
         self._resolver: _ArgumentResolver | None = None
 
     def forwarded(self, call: ast.Call, value: ast.expr) -> bool:
+        resolver = self._resolve()
+        return resolver is not None and any(
+            found.value is value and _read_only_slot(found.slot) for found in resolver.slots(call)
+        )
+
+    def narrows_nullable(self, compare: ast.Compare, node: ast.expr) -> bool:
+        operands = [compare.left, *compare.comparators]
+        for index, (operand, operator) in enumerate(zip(compare.comparators, compare.ops, strict=True)):
+            if operand is not node or not isinstance(operator, ast.In | ast.NotIn):
+                continue
+            tested = operands[index]
+            reference = tested.target if isinstance(tested, ast.NamedExpr) else tested
+            if self._nullable(tested) and not self._guarded(compare, reference) and self._reused(compare, reference):
+                return True
+        return False
+
+    def _guarded(self, compare: ast.Compare, reference: ast.expr) -> bool:
+        current: ast.AST = compare
+        for _ in range(_MAX_REFERENCE):
+            parent = self.parents.get(current)
+            if not isinstance(parent, ast.BoolOp):
+                return False
+            for value in parent.values:
+                if value is current:
+                    break
+                if _none_check(value, reference):
+                    return True
+            current = parent
+        return False
+
+    def _reused(self, compare: ast.Compare, reference: ast.expr) -> bool:
+        function: ast.AST | None = compare
+        while function is not None and not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            function = self.parents.get(function)
+        return function is not None and any(
+            isinstance(node, ast.Name | ast.Attribute)
+            and isinstance(node.ctx, ast.Load)
+            and _same_reference(node, reference)
+            and not isinstance(self.parents.get(node), ast.Compare)
+            and not _truth_test(node, self.parents)
+            for node in ast.walk(function)
+        )
+
+    def _resolve(self) -> _ArgumentResolver | None:
         context = self._context
         if context.has_wildcard_import or context.dynamic_namespace:
-            return False
+            return None
         if self._resolver is None:
             self._resolver = _ArgumentResolver(context)
-        return any(found.value is value and _read_only_slot(found.slot) for found in self._resolver.slots(call))
+        return self._resolver
+
+    def _nullable(self, value: ast.expr) -> bool:
+        match value:
+            case ast.NamedExpr(value=assigned):
+                return self._nullable_value(assigned)
+            case ast.Name():
+                return any(self._nullable_binding(binding) for binding in self._bindings(value))
+            case ast.Attribute(value=receiver, attr=field):
+                return self._nullable_field(receiver, field)
+            case _:
+                return False
+
+    def _nullable_binding(self, binding: ast.AST) -> bool:
+        resolver = self._resolve()
+        match binding, self.parents.get(binding):
+            case ast.arg(annotation=ast.expr() as annotation), _ if resolver is not None:
+                return nullable_annotation(annotation, resolver.local)
+            case ast.Name(), ast.AnnAssign(target=target, annotation=annotation) if (
+                target is binding and resolver is not None
+            ):
+                return nullable_annotation(annotation, resolver.local)
+            case ast.Name(), ast.Assign(targets=[target], value=assigned) | ast.NamedExpr(
+                target=target, value=assigned
+            ) if target is binding:
+                return self._nullable_value(assigned)
+            case _:
+                return False
+
+    def _nullable_value(self, value: ast.expr) -> bool:
+        resolver = self._resolve()
+        call = value.value if isinstance(value, ast.Await) else value
+        match call:
+            case ast.Constant(value=None):
+                return True
+            case ast.IfExp(body=body, orelse=orelse):
+                return any(isinstance(branch, ast.Constant) and branch.value is None for branch in (body, orelse))
+            case ast.Call(func=ast.Attribute(attr="get"), args=[_], keywords=[]):
+                return True
+            case ast.Call(func=ast.Name() as callee) if resolver is not None:
+                match self._bindings(callee):
+                    case [
+                        ast.FunctionDef(returns=ast.expr() as returns)
+                        | ast.AsyncFunctionDef(returns=ast.expr() as returns)
+                    ]:
+                        return nullable_annotation(returns, resolver.local)
+                    case _:
+                        return False
+            case _:
+                return False
+
+    def _nullable_field(self, receiver: ast.expr, field: str) -> bool:
+        if (resolver := self._resolve()) is None:
+            return False
+        declared = self._declared_class(receiver, resolver.local)
+        if declared is not None and field in _AST_NULLABLE_FIELDS.get(declared, frozenset()):
+            return True
+        model = resolver.value_type(receiver) or self._element_class(receiver, resolver)
+        if model is None:
+            return False
+        return any(
+            isinstance(statement, ast.AnnAssign)
+            and isinstance(statement.target, ast.Name)
+            and statement.target.id == field
+            and nullable_annotation(statement.annotation, model.facts)
+            for statement in model.node.body
+        )
+
+    def _declared_class(self, receiver: ast.expr, facts: AnnotationOrigins) -> str | None:
+        if (annotation := self._declared(receiver)) is None:
+            return None
+        members = [
+            member
+            for member in self._context.annotation_semantics.transparent_members(annotation)
+            if not (isinstance(member, ast.Constant) and member.value is None)
+        ]
+        return facts.qualified(members[0], annotation) if len(members) == 1 else None
+
+    def _declared(self, receiver: ast.expr) -> ast.expr | None:
+        match self._bindings(receiver):
+            case [binding]:
+                pass
+            case _:
+                return None
+        match binding, self.parents.get(binding):
+            case ast.arg(annotation=ast.expr() as annotation), _:
+                return annotation
+            case ast.Name(), ast.AnnAssign(target=target, annotation=annotation) if target is binding:
+                return annotation
+            case _:
+                return None
+
+    def _bindings(self, node: ast.expr) -> Sequence[ast.AST]:
+        if not isinstance(node, ast.Name):
+            return ()
+        provenance = self._context.static_resource_provenance
+        scope = provenance.scope(node)
+        while scope is not None:
+            if found := provenance.bindings.get(scope, {}).get(node.id):
+                return found
+            scope = provenance.scope(scope)
+        return ()
+
+    def _element_class(self, receiver: ast.expr, resolver: _ArgumentResolver) -> ResolvedClass | None:
+        match self._bindings(receiver):
+            case [binding]:
+                pass
+            case _:
+                return None
+        loop = self.parents.get(binding)
+        if not isinstance(loop, ast.For | ast.AsyncFor | ast.comprehension) or loop.target is not binding:
+            return None
+        iterable = self._declared(loop.iter)
+        if not isinstance(iterable, ast.Subscript) or isinstance(iterable.slice, ast.Tuple):
+            return None
+        return resolver.reference(iterable.slice, resolver.local, iterable)
 
 
 def _read_only_slot(slot: _Slot) -> bool:
@@ -248,6 +444,36 @@ def _read_only_slot(slot: _Slot) -> bool:
             pass
     head = annotation.value if isinstance(annotation, ast.Subscript) else annotation
     return slot.facts.qualified(head, slot.annotation) in _READ_ONLY_SLOTS
+
+
+def _none_check(value: ast.expr, reference: ast.expr) -> bool:
+    match value:
+        case (
+            ast.UnaryOp(op=ast.Not(), operand=checked)
+            | ast.Compare(left=checked, ops=[ast.Is() | ast.IsNot()], comparators=[ast.Constant(value=None)])
+        ):
+            pass
+        case ast.Call(func=ast.Name(id="isinstance"), args=[checked, _]):
+            pass
+        case _:
+            checked = value
+    if isinstance(checked, ast.NamedExpr):
+        checked = checked.target
+    return _same_reference(checked, reference)
+
+
+def _same_reference(left: ast.expr, right: ast.expr) -> bool:
+    for _ in range(_MAX_REFERENCE):
+        match left, right:
+            case ast.Name(id=left_name), ast.Name(id=right_name):
+                return left_name == right_name
+            case ast.Attribute(value=left_value, attr=left_attr), ast.Attribute(value=right_value, attr=right_attr) if (
+                left_attr == right_attr
+            ):
+                left, right = left_value, right_value
+            case _:
+                return False
+    return False
 
 
 def _keeps_signature(decorator: ast.expr, names: RuntimeNames) -> bool:
@@ -356,7 +582,7 @@ def _read(node: ast.expr, kind: _ReadOnlyType, reader: _Reader) -> bool:
         ):
             return True
         case ast.Compare():
-            return _membership_or_identity(node, parent)
+            return _membership_or_identity(node, parent) and not reader.narrows_nullable(parent, node)
         case ast.Call(func=callee, args=arguments) if any(argument is node for argument in arguments):
             return _reading_call(callee, reader.names) or reader.forwarded(parent, node)
         case ast.Starred() | ast.keyword(arg=None):
