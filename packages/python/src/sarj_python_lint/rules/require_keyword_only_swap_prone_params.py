@@ -316,9 +316,11 @@ def _is_route_decorator(dec: ast.expr) -> bool:
 
 
 def _swap_prone_annotation(args: ast.arguments) -> _SwapProneGroup | None:
-    params = list(args.args)
+    params = args.args
     if params and params[0].arg in {"self", "cls"}:
         params = params[1:]
+    if len(params) < _MIN_SAME_TYPE:
+        return None
     groups: dict[str, list[str]] = defaultdict(list)
     for p in params:
         if _is_dunder_prefixed(p.arg):

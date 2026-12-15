@@ -138,6 +138,22 @@ class T:
     assert _check(src) == []
 
 
+@pytest.mark.parametrize(
+    ("signature", "expected_count"),
+    [
+        ("source_id: str, /, target_id: str", 0),
+        ("source_id: str, *, target_id: str", 0),
+        ("source_id: str, target_id: str", 1),
+    ],
+)
+def test_method_only_groups_parameters_that_accept_either_call_style(signature: str, expected_count: int) -> None:
+    src = f"""
+class Mover:
+    def move(self, {signature}) -> None: ...
+"""
+    assert len(_check(src)) == expected_count
+
+
 # Negative: non-primitive / non-bare-Name annotations never group.             #
 
 
