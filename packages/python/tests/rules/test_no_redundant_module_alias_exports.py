@@ -108,6 +108,16 @@ def test_reports_each_replacement_in_source_order() -> None:
     assert [(finding.line, finding.col) for finding in diagnostics] == [(3, 1), (4, 1)]
 
 
+def test_reports_normalized_module_replacement_alongside_public_alias() -> None:
+    diagnostics = _check(
+        "from sys import modules as loaded\n"
+        "loaded[__\uff4e\uff41\uff4d\uff45__] = canonical\n"
+        "public_helper = _private_helper\n"
+    )
+
+    assert [(finding.line, finding.col) for finding in diagnostics] == [(2, 1), (3, 1)]
+
+
 @pytest.mark.parametrize(
     "replacement",
     [

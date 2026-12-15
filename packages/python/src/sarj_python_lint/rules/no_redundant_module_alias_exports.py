@@ -139,8 +139,6 @@ class NoRedundantModuleAliasExports(Rule):
         tree = context.tree
         if tree is None:
             return []
-        imports = context.module_imports
-        direct_sys_bindings = _direct_sys_bindings(tree)
         findings = [
             Diagnostic(
                 path=path,
@@ -155,7 +153,8 @@ class NoRedundantModuleAliasExports(Rule):
             for statement in tree.body
             for target, source_name in _public_private_aliases(statement)
         ]
-        if imports.builtin_is_unshadowed("__name__"):
+        direct_sys_bindings: frozenset[str] = _direct_sys_bindings(tree) if "__name__" in signals else frozenset()
+        if direct_sys_bindings and (imports := context.module_imports).builtin_is_unshadowed("__name__"):
             findings.extend(
                 Diagnostic(
                     path=path,
