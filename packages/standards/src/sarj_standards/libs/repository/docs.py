@@ -9,7 +9,9 @@ import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- validates fixed local CLI examples.
 import sys
 import tomllib
-from typing import Final, TypeGuard
+from typing import ClassVar, Final, TypeGuard
+
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from sarj_standards.libs.adoption import launcher, transaction
 from sarj_standards.libs.json_boundary import parse_json
@@ -106,11 +108,12 @@ def _root_readme(
     packages: Sequence[tuple[Path, str, str | None, dict[str, object]]],
 ) -> str:
     standards = packages[0][3]
-    title = _title(_string(standards, "name"))
+    summary = _summary(standards)
+    title = _title(summary.name)
     sections = [
         _GENERATED_SENTINEL,
         f"# {title}",
-        _string(standards, "description"),
+        summary.description,
         (
             "Every repository receives one complete policy, including all 43 library policies. "
             "There is no standard/application selection. Legacy profile fields and preset filenames remain "
@@ -283,13 +286,14 @@ def _package_readme(
     _manifest_path: Path,
     registry: str,
     engine: str | None,
-    metadata: dict[str, object],
+    metadata: Mapping[str, object],
 ) -> str:
-    name = _string(metadata, "name")
+    summary = _summary(metadata)
+    name = summary.name
     sections = [
         _GENERATED_SENTINEL,
         f"# {name}",
-        _string(metadata, "description"),
+        summary.description,
         f"```bash\n{_install_command(name, registry)}\n```",
         _package_usage(name, engine),
         f"[Documentation]({_homepage(metadata)}) · [Source]({_source_url(metadata)})",
@@ -630,11 +634,11 @@ def _package_usage(name: str, engine: str | None) -> str:
 
 def _plugin_readme(root: Path) -> str:
     manifest_path = root / "plugins/sarj-skills/.claude-plugin/plugin.json"
-    metadata = _manifest(manifest_path)
+    summary = _summary(_manifest(manifest_path))
     sections = [
         _GENERATED_SENTINEL,
-        f"# {_title(_string(metadata, 'name'))}",
-        _string(metadata, "description"),
+        f"# {_title(summary.name)}",
+        summary.description,
         f"[Documentation]({_DOCUMENTATION_URL}) · [Source](https://github.com/sarj-ai/code-standards/tree/main/plugins/sarj-skills)",
     ]
     return "\n\n".join(sections) + "\n"
@@ -865,12 +869,19 @@ def _manifest(
     return document
 
 
-def _string(table: dict[str, object], key: str) -> str:
-    value = table.get(key)
-    if not isinstance(value, str) or not value:
-        msg = f"manifest or catalog entry does not declare {key!r}"
-        raise ValueError(msg)
-    return value
+class _PackageSummary(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore", strict=True, str_min_length=1)
+
+    name: str
+    description: str
+
+
+def _summary(metadata: Mapping[str, object]) -> _PackageSummary:
+    try:
+        return _PackageSummary.model_validate(metadata)
+    except ValidationError as exc:
+        msg = f"manifest or catalog entry does not declare {exc.errors()[0]['loc'][0]!r}"
+        raise ValueError(msg) from exc
 
 
 def _title(name: str) -> str:

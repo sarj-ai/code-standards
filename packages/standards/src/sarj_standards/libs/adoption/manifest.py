@@ -9,13 +9,14 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import tomllib
-from typing import TYPE_CHECKING, Final, Literal, assert_never
+from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Literal, assert_never
 
 from packaging.version import InvalidVersion, Version
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
 from sarj_standards._meta import CONFIGS_DIR, TYPESCRIPT_PEERS, __version__
 from sarj_standards.libs.json_boundary import parse_json
+from sarj_standards.libs.result import Failure, Result, Success
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
 
@@ -225,6 +226,22 @@ class _IACOutputOptions(BaseModel):
 class _OutputManifest(BaseModel):
     model_config = ConfigDict(extra="ignore", strict=True, hide_input_in_errors=True)
     iac: _IACOutputOptions = Field(default_factory=_IACOutputOptions)
+
+
+type _DestPath = Annotated[str, StringConstraints(min_length=1, strict=True)]
+type _MobileDestKey = Literal["swift", "kotlin"]
+
+
+class _Destinations(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    python: _DestPath = "."
+    typescript: _DestPath = "."
+
+
+class _MobileDestinations(_Destinations):
+    swift: _DestPath = "."
+    kotlin: _DestPath = "."
 
 
 @dataclass(frozen=True)
@@ -462,7 +479,12 @@ def _load_schema(  # ruff: ignore[too-many-locals] - one validation boundary kee
         raise ValueError(msg)
     profile: Profile = raw_profile
 
-    dest_table = _manifest_table(data, "dest")
+    match _destinations(_MobileDestinations, _manifest_table(data, "dest")):
+        case Success(value=destinations):
+            pass
+        case Failure(error=invalid_key):
+            msg = f"manifest [dest].{invalid_key} must be a non-empty string"
+            raise TypeError(msg)
     verify_table = _manifest_table(data, "verify")
     hooks_table = _manifest_table(data, "hooks")
     exclude_table = _manifest_table(data, "exclude")
@@ -479,10 +501,10 @@ def _load_schema(  # ruff: ignore[too-many-locals] - one validation boundary kee
     return Manifest(
         version=declared,
         configs=names,
-        python_dest=_dest_value(dest_table, "python"),
-        typescript_dest=_dest_value(dest_table, "typescript"),
-        swift_dest=_dest_value(dest_table, "swift", root=root),
-        kotlin_dest=_dest_value(dest_table, "kotlin", root=root),
+        python_dest=destinations.python,
+        typescript_dest=destinations.typescript,
+        swift_dest=_contained_dest(root, "swift", destinations.swift),
+        kotlin_dest=_contained_dest(root, "kotlin", destinations.kotlin),
         profile=profile,
         verify_paths=_verify_paths(root, verify_table),
         hook_manager=hook_manager,
@@ -698,12 +720,11 @@ def _load_schema_less_manifest(  # ruff: ignore[too-many-locals] -- validate the
     if not isinstance(raw_profile, str) or raw_profile not in PROFILES:
         return None
     profile: Profile = raw_profile
-    dest = table_field(data, "dest")
-    try:
-        python_dest = _dest_value(dest, "python")
-        typescript_dest = _dest_value(dest, "typescript")
-    except TypeError:
-        return None
+    match _destinations(_Destinations, table_field(data, "dest")):
+        case Success(value=destinations):
+            python_dest, typescript_dest = destinations.python, destinations.typescript
+        case Failure():
+            return None
     gradual_table = table_field(data, "gradual")
     if "python_baseline" in gradual_table:
         _relative_file(root, gradual_table, "python_baseline")
@@ -993,23 +1014,23 @@ def _exclusion_overrides(
     return tuple(overrides)
 
 
-def _dest_value(table: dict[str, object], key: str, *, root: Path | None = None) -> str:
-    if key not in table:
-        return "."
-    value = table[key]
-    if not isinstance(value, str) or not value:
-        msg = f"manifest [dest].{key} must be a non-empty string"
-        raise TypeError(msg)
-    if root is not None:
-        path = Path(value)
-        if path.is_absolute() or ".." in path.parts:
-            msg = f"manifest [dest].{key} must stay inside the repository root: {value}"
-            raise ValueError(msg)
-        try:
-            (root / path).resolve().relative_to(root.resolve())
-        except (OSError, ValueError) as exc:
-            msg = f"manifest [dest].{key} escapes the repository root: {value}"
-            raise ValueError(msg) from exc
+def _destinations[T: _Destinations](model: type[T], table: Mapping[str, object]) -> Result[T, str]:
+    try:
+        return Success(model.model_validate(table))
+    except ValidationError as exc:
+        return Failure(str(exc.errors()[0]["loc"][0]))
+
+
+def _contained_dest(root: Path, key: _MobileDestKey, value: str) -> str:
+    path = Path(value)
+    if path.is_absolute() or ".." in path.parts:
+        msg = f"manifest [dest].{key} must stay inside the repository root: {value}"
+        raise ValueError(msg)
+    try:
+        (root / path).resolve().relative_to(root.resolve())
+    except (OSError, ValueError) as exc:
+        msg = f"manifest [dest].{key} escapes the repository root: {value}"
+        raise ValueError(msg) from exc
     return value
 
 

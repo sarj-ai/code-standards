@@ -22,11 +22,11 @@ import threading
 from time import monotonic
 import tokenize
 import tomllib
-from typing import TYPE_CHECKING, ClassVar, Final, Literal, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Literal, NamedTuple, Protocol
 import zipfile
 
 from pathspec import PathSpec
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictInt, StringConstraints
 from sarj_rule_contracts import RuleEngine, RuleSelection
 import yaml
 
@@ -293,6 +293,100 @@ class _BasedPyrightReport(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
 
     general_diagnostics: tuple[_BasedPyrightDiagnostic, ...] = Field(alias="generalDiagnostics")
+
+
+type _ProtocolText = Annotated[str, StringConstraints(min_length=1, strict=True)]
+type _ProtocolOptionalText = Annotated[str | None, Field(strict=True)]
+type _ProtocolLine = Annotated[int, Field(ge=1, strict=True)]
+
+
+class _ProtocolRecord(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+
+class _RuffLocation(_ProtocolRecord):
+    row: StrictInt
+    column: StrictInt
+
+
+class _RuffDiagnostic(_ProtocolRecord):
+    filename: _ProtocolText
+    location: _RuffLocation
+    end_location: _RuffLocation
+    code: _ProtocolOptionalText = None
+    name: _ProtocolOptionalText = None
+    message: _ProtocolText
+    url: _ProtocolOptionalText = None
+
+
+class _SwiftLintDiagnostic(_ProtocolRecord):
+    file: _ProtocolText
+    line: _ProtocolLine
+    character: _ProtocolLine | None = None
+    rule_id: _ProtocolText
+    severity: _ProtocolText
+    reason: _ProtocolText
+
+
+class _KtlintDiagnostic(_ProtocolRecord):
+    line: _ProtocolLine
+    column: _ProtocolLine = 1
+    rule: _ProtocolOptionalText = None
+    rule_id: _ProtocolOptionalText = Field(default=None, alias="ruleId")
+    message: _ProtocolOptionalText = None
+    detail: _ProtocolOptionalText = None
+
+
+class _KtlintFileResult(_ProtocolRecord):
+    file: _ProtocolOptionalText = None
+    file_path: _ProtocolOptionalText = Field(default=None, alias="filePath")
+    errors: tuple[_KtlintDiagnostic, ...] | None = None
+
+
+class _MobsfscanStart(_ProtocolRecord):
+    line: _ProtocolLine = 1
+    col: _ProtocolLine = 1
+
+
+class _MobsfscanExtra(_ProtocolRecord):
+    severity: _ProtocolText
+    message: _ProtocolText
+
+
+class _MobsfscanResult(_ProtocolRecord):
+    check_id: _ProtocolText
+    path: _ProtocolText
+    start: _MobsfscanStart
+    extra: _MobsfscanExtra
+
+
+class _SarifMessage(_ProtocolRecord):
+    text: _ProtocolText
+
+
+class _SarifArtifactLocation(_ProtocolRecord):
+    uri: _ProtocolText
+
+
+class _SarifRegion(_ProtocolRecord):
+    start_line: _ProtocolLine = Field(default=1, alias="startLine")
+    start_column: _ProtocolLine = Field(default=1, alias="startColumn")
+
+
+class _SarifPhysicalLocation(_ProtocolRecord):
+    artifact_location: _SarifArtifactLocation = Field(alias="artifactLocation")
+    region: _SarifRegion
+
+
+class _SarifLocation(_ProtocolRecord):
+    physical_location: _SarifPhysicalLocation = Field(alias="physicalLocation")
+
+
+class _SarifResult(_ProtocolRecord):
+    rule_id: _ProtocolText = Field(alias="ruleId")
+    message: _SarifMessage
+    level: Literal["error", "warning", "note", "none"] | None = None
+    locations: Annotated[tuple[_SarifLocation, ...], Field(min_length=1)]
 
 
 class _ExternalSeverity(StrEnum):
@@ -2630,19 +2724,19 @@ def parse_ruff(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
     documents: dict[Path, SourceDocument | None] = {}
     diagnostics: list[Diagnostic] = []
     for value in values:
-        item = _table(value, "Ruff diagnostic")
-        path = _path(item, "filename", root)
-        start = _one_based_position(_table(item.get("location"), "Ruff location"), path, documents)
-        end_value = item.get("end_location")
-        end = _one_based_position(_table(end_value, "Ruff end location"), path, documents)
-        code_value = item.get("code")
-        code = code_value if isinstance(code_value, str) and code_value else _text(item, "name")
-        url_value = item.get("url")
-        help_url = url_value if isinstance(url_value, str) else None
+        item = _RuffDiagnostic.model_validate(value)
+        path = _reported_path(item.filename, root)
+        start = _one_based_position(item.location.row, item.location.column, path, documents)
+        end = _one_based_position(item.end_location.row, item.end_location.column, path, documents)
+        code = item.code or item.name
+        if not code:
+            msg = "name must be a non-empty string"
+            raise TypeError(msg)
+        help_url = item.url
         diagnostics.append(
             Diagnostic(
                 code,
-                redact_message(_text(item, "message"), root),
+                redact_message(item.message, root),
                 Severity.ERROR,
                 "ruff",
                 Location(_relative(path, root), region=Region(start, end)),
@@ -2663,7 +2757,7 @@ def parse_deptry(payload: str, *, root: Path, project: Path | None = None) -> tu
         path = ((project or root) / _github_command_unescape(match.group("file"))).resolve()
         line = int(match.group("line"))
         column = int(match.group("column") or "1")
-        position = _one_based_position({"row": line, "column": column}, path, documents)
+        position = _one_based_position(line, column, path, documents)
         code = match.group("code")
         diagnostics.append(
             Diagnostic(
@@ -2705,11 +2799,7 @@ def parse_swiftformat(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
             msg = f"unsupported SwiftFormat diagnostic: {line!r}"
             raise ValueError(msg)
         path = _reported_path(match.group("file"), root)
-        position = _one_based_position(
-            {"row": int(match.group("line")), "column": int(match.group("column") or "1")},
-            path,
-            documents,
-        )
+        position = _one_based_position(int(match.group("line")), int(match.group("column") or "1"), path, documents)
         rule = match.group("rule") or "format"
         diagnostics.append(
             Diagnostic(
@@ -2729,13 +2819,11 @@ def parse_swiftlint(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
     documents: dict[Path, SourceDocument | None] = {}
     diagnostics: list[Diagnostic] = []
     for value in values:
-        item = _table(value, "SwiftLint diagnostic")
-        path = _reported_path(_text(item, "file"), root)
-        line = _positive_int(item, "line")
-        column = 1 if item.get("character") is None else _positive_int(item, "character")
-        position = _one_based_position({"row": line, "column": column}, path, documents)
-        rule = _text(item, "rule_id")
-        raw_severity = _text(item, "severity").casefold()
+        item = _SwiftLintDiagnostic.model_validate(value)
+        path = _reported_path(item.file, root)
+        position = _one_based_position(item.line, item.character or 1, path, documents)
+        rule = item.rule_id
+        raw_severity = item.severity.casefold()
         try:
             severity_value = _ExternalSeverity(raw_severity)
         except ValueError as exc:
@@ -2752,7 +2840,7 @@ def parse_swiftlint(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
         diagnostics.append(
             Diagnostic(
                 rule,
-                redact_message(_text(item, "reason"), root),
+                redact_message(item.reason, root),
                 severity,
                 "swiftlint",
                 Location(_relative(path, root), position=position),
@@ -2762,31 +2850,24 @@ def parse_swiftlint(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
     return tuple(diagnostics)
 
 
-def parse_ktlint(  # ruff: ignore[too-many-locals] -- protocol normalization keeps every untyped field explicit.
-    payload: str, *, root: Path
-) -> tuple[Diagnostic, ...]:
+def parse_ktlint(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
     decoded = _loads(payload)
     records = _array(decoded, "ktlint output")
     documents: dict[Path, SourceDocument | None] = {}
     diagnostics: list[Diagnostic] = []
     for record in records:
-        result = _table(record, "ktlint file result")
-        path_value = result.get("file") or result.get("filePath")
-        if not isinstance(path_value, str) or not path_value:
+        result = _KtlintFileResult.model_validate(record)
+        path_value = result.file or result.file_path
+        if not path_value:
             msg = "ktlint file result must contain file or filePath"
             raise TypeError(msg)
         path = _reported_path(path_value, root)
-        raw_errors = result.get("errors")
-        errors = _array(raw_errors, "ktlint errors") if raw_errors is not None else (result,)
-        for raw_error in errors:
-            item = _table(raw_error, "ktlint diagnostic")
-            line = _positive_int(item, "line")
-            column = _positive_int(item, "column", default=1)
-            position = _one_based_position({"row": line, "column": column}, path, documents)
-            rule_value = item.get("rule") or item.get("ruleId")
-            rule = rule_value if isinstance(rule_value, str) and rule_value else "ktlint"
-            message_value = item.get("message") or item.get("detail")
-            if not isinstance(message_value, str) or not message_value:
+        errors = result.errors if result.errors is not None else (_KtlintDiagnostic.model_validate(record),)
+        for item in errors:
+            position = _one_based_position(item.line, item.column, path, documents)
+            rule = item.rule or item.rule_id or "ktlint"
+            message_value = item.message or item.detail
+            if not message_value:
                 msg = "ktlint diagnostic must contain a message"
                 raise TypeError(msg)
             diagnostics.append(
@@ -2802,9 +2883,7 @@ def parse_ktlint(  # ruff: ignore[too-many-locals] -- protocol normalization kee
     return tuple(diagnostics)
 
 
-def parse_mobsfscan(  # ruff: ignore[too-many-locals] -- protocol normalization keeps untyped fields explicit.
-    payload: str, *, root: Path, expected_paths: Sequence[str] | None = None
-) -> tuple[Diagnostic, ...]:
+def parse_mobsfscan(payload: str, *, root: Path, expected_paths: Sequence[str] | None = None) -> tuple[Diagnostic, ...]:
     report = _JsonToolReport.model_validate_json(payload, strict=True).root
     errors = _array(report.get("errors", []), "mobsfscan errors")
     if expected_paths is not None:
@@ -2818,15 +2897,11 @@ def parse_mobsfscan(  # ruff: ignore[too-many-locals] -- protocol normalization 
     documents: dict[Path, SourceDocument | None] = {}
     diagnostics: list[Diagnostic] = []
     for raw_result in _array(report.get("results"), "mobsfscan results"):
-        result = _table(raw_result, "mobsfscan result")
-        rule = _text(result, "check_id")
-        path = _reported_path(_text(result, "path"), root)
-        start = _table(result.get("start"), "mobsfscan start")
-        line = _positive_int(start, "line", default=1)
-        column = _positive_int(start, "col", default=1)
-        position = _one_based_position({"row": line, "column": column}, path, documents)
-        extra = _table(result.get("extra"), "mobsfscan extra")
-        severity_value = _text(extra, "severity")
+        result = _MobsfscanResult.model_validate(raw_result)
+        rule = result.check_id
+        path = _reported_path(result.path, root)
+        position = _one_based_position(result.start.line, result.start.col, path, documents)
+        severity_value = result.extra.severity
         match severity_value:
             case "ERROR":
                 severity = Severity.ERROR
@@ -2838,7 +2913,7 @@ def parse_mobsfscan(  # ruff: ignore[too-many-locals] -- protocol normalization 
         diagnostics.append(
             Diagnostic(
                 rule,
-                redact_message(_text(extra, "message"), root),
+                redact_message(result.extra.message, root),
                 severity,
                 "mobsfscan",
                 Location(_relative(path, root), position=position),
@@ -2868,38 +2943,20 @@ def _is_tolerated_swift_partial_parsing(value: object) -> bool:
     )
 
 
-def parse_sarif(  # ruff: ignore[too-many-locals] -- protocol normalization keeps SARIF containment explicit.
-    payload: str, *, root: Path
-) -> tuple[Diagnostic, ...]:
+def parse_sarif(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
     report = _JsonToolReport.model_validate_json(payload, strict=True).root
     diagnostics: list[Diagnostic] = []
     documents: dict[Path, SourceDocument | None] = {}
     for raw_run in _array(report.get("runs"), "SARIF runs"):
         run = _table(raw_run, "SARIF run")
         for raw_result in _array(run.get("results", []), "SARIF results"):
-            result = _table(raw_result, "SARIF result")
-            rule = _text(result, "ruleId")
-            message_table = _table(result.get("message"), "SARIF message")
-            message = _text(message_table, "text")
-            level = result.get("level")
-            if level == "error":
-                severity = Severity.ERROR
-            elif level in {None, "warning", "note", "none"}:
-                severity = Severity.WARNING
-            else:
-                msg = f"unsupported SARIF severity: {level!r}"
-                raise ValueError(msg)
-            locations = _array(result.get("locations"), "SARIF locations")
-            if not locations:
-                msg = "SARIF result must contain at least one location"
-                raise ValueError(msg)
-            physical = _table(_table(locations[0], "SARIF location").get("physicalLocation"), "SARIF physical location")
-            artifact = _table(physical.get("artifactLocation"), "SARIF artifact location")
-            path = _reported_path(_text(artifact, "uri"), root)
-            region = _table(physical.get("region"), "SARIF region")
-            line = _positive_int(region, "startLine", default=1)
-            column = _positive_int(region, "startColumn", default=1)
-            position = _one_based_position({"row": line, "column": column}, path, documents)
+            result = _SarifResult.model_validate(raw_result)
+            rule = result.rule_id
+            message = result.message.text
+            severity = Severity.ERROR if result.level == "error" else Severity.WARNING
+            physical = result.locations[0].physical_location
+            path = _reported_path(physical.artifact_location.uri, root)
+            position = _one_based_position(physical.region.start_line, physical.region.start_column, path, documents)
             diagnostics.append(
                 Diagnostic(
                     rule,
@@ -2998,8 +3055,8 @@ def parse_shellcheck(
         severity = (
             Severity.ERROR if level is _ShellCheckLevel.ERROR or rule in SHELLCHECK_ERROR_RULES else Severity.WARNING
         )
-        start = _one_based_position({"row": item.line, "column": item.column}, path, documents)
-        end = _one_based_position({"row": item.end_line, "column": item.end_column}, path, documents)
+        start = _one_based_position(item.line, item.column, path, documents)
+        end = _one_based_position(item.end_line, item.end_column, path, documents)
         if (end.line, end.character) < (start.line, start.character):
             msg = "ShellCheck diagnostic end precedes its start"
             raise ValueError(msg)
@@ -3070,16 +3127,9 @@ def _react_doctor_location(
         return Location(relative_path, position=Position(position.line, position.character, position.byte_offset))
     if item.line == 0 or item.column == 0:
         return Location(relative_path)
-    start = _one_based_position(
-        {"row": item.line, "column": item.column},
-        path,
-        documents,
-    )
+    start = _one_based_position(item.line, item.column, path, documents)
     if item.end_line is not None and item.end_column is not None:
-        try:
-            end = _one_based_position({"row": item.end_line, "column": item.end_column}, path, documents)
-        except ValueError:
-            end = None
+        end = _document(path, documents).point(line=item.end_line, column=item.end_column)
         if end is not None and (end.line, end.character) >= (start.line, start.character):
             return Location(relative_path, region=Region(start, end))
     return Location(relative_path, position=start)
@@ -3278,34 +3328,6 @@ def _array(
     return list(value)
 
 
-def _text(table: dict[str, object], key: str) -> str:
-    value = table.get(key)
-    if not isinstance(value, str) or not value:
-        msg = f"{key} must be a non-empty string"
-        raise TypeError(msg)
-    return value
-
-
-def _integer(table: dict[str, object], key: str) -> int:
-    value = table.get(key)
-    if type(value) is not int:
-        msg = f"{key} must be an integer"
-        raise TypeError(msg)
-    return value
-
-
-def _positive_int(table: dict[str, object], key: str, *, default: int | None = None) -> int:
-    value = table.get(key, default)
-    if type(value) is not int or value < 1:
-        msg = f"{key} must be a positive integer"
-        raise TypeError(msg)
-    return value
-
-
-def _path(table: dict[str, object], key: str, root: Path) -> Path:
-    return _reported_path(_text(table, key), root)
-
-
 def _reported_path(value: str, root: Path) -> Path:
     path = Path(value)
     resolved = (path if path.is_absolute() else root / path).resolve()
@@ -3328,8 +3350,8 @@ def _document(path: Path, cache: dict[Path, SourceDocument | None]) -> SourceDoc
     return document
 
 
-def _one_based_position(value: dict[str, object], path: Path, cache: dict[Path, SourceDocument | None]) -> Position:
-    position = _document(path, cache).point(line=_integer(value, "row"), column=_integer(value, "column"))
+def _one_based_position(line: int, column: int, path: Path, cache: dict[Path, SourceDocument | None]) -> Position:
+    position = _document(path, cache).point(line=line, column=column)
     if position is None:
         msg = "analyzer position is outside source"
         raise ValueError(msg)
@@ -3340,14 +3362,6 @@ def _basedpyright_position(
     value: _BasedPyrightPosition, path: Path, cache: dict[Path, SourceDocument | None]
 ) -> Position:
     position = _document(path, cache).utf16_point(line=value.line, character=value.character)
-    if position is None:
-        msg = "analyzer position is outside source"
-        raise ValueError(msg)
-    return position
-
-
-def _zero_based_position(value: dict[str, object], path: Path, cache: dict[Path, SourceDocument | None]) -> Position:
-    position = _document(path, cache).utf16_point(line=_integer(value, "line"), character=_integer(value, "character"))
     if position is None:
         msg = "analyzer position is outside source"
         raise ValueError(msg)

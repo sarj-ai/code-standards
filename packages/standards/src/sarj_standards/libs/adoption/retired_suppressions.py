@@ -23,7 +23,7 @@ from .configs import LEGACY_ESLINT_SUPPRESSIONS, OXLINT_SUPPRESSIONS, TYPESCRIPT
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence, Set as AbstractSet
 
 
 _CODE_SOURCE_SUFFIXES: Final = frozenset({".hcl", ".py", ".pyi", ".tf", ".tfvars", *SHELL_SCRIPT_SUFFIXES})
@@ -339,7 +339,7 @@ def _without_retired_file_selector_budgets(document: _JsonObject, removed: set[s
     return _JsonObject({**document.values, "files": _JsonObject({**files.values, "selectors": _JsonObject(kept)})})
 
 
-def _without_keys(document: _JsonObject, keys: set[str]) -> _JsonObject:
+def _without_keys(document: _JsonObject, keys: AbstractSet[str]) -> _JsonObject:
     return _JsonObject({key: value for key, value in document.values.items() if key not in keys})
 
 

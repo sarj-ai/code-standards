@@ -8,9 +8,9 @@ import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed local build commands generate the committed catalog.
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Annotated, Final, Protocol, TypeGuard
+from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Protocol, TypeGuard
 
-from pydantic import ConfigDict, RootModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictStr, StringConstraints, ValidationError
 
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.repository import rule_inventory_artifact
@@ -83,6 +83,17 @@ _PROCESS_TIMEOUT: Final = timedelta(seconds=120)
 
 class _RuntimeImports(RootModel[list[Annotated[str, StringConstraints(pattern=r"\S")]]]):
     model_config = ConfigDict(strict=True)
+
+
+class _TypeScriptStringLists(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+    languages: tuple[StrictStr, ...]
+    aliases: tuple[StrictStr, ...]
+    limitations: tuple[StrictStr, ...]
+    file_patterns: tuple[StrictStr, ...] = Field(alias="filePatterns")
+    message_ids: tuple[StrictStr, ...] = Field(alias="messageIds")
+    references: tuple[StrictStr, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -350,6 +361,7 @@ def _typescript_spec(value: object) -> RuleSpec:
     if requires_info is not None and not isinstance(requires_info, bool):
         msg = "TypeScript type-information requirement must be a bool or null"
         raise TypeError(msg)
+    lists = _string_lists(value)
     return TypeScriptRuleSpec(
         engine=RuleEngine.OXLINT,
         rule_id=RuleId(_value_from_dict(value, "ruleId")),
@@ -359,14 +371,14 @@ def _typescript_spec(value: object) -> RuleSpec:
         remediation=_value_from_dict(value, "remediation"),
         category=RuleCategory(_value_from_dict(value, "category")),
         default_level=DefaultLevel(_value_from_dict(value, "defaultLevel")),
-        languages=frozenset(Language(item) for item in _string_list(value, "languages")),
+        languages=frozenset(Language(item) for item in lists.languages),
         autofix=AutofixPolicy(_value_from_dict(value, "autofix")),
-        aliases=tuple(_string_list(value, "aliases")),
-        limitations=tuple(_string_list(value, "limitations")),
-        file_patterns=tuple(_string_list(value, "filePatterns")),
-        message_ids=tuple(MessageId(item) for item in _string_list(value, "messageIds")),
+        aliases=lists.aliases,
+        limitations=lists.limitations,
+        file_patterns=lists.file_patterns,
+        message_ids=tuple(MessageId(item) for item in lists.message_ids),
         options_schema=None if options is None else json.dumps(options, separators=(",", ":"), sort_keys=True),
-        references=tuple(_string_list(value, "references")),
+        references=lists.references,
         since=since,
         requires_type_information=requires_info,
         runtime_imports=frozenset(_RuntimeImports.model_validate(value.get("runtimeImports", [])).root),
@@ -382,12 +394,12 @@ def _value_from_dict(value: Mapping[str, object], name: str) -> str:
     return item
 
 
-def _string_list(value: dict[str, object], name: str) -> list[str]:
-    item = value.get(name)
-    if not _is_array(item) or not all(isinstance(entry, str) for entry in item):
-        msg = f"TypeScript public metadata has invalid {name}"
-        raise ValueError(msg)
-    return [entry for entry in item if isinstance(entry, str)]
+def _string_lists(value: Mapping[str, object]) -> _TypeScriptStringLists:
+    try:
+        return _TypeScriptStringLists.model_validate(value)
+    except ValidationError as exc:
+        msg = f"TypeScript public metadata has invalid {exc.errors()[0]['loc'][0]}"
+        raise ValueError(msg) from exc
 
 
 def _object(value: object) -> dict[str, object]:
