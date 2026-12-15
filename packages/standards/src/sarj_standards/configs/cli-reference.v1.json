@@ -989,7 +989,7 @@
               ],
               "repeatable": true,
               "required": false,
-              "summary": "paths to analyze (default: the whole repository)"
+              "summary": "paths to analyze; only their baseline rows are replaced (default: the whole repository)"
             }
           ],
           "path": [
@@ -3418,6 +3418,6 @@
   },
   "program": "code-standards",
   "schemaVersion": 1,
-  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.632.0).",
-  "version": "9.632.0"
+  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.633.0).",
+  "version": "9.633.0"
 }

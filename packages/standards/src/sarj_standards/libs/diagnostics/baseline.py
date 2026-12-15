@@ -525,22 +525,24 @@ def merge_scoped(
     path: Path,
     diagnostics: Iterable[Diagnostic],
     *,
-    selectors: Iterable[str],
+    selectors: Iterable[str] = (),
+    paths: Iterable[str] = (),
     bundle_version: str,
     consumer_base_sha: str,
     catalog_digest: str,
 ) -> str:
     selected = frozenset(selectors)
-    if not selected:
-        msg = "a scoped baseline merge requires at least one promoted selector"
+    scope = frozenset(paths)
+    if not selected and not scope:
+        msg = "a scoped baseline merge requires at least one promoted selector or analyzed path"
         raise ValueError(msg)
     document = _load_document(path)
     preserved = [
         entry
         for value in document.entries
-        if not _entry_selected(entry := _string_object_dict(value, label="diagnostic baseline entry"), selected)
+        if not _entry_replaced(entry := _string_object_dict(value, label="diagnostic baseline entry"), selected, scope)
     ]
-    replacement = [entry for entry in _diagnostic_entries(diagnostics) if _entry_selected(entry, selected)]
+    replacement = [entry for entry in _diagnostic_entries(diagnostics) if _entry_replaced(entry, selected, scope)]
     combined = sorted((*preserved, *replacement), key=itemgetter("source", "ruleId", "path", "fingerprint"))
     payload: dict[str, object] = {
         "schemaVersion": SCHEMA_VERSION,
@@ -650,6 +652,15 @@ def _entry_selected(entry: Mapping[str, object], selectors: frozenset[str]) -> b
         and isinstance(rule_id, str)
         and (rule_id in selectors or f"{source}:*" in selectors or f"{source}:{rule_id}" in selectors)
     )
+
+
+def _entry_replaced(entry: Mapping[str, object], selectors: frozenset[str], scope: frozenset[str]) -> bool:
+    path = entry.get("path")
+    in_scope = not scope or (
+        isinstance(path, str)
+        and any(prefix in {"", "."} or path == prefix or path.startswith(f"{prefix}/") for prefix in scope)
+    )
+    return in_scope and (not selectors or _entry_selected(entry, selectors))
 
 
 def provenance_only_change(before: bytes, after: bytes) -> bool:
