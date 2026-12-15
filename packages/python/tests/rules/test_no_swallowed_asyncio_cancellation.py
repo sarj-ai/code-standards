@@ -181,6 +181,107 @@ def test_cleanup_finalizer_preserves_warning() -> None:
     assert len(NoSwallowedAsyncioCancellation().check(Path("worker.py"), source)) == 1
 
 
+_DEFERRED_LOOP = """\
+import asyncio as aio
+
+async def worker(owned):
+    saved: aio.CancelledError | None = None
+    while not owned.done():
+        try:
+            await aio.wait((owned,))
+        except aio.CancelledError as caught:
+            saved = caught
+"""
+
+_RESULT_TAIL = """\
+if saved is None:
+    return owned.result()
+raise saved from owned.exception()
+"""
+
+_SETTLEMENT_TAIL = """\
+failure = owned.exception()
+if failure is not None:
+    if not isinstance(failure, Exception):
+        raise failure
+    if saved is not None:
+        raise saved from None
+    return
+if saved is not None:
+    raise saved
+"""
+
+
+@pytest.mark.parametrize("tail", [_RESULT_TAIL, _SETTLEMENT_TAIL], ids=["result", "settlement"])
+def test_deferred_cancellation_preserves_saved_exception(tail: str) -> None:
+    source = _DEFERRED_LOOP + indent(tail, "    ")
+    assert not NoSwallowedAsyncioCancellation().check(Path("worker.py"), source)
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        _RESULT_TAIL.replace("raise saved from owned.exception()", "return None"),
+        _RESULT_TAIL.replace("raise saved from owned.exception()", "raise RuntimeError"),
+        _RESULT_TAIL.replace("saved is None", "saved == None"),
+        _SETTLEMENT_TAIL.removesuffix("if saved is not None:\n    raise saved\n"),
+        _SETTLEMENT_TAIL.replace("    if saved is not None:\n        raise saved from None\n", ""),
+        _SETTLEMENT_TAIL.replace("raise saved from None", "raise failure"),
+        "if premature:\n    return None\n" + _RESULT_TAIL,
+        "if premature:\n    saved = None\n" + _RESULT_TAIL,
+        "def clear():\n    nonlocal saved\n    saved = None\nclear()\n" + _RESULT_TAIL,
+        "def decoy():\n    raise saved\n",
+        "if False:\n    raise saved\n",
+        "yield None\n" + _RESULT_TAIL.replace("return owned.result()", "return"),
+    ],
+    ids=[
+        "missing-result-raise",
+        "unrelated-exception",
+        "equality-guard",
+        "missing-success-raise",
+        "missing-failure-raise",
+        "failure-replaces-cancellation",
+        "early-return",
+        "reassigned",
+        "mutated-by-closure",
+        "nested-raise",
+        "unreachable-raise",
+        "yield-after-capture",
+    ],
+)
+def test_unproven_deferred_cancellation_tail_remains_advisory(tail: str) -> None:
+    source = _DEFERRED_LOOP + indent(tail, "    ")
+    findings = NoSwallowedAsyncioCancellation().check(Path("worker.py"), source)
+    assert [(item.line, item.severity) for item in findings] == [(8, Severity.WARNING)]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (" = None", " = RuntimeError()"),
+        ("    saved: aio.CancelledError | None = None", "    global saved\n    saved = None"),
+        ("saved = caught", "saved = other"),
+        ("saved = caught", "saved = caught\n            return None"),
+        ("    while not owned.done():", "    while not owned.done():\n        if ready:\n            break"),
+        ("            saved = caught", "            saved = caught\n    else:\n        return None"),
+        ("import asyncio as aio", "import asyncio as aio\naio.CancelledError = Replacement"),
+    ],
+    ids=[
+        "non-none-initializer",
+        "global-binding",
+        "different-exception",
+        "return-in-handler",
+        "break-in-loop",
+        "loop-else",
+        "replaced-cancellation-class",
+    ],
+)
+def test_unproven_deferred_cancellation_capture_remains_advisory(old: str, new: str) -> None:
+    source = _DEFERRED_LOOP.replace(old, new) + indent(_RESULT_TAIL, "    ")
+    findings = NoSwallowedAsyncioCancellation().check(Path("worker.py"), source)
+    assert [item.severity for item in findings] == [Severity.WARNING]
+
+
 def test_generated_header_is_excluded() -> None:
     source = "# @generated\n" + _source("pass")
     assert not NoSwallowedAsyncioCancellation().check(Path("worker.py"), source)
