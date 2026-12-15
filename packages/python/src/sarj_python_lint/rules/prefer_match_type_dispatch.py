@@ -84,7 +84,6 @@ class _ReviewEvidence:
     contracts: DeclaredContracts
     local_classes: frozenset[str]
     unsafe_bindings: frozenset[str]
-    units: dict[Path, _ReviewUnit]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1108,7 +1107,8 @@ def _review_dispatch_findings(
     unsafe_bindings: frozenset[str],
     existing: Sequence[Diagnostic],
 ) -> list[Diagnostic]:
-    evidence = _ReviewEvidence(context.imports, DeclaredContracts(context), local_classes, unsafe_bindings, {})
+    evidence = _ReviewEvidence(context.imports, DeclaredContracts(context), local_classes, unsafe_bindings)
+    units: dict[Path, _ReviewUnit] = {}
     used = {item.line for item in existing}
     findings = [
         Diagnostic(
@@ -1124,7 +1124,7 @@ def _review_dispatch_findings(
         if _single_presence_match(node, context, evidence)
     ]
     for candidates in _review_sequences(context, used):
-        branches = _review_dispatch_proven(candidates, evidence)
+        branches = _review_dispatch_proven(candidates, evidence, units)
         if branches is None:
             continue
         used.update(branch.lineno for branch in branches)
@@ -1230,13 +1230,15 @@ def _review_block(statements: list[ast.stmt], used: set[int], expanded: set[int]
             yield branches
 
 
-def _review_dispatch_proven(branches: Iterable[ast.If], evidence: _ReviewEvidence) -> list[ast.If] | None:
+def _review_dispatch_proven(
+    branches: Iterable[ast.If], evidence: _ReviewEvidence, units: dict[Path, _ReviewUnit]
+) -> list[ast.If] | None:
     proven: list[ast.If] = []
     subject: str | None = None
     seen: set[str] = set()
     has_model_or_enum = False
     for node in branches:
-        branch = _review_branch(node, evidence)
+        branch = _review_branch(node, evidence, units)
         if branch is None or (subject is not None and branch.subject != subject) or not seen.isdisjoint(branch.types):
             return None
         subject = branch.subject
@@ -1267,7 +1269,7 @@ def _review_branches(statements: Sequence[ast.stmt], index: int) -> Iterator[ast
             return
 
 
-def _review_branch(node: ast.If, evidence: _ReviewEvidence) -> _ReviewBranch | None:
+def _review_branch(node: ast.If, evidence: _ReviewEvidence, units: dict[Path, _ReviewUnit]) -> _ReviewBranch | None:
     test = node.test
     match test:
         case ast.Call(func=ast.Name(id="isinstance"), args=[ast.Name(id=subject), kind], keywords=[]):
@@ -1279,12 +1281,12 @@ def _review_branch(node: ast.If, evidence: _ReviewEvidence) -> _ReviewBranch | N
     if not isinstance(kind, ast.Name | ast.Attribute):
         return None
     model = evidence.contracts.class_type(kind, at=test)
-    if model is None or not _review_ancestry_proven(model, evidence):
+    if model is None or not _review_ancestry_proven(model, evidence, units):
         return None
     return _ReviewBranch(subject, frozenset({f"{model.unit.module}.{model.declaration.name}"}), model_or_enum=True)
 
 
-def _review_ancestry_proven(model: DeclaredClass, evidence: _ReviewEvidence) -> bool:
+def _review_ancestry_proven(model: DeclaredClass, evidence: _ReviewEvidence, units: dict[Path, _ReviewUnit]) -> bool:
     pending = [(model, False)]
     active: set[ast.ClassDef] = set()
     completed: set[ast.ClassDef] = set()
@@ -1298,10 +1300,7 @@ def _review_ancestry_proven(model: DeclaredClass, evidence: _ReviewEvidence) -> 
             continue
         if declaration in completed:
             continue
-        if declaration in active:
-            return False
-        unit = _review_unit(current, evidence)
-        if unit is None:
+        if declaration in active or (unit := _review_unit(current, units)) is None:
             return False
         active.add(declaration)
         pending.append((current, True))
@@ -1315,14 +1314,14 @@ def _review_ancestry_proven(model: DeclaredClass, evidence: _ReviewEvidence) -> 
     return inherited
 
 
-def _review_unit(model: DeclaredClass, evidence: _ReviewEvidence) -> _ReviewUnit | None:
+def _review_unit(model: DeclaredClass, units: dict[Path, _ReviewUnit]) -> _ReviewUnit | None:
     if model.unit.tree is None:
         return None
-    unit = evidence.units.get(model.unit.path)
+    unit = units.get(model.unit.path)
     if unit is None:
         imports = ImportIndex.from_tree(model.unit.tree, module_scope_only=True)
         unit = _ReviewUnit(imports, _namespace_mutations(tuple(ast.walk(model.unit.tree)), imports))
-        evidence.units[model.unit.path] = unit
+        units[model.unit.path] = unit
     return unit
 
 

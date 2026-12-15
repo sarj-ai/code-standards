@@ -15,6 +15,8 @@ from .models import Position, Region
 if TYPE_CHECKING:
     from typing import Self
 
+    from pydantic import NonNegativeInt
+
 
 _UTF16_ASTRAL_START = 0x10000
 
@@ -31,8 +33,7 @@ class _CoordinateIndex:
     text: str
     lines: tuple[str, ...]
     line_byte_offsets: tuple[int, ...]
-    byte_length: int
-    utf16_indexes: dict[int, _Utf16Index] = field(default_factory=dict, repr=False, compare=False)
+    byte_length: NonNegativeInt
 
     @classmethod
     def build(cls, text: str) -> Self:
@@ -52,6 +53,7 @@ class SourceDocument:
     path: Path
     text: str
     _index: _CoordinateIndex = field(init=False, repr=False, compare=False)
+    _utf16_indexes: dict[int, _Utf16Index] = field(init=False, default_factory=dict, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self._index = _CoordinateIndex.build(self.text)
@@ -62,6 +64,7 @@ class SourceDocument:
         if index.text is not text:
             index = _CoordinateIndex.build(text)
             self._index = index
+            self._utf16_indexes = {}
         return index
 
     @classmethod
@@ -108,10 +111,10 @@ class SourceDocument:
                 byte_offset=document.line_byte_offsets[line] + character,
             )
         content = source_line.rstrip("\r\n")
-        index = document.utf16_indexes.get(line)
+        index = self._utf16_indexes.get(line)
         if index is None:
             index = self._build_utf16_index(content)
-            document.utf16_indexes[line] = index
+            self._utf16_indexes[line] = index
         starts, ends, unit_extras, byte_extras = index
         event_index = bisect_right(ends, character)
         if event_index < len(starts) and starts[event_index] < character < ends[event_index]:
