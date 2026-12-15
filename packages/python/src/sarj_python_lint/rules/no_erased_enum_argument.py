@@ -1,8 +1,11 @@
 import ast
 from dataclasses import dataclass
+from itertools import chain
+from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -13,17 +16,17 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._enum_declarations import class_enum_members
 from sarj_python_lint.rules._enum_resolver import MAX_DEPTH, ClassResolver, ResolvedClass
 from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
-    from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
-    from sarj_python_lint.rules._project_index import SymbolRef
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -40,6 +43,7 @@ _RECORD_BASES: Final = frozenset(
 )
 _MIN_MEMBERS: Final = 2
 _SIGNATURE_DECORATORS: Final = frozenset({"abc.abstractmethod", "typing.override", "typing_extensions.override"})
+_CLASS_LEVEL: Final = ("staticmethod", "classmethod")
 _DATACLASS: Final = frozenset({"dataclasses.dataclass", "pydantic.dataclasses.dataclass"})
 _OPEN_PARAMETER: Final = re.compile(
     r"(^|_)(attr|attribute|body|code|content|description|detail|details|error_type|key|label|line|log|message|"
@@ -149,6 +153,53 @@ class _Argument:
     slot: _Slot
 
 
+@dataclass(frozen=True, slots=True)
+class _Receiver:
+    path: str
+    line: int
+    column: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class _CallSite:
+    resolver: _ArgumentResolver
+    call: ast.Call
+
+
+@final
+class _ProjectCalls:
+    def __init__(self, project: ProjectIndexSet) -> None:
+        self.project = project
+        self._callers: Mapping[str, tuple[SourceUnit, ...]] | None = None
+        self._scripts: Mapping[Path, SourceUnit] | None = None
+
+    def sites(self, context: PythonFileContext, name: str) -> Iterator[_CallSite]:
+        if self._callers is None:
+            self._callers = _units_calling(self.project.source_units)
+        local = self.project.unit(context.path)
+        for unit in self._callers.get(name, ()):
+            if unit is local:
+                continue
+            other = PythonFileContext(unit.path, unit.source, context.session)
+            if other.tree is None or other.generated or other.has_wildcard_import or other.dynamic_namespace:
+                continue
+            caller = _CallerResolver(other, self)
+            renamed = _renamed(other.tree)
+            yield from (
+                _CallSite(caller, call)
+                for call in other.nodes(ast.Call)
+                if renamed.get(callee := terminal_name(call.func) or "", callee) == name
+            )
+
+    def script(self, path: Path) -> SourceUnit | None:
+        if self._scripts is None:
+            units = self.project.source_units
+            packages = {unit.path.parent for unit in units if unit.path.name == "__init__.py"}
+            self._scripts = {unit.path.with_suffix(""): unit for unit in units if unit.path.parent not in packages}
+        return self._scripts.get(path)
+
+
 @final
 class NoErasedEnumArgument(ProjectRule):
     id = "no-erased-enum-argument"
@@ -176,9 +227,12 @@ class NoErasedEnumArgument(ProjectRule):
                 "inside its own class. Other method calls on instances are out of scope."
             ),
             (
-                "A receiver stays silent when another call in the same module passes it text: an f-string, a "
-                "concatenation, a string that is not an identifier-like token, an open-text attribute such as "
-                "`error.message`, or a `str`-annotated parameter."
+                "A receiver stays silent when any call in the project outside tests passes it a value outside the "
+                "enum: a string literal that is not a member value, an f-string, a concatenation, an open-text "
+                "attribute such as `error.message`, a `str`-annotated parameter, local, `self` attribute or model "
+                "field, or a member of a different enum. Typing a receiver shared with such callers with the enum "
+                "would be wrong. Callers in a script directory without `__init__.py` may import the receiver from "
+                "a sibling script (`from bundle import read_sources`)."
             ),
             (
                 "The receiving field or parameter must be annotated exactly `str` or `str | None`; parameter names "
@@ -213,6 +267,14 @@ class NoErasedEnumArgument(ProjectRule):
     )
     description = documentation.summary
 
+    def __init__(self) -> None:
+        self._calls: _ProjectCalls | None = None
+
+    @override
+    def prepare(self, indexes: ProjectIndexSet) -> None:
+        super().prepare(indexes)
+        self._calls = None
+
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if (
@@ -223,6 +285,9 @@ class NoErasedEnumArgument(ProjectRule):
             or is_test_path(context.path)
         ):
             return []
+        project = self.project_indexes
+        if project is not None and (self._calls is None or self._calls.project is not project):
+            self._calls = _ProjectCalls(project)
         resolver = _ArgumentResolver(context)
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
@@ -231,7 +296,7 @@ class NoErasedEnumArgument(ProjectRule):
                 enum = resolver.erased_enum(argument) if _plain_text(slot) else None
                 if (
                     enum is None
-                    or resolver.fed_text(call, slot)
+                    or self._fed_outside(context, resolver, slot, enum)
                     or context.suppressions.is_suppressed(argument.lineno, self.code)
                 ):
                     continue
@@ -250,8 +315,21 @@ class NoErasedEnumArgument(ProjectRule):
                 )
         return findings
 
+    def _fed_outside(
+        self, context: PythonFileContext, resolver: _ArgumentResolver, slot: _Slot, enum: ResolvedClass
+    ) -> bool:
+        receiver = _receiver(slot)
+        local = (_CallSite(resolver, call) for call in context.nodes(ast.Call))
+        project = () if self.project_indexes is None or self._calls is None else self._calls.sites(context, slot.owner)
+        return any(
+            found.slot.name == slot.name
+            and _receiver(found.slot) == receiver
+            and site.resolver.outside(found.value, enum)
+            for site in chain(local, project)
+            for found in site.resolver.slots(site.call)
+        )
 
-@final
+
 class _ArgumentResolver(ClassResolver):
     def slots(self, call: ast.Call) -> Iterator[_Argument]:
         callee = call.func
@@ -269,39 +347,48 @@ class _ArgumentResolver(ClassResolver):
             positional = [*arguments.posonlyargs, *arguments.args]
             yield from _signature_slots(call, positional, arguments.kwonlyargs, _Owner(function.name, facts, function))
 
-    def fed_text(self, call: ast.Call, slot: _Slot) -> bool:
-        for other in self.local.context.nodes(ast.Call):
-            if other is call:
-                continue
-            for found in self.slots(other):
-                if (
-                    found.slot.declaration is slot.declaration
-                    and found.slot.name == slot.name
-                    and self._text(found.value)
-                ):
-                    return True
-        return False
-
-    def _text(self, argument: ast.expr) -> bool:
+    def outside(self, argument: ast.expr, enum: ResolvedClass, depth: int = 0) -> bool:
+        if depth >= MAX_DEPTH:
+            return False
         match argument:
+            case ast.IfExp(body=body, orelse=orelse):
+                return self.outside(body, enum, depth + 1) or self.outside(orelse, enum, depth + 1)
+            case ast.Constant(value=str() as value):
+                members = _member_values(enum.node)
+                return _TOKEN.fullmatch(value) is None if members is None else value not in members
             case ast.JoinedStr() | ast.BinOp(op=ast.Add()):
                 return True
-            case ast.Constant(value=str() as value):
-                return _TOKEN.fullmatch(value) is None
-            case ast.Attribute(attr=attr) if attr != "value":
-                return _OPEN_PARAMETER.search(attr) is not None
-            case ast.Name(id=name):
-                binding = self.local.provenance.runtime_binding(name, argument)
-                return (
-                    isinstance(binding, ast.arg)
-                    and binding.annotation is not None
-                    and self.erased_enum(argument) is None
-                    and _str_annotation(binding.annotation, self.local)
-                )
-            case ast.IfExp(body=body, orelse=orelse):
-                return self._text(body) or self._text(orelse)
+            case ast.Attribute(attr=attr) if attr != "value" and _OPEN_PARAMETER.search(attr) is not None:
+                return True
             case _:
-                return False
+                pass
+        if (found := self.erased_enum(argument)) is not None:
+            return self.qualified_name(found) != self.qualified_name(enum)
+        return self._str_typed(argument)
+
+    def _str_typed(self, argument: ast.expr) -> bool:
+        annotation: ast.expr | None = None
+        facts = self.local
+        match argument:
+            case ast.Name(id=name):
+                match self.local.provenance.runtime_binding(name, argument):
+                    case ast.arg(annotation=ast.expr() as declared):
+                        annotation = declared
+                    case ast.Name() as binding if isinstance(
+                        statement := self.local.context.parents.get(binding), ast.AnnAssign
+                    ):
+                        annotation = statement.annotation
+                    case _:
+                        pass
+            case ast.Attribute(value=ast.Name(id=name) as receiver, attr=field) if (
+                owner := self._receiver_class(name, receiver, decorated=True)
+            ) is not None:
+                annotation = _init_attribute(owner.node, field) or _class_field(owner.node, field)
+            case ast.Attribute(value=receiver, attr=field) if (model := self.value_type(receiver)) is not None:
+                annotation, facts = _class_field(model.node, field), model.facts
+            case _:
+                pass
+        return annotation is not None and _str_annotation(annotation, facts)
 
     def _own_method(self, call: ast.Call) -> _Function | None:
         match call.func:
@@ -482,7 +569,7 @@ class _ArgumentResolver(ClassResolver):
                     current = parent
         return None
 
-    def _receiver_class(self, name: str, at: ast.expr) -> ResolvedClass | None:
+    def _receiver_class(self, name: str, at: ast.expr, *, decorated: bool = False) -> ResolvedClass | None:
         binding = self.local.provenance.runtime_binding(name, at)
         if not isinstance(binding, ast.arg) or binding.annotation is not None:
             return None
@@ -492,12 +579,43 @@ class _ArgumentResolver(ClassResolver):
         owner = context.parents.get(function) if function is not None else None
         match function:
             case (
-                ast.FunctionDef(args=ast.arguments(args=[first, *_]), decorator_list=[])
-                | ast.AsyncFunctionDef(args=ast.arguments(args=[first, *_]), decorator_list=[])
-            ) if first is binding and isinstance(owner, ast.ClassDef):
+                ast.FunctionDef(args=ast.arguments(args=[first, *_]), decorator_list=decorators)
+                | ast.AsyncFunctionDef(args=ast.arguments(args=[first, *_]), decorator_list=decorators)
+            ) if (
+                first is binding
+                and isinstance(owner, ast.ClassDef)
+                and (not decorators or (decorated and not any(self._class_level(item) for item in decorators)))
+            ):
                 return ResolvedClass(owner, self.local)
             case _:
                 return None
+
+    def _class_level(self, decorator: ast.expr) -> bool:
+        return any(self.local.builtin(decorator, name, decorator) for name in _CLASS_LEVEL)
+
+
+@final
+class _CallerResolver(_ArgumentResolver):
+    def __init__(self, context: PythonFileContext, calls: _ProjectCalls) -> None:
+        super().__init__(context)
+        self.calls = calls
+
+    @override
+    def _module(self, name: str) -> AnnotationOrigins | None:
+        found = super()._module(name)
+        if found is not None or "." in name:
+            return found
+        script = self.calls.script(self.local.context.path.with_name(name))
+        context = PythonFileContext(script.path, script.source, self.local.context.session) if script else None
+        self.modules[name] = (
+            AnnotationOrigins(context)
+            if context is not None
+            and context.tree is not None
+            and not context.has_wildcard_import
+            and not context.dynamic_namespace
+            else None
+        )
+        return self.modules[name]
 
 
 def _signature_slots(
@@ -590,3 +708,65 @@ def _string_members(declaration: ast.ClassDef) -> bool:
         and not any(isinstance(target, ast.Name) and target.id.startswith("_") for target in statement.targets)
     ]
     return bool(values) and all(isinstance(value, ast.Constant) and isinstance(value.value, str) for value in values)
+
+
+def _receiver(slot: _Slot) -> _Receiver:
+    declaration = slot.declaration
+    line, column = (declaration.lineno, declaration.col_offset) if isinstance(declaration, ast.stmt) else (0, 0)
+    return _Receiver(str(slot.facts.context.path.resolve()), line, column, slot.name)
+
+
+def _units_calling(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit, ...]]:
+    found: dict[str, list[SourceUnit]] = {}
+    for unit in units:
+        if unit.tree is None or is_test_path(unit.path):
+            continue
+        renamed = _renamed(unit.tree)
+        names = {
+            renamed.get(callee, callee)
+            for node in ast.walk(unit.tree)
+            if isinstance(node, ast.Call) and (callee := terminal_name(node.func)) is not None
+        }
+        for name in names:
+            found.setdefault(name, []).append(unit)
+    return {name: tuple(callers) for name, callers in found.items()}
+
+
+def _renamed(tree: ast.Module) -> Mapping[str, str]:
+    return {
+        alias.asname: alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if alias.asname is not None
+    }
+
+
+def _member_values(declaration: ast.ClassDef) -> frozenset[str] | None:
+    values: set[str] = set()
+    for statement in declaration.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)]) if name.startswith("_"):
+                pass
+            case ast.Assign(targets=[ast.Name()], value=ast.Constant(value=str() as value)):
+                values.add(value)
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Call(func=func, args=[], keywords=[])) if (
+                terminal_name(func) == "auto"
+            ):
+                values.add(name.lower())
+            case ast.Assign():
+                return None
+            case _:
+                pass
+    return frozenset(values)
+
+
+def _class_field(declaration: ast.ClassDef, field: str) -> ast.expr | None:
+    found = [
+        statement.annotation
+        for statement in declaration.body
+        if isinstance(statement, ast.AnnAssign)
+        and isinstance(statement.target, ast.Name)
+        and statement.target.id == field
+    ]
+    return found[0] if len(found) == 1 else None

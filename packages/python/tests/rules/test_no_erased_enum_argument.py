@@ -141,15 +141,15 @@ _ROUTES = _KINDS + (
     "class Planner:\n"
     "    def plan(self, report: Report | None) -> list[Route]:\n"
     "        if report is None:\n"
-    '            return [self._route("unassigned")]\n'
+    "            return [self._route(EMPTY)]\n"
     "        return [self._route(report.kind.value), self._route(OTHER)]\n\n"
     "    def _route(self, kind: str) -> Route:\n"
     "        return Route(kind=kind)\n"
 )
 
 
-def test_reports_own_method_parameter_fed_only_enum_values_and_tokens(tmp_path: Path) -> None:
-    source = _ROUTES.replace("OTHER", "ReportKind.DAILY")
+def test_reports_own_method_parameter_fed_only_enum_members(tmp_path: Path) -> None:
+    source = _ROUTES.replace("EMPTY", '"weekly"').replace("OTHER", "ReportKind.DAILY")
     assert _analyze(tmp_path, {"app/plan.py": source}) == ["plan.py:35", "plan.py:35"]
 
 
@@ -158,10 +158,65 @@ def test_reports_own_method_parameter_fed_only_enum_values_and_tokens(tmp_path: 
     [
         pytest.param('f"{report.id}-kind"', id="formatted-text"),
         pytest.param('"free text kind"', id="sentence"),
+        pytest.param('"unassigned"', id="literal-outside-the-enum"),
+        pytest.param("Channel.MAIL.value", id="other-enum"),
     ],
 )
 def test_ignores_parameter_another_call_feeds_text(tmp_path: Path, other: str) -> None:
-    assert _analyze(tmp_path, {"app/plan.py": _ROUTES.replace("OTHER", other)}) == []
+    source = _ROUTES.replace("EMPTY", '"daily"').replace("OTHER", other)
+    assert _analyze(tmp_path, {"app/plan.py": source}) == []
+
+
+_SHARED = {
+    "app/__init__.py": "",
+    "app/kinds.py": _KINDS,
+    "app/body.py": ("import logging\n\n\ndef channel_body(*, channel: str) -> None:\n    logging.info(channel)\n"),
+    "app/send.py": (
+        "from app.body import channel_body\n"
+        "from app.kinds import Channel\n\n\n"
+        "def send(channel: Channel) -> None:\n"
+        "    channel_body(channel=channel.value)\n"
+    ),
+}
+_RELAY = "from app.body import channel_body as body\nfrom app.kinds import Channel, ReportKind\n\n\n"
+
+
+@pytest.mark.parametrize(
+    ("other", "expected"),
+    [
+        pytest.param('"mail"', ["send.py:6"], id="member-value"),
+        pytest.param("Channel.CHAT", ["relay.py:5", "send.py:6"], id="member"),
+    ],
+)
+def test_reports_shared_receiver_every_caller_feeds_members(tmp_path: Path, other: str, expected: list[str]) -> None:
+    files = {
+        **_SHARED,
+        "app/relay.py": f"{_RELAY}body(channel={other})\n",
+        "tests/test_body.py": "from app.body import channel_body\n\n\nchannel_body(channel='free text')\n",
+    }
+    assert sorted(_analyze(tmp_path, files)) == expected
+
+
+@pytest.mark.parametrize(
+    "relay",
+    [
+        pytest.param("body(channel='voice')\n", id="literal-outside-the-enum"),
+        pytest.param("body(channel=f'{Channel.MAIL}-copy')\n", id="formatted-text"),
+        pytest.param("body(channel=ReportKind.DAILY.value)\n", id="other-enum"),
+        pytest.param("def relay(target: str) -> None:\n    body(channel=target)\n", id="str-parameter"),
+        pytest.param(
+            "class Transport:\n"
+            "    def __init__(self, *, channel: str) -> None:\n"
+            "        self.channel = channel\n\n"
+            "    @property\n"
+            "    def payload(self) -> None:\n"
+            "        body(channel=self.channel)\n",
+            id="str-self-attribute",
+        ),
+    ],
+)
+def test_ignores_shared_receiver_another_module_feeds_outside_values(tmp_path: Path, relay: str) -> None:
+    assert _analyze(tmp_path, {**_SHARED, "app/relay.py": _RELAY + relay}) == []
 
 
 def test_ignores_method_fed_by_a_str_parameter(tmp_path: Path) -> None:
@@ -183,3 +238,38 @@ def test_skips_tests(tmp_path: Path) -> None:
         + "\n\nclass Notice(BaseModel):\n    kind: str\n\n\ndef test_notice(report: Report) -> None:\n    Notice(kind=report.kind.value)\n"
     )
     assert _analyze(tmp_path, {"tests/test_notice.py": source}) == []
+
+
+_BUNDLE = """\
+import logging
+from enum import StrEnum
+
+
+class Stage(StrEnum):
+    DEV = "dev"
+    PROD = "prod"
+
+
+def read_sources(stage: str) -> None:
+    logging.info(stage)
+
+
+def render(stage: Stage) -> None:
+    read_sources(stage.value)
+"""
+
+
+@pytest.mark.parametrize(
+    ("argument", "expected"),
+    [
+        pytest.param('"prod"', ["render.py:15"], id="member-value"),
+        pytest.param('"template"', [], id="literal-outside-the-enum"),
+    ],
+)
+def test_resolves_sibling_script_imports(tmp_path: Path, argument: str, expected: list[str]) -> None:
+    files = {
+        "scripts/bundle/render.py": _BUNDLE,
+        "scripts/site/render.py": "def read_sources(stage: str) -> str:\n    return stage\n",
+        "scripts/bundle/overlay.py": f"from render import read_sources\n\n\nread_sources({argument})\n",
+    }
+    assert _analyze(tmp_path, files) == expected
