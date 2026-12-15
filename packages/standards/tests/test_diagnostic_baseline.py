@@ -471,6 +471,26 @@ def test_line_references_do_not_change_fingerprints_or_drop_published_debt(git_r
     assert (policy.diagnostics, sum(tool.baselined_count for tool in policy.tools)) == ((), 1)
 
 
+def test_iterated_secret_guidance_preserves_the_published_fingerprint(git_root: Path) -> None:
+    path = git_root / "main.tf"
+    path.write_text(
+        'resource "google_secret_manager_secret_version" "v" {\n'
+        "  for_each = { slot = google_storage_hmac_key.key.secret }\n"
+        "  secret_data = each.value\n"
+        "}\n"
+    )
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:prefer-write-only-secret"])
+        .diagnostics
+    )
+    legacy_message = "secret_data saves the secret in Terraform state; write it with secret_data_wo and secret_data_wo_version instead"
+
+    assert "provider-computed" in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=legacy_message)
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture
