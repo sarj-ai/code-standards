@@ -132,11 +132,7 @@ def environment_name(source: str) -> str:
             return []
         candidates: dict[ast.expr, str] = {}
         if any(name in context.symbol_source for name in ("TypeAdapter", "RootModel")):
-            aliases = {
-                statement.name.id: statement.value
-                for statement in context.tree.body
-                if isinstance(statement, ast.TypeAlias)
-            }
+            aliases = _type_aliases(context.tree)
             candidates.update(dict.fromkeys(_open_parser_nodes(context, context.imports, aliases), _PARSER_MESSAGE))
         candidates.update(dict.fromkeys(_recursive_decoder_aliases(context), _ALIAS_MESSAGE))
         return [
@@ -223,6 +219,31 @@ def _default_decoder(call: ast.Call, function: Function, facts: AnnotationOrigin
     return False
 
 
+def open_root_model(owner: ast.ClassDef, context: PythonFileContext) -> bool:
+    tree = context.tree
+    return tree is not None and bool(
+        _open_root_bases(
+            owner,
+            context.imports,
+            _type_aliases(tree),
+            context=context,
+            records=_optional_records(tree, context.imports),
+        )
+    )
+
+
+def _type_aliases(tree: ast.Module) -> dict[str, ast.expr]:
+    return {statement.name.id: statement.value for statement in tree.body if isinstance(statement, ast.TypeAlias)}
+
+
+def _optional_records(tree: ast.Module, imports: ImportIndex) -> dict[str, ast.ClassDef]:
+    return {
+        statement.name: statement
+        for statement in tree.body
+        if isinstance(statement, ast.ClassDef) and _optional_record_declaration(statement, imports)
+    }
+
+
 def _open_parser_nodes(
     context: PythonFileContext, imports: ImportIndex, aliases: dict[str, ast.expr]
 ) -> list[ast.expr]:
@@ -230,11 +251,7 @@ def _open_parser_nodes(
     if tree is None:
         return []
     candidates: list[ast.expr] = []
-    records = {
-        statement.name: statement
-        for statement in tree.body
-        if isinstance(statement, ast.ClassDef) and _optional_record_declaration(statement, imports)
-    }
+    records = _optional_records(tree, imports)
     for call in context.nodes(ast.Call):
         schema = _parser_schema(call, context, imports, records)
         if schema is not None and _open_schema(schema, imports, aliases, context=context, records=records):

@@ -17,6 +17,7 @@ from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, mo
 from sarj_python_lint.rules._ast_names import root_name, terminal_name
 from sarj_python_lint.rules._model_scope import field_call, field_statements, is_classvar, pydantic_models
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules.no_generic_json_parser import open_root_model
 
 
 if TYPE_CHECKING:
@@ -178,7 +179,11 @@ class NoMutableFieldOnFrozenModel(Rule):
             "Use immutable container annotations: `tuple[T, ...]` (or `Sequence[T]`) instead of `list[T]`, "
             "`frozenset[T]` instead of `set[T]`, `bytes` instead of `bytearray`, and `Mapping[K, V]` "
             "(or `MappingProxyType[K, V]` on dataclasses) instead of `dict[K, V]`. In Pydantic v2, "
-            "`tuple[T, ...]`, `frozenset[T]`, `bytes`, and `Mapping[K, V]` validate and serialize cleanly."
+            "`tuple[T, ...]`, `frozenset[T]`, `bytes`, and `Mapping[K, V]` validate and serialize cleanly. "
+            "Strict Pydantic models validated from Python lists (request bodies, database rows) reject a list for "
+            "`tuple[T, ...]` but accept it for `Sequence[T]`, so use `Sequence[T]` there. Read-only annotations "
+            "(`Sequence`, `Collection`, `AbstractSet`, `Mapping`) are not reported. Pass `list(value)` where the field "
+            "becomes a SQL array parameter, because database drivers such as psycopg adapt a tuple as a record."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -200,8 +205,12 @@ class NoMutableFieldOnFrozenModel(Rule):
             (
                 "Excludes `ClassVar`, `InitVar`, `KW_ONLY`, Pydantic private attributes, private non-init "
                 "dataclass fields (`_name: ... = field(..., init=False)`), tests, test support, and generated files. "
-                "A `NamedTuple` field is skipped when the same module mutates an attribute of that name in place "
-                "(accumulator records), and NamedTuple bases are recognized only from `typing`/`typing_extensions`."
+                "A `NamedTuple` field is skipped when the same module mutates an attribute of that name in place, "
+                "directly or by passing it to a same-module function that mutates that parameter in place "
+                "(accumulator records and handles into mutable structures), and NamedTuple bases are recognized "
+                "only from `typing`/`typing_extensions`. A frozen `RootModel` whose root is an open JSON parser "
+                "(SARJ552: `JsonValue`, `Json`, `Any` or `object` inside the root type) is left to SARJ552, whose "
+                "fix is a declarative model rather than a container swap."
             ),
         ),
         examples={
@@ -344,6 +353,7 @@ def _is_named_tuple(cls: ast.ClassDef, context: PythonFileContext) -> bool:
 
 def _in_place_mutated_attributes(tree: ast.Module) -> frozenset[str]:
     names: set[str] = set()
+    mutating = _mutating_functions(tree)
     for node in ast.walk(tree):
         match node:
             case ast.Call(func=ast.Attribute(value=ast.Attribute(attr=name), attr=method)) if (
@@ -354,9 +364,60 @@ def _in_place_mutated_attributes(tree: ast.Module) -> frozenset[str]:
                 names.add(name)
             case ast.AugAssign(target=ast.Attribute(attr=name)):
                 names.add(name)
+            case ast.Call(func=ast.Name(id=callee), args=args, keywords=keywords) if callee in mutating:
+                names.update(_attributes_passed_to_mutated_parameters(mutating[callee], args, keywords))
             case _:
                 continue
     return frozenset(names)
+
+
+def _mutating_functions(tree: ast.Module) -> dict[str, tuple[Sequence[str], frozenset[str]]]:
+    functions: dict[str, tuple[Sequence[str], frozenset[str]]] = {}
+    ambiguous: set[str] = set()
+    for statement in tree.body:
+        if not isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if statement.name in functions or statement.name in ambiguous:
+            ambiguous.add(statement.name)
+            functions.pop(statement.name, None)
+            continue
+        positional = [argument.arg for argument in (*statement.args.posonlyargs, *statement.args.args)]
+        parameters = {*positional, *(argument.arg for argument in statement.args.kwonlyargs)}
+        if mutated := _in_place_mutated_names(statement, parameters):
+            functions[statement.name] = (positional, mutated)
+    return functions
+
+
+def _in_place_mutated_names(function: ast.FunctionDef | ast.AsyncFunctionDef, parameters: set[str]) -> frozenset[str]:
+    mutated: set[str] = set()
+    rebound: set[str] = set()
+    for node in ast.walk(function):
+        match node:
+            case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=method)) if method in _IN_PLACE_METHODS:
+                mutated.add(name)
+            case ast.Subscript(value=ast.Name(id=name), ctx=ast.Store() | ast.Del()):
+                mutated.add(name)
+            case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
+                rebound.add(name)
+            case _:
+                continue
+    return frozenset((mutated & parameters) - rebound)
+
+
+def _attributes_passed_to_mutated_parameters(
+    signature: tuple[Sequence[str], frozenset[str]], args: Sequence[ast.expr], keywords: Sequence[ast.keyword]
+) -> set[str]:
+    positional, mutated = signature
+    names: set[str] = set()
+    for parameter, argument in zip(positional, args, strict=False):
+        if isinstance(argument, ast.Starred):
+            break
+        if parameter in mutated and isinstance(argument, ast.Attribute):
+            names.add(argument.attr)
+    for keyword in keywords:
+        if keyword.arg in mutated and isinstance(keyword.value, ast.Attribute):
+            names.add(keyword.value.attr)
+    return names
 
 
 def _module_config_constants(tree: ast.Module) -> dict[str, ast.expr]:
@@ -720,6 +781,8 @@ def _root_model_finding(
         or context.suppressions.is_suppressed(root_arg.lineno, code)
     ):
         return None
+    if open_root_model(cls, context):
+        return None
     return Diagnostic(
         path=context.path,
         line=cls.lineno,
@@ -832,7 +895,9 @@ def _message(class_name: str, field_name: str, kind: _ContainerKind, *, is_pydan
         case _ContainerKind.SEQUENCE:
             replacement = "`tuple[T, ...]` (or `Sequence[T]`)"
             note = (
-                " Pydantic v2 serializes `tuple[T, ...]` identically to `list[T]` as a JSON array."
+                " Pydantic v2 serializes `tuple[T, ...]` identically to `list[T]` as a JSON array; on a strict model "
+                "validated from Python lists (request bodies, database rows) use `Sequence[T]`, because strict mode "
+                "rejects a list for `tuple[T, ...]`."
                 if is_pydantic
                 else ""
             )
