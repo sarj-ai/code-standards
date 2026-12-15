@@ -5,9 +5,9 @@ import hashlib
 import json
 from operator import itemgetter
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, TypedDict
+from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Literal, TypedDict
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, ValidationError
 
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.release.process import (
@@ -85,6 +85,31 @@ _ERROR_FIRST_APPROVALS: Final = frozenset(
         "python:no-nonlocal-statement",
     }
 )
+
+
+type _RuleField = Annotated[str, StringConstraints(min_length=1, strict=True)]
+
+
+class _RuleFields(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore")
+
+
+class _InventoryEntry(_RuleFields):
+    family: _RuleField
+    id: _RuleField
+    code: _RuleField
+    source: _RuleField
+    test: _RuleField
+
+
+class _CatalogIdentity(_RuleFields):
+    key: _RuleField
+    engine: _RuleField
+    id: _RuleField
+
+
+class _CatalogLevel(_RuleFields):
+    default_level: _RuleField = Field(alias="defaultLevel")
 
 
 class RuleDescriptorV1(TypedDict):
@@ -285,7 +310,7 @@ def _load_revision(  # ruff: ignore[too-many-locals] -- validates and joins two 
     catalog_by_key: dict[str, dict[str, JsonValue]] = {}
     for index, raw in enumerate(catalog_entries, start=1):
         entry = _catalog_entry(_object(raw, label=f"rule catalog entry {index}"), index=index)
-        key = _string(entry, "key")
+        key = _rule_fields(_CatalogIdentity, entry).key
         if key in catalog_by_key:
             msg = f"rule catalog repeats {key}"
             raise ValueError(msg)
@@ -303,24 +328,22 @@ def _load_revision(  # ruff: ignore[too-many-locals] -- validates and joins two 
 
     dependencies = RuleDependencies(
         snapshot,
-        frozenset(_string(entry, "source") for entry in inventory_by_key.values()),
+        frozenset(entry.source for entry in inventory_by_key.values()),
         parser_runner=parser_runner,
-        owned_roots=frozenset(
-            _string(entry, field) for entry in inventory_by_key.values() for field in ("source", "test")
-        ),
+        owned_roots=frozenset(path for entry in inventory_by_key.values() for path in (entry.source, entry.test)),
     )
     descriptors: dict[str, RuleDescriptorV1] = {}
     implementation_blobs: dict[str, tuple[ModuleFingerprint, ModuleFingerprint]] = {}
     for key in sorted(inventory_by_key):
         inventory_entry = inventory_by_key[key]
         catalog_entry = catalog_by_key[key]
-        family = _string(inventory_entry, "family")
+        family = inventory_entry.family
         engine = _ENGINE_BY_FAMILY[family]
         catalog_code = catalog_entry.get("code")
         if catalog_code is not None and not isinstance(catalog_code, str):
             msg = f"rule catalog {key} has invalid code"
             raise TypeError(msg)
-        inventory_code = _string(inventory_entry, "code")
+        inventory_code = inventory_entry.code
         if catalog_code is not None and inventory_code != catalog_code:
             msg = f"rule inventory/catalog disagreement for {key}: code differs"
             raise ValueError(msg)
@@ -328,12 +351,12 @@ def _load_revision(  # ruff: ignore[too-many-locals] -- validates and joins two 
             "key": key,
             "engine": engine,
             "family": family,
-            "id": _string(inventory_entry, "id"),
+            "id": inventory_entry.id,
             "code": catalog_code,
             "defaultLevel": _default_level(catalog_entry, key=key),
             "releaseTarget": _RELEASE_TARGET_BY_ENGINE[engine],
-            "source": _string(inventory_entry, "source"),
-            "test": _string(inventory_entry, "test"),
+            "source": inventory_entry.source,
+            "test": inventory_entry.test,
         }
         implementation_blobs[key] = (
             dependencies.fingerprint(descriptors[key]["source"]),
@@ -346,35 +369,35 @@ def _load_revision(  # ruff: ignore[too-many-locals] -- validates and joins two 
     }
 
 
-def _catalog_entry(entry: dict[str, JsonValue], *, index: int) -> dict[str, JsonValue]:
-    published_engine = _string(entry, "engine")
-    rule_id = _string(entry, "id")
+def _catalog_entry(entry: Mapping[str, JsonValue], *, index: int) -> dict[str, JsonValue]:
+    identity = _rule_fields(_CatalogIdentity, entry)
+    published_engine, rule_id = identity.engine, identity.id
     engine = RuleEngine.OXLINT.value if published_engine == oxlint_ids.LEGACY_SOURCE else published_engine
-    if _string(entry, "key") != f"{published_engine}:{rule_id}" or engine not in _RELEASE_TARGET_BY_ENGINE:
+    if identity.key != f"{published_engine}:{rule_id}" or engine not in _RELEASE_TARGET_BY_ENGINE:
         msg = f"rule catalog entry {index} has inconsistent key/engine/id"
         raise ValueError(msg)
     return {**entry, "engine": engine, "key": f"{engine}:{rule_id}"}
 
 
-def _inventory_by_key(inventory_entries: Sequence[JsonValue]) -> dict[str, dict[str, JsonValue]]:
-    inventory_by_key: dict[str, dict[str, JsonValue]] = {}
+def _inventory_by_key(inventory_entries: Sequence[JsonValue]) -> dict[str, _InventoryEntry]:
+    inventory_by_key: dict[str, _InventoryEntry] = {}
     for index, raw in enumerate(inventory_entries, start=1):
         entry = _object(raw, label=f"rule inventory entry {index}")
         if frozenset(entry) != _INVENTORY_ENTRY_FIELDS:
             msg = f"rule inventory entry {index} has unexpected or missing fields"
             raise ValueError(msg)
-        family = _string(entry, "family")
+        inventory_entry = _rule_fields(_InventoryEntry, entry)
+        family = inventory_entry.family
         try:
             engine = _ENGINE_BY_FAMILY[family]
         except KeyError as exc:
             msg = f"rule inventory entry {index} has unknown family {family!r}"
             raise ValueError(msg) from exc
-        rule_id = _string(entry, "id")
-        key = f"{engine}:{rule_id}"
+        key = f"{engine}:{inventory_entry.id}"
         if key in inventory_by_key:
             msg = f"rule inventory repeats {key}"
             raise ValueError(msg)
-        inventory_by_key[key] = entry
+        inventory_by_key[key] = inventory_entry
 
     return inventory_by_key
 
@@ -410,16 +433,16 @@ def _object(value: JsonValue, *, label: str) -> dict[str, JsonValue]:
     return dict(value)
 
 
-def _string(value: dict[str, JsonValue], key: str) -> str:
-    item = value.get(key)
-    if not isinstance(item, str) or not item:
-        msg = f"rule field {key} must be a non-empty string"
-        raise TypeError(msg)
-    return item
+def _rule_fields[T: _RuleFields](model: type[T], value: Mapping[str, JsonValue]) -> T:
+    try:
+        return model.model_validate(value)
+    except ValidationError as exc:
+        msg = f"rule field {exc.errors()[0]['loc'][0]} must be a non-empty string"
+        raise TypeError(msg) from exc
 
 
-def _default_level(value: dict[str, JsonValue], *, key: str) -> DefaultLevel:
-    raw = _string(value, "defaultLevel")
+def _default_level(value: Mapping[str, JsonValue], *, key: str) -> DefaultLevel:
+    raw = _rule_fields(_CatalogLevel, value).default_level
     try:
         return DefaultLevel(raw)
     except ValueError as exc:

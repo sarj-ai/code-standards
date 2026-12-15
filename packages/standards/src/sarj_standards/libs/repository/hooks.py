@@ -165,10 +165,17 @@ def _hook_transaction_targets(hooks_dir: Path, configured: frozenset[str]) -> tu
 
 def run(argv: list[str] | None = None) -> int:
     try:
-        return _run(
-            list(sys.argv[1:] if argv is None else argv)  # sarj-noqa: SARJ533 -- native hook forwarding
-        )
-    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
+        binary = _binary("lefthook")
+        if _installed_version(binary) != _VERSION:
+            sys.stderr.write(f"error: lefthook {_VERSION} is required; reinstall code-standards\n")
+            return 2
+        return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- pass the fixed executable as an argv sequence with shell execution disabled.
+            [str(binary), *(sys.argv[1:] if argv is None else argv)],  # sarj-noqa: SARJ533 -- native hook forwarding
+            cwd=root,
+            check=False,
+        ).returncode
+    except (OSError, subprocess.SubprocessError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 
@@ -268,17 +275,6 @@ def _sha256(path: Path) -> bytes:
         for chunk in iter(lambda: stream.read(_HASH_CHUNK_KIB * _BYTES_PER_KIB), b""):
             digest.update(chunk)
     return digest.digest()
-
-
-def _run(args: list[str]) -> int:
-    root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
-    binary = _binary("lefthook")
-    if _installed_version(binary) != _VERSION:
-        msg = f"lefthook {_VERSION} is required; reinstall code-standards"
-        raise RuntimeError(msg)
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- pass the fixed executable as an argv sequence with shell execution disabled.
-        [str(binary), *args], cwd=root, check=False
-    ).returncode
 
 
 def _binary(name: str) -> Path:

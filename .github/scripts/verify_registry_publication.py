@@ -24,13 +24,13 @@ import tarfile
 import tempfile
 import time
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Annotated, ClassVar, NoReturn
+from typing import TYPE_CHECKING, Annotated, ClassVar, Literal, NoReturn
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 import zipfile
 
-from pydantic import ConfigDict, JsonValue, RootModel, ValidationError
+from pydantic import BaseModel, ConfigDict, JsonValue, RootModel, ValidationError
 import typer
 
 
@@ -72,6 +72,16 @@ GIT_COMMIT_PATTERN = re.compile(r"[0-9a-f]{40}")
 
 class _RegistryDocument(RootModel[dict[str, JsonValue]]):
     model_config: ClassVar[ConfigDict] = ConfigDict(strict=True)
+
+
+class _Statement(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra="ignore", strict=True)
+
+    subject: JsonValue = None
+    predicate: JsonValue = None
+
+
+type _DigestAlgorithm = Literal["sha256", "sha512"]
 
 
 class VerificationError(Exception):
@@ -139,7 +149,7 @@ def _response_bytes(request: Request) -> bytes:
     return payload
 
 
-def _digest(data: bytes, algorithm: str) -> str:
+def _digest(data: bytes, algorithm: _DigestAlgorithm) -> str:
     return hashlib.new(algorithm, data).hexdigest()
 
 
@@ -165,18 +175,17 @@ def _metadata(  # sarj-noqa: SARJ023 -- format decoding belongs beside its regis
     return PackageIdentity(name, version)
 
 
-def _statement(envelope: dict[str, JsonValue], *, field: str) -> dict[str, JsonValue]:
-    encoded = envelope.get(field)
+def _statement(encoded: JsonValue, *, field: Literal["statement", "payload"]) -> _Statement:
     if not isinstance(encoded, str):
         _fail(f"attestation envelope has no {field}")
     try:
-        return _RegistryDocument.model_validate(json.loads(base64.b64decode(encoded))).root
+        return _Statement.model_validate_json(base64.b64decode(encoded))
     except ValidationError:
         _fail("attestation statement is not an object")
 
 
-def _subject_matches(statement: dict[str, JsonValue], *, filename: str, algorithm: str, digest: str) -> bool:
-    subjects = statement.get("subject")
+def _subject_matches(statement: _Statement, *, filename: str, algorithm: _DigestAlgorithm, digest: str) -> bool:
+    subjects = statement.subject
     if not isinstance(subjects, list):
         return False
     for subject in subjects:
@@ -255,7 +264,7 @@ def _pypi_provenance_matches(
                         isinstance(attestation, dict)
                         and isinstance(envelope := attestation.get("envelope"), dict)
                         and _subject_matches(
-                            _statement(envelope, field="statement"),
+                            _statement(envelope.get("statement"), field="statement"),
                             filename=artifact.name,
                             algorithm="sha256",
                             digest=sha256,
@@ -342,8 +351,8 @@ def _npm_provenance_commit(  # sarj-noqa: SARJ023 -- predicate decoding precedes
     ).stdout.decode("utf-8", errors="strict")
     if environment not in certificate_text:
         return None
-    statement = _statement(envelope, field="payload")
-    predicate = statement.get("predicate")
+    statement = _statement(envelope.get("payload"), field="payload")
+    predicate = statement.predicate
     build = predicate.get("buildDefinition") if isinstance(predicate, dict) else None
     parameters = build.get("externalParameters") if isinstance(build, dict) else None
     workflow = parameters.get("workflow") if isinstance(parameters, dict) else None
