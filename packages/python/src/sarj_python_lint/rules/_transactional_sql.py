@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
 
-from sarj_sql_lint.postgres_policy import aggregate_name, normalize_group_comments
+from sarj_sql_lint.postgres_policy import aggregate_name, normalize_group_comments, parse_postgres
 
 from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._sql import sql_string_value
@@ -91,6 +91,7 @@ _PATTERN_HINT = re.compile(r"\b(?:I?LIKE|SIMILAR)\b|~", re.IGNORECASE)
 _PLACEHOLDER = re.compile(r"%(?:\([^)]+\))?s")
 _POSTGRES_PLACEHOLDER = re.compile(r"%%|%(?:\([^)]+\))?[sbt]")
 _FORMAT_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
+_ORDER_BY = re.compile(r"\bORDER\s+BY\b", re.IGNORECASE)
 _SQL_HOLE = "__sarj_sql_hole__"
 _MAX_WRAPPER_DEPTH = 8
 
@@ -119,7 +120,7 @@ def query_signal(sql: str, *, dialect: str = "postgres") -> str | None:
         statements = [
             (statement, text)
             for text in _statement_texts(prepared, dialect)
-            for statement in sqlglot.parse(text, read=dialect)
+            for statement in (parse_postgres(text) if dialect == "postgres" else sqlglot.parse(text, read=dialect))
         ]
     except SqlglotError, RecursionError:
         return None
@@ -244,7 +245,64 @@ def transactional_queries(context: PythonFileContext) -> Iterator[TransactionalQ
     for candidate in queries:
         dialect = single or _executing_dialect(candidate.node, context)
         if dialect is not None and dialect != "analytical":
-            yield TransactionalQuery(candidate.node, candidate.sql, dialect)
+            sql = candidate.sql
+            if dialect == "postgres" and "{" in sql and _ORDER_BY.search(sql) is not None:
+                sql = _psycopg_order_directions(candidate.node, sql, context)
+            yield TransactionalQuery(candidate.node, sql, dialect)
+
+
+def _psycopg_order_directions(node: ast.expr, sql: str, context: PythonFileContext) -> str:
+    constructor = context.parents.get(node)
+    if not isinstance(constructor, ast.Call) or constructor.args != [node] or constructor.keywords:
+        return sql
+    method = context.parents.get(constructor)
+    if not isinstance(method, ast.Attribute) or method.attr != "format":
+        return sql
+    call = context.parents.get(method)
+    if (
+        not isinstance(call, ast.Call)
+        or call.func is not method
+        or any(item.arg is None for item in call.keywords)
+        or context.static_resource_provenance.runtime_import_name(constructor.func) != "psycopg.sql.SQL"
+    ):
+        return sql
+    directions = {
+        item.arg: direction
+        for item in call.keywords
+        if item.arg is not None
+        and f"{{{item.arg}}}" in sql
+        and (direction := _order_direction(item.value, context)) is not None
+    }
+    return (
+        _FORMAT_HOLE.sub(lambda match: directions.get(match.group()[1:-1], match.group()), sql) if directions else sql
+    )
+
+
+def _order_direction(expression: ast.expr, context: PythonFileContext) -> str | None:
+    provenance = context.static_resource_provenance
+    if isinstance(expression, ast.Name):
+        binding = provenance.runtime_binding(expression.id, expression)
+        if not isinstance(binding, ast.Name) or (value := provenance.assignment_value(binding, expression)) is None:
+            return None
+        expression = value
+    if isinstance(expression, ast.IfExp):
+        if _literal_order_direction(expression.orelse, context) is None:
+            return None
+        expression = expression.body
+    return _literal_order_direction(expression, context)
+
+
+def _literal_order_direction(expression: ast.expr, context: PythonFileContext) -> str | None:
+    match expression:
+        case ast.Call(func=function, args=[ast.Constant(value=str() as direction)], keywords=[]):
+            if (
+                direction.upper() in {"ASC", "DESC"}
+                and context.static_resource_provenance.runtime_import_name(function) == "psycopg.sql.SQL"
+            ):
+                return direction
+        case _:
+            pass
+    return None
 
 
 def _recover_queries(context: PythonFileContext) -> Iterator[_RecoveredQuery]:
