@@ -190,8 +190,13 @@ def _declaration(
 
 def _bare_tuple_results(tree: ast.Module) -> list[_TupleResult]:
     hits: list[_TupleResult] = []
+    aliases: dict[str, ast.expr] = {}
+    statements = iter(tree.body)
+    statement = next(statements, None)
     for node, fixture_name, _decorator in fixture_declarations(tree):
-        aliases = _type_aliases(tree, before_line=node.lineno)
+        while statement is not None and statement.lineno < node.lineno:
+            _collect_type_alias(statement, aliases)
+            statement = next(statements, None)
         has_yield = fixture_yields(node)
         if node.returns is not None and _homogeneous_tuple_annotation(
             node.returns,
@@ -361,29 +366,18 @@ def _names_fixture(dec: ast.expr, fixture_names: frozenset[str], fixture_roots: 
     return isinstance(target, ast.Name) and target.id in fixture_names
 
 
-def _type_aliases(tree: ast.Module, *, before_line: int) -> dict[str, ast.expr]:
-    aliases: dict[str, ast.expr] = {}
-    for statement in tree.body:
-        if statement.lineno >= before_line:
-            break
-        if isinstance(statement, ast.TypeAlias):
-            aliases[statement.name.id] = statement.value
-        elif (
-            isinstance(statement, ast.AnnAssign)
-            and isinstance(statement.target, ast.Name)
-            and isinstance(statement.annotation, (ast.Name, ast.Attribute))
-            and (statement.annotation.id if isinstance(statement.annotation, ast.Name) else statement.annotation.attr)
-            == "TypeAlias"
-            and statement.value is not None
+def _collect_type_alias(statement: ast.stmt, aliases: dict[str, ast.expr]) -> None:
+    match statement:
+        case ast.TypeAlias(name=ast.Name(id=name), value=value):
+            aliases[name] = value
+        case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=value) if (
+            value is not None and _dotted_tail(annotation) == "TypeAlias"
         ):
-            aliases[statement.target.id] = statement.value
-        elif (
-            isinstance(statement, ast.Assign)
-            and len(statement.targets) == 1
-            and isinstance(statement.targets[0], ast.Name)
-        ):
-            aliases[statement.targets[0].id] = statement.value
-    return aliases
+            aliases[name] = value
+        case ast.Assign(targets=[ast.Name(id=name)], value=value):
+            aliases[name] = value
+        case _:
+            pass
 
 
 def _fixed_tuple_return_arity(

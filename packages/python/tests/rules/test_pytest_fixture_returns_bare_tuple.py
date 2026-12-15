@@ -536,19 +536,32 @@ def test_rebound_fixture_import_is_not_treated_as_pytest(source: str):
     assert _check(source) == []
 
 
-def test_later_type_alias_rebinding_does_not_change_earlier_fixture_contract():
-    src = """
+def test_fixture_annotation_uses_the_alias_at_each_definition() -> None:
+    source = """
 import pytest
 
 Pair = list[str]
 
 @pytest.fixture
-def pair() -> Pair:
+def before_rebind() -> Pair:
     return existing_values
 
 Pair = tuple[int, str]
+
+class TestPair:
+    @pytest.fixture
+    def after_rebind(self) -> Pair:
+        return existing_values
+
+Pair = list[str]
+
+@pytest.fixture
+def after_restore() -> Pair:
+    return existing_values
 """
-    assert _check(src) == []
+    diagnostics = _check(source)
+    assert len(diagnostics) == 1
+    assert "after_rebind" in diagnostics[0].message
 
 
 def test_annotated_fixed_tuple_contract_is_reported():
