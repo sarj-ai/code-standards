@@ -323,7 +323,7 @@ def _action(tokens: list[Token]) -> _Action | None:
     return None
 
 
-def _drop_action(tokens: list[Token]) -> _Action | None:
+def _drop_action(tokens: Sequence[Token]) -> _Action | None:
     namespace = "constraint" if consume(tokens, 1, "CONSTRAINT") else "column"
     cursor = 2 if namespace == "constraint" or consume(tokens, 1, "COLUMN") else 1
     if sequence(tokens, cursor, ("IF", "EXISTS")):

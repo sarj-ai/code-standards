@@ -202,7 +202,7 @@ def _embedded_alter_tokens(tokens: list[Token]) -> list[Token]:
     return []
 
 
-def _update_fresh_table_proof(tokens: list[Token], fresh_tables: set[TableKey]) -> None:
+def _update_fresh_table_proof(tokens: Sequence[Token], fresh_tables: set[TableKey]) -> None:
     resolution_setting = _changes_relation_resolution(tokens)
     if resolution_setting:
         fresh_tables.intersection_update({table for table in fresh_tables if len(table) > 1})
@@ -242,7 +242,7 @@ def _changes_relation_resolution(tokens: Sequence[Token]) -> bool:
     return False
 
 
-def _revokes_freshness(tokens: list[Token], fresh_tables: AbstractSet[TableKey]) -> bool:
+def _revokes_freshness(tokens: Sequence[Token], fresh_tables: AbstractSet[TableKey]) -> bool:
     if consume(tokens, 0, "CREATE"):
         return _creation_executes_query(tokens)
     altered = table_actions(tokens)
@@ -264,7 +264,7 @@ def _creation_executes_query(tokens: Sequence[Token]) -> bool:
     return any(consume(top, cursor, kind) for cursor in range(1, len(top)) for kind in ("TABLE", "MATERIALIZED"))
 
 
-def _rewrites_existing_column(action: list[Token]) -> bool:
+def _rewrites_existing_column(action: Sequence[Token]) -> bool:
     if consume(action, 0, "ALTER"):
         cursor = 2 if consume(action, 1, "COLUMN") else 1
         column = identifier(action, cursor)

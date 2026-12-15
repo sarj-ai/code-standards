@@ -188,7 +188,7 @@ def _alter_facts(statement: Statement) -> TableFacts | None:
     return replace(facts, not_null=facts.not_null | required)
 
 
-def _set_not_null_column(action: list[Token]) -> str | None:
+def _set_not_null_column(action: Sequence[Token]) -> str | None:
     if not consume(action, 0, "ALTER"):
         return None
     cursor = 2 if consume(action, 1, "COLUMN") else 1
@@ -328,7 +328,7 @@ def _inline_foreign_keys(item: Sequence[Token], column: str, base: int) -> Itera
             yield key
 
 
-def _table_foreign_keys(item: list[Token], base: int) -> Iterator[ForeignKey]:
+def _table_foreign_keys(item: Sequence[Token], base: int) -> Iterator[ForeignKey]:
     cursor = 0
     if consume(item, cursor, "CONSTRAINT"):
         if (name := identifier(item, 1)) is None:

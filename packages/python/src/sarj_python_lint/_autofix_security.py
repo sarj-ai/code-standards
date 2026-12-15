@@ -240,7 +240,7 @@ def _exact_bytes_call(value: ast.expr, captures: _Captures) -> _BytesCheck | Non
 
 
 def _canonical_captures(
-    context: PythonFileContext, owner: ast.FunctionDef, guards: list[ast.Call], captures: _Captures
+    context: PythonFileContext, owner: ast.FunctionDef, guards: Sequence[ast.Call], captures: _Captures
 ) -> bool:
     alias = _canonical_import(context)
     if alias is None or _local_hmac(context):

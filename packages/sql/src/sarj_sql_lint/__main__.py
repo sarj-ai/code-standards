@@ -158,15 +158,15 @@ def _check_command(
     context.ensure_object(_Result).code = _run_check(rule, files, fix=fix)
 
 
-def _apply_fixes(rule: list[str], files: list[Path]) -> None:
-    if unknown := set(rule) - REGISTRY.keys():
-        message = f"unknown rule(s): {', '.join(sorted(unknown))}"
-        raise ValueError(message)
+def _apply_fixes(rule: Sequence[str], files: Sequence[Path]) -> None:
     for path in _expand_paths(files):
         fix_file(path, partial(fix_source, path, rule_ids=rule))
 
 
-def _run_check(rule: list[str], files: list[Path], *, fix: bool = False) -> int:
+def _run_check(rule: Sequence[str], files: Sequence[Path], *, fix: bool = False) -> int:
+    if fix and (unknown := set(rule) - REGISTRY.keys()):
+        sys.stderr.write(f"error: unknown rule(s): {', '.join(sorted(unknown))}\n")
+        return 2
     try:
         if fix:
             _apply_fixes(rule, files)

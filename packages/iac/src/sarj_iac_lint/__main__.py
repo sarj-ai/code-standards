@@ -371,10 +371,7 @@ class _Result:
     code: int = 0
 
 
-def _apply_fixes(rule: list[str], files: list[Path]) -> None:
-    if unknown := set(rule) - REGISTRY.keys():
-        message = f"unknown rule(s): {', '.join(sorted(unknown))}"
-        raise ValueError(message)
+def _apply_fixes(rule: Sequence[str], files: Sequence[Path]) -> None:
     for path in _expand_paths(files):
         fix_file(path, partial(_contextual_fix, path, rule_ids=rule))
 
@@ -420,14 +417,17 @@ def _terraform_members(directory: Path) -> tuple[str, ...]:
 
 
 def _run_check(
-    rule: list[str],
-    files: list[Path],
+    rule: Sequence[str],
+    files: Sequence[Path],
     baseline: Path | None,
     update_baseline: Path | None,
     *,
     exit_zero: bool,
     fix: bool = False,
 ) -> int:
+    if fix and (unknown := set(rule) - REGISTRY.keys()):
+        sys.stderr.write(f"error: unknown rule(s): {', '.join(sorted(unknown))}\n")
+        return 2
     try:
         if fix:
             _apply_fixes(rule, files)
