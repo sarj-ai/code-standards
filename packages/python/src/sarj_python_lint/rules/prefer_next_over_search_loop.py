@@ -88,7 +88,7 @@ class PreferNextOverSearchLoop(Rule):
             return []
         if any(token not in source for token in ("for", "return")):
             return []
-        comment_lines = comment_line_numbers(source)
+        comment_lines: frozenset[int] | None = None
         diagnostics: list[Diagnostic] = []
         for loop in context.nodes(ast.For):
             fallback = _following_statement(loop, context.parents.get(loop))
@@ -96,10 +96,13 @@ class PreferNextOverSearchLoop(Rule):
             if suggestion is None or fallback is None:
                 continue
             indentation = context.source_lines[loop.lineno - 1][: loop.col_offset].expandtabs(8)
+            if len(indentation) + len(suggestion) > _MAX_COMBINED_LINE_LENGTH:
+                continue
+            if comment_lines is None:
+                comment_lines = comment_line_numbers(source)
             end_line = fallback.end_lineno or fallback.lineno
             if (
-                len(indentation) + len(suggestion) > _MAX_COMBINED_LINE_LENGTH
-                or comment_lines.intersection(range(loop.lineno, end_line + 1))
+                comment_lines.intersection(range(loop.lineno, end_line + 1))
                 or context.suppressions.is_suppressed(loop.lineno, self.code)
                 or context.suppressions.is_suppressed(fallback.lineno, self.code)
             ):

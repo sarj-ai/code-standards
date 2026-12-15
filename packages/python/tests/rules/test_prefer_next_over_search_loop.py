@@ -264,6 +264,34 @@ def test_skips_comments_multiline_pieces_and_overlong_suggestions() -> None:
     )
 
 
+def test_checks_comments_for_each_search_loop_in_a_file() -> None:
+    assert _suggestions(
+        """
+        def first(items):
+            for item in items:
+                if item.startswith("#"):
+                    return item
+            return None
+
+        def commented(items):
+            for item in items:
+                # Keep the first available value.
+                if item.available:
+                    return item
+            return None
+
+        def last(items):
+            for item in reversed(items):
+                if item.available:
+                    return item
+            return None
+        """
+    ) == [
+        'return next((item for item in items if item.startswith("#")), None)',
+        "return next((item for item in reversed(items) if item.available), None)",
+    ]
+
+
 def test_respects_suppression_generated_and_stub_files() -> None:
     source = textwrap.dedent(
         """
