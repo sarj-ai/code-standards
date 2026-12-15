@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0b5ebb0ded6e2484765f99e18fd5b9ee6076b133e7be1e06088fe3b657d920cb",
-  "cliSha256": "6b5b73bcaae1e86d27a5882c0ec29a9ccb92f3848a38f117c6116933f62fd2ac",
+  "catalogSha256": "db96af27d79e1fb29c33a7c87a49bf804f966f06e3abf644685b92258f1f97cb",
+  "cliSha256": "345b3cf54065deb629cbadb8fb517d50dc9dd1d78a95d5da6b7463cebb354fe8",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -21599,6 +21599,36 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/model.py",
+              "source": "from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt\n\n\nclass Summary(BaseModel):\n    model_config = ConfigDict(strict=True)\n    duration: NonNegativeInt = Field(validation_alias=\"total_duration\")\n\n\ndef summary(row):\n    return Summary.model_validate(row, from_attributes=True)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/model.py",
+          "id": "strict-model-attributes",
+          "outcome": "accept",
+          "scenarioId": "strict-model-construction",
+          "title": "Attribute validation preserves a renamed field"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/model.py",
+              "source": "from pydantic import BaseModel, ConfigDict\n\n\nclass Summary(BaseModel):\n    model_config = ConfigDict(strict=True)\n    duration: int\n\n\ndef summary(row):\n    return Summary.model_validate({\"duration\": row.total_duration})\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/model.py",
+          "id": "strict-model-dict",
+          "outcome": "reject",
+          "scenarioId": "strict-model-construction",
+          "title": "A strict model needlessly hides named fields in a dict"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "case.py",
               "source": "Body(name=name, settings=Settings(type=SettingsType.DISABLE))\n"
             }
@@ -35288,6 +35318,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The field retains its domain type"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/lifetime.py",
+              "source": "from typing import Literal\nfrom pydantic import PositiveInt\n\n\ndef _remaining_lifetime(key) -> PositiveInt | None | Literal[\"refused\"]:\n    return \"refused\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/lifetime.py",
+          "id": "function-lifetime-domain-declared",
+          "outcome": "accept",
+          "scenarioId": "function-lifetime-domain",
+          "title": "A lifetime declares positive seconds and an explicit refusal"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/lifetime.py",
+              "source": "def _remaining_lifetime(key) -> int | None:\n    return 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/lifetime.py",
+          "id": "function-lifetime-domain-missing",
+          "outcome": "reject",
+          "scenarioId": "function-lifetime-domain",
+          "title": "A lifetime return leaves zero and seconds indistinguishable"
         },
         {
           "expectedCount": 1,
