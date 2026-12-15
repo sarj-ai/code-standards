@@ -11,6 +11,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { defineRule, type ESTree } from "../types.js";
+import { forEachOwnAstChild } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { parsedProjectModule } from "./_shadcn-project.js";
@@ -19,7 +20,7 @@ const NAME = "no-duplicate-type-declaration";
 const SOURCE_FILE = /\.[cm]?tsx?$/u;
 const DECLARATION_FILE = /\.d\.[cm]?tsx?$/u;
 const SKIPPED_DIRECTORY = /^(?:node_modules|dist|build|coverage|out|\.\w.*)$/u;
-const DECLARED_NAME = /\b(?:interface|type|const)\s+([A-Z][\w$]*)/gu;
+const DECLARED_NAME = /\b(?:interface|type|const)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*)+([A-Za-z_$][\w$]*)/gu;
 const ZOD_SHAPES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject", "discriminatedUnion", "union", "enum", "tuple"]);
 const MAX_FILE_BYTES = 1_048_576;
 const MIN_MEMBERS = 2;
@@ -40,14 +41,34 @@ interface DeclarationIndex {
 const indexes = new Map<string, DeclarationIndex>();
 
 /** The module-level type, interface and Zod schema declarations of `program` that carry at least two members. */
-function declarations(program: ESTree.Program, text: string, path: string): Declaration[] {
+function declarations(
+  program: ESTree.Program,
+  text: string,
+  path: string,
+  include?: (name: string) => boolean,
+): Declaration[] {
+  let localExports: Set<string> | undefined;
+  for (const statement of program.body) {
+    if (statement.type !== "ExportNamedDeclaration" || statement.source !== null) continue;
+    for (const specifier of statement.specifiers) {
+      if (specifier.local.type === "Identifier") (localExports ??= new Set()).add(specifier.local.name);
+    }
+  }
+
   const found: Declaration[] = [];
   for (const statement of program.body) {
     const exported = statement.type === "ExportNamedDeclaration";
     const declaration = exported ? statement.declaration : statement;
     if (declaration === null) continue;
     for (const [name, kind, body, node] of shapes(declaration)) {
-      found.push({ path, key: `${kind}:${name}:${normalize(text.slice(body.start, body.end))}`, exported, line: lineOf(text, node.start), node });
+      if (include?.(name) === false) continue;
+      found.push({
+        path,
+        key: JSON.stringify([kind, name, normalize(body, text)]),
+        exported: exported || localExports?.has(name) === true,
+        line: lineOf(text, node.start),
+        node,
+      });
     }
   }
   return found;
@@ -91,12 +112,39 @@ function hasMembers(argument: ESTree.Node): boolean {
   return argument.type === "ArrayExpression" && argument.elements.length >= MIN_MEMBERS;
 }
 
-/** Declaration text without comments, whitespace, quote style or separator style, so formatting does not matter. */
-function normalize(text: string): string {
+/** Preserve literal boundaries and values while normalizing formatting in the gaps between them. */
+function normalize(body: ESTree.Node, source: string) {
+  const literals: { start: number; end: number; value: readonly (string | boolean)[] }[] = [];
+  const pending: ESTree.Node[] = [body];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === "Literal" && "regex" in node) {
+      literals.push({ start: node.start, end: node.end, value: ["regexp", node.regex.pattern, node.regex.flags] });
+    } else if (node.type === "Literal" && typeof node.value === "string") {
+      literals.push({ start: node.start, end: node.end, value: ["string", node.value] });
+    } else if (node.type === "TemplateElement") {
+      literals.push({ start: node.start, end: node.end, value: ["template", node.value.raw, node.tail] });
+    } else if (node.type === "JSXText") {
+      literals.push({ start: node.start, end: node.end, value: ["jsx", node.raw ?? node.value] });
+    } else {
+      forEachOwnAstChild(node, (child) => { pending.push(child); });
+    }
+  }
+
+  literals.sort((left, right) => left.start - right.start);
+  let offset = body.start;
+  const parts = literals.map(({ start, end, value }) => {
+    const gap = normalizeFormatting(source.slice(offset, start));
+    offset = end;
+    return [gap, value];
+  });
+  const tail = source.slice(offset, body.end);
+  return [parts, normalizeFormatting(body.type === "TSTypeAliasDeclaration" ? tail.replace(/;\s*$/u, "") : tail)];
+}
+
+function normalizeFormatting(text: string): string {
   return text
-    .replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu, "")
+    .replaceAll(/\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*/gu, "")
     .replaceAll(/\s+/gu, "")
-    .replaceAll("'", "\"")
     .replaceAll(";", ",")
     .replaceAll(/,(?=[}\])>])/gu, "");
 }
@@ -107,7 +155,9 @@ function lineOf(text: string, offset: number): number {
 
 /** The declaration index for `root`, built once per process; candidate files are parsed on first use. */
 function declarationIndex(root: string): DeclarationIndex {
-  const index = indexes.get(root) ?? { pathsByName: namedSources(root), parsed: new Map<string, readonly Declaration[]>() };
+  const cached = indexes.get(root);
+  if (cached !== undefined) return cached;
+  const index: DeclarationIndex = { pathsByName: namedSources(root), parsed: new Map() };
   indexes.set(root, index);
   return index;
 }
@@ -117,8 +167,12 @@ function namedSources(root: string): Map<string, string[]> {
   for (const path of sourceFiles(root, root)) {
     const text = readSmallFile(path);
     if (text === null || isGeneratedFile({ filename: path, cwd: root }, text)) continue;
-    for (const name of new Set(Array.from(text.matchAll(DECLARED_NAME), (match) => match[1] ?? ""))) {
-      pathsByName.set(name, [...(pathsByName.get(name) ?? []), path]);
+    for (const match of text.matchAll(DECLARED_NAME)) {
+      const name = match[1];
+      if (name === undefined) continue;
+      const paths = pathsByName.get(name);
+      if (paths === undefined) pathsByName.set(name, [path]);
+      else if (paths.at(-1) !== path) paths.push(path);
     }
   }
   return pathsByName;
@@ -176,7 +230,10 @@ export default defineRule({
         const file = { filename: context.filename, cwd: context.cwd };
         const text = context.sourceCode.text;
         if (relative(context.cwd, context.filename).startsWith("..") || !SOURCE_FILE.test(context.filename) || DECLARATION_FILE.test(context.filename) || isTestFile(file) || isGeneratedFile(file, text)) return;
-        const own = declarations(program, text, context.filename);
+        const own = declarations(program, text, context.filename, (name) => {
+          const paths = declarationIndex(context.cwd).pathsByName.get(name);
+          return paths !== undefined && (paths.length > 1 || paths[0] !== context.filename);
+        });
         if (own.length === 0) return;
         const index = declarationIndex(context.cwd);
         for (const declaration of own) {
