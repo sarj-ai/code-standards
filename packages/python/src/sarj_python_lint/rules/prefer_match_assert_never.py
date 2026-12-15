@@ -100,6 +100,7 @@ class PreferMatchAssertNever(ProjectRule):
             "The defaulting check skips a local whose only bindings are assignments of a proper enum subset in the immediately preceding match.",
             "The class-union defaulting check requires an unguarded match whose arms are only class patterns or `case None`, ending in a catch-all, on a parameter, single-binding annotated or attribute-initialized local, or attribute chain rooted in `self` or an annotated parameter. The declared annotation must resolve through unions, Optional, Annotated, and single-binding module aliases, including first-party imported ones, to first-party class or dataclass declarations only.",
             "The class-union defaulting check skips unresolved, third-party, builtin, or parameterised union members, pattern classes outside the union, dispatch naming fewer than two members, variants whose base class has an arm, dispatch nested in a match on the same subject, and variants named by an earlier isinstance check on the subject in the same function.",
+            "For a stable parameter, an earlier match in the same function body can rule out variants covered by an unguarded bare class pattern in a leading arm that returns or raises. An earlier arm that can fall through to the later match ends this proof.",
             "Independently warns on import-proven assert_never calls with a trailing blanket or argument-type ignore; module-wide disables are not analyzed.",
         ),
         examples={
@@ -713,15 +714,17 @@ def _union_defaulting_error(
     )
 
 
-def _pattern_classes(pattern: ast.pattern) -> Iterator[ast.expr | None]:
+def _pattern_classes(pattern: ast.pattern, *, bare: bool = False) -> Iterator[ast.expr | None]:
     match pattern:
-        case ast.MatchClass(cls=cls):
+        case ast.MatchClass(cls=cls, patterns=positional, kwd_patterns=keywords) if not bare or not (
+            positional or keywords
+        ):
             yield cls
         case ast.MatchAs(pattern=ast.pattern() as inner):
-            yield from _pattern_classes(inner)
+            yield from _pattern_classes(inner, bare=bare)
         case ast.MatchOr(patterns=subpatterns):
             for subpattern in subpatterns:
-                yield from _pattern_classes(subpattern)
+                yield from _pattern_classes(subpattern, bare=bare)
         case ast.MatchSingleton(value=None):
             pass
         case _:
@@ -745,7 +748,44 @@ def _unnamed_union_members(
         for member in members - named
         if member is not None and named.isdisjoint(contracts.project.ancestors(member))
     }
-    return [] if _narrowed_earlier(node, missing, context, contracts) else sorted(member.name for member in missing)
+    if not missing or _narrowed_earlier(node, missing, context, contracts):
+        return []
+    exited = _earlier_match_exits(node, context, contracts)
+    return sorted(
+        member.name
+        for member in missing - exited
+        if not exited or exited.isdisjoint(contracts.project.ancestors(member))
+    )
+
+
+def _earlier_match_exits(node: ast.Match, context: PythonFileContext, contracts: DeclaredContracts) -> set[SymbolRef]:
+    scope = context.parents.get(node)
+    subject = node.subject
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef) or not isinstance(subject, ast.Name):
+        return set()
+    match context.runtime_bindings.lookup(scope, subject.id):
+        case [ast.arg() as parameter] if context.parents.get(parameter) is scope.args:
+            pass
+        case _:
+            return set()
+
+    return {
+        symbol
+        for sibling in previous_statements(node, scope)
+        if isinstance(sibling, ast.Match) and isinstance(sibling.subject, ast.Name) and sibling.subject.id == subject.id
+        for pattern in _exiting_class_patterns(sibling)
+        if (symbol := _class_symbol(pattern, contracts)) is not None
+    }
+
+
+def _exiting_class_patterns(node: ast.Match) -> Iterator[ast.expr]:
+    for case in node.cases:
+        if not isinstance(case.body[-1], ast.Return | ast.Raise):
+            break
+        if case.guard is None:
+            for pattern in _pattern_classes(case.pattern, bare=True):
+                if pattern is not None:
+                    yield pattern
 
 
 def _narrowed_earlier(
