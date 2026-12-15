@@ -177,7 +177,7 @@ class NoErasedNominalArgument(ProjectRule):
     id = "no-erased-nominal-argument"
     code = "SARJ789"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Type an `id` parameter or field with the NewType ID its callers pass instead of the bare carrier.",
         rationale=(
             "A NewType ID is a subtype of its carrier, so `check(shipment.carrier_id)` type-checks even when "
@@ -296,7 +296,7 @@ class NoErasedNominalArgument(ProjectRule):
             line=item.argument.lineno,
             col=item.argument.col_offset + 1,
             code=self.code,
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
             message=(
                 f"`{item.slot.owner}` parameter `{item.slot.name}` is `{erased.carrier}` but receives `{nominal}` "
                 f"here; annotate it `{nominal}` so the ID type survives."

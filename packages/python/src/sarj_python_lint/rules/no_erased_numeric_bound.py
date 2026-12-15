@@ -181,8 +181,8 @@ class NoErasedNumericBound(ProjectRule):
             "Direct Pydantic `Target.model_validate(source, from_attributes=True)` calls also report same-name, same-kind numeric bound erasure at warning level. This requires plain Pydantic declarations and a source resolved from a typed parameter or its declared fields and local reads. Dynamic arguments, field aliases, and customized class or field validation are out of scope.",
             "The source object's class is resolved from parameter annotations, `self`, local assignments whose name has no attribute store in the same scope, constructor and `model_validate` calls, annotated results of methods and of local or imported functions, and element reads (`.get()`, subscripts, `for` loops, `.values()`) of a resolved field, annotated parameter or annotated local typed as a mapping or sequence of models. Other receivers, positional arguments, string bounds and tests are out of scope.",
             "A positional builtin `len()` is also reported at warning level for a locally declared stdlib dataclass with a plain generated initializer, required builtin-typed fields and a complete positional argument list. Inheritance, custom initialization, dynamic calls and uncertain field order are out of scope.",
-            "The reverse copy, an unchanged read of a bare `int` or `float` field of a resolved first-party dataclass, Pydantic model, NamedTuple or TypedDict passed into a bounded field, is reported at warning level. Transformed values such as `min(...)` or arithmetic, plain classes and third-party sources are ignored.",
-            "Within one module, a bare `int` or `float` field of a value model is reported at warning level when a `SELECT` or `RETURNING` string literal renames a column into it (`alias.column AS field`) and a value model of the module declares that column's name as a bounded field. Columns whose name is also a bare field of the module are ambiguous and ignored; SQL built outside string literals is out of scope.",
+            "The reverse copy, an unchanged read of a bare `int` or `float` field of a resolved first-party dataclass, Pydantic model, NamedTuple or TypedDict passed into a bounded field, is reported at error level. Transformed values such as `min(...)` or arithmetic, plain classes and third-party sources are ignored.",
+            "Within one module, a bare `int` or `float` field of a value model is reported at error level when a `SELECT` or `RETURNING` string literal renames a column into it (`alias.column AS field`) and a value model of the module declares that column's name as a bounded field. Columns whose name is also a bare field of the module are ambiguous and ignored; SQL built outside string literals is out of scope.",
         ),
         examples={
             "bounded-reading-copied": RuleExample(
@@ -449,7 +449,7 @@ class _Checker:
             f"`{source.declaration.name}.{value.attr}` is a bare number but is copied into the bounded "
             f"`{target.declaration.name}.{name}`; declare the source field with the same bounded type "
             "(ideally one shared alias) so the record that produces the value states its domain.",
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
         )
 
     def _erased(self, target: DeclaredClass, name: str, value: ast.Attribute) -> Diagnostic | None:
@@ -535,7 +535,7 @@ class _Checker:
             f"`{model}.{_field_name(field)}` is a bare number but this module's SQL fills it from `{column}`, "
             f"which `{source}.{column}` bounds; declare it with the same bounded type (ideally one shared alias) "
             "so every projection of the column keeps its domain.",
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
         )
 
 

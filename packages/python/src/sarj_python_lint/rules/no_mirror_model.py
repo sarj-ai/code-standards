@@ -93,7 +93,7 @@ class NoMirrorModel(ProjectRule):
     id = "no-mirror-model"
     code = "SARJ623"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Reuse an imported Pydantic model instead of declaring a model with exactly its fields.",
         rationale=(
             "A model that declares the same fields with the same types as a model its module already imports is a "
@@ -180,7 +180,7 @@ class NoMirrorModel(ProjectRule):
                     self.code,
                     f"`{model.name}` declares the same {_field_count(fields)} fields as `{name}` from `{module}`, "
                     f"which this module imports; use `{name}` instead of a copy.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

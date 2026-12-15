@@ -343,7 +343,7 @@ def test_ignores_kept_or_unproven_bounds(tmp_path: Path, source: str) -> None:
     assert _analyze(tmp_path, {"app/booking.py": source}) == []
 
 
-def _warnings(tmp_path: Path, files: dict[str, str]) -> list[str]:
+def _messages(tmp_path: Path, files: dict[str, str], severity: Severity = Severity.WARNING) -> list[str]:
     paths: list[Path] = []
     for name, source in files.items():
         path = tmp_path / name
@@ -351,7 +351,7 @@ def _warnings(tmp_path: Path, files: dict[str, str]) -> list[str]:
         path.write_text(source)
         paths.append(path)
     diagnostics = analyze([NoErasedNumericBound.id], paths)
-    assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
+    assert all(diagnostic.severity is severity for diagnostic in diagnostics)
     return [diagnostic.message for diagnostic in diagnostics]
 
 
@@ -376,7 +376,7 @@ def test_model_validate_reports_an_inherited_bound_on_an_imported_model(tmp_path
             "    return None if experience is None else PublicExperience.model_validate(experience, from_attributes=True)\n"
         ),
     }
-    [message] = _warnings(tmp_path, files)
+    [message] = _messages(tmp_path, files)
     assert "`PublicExperience.rating` is a bare number but receives the bounded `Experience.rating`" in message
 
 
@@ -390,7 +390,7 @@ def test_model_validate_respects_suppressions(tmp_path: Path) -> None:
     files = {
         "app/booking.py": _ATTRIBUTE_MODELS + _ATTRIBUTE_COPY.rstrip() + "  # sarj-noqa: SARJ604\n",
     }
-    assert _warnings(tmp_path, files) == []
+    assert _messages(tmp_path, files) == []
 
 
 @pytest.mark.parametrize(
@@ -470,7 +470,7 @@ def test_model_validate_respects_suppressions(tmp_path: Path) -> None:
     ],
 )
 def test_model_validate_ignores_unproven_attribute_copies(tmp_path: Path, models: str, copy: str) -> None:
-    assert _warnings(tmp_path, {"app/booking.py": models + copy}) == []
+    assert _messages(tmp_path, {"app/booking.py": models + copy}) == []
 
 
 _POSITIONAL_RECORD = "@dataclass(frozen=True, slots=True)\nclass Read:\n    text: str\n    reached: int\n"
@@ -478,7 +478,7 @@ _POSITIONAL_CALL = "def read(text: str) -> Read:\n    return Read(text, len(text
 
 
 def test_positional_len_reports_a_plain_dataclass_field(tmp_path: Path) -> None:
-    [message] = _warnings(tmp_path, {"app/reader.py": _IMPORTS + _POSITIONAL_RECORD + _POSITIONAL_CALL})
+    [message] = _messages(tmp_path, {"app/reader.py": _IMPORTS + _POSITIONAL_RECORD + _POSITIONAL_CALL})
     assert "`Read.reached` is a bare number but receives a `len()` count" in message
 
 
@@ -528,7 +528,7 @@ def test_positional_len_reports_a_plain_dataclass_field(tmp_path: Path) -> None:
 )
 def test_positional_len_ignores_an_unproven_dataclass_slot(tmp_path: Path, record: str, call: str) -> None:
     imports = _IMPORTS.replace("from dataclasses import dataclass", "from dataclasses import InitVar, dataclass, field")
-    assert _warnings(tmp_path, {"app/reader.py": imports + record + call}) == []
+    assert _messages(tmp_path, {"app/reader.py": imports + record + call}) == []
 
 
 _SHARE = "type Share = Annotated[float, Field(ge=0, le=1)]\n"
@@ -564,7 +564,7 @@ _SHARE = "type Share = Annotated[float, Field(ge=0, le=1)]\n"
     ],
 )
 def test_reports_bare_source_of_bounded_field(tmp_path: Path, source: str) -> None:
-    messages = _warnings(tmp_path, {"app/report.py": source})
+    messages = _messages(tmp_path, {"app/report.py": source}, Severity.ERROR)
     assert len(messages) == 1
     assert "is a bare number but is copied into the bounded" in messages[0]
 
@@ -580,7 +580,7 @@ def test_reports_bare_source_across_modules(tmp_path: Path) -> None:
             + "def report(tally: Tally) -> Report:\n    return Report(share=tally.share)\n"
         ),
     }
-    messages = _warnings(tmp_path, files)
+    messages = _messages(tmp_path, files, Severity.ERROR)
     assert len(messages) == 1
     assert "`Tally.share`" in messages[0]
     assert "`Report.share`" in messages[0]
@@ -632,7 +632,7 @@ def test_reports_bare_source_across_modules(tmp_path: Path) -> None:
     ],
 )
 def test_ignores_backed_or_unresolved_sources(tmp_path: Path, source: str) -> None:
-    assert _warnings(tmp_path, {"app/report.py": source}) == []
+    assert _messages(tmp_path, {"app/report.py": source}) == []
 
 
 _EDITION = "class Edition(BaseModel):\n    number: Annotated[int, Field(ge=1)]\n    previous_number: int | None\n"
@@ -660,7 +660,7 @@ _EDITION_SQL = (
     ],
 )
 def test_reports_bare_projection_of_bounded_column(tmp_path: Path, parts: tuple[str, ...], expected: list[str]) -> None:
-    messages = _warnings(tmp_path, {"app/editions.py": "".join(parts)})
+    messages = _messages(tmp_path, {"app/editions.py": "".join(parts)}, Severity.ERROR)
     assert sorted(message.split("`")[1] for message in messages) == sorted(expected)
 
 
@@ -703,4 +703,4 @@ def test_reports_bare_projection_of_bounded_column(tmp_path: Path, parts: tuple[
     ],
 )
 def test_ignores_unproven_projections(tmp_path: Path, parts: tuple[str, ...]) -> None:
-    assert _warnings(tmp_path, {"app/editions.py": "".join(parts)}) == []
+    assert _messages(tmp_path, {"app/editions.py": "".join(parts)}) == []

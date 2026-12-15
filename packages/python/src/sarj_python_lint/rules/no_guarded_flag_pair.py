@@ -97,7 +97,7 @@ class NoGuardedFlagPair(Rule):
     id = "no-guarded-flag-pair"
     code = "SARJ739"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Replace two bool fields that a raise forbids in one combination with one three-state field.",
         rationale=(
             "Two bool fields hold four combinations. When the class raises on one of them "
@@ -178,7 +178,7 @@ class NoGuardedFlagPair(Rule):
             line=guard.node.lineno,
             col=guard.node.col_offset + 1,
             code=self.code,
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
             message=(
                 f"`{cls.name}` keeps `{guard.first.name}` and `{guard.second.name}` as two bools and raises on "
                 f"`{guard.first.render()} and {guard.second.render()}`: the three legal combinations are one state. Replace "

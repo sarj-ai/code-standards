@@ -72,7 +72,7 @@ class NoNominalWrapOfRawField(ProjectRule):
     id = "no-nominal-wrap-of-raw-field"
     code = "SARJ777"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare a first-party field with the NewType or enum its readers wrap it in.",
         rationale=(
             "Wrapping `record.id` in `InvoiceId(...)` at a use site shows the field holds an `InvoiceId`, but the "
@@ -241,7 +241,7 @@ class NoNominalWrapOfRawField(ProjectRule):
             node.col_offset + 1,
             self.code,
             f"{subject} here but declares the bare carrier; annotate the field as `{target}` and use it unchanged.",
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
         )
 
 

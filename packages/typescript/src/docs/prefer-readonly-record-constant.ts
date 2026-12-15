@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_READONLY_RECORD_CONSTANT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Type a read-only module Record constant as Readonly<Record<…>>.",
   rationale: "A `Record<K, V>` annotation on a module lookup table lets any importer or helper overwrite or delete entries, and `prefer-immutable-module-constant` cannot see through it. `Readonly<Record<K, V>>` keeps the exhaustive key check and lets the compiler reject a later write.",
   remediation: "Wrap the annotation in `Readonly<…>`. Build a new table instead of writing into the constant.",

@@ -963,7 +963,7 @@
       "level": "error"
     },
     "@sarj/prefer-readonly-record-constant": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-legacy-viewport-height-class": {
       "level": "warn",
