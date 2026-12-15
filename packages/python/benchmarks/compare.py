@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from collections.abc import Mapping, Sequence
 import hashlib
 import json
 import os
@@ -14,6 +14,7 @@ import sys
 from time import perf_counter
 from typing import Annotated, Literal, Never
 
+from pydantic import BaseModel, ConfigDict, NonNegativeFloat, NonNegativeInt, PositiveFloat, computed_field
 import typer
 
 
@@ -88,16 +89,11 @@ print(json.dumps({
 """
 
 
-@dataclass(frozen=True, slots=True)
-class BaselineIdentity:
-    commit: str
-    source_tree: str
-    source_digest: str
-    implementation: ImplementationIdentity
+class _Record(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-@dataclass(frozen=True, slots=True)
-class ImplementationIdentity:
+class ImplementationIdentity(_Record):
     python_source_digest: str
     contracts_source_digest: str
     harness_digest: str
@@ -105,40 +101,48 @@ class ImplementationIdentity:
     artifact_files: tuple[str, ...]
 
 
-@dataclass(frozen=True, slots=True)
-class Sample:
-    native_seconds: float
-    diagnostics: int
+class BaselineIdentity(_Record):
+    commit: str
+    source_tree: str
+    source_digest: str
+    implementation: ImplementationIdentity
+
+
+class Sample(_Record):
+    native_seconds: NonNegativeFloat
+    diagnostics: NonNegativeInt
     diagnostic_digest: str
-    peak_memory_bytes: int | None
-    rules: int
+    peak_memory_bytes: NonNegativeInt | None
+    rules: NonNegativeInt
     imported_from: str
     python_version: str
     memory_scope: MemoryScope
-    startup_inclusive_seconds: float = 0.0
-    round: int = 0
+    startup_inclusive_seconds: NonNegativeFloat = 0.0
+    round: NonNegativeInt = 0
 
 
-@dataclass(frozen=True, slots=True)
-class Median:
-    native_seconds: float
-    startup_inclusive_seconds: float
-    peak_memory_bytes: float | None
-    memory_scope: MemoryScope
+class Median(_Record):
+    native_seconds: NonNegativeFloat
+    startup_inclusive_seconds: NonNegativeFloat
+    peak_memory_bytes: NonNegativeFloat | None
+
+    @computed_field
+    @property
+    def memory_scope(self) -> MemoryScope:
+        return "unsupported" if self.peak_memory_bytes is None else "process-lifetime-self"
 
 
-@dataclass(frozen=True, slots=True)
-class Comparison:
+class Comparison(_Record):
     baseline: BaselineIdentity
     candidate: ImplementationIdentity
     corpus: str
-    files: int
-    bytes: int
+    files: NonNegativeInt
+    bytes: NonNegativeInt
     source_digest: str
     platform: str
-    samples: dict[str, list[Sample]]
-    summary: dict[str, Median]
-    speedup: float
+    samples: Mapping[str, tuple[Sample, ...]]
+    summary: Mapping[str, Median]
+    speedup: PositiveFloat
     time_reduction_pct: float
 
 
@@ -156,8 +160,7 @@ def fingerprint(root: Path, *, paths: list[Path] | None = None) -> str:
 
 
 def git_output(checkout: Path, *arguments: str) -> str:
-    executable = shutil.which("git")
-    if executable is None:
+    if (executable := shutil.which("git")) is None:
         msg = "Git is required to verify the baseline checkout"
         raise RuntimeError(msg)
     return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] — fixed read-only Git commands, no shell.
@@ -171,10 +174,10 @@ def baseline_identity(checkout: Path) -> BaselineIdentity:
         raise ValueError(msg)
     implementation = implementation_identity(checkout)
     return BaselineIdentity(
-        git_output(checkout, "rev-parse", "HEAD"),
-        git_output(checkout, "rev-parse", "HEAD:packages/python/src"),
-        fingerprint(checkout / "packages/python/src"),
-        implementation,
+        commit=git_output(checkout, "rev-parse", "HEAD"),
+        source_tree=git_output(checkout, "rev-parse", "HEAD:packages/python/src"),
+        source_digest=fingerprint(checkout / "packages/python/src"),
+        implementation=implementation,
     )
 
 
@@ -189,16 +192,16 @@ def implementation_identity(checkout: Path) -> ImplementationIdentity:
     python_root = checkout / "packages/python/src"
     contracts_root = checkout / "packages/contracts/src"
     return ImplementationIdentity(
-        fingerprint(
+        python_source_digest=fingerprint(
             python_root, paths=[path for path in artifacts if path.suffix == ".py" and path.is_relative_to(python_root)]
         ),
-        fingerprint(
+        contracts_source_digest=fingerprint(
             contracts_root,
             paths=[path for path in artifacts if path.suffix == ".py" and path.is_relative_to(contracts_root)],
         ),
-        hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        digest.hexdigest(),
-        tuple(path.relative_to(checkout).as_posix() for path in artifacts),
+        harness_digest=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        artifact_digest=digest.hexdigest(),
+        artifact_files=tuple(path.relative_to(checkout).as_posix() for path in artifacts),
     )
 
 
@@ -229,7 +232,7 @@ def _implementation_artifacts(checkout: Path) -> list[Path]:
 
 
 def _directory_artifacts(
-    checkout: Path, directory: Path, subdirectories: list[str], filenames: list[str]
+    checkout: Path, directory: Path, subdirectories: list[str], filenames: Sequence[str]
 ) -> list[Path]:
     subdirectories[:] = [
         name for name in subdirectories if not _excluded_artifact((directory / name).relative_to(checkout))
@@ -285,31 +288,31 @@ def sample(checkout: Path, interpreter: Path, corpus: Path, round_number: int) -
         check=True,
         timeout=300,
     )
-    result = Sample(**json.loads(completed.stdout))  # pyright: ignore[reportAny] -- the fixed worker emits the Sample protocol.
+    result = Sample.model_validate_json(completed.stdout)
     imported_from = Path(result.imported_from)
     if not imported_from.is_relative_to(checkout):
         msg = f"wrong engine imported: {imported_from}"
         raise RuntimeError(msg)
-    return replace(
-        result,
-        imported_from=str(imported_from.relative_to(checkout)),
-        round=round_number,
-        startup_inclusive_seconds=perf_counter() - start,
+    return result.model_copy(
+        update={
+            "imported_from": str(imported_from.relative_to(checkout)),
+            "round": round_number,
+            "startup_inclusive_seconds": perf_counter() - start,
+        }
     )
 
 
-def summarize(rows: list[Sample]) -> Median:
+def summarize(rows: Sequence[Sample]) -> Median:
     memory = [item.peak_memory_bytes for item in rows if item.peak_memory_bytes is not None]
     return Median(
-        median(item.native_seconds for item in rows),
-        median(item.startup_inclusive_seconds for item in rows),
-        median(memory) if memory else None,
-        "process-lifetime-self" if memory else "unsupported",
+        native_seconds=median(item.native_seconds for item in rows),
+        startup_inclusive_seconds=median(item.startup_inclusive_seconds for item in rows),
+        peak_memory_bytes=median(memory) if memory else None,
     )
 
 
 def comparison(
-    samples: dict[str, list[Sample]], corpus: Path, before: BaselineIdentity, candidate: ImplementationIdentity
+    samples: Mapping[str, Sequence[Sample]], corpus: Path, before: BaselineIdentity, candidate: ImplementationIdentity
 ) -> Comparison:
     if fingerprint(corpus) != before.source_digest:
         msg = "corpus changed during measurement"
@@ -321,17 +324,17 @@ def comparison(
     speedup = summary["baseline"].native_seconds / summary["candidate"].native_seconds
     paths = sorted(corpus.rglob("*.py"))
     return Comparison(
-        before,
-        candidate,
-        "baseline:packages/python/src",
-        len(paths),
-        sum(path.stat().st_size for path in paths),
-        before.source_digest,
-        platform.platform(),
-        samples,
-        summary,
-        speedup,
-        _PERCENT_SCALE * (1 - 1 / speedup),
+        baseline=before,
+        candidate=candidate,
+        corpus="baseline:packages/python/src",
+        files=len(paths),
+        bytes=sum(path.stat().st_size for path in paths),
+        source_digest=before.source_digest,
+        platform=platform.platform(),
+        samples={kind: tuple(rows) for kind, rows in samples.items()},
+        summary=summary,
+        speedup=speedup,
+        time_reduction_pct=_PERCENT_SCALE * (1 - 1 / speedup),
     )
 
 
@@ -344,7 +347,6 @@ def main(
 ) -> None:
     baseline = baseline.resolve()
     candidate = candidate.resolve()
-    # absolute() preserves a virtualenv's interpreter symlink and therefore its dependencies.
     interpreter = python_executable.absolute()
     corpus = baseline / "packages/python/src"
     before = baseline_identity(baseline)
@@ -356,12 +358,13 @@ def main(
             checkout = baseline if kind == "baseline" else candidate
             result = sample(checkout, interpreter, corpus, round_number)
             samples[kind].append(result)
-            typer.echo(json.dumps({"kind": kind, **asdict(result)}))
+            typer.echo(json.dumps({"kind": kind, **result.model_dump(mode="json")}))
     if baseline_identity(baseline) != before or implementation_identity(candidate) != candidate_before:
         msg = "baseline or implementation changed during measurement"
         raise RuntimeError(msg)
     output.write_text(
-        json.dumps(asdict(comparison(samples, corpus, before, candidate_before)), indent=2) + "\n", encoding="utf-8"
+        json.dumps(comparison(samples, corpus, before, candidate_before).model_dump(mode="json"), indent=2) + "\n",
+        encoding="utf-8",
     )
 
 

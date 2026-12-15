@@ -146,7 +146,6 @@ class _TypeFacts:
 @dataclass(frozen=True)
 class _ScopeFacts:
     sources: Mapping[str, NominalSource]
-    resolved: dict[tuple[str, str | None], _TypeFacts]
     roles: Mapping[str, str]
     validated_roles: Mapping[str, _ValidatedDomain]
     string_declarations: Iterable[NominalSource]
@@ -154,6 +153,12 @@ class _ScopeFacts:
     @cached_property
     def string_roles(self) -> dict[str, list[StringDomain]]:
         return _canonical_string_roles(self.string_declarations)
+
+
+@dataclass(slots=True)
+class _ScopeCache:
+    facts: _ScopeFacts
+    resolved: dict[tuple[str, str | None], _TypeFacts]
 
 
 @dataclass(frozen=True, slots=True)
@@ -447,7 +452,7 @@ class PreferNominalIdTypes(ProjectRule):
     description: str = documentation.summary
 
     def __init__(self) -> None:
-        self._scope_cache: list[_ScopeFacts] = []
+        self._scope_cache: list[_ScopeCache] = []
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -842,12 +847,14 @@ class PreferNominalIdTypes(ProjectRule):
             declarations = {**declarations, current.path: updated}
         if not sources:
             sources = {"__local__": NominalSource(context.path, context.source, tree)}
-        cached = next((entry for entry in self._scope_cache if entry.sources is sources), None)
-        if cached is None:
-            cached = _scope_facts(sources, (declarations or sources).values())
-            self._scope_cache = [*self._scope_cache[-_SCOPE_CACHE_HISTORY:], cached]
+        entry = next((item for item in self._scope_cache if item.facts.sources is sources), None)
+        if entry is None:
+            resolved: dict[tuple[str, str | None], _TypeFacts] = {}
+            entry = _ScopeCache(_scope_facts(sources, (declarations or sources).values(), resolved), resolved)
+            self._scope_cache = [*self._scope_cache[-_SCOPE_CACHE_HISTORY:], entry]
+        cached = entry.facts
         seed = _imported_facts(
-            imports, sources, cached.resolved, (), tree, include_annotations=True, node_index=context.node_index
+            imports, sources, entry.resolved, (), tree, include_annotations=True, node_index=context.node_index
         )
         facts = _type_facts(tree, imports, seed, node_index=context.node_index)
         string_roles = None if is_test_path(context.path) or is_test_support_path(context.path) else cached.string_roles
@@ -2055,13 +2062,16 @@ def _boundary_message(roles: Sequence[_IdRole], *, established: bool) -> str:
     )
 
 
-def _scope_facts(sources: dict[str, NominalSource], declarations: Iterable[NominalSource]) -> _ScopeFacts:
-    resolved: dict[tuple[str, str | None], _TypeFacts] = {}
+def _scope_facts(
+    sources: dict[str, NominalSource],
+    declarations: Iterable[NominalSource],
+    resolved: dict[tuple[str, str | None], _TypeFacts],
+) -> _ScopeFacts:
     for module, source in sources.items():
         if _canonical_source(source):
             _module_facts(module, sources, resolved, (), None)
     roles = _canonical_roles(sources, resolved)
-    return _ScopeFacts(sources, resolved, roles, _canonical_validated_roles(sources, roles), declarations)
+    return _ScopeFacts(sources, roles, _canonical_validated_roles(sources, roles), declarations)
 
 
 def _canonical_source(source: NominalSource, *, symbol: str = "NewType") -> bool:
