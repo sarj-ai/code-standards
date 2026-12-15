@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from sarj_standards import api
+from sarj_standards.libs.diagnostics import (
+    AnalysisReport,
+    Completion,
+    Diagnostic,
+    Location,
+    Position,
+    Severity,
+    ToolReport,
+    baseline,
+)
+from sarj_standards.libs.linting.analysis import baseline_alternates, report_from_tools
+
+
+_PAGE = "app/page.tsx"
+_LAST_LINE = 700
+
+
+def _report(*diagnostics: Diagnostic) -> AnalysisReport:
+    return report_from_tools(Path(), (ToolReport("oxlint", Completion.COMPLETE, diagnostics=diagnostics),))
+
+
+def _max_lines(count: int) -> Diagnostic:
+    (finding,) = _report(
+        Diagnostic(
+            "eslint(max-lines)",
+            f"File has too many lines ({count}).",
+            Severity.ERROR,
+            "oxlint",
+            Location(_PAGE, position=Position(_LAST_LINE, 0, 0)),
+            rule_id="max-lines",
+        )
+    ).diagnostics
+    return finding
+
+
+def _barrel(count: int) -> Diagnostic:
+    (finding,) = _report(
+        Diagnostic(
+            "oxc(no-barrel-file)",
+            f"Barrel file detected, {count} modules are loaded which exceeds the threshold of 100.",
+            Severity.WARNING,
+            "oxlint",
+            Location("lib/index.ts", position=Position(0, 0, 0)),
+            rule_id="oxc/no-barrel-file",
+        )
+    ).diagnostics
+    return finding
+
+
+def _budget(*diagnostics: Diagnostic) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for item in diagnostics:
+        assert item.fingerprint is not None
+        counts[item.fingerprint] = counts.get(item.fingerprint, 0) + 1
+    return counts
+
+
+def _visible(
+    current: Diagnostic, accepted: Diagnostic, scope: baseline.ChangedLineScope | None = None
+) -> tuple[Diagnostic, ...]:
+    return api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+        _report(current), _budget(accepted), changed_scope=scope
+    ).diagnostics
+
+
+@pytest.mark.parametrize(
+    ("current", "accepted"),
+    [
+        pytest.param(684, True, id="shrink"),
+        pytest.param(685, True, id="same"),
+        pytest.param(686, False, id="growth"),
+    ],
+)
+def test_measured_count_is_a_ratchet_against_its_baselined_row(*, current: int, accepted: bool) -> None:
+    visible = _visible(_max_lines(current), _max_lines(685))
+
+    assert visible == (() if accepted else (_max_lines(current),))
+
+
+@pytest.mark.parametrize(("current", "accepted"), [(217, True), (216, True), (218, False)])
+def test_barrel_module_count_is_a_ratchet(*, current: int, accepted: bool) -> None:
+    assert _visible(_barrel(current), _barrel(217)) == (() if accepted else (_barrel(current),))
+
+
+@pytest.mark.parametrize(("current", "accepted"), [(684, True), (686, False)])
+def test_unrelated_line_edit_in_an_over_limit_file_keeps_its_baselined_row(*, current: int, accepted: bool) -> None:
+    scope = baseline.KnownChangedLines(frozenset({_PAGE}), {_PAGE: frozenset({12})})
+
+    assert _visible(_max_lines(current), _max_lines(685), scope) == (() if accepted else (_max_lines(current),))
+
+
+def test_rows_written_by_earlier_releases_keep_matching_and_ratchet() -> None:
+    written = "f0fd6bbd7c656d356dd2ae9ed54d4fc2e62836fec6e8c03de369d25a2366bfc2"
+    filtered = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+        _report(_max_lines(685), replace(_max_lines(600), location=Location("other.tsx"))), {written: 1}
+    )
+
+    assert _max_lines(685).fingerprint == written
+    assert _visible(_max_lines(684), _max_lines(685)) == ()
+    assert [item.location.path for item in filtered.diagnostics] == ["other.tsx"]
+
+
+def test_one_baselined_row_covers_one_finding_and_prefers_the_closest_measure() -> None:
+    report = _report(_max_lines(10), replace(_max_lines(20), location=Location(_PAGE, position=Position(1, 0, 0))))
+    accepted = _budget(_max_lines(15), _max_lines(30))
+
+    visible = api._without_baselined_diagnostics(report, accepted)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible.diagnostics == ()
+    assert _visible(_max_lines(10), _max_lines(9)) == (_max_lines(10),)
+
+
+def test_unmeasured_rules_still_match_their_exact_message_only() -> None:
+    (finding,) = _report(
+        Diagnostic(
+            "eslint(no-magic-numbers)",
+            "No magic number: 3.",
+            Severity.ERROR,
+            "oxlint",
+            Location(_PAGE),
+            rule_id="no-magic-numbers",
+        )
+    ).diagnostics
+
+    (other,) = _report(replace(finding, message="No magic number: 4.", fingerprint=None)).diagnostics
+
+    assert tuple(baseline_alternates(finding)) == ()
+    assert _visible(finding, other) == (finding,)
+
+
+def test_baseline_update_accepts_a_smaller_measure_and_records_it() -> None:
+    budget = baseline.Budget(_budget(_max_lines(685), _barrel(217)), None)
+
+    retained = baseline.within_budget((_max_lines(684), _barrel(218)), budget, alternates=baseline_alternates)
+
+    assert retained == (_max_lines(684),)
+    assert f'"fingerprint": "{_max_lines(684).fingerprint}"' in baseline.render(retained)

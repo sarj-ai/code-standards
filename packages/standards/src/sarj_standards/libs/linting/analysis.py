@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- report bounded immutable Git provenance failures.
 import time
-from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Protocol, final, override, runtime_checkable
+from typing import TYPE_CHECKING, ClassVar, Final, Literal, NamedTuple, Protocol, final, override, runtime_checkable
 
 from sarj_rule_contracts import SourceCatalog, SourceSnapshot
 
@@ -85,11 +85,25 @@ _LINE_REFERENCE_RULES = frozenset(
         ("sarj-sql-lint", "mixed-migration-phases"),
     }
 )
+_RULE_MEASURES: Final[Mapping[str, re.Pattern[str]]] = {
+    "oxlint:complexity": re.compile(r"has a complexity of (\d+)\."),
+    "oxlint:max-classes-per-file": re.compile(r"has too many classes \((\d+)\)"),
+    "oxlint:max-depth": re.compile(r"nested too deeply \((\d+)\)"),
+    "oxlint:max-lines": re.compile(r"has too many lines \((\d+)\)"),
+    "oxlint:max-lines-per-function": re.compile(r"has too many lines \((\d+)\)"),
+    "oxlint:max-nested-callbacks": re.compile(r"nested callbacks \((\d+)\)"),
+    "oxlint:max-params": re.compile(r"has too many parameters \((\d+)\)"),
+    "oxlint:max-statements": re.compile(r"has too many statements \((\d+)\)"),
+    "oxlint:oxc/no-barrel-file": re.compile(r"^Barrel file detected, (\d+) modules are loaded"),
+    "sarj-iac-lint:expression-complexity": re.compile(r" complexity (\d+) exceeds "),
+    "sarj-python-lint:pytest-test-size-budget": re.compile(r"` has (\d+) statements;"),
+}
+_RATCHET_SEARCH_SPAN = 10_000
 _IAC_PROJECT_RULES = frozenset({"no-unused-module-outputs", "no-unused-module-inputs", "no-dead-environment-input"})
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
     from typing import Self
 
     from sarj_iac_lint.guard_contracts import GuardContracts
@@ -364,10 +378,18 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
     return diagnostic.message
 
 
-def legacy_fingerprint(diagnostic: Diagnostic) -> str | None:
-    if (diagnostic.source, diagnostic.rule_id) not in _LINE_REFERENCE_RULES:
-        return None
-    return diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
+def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
+    if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
+        yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
+    pattern = _RULE_MEASURES.get(f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}")
+    found = None if pattern is None else pattern.search(diagnostic.message)
+    if found is None:
+        return
+    start, end = found.span(1)
+    measured = int(found[1])
+    for value in range(measured + 1, measured + _RATCHET_SEARCH_SPAN):
+        anchor = f"{diagnostic.message[:start]}{value}{diagnostic.message[end:]}"
+        yield diagnostic_fingerprint(diagnostic, anchor=anchor)
 
 
 def _diagnostic_key(diagnostic: Diagnostic) -> _DiagnosticKey:
