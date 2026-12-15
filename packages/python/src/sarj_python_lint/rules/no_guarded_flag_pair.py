@@ -1,4 +1,5 @@
 import ast
+from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -92,6 +93,12 @@ class _Guard:
     second: _FlagTerm
 
 
+@dataclass(frozen=True, slots=True)
+class _ScopedStatement:
+    node: ast.AST
+    scope: ast.FunctionDef | ast.AsyncFunctionDef
+
+
 @final
 class NoGuardedFlagPair(Rule):
     id = "no-guarded-flag-pair"
@@ -115,15 +122,17 @@ class NoGuardedFlagPair(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "A flag is a class-body field annotated exactly `bool` or `StrictBool`, or a `self.<name> = True` / "
-                "`False` assignment in `__init__`."
+                "A flag is a class-body field annotated exactly `bool`, `StrictBool` or `pydantic.StrictBool`, "
+                "or a top-level `self.<name>` assignment in `__init__` with one of those annotations or a literal "
+                "`True` or `False` value."
             ),
             (
                 "Reported on an `if` in a method of the same class whose test is an `and` of exactly two different "
-                "flags, each `self.<flag>` or `not self.<flag>`, and whose body raises directly. Chains of three or "
-                "more terms, flags compared with non-bool fields (`self.enabled and self.url is None`), flags read "
-                "from other receivers and guards that return instead of raising are not reported. Tests and "
-                "generated files are skipped."
+                "flags and whose body raises directly. Each term is `self.<flag>`, `not self.<flag>`, or "
+                "`self.<flag> is True` or `self.<flag> is False`. A nested function must capture the method's `self` "
+                "parameter. Chains of three or more terms, conditions involving non-bool fields, flags read from "
+                "other receivers and guards that return instead of raising are not reported. Tests and generated "
+                "files are skipped."
             ),
         ),
         examples={
@@ -157,14 +166,19 @@ class NoGuardedFlagPair(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if (tree := context.tree) is None or context.generated or is_test_path(context.path):
+        if (
+            (tree := context.tree) is None
+            or context.generated
+            or is_test_path(context.path)
+            or "raise" not in context.source
+        ):
             return []
         findings: list[Diagnostic] = []
         for node in ast.walk(tree):
             if not isinstance(node, ast.ClassDef) or len(flags := _flags(node)) < _PAIR:
                 continue
             seen: set[frozenset[str]] = set()
-            for guard in _guards(node, flags):
+            for guard in _guards(node, flags, context):
                 pair = frozenset({guard.first.name, guard.second.name})
                 if pair in seen or context.suppressions.is_suppressed(guard.node.lineno, self.code):
                     continue
@@ -218,24 +232,60 @@ def _init_flags(body: Sequence[ast.stmt]) -> Iterator[str]:
             ):
                 yield name
             case ast.AnnAssign(
-                target=ast.Attribute(value=ast.Name(id="self"), attr=name), value=ast.Constant(value=bool())
-            ):
+                target=ast.Attribute(value=ast.Name(id="self"), attr=name),
+                annotation=annotation,
+                value=ast.expr() as value,
+            ) if _is_bool_annotation(annotation) or (isinstance(value, ast.Constant) and isinstance(value.value, bool)):
                 yield name
             case _:
                 pass
 
 
-def _guards(cls: ast.ClassDef, flags: frozenset[str]) -> Iterator[_Guard]:
+def _guards(cls: ast.ClassDef, flags: frozenset[str], context: PythonFileContext) -> Iterator[_Guard]:
     for method in cls.body:
         if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
-        for node in ast.walk(method):
+        for statement in _method_statements(method):
+            node = statement.node
             if (
                 isinstance(node, ast.If)
                 and any(isinstance(statement, ast.Raise) for statement in node.body)
                 and (guard := _pair(node, flags)) is not None
+                and (statement.scope is method or _captures_receiver(context, method, statement.scope))
             ):
                 yield guard
+
+
+def _method_statements(method: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[_ScopedStatement]:
+    pending = deque(_ScopedStatement(statement, method) for statement in method.body)
+    while pending:
+        statement = pending.popleft()
+        scope = statement.scope
+        match statement.node:
+            case ast.ClassDef():
+                continue
+            case ast.FunctionDef() | ast.AsyncFunctionDef() as function:
+                scope = function
+            case _:
+                yield statement
+        pending.extend(
+            _ScopedStatement(child, scope)
+            for child in ast.iter_child_nodes(statement.node)
+            if isinstance(child, ast.stmt | ast.ExceptHandler | ast.match_case)
+        )
+
+
+def _captures_receiver(
+    context: PythonFileContext,
+    method: ast.FunctionDef | ast.AsyncFunctionDef,
+    scope: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> bool:
+    positional = method.args.posonlyargs or method.args.args
+    return (
+        bool(positional)
+        and positional[0].arg == "self"
+        and context.runtime_bindings.lookup(scope, "self") == (positional[0],)
+    )
 
 
 def _pair(node: ast.If, flags: frozenset[str]) -> _Guard | None:
@@ -255,5 +305,11 @@ def _term(value: ast.expr, flags: frozenset[str]) -> _FlagTerm | None:
             return _FlagTerm(name, negated=True)
         case ast.Attribute(value=ast.Name(id="self"), attr=name) if name in flags:
             return _FlagTerm(name, negated=False)
+        case ast.Compare(
+            left=ast.Attribute(value=ast.Name(id="self"), attr=name),
+            ops=[ast.Is()],
+            comparators=[ast.Constant(value=bool() as literal)],
+        ) if name in flags:
+            return _FlagTerm(name, negated=not literal)
         case _:
             return None

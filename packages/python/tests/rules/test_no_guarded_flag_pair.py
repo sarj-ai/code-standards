@@ -1,4 +1,6 @@
+from dataclasses import dataclass
 from pathlib import Path
+from textwrap import indent
 
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
@@ -13,6 +15,15 @@ from typing import Self
 
 from pydantic import BaseModel, model_validator
 
+"""
+_RECORD = """\
+class Record:
+    opened: bool = False
+    pending: bool = False
+"""
+_GUARD = """\
+if self.pending and not self.opened:
+    raise ValueError("invalid state")
 """
 
 
@@ -147,3 +158,115 @@ def test_skips_tests() -> None:
         "    def check(self) -> None:\n        if self.pending and not self.started:\n            raise ValueError('x')\n"
     )
     assert _check(body, "tests/test_parcel.py") == []
+
+
+@dataclass(frozen=True, slots=True)
+class _Site:
+    owner: str
+    line: int
+    column: int
+
+
+def _native_sites(tmp_path: Path, source: str) -> list[_Site]:
+    path = tmp_path / "shipping.py"
+    path.write_text(source, encoding="utf-8")
+    return [_Site(item.message.split("`")[1], item.line, item.col) for item in analyze([NoGuardedFlagPair.id], [path])]
+
+
+@pytest.mark.parametrize(
+    ("opened", "pending", "expected"),
+    [
+        pytest.param("int = 0", "int = 1", [], id="integer-fields"),
+        pytest.param("bool = False", "bool = True", [_Site("Adapter", 9, 17)], id="bool-fields"),
+    ],
+)
+def test_receiver_local_class_owns_guard(tmp_path: Path, opened: str, pending: str, expected: list[_Site]) -> None:
+    source = _RECORD + (
+        "    def check_adapter(self) -> None:\n"
+        "        class Adapter:\n"
+        f"            opened: {opened}\n"
+        f"            pending: {pending}\n"
+        "            def check(self) -> None:\n" + indent(_GUARD, " " * 16) + "        Adapter().check()\n"
+    )
+    assert _native_sites(tmp_path, source) == expected
+
+
+@pytest.mark.parametrize(
+    ("nested_definition", "call", "expected"),
+    [
+        pytest.param("def check() -> None:\n", "check()", [_Site("Record", 9, 13)], id="capture"),
+        pytest.param("def check(self: Adapter, /) -> None:\n", "check(adapter)", [], id="positional-only-parameter"),
+        pytest.param("def check() -> None:\n            self = adapter\n", "check()", [], id="local-binding"),
+    ],
+)
+def test_receiver_closure_binding(tmp_path: Path, nested_definition: str, call: str, expected: list[_Site]) -> None:
+    source = (
+        "class Adapter:\n    opened: int = 0\n    pending: int = 1\n"
+        + _RECORD
+        + "    def validate(self, adapter: Adapter, /) -> None:\n"
+        + f"        {nested_definition}"
+        + indent(_GUARD, " " * 12)
+        + f"        {call}\n"
+    )
+    assert _native_sites(tmp_path, source) == expected
+
+
+def test_deep_guard_in_except_and_match(tmp_path: Path) -> None:
+    source = _RECORD + (
+        "    async def validate(self) -> None:\n"
+        "        try:\n"
+        "            await self.load()\n"
+        "        except ValueError:\n"
+        "            match self:\n"
+        "                case _:\n"
+    )
+    depth = 80
+    source += "".join(f"{' ' * (20 + 4 * level)}if True:\n" for level in range(depth))
+    source += indent(_GUARD, " " * (20 + 4 * depth))
+    assert _native_sites(tmp_path, source) == [_Site("Record", 10 + depth, 21 + 4 * depth)]
+
+
+def test_pair_uses_first_unsuppressed_guard_in_breadth_first_method_order(tmp_path: Path) -> None:
+    source = _RECORD + (
+        "    def validate(self) -> None:\n"
+        "        if self.pending and not self.opened:  # sarj-noqa: SARJ739 -- reviewed legacy guard\n"
+        "            raise ValueError('legacy state')\n"
+        "        if enabled():\n"
+        + indent(_GUARD, " " * 12)
+        + indent(_GUARD, " " * 8)
+        + "    def check(self) -> None:\n"
+        + indent(_GUARD, " " * 8)
+    )
+    assert _native_sites(tmp_path, source) == [_Site("Record", 10, 9)]
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        pytest.param("self.pending is True and self.opened is False", [_Site("Record", 5, 9)], id="bool-literals"),
+        pytest.param("self.pending is True and self.opened is None", [], id="non-bool-literal"),
+    ],
+)
+def test_coverage_boolean_identity(tmp_path: Path, condition: str, expected: list[_Site]) -> None:
+    source = (
+        _RECORD + f"    def validate(self) -> None:\n        if {condition}:\n            raise ValueError('state')\n"
+    )
+    assert _native_sites(tmp_path, source) == expected
+
+
+@pytest.mark.parametrize(
+    ("annotation", "expected"),
+    [
+        pytest.param("bool", [_Site("Record", 6, 9)], id="bool-annotation"),
+        pytest.param("int", [], id="non-bool-annotation"),
+    ],
+)
+def test_coverage_annotated_init_field(tmp_path: Path, annotation: str, expected: list[_Site]) -> None:
+    source = (
+        "class Record:\n"
+        f"    def __init__(self, opened: {annotation}, pending: bool) -> None:\n"
+        f"        self.opened: {annotation} = opened\n"
+        "        self.pending: bool = pending\n"
+        "    def validate(self) -> None:\n" + indent(_GUARD, " " * 8)
+    )
+    assert _native_sites(tmp_path, source) == expected
