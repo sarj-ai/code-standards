@@ -250,7 +250,7 @@ def _definition_target(tokens: Sequence[Token]) -> TableKey | None:
     return table if any(_adds_unique_key(action) for action in actions) else None
 
 
-def _adds_unique_key(action: list[Token]) -> bool:
+def _adds_unique_key(action: Sequence[Token]) -> bool:
     if not consume(action, 0, "ADD"):
         return False
     cursor = 3 if consume(action, 1, "CONSTRAINT") else 1

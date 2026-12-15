@@ -35,7 +35,7 @@ from sarj_sql_lint.rules._index_analysis import IndexDefinition, parse_indexes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from sarj_sql_lint.rule_base import SourceLocation
@@ -202,7 +202,7 @@ def _invalid_constraints(source: str) -> Iterator[SourceLocation]:
                 yield locate(statement, action[0].start)
 
 
-def _invalid_constraint_validation(action: list[Token]) -> bool:
+def _invalid_constraint_validation(action: Sequence[Token]) -> bool:
     if not consume(action, 0, "ADD"):
         return False
     cursor = 1

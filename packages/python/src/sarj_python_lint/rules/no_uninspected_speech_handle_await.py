@@ -296,7 +296,7 @@ def _following_action(function: ast.AsyncFunctionDef, wait: ast.Await) -> str | 
     return actions[0] if actions else None
 
 
-def _following(body: list[ast.stmt], point: int) -> _Path | None:
+def _following(body: Sequence[ast.stmt], point: int) -> _Path | None:
     for index, statement in enumerate(body):
         if not _Region.of(statement).contains(point):
             continue
@@ -311,7 +311,7 @@ def _following(body: list[ast.stmt], point: int) -> _Path | None:
     return None
 
 
-def _until_exit(statements: list[ast.stmt]) -> _Path:
+def _until_exit(statements: Sequence[ast.stmt]) -> _Path:
     for index, statement in enumerate(statements):
         match statement:
             case ast.Return() | ast.Raise() | ast.Break() | ast.Continue():
