@@ -167,30 +167,42 @@ class _CallSite:
     call: ast.Call
 
 
+@dataclass(frozen=True, slots=True)
+class _Caller:
+    resolver: _CallerResolver
+    renamed: Mapping[str, str]
+
+
 @final
 class _ProjectCalls:
     def __init__(self, project: ProjectIndexSet) -> None:
         self.project = project
         self._callers: Mapping[str, tuple[SourceUnit, ...]] | None = None
         self._scripts: Mapping[Path, SourceUnit] | None = None
+        self._callers_by_path: dict[Path, _Caller | None] = {}
 
     def sites(self, context: PythonFileContext, name: str) -> Iterator[_CallSite]:
         if self._callers is None:
             self._callers = _units_calling(self.project.source_units)
         local = self.project.unit(context.path)
         for unit in self._callers.get(name, ()):
-            if unit is local:
+            if unit is local or (caller := self.caller(unit, context)) is None:
                 continue
-            other = PythonFileContext(unit.path, unit.source, context.session)
-            if other.tree is None or other.generated or other.has_wildcard_import or other.dynamic_namespace:
-                continue
-            caller = _CallerResolver(other, self)
-            renamed = _renamed(other.tree)
             yield from (
-                _CallSite(caller, call)
-                for call in other.nodes(ast.Call)
-                if renamed.get(callee := terminal_name(call.func) or "", callee) == name
+                _CallSite(caller.resolver, call)
+                for call in caller.resolver.local.context.nodes(ast.Call)
+                if caller.renamed.get(callee := terminal_name(call.func) or "", callee) == name
             )
+
+    def caller(self, unit: SourceUnit, context: PythonFileContext) -> _Caller | None:
+        if unit.path not in self._callers_by_path:
+            other = PythonFileContext(unit.path, unit.source, context.session)
+            self._callers_by_path[unit.path] = (
+                None
+                if other.tree is None or other.generated or other.has_wildcard_import or other.dynamic_namespace
+                else _Caller(_CallerResolver(other, self), _renamed(other.tree))
+            )
+        return self._callers_by_path[unit.path]
 
     def script(self, path: Path) -> SourceUnit | None:
         if self._scripts is None:

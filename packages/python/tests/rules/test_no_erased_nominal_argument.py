@@ -117,6 +117,16 @@ def test_reports_nominal_id_passed_to_bare_slot(body: str) -> None:
             "    reserve(adoption.label)\n",
             id="slot-also-receives-raw-text",
         ),
+        pytest.param(
+            'def run(visit: Visit) -> None:\n    reserve(visit.dock_id)\n    reserve("dock-7")\n',
+            id="slot-also-receives-a-literal",
+        ),
+        pytest.param(
+            "def run(visit: Visit, adoption: Adoption) -> None:\n"
+            "    reserve(visit.dock_id)\n"
+            "    reserve(str(adoption.crane_id))\n",
+            id="slot-also-receives-another-id-converted",
+        ),
         pytest.param("def run(adoption: Adoption) -> None:\n    reserve(adoption.dock_id)\n", id="unguarded-optional"),
         pytest.param("def run(visit: Visit) -> None:\n    reserve(visit.id)\n", id="other-carrier"),
         pytest.param(
@@ -148,3 +158,125 @@ def test_finding_names_the_slot_and_type_as_a_warning() -> None:
     assert finding.severity is Severity.WARNING
     assert "`reserve` parameter `dock_id` is `str`" in finding.message
     assert "`DockId`" in finding.message
+
+
+_QUEUE = {
+    "pyproject.toml": '[project]\nname = "example"\n',
+    "app/__init__.py": "",
+    "app/ids.py": (
+        "from typing import NewType\nfrom uuid import UUID\n\n"
+        'RunId = NewType("RunId", str)\nSweepId = NewType("SweepId", str)\nProbeId = NewType("ProbeId", UUID)\n'
+    ),
+    "app/queue.py": (
+        "from dataclasses import dataclass\nfrom uuid import UUID\n\n\n"
+        "@dataclass\nclass QueueItem:\n    job_id: str\n\n\n"
+        "class JobMissingError(Exception):\n"
+        "    def __init__(self, job_id: UUID) -> None:\n"
+        "        super().__init__(job_id)\n"
+        "        self.job_id = job_id\n"
+    ),
+    "app/runs.py": (
+        "from app.ids import ProbeId, RunId\nfrom app.queue import JobMissingError, QueueItem\n\n\n"
+        "def enqueue(run_id: RunId) -> QueueItem:\n    return QueueItem(job_id=run_id)\n\n\n"
+        "def missing(probe_id: ProbeId) -> JobMissingError:\n    return JobMissingError(probe_id)\n"
+    ),
+}
+
+
+_TEST_WRITER = (
+    "from uuid import uuid4\n\nfrom app.queue import JobMissingError, QueueItem\n\n\n"
+    'def test_item() -> None:\n    assert QueueItem(job_id="raw") and JobMissingError(uuid4())\n'
+)
+
+
+def _analyze(tmp_path: Path, files: dict[str, str]) -> list[str]:
+    paths: list[Path] = []
+    for name, source in files.items():
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+        paths.append(path)
+    return sorted(f"{item.path.name}:{item.line}" for item in analyze([NoErasedNominalArgument.id], paths))
+
+
+@pytest.mark.parametrize(
+    ("other", "expected"),
+    [
+        pytest.param("", [], id="single-writer"),
+        pytest.param(
+            "from app.ids import ProbeId, RunId\nfrom app.queue import JobMissingError, QueueItem as Item\n\n\n"
+            "def retry(run_id: RunId, probe_id: ProbeId) -> None:\n"
+            "    print(Item(job_id=run_id), JobMissingError(probe_id))\n",
+            ["retry.py:6", "retry.py:6"],
+            id="same-id-from-another-module",
+        ),
+        pytest.param(
+            "from app.ids import ProbeId\nfrom app.queue import JobMissingError, QueueItem\n\n\n"
+            "def retry(probe_id: ProbeId) -> None:\n    print(QueueItem(job_id=lookup()), JobMissingError(probe_id))\n",
+            ["retry.py:6"],
+            id="unresolved-writer",
+        ),
+    ],
+)
+def test_reports_slot_every_writer_feeds_one_id(tmp_path: Path, other: str, expected: list[str]) -> None:
+    files = {**_QUEUE, "app/retry.py": other, "tests/test_queue.py": _TEST_WRITER}
+    assert _analyze(tmp_path, files) == sorted([*expected, "runs.py:6", "runs.py:10"])
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(
+            "from app.ids import SweepId\nfrom app.queue import QueueItem\n\n\n"
+            "def sweep(sweep_id: SweepId) -> QueueItem:\n    return QueueItem(job_id=sweep_id)\n",
+            id="another-id-type",
+        ),
+        pytest.param(
+            "from app.ids import SweepId\nfrom app.queue import QueueItem\n\n\n"
+            "def sweep(sweep_id: SweepId) -> QueueItem:\n    return QueueItem(job_id=str(sweep_id))\n",
+            id="converted-value",
+        ),
+        pytest.param(
+            "from app.queue import QueueItem\n\n\ndef sweep(job_id: str) -> QueueItem:\n    return QueueItem(job_id=job_id)\n",
+            id="carrier-parameter",
+        ),
+        pytest.param(
+            "from app.queue import QueueItem\n\n\ndef sweep(item: QueueItem, raw: str) -> None:\n    item.job_id = raw\n",
+            id="field-assignment",
+        ),
+    ],
+)
+def test_ignores_record_field_other_modules_feed_other_values(tmp_path: Path, other: str) -> None:
+    assert _analyze(tmp_path, {**_QUEUE, "app/sweep.py": other}) == ["runs.py:10"]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(
+            "from uuid import UUID\n\nfrom app.queue import JobMissingError\n\n\n"
+            "def load(job_id: UUID) -> None:\n    raise JobMissingError(job_id)\n",
+            id="carrier-parameter",
+        ),
+        pytest.param(
+            "from uuid import UUID\n\nfrom app.queue import JobMissingError\n\n\n"
+            "def load(raw: str) -> None:\n    raise JobMissingError(UUID(raw))\n",
+            id="uuid-constructor",
+        ),
+    ],
+)
+def test_ignores_constructor_parameter_other_modules_feed_plain_values(tmp_path: Path, other: str) -> None:
+    assert _analyze(tmp_path, {**_QUEUE, "app/load.py": other}) == ["runs.py:6"]
+
+
+def test_reports_slot_named_for_its_id_although_another_module_passes_raw_values(tmp_path: Path) -> None:
+    files = {
+        **_QUEUE,
+        "app/publish.py": "def publish(run_id: str) -> None: ...\n",
+        "app/start.py": (
+            "from app.ids import RunId\nfrom app.publish import publish\n\n\n"
+            "def start(run_id: RunId) -> None:\n    publish(run_id)\n"
+        ),
+        "app/load.py": "from app.publish import publish\n\n\ndef load(raw: str) -> None:\n    publish(raw)\n",
+    }
+    assert _analyze(tmp_path, files) == ["runs.py:10", "runs.py:6", "start.py:6"]
