@@ -60,6 +60,7 @@ _NOT_COLUMNS = frozenset({"CONSTRAINT", "PRIMARY", "UNIQUE", "FOREIGN", "CHECK",
 class ForeignKey(NamedTuple):
     columns: tuple[str, ...]
     target: TableKey
+    referenced_columns: tuple[str, ...]
     start: int
     set_null: bool = False
 
@@ -142,7 +143,7 @@ def column_names(tokens: Sequence[Token]) -> tuple[str, ...] | None:
         names.append(parsed[0][0])
         cursor = parsed[1]
         if cursor < closing:
-            if tokens[cursor].text != ",":
+            if tokens[cursor].text != "," or cursor + 1 == closing:
                 return None
             cursor += 1
     return tuple(names) if names and cursor == closing else None
@@ -290,8 +291,21 @@ def _requires_value(item: Sequence[Token]) -> bool:
     )
 
 
-def _references(tokens: Sequence[Token], index: int) -> tuple[TableKey, int] | None:
-    return identifier(tokens, index + 1)
+def _foreign_key(tokens: Sequence[Token], index: int, columns: tuple[str, ...], start: int) -> ForeignKey | None:
+    if (parsed := identifier(tokens, index + 1)) is None:
+        return None
+    target, opening = parsed
+    referenced_columns: tuple[str, ...] = ()
+    if opening < len(tokens) and tokens[opening].text == "(":
+        closing = matching_paren(tokens, opening)
+        if (
+            closing is None
+            or (names := column_names(tokens[opening : closing + 1])) is None
+            or len(names) != len(columns)
+        ):
+            return None
+        referenced_columns = names
+    return ForeignKey(columns, target, referenced_columns, start, _sets_null_on_delete(tokens, index))
 
 
 def _sets_null_on_delete(tokens: Sequence[Token], start: int) -> bool:
@@ -306,8 +320,12 @@ def _inline_foreign_keys(item: Sequence[Token], column: str, base: int) -> Itera
             depth += 1
         elif token.text == ")":
             depth -= 1
-        elif depth == 0 and consume(item, index, "REFERENCES") and (target := _references(item, index)) is not None:
-            yield ForeignKey((column,), target[0], base + token.start, _sets_null_on_delete(item, index))
+        elif (
+            depth == 0
+            and consume(item, index, "REFERENCES")
+            and (key := _foreign_key(item, index, (column,), base + token.start)) is not None
+        ):
+            yield key
 
 
 def _table_foreign_keys(item: list[Token], base: int) -> Iterator[ForeignKey]:
@@ -324,9 +342,8 @@ def _table_foreign_keys(item: list[Token], base: int) -> Iterator[ForeignKey]:
     columns = column_names(item[cursor + 2 : closing + 1])
     if columns is None or not consume(item, closing + 1, "REFERENCES"):
         return
-    target = _references(item, closing + 1)
-    if target is not None:
-        yield ForeignKey(columns, target[0], base + item[cursor].start, _sets_null_on_delete(item, closing + 1))
+    if (key := _foreign_key(item, closing + 1, columns, base + item[cursor].start)) is not None:
+        yield key
 
 
 def relation_name(table: TableKey) -> str:

@@ -201,6 +201,66 @@ def test_composite_key_added_by_alter_matches_the_schema_qualified_child(tmp_pat
     assert _check(tmp_path, source) == []
 
 
+def test_crossed_quoted_alter_reference_to_earlier_parent(tmp_path: Path) -> None:
+    parent = _PARENT.replace("TABLE template", 'TABLE "data"."Template"')
+    source = (
+        'CREATE TABLE "data"."Child" ("organization_id" UUID NOT NULL, "t" UUID);\n'
+        'ALTER TABLE "data"."Child" ADD CONSTRAINT k FOREIGN KEY ("t", "organization_id") '
+        'REFERENCES "data"."Template" ("organization_id", "id");\n'
+    )
+    assert _check(tmp_path, source, earlier=parent) == [("SARJ135", 3)]
+
+
+@pytest.mark.parametrize(
+    ("reference", "expected_lines"),
+    [
+        pytest.param("template (id, organization_id)", [3, 4], id="crossed"),
+        pytest.param("template (organization_id, id)", [], id="aligned"),
+    ],
+)
+def test_only_aligned_explicit_mapping_covers_the_singleton(
+    tmp_path: Path, reference: str, expected_lines: list[int]
+) -> None:
+    source = (
+        "CREATE TABLE child (organization_id UUID NOT NULL,\n"
+        "  t UUID REFERENCES template (id),\n"
+        f"  FOREIGN KEY (organization_id, t) REFERENCES {reference});\n"
+    )
+    assert [line for _, line in _check(tmp_path, source, earlier=_PARENT)] == expected_lines
+
+
+@pytest.mark.parametrize(
+    "constraint",
+    [
+        pytest.param("(t, organization_id) REFERENCES template (id, organization_id)", id="aligned-reverse-order"),
+        pytest.param(
+            "(t, organization_id) REFERENCES template (id, organization_id) ON DELETE SET NULL (t)",
+            id="aligned-with-targeted-set-null",
+        ),
+        pytest.param("(t, organization_id) REFERENCES template", id="implicit-primary-key-order"),
+        pytest.param("(t, organization_id) REFERENCES auth.template (organization_id, id)", id="different-schema"),
+        pytest.param("(t, organization_id) REFERENCES template (organization_id, id,)", id="malformed-target"),
+    ],
+)
+def test_no_crossed_column_finding_without_an_explicit_crossed_mapping(tmp_path: Path, constraint: str) -> None:
+    source = f"CREATE TABLE child (organization_id UUID NOT NULL, t UUID, FOREIGN KEY {constraint});\n"
+    assert _check(tmp_path, source, earlier=_PARENT) == []
+
+
+def test_crossed_column_finding_can_be_suppressed(tmp_path: Path) -> None:
+    path = tmp_path / "migrations" / "001.sql"
+    path.parent.mkdir()
+    text = (
+        "-- migrate:up\n" + _PARENT + "CREATE TABLE child (organization_id UUID NOT NULL, t UUID,\n"
+        "  FOREIGN KEY (organization_id, t) REFERENCES template (id, organization_id) "
+        "-- sarj-noqa: SARJ135 -- fixture exercises column order\n"
+        ");\n"
+    )
+    path.write_text(text, encoding="utf-8")
+    assert [hit.code for hit in _RULE.check(path, text)] == ["SARJ135"]
+    assert analyze([_RULE.id], [path]) == []
+
+
 def test_migrations_are_ordered_numerically_and_down_files_are_ignored(tmp_path: Path) -> None:
     root = tmp_path / "migrations"
     root.mkdir(parents=True)
