@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from hashlib import sha256
+from itertools import chain
 import json
 from operator import itemgetter
 import os
@@ -476,12 +477,15 @@ def _required_text(entry: dict[str, object], key: str, index: int) -> str:
 
 
 def within_budget(
-    diagnostics: Iterable[Diagnostic], budget: Budget, *, legacy: Callable[[Diagnostic], str | None] | None = None
+    diagnostics: Iterable[Diagnostic],
+    budget: Budget,
+    *,
+    alternates: Callable[[Diagnostic], Iterable[str]] | None = None,
 ) -> tuple[Diagnostic, ...]:
     remaining = budget.counts.copy()
     retained: list[Diagnostic] = []
     for item in diagnostics:
-        candidates = (item.fingerprint, None if legacy is None else legacy(item))
+        candidates = chain((item.fingerprint,), () if alternates is None else alternates(item))
         fingerprint = next((value for value in candidates if value is not None and remaining.get(value, 0) > 0), None)
         if fingerprint is not None:
             retained.append(item)
