@@ -20,8 +20,11 @@ ruleTester({ lang: "tsx" }).run("no-unhandled-clipboard-write", rule, withDefaul
     `<button onClick={() => { const later = async () => ${WRITE}; useLater(later); }}>Copy</button>`,
     `const copy = async () => ${WRITE}; <button onClick={copy}>Copy</button>`,
     `function example(navigator: Navigator) { return ${BUTTON}; }`,
-    `async function Action({ onClick }: { onClick: () => Promise<void> }) {
-      try { await onClick(); } catch { offerManualCopy(); }
+    `declare function offerManualCopy(): void;
+    function Action({ onClick }: { onClick: () => Promise<void> }) {
+      return <button onClick={async () => {
+        try { await onClick(); } catch { offerManualCopy(); }
+      }}>Copy</button>;
     }
     <Action onClick={async () => ${WRITE}}>Copy</Action>`,
     `<button onClick={async () => ${WRITE}} {...props}>Copy</button>`,
