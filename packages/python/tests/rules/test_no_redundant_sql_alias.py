@@ -68,6 +68,11 @@ def test_plain_execution_and_bound_local_query() -> None:
     assert len(NoRedundantSqlAlias().check(P, source)) == 1
 
 
+def test_aliased_constructor_accepts_concatenated_literals() -> None:
+    source = 'from psycopg2.sql import SQL as Statement\nQUERY = Statement("SELECT id " + "AS id FROM call")\n'
+    assert len(NoRedundantSqlAlias().check(P, source)) == 1
+
+
 def test_unrelated_sql_like_string_is_ignored() -> None:
     assert NoRedundantSqlAlias().check(P, 'text = "SELECT id FROM call AS call"\n') == []
 

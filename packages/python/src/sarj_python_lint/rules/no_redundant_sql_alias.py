@@ -111,16 +111,14 @@ class NoRedundantSqlAlias(Rule):
             candidates[query.node] = candidates.get(query.node, False) or _statement_alias(query.statement)
         _record_closed_literal(candidates, context.tree, context.source)
         for call in context.nodes(ast.Call):
-            if context.static_resource_provenance.runtime_import_name(call.func) not in {
-                "psycopg.sql.SQL",
-                "psycopg2.sql.SQL",
-            }:
-                continue
             if len(call.args) != 1 or call.keywords:
                 continue
             node = call.args[0]
             text = sql_string_value(node, interpolation_placeholder=_SQL_HOLE)
-            if text is not None:
+            if text is not None and context.static_resource_provenance.runtime_import_name(call.func) in {
+                "psycopg.sql.SQL",
+                "psycopg2.sql.SQL",
+            }:
                 candidates[node] = _redundant_alias(text)
         return [
             Diagnostic(
