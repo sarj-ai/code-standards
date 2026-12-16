@@ -1,7 +1,8 @@
 import ast
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, Final, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, Literal, final, override
 
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -12,19 +13,22 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
     from pathlib import Path
 
-    from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
+type _ContainerKind = Literal["dict", "list", "set"]
+
 _TYPING_MODULES: Final = frozenset({"typing", "typing_extensions"})
-_CONTAINERS: Final[Mapping[str, str]] = {
+_CONTAINERS: Final[Mapping[str, _ContainerKind]] = {
     "dict": "dict",
     "Dict": "dict",
     "list": "list",
@@ -32,8 +36,12 @@ _CONTAINERS: Final[Mapping[str, str]] = {
     "set": "set",
     "Set": "set",
 }
-_READ_ONLY: Final[Mapping[str, str]] = {"dict": "Mapping[K, V]", "list": "Sequence[T]", "set": "AbstractSet[T]"}
-_DISPLAYS: Final[Mapping[type[ast.expr], str]] = {
+_READ_ONLY: Final[Mapping[_ContainerKind, str]] = {
+    "dict": "Mapping[K, V]",
+    "list": "Sequence[T]",
+    "set": "AbstractSet[T]",
+}
+_DISPLAYS: Final[Mapping[type[ast.expr], _ContainerKind]] = {
     ast.Dict: "dict",
     ast.DictComp: "dict",
     ast.List: "list",
@@ -41,25 +49,12 @@ _DISPLAYS: Final[Mapping[type[ast.expr], str]] = {
     ast.Set: "set",
     ast.SetComp: "set",
 }
-_READ_METHODS: Final = frozenset(
-    {
-        "copy",
-        "count",
-        "difference",
-        "get",
-        "index",
-        "intersection",
-        "isdisjoint",
-        "issubset",
-        "issuperset",
-        "items",
-        "keys",
-        "symmetric_difference",
-        "union",
-        "values",
-    }
-)
-_COPYING_METHODS: Final = frozenset({"extend", "join", "update"})
+_READ_METHODS: Final[Mapping[_ContainerKind, frozenset[str]]] = {
+    "dict": frozenset({"get", "items", "keys", "values"}),
+    "list": frozenset({"count", "index"}),
+    "set": frozenset({"isdisjoint"}),
+}
+_COPYING_METHODS: Final = frozenset({"extend", "update"})
 _READING_CALLS: Final = frozenset(
     {
         "all",
@@ -73,7 +68,6 @@ _READING_CALLS: Final = frozenset(
         "list",
         "max",
         "min",
-        "reversed",
         "set",
         "sorted",
         "sum",
@@ -81,7 +75,18 @@ _READING_CALLS: Final = frozenset(
         "zip",
     }
 )
-_READ_ONLY_RETURNS: Final = frozenset({"AbstractSet", "Collection", "Iterable", "Mapping", "Sequence"})
+_READ_ONLY_RETURNS: Final = frozenset(
+    {
+        *(
+            f"{module}.{name}"
+            for module in (*_TYPING_MODULES, "collections.abc")
+            for name in ("Collection", "Iterable", "Mapping", "Sequence")
+        ),
+        "collections.abc.Set",
+        "typing.AbstractSet",
+        "typing_extensions.AbstractSet",
+    }
+)
 
 _BAD = """\
 class Router:
@@ -118,8 +123,8 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
             "or `AbstractSet` (or a tuple or frozenset) states the contract at no runtime cost."
         ),
         remediation=(
-            "Annotate the attribute `Mapping[K, V]`, `Sequence[T]` or `AbstractSet[T]` (from `collections.abc`), "
-            "or store a tuple or frozenset. Keep the concrete type when code needs the mutable API."
+            "Use `Mapping[K, V]` or `Sequence[T]` from `collections.abc`, or `AbstractSet[T]` from `typing`. "
+            "Keep the concrete type when code needs its API, or store a tuple or frozenset where compatible."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -132,16 +137,21 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
             (
                 "Uses are matched by attribute name in the declaring module and in every indexed first-party "
                 "module (tests included) that mentions the owning class by name, so a write from a subclass that "
-                "only names an intermediate base is not seen. Any other store or `del`, a mutating method, a subscript write, an augmented assignment, passing it to "
-                "a call that is not a known read (`len`, `sorted`, `dict`, `str.join`, `list.extend`, ...), "
-                "binding it to another name or returning it keeps the rule silent. Returning it from a function "
-                "annotated `Mapping`, `Sequence`, `AbstractSet`, `Collection` or `Iterable` counts as a read."
+                "only names an intermediate base is not seen. A write, deletion, or use that may pass the "
+                "container to code requiring its concrete type keeps the rule silent. A direct return counts "
+                "as a read when the annotation resolves to a supported standard read-only interface."
+            ),
+            (
+                "Direct method reads are `Mapping.get/items/keys/values`, `Sequence.count/index`, and "
+                "`AbstractSet.isdisjoint`. Concrete `.copy()`, named set operations such as `.union()`, and "
+                "list slices keep the rule silent. Explicit copying via `dict(...)`, `list(...)` or `set(...)` "
+                "counts as a read, as does `reversed(...)` on a list."
             ),
             (
                 "`defaultdict`, `Counter`, `OrderedDict` and `deque` values are not reported: a `defaultdict` "
                 "lookup inserts. Dunder and public attributes and attributes never read are not reported."
             ),
-            "Tests, test support and generated files are not reported. No autofix: the import must be added.",
+            "Tests, test support and generated files are excluded. The replacement annotation needs an import.",
         ),
         examples={
             "read-only-route-table": RuleExample(
@@ -180,9 +190,9 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
         declared = _declared(tree)
         if not declared:
             return []
-        names = frozenset(attribute.name for attribute in declared)
-        written = _written_names([tree], names, declarations=1)
-        read = _loaded_names(tree, names)
+        kinds: dict[str, _ContainerKind] = {attribute.name: attribute.kind for attribute in declared}
+        written = _written_names([context], kinds, declarations=1)
+        read = _loaded_names(tree, frozenset(kinds))
         return [
             self._diagnostic(context, attribute)
             for attribute in declared
@@ -218,15 +228,15 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
                 if unit.tree is not None and (root is None or root in unit.path.parents)
             )
         own = context.path.resolve()
-        trees = [
-            unit.tree
+        contexts = (
+            PythonFileContext(unit.path, unit.source, context.session)
             for unit in self._units[root]
             if unit.tree is not None
             and attribute.owner in unit.source
             and attribute.name in unit.source
             and unit.path.resolve() != own
-        ]
-        return attribute.name in _written_names(trees, frozenset({attribute.name}), declarations=0)
+        )
+        return attribute.name in _written_names(contexts, {attribute.name: attribute.kind}, declarations=0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,7 +244,7 @@ class _Attribute:
     node: ast.Assign | ast.AnnAssign
     owner: str
     name: str
-    kind: str
+    kind: _ContainerKind
 
 
 def _production(path: Path, source: str) -> bool:
@@ -251,16 +261,18 @@ def _declared(tree: ast.Module) -> list[_Attribute]:
 
 
 def _class_attributes(owner: ast.ClassDef) -> list[_Attribute]:
-    init = _init_method(owner)
-    if init is None or not init.args.args:
+    if (init := _init_method(owner)) is None:
         return []
-    receiver = init.args.args[0].arg
-    body_kinds = {
+    parameters = init.args.posonlyargs or init.args.args
+    if not parameters or (init.args.posonlyargs and init.decorator_list):
+        return []
+    receiver = parameters[0].arg
+    body_kinds: dict[str, _ContainerKind | None] = {
         node.target.id: _annotation_kind(node.annotation)
         for node in owner.body
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
     }
-    stores = (_container_store(node, owner.name, receiver, body_kinds) for node in _statements(init.body))
+    stores = (_container_store(node, owner.name, receiver, body_kinds) for node in _statements(init.body, receiver))
     return [store for store in stores if store is not None]
 
 
@@ -276,7 +288,7 @@ def _init_method(owner: ast.ClassDef) -> ast.FunctionDef | ast.AsyncFunctionDef 
 
 
 def _container_store(
-    node: ast.stmt, owner: str, receiver: str, body_kinds: Mapping[str, str | None]
+    node: ast.stmt, owner: str, receiver: str, body_kinds: Mapping[str, _ContainerKind | None]
 ) -> _Attribute | None:
     match node:
         case ast.AnnAssign(target=ast.Attribute(value=ast.Name(id=name), attr=attribute), value=ast.expr() as value):
@@ -290,13 +302,13 @@ def _container_store(
     return _Attribute(node, owner, attribute, kind)
 
 
-def _statements(body: Iterable[ast.stmt]) -> Iterable[ast.stmt]:
+def _statements(body: Iterable[ast.stmt], receiver: str) -> Iterable[ast.stmt]:
     for statement in body:
         yield statement
-        yield from _statements(_nested(statement))
+        yield from _statements(_nested(statement, receiver), receiver)
 
 
-def _nested(statement: ast.stmt) -> list[ast.stmt]:
+def _nested(statement: ast.stmt, receiver: str) -> list[ast.stmt]:
     match statement:
         case (
             ast.If(body=body, orelse=orelse)
@@ -307,6 +319,8 @@ def _nested(statement: ast.stmt) -> list[ast.stmt]:
             return [*body, *orelse]
         case ast.With(body=body) | ast.AsyncWith(body=body):
             return body
+        case ast.Match(cases=cases):
+            return _match_suites(cases, receiver)
         case (
             ast.Try(body=body, handlers=handlers, orelse=orelse, finalbody=final)
             | ast.TryStar(body=body, handlers=handlers, orelse=orelse, finalbody=final)
@@ -316,11 +330,20 @@ def _nested(statement: ast.stmt) -> list[ast.stmt]:
             return []
 
 
+def _match_suites(cases: Sequence[ast.match_case], receiver: str) -> list[ast.stmt]:
+    if any(
+        case.guard is not None or any(receiver in binding_names(node) for node in ast.walk(case.pattern))
+        for case in cases
+    ):
+        return []
+    return [item for case in cases for item in case.body]
+
+
 def _private(name: str) -> bool:
     return name.startswith("_") and not name.startswith("__")
 
 
-def _annotation_kind(annotation: ast.expr) -> str | None:
+def _annotation_kind(annotation: ast.expr) -> _ContainerKind | None:
     match annotation:
         case ast.Subscript(value=ast.Name(id="Final") | ast.Attribute(attr="Final"), slice=inner):
             return _annotation_kind(inner)
@@ -335,7 +358,7 @@ def _annotation_kind(annotation: ast.expr) -> str | None:
             return None
 
 
-def _value_kind(value: ast.expr) -> str | None:
+def _value_kind(value: ast.expr) -> _ContainerKind | None:
     match value:
         case ast.Call(func=ast.Name(id="dict" | "list" | "set" as name)):
             return name
@@ -359,23 +382,30 @@ def _loaded_names(tree: ast.Module, names: frozenset[str]) -> frozenset[str]:
     )
 
 
-def _written_names(trees: Iterable[ast.Module], candidates: frozenset[str], *, declarations: int) -> frozenset[str]:
+def _written_names(
+    contexts: Iterable[PythonFileContext], candidates: Mapping[str, _ContainerKind], *, declarations: int
+) -> frozenset[str]:
     written: set[str] = set()
     stores: dict[str, int] = {}
-    for tree in trees if candidates else ():
-        _collect_uses(tree, candidates, written, stores)
+    for context in contexts:
+        _collect_uses(context, candidates, written, stores)
     written.update(name for name, count in stores.items() if count > declarations)
     return frozenset(written)
 
 
-def _collect_uses(tree: ast.Module, candidates: frozenset[str], written: set[str], stores: dict[str, int]) -> None:
+def _collect_uses(
+    context: PythonFileContext, candidates: Mapping[str, _ContainerKind], written: set[str], stores: dict[str, int]
+) -> None:
+    tree = context.tree
+    if tree is None:
+        return
     parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
     for node in ast.walk(tree):
         if not isinstance(node, ast.Attribute) or node.attr not in candidates:
             continue
         if _plain_store(node, parents):
             stores[node.attr] = stores.get(node.attr, 0) + 1
-        elif not (isinstance(node.ctx, ast.Load) and _read(node, parents)):
+        elif not (isinstance(node.ctx, ast.Load) and _read(node, parents, candidates[node.attr], context)):
             written.add(node.attr)
 
 
@@ -383,26 +413,26 @@ def _plain_store(node: ast.Attribute, parents: Mapping[ast.AST, ast.AST]) -> boo
     return isinstance(node.ctx, ast.Store) and not isinstance(parents.get(node), ast.AugAssign)
 
 
-def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], kind: _ContainerKind, context: PythonFileContext) -> bool:
     parent = parents.get(node)
     match parent:
-        case ast.Subscript(value=value, ctx=ast.Load()) if value is node:
-            return True
+        case ast.Subscript(value=value, slice=index, ctx=ast.Load()) if value is node:
+            return kind != "list" or not isinstance(index, ast.Slice)
         case ast.Attribute(value=value, attr=attribute) if value is node:
             call = parents.get(parent)
-            return attribute in _READ_METHODS and isinstance(call, ast.Call) and call.func is parent
+            return attribute in _READ_METHODS[kind] and isinstance(call, ast.Call) and call.func is parent
         case ast.Compare():
             return _compared(node, parent)
         case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable):
             return iterable is node
         case ast.Call():
-            return _read_by_call(node, parent)
+            return _read_by_call(node, parent, kind)
         case ast.keyword(arg=None) | ast.Starred() | ast.FormattedValue():
             return True
         case ast.Dict(keys=keys, values=values):
             return any(key is None and value is node for key, value in zip(keys, values, strict=True))
         case ast.Return():
-            return _returns_read_only(parent, parents)
+            return _returns_read_only(parent, parents, context)
         case _:
             return _tested(node, parents)
 
@@ -415,10 +445,14 @@ def _compared(node: ast.expr, compare: ast.Compare) -> bool:
     )
 
 
-def _read_by_call(node: ast.expr, call: ast.Call) -> bool:
+def _read_by_call(node: ast.expr, call: ast.Call, kind: _ContainerKind) -> bool:
     match call.func:
+        case ast.Name(id="reversed"):
+            reading = kind == "list"
         case ast.Name(id=function):
             reading = function in _READING_CALLS
+        case ast.Attribute(value=ast.Constant(value=str() | bytes()) | ast.JoinedStr(), attr="join"):
+            reading = True
         case ast.Attribute(attr=method):
             reading = method in _COPYING_METHODS
         case _:
@@ -439,18 +473,13 @@ def _tested(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
             return False
 
 
-def _returns_read_only(statement: ast.Return, parents: Mapping[ast.AST, ast.AST]) -> bool:
+def _returns_read_only(statement: ast.Return, parents: Mapping[ast.AST, ast.AST], context: PythonFileContext) -> bool:
     scope = parents.get(statement)
     while scope is not None and not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
         scope = parents.get(scope)
-    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef) or scope.returns is None:
         return False
-    match scope.returns:
-        case (
-            ast.Subscript(value=ast.Name(id=name) | ast.Attribute(attr=name))
-            | ast.Name(id=name)
-            | ast.Attribute(attr=name)
-        ):
-            return name in _READ_ONLY_RETURNS
-        case _:
-            return False
+    origin = scope.returns.value if isinstance(scope.returns, ast.Subscript) else scope.returns
+    return isinstance(origin, ast.Name | ast.Attribute) and (
+        AnnotationOrigins(context).qualified(origin, scope.returns) in _READ_ONLY_RETURNS
+    )
