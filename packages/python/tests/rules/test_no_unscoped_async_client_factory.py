@@ -35,6 +35,12 @@ FACTORY_CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
+        "annotated-allocation-wrapped-by-keyword",
+        Language.PYTHON,
+        _factory("client: httpx.AsyncClient = httpx.AsyncClient()\nreturn Dao(client=client)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
         "module-alias",
         Language.PYTHON,
         _factory("return Dao(hx.AsyncClient())", "import httpx as hx"),

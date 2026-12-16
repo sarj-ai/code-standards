@@ -137,9 +137,11 @@ class NoUnscopedAsyncClientFactory(ProjectRule):
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
             function = context.binding_inventory.scope(call)
-            if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            if not allocates(context, call, clients=clients, follow_factory=True, factories=factories):
+            if (
+                not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+                or not isinstance(context.parents.get(call), ast.Assign | ast.AnnAssign | ast.Call | ast.keyword)
+                or not allocates(context, call, clients=clients, follow_factory=True, factories=factories)
+            ):
                 continue
             if function not in candidates:
                 candidates[function] = _factory_candidate(context, function)
