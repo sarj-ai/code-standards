@@ -89,18 +89,29 @@ export function discriminatedUnionReturns(node: Producer, sourceCode: SourceCode
     const then = properties.get("then");
     return then !== undefined && (then.type !== "Literal" || (typeof then.value === "object" && then.value !== null));
   })) return undefined;
-  const emptyPayload = returned.some(properties => hasEmptyPayload(properties, shape.optional));
-  for (const [name, member] of shape.members) {
-    if (member.optional || emptyPayload) continue;
-    const domain = tagDomain(member.typeAnnotation?.typeAnnotation, sourceCode);
-    if (domain !== undefined && hasTagSpecificPayload(name, domain, shape.optional, returned)) {
-      return { reportNode: contract.reportNode, relationship: { kind: "presence", tag: name }, members: shape.members, returned };
-    }
+  const tag = payloadTag(shape, returned, sourceCode);
+  if (tag !== undefined) {
+    return { reportNode: contract.reportNode, relationship: { kind: "presence", tag }, members: shape.members, returned };
   }
   const fields = correlatedBooleanFields(shape, returned, sourceCode);
   return fields === undefined ? undefined : {
     reportNode: contract.reportNode, relationship: { kind: "boolean-pair", fields }, members: shape.members, returned,
   };
+}
+
+/** Prove consistent optional payload presence for every declared tag. */
+export function payloadTag(
+  shape: ObjectContract,
+  returned: readonly ReadonlyMap<string, Node>[],
+  sourceCode: SourceCode,
+): string | undefined {
+  if (returned.some(properties => hasEmptyPayload(properties, shape.optional))) return undefined;
+  for (const [name, member] of shape.members) {
+    if (member.optional) continue;
+    const domain = tagDomain(member.typeAnnotation?.typeAnnotation, sourceCode);
+    if (domain !== undefined && hasTagSpecificPayload(name, domain, shape.optional, returned)) return name;
+  }
+  return undefined;
 }
 
 /** Literal writes establish a producer relationship; neither spelling nor field count does. */
@@ -155,7 +166,12 @@ export function returnContract(node: Producer, sourceCode: SourceCode): Contract
     const [inner, extra] = type.typeArguments.params;
     if (inner !== undefined && extra === undefined) type = inner;
   }
-  if (type.type === "TSTypeLiteral") return { members: type.members, reportNode: annotation };
+  return resolveObjectContract(type, annotation, sourceCode);
+}
+
+/** Resolve an inline or unmerged local flat record without following type alias chains. */
+export function resolveObjectContract(type: ESTree.TSType, inlineReportNode: Node, sourceCode: SourceCode): Contract | undefined {
+  if (type.type === "TSTypeLiteral") return { members: type.members, reportNode: inlineReportNode };
   if (type.type !== "TSTypeReference" || isPresent(type.typeArguments)) return undefined;
   const [binding, extraBinding] = definitions(type, sourceCode);
   if (binding === undefined || extraBinding !== undefined) return undefined;
@@ -206,7 +222,7 @@ export function returnedProperties(
 }
 
 /** Spreads, accessors, dynamic computed keys and duplicates conceal the runtime key set. */
-function objectProperties(object: ESTree.ObjectExpression): ReadonlyMap<string, Node> | undefined {
+export function objectProperties(object: ESTree.ObjectExpression): ReadonlyMap<string, Node> | undefined {
   const properties = new Map<string, Node>();
   for (const property of object.properties) {
     if (property.type !== "Property" || property.kind !== "init" || property.method) return undefined;

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "657529506e9e0684186f33c6d83b5f3e806807c9f16cc789d0e395d054d0ad3b",
-  "cliSha256": "c1c2eb61e17b5ac1993ec1615b685cc92ba2ff6ec2624d4b56d497700dcbe210",
+  "catalogSha256": "f57227fc4c7a8e72caf9e46f5df73e98275fe47e57763fda84bff89db0562f79",
+  "cliSha256": "c2f50d35b01bd76731f0bcffab9cb513141b75aa30236ab304af21abfdb2565a",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -13650,6 +13650,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/changes.ts",
+              "source": "type Change = { kind: \"added\" | \"removed\"; inserted?: string; previous?: string };\nfunction changes(added: string[], removed: string[]) {\n  const rows: Change[] = [];\n  for (const inserted of added) rows.push({ kind: \"added\", inserted });\n  for (const previous of removed) rows.push({ kind: \"removed\", previous });\n  return rows;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/changes.ts",
+          "id": "flat-accumulator-elements",
+          "outcome": "reject",
+          "scenarioId": "accumulated-variants",
+          "title": "A local accumulator produces a specific payload for every tag"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/job.ts",
               "source": "const job = (command: string): { phase: \"queued\" | \"complete\"; ticket?: string } => {\n  switch (command) {\n    case \"start\":\n      return { phase: \"queued\", ticket: \"t\" };\n    default:\n      return { phase: \"complete\" };\n  }\n};\n"
             }
@@ -13735,6 +13750,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A producer establishes the status-to-payload relationship"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/changes.ts",
+              "source": "type Change =\n  { kind: \"added\"; inserted: string } | { kind: \"removed\"; previous: string };\nfunction changes(added: string[], removed: string[]) {\n  const rows: Change[] = [];\n  for (const inserted of added) rows.push({ kind: \"added\", inserted });\n  for (const previous of removed) rows.push({ kind: \"removed\", previous });\n  return rows;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/changes.ts",
+          "id": "tagged-accumulator-elements",
+          "outcome": "accept",
+          "scenarioId": "accumulated-variants",
+          "title": "Array elements expose the payload required by each tag"
         }
       ],
       "optionsSchemaSource": null
