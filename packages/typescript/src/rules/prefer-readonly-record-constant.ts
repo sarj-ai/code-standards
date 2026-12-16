@@ -8,54 +8,67 @@
 
 import type { Fixer } from "@oxlint/plugins";
 
-import { defineRule, type ESTree, type Node, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { writtenMember } from "../utils/stable-value-binding.js";
+import { getPropertyName } from "../utils/static-string.js";
 import { findTypeBinding } from "../utils/type-binding.js";
 
 const NAME = "prefer-readonly-record-constant";
 
 const CONSTANT_NAME = /^_?[A-Z][A-Z0-9_]*$/;
-const MUTATING_METHODS: ReadonlySet<string> = new Set(["add", "clear", "delete", "fill", "pop", "push", "reverse", "set", "shift", "sort", "splice", "unshift"]);
+const MUTATING_METHODS: ReadonlySet<string> = new Set(["add", "clear", "copyWithin", "delete", "fill", "pop", "push", "reverse", "set", "shift", "sort", "splice", "unshift"]);
 
 /** The `Record<…>` or `Partial<Record<…>>` annotation of a module constant, when those names are the global types. */
 function recordAnnotation(id: ESTree.BindingIdentifier, isGlobalType: (name: ESTree.IdentifierReference) => boolean): ESTree.TSTypeReference | null {
   const annotation = id.typeAnnotation?.typeAnnotation;
-  if (annotation?.type !== "TSTypeReference" || annotation.typeName.type !== "Identifier" || !isGlobalType(annotation.typeName)) return null;
-  if (annotation.typeName.name === "Record") return annotation;
+  if (annotation?.type !== "TSTypeReference" || annotation.typeName.type !== "Identifier") return null;
+  if (annotation.typeName.name === "Record") return isGlobalType(annotation.typeName) ? annotation : null;
   const inner = annotation.typeArguments?.params[0];
   return annotation.typeName.name === "Partial" && annotation.typeArguments?.params.length === 1 &&
     inner?.type === "TSTypeReference" && inner.typeName.type === "Identifier" &&
-    inner.typeName.name === "Record" && isGlobalType(inner.typeName) ? annotation : null;
+    inner.typeName.name === "Record" && isGlobalType(annotation.typeName) && isGlobalType(inner.typeName) ? annotation : null;
 }
 
 /** A reference that writes into the record directly, through `Object.assign`, or through a local alias. */
-function referenceMutates(identifier: Node, aliases: (declarator: ESTree.VariableDeclarator) => TsVariable | undefined): boolean | TsVariable {
-  const parent = identifier.parent;
-  if (parent?.type === "MemberExpression" && parent.object === identifier) return memberChainMutates(parent);
-  if (parent?.type === "CallExpression" && parent.arguments[0] === identifier) {
+function referenceMutates(
+  identifier: Node,
+  sourceCode: Readonly<SourceCode>,
+  aliases: (declarator: ESTree.VariableDeclarator) => TsVariable | undefined,
+): boolean | TsVariable {
+  const value = outerExpression(identifier);
+  const parent = parentOf(value);
+  if (parent?.type === "MemberExpression" && parent.object === value) return memberChainMutates(parent);
+  if (parent?.type === "CallExpression" && parent.arguments[0] === value) {
     const callee = parent.callee;
     return callee.type === "MemberExpression" && callee.object.type === "Identifier" && callee.object.name === "Object" &&
-      callee.property.type === "Identifier" && callee.property.name === "assign";
+      getPropertyName(callee) === "assign" && !hasLocalValueBinding(sourceCode, callee.object);
   }
-  if (parent?.type === "VariableDeclarator" && parent.init === identifier) return aliases(parent) ?? false;
+  if (parent?.type === "VariableDeclarator" && parent.init === value) return aliases(parent) ?? false;
   return false;
 }
 
 /** Whether `object.a.b` is written, deleted, updated or receives a mutating method call. */
 function memberChainMutates(start: ESTree.MemberExpression): boolean {
   let member = start;
-  while (member.parent.type === "MemberExpression" && member.parent.object === member) member = member.parent;
-  const parent = member.parent;
-  if (parent.type === "AssignmentExpression") return parent.left === member;
-  if (parent.type === "UpdateExpression") return parent.argument === member;
-  if (parent.type === "UnaryExpression") return parent.operator === "delete" && parent.argument === member;
-  if (parent.type === "ArrayPattern") return true;
-  if (parent.type === "Property") return parent.value === member && parent.parent.type === "ObjectPattern";
-  if (parent.type === "ForOfStatement" || parent.type === "ForInStatement") return parent.left === member;
-  const property = member.property;
-  const name = property.type === "Identifier" && !member.computed ? property.name : property.type === "Literal" ? String(property.value) : "";
-  return parent.type === "CallExpression" && parent.callee === member && MUTATING_METHODS.has(name);
+  let value = outerExpression(member);
+  let parent = parentOf(value);
+  while (parent?.type === "MemberExpression" && parent.object === value) {
+    member = parent;
+    value = outerExpression(member);
+    parent = parentOf(value);
+  }
+  // Object rest reaches its pattern directly, without a Property node.
+  if (parent?.type === "RestElement" && parent.parent.type === "ObjectPattern") return true;
+  if (parent?.type === "CallExpression" && parent.callee === value) {
+    const property = member.property;
+    const name = property.type === "Identifier" && !member.computed ? property.name : property.type === "Literal" ? String(property.value) : "";
+    return MUTATING_METHODS.has(name);
+  }
+  return writtenMember(member);
 }
 
 export default defineRule({
@@ -70,7 +83,7 @@ export default defineRule({
     defaultOptions: [],
     messages: {
       readonlyRecord:
-        "Module constant `{{name}}` is typed `{{type}}<…>` but never written. Type it `Readonly<{{type}}<…>>` so the lookup table cannot be mutated through the binding.",
+        "Module constant `{{name}}` is typed `{{type}}<…>` but never written. {{advice}} so the lookup table cannot be mutated through the binding.",
     },
   },
   createOnce(context) {
@@ -86,7 +99,7 @@ export default defineRule({
         seen.add(variable);
         for (const reference of variable.references) {
           if (reference.isWrite() && !reference.init) return true;
-          const result = referenceMutates(reference.identifier, aliasOf);
+          const result = referenceMutates(reference.identifier, context.sourceCode, aliasOf);
           if (result === true) return true;
           if (result !== false) pending.push(result);
         }
@@ -107,9 +120,12 @@ export default defineRule({
       },
       Program(node: ESTree.Program): void {
         for (const statement of node.body) {
+          if (statement.type === "ExportDefaultDeclaration" && statement.declaration.type === "Identifier") {
+            exportedNames.add(statement.declaration.name);
+          }
           if (statement.type !== "ExportNamedDeclaration" || statement.source !== null || statement.exportKind === "type") continue;
           for (const specifier of statement.specifiers) {
-            if (specifier.local.type === "Identifier") exportedNames.add(specifier.local.name);
+            if (specifier.exportKind !== "type" && specifier.local.type === "Identifier") exportedNames.add(specifier.local.name);
           }
         }
       },
@@ -126,12 +142,15 @@ export default defineRule({
         if (annotation === null) return;
         const variable = context.sourceCode.getDeclaredVariables(node)[0] as TsVariable | undefined;
         if (variable === undefined || mutated(variable)) return;
-        const type = context.sourceCode.getText(annotation);
+        const type = annotation.typeName.type === "Identifier" ? annotation.typeName.name : "Record";
+        const readonlyAvailable = findTypeBinding(context.sourceCode.getScope(annotation), "Readonly") === null;
         context.report({
           node: id,
           messageId: "readonlyRecord",
-          data: { name: id.name, type: annotation.typeName.type === "Identifier" ? annotation.typeName.name : "Record" },
-          ...(!exported && { fix: (fixer: Fixer) => fixer.replaceText(annotation, `Readonly<${type}>`) }),
+          data: { name: id.name, type, advice: readonlyAvailable ? `Type it \`Readonly<${type}<…>>\`` : "Use a readonly mapped type" },
+          ...(!exported && readonlyAvailable && {
+            fix: (fixer: Fixer) => fixer.replaceText(annotation, `Readonly<${context.sourceCode.getText(annotation)}>`),
+          }),
         });
       },
     };
