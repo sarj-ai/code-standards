@@ -171,6 +171,77 @@ def test_warns_for_returns_with_only_conditional_literal_tokens(source: str, cou
 
 
 @pytest.mark.parametrize(
+    ("annotation", "body"),
+    [
+        ("str", '    return "AllowAll" if enabled else "AllowSome"\n'),
+        ("str", '    if enabled:\n        return "AllowAll"\n    return "AllowSome"\n'),
+        (
+            "str | None",
+            (
+                "    if disabled:\n        return None\n"
+                '    if enabled:\n        return "AllowAll"\n'
+                '    return "AllowAll" if unrestricted else "AllowSome"\n'
+            ),
+        ),
+    ],
+    ids=["conditional", "direct", "optional-duplicates"],
+)
+def test_warns_for_closed_pascal_case_returns(annotation: str, body: str) -> None:
+    header = f"def policy(enabled: bool, disabled: bool, unrestricted: bool) -> {annotation}"
+    [diagnostic] = _check(f"{header}:\n{body}")
+    assert (diagnostic.line, diagnostic.col) == (1, header.rindex(annotation) + 1)
+    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.fixes == ()
+    assert "Returns only 2 fixed tokens" in diagnostic.message
+
+
+@pytest.mark.parametrize(
+    ("prefix", "annotation", "body"),
+    [
+        ("", "str", '    return "AllowAll" if enabled else "allow_some"\n'),
+        ("", "str", '    return "AllowAll" if enabled else "Some"\n'),
+        ("", "str", '    return "AllowAll" if enabled else "ALLOW_SOME"\n'),
+        ("", "str", '    return "AllowAll" if enabled else "Allow Some"\n'),
+        ("", "str", '    return "AllowAll" if enabled else "[AllowSome]"\n'),
+        ("", "str", '    return "AllowAll" if enabled else "AllowSomeReadersOutsideTheCompany"\n'),
+        ("", "str | None", '    return "AllowAll" if enabled else None\n'),
+        ("", "str", '    return "AllowAll" if enabled else get_mode()\n'),
+        ("", "str", '    return "AllowAll" if enabled else mode\n'),
+        ("from vendor import Mode as str\n", "str", '    return "AllowAll" if enabled else "AllowSome"\n'),
+        ("", "str", '    yield "AllowMost"\n    return "AllowAll" if enabled else "AllowSome"\n'),
+        (
+            'from typing import Literal\ntype Mode = Literal["AllowAll", "AllowSome"]\n',
+            "Mode",
+            '    return "AllowAll" if enabled else "AllowSome"\n',
+        ),
+    ],
+    ids=[
+        "mixed",
+        "title-word",
+        "uppercase",
+        "prose",
+        "placeholder",
+        "over-length",
+        "one-optional-token",
+        "computed",
+        "unknown",
+        "shadowed-str",
+        "generator",
+        "named-literal",
+    ],
+)
+def test_pascal_case_returns_require_a_uniform_closed_domain(prefix: str, annotation: str, body: str) -> None:
+    assert _check(f"{prefix}def policy(enabled: bool) -> {annotation}:\n{body}") == []
+
+
+def test_pascal_case_return_warning_honors_local_suppression() -> None:
+    source = (
+        'def policy(enabled: bool) -> str:  # sarj-noqa: SARJ006\n    return "AllowAll" if enabled else "AllowSome"\n'
+    )
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
     "source",
     [
         'def status(ok: bool, fallback: str) -> str:\n    return "ready" if ok else fallback\n',

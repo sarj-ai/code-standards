@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import DiagnosticSeverity
     from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
@@ -65,12 +66,19 @@ class _ReturnDomain:
     tokens: frozenset[str]
     has_conditional: bool
 
-    def is_domain_specific(self) -> bool:
-        return (
-            len(self.tokens) >= _MIN_CLUSTER_SIZE
-            and not self.tokens <= EXTERNAL_VOCAB
-            and any(character.isalpha() for token in self.tokens for character in token)
-        )
+    def diagnostic_severity(self) -> DiagnosticSeverity | None:
+        if len(self.tokens) < _MIN_CLUSTER_SIZE or self.tokens <= EXTERNAL_VOCAB:
+            return None
+        if all(_RETURN_TOKEN_RE.fullmatch(token) for token in self.tokens) and any(
+            character.isalpha() for token in self.tokens for character in token
+        ):
+            return Severity.WARNING if self.has_conditional else Severity.ERROR
+        if all(
+            len(token) <= _MAX_RETURN_TOKEN_LENGTH and _PASCAL_CASE_RETURN_TOKEN_RE.fullmatch(token)
+            for token in self.tokens
+        ):
+            return Severity.WARNING
+        return None
 
 
 class _LiteralComparison(NamedTuple):
@@ -181,6 +189,8 @@ _OPEN_DOMAIN_SUFFIXES = ("_encoding", "_ext", "_protocol", "_username")
 
 _LOWER_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_-]{0,30}$")
 _RETURN_TOKEN_RE = re.compile(r"^[a-z0-9][a-z0-9_+-]{0,30}$")
+_PASCAL_CASE_RETURN_TOKEN_RE = re.compile(r"[A-Z][a-z]+(?:[A-Z][a-z]+)+")
+_MAX_RETURN_TOKEN_LENGTH = 31
 
 _FILE_MODE_RE = re.compile(r"[rwxabt+]{1,3}")
 
@@ -232,7 +242,7 @@ class PreferStrEnum(ProjectRule):
         limitations=(
             "Automatic fixes reuse one existing canonical module Literal alias only when its finite string domain strictly contains a closed private nested helper's handled literal match cases and every direct caller supplies a handled-case literal. Reachable fallback exceptions retain manual ownership because their tracebacks can expose private helper frames. An unhandled alias member must keep the existing rejecting fallback reachable; exact handled-domain aliases remain manual because narrowing would introduce an unreachable-pattern type error. Only the str parameter annotation changes; defaults, comments, generics, aliases/escapes, reflection/frame access, shared bodies and runtime enum creation remain manual.",
             "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
-            "Rejecting dispatch, sibling choice collections, direct literal-only string returns and unguarded parameter lookups in a fixed string-keyed mapping are errors. Literal-only returns accept short lowercase tokens that may start with a digit or contain + (such as 2-3 and 4+) when at least one returned token has a letter; prose, bracketed placeholders and fixed message text are left to other rules. Return domains inferred from both arms of a conditional expression and fields compared with fixed tokens are warnings.",
+            "Rejecting dispatch, sibling choice collections, direct literal-only string returns and unguarded parameter lookups in a fixed string-keyed mapping are errors. Literal-only returns accept short lowercase tokens that may start with a digit or contain + (such as 2-3 and 4+) when at least one returned token has a letter; prose, bracketed placeholders and fixed message text are left to other rules. Returns with at least two distinct multiword PascalCase tokens use warning severity and require every string return to match that form. Return domains inferred from both arms of a conditional expression and fields compared with fixed tokens are warnings.",
             "A leading rejecting guard can prove a single accepted string token on an unrebound plain-str parameter. Use a Literal at a typed boundary or remove the parameter when the value is fixed. These guard findings have no automatic fix.",
             "A uniquely declared raw-string field compared with multiple short tokens in its module receives a warning. Conflicting annotations in the same distribution and fields already reported by rejecting dispatch or choice collections abstain.",
             "Generated code, external vocabularies, open-ended name domains, and test-only comparison clusters are excluded.",
@@ -923,7 +933,10 @@ def _literal_return_diagnostics(context: PythonFileContext, code: str) -> list[D
         if not optional and not _is_builtin_str(parsed, imports):
             continue
         domain = _return_tokens(function.body, optional=optional)
-        if domain is None or not domain.is_domain_specific() or has_own_yield(function):
+        if domain is None:
+            continue
+        severity = domain.diagnostic_severity()
+        if severity is None or has_own_yield(function):
             continue
         diagnostics.append(
             Diagnostic(
@@ -932,7 +945,7 @@ def _literal_return_diagnostics(context: PythonFileContext, code: str) -> list[D
                 col=annotation.col_offset + 1,
                 code=code,
                 message=f"Returns only {len(domain.tokens)} fixed tokens — annotate a named `Literal` or `StrEnum`",
-                severity=Severity.WARNING if domain.has_conditional else Severity.ERROR,
+                severity=severity,
             )
         )
     return diagnostics
@@ -953,7 +966,7 @@ def _return_tokens(body: list[ast.stmt], *, optional: bool) -> _ReturnDomain | N
         if optional and (value is None or _is_none_annotation(value)):
             continue
         token = _str_const(value) if value is not None else None
-        if token is None or _RETURN_TOKEN_RE.fullmatch(token) is None:
+        if token is None:
             return None
         tokens.add(token)
     return _ReturnDomain(tokens=frozenset(tokens), has_conditional=has_conditional)
