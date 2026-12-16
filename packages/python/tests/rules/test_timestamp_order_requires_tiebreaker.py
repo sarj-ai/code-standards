@@ -140,6 +140,12 @@ def test_reconstructs_static_concatenation_without_duplicate_diagnostics() -> No
     assert (findings[0].line, findings[0].col) == (1, 9)
 
 
+def test_checks_select_reconstructed_across_literal_boundaries() -> None:
+    source = 'QUERY = "SE" + "LECT id FROM task ORDER/**/BY created_at DESC LIMIT 20"\n'
+
+    assert len(_check(source)) == 1
+
+
 def test_reports_once_when_one_literal_has_multiple_unstable_order_clauses() -> None:
     source = '''
         QUERY = """

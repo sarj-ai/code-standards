@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_SELECT_TEXT = re.compile(r"SELECT", re.IGNORECASE)
 _QUERY_SHAPE = re.compile(r"\bSELECT\b[\s\S]*?\bFROM\b", re.IGNORECASE)
 _SELECT = re.compile(r"\bSELECT\b", re.IGNORECASE)
 _FROM = re.compile(r"\bFROM\b", re.IGNORECASE)
@@ -140,7 +141,7 @@ class TimestampOrderRequiresTiebreaker(Rule):
             if not _is_fully_static_string(node):
                 continue
             text = sql_string_value(node)
-            if text is None:
+            if text is None or _SELECT_TEXT.search(text) is None:
                 continue
             sql = strip_sql_noise(text)
             if _QUERY_SHAPE.search(sql) is None or (timestamp := _timestamp_ending_order_clause(sql)) is None:
