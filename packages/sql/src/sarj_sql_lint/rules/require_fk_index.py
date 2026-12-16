@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import re
 from stat import S_ISREG
+from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 import sqlglot
@@ -88,6 +90,7 @@ class _IndexGap:
 class _IndexScan:
     files: tuple[_FileIndexes, ...]
     gaps: tuple[_IndexGap, ...]
+    files_by_table_name: Mapping[str, tuple[_FileIndexes, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +244,7 @@ def _tree_indexes(  # sarj-noqa: SARJ023 — bounded tree helpers stay adjacent.
     *,
     current_path: Path,
     current_file: _FileIdentity,
+    table: _TableKey,
 ) -> _IndexEvidence:
     try:
         root = root.resolve()
@@ -256,9 +260,10 @@ def _tree_indexes(  # sarj-noqa: SARJ023 — bounded tree helpers stay adjacent.
     owners = _snapshot_current_paths(scan.files, current_path, current_file)
     indexes = frozenset(
         index
-        for file in scan.files
+        for file in scan.files_by_table_name.get(table[-1], ())
         if file.path not in owners and file.identity != current_file
         for index in file.indexes
+        if _same_relation(index.table, table)
     )
     complete = all(_gap_is_current(gap, owners, current_file) for gap in scan.gaps)
     return _IndexEvidence(indexes, complete)
@@ -286,6 +291,7 @@ def _snapshot_current_paths(files: tuple[_FileIndexes, ...], current: Path, iden
 
 def _scan_tree_indexes(root: Path) -> _IndexScan:
     files: list[_FileIndexes] = []
+    files_by_table_name: dict[str, list[_FileIndexes]] = defaultdict(list)
     gaps: list[_IndexGap] = []
     candidates = nsmallest(_MAX_TREE_FILES + 1, _migration_sql_paths(root, gaps))
     if len(candidates) > _MAX_TREE_FILES:
@@ -312,8 +318,15 @@ def _scan_tree_indexes(root: Path) -> _IndexScan:
         except OSError:
             gaps.append(_IndexGap(_GapKind.OWNER, candidate, identity))
             continue
-        files.append(_FileIndexes(owner, identity, _source_indexes(text)))
-    return _IndexScan(tuple(files), tuple(gaps))
+        file = _FileIndexes(owner, identity, _source_indexes(text))
+        files.append(file)
+        for name in {index.table[-1] for index in file.indexes}:
+            files_by_table_name[name].append(file)
+    return _IndexScan(
+        tuple(files),
+        tuple(gaps),
+        MappingProxyType({name: tuple(entries) for name, entries in files_by_table_name.items()}),
+    )
 
 
 def _migration_sql_paths(root: Path, gaps: list[_IndexGap]) -> Iterator[Path]:
@@ -400,9 +413,8 @@ def _sibling_indexes(path: Path, table: _TableKey) -> _IndexEvidence:
         return _IndexEvidence(frozenset(), complete=False)
     if not S_ISREG(metadata.st_mode):
         return _IndexEvidence(frozenset(), complete=False)
-    evidence = _tree_indexes(root, current_path=path, current_file=_FileIdentity(metadata.st_dev, metadata.st_ino))
-    return _IndexEvidence(
-        frozenset(index for index in evidence.indexes if _same_relation(index.table, table)), evidence.complete
+    return _tree_indexes(
+        root, current_path=path, current_file=_FileIdentity(metadata.st_dev, metadata.st_ino), table=table
     )
 
 
