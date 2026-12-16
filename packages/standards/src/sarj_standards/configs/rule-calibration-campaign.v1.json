@@ -6194,6 +6194,12 @@
       "family": "typescript",
       "ruleId": "no-unhandled-clipboard-write",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/require-finite-timedelta-input",
+      "family": "python",
+      "ruleId": "require-finite-timedelta-input",
+      "state": "pending"
     }
   ]
 }
