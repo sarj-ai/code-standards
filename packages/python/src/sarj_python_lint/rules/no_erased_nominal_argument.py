@@ -195,7 +195,9 @@ class NoErasedNominalArgument(ProjectRule):
             (
                 "Checks the callables SARJ776 resolves (dataclass, Pydantic model, NamedTuple or TypedDict keyword "
                 "arguments, a class with an undecorated `__init__`, an undecorated module-level function) plus "
-                "`self.method(...)` / `cls.method(...)` calls of a method defined in the enclosing class body."
+                "`self.method(...)` / `cls.method(...)` calls of a method defined in the enclosing class body. "
+                "Calls on a resolved first-party class also check a directly declared method decorated only "
+                "with the builtin `classmethod`."
             ),
             (
                 "The receiving slot must be named `id` or `*_id` and annotated exactly with the NewType's carrier "
@@ -291,6 +293,8 @@ class NoErasedNominalArgument(ProjectRule):
 
     def _diagnostic(self, context: PythonFileContext, item: _Received, erased: _Erased) -> Diagnostic:
         nominal = erased.brand.declaration.id if erased.brand is not None else erased.carrier
+        slot = _slot_carrier(item.slot)
+        optional = " | None" if slot is not None and slot.optional else ""
         return Diagnostic(
             path=context.path,
             line=item.argument.lineno,
@@ -298,8 +302,8 @@ class NoErasedNominalArgument(ProjectRule):
             code=self.code,
             severity=Severity.ERROR,
             message=(
-                f"`{item.slot.owner}` parameter `{item.slot.name}` is `{erased.carrier}` but receives `{nominal}` "
-                f"here; annotate it `{nominal}` so the ID type survives."
+                f"`{item.slot.owner}` parameter `{item.slot.name}` is `{erased.carrier}{optional}` but "
+                f"receives `{nominal}` here; annotate it `{nominal}{optional}` so the ID type survives."
             ),
         )
 
@@ -418,6 +422,12 @@ def _names(slot: str, erased: _Erased) -> bool:
 
 
 def _slots(call: ast.Call, resolver: _ArgumentResolver) -> Iterator[_Argument]:
+    if (target := _class_method(call, resolver)) is not None:
+        function, owner = target
+        arguments = function.args
+        positional = [*arguments.posonlyargs, *arguments.args][1:]
+        yield from _signature_slots(call, positional, arguments.kwonlyargs, owner)
+        return
     if (method := _own_method(call, resolver)) is None:
         yield from resolver.slots(call)
         return
@@ -425,6 +435,39 @@ def _slots(call: ast.Call, resolver: _ArgumentResolver) -> Iterator[_Argument]:
     arguments = function.args
     positional = [*arguments.posonlyargs, *arguments.args][method.skip :]
     yield from _signature_slots(call, positional, arguments.kwonlyargs, _Owner(function.name, resolver.local, function))
+
+
+def _class_method(
+    call: ast.Call, resolver: _ArgumentResolver
+) -> tuple[ast.FunctionDef | ast.AsyncFunctionDef, _Owner] | None:
+    match call.func:
+        case ast.Attribute(value=receiver, attr=name):
+            pass
+        case _:
+            return None
+    model = resolver.runtime_reference(receiver, resolver.local, receiver)
+    if (
+        model is None
+        or model.node.keywords
+        or model.node.name in model.facts.provenance.mutated
+        or any(
+            model.facts.qualified(decorator, decorator) not in {"typing.final", "typing_extensions.final"}
+            for decorator in model.node.decorator_list
+        )
+    ):
+        return None
+    match model.facts.provenance.bindings.get(model.node, {}).get(name):
+        case [ast.FunctionDef() | ast.AsyncFunctionDef() as method] if (
+            model.facts.context.parents.get(method) is model.node
+        ):
+            pass
+        case _:
+            return None
+    match method.decorator_list:
+        case [ast.Name() as decorator] if model.facts.builtin(decorator, "classmethod", decorator):
+            return method, _Owner(name, model.facts, method)
+        case _:
+            return None
 
 
 def _own_method(call: ast.Call, resolver: _ArgumentResolver) -> _Method | None:
