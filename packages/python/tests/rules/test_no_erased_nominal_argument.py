@@ -280,3 +280,82 @@ def test_reports_slot_named_for_its_id_although_another_module_passes_raw_values
         "app/load.py": "from app.publish import publish\n\n\ndef load(raw: str) -> None:\n    publish(raw)\n",
     }
     assert _analyze(tmp_path, files) == ["runs.py:10", "runs.py:6", "start.py:6"]
+
+
+_CLIENT_FACTORY = {
+    "pyproject.toml": '[project]\nname = "example"\n',
+    "app/__init__.py": "",
+    "app/ids.py": (
+        'from typing import NewType\n\nCallId = NewType("CallId", str)\nSessionId = NewType("SessionId", str)\n'
+    ),
+    "app/context.py": (
+        "from __future__ import annotations\n"
+        "from typing import TYPE_CHECKING\n\n"
+        "if TYPE_CHECKING:\n    from app.ids import CallId\n\n"
+        "def current_call() -> CallId | None: ...\n"
+    ),
+    "app/gateway.py": (
+        "from typing import Self\n\n"
+        "class Gateway:\n"
+        "    @classmethod\n"
+        "    def create(cls, endpoint: str, *, call_id: str | None) -> Self: ...\n"
+    ),
+    "app/agent.py": (
+        "from app.gateway import Gateway as Client\n"
+        "from app.context import current_call\n\n"
+        'def connect() -> Client:\n    return Client.create("gateway", call_id=current_call())\n'
+    ),
+}
+
+
+def test_reports_optional_nominal_result_passed_to_imported_classmethod(tmp_path: Path) -> None:
+    assert _analyze(tmp_path, _CLIENT_FACTORY) == ["agent.py:5"]
+    [finding] = analyze([NoErasedNominalArgument.id], [tmp_path / "app"])
+    assert "annotate it `CallId | None`" in finding.message
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        pytest.param(
+            "from app.ids import SessionId\n"
+            "def connect(session_id: SessionId) -> Gateway:\n"
+            '    return Gateway.create("gateway", call_id=session_id)\n',
+            id="other-nominal-id",
+        ),
+        pytest.param("Gateway.create = delegate\n", id="dynamic-rebinding"),
+    ],
+)
+def test_imported_classmethod_with_competing_writer_or_binding_abstains(tmp_path: Path, suffix: str) -> None:
+    files = {**_CLIENT_FACTORY, "app/gateway.py": f"{_CLIENT_FACTORY['app/gateway.py']}\n{suffix}"}
+    assert _analyze(tmp_path, files) == []
+
+
+def test_imported_classmethod_with_rebound_caller_alias_abstains(tmp_path: Path) -> None:
+    caller = _CLIENT_FACTORY["app/agent.py"].replace("def connect", "Client.create = delegate\n\ndef connect")
+    assert _analyze(tmp_path, {**_CLIENT_FACTORY, "app/agent.py": caller}) == []
+
+
+def test_imported_classmethod_with_shared_wire_key_abstains(tmp_path: Path) -> None:
+    files = {name: source.replace("call_id", "resource_id") for name, source in _CLIENT_FACTORY.items()}
+    files["app/transport.py"] = (
+        "from app.gateway import Gateway\n\n"
+        'def connect(wire_key: str) -> Gateway:\n    return Gateway.create("gateway", resource_id=wire_key)\n'
+    )
+    assert _analyze(tmp_path, files) == []
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement"),
+    [
+        pytest.param("@classmethod", "@overload\n    @classmethod", id="unknown-method-decorator"),
+        pytest.param("@classmethod", "@staticmethod", id="non-classmethod"),
+        pytest.param("    @classmethod", "    classmethod = custom\n    @classmethod", id="shadowed-decorator"),
+        pytest.param("class Gateway:", "class Gateway:\n    create = alternate", id="ambiguous-slot"),
+    ],
+)
+def test_imported_classmethod_requires_unambiguous_runtime_contract(
+    tmp_path: Path, original: str, replacement: str
+) -> None:
+    factory = _CLIENT_FACTORY["app/gateway.py"].replace(original, replacement)
+    assert _analyze(tmp_path, {**_CLIENT_FACTORY, "app/gateway.py": factory}) == []
