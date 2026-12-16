@@ -14,6 +14,7 @@ import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 import { retainsNamedTypeUses } from "../utils/type-binding.js";
 import { hasIdentifierNamed, isUnusedPrivateBinding } from "../utils/unused-private-binding.js";
+import { discriminatedUnionAccumulators } from "./_discriminated-union-accumulators.js";
 import { projectedBooleanEvidence, projectedBooleanPairs, type ProjectedBooleanPair } from "./_discriminated-union-projections.js";
 import { discriminatedUnionReturns, type DiscriminatedReturn } from "./_discriminated-union-returns.js";
 
@@ -38,6 +39,8 @@ export default defineRule({
       preferDeclaredTag: "Give the declared record variants one required property with disjoint literal values.",
       preferProducedVariants:
         "This producer returns tag-specific payloads for `{{tag}}`, but its flat return contract makes them optional. If these variants define the domain, use a discriminated union with each variant's required payload, or give this producer a precise return type separate from the broader contract.",
+      preferAccumulatedVariants:
+        "This producer collects rows with tag-specific payloads for `{{tag}}`, but its flat element type makes them optional. If these variants define the domain, use a discriminated union with each variant's required payload. Review other uses of a shared element type.",
       preferProducedState:
         "This producer returns a restricted set of literal combinations for `{{fields}}`, while its Boolean fields permit all four. Review a union preserving every returned combination, or a typed disposition if these are domain phases. Other writers and readers of a shared contract require review.",
       preferProjectedState:
@@ -67,6 +70,25 @@ export default defineRule({
       });
     }
 
+    function checkProjectedProducers(): void {
+      const candidates: ProjectedBooleanPair[] = [];
+      for (const producer of producers) {
+        const returned = returns.get(producer);
+        if (!isPresent(returned)) continue;
+        candidates.push(...projectedBooleanPairs(producer, returned, context.sourceCode)
+          .filter(({ reportNode }) => !reportedContracts.has(reportNode)));
+        if (candidates.length > 128) return;
+      }
+      if (candidates.length === 0) return;
+      const evidence = tsrsServices(context)?.run((file) => projectedBooleanEvidence(file, candidates));
+      if (!isPresent(evidence)) return;
+      candidates.forEach(({ reportNode, left, right }, index) => {
+        if (evidence[index] !== true || reportedContracts.has(reportNode)) return;
+        reportedContracts.add(reportNode);
+        context.report({ node: reportNode, messageId: "preferProjectedState", data: { fields: [left.field, right.field].join("`, `") } });
+      });
+    }
+
     return {
       before() {
         reportedContracts.clear();
@@ -89,22 +111,16 @@ export default defineRule({
       "Program:exit"(): void {
         for (const producer of producers) checkProducer(producer);
         if (hasIdentifierNamed(context.sourceCode, "eval")) return;
-        const candidates: ProjectedBooleanPair[] = [];
+        checkProjectedProducers();
         for (const producer of producers) {
           const returned = returns.get(producer);
           if (!isPresent(returned)) continue;
-          candidates.push(...projectedBooleanPairs(producer, returned, context.sourceCode)
-            .filter(({ reportNode }) => !reportedContracts.has(reportNode)));
-          if (candidates.length > 128) return;
+          for (const { reportNode, tag } of discriminatedUnionAccumulators(producer, returned, context.sourceCode)) {
+            if (reportedContracts.has(reportNode)) continue;
+            reportedContracts.add(reportNode);
+            context.report({ node: reportNode, messageId: "preferAccumulatedVariants", data: { tag } });
+          }
         }
-        if (candidates.length === 0) return;
-        const evidence = tsrsServices(context)?.run((file) => projectedBooleanEvidence(file, candidates));
-        if (!isPresent(evidence)) return;
-        candidates.forEach(({ reportNode, left, right }, index) => {
-          if (evidence[index] !== true || reportedContracts.has(reportNode)) return;
-          reportedContracts.add(reportNode);
-          context.report({ node: reportNode, messageId: "preferProjectedState", data: { fields: [left.field, right.field].join("`, `") } });
-        });
       },
     };
   },

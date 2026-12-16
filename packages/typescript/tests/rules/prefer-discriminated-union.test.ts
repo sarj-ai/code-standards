@@ -401,3 +401,56 @@ ruleTester().run("declared-record-variants", rule, {
     { code: "interface Ready { url: string } interface Failure { message: string } type Result = Ready | Failure;", errors: [{ messageId: "preferDeclaredTag" }] },
   ],
 });
+
+const FLAT_ROW = 'type Row = { kind: "added" | "removed"; after?: string; before?: string };';
+const UNION_ROW = 'type Row = { kind: "added"; after: string } | { kind: "removed"; before: string };';
+const ROW_WRITES = 'if (flag) rows.push({ kind: "added", after: "x" }); else rows.push({ kind: "removed", before: "y" });';
+
+function accumulatedRows(writes = ROW_WRITES, result = 'return rows;', declaration = 'const rows: Row[] = [];'): string {
+  return `function collect(flag: boolean) { ${declaration} ${writes} ${result} }`;
+}
+
+RULE_TESTER.run("prefer-discriminated-union", rule, {
+  valid: [
+    { name: "an explicit row union", code: UNION_ROW + accumulatedRows() },
+    { name: "a domain with a missing literal tag", code: FLAT_ROW.replace('"removed";', '"removed" | "updated";') + accumulatedRows() },
+    { name: "inconsistent writes for the same tag", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} rows.push({ kind: "added" });`) },
+    { name: "independent fields have the same presence across tags", code: FLAT_ROW + accumulatedRows(ROW_WRITES.replace('before: "y"', 'after: "y"')) },
+    { name: "an open domain", code: FLAT_ROW.replace('"added" | "removed"', 'string') + accumulatedRows() },
+    { name: "an imported element contract", code: 'import type { Row } from "./model";' + accumulatedRows() },
+    { name: "an inherited element contract", code: 'interface Base { before?: string } interface Row extends Base { kind: "added" | "removed"; after?: string }' + accumulatedRows() },
+    { name: "a merged element contract", code: 'interface Row { kind: "added" | "removed"; after?: string } interface Row { before?: string }' + accumulatedRows() },
+    { name: "a generic element contract", code: FLAT_ROW.replace('Row =', 'Row<T = string> =') + accumulatedRows() },
+    { name: "a spread can carry extra payload", code: FLAT_ROW + accumulatedRows(ROW_WRITES.replace('after: "x"', '...other')) },
+    { name: "a dynamic key can conceal a payload", code: FLAT_ROW + accumulatedRows(ROW_WRITES.replace('after: "x"', '[key]: "x"')) },
+    { name: "a protected change has an explicit empty before value", code: 'interface ConfigChange { kind: "changed" | "updated"; before?: string | null; after?: string } function collect(protectedValue: boolean) { const changes: ConfigChange[] = []; if (protectedValue) changes.push({ kind: "updated", before: null, after: "redacted" }); else changes.push({ kind: "changed", before: "old" }); return changes; }' },
+    { name: "a type assertion must not conceal an empty payload", code: FLAT_ROW + accumulatedRows(ROW_WRITES.replace('after: "x"', 'after: null as unknown as string')) },
+    { name: "undefined payload is not a required value witness", code: FLAT_ROW + accumulatedRows(ROW_WRITES.replace('after: "x"', 'after: undefined')) },
+    { name: "void payload is not a required value witness", code: FLAT_ROW + accumulatedRows(ROW_WRITES.replace('after: "x"', 'after: void 0')) },
+    { name: "a subsequent read through an alias", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} const alias = rows; observe(alias.length);`) },
+    { name: "an alias in the returned object", code: FLAT_ROW + accumulatedRows(ROW_WRITES, 'return { one: rows, two: rows };') },
+    { name: "an array captured by a callback", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} observe(() => rows.length);`) },
+    { name: "an array passed to a caller", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} observe(rows);`) },
+    { name: "an array reassigned on invalid input", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} rows = [];`) },
+    { name: "an array length write", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} rows.length = 0;`) },
+    { name: "an array index write", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} rows[0] = other;`) },
+    { name: "an array method requiring mutation analysis", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} rows.reverse();`) },
+    { name: "a write inside unsupported control flow", code: FLAT_ROW + accumulatedRows(`try { ${ROW_WRITES} } finally { observe(); }`) },
+    { name: "a literal branch with no witness", code: FLAT_ROW + accumulatedRows(ROW_WRITES.replace("if (flag)", "if (false)")) },
+    { name: "multiple possible returns", code: FLAT_ROW + accumulatedRows(`if (flag) return []; ${ROW_WRITES}`) },
+    { name: "a returned accumulator escapes through eval", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} eval("observe(rows)");`) },
+    { name: "a sort comparator writes a row", code: FLAT_ROW + accumulatedRows(ROW_WRITES, 'return rows.toSorted((a, b) => { a.after = b.after; return 0; });') },
+    { name: "a sort comparator leaks a row through a call", code: FLAT_ROW + accumulatedRows(ROW_WRITES, 'return rows.toSorted((a, b) => { observe(a); return 0; });') },
+    { name: "a sort comparator leaks a row through a destructuring assignment", code: FLAT_ROW + accumulatedRows(ROW_WRITES, 'return rows.toSorted((a, b) => { [external] = [a]; return 0; });') },
+    { name: "a sort comparator is an opaque function", code: FLAT_ROW + accumulatedRows(ROW_WRITES, 'return rows.toSorted(compare);') },
+    { name: "a return object with a conflicting property", code: FLAT_ROW + accumulatedRows(ROW_WRITES, 'return { rows, ...other };') },
+  ],
+  invalid: [
+    { name: "a direct array return with consistent repeated writes", code: FLAT_ROW + accumulatedRows(`${ROW_WRITES} if (flag) rows.push({ kind: "added", after: "another" });`), errors: [{ messageId: "preferAccumulatedVariants", data: { tag: "kind" } }], output: null },
+    { name: "a result property alongside a length check", code: FLAT_ROW + accumulatedRows(ROW_WRITES, 'const changed = rows.length > 0; return { rows, changed };'), errors: [{ messageId: "preferAccumulatedVariants" }], output: null },
+    { name: "loop writes and a read-only sorting comparator", code: FLAT_ROW + 'function collect(added: string[], removed: string[]) { const rows: Row[] = []; for (const after of added) rows.push({ kind: "added", after }); for (const before of removed) { rows.push({ kind: "removed", before }); } return { changed: rows.length > 0, rows: rows.toSorted((a, b) => { if (a.kind !== b.kind) return order[a.kind] - order[b.kind]; const left = a.after?.length ?? 0; return left - (b.after?.length ?? 0); }) }; }', errors: [{ messageId: "preferAccumulatedVariants" }], output: null },
+    { name: "an inline array element type", code: accumulatedRows(ROW_WRITES, 'return rows;', FLAT_ROW.replace('type Row = ', 'const rows: (').replace('};', '})[] = [];')), errors: [{ messageId: "preferAccumulatedVariants" }], output: null },
+    { name: "the same element contract reported once across producers", code: FLAT_ROW + accumulatedRows() + accumulatedRows().replace("collect(", "collectOther("), errors: [{ messageId: "preferAccumulatedVariants" }], output: null },
+    { name: "existing direct return evidence has precedence", code: FLAT_ROW + accumulatedRows() + 'function one(flag: boolean): Row { return flag ? { kind: "added", after: "x" } : { kind: "removed", before: "y" }; }', errors: [{ messageId: "preferProducedVariants" }], output: null },
+  ],
+});
