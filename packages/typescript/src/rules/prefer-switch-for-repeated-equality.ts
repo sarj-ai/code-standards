@@ -162,7 +162,7 @@ export default defineRule({
         return undefined;
       },
       BlockStatement(node) {
-        if (isTestFile(context)) return;
+        if (node.body.length < 3 || isTestFile(context)) return;
         for (const { first, subject } of typeShapesSiblingDispatch(node, context.sourceCode)) {
           context.report({ node: first, messageId: "preferDispatchSwitch", data: { discriminant: subject } });
         }

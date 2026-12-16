@@ -58,13 +58,22 @@ TYPED_TESTER.run("prefer-switch preserves TypeScript exhaustiveness", rule, type
 
 ruleTester().run("terminal-sibling-dispatch", rule, {
   valid: [
+    "function render(kind: string) { if (kind === 'a') return 1; if (kind === 'b') return 2; }",
     "function render(item: { kind: string }) { if (item.kind === 'a') return 1; if (item.kind === 'b') return 2; if (item.kind === 'c') return 3; }",
     "function render(kind: string) { if (kind === 'a') read(); if (kind === 'b') return 2; if (kind === 'c') return 3; }",
     "function render(kind: string) { if (kind === 'a') return 1; if (kind === 'b') return 2; if (kind === 'b') return 3; }",
   ],
-  invalid: [{
-    code: "function render(kind: string) { if (kind === 'a') return 1; if ('b' === kind) return 2; if (kind === 'c') throw new Error(kind); return 0; }",
-    output: null,
-    errors: [{ messageId: "preferDispatchSwitch" }],
-  }],
+  invalid: [
+    {
+      code: "function render(kind: string) { if (kind === 'a') return 1; if ('b' === kind) return 2; if (kind === 'c') throw new Error(kind); return 0; }",
+      output: null,
+      errors: [{ messageId: "preferDispatchSwitch" }],
+    },
+    {
+      name: "visits a three-arm dispatch inside a shorter block",
+      code: "function render(kind: string) { { if (kind === 'a') return 1; if ('b' === kind) return 2; if (kind === 'c') return 3; } }",
+      output: null,
+      errors: [{ messageId: "preferDispatchSwitch" }],
+    },
+  ],
 });
