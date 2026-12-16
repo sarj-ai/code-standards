@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 _PATH = Path("migrations/001_change.sql")
 _CREATE = "CREATE INDEX CONCURRENTLY account_email ON account(email);"
 _DROP = "DROP INDEX CONCURRENTLY IF EXISTS account_email;"
+_UP = "-- migrate:up transaction:false"
+_DOWN = "-- migrate:down transaction:false"
 
 
 def _check(source: str) -> list[Diagnostic]:
@@ -99,6 +101,83 @@ def test_dbmate_up_down_sections_reset_transaction_state() -> None:
 def test_dbmate_nontransactional_down_resets_explicit_up_transaction() -> None:
     source = f"-- migrate:up transaction:false\nBEGIN; SELECT 1;\n-- migrate:down transaction:false\n{_DROP}\n"
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("up", "line"),
+    [
+        (f"SET lock_timeout = '5s';\n{_CREATE}", 3),
+        ("SET LOCAL statement_timeout TO '60s'; CREATE UNIQUE INDEX CONCURRENTLY i ON account(email);", 2),
+        (f"{_CREATE}\nRESET statement_timeout;", 2),
+        (f"SET SESSION \"lock_timeout\" = '5s'; COMMIT; {_CREATE}", 2),
+        (f"SET lock_timeout = '5s';\n{_CREATE.rstrip(';')}", 3),
+    ],
+)
+def test_dbmate_timeout_batches_reject_concurrent_builds(up: str, line: int) -> None:
+    (finding,) = _check(f"{_UP}\n{up}\n{_DOWN}\n{_DROP}\n")
+    assert finding.line == line
+    assert "implicit transaction" in finding.message
+
+
+def test_dbmate_rollback_reports_all_concurrent_drop_restrictions_together() -> None:
+    source = f"{_UP}\n{_CREATE}\n{_DOWN}\n  DROP INDEX CONCURRENTLY a, b CASCADE;\nRESET lock_timeout"
+    (finding,) = _check(source)
+    assert (finding.line, finding.col) == (4, 3)
+    assert all(reason in finding.message for reason in ("implicit transaction", "one index", "CASCADE"))
+
+
+def test_repeated_dbmate_sections_are_separate_batches() -> None:
+    source = (
+        f"{_UP}\nSET lock_timeout = '5s'\n{_DOWN}\nRESET lock_timeout;\n"
+        f"{_UP}\n{_CREATE}\n{_DOWN}\n{_DROP}\n"
+        f"{_UP}\n{_CREATE} RESET lock_timeout;\n{_DOWN}\n{_DROP}\n"
+    )
+    (finding,) = _check(source)
+    assert finding.line == 10
+    assert "implicit transaction" in finding.message
+
+
+@pytest.mark.parametrize(
+    "other_text",
+    [
+        "-- SET lock_timeout = '5s';",
+        "/* SET lock_timeout = '5s'; */",
+        "SELECT 'SET lock_timeout = ''5s'';';",
+        'SELECT "SET statement_timeout = 5;";',
+        "DO $$ BEGIN PERFORM 'RESET statement_timeout;'; END $$;",
+        ";; /* ; */ ;",
+        "SET TRANSACTION READ ONLY;",
+    ],
+)
+def test_dbmate_timeout_lookalikes_do_not_create_batch_proof(other_text: str) -> None:
+    assert _check(f"{_UP}\n{other_text}\n{_CREATE}\n{_DOWN}\n{_DROP}\n") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}",
+        f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}\n{_DOWN}\n{_DOWN}",
+        f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}\n/*\n{_DOWN}\n*/",
+        f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}\nSELECT $$\n{_DOWN}\n$$;",
+        f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}\nSELECT '\n{_DOWN}\n';",
+        f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}\n--\nmigrate:down",
+        f"-- +goose Up\nSET lock_timeout = '5s'; {_CREATE}",
+        "-- migrate:up\nSET LOCAL lock_timeout = '5s'; CREATE INDEX i ON account(email);\n-- migrate:down\n",
+    ],
+)
+def test_timeout_batch_proof_requires_complete_dbmate_boundaries_and_concurrent_indexes(source: str) -> None:
+    assert _check(source) == []
+
+
+def test_dbmate_timeout_batches_preserve_findings_before_copy_input() -> None:
+    source = (
+        f"{_UP}\nSET lock_timeout = '5s'; {_CREATE}\n{_DOWN}\n"
+        "COPY account FROM STDIN;\nRESET lock_timeout;\nDROP INDEX CONCURRENTLY i;\n\\.\n"
+    )
+    (finding,) = _check(source)
+    assert finding.line == 2
+    assert "implicit transaction" in finding.message
 
 
 @pytest.mark.parametrize(

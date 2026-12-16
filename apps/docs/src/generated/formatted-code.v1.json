@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "db96af27d79e1fb29c33a7c87a49bf804f966f06e3abf644685b92258f1f97cb",
-  "cliSha256": "81ecef658706b8bbcf1a993446fecb30275dfae84bb8e286cf2880da050b3510",
+  "catalogSha256": "66417eb088104a83292b258b5363e4959f485529e12c075a1ca24c7a38680f11",
+  "cliSha256": "abeeafd6c3c2a9836bbda5f76462c81d5c1d51050b78d56efacc6b7f0bad6a44",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -39291,11 +39291,26 @@
     "sql:invalid-concurrent-ddl": {
       "examples": [
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_index.sql",
+              "source": "-- migrate:up transaction:false\nSET\n  lock_timeout = '5s';\n\nCREATE INDEX CONCURRENTLY account_email ON account (email);\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY account_email;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_index.sql",
+          "id": "batched-concurrent-index-timeout",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A timeout statement puts a dbmate concurrent index build in an implicit transaction"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
               "path": "migrations/001_index.sql",
-              "source": "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY account_email ON account (email);\n"
+              "source": "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY account_email ON account (email);\n\n-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY account_email;\n"
             }
           ],
           "fixedFiles": [],
@@ -39304,21 +39319,6 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The runner explicitly executes the concurrent index outside a transaction"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "migrations/001_index.sql",
-              "source": "-- migrate:up\nCREATE INDEX CONCURRENTLY account_email ON account (email);\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "migrations/001_index.sql",
-          "id": "transactional-concurrent-index",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "A concurrent index build cannot execute in the runner's transaction"
         }
       ],
       "optionsSchemaSource": null
