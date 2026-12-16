@@ -22,8 +22,14 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings
 from sarj_python_lint.rules._comments import comment_line_numbers
-from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
+from sarj_python_lint.rules._declared_contracts import (
+    MODEL_BASES,
+    SETTINGS_BASES,
+    DeclaredContracts,
+    ordinary_pytest_test,
+)
 from sarj_python_lint.rules._imports import ImportIndex
+from sarj_python_lint.rules._project_index import SourceUnit
 from sarj_python_lint.rules._scalar_aliases import ScalarMember, declares_bound, module_alias, scalar_members
 from sarj_python_lint.rules._scalar_rewrites import ConstraintRewrite, constraint_fix
 
@@ -77,6 +83,39 @@ _TEMPORAL_TOKENS = frozenset({"delay", "duration", "elapsed", "interval", "laten
 _SETTINGS_ERROR_TOKENS = frozenset({"interval", "timeout", "ttl", "port", "retry", "retries", "limit"})
 _MAGNITUDE_UNITS = frozenset({"ms", "milliseconds", "s", "seconds", "minutes", "hours", "days"})
 _FINE_TIME_UNITS = frozenset({"us", "microseconds", "ns", "nanoseconds"})
+_FUNCTION_BOUND_PROVIDERS = frozenset(
+    f"{module}.{name}"
+    for module in ("fastapi", "fastapi.param_functions", "fastapi.params")
+    for name in ("Query", "Path", "Body", "Header", "Cookie", "Form", "File")
+)
+_FUNCTION_DOMAIN_TOKENS = frozenset(
+    {
+        "seconds",
+        "secs",
+        "ms",
+        "millis",
+        "milliseconds",
+        "minutes",
+        "hours",
+        "days",
+        "duration",
+        "lifetime",
+        "ttl",
+        "timeout",
+        "expires",
+        "expiry",
+        "expiration",
+        "age",
+        "delay",
+        "retries",
+        "attempts",
+        "count",
+        "limit",
+        "size",
+        "length",
+        "offset",
+    }
+)
 _INSTANT_TOKENS = frozenset(
     {
         "created",
@@ -192,7 +231,7 @@ class PreferTypedSettingsField(ProjectRule):
     code = "SARJ530"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Declare numeric model domains and use typed choices for token-valued defaults.",
+        summary="Declare numeric domains and use typed choices for token-valued defaults.",
         rationale="Bare model numbers omit their valid domain; raw token defaults hide a choice or identifier domain. A primitive annotation can also erase an enum, nominal identifier or URL contract demonstrated by its default.",
         remediation="Reuse the default's enum or NewType, use a Pydantic URL type with the accepted schemes, and prefer PositiveInt/NonNegativeInt or PositiveFloat/NonNegativeFloat for exact zero bounds. Keep units, aliases and source precedence explicit. Use SecretStr for secrets, existing domain identifiers, nested settings with default_factory, declarative bounds and pure computed properties where their contracts justify them. Validate textual environment values; do not enable blanket strict mode or change coercion, optionality or startup behavior without checking real environment inputs.",
         category=RuleCategory.MAINTAINABILITY,
@@ -204,7 +243,7 @@ class PreferTypedSettingsField(ProjectRule):
             "An unbounded float on a dataclass, NamedTuple or TypedDict receives a warning for an unambiguous magnitude suffix such as ms or seconds. Names identifying an instant, a duration role or a signed value keep their existing treatment.",
             "Safe rewrites require a reachable standard Pydantic type and a matching gt=0 or ge=0 bound. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
             "Outside Pydantic a NonNegativeInt annotation is not enforced at run time: on a dataclass, NamedTuple or TypedDict it documents the domain and lets a later Pydantic boundary reuse it. Converting those records to Pydantic dataclasses is not suggested.",
-            "Function parameters are not checked: platform had 299 count-like int parameters in 98 files at dev 132ee92, where an annotation has no run-time effect.",
+            "Bare integer function parameters and returns receive warning-only domain advice when name parts denote a duration, lifetime, expiry, timeout, retry count or size. Existing bounds (including native FastAPI parameter bounds), nominal types, protocol literals and negative parameter defaults are retained. Collected pytest test functions retain primitive annotations so invalid-value parametrizations remain expressible. Function annotations document the domain without adding runtime validation; no automatic fix selects a sign or unit.",
             "Source-proven BaseSettings and BaseModel fields are checked, including source-visible local inheritance and standard import aliases. Existing constrained types, explicit signed bounds, named aliases whose Annotated metadata declares a bound (Field gt/ge/lt/le or annotated_types bounds, resolved through local, imported, type-statement and plain-assignment aliases under Optional and unions), private attributes, model_config and ClassVar/Final metadata remain valid. Integer fields named as identifiers (an id token) receive no numeric-domain advice.",
             "Raw numeric fields request an explicit valid domain. Exact zero bounds prefer the matching standard constrained type; a stronger positive lower bound already declares the domain and is not reported. Count/length/size/attempt/page/limit name tokens together with an exact zero default suggest a nonnegative domain; a positive default alone never proves a strictly positive minimum. An unchanged guard-and-return synchronous after-validator with proven classmethod binding can refine that guidance only on a direct native model with no other field/model validators or class-construction/schema override; inherited or transformed contracts retain generic advice. This heuristic is warning-only and a signed domain remains a deliberate option.",
             "Source-proven stdlib dataclasses and NamedTuple classes also receive the token-default warning on fields with a choice-like final name segment.",
@@ -212,6 +251,26 @@ class PreferTypedSettingsField(ProjectRule):
             "Field providers and annotations use lexical scope, including generic shadowing; Optional and Annotated forms retain their original optionality. Dynamic Field keyword expansions abstain. No automatic rewrite changes coercion, aliases, environment parsing, signed sentinels, NaN/infinity or serialized contracts.",
         ),
         examples={
+            "function-lifetime-domain-missing": RuleExample(
+                scenario="function-lifetime-domain",
+                title="A lifetime return leaves zero and seconds indistinguishable",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/lifetime.py": "def _remaining_lifetime(key) -> int | None:\n    return 0\n"},
+                focus_path="app/lifetime.py",
+                expected_count=1,
+                public=True,
+            ),
+            "function-lifetime-domain-declared": RuleExample(
+                scenario="function-lifetime-domain",
+                title="A lifetime declares positive seconds and an explicit refusal",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/lifetime.py": "from typing import Literal\nfrom pydantic import PositiveInt\ndef _remaining_lifetime(key) -> PositiveInt | None | Literal['refused']:\n    return 'refused'\n"
+                },
+                focus_path="app/lifetime.py",
+                expected_count=0,
+                public=True,
+            ),
             "enum-default-erased": RuleExample(
                 title="A primitive annotation erases an enum default",
                 outcome=ExampleOutcome.MATCH,
@@ -401,22 +460,93 @@ class PreferTypedSettingsField(ProjectRule):
         if context.tree is None or context.generated:
             return []
         contracts = DeclaredContracts(context)
-        facts: AnnotationOrigins | None = None
+        if contracts.unit is None:
+            contracts.unit = SourceUnit(context.path, "__snippet__", context.source, context.tree, {})
+            contracts.project = contracts.project.with_unit(contracts.unit)
+        facts = AnnotationOrigins(context)
         findings = _record_diagnostics(context, contracts, self.code)
+        findings.extend(_function_diagnostics(context, contracts, facts, self.code))
         for model in context.tree.body:
             if not isinstance(model, ast.ClassDef):
                 continue
             resolved = contracts.class_type(ast.Name(id=model.name))
             if resolved is None or not contracts.inherits(resolved, MODEL_BASES | SETTINGS_BASES):
                 continue
-            if facts is None:
-                facts = AnnotationOrigins(context)
             findings.extend(_settings_fields(resolved, context, contracts, facts, self.code))
         if "Annotated" in context.source:
-            if facts is None:
-                facts = AnnotationOrigins(context)
             findings.extend(_alias_bounds(context.tree, contracts, facts, self.code))
-        return findings if facts is None else _preserve_import_uses(findings, facts)
+        return _preserve_import_uses(findings, facts)
+
+
+def _function_diagnostics(
+    context: PythonFileContext, contracts: DeclaredContracts, facts: AnnotationOrigins, code: str
+) -> Iterator[Diagnostic]:
+    for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        if ordinary_pytest_test(function, context):
+            continue
+        positional = [*function.args.posonlyargs, *function.args.args]
+        defaults = [None] * (len(positional) - len(function.args.defaults)) + list(function.args.defaults)
+        parameters = [
+            *zip(positional, defaults, strict=True),
+            *zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True),
+        ]
+        parameters.extend(
+            (parameter, None) for parameter in (function.args.vararg, function.args.kwarg) if parameter is not None
+        )
+        for parameter, default in parameters:
+            if (
+                parameter.annotation is not None
+                and not _negative(default)
+                and not (default is not None and _function_bound(default, facts))
+            ):
+                yield from _function_domain(
+                    parameter.arg, parameter.annotation, parameter, contracts, facts=facts, code=code
+                )
+        if function.returns is not None:
+            yield from _function_domain(function.name, function.returns, function, contracts, facts=facts, code=code)
+
+
+def _function_domain(
+    name: str,
+    annotation: ast.expr,
+    owner: ast.arg | ast.FunctionDef | ast.AsyncFunctionDef,
+    contracts: DeclaredContracts,
+    *,
+    facts: AnnotationOrigins,
+    code: str,
+) -> Iterator[Diagnostic]:
+    if (
+        _FUNCTION_DOMAIN_TOKENS.isdisjoint(name.lower().split("_"))
+        or _identifier_name(name)
+        or facts.context.suppressions.is_suppressed(owner.lineno, code)
+    ):
+        return
+    scalar = _primitive(annotation, facts, contracts)
+    if (
+        scalar is None
+        or scalar.primitive != "int"
+        or scalar.alias is not None
+        or declares_bound(scalar)
+        or _function_bound(annotation, facts)
+    ):
+        return
+    yield Diagnostic(
+        facts.context.path,
+        owner.lineno,
+        owner.col_offset + 1,
+        code,
+        f"Declare `{name}` with PositiveInt, NonNegativeInt or timedelta for a duration; retain an explicit signed domain when negatives are valid. Function annotations do not add runtime validation.",
+        severity=Severity.WARNING,
+    )
+
+
+def _function_bound(expression: ast.expr, facts: AnnotationOrigins) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and facts.qualified(node.func, node) in _FUNCTION_BOUND_PROVIDERS
+        and any(keyword.arg in _NUMERIC_BOUNDS for keyword in node.keywords)
+        for node in ast.walk(expression)
+    )
 
 
 def _alias_bounds(

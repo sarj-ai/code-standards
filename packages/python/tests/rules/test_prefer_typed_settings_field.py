@@ -200,7 +200,10 @@ def test_count_heuristic_does_not_invent_positive_or_nonnegative_contract(
 
 
 def test_plain_function_numeric_annotations_are_not_runtime_validation(rule: PreferTypedSettingsField) -> None:
-    assert rule.check(Path("app/models.py"), "def process(count: int = 0) -> int:\n    return count\n") == []
+    (finding,) = rule.check(Path("app/models.py"), "def process(count: int = 0) -> int:\n    return count\n")
+    assert finding.severity is Severity.WARNING
+    assert "do not add runtime validation" in finding.message
+    assert not finding.fixes
 
 
 @pytest.mark.parametrize(
@@ -818,3 +821,88 @@ def test_alias_bound_fix_keeps_validation_and_json_schema(
     with pytest.raises(pydantic.ValidationError) as after_error:
         after.model_validate({"value": -1})
     assert after_error.value.errors() == before_error.value.errors()
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "seconds",
+        "secs",
+        "ms",
+        "millis",
+        "minutes",
+        "hours",
+        "days",
+        "duration",
+        "lifetime",
+        "ttl",
+        "timeout",
+        "expires",
+        "expiry",
+        "expiration",
+        "age",
+        "delay",
+        "retries",
+        "attempts",
+        "count",
+        "limit",
+        "size",
+        "length",
+        "offset",
+    ],
+)
+def test_function_numeric_domains_cover_duration_and_count_name_parts(name: str) -> None:
+    source = f"def f(value_{name}: int | None) -> None:\n    pass\n"
+    findings = PreferTypedSettingsField().check(Path("app/service.py"), source)
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.WARNING
+    assert not findings[0].fixes
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            "def _remaining_lifetime(api_key: ApiKey | None) -> int | None:\n    if api_key is None:\n        return 0\n    if api_key.scopes is None and api_key.expires_at is None:\n        return None\n    if api_key.scopes is not None and (not api_key.scopes or not api_key.scopes <= API_KEY_SCOPES):\n        return 0\n    return api_key_expiration_seconds(api_key.expires_at)\n",
+            1,
+        ),
+        (
+            "from pydantic import PositiveInt\nfrom typing import Literal\ndef _remaining_lifetime(key) -> PositiveInt | None | Literal['refused']:\n    return 'refused'\n",
+            0,
+        ),
+        ("async def remaining_seconds() -> int:\n    return 1\n", 1),
+        ("def f(delay_ms: int, /, *, retry_count: int) -> None:\n    pass\n", 2),
+        ("from typing import Optional\ndef f(timeout: Optional[int]) -> None:\n    pass\n", 1),
+        (
+            "from typing import Annotated\nfrom pydantic import Field\ndef f(timeout: Annotated[int, Field(ge=0)]) -> None:\n    pass\n",
+            0,
+        ),
+        ("from typing import Literal\ndef f(retry_count: Literal[0, 1]) -> None:\n    pass\n", 0),
+        ("from pydantic import conint\ndef f(timeout: conint(ge=0)) -> None:\n    pass\n", 0),
+        ("from pydantic import NonNegativeInt\ndef f(timeout: NonNegativeInt) -> None:\n    pass\n", 0),
+        ("from datetime import timedelta\ndef f(timeout: timedelta) -> timedelta:\n    return timeout\n", 0),
+        ("def f(timeout: int = -1) -> None:\n    pass\n", 0),
+        ("def f(user_id: int, seconds_id: int, generation: int) -> None:\n    pass\n", 0),
+        ("int = str\ndef f(timeout: int) -> None:\n    pass\n", 0),
+        ("def f(timeout: int) -> None:  # sarj-noqa: SARJ530\n    pass\n", 0),
+        ("# @generated\ndef f(timeout: int) -> None:\n    pass\n", 0),
+    ],
+)
+def test_function_numeric_domains_preserve_explicit_contracts(source: str, expected: int) -> None:
+    assert len(PreferTypedSettingsField().check(Path("app/service.py"), source)) == expected
+
+
+def test_invalid_domain_pytest_parameters_remain_expressible() -> None:
+    source = "import pytest\n@pytest.mark.parametrize('timeout_seconds', [-1, 0])\ndef test_invalid_timeout(timeout_seconds: int) -> None:\n    pass\n"
+    assert PreferTypedSettingsField().check(Path("tests/test_timeout.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from typing import Annotated\nfrom fastapi import Query\ndef f(limit: Annotated[int, Query(ge=1, le=100)] = 50) -> None:\n    pass\n",
+        "from fastapi import Query as Q\ndef f(limit: int = Q(ge=1)) -> None:\n    pass\n",
+    ],
+)
+def test_fastapi_parameter_bounds_are_an_explicit_domain(source: str) -> None:
+    assert PreferTypedSettingsField().check(Path("app/routes.py"), source) == []
