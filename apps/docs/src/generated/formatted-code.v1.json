@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "08af2c28183e3d258c257f23791b0618f70573ae246e8e0da3f5bff168a930f1",
-  "cliSha256": "2979aad5154ec045c176f87048857d2b30bef9af85062435f7640773c621f928",
+  "catalogSha256": "1e98f094653380ef6da46c42a737e5481e8497b1a0635cbb60c0527fe0ff6a48",
+  "cliSha256": "28c7b1edc0a4ced5c0bff7de9df5b99874fc063f65b0f462a909ff1d82db0ce9",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -39460,6 +39460,40 @@
     },
     "sql:mixed-migration-phases": {
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/007_limit.sql",
+              "source": "-- migrate:up\nALTER TABLE account\nADD CONSTRAINT positive_limit CHECK (spending_limit > 0) NOT VALID;\n\nALTER TABLE account VALIDATE CONSTRAINT positive_limit;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/007_limit.sql",
+          "id": "add-check-and-validate",
+          "outcome": "reject",
+          "scenarioId": "dbmate-check-lock-lifetime",
+          "title": "An adjacent CHECK validation retains the exclusive lock from adding the constraint"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/007_limit.sql",
+              "source": "-- migrate:up\nALTER TABLE account\nADD CONSTRAINT positive_limit CHECK (spending_limit > 0) NOT VALID;\n"
+            },
+            {
+              "path": "migrations/008_validate_limit.sql",
+              "source": "-- migrate:up\nALTER TABLE account VALIDATE CONSTRAINT positive_limit;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/008_validate_limit.sql",
+          "id": "add-check-before-separate-validation",
+          "outcome": "accept",
+          "scenarioId": "dbmate-check-lock-lifetime",
+          "title": "The schema migration commits before CHECK validation"
+        },
         {
           "expectedCount": 1,
           "files": [

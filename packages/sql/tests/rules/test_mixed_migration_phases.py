@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_sql_lint.rule_base import is_suppressed
 from sarj_sql_lint.rules.mixed_migration_phases import MixedMigrationPhases
 
 
@@ -22,6 +23,8 @@ MIXED_PHASES = (
     "UPDATE credential SET token = legacy_token;\n"
     "ALTER TABLE credential DROP COLUMN legacy_token;\n"
 )
+ADD_CHECK = "ALTER TABLE account ADD CONSTRAINT positive_limit CHECK (spending_limit > 0) NOT VALID;"
+VALIDATE_CHECK = "ALTER TABLE account VALIDATE CONSTRAINT positive_limit;"
 
 
 def _check(source: str, path: Path = MIGRATION) -> list[Diagnostic]:
@@ -258,6 +261,125 @@ def test_reports_backfill_under_dbmate_schema_lock(section: str, update: str) ->
 )
 def test_lock_check_requires_a_same_transaction_existing_table_backfill(ddl: str, update: str) -> None:
     assert _check(f"-- migrate:up transaction:false\n{ddl}\n{update}\n") == []
+
+
+@pytest.mark.parametrize("option", ["", " transaction:false"])
+def test_reports_adjacent_check_validation_under_dbmate_schema_lock(option: str) -> None:
+    source = (
+        f"-- migrate:up{option}\n"
+        "SET LOCAL lock_timeout = '5s';\n"
+        "SET LOCAL statement_timeout = '60s';\n"
+        "ALTER TABLE account ADD COLUMN IF NOT EXISTS spending_limit INTEGER;\n"
+        f"{ADD_CHECK} {VALIDATE_CHECK}\n"
+    )
+    [finding] = _check(source)
+    assert (finding.line, finding.col, finding.code) == (
+        5,
+        source.splitlines()[4].index("VALIDATE CONSTRAINT") + 1,
+        "SARJ119",
+    )
+    assert "ACCESS EXCLUSIVE" in finding.message
+
+
+def test_matches_one_check_added_with_other_actions_and_decodes_quoted_names() -> None:
+    source = """\
+-- migrate:up
+ALTER TABLE "billing;v1".Account
+  ADD COLUMN spending_limit INTEGER,
+  DROP CONSTRAINT IF EXISTS "Limit""Check",
+  ADD CONSTRAINT "Limit""Check" CHECK (COALESCE(spending_limit, 1) > 0) NO INHERIT NOT /* deferred */ VALID;
+ALTER TABLE "billing;v1"."account" VALIDATE /* scanner */ CONSTRAINT "Limit""Check";
+"""
+    [finding] = _check(source)
+    assert finding.line == 6
+    assert "ACCESS EXCLUSIVE" in finding.message
+
+
+@pytest.mark.parametrize(
+    "boundary",
+    ["COMMIT;", "ROLLBACK;", "-- migrate:down", "-- migrate:up", "SELECT 1;"],
+)
+def test_adjacent_check_validation_does_not_cross_statements_or_dbmate_sections(boundary: str) -> None:
+    assert _check(f"-- migrate:up transaction:false\n{ADD_CHECK}\n{boundary}\n{VALIDATE_CHECK}") == []
+
+
+@pytest.mark.parametrize(
+    ("add", "validate"),
+    [
+        (ADD_CHECK.replace("account", "archive.account"), VALIDATE_CHECK.replace("account", "public.account")),
+        (ADD_CHECK.replace("positive_limit", '"Positive_Limit"'), VALIDATE_CHECK),
+        (ADD_CHECK, VALIDATE_CHECK.replace("positive_limit", "another_limit")),
+        (ADD_CHECK, VALIDATE_CHECK.replace("positive_limit", "public.positive_limit")),
+        (
+            ADD_CHECK.replace("CHECK (spending_limit > 0)", "FOREIGN KEY (profile_id) REFERENCES profile (id)"),
+            VALIDATE_CHECK,
+        ),
+        (ADD_CHECK.replace(") NOT VALID", " AND note = 'NOT VALID')"), VALIDATE_CHECK),
+        (ADD_CHECK.replace("NOT VALID", '"NOT" VALID'), VALIDATE_CHECK),
+        (ADD_CHECK.replace("NOT VALID", "NOT 'comment' VALID"), VALIDATE_CHECK),
+        (ADD_CHECK.replace("spending_limit > 0", ""), VALIDATE_CHECK),
+        (ADD_CHECK.replace("spending_limit > 0", ">"), VALIDATE_CHECK),
+        (ADD_CHECK.replace(") NOT VALID", " NOT VALID"), VALIDATE_CHECK),
+        (ADD_CHECK, VALIDATE_CHECK.replace(";", " 'invalid';")),
+    ],
+    ids=[
+        "different-schema",
+        "quoted-case-sensitive-name",
+        "different-name",
+        "qualified-constraint-name",
+        "foreign-key",
+        "not-valid-in-literal",
+        "quoted-keyword",
+        "literal-in-suffix",
+        "empty-check",
+        "invalid-check-expression",
+        "unclosed-check",
+        "extra-validation-argument",
+    ],
+)
+def test_check_validation_requires_same_relation_and_named_deferred_check(add: str, validate: str) -> None:
+    assert _check(f"-- migrate:up\n{add}\n{validate}") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"{ADD_CHECK}\n{VALIDATE_CHECK}",
+        f"-- +goose Up\n{ADD_CHECK}\n{VALIDATE_CHECK}",
+        f"-- dialect: mysql\n-- migrate:up\n{ADD_CHECK}\n{VALIDATE_CHECK}",
+        f"-- migrate:up\nCREATE TABLE account (spending_limit int);\n{ADD_CHECK}\n{VALIDATE_CHECK}",
+        (
+            "-- migrate:up\nCREATE TABLE account (spending_limit int);\n"
+            f"SAVEPOINT retained; ROLLBACK TO retained;\n{ADD_CHECK}\n{VALIDATE_CHECK}"
+        ),
+        f"-- migrate:up\nDO $$ BEGIN {ADD_CHECK} {VALIDATE_CHECK} END $$;",
+        f"-- migrate:up\nCREATE PROCEDURE rollout() LANGUAGE SQL BEGIN ATOMIC SELECT 1; {ADD_CHECK} {VALIDATE_CHECK} END;",
+        f"-- migrate:up\n/* {ADD_CHECK} {VALIDATE_CHECK} */ SELECT 1;",
+        f"-- migrate:up\nSELECT '{ADD_CHECK} {VALIDATE_CHECK}';",
+        f"-- migrate:up\nCOPY notes FROM STDIN;\n{ADD_CHECK}\n{VALIDATE_CHECK}\n\\.\nSELECT 1;",
+        f"-- migrate:up\n{ADD_CHECK}\n",
+        f"-- migrate:up\n{VALIDATE_CHECK}\n",
+    ],
+)
+def test_check_validation_requires_existing_table_and_executable_dbmate_pair(source: str) -> None:
+    assert _check(source) == []
+
+
+def test_existing_phase_warning_takes_precedence_over_adjacent_check_validation() -> None:
+    source = (
+        "-- migrate:up\n"
+        "ALTER TABLE account ADD COLUMN spending_limit integer;\n"
+        "ALTER TABLE account DROP CONSTRAINT IF EXISTS positive_limit;\n"
+        f"{ADD_CHECK}\n{VALIDATE_CHECK}\n"
+    )
+    [finding] = _check(source)
+    assert "mixes deployment phases" in finding.message
+
+
+def test_sarj119_suppression_applies_on_the_check_validation_line() -> None:
+    source = f"-- migrate:up\n{ADD_CHECK}\n{VALIDATE_CHECK} -- sarj-noqa: SARJ119 — rehearsal bounds the scan.\n"
+    [finding] = _check(source)
+    assert is_suppressed(source, finding.line, finding.code)
 
 
 @pytest.mark.parametrize(
