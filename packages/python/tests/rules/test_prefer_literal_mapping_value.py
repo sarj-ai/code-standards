@@ -107,3 +107,138 @@ def test_skips_tests(tmp_path: Path) -> None:
         f"{_HEADER}{_MODES}{_RECORD}def route(code: int) -> Route:\n    return Route(address='a', mode=_MODES[code])\n"
     )
     assert _check(tmp_path, source, "tests/test_routes.py") == []
+
+
+@pytest.mark.parametrize(
+    ("parameters", "calls", "reports"),
+    [
+        pytest.param(
+            'mode: str = "Any transport"', "_send(_MODES[code]), _send()", False, id="open_positional_default"
+        ),
+        pytest.param(
+            'prefix: str, mode: str = "Any transport", /',
+            '_send("", _MODES[code]), _send("")',
+            False,
+            id="open_positional_only_default",
+        ),
+        pytest.param(
+            '*, mode: str = "Any transport"', "_send(mode=_MODES[code]), _send()", False, id="open_keyword_only_default"
+        ),
+        pytest.param(
+            'mode: str = getenv("DEFAULT_TRANSPORT", "Any transport")',
+            "_send(_MODES[code]), _send()",
+            False,
+            id="open_default_expression",
+        ),
+        pytest.param(
+            '*pieces: str, mode: str = "Any transport"',
+            '_send("udp", mode=_MODES[code]), _send("udp")',
+            False,
+            id="keyword_only_open_vararg",
+        ),
+        pytest.param(
+            '*pieces: str, mode: str = "udp"',
+            "_send(raw, mode=_MODES[code]), _send(raw)",
+            True,
+            id="keyword_only_closed_vararg",
+        ),
+        pytest.param(
+            'mode: str = "udp", /, **options: str',
+            "_send(_MODES[code]), _send(mode=raw)",
+            True,
+            id="positional_only_closed_duplicate_keyword",
+        ),
+        pytest.param(
+            'mode: str = "Any transport", /, **options: str',
+            '_send(_MODES[code]), _send(mode="udp")',
+            False,
+            id="positional_only_open_duplicate_keyword",
+        ),
+        pytest.param(
+            'mode: str = "udp", /, **options: str',
+            "_send(mode=_MODES[code])",
+            False,
+            id="positional_only_keyword_lookup",
+        ),
+        pytest.param('mode: str = "udp"', "_send(_MODES[code]), _send()", True, id="closed_token_default"),
+        pytest.param(
+            "*, mode: str | None = None", "_send(mode=_MODES.get(code)), _send()", True, id="closed_none_default"
+        ),
+        pytest.param("mode: str = _MODES[1]", "_send(_MODES[code]), _send()", True, id="closed_lookup_default"),
+        pytest.param(
+            'prefix: str, /, mode: str = "udp"',
+            "_send(raw, _MODES[code]), _send(raw)",
+            True,
+            id="closed_position_alignment",
+        ),
+        pytest.param(
+            '*, prefix: str = "Any transport", mode: str = "udp"',
+            "_send(mode=_MODES[code]), _send()",
+            True,
+            id="closed_keyword_alignment",
+        ),
+        pytest.param(
+            'mode: str = "Any transport"',
+            '_send(mode=_MODES[code]), _send(mode="udp")',
+            True,
+            id="explicit_keyword_supersedes_default",
+        ),
+        pytest.param(
+            'mode: str = "Any transport"',
+            '_send(_MODES[code]), _send("udp")',
+            True,
+            id="explicit_position_supersedes_default",
+        ),
+        pytest.param('mode: str = "udp"', "_send(_MODES[code]), _send(raw)", False, id="explicit_open_argument"),
+        pytest.param('mode: str = "udp"', '_send(_MODES[code]), _send(*("udp",))', False, id="positional_unpack"),
+        pytest.param('mode: str = "udp"', '_send(_MODES[code]), _send(**{"mode": "udp"})', False, id="keyword_unpack"),
+    ],
+)
+def test_parameter_binding(tmp_path: Path, parameters: str, calls: str, *, reports: bool) -> None:
+    path = tmp_path / "routes.py"
+    path.write_text(
+        "from os import getenv\nfrom typing import Final\n\n"
+        '_MODES: Final[dict[int, str]] = {1: "udp", 2: "tls"}\n\n\n'
+        f"def _send({parameters}) -> str | None:\n"
+        "    return mode\n\n\n"
+        "def route(code: int, raw: str) -> object:\n"
+        f"    return {calls}\n",
+        encoding="utf-8",
+    )
+    findings = analyze([_RULE], [path])
+    assert [(item.code, item.line, item.col, item.severity, item.fixes) for item in findings] == (
+        [("SARJ747", 4, 1, "error", ())] if reports else []
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def route(code: int, _MODES: dict[int, str]) -> str:\n    return _MODES[code]\n",
+        (
+            "def _send(mode: str = _MODES[1]) -> str:\n    return mode\n\n\n"
+            "def route(code: int, _MODES: dict[int, str]) -> tuple[str, str]:\n"
+            "    return _send(_MODES[code]), _send()\n"
+        ),
+        (
+            "def _send(mode: str) -> str:\n    return mode\n\n\n"
+            "def route(code: int, _MODES: dict[int, str]) -> str:\n    return _send(_MODES.get(code, 'udp'))\n\n\n"
+            "def fallback(code: int) -> str:\n    return _send(_MODES[code])\n"
+        ),
+        "def route(code: int, raw: str) -> str:\n    _MODES[code] = raw\n    return _MODES[code]\n",
+        "def route(code: int, raw: str) -> str:\n    _MODES.update({code: raw})\n    return _MODES[code]\n",
+    ],
+    ids=["shadowed_subscript", "shadowed_with_lookup_default", "shadowed_get_at_shared_sink", "item_write", "update"],
+)
+def test_ignores_shadowed_and_written_mappings(tmp_path: Path, body: str) -> None:
+    assert _check(tmp_path, f"{_HEADER}{_MODES}{body}") == []
+
+
+def test_reports_module_mapping_with_shadowed_write(tmp_path: Path) -> None:
+    body = (
+        "def overwrite(_MODES: dict[int, str], code: int, raw: str) -> None:\n"
+        "    _MODES[code] = raw\n\n\n"
+        "def route(code: int) -> str:\n    return _MODES[code]\n"
+    )
+    [message] = _check(tmp_path, f"{_HEADER}{_MODES}{body}")
+    assert "feeds the return of `route`" in message
