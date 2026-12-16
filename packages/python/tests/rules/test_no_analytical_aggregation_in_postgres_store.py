@@ -929,6 +929,38 @@ def test_postgres_parameter_casts_keep_operational_reads(parameter: str, query: 
 
 
 @pytest.mark.parametrize(
+    ("direction_source", "rebind", "expected"),
+    [
+        ('SQL("ASC")', "", 1),
+        ('SQL("DESC") if descending else SQL("ASC")', "", 1),
+        ('SQL("ASC") if descending else unknown', "", 0),
+        ('"ASC"', "", 0),
+        ('SQL("ASC")', "    direction = unknown\n", 0),
+        ('SQL("ASC")', "    SQL = unknown\n", 0),
+    ],
+)
+def test_ordered_json_aggregate_in_psycopg_page(direction_source: str, rebind: str, expected: int) -> None:
+    query = (
+        "        SELECT p.id, COALESCE((\n"
+        "            SELECT jsonb_agg(value->'setting'->'language' ORDER BY position)\n"
+        "            FROM jsonb_array_elements(p.data) WITH ORDINALITY AS e(value, position)\n"
+        "        ), '[]'::jsonb) AS languages\n"
+        "        FROM page p WHERE {conditions}\n"
+        "        ORDER BY p.created_at {direction}, p.id {direction} LIMIT %s"
+    )
+    source = (
+        "from psycopg.sql import SQL\n"
+        "def list_page(cursor, descending, unknown):\n"
+        f"    direction = {direction_source}\n"
+        f"{rebind}"
+        f"    cursor.execute(SQL({query!r}).format(conditions=unknown, direction=direction), (100,))\n"
+    )
+    findings = _check(source)
+    assert len(findings) == expected
+    assert all(finding.line == 4 and "JSONB_AGG aggregate" in finding.message for finding in findings)
+
+
+@pytest.mark.parametrize(
     ("sql", "count"),
     [
         ("SELECT DISTINCT id FROM event WHERE (sequence %% 2)=%s", 1),

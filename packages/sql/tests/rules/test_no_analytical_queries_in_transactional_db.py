@@ -73,6 +73,14 @@ def test_policy_query_shapes_are_blocking(query: str) -> None:
     assert "ClickHouse" in finding.message
 
 
+@pytest.mark.parametrize("function", ["jsonb_agg", 'pg_catalog."jsonb_agg"', "array_agg"])
+def test_ordered_aggregate_accepts_postgres_json_extraction(function: str) -> None:
+    [finding] = _check(f"SELECT\n    {function}(v->'settings'->>'language' ORDER BY n) FROM event;")
+    assert finding.line == 2
+    assert finding.col == (16 if function.startswith("pg_catalog.") else 5)
+    assert "aggregate" in finding.message
+
+
 @pytest.mark.parametrize(
     "query",
     [
@@ -91,6 +99,10 @@ def test_policy_query_shapes_are_blocking(query: str) -> None:
         "SELECT id FROM event UNION ALL SELECT id FROM archive;",
         "CREATE TABLE event (id UUID PRIMARY KEY, total INTEGER);",
         "SELECT DISTINCT FROM;",
+        "SELECT app.jsonb_agg(v->'language' ORDER BY n) FROM event;",
+        "SELECT \"JSONB_AGG\"(v->'language' ORDER BY n) FROM event;",
+        "SELECT jsonb_agg(v-> ORDER BY n) FROM event;",
+        "SELECT format('%s', v->'jsonb_agg') FROM event ORDER BY n;",
     ],
 )
 def test_near_misses_are_not_policy_violations(query: str) -> None:

@@ -10,6 +10,7 @@ from sarj_sql_lint._aggregate_identity import (
     contains_aggregate_spelling,
 )
 from sarj_sql_lint._policy_source import normalize_group_comments
+from sarj_sql_lint.postgres_policy import parse_postgres
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -96,13 +97,22 @@ def _statements(source: str, dialect: str) -> Iterator[_ParsedStatement]:
     for end in (*boundaries, len(prepared)):
         text = prepared[start:end]
         if _SELECT.search(masked[start:end]) is not None:
-            try:
-                statement = sqlglot.parse_one(text, read=dialect)
-            except SqlglotError, RecursionError:
-                statement = None
+            statement = _parse_statement(text, dialect)
             if statement is not None:
                 yield _ParsedStatement(start, statement, text, masked[start:end])
         start = end + 1
+
+
+def _parse_statement(source: str, dialect: str) -> exp.Expr | None:
+    import sqlglot  # ruff: ignore[import-outside-top-level] -- parse only candidate SQL statements.
+    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
+
+    try:
+        if dialect == "postgres":
+            return next(iter(parse_postgres(source)), None)
+        return sqlglot.parse_one(source, read=dialect)
+    except SqlglotError, RecursionError:
+        return None
 
 
 def _policy_mask(source: str, tokens: Sequence[Token]) -> str:
