@@ -46,6 +46,7 @@ _WRITE_PAIRS: Final[Mapping[str, str]] = MappingProxyType(
 )
 _READ_BULK_NAMES = ("get_many", "get_by_ids")
 _BULK_NAMES = frozenset((*_WRITE_PAIRS.values(), *_READ_BULK_NAMES))
+_CANDIDATE_NAMES = frozenset((*_WRITE_PAIRS, "get", *_BULK_NAMES))
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +214,10 @@ class PreferBulkUpsert(ProjectRule):
             context.generated
             or not any(name in context.symbol_source for name in (*_WRITE_PAIRS, "get"))
             or context.tree is None
+            or not any(
+                isinstance(call.func, ast.Attribute) and call.func.attr in _CANDIDATE_NAMES
+                for call in context.nodes(ast.Call)
+            )
         ):
             return []
         owners = StoreOwners(context)

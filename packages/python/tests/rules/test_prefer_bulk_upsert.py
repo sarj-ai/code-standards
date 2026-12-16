@@ -7,6 +7,7 @@ from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, main
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules.prefer_bulk_upsert import PreferBulkUpsert
 
 
@@ -806,6 +807,17 @@ def test_flags_source_proven_read_comprehensions(
     assert len(findings) == 1
     assert findings[0].severity.value == "warning"
     assert bulk_name in findings[0].message
+
+
+def test_skips_owner_resolution_for_unrelated_methods() -> None:
+    source = READ_CONTRACT + dedent("""
+        async def load(store: UserStore, ids):
+            return [await store.get_label(key) for key in ids]
+        """)
+    context = PythonFileContext(Path("app/service.py"), source)
+
+    assert PreferBulkUpsert().check_context(context) == []
+    assert "static_resource_provenance" not in vars(context)
 
 
 def test_sync_read_and_keyword_key_are_supported() -> None:
