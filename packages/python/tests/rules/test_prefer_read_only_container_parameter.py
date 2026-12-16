@@ -16,11 +16,85 @@ _RULE = "prefer-read-only-container-parameter"
 _HEADER = "import typing\nfrom typing import Optional, Protocol, override\n\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n\n"
 
 
-def _check(tmp_path: Path, body: str, name: str = "app/replies.py") -> list[int]:
+def _findings(tmp_path: Path, body: str, name: str = "app/replies.py") -> list[Diagnostic]:
     path = tmp_path / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_HEADER + body, encoding="utf-8")
-    return [finding.line - _HEADER.count("\n") for finding in analyze([_RULE], [path])]
+    return analyze([_RULE], [path])
+
+
+def _check(tmp_path: Path, body: str, name: str = "app/replies.py") -> list[int]:
+    return [finding.line - _HEADER.count("\n") for finding in _findings(tmp_path, body, name)]
+
+
+_BUILTIN_CALLS = """\
+from builtins import bool as present
+from builtins import reversed as backwards
+
+
+def has_items(items: list[str]) -> bool:
+    return present(items)
+
+
+def last_keys(labels: dict[str, int]) -> tuple[str, ...]:
+    return tuple(backwards(labels))
+
+
+def last_items(items: list[str]) -> tuple[str, ...]:
+    return tuple(backwards(items))
+"""
+
+
+def test_builtin_truthiness_import_alias(tmp_path: Path) -> None:
+    assert 5 in _check(tmp_path, _BUILTIN_CALLS)
+
+
+def test_builtin_reversed_import_alias(tmp_path: Path) -> None:
+    lines = _check(tmp_path, _BUILTIN_CALLS)
+    assert [line for line in lines if line >= 9] == [13]
+
+
+def test_builtin_truthiness_bare_and_qualified(tmp_path: Path) -> None:
+    body = """\
+import builtins
+
+
+def sample(items: Optional[list[str]], labels: dict[str, int], keys: set[str], changed: list[str]) -> bool:
+    changed.append("x")
+    return bool(items) or builtins.bool(labels) or bool(keys) or bool(changed)
+"""
+    assert [(finding.line - _HEADER.count("\n"), finding.col) for finding in _findings(tmp_path, body)] == [
+        (4, 12),
+        (4, 40),
+        (4, 64),
+    ]
+
+
+@pytest.mark.parametrize("callee", ["reversed", "builtins.reversed"])
+def test_builtin_reversed_bare_and_qualified(tmp_path: Path, callee: str) -> None:
+    body = f"""\
+import builtins
+
+
+def sample(labels: dict[str, int], items: list[str] | None) -> tuple[str, ...]:
+    return tuple({callee}(labels)) + (tuple({callee}(items[1:])) if items is not None else ())
+"""
+    assert [(finding.line - _HEADER.count("\n"), finding.col) for finding in _findings(tmp_path, body)] == [(4, 36)]
+
+
+@pytest.mark.parametrize("callee", ["bool", "reversed"])
+def test_builtin_truthiness_and_builtin_reversed_shadowed(tmp_path: Path, callee: str) -> None:
+    body = f"""\
+def {callee}(items: list[str], *, labels: dict[str, int]) -> int:
+    items.append("x")
+    labels["x"] = 1
+    return len(items)
+
+
+def sample(items: list[str], labels: dict[str, int]) -> int:
+    return {callee}(items, labels=labels)
+"""
+    assert _check(tmp_path, body) == []
 
 
 def test_documented_examples() -> None:
@@ -87,13 +161,32 @@ def test_ignores_a_parameter_that_is_written_escapes_or_is_not_a_container(tmp_p
     assert _check(tmp_path, body) == []
 
 
+@pytest.mark.parametrize(
+    ("expression", "locations"),
+    [
+        pytest.param("other is items == ['x']", [], id="identity-then-equality"),
+        pytest.param("'x' in items == ['x']", [], id="membership-then-equality"),
+        pytest.param("'x' in items not in others", [(1, 45)], id="membership-on-both-sides"),
+        pytest.param("'x' in items is other", [(1, 12)], id="membership-then-identity"),
+    ],
+)
+def test_checks_both_operators_for_a_comparison_operand(
+    tmp_path: Path, expression: str, locations: list[tuple[int, ...]]
+) -> None:
+    body = f"""\
+def sample(items: list[str], other: object, others: list[list[str]]) -> bool:
+    return {expression}
+"""
+    assert [(finding.line - _HEADER.count("\n"), finding.col) for finding in _findings(tmp_path, body)] == locations
+
+
 def test_ignores_tests(tmp_path: Path) -> None:
     body = "def first(items: list[str]) -> str:\n    return items[0]\n"
     assert _check(tmp_path, body, name="tests/test_replies.py") == []
 
 
 _COUNTERS = """\
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import AbstractSet
 
 
@@ -115,6 +208,10 @@ def known(name: str, names: AbstractSet[str]) -> bool:
 
 def total(values: Iterable[int]) -> int:
     return sum(values)
+
+
+def size(values: Collection[str]) -> int:
+    return len(values)
 
 
 def grow(words: list[str]) -> None:
@@ -152,7 +249,7 @@ def _check_forwarding(tmp_path: Path, body: str) -> list[int]:
     (tmp_path / "app").mkdir(parents=True, exist_ok=True)
     (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
     (tmp_path / "app" / "counters.py").write_text(_COUNTERS, encoding="utf-8")
-    header = "from app.counters import Counter, count, count_maybe, grow, known, lookup, total, wrapped\n\n\n"
+    header = "from app.counters import Counter, count, count_maybe, grow, known, lookup, size, total, wrapped\n\n\n"
     path = tmp_path / "app" / "replies.py"
     path.write_text(header + body, encoding="utf-8")
     findings = analyze([_RULE], [path, tmp_path / "app" / "counters.py"])
@@ -165,8 +262,9 @@ def _check_forwarding(tmp_path: Path, body: str) -> list[int]:
         "def forward(words: list[str]) -> int:\n    return count(words)\n",
         "def forward(words: list[str] | None) -> int:\n    return count_maybe(words)\n",
         "def forward(labels: dict[str, str]) -> str | None:\n    return lookup('a', labels=labels)\n",
-        "def forward(names: set[str]) -> bool:\n    return known('a', names)\n",
         "def forward(values: list[int]) -> int:\n    return total(values) + len(values)\n",
+        "def forward(names: set[str]) -> int:\n    return size(names)\n",
+        "def forward(labels: dict[str, int]) -> int:\n    return size(labels)\n",
         "def forward(words: list[str]) -> int:\n    return Counter(words).size\n",
         "def forward(words: list[str]) -> int:\n    return count(words[1:])\n",
     ],
@@ -182,10 +280,31 @@ def test_reports_a_container_parameter_forwarded_to_a_read_only_parameter(tmp_pa
         "def forward(words: list[str]) -> int:\n    return wrapped(words)\n",
         "def forward(words: list[str]) -> int:\n    return count(words) + unknown(words)\n",
         "def forward(words: list[str], counter: Counter) -> int:\n    return counter.count(words)\n",
+        pytest.param("def forward(names: set[str]) -> bool:\n    return known('a', names)\n", id="abstract-set-slot"),
     ],
 )
 def test_ignores_a_container_parameter_forwarded_to_a_mutable_or_unknown_parameter(tmp_path: Path, body: str) -> None:
     assert _check_forwarding(tmp_path, body) == []
+
+
+def test_forwarding_checks_suggested_interface_in_optional_slot(tmp_path: Path) -> None:
+    body = """\
+from builtins import dict as Table, list as Items
+from collections.abc import Sequence
+from typing import Optional as Maybe
+
+
+def count(words: Maybe[Sequence[str]]) -> int:
+    return len(words) if words is not None else 0
+
+
+def sample(words: Items[str] | None, labels: Table[str, str]) -> int:
+    return count(words) + count(list(labels))
+"""
+    assert [(finding.line - _HEADER.count("\n"), finding.col) for finding in _findings(tmp_path, body)] == [
+        (10, 12),
+        (10, 38),
+    ]
 
 
 def test_reports_forwarding_to_an_own_method_with_a_read_only_parameter(tmp_path: Path) -> None:

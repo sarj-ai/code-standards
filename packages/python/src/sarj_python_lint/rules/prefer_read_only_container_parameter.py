@@ -59,6 +59,7 @@ _READING_CALLS: Final = frozenset(
     {
         "builtins.all",
         "builtins.any",
+        "builtins.bool",
         "builtins.dict",
         "builtins.enumerate",
         "builtins.filter",
@@ -69,7 +70,6 @@ _READING_CALLS: Final = frozenset(
         "builtins.map",
         "builtins.max",
         "builtins.min",
-        "builtins.reversed",
         "builtins.set",
         "builtins.sorted",
         "builtins.sum",
@@ -89,11 +89,14 @@ _SIGNATURE_KEEPING_DECORATORS: Final = frozenset(
 )
 _PROTOCOLS: Final = frozenset({"typing.Protocol", "typing_extensions.Protocol"})
 _OPTIONAL: Final = frozenset({"typing.Optional", "typing_extensions.Optional"})
-_READ_ONLY_SLOTS: Final = frozenset(
-    f"{module}.{name}"
-    for module in ("collections.abc", "typing", "typing_extensions")
-    for name in ("AbstractSet", "Collection", "Iterable", "Mapping", "Sequence")
-)
+_READ_ONLY_SLOTS: Final[Mapping[_ReadOnlyType, frozenset[str]]] = {
+    kind: frozenset(
+        f"{module}.{name}"
+        for module in ("collections.abc", "typing", "typing_extensions")
+        for name in ("Collection", "Iterable", kind.value)
+    )
+    for kind in _ReadOnlyType
+}
 _AST_NULLABLE_FIELDS: Final[Mapping[str, frozenset[str]]] = {
     "ast.AnnAssign": frozenset({"value"}),
     "ast.Assert": frozenset({"msg"}),
@@ -153,12 +156,14 @@ class PreferReadOnlyContainerParameter(ProjectRule):
         limitations=(
             (
                 "Reports a parameter annotated `list[...]`, `dict[...]` or `set[...]` (or `typing.List`/`Dict`/`Set`, "
-                "optionally `| None`) in production code when every load of it in the function, nested scopes "
-                "included, is a read: iteration, an index or slice that is itself only read, a membership or identity "
-                "test, truthiness, `*`/`**` unpacking, a read-only method (`get`/`items`/`keys`/`values`, "
-                "`index`/`count`), an argument to a reading builtin (`len`, `sorted`, `any`, `tuple`, ...) or to "
-                "`str.join`, or an argument to a source-resolved first-party function whose matching parameter is "
-                "annotated `Sequence`, `Mapping`, `AbstractSet`, `Collection` or `Iterable` (optionally `| None`)."
+                "optionally `| None` or `Optional[...]`) in production code when every load of it in the function, "
+                "nested scopes included, is a read: iteration, an index or slice that is itself only read, a "
+                "membership or identity test, truthiness, `*`/`**` unpacking, a read-only method "
+                "(`get`/`items`/`keys`/`values`, "
+                "`index`/`count`), an argument to a reading builtin (`bool`, `len`, `sorted`, `any`, `tuple`, ...) or to "
+                "`str.join`, or an argument to a source-resolved first-party function whose matching parameter "
+                "accepts the suggested interface. The builtin `reversed` requires the suggested interface to be "
+                "`Sequence`."
             ),
             (
                 "Forwarding counts as a read only for an undecorated module-level function in the same module or "
@@ -261,10 +266,10 @@ class _Reader:
         self._context = context
         self._resolver: _ArgumentResolver | None = None
 
-    def forwarded(self, call: ast.Call, value: ast.expr) -> bool:
+    def forwarded(self, call: ast.Call, value: ast.expr, kind: _ReadOnlyType) -> bool:
         resolver = self._resolve()
         return resolver is not None and any(
-            found.value is value and _read_only_slot(found.slot) for found in resolver.slots(call)
+            found.value is value and _read_only_slot(found.slot, kind) for found in resolver.slots(call)
         )
 
     def narrows_nullable(self, compare: ast.Compare, node: ast.expr) -> bool:
@@ -429,7 +434,7 @@ class _Reader:
         return resolver.reference(iterable.slice, resolver.local, iterable)
 
 
-def _read_only_slot(slot: _Slot) -> bool:
+def _read_only_slot(slot: _Slot, kind: _ReadOnlyType) -> bool:
     declaration = slot.declaration
     if not isinstance(declaration, ast.FunctionDef | ast.AsyncFunctionDef) or declaration.decorator_list:
         return False
@@ -443,7 +448,12 @@ def _read_only_slot(slot: _Slot) -> bool:
         case _:
             pass
     head = annotation.value if isinstance(annotation, ast.Subscript) else annotation
-    return slot.facts.qualified(head, slot.annotation) in _READ_ONLY_SLOTS
+    qualified = slot.facts.qualified(head, slot.annotation)
+    if qualified in _OPTIONAL and isinstance(annotation, ast.Subscript):
+        inner = annotation.slice
+        head = inner.value if isinstance(inner, ast.Subscript) else inner
+        qualified = slot.facts.qualified(head, slot.annotation)
+    return qualified in _READ_ONLY_SLOTS[kind]
 
 
 def _none_check(value: ast.expr, reference: ast.expr) -> bool:
@@ -583,13 +593,13 @@ def _read(node: ast.expr, kind: _ReadOnlyType, reader: _Reader) -> bool:
             return True
         case ast.Compare():
             return _membership_or_identity(node, parent) and not reader.narrows_nullable(parent, node)
-        case ast.Call(func=callee, args=arguments) if any(argument is node for argument in arguments):
-            return _reading_call(callee, reader.names) or reader.forwarded(parent, node)
+        case ast.Call(args=arguments) if any(argument is node for argument in arguments):
+            return _reading_call(parent, node, kind, reader)
         case ast.Starred() | ast.keyword(arg=None):
             return True
         case ast.keyword():
             call = reader.parents.get(parent)
-            return isinstance(call, ast.Call) and reader.forwarded(call, node)
+            return isinstance(call, ast.Call) and reader.forwarded(call, node, kind)
         case ast.Dict(keys=keys, values=values):
             return any(key is None and value is node for key, value in zip(keys, values, strict=True))
         case _:
@@ -604,21 +614,27 @@ def _read_method(attribute: ast.Attribute, kind: _ReadOnlyType, parents: Mapping
 def _membership_or_identity(node: ast.expr, compare: ast.Compare) -> bool:
     if compare.left is node:
         return isinstance(compare.ops[0], ast.Is | ast.IsNot)
-    return all(
-        isinstance(operator, ast.In | ast.NotIn | ast.Is | ast.IsNot)
-        for operand, operator in zip(compare.comparators, compare.ops, strict=True)
-        if operand is node
-    )
+    for index, operand in enumerate(compare.comparators):
+        if operand is node:
+            return isinstance(compare.ops[index], ast.In | ast.NotIn | ast.Is | ast.IsNot) and (
+                index + 1 == len(compare.ops) or isinstance(compare.ops[index + 1], ast.Is | ast.IsNot)
+            )
+    return False
 
 
-def _reading_call(callee: ast.expr, names: RuntimeNames) -> bool:
+def _reading_call(call: ast.Call, value: ast.expr, kind: _ReadOnlyType, reader: _Reader) -> bool:
+    names = reader.names
+    callee = call.func
     match callee:
         case ast.Name(id=builtin) if names.builtin(callee):
-            return f"builtins.{builtin}" in _READING_CALLS
+            qualified = f"builtins.{builtin}"
         case ast.Attribute(value=ast.Constant(value=str()), attr="join"):
             return True
         case _:
-            return names.qualified(callee) in _READING_CALLS
+            qualified = names.qualified(callee)
+    if qualified == "builtins.reversed":
+        return kind is _ReadOnlyType.SEQUENCE
+    return qualified in _READING_CALLS or reader.forwarded(call, value, kind)
 
 
 def _truth_test(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
