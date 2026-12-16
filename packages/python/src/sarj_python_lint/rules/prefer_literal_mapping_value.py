@@ -13,14 +13,15 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._ast_names import parameters_with_defaults, terminal_name
 from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._ast_index import NodeIndex
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -32,6 +33,7 @@ _OPEN_SLOT: Final = re.compile(
 )
 _MAPPING_TYPES: Final = frozenset({"Dict", "Mapping", "MappingProxyType", "dict"})
 _MAPPING_FACTORIES: Final = frozenset({"MappingProxyType", "dict"})
+_MAPPING_WRITES: Final = frozenset({"__ior__", "__setitem__", "setdefault", "update"})
 _MIN_VALUES: Final = 2
 _PREVIEW: Final = 4
 
@@ -87,6 +89,7 @@ class _Sink(NamedTuple):
 class _Lookup(NamedTuple):
     mapping: _Mapping
     node: ast.expr
+    receiver: ast.Name
 
 
 @final
@@ -158,25 +161,28 @@ class PreferLiteralMappingValue(Rule):
         mappings = _token_mappings(tree)
         if not mappings:
             return []
-        sinks = _Sinks(tree, context.parents, mappings)
+        lookups = _bound_lookups(context, list(_lookups(tree, mappings, index=context.node_index)), mappings)
+        if not lookups:
+            return []
+        sinks = _Sinks(tree, context, lookups)
         findings: list[Diagnostic] = []
         reported: set[str] = set()
-        for lookup in _lookups(tree, mappings):
-            name = lookup.mapping.node.id
-            if name in reported or context.suppressions.is_suppressed(lookup.mapping.node.lineno, self.code):
+        for node, mapping in lookups.items():
+            name = mapping.node.id
+            if name in reported or context.suppressions.is_suppressed(mapping.node.lineno, self.code):
                 continue
-            sink = sinks.closed_sink(lookup.node)
+            sink = sinks.closed_sink(node)
             if sink is None:
                 continue
             reported.add(name)
-            values = sorted(lookup.mapping.values)
+            values = sorted(mapping.values)
             shown = ", ".join(f'"{value}"' for value in values[:_PREVIEW]) + (", ..." if len(values) > _PREVIEW else "")
             target = f"`{sink.owner}.{sink.slot}`" if sink.slot is not None else f"the return of `{sink.owner}`"
             findings.append(
                 Diagnostic(
                     context.path,
-                    lookup.mapping.node.lineno,
-                    lookup.mapping.node.col_offset + 1,
+                    mapping.node.lineno,
+                    mapping.node.col_offset + 1,
                     self.code,
                     f"`{name}` maps to {len(values)} fixed tokens ({shown}) typed `str` and feeds {target}; "
                     "annotate the values and that slot with a named `Literal` or `StrEnum`.",
@@ -246,24 +252,76 @@ def _token(node: ast.expr | None) -> str | None:
             return None
 
 
-def _lookups(tree: ast.Module, mappings: Mapping[str, _Mapping]) -> Iterator[_Lookup]:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.expr) and (mapping := _lookup_mapping(node, mappings)) is not None:
-            yield _Lookup(mapping, node)
+def _lookups(
+    tree: ast.Module, mappings: Mapping[str, _Mapping], *, index: NodeIndex | None = None
+) -> Iterator[_Lookup]:
+    nodes = ast.walk(tree) if index is None else index.query((ast.Call, ast.Subscript))
+    for node in nodes:
+        if (
+            isinstance(node, ast.expr)
+            and (receiver := _lookup_receiver(node)) is not None
+            and (mapping := mappings.get(receiver.id)) is not None
+        ):
+            yield _Lookup(mapping, node, receiver)
 
 
-def _lookup_mapping(node: ast.AST, mappings: Mapping[str, _Mapping]) -> _Mapping | None:
+def _lookup_receiver(node: ast.expr) -> ast.Name | None:
     match node:
-        case ast.Subscript(value=ast.Name(id=name), ctx=ast.Load()):
-            return mappings.get(name)
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="get"), args=[_], keywords=[]):
-            return mappings.get(name)
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="get"), args=[_, default], keywords=[]) if (
+        case ast.Subscript(value=ast.Name() as receiver, ctx=ast.Load()):
+            return receiver
+        case ast.Call(func=ast.Attribute(value=ast.Name() as receiver, attr="get"), args=[_], keywords=[]):
+            return receiver
+        case ast.Call(func=ast.Attribute(value=ast.Name() as receiver, attr="get"), args=[_, default], keywords=[]) if (
             _closed_constant(default)
         ):
-            return mappings.get(name)
+            return receiver
         case _:
             return None
+
+
+def _bound_lookups(
+    context: PythonFileContext, lookups: Sequence[_Lookup], mappings: Mapping[str, _Mapping]
+) -> dict[ast.expr, _Mapping]:
+    if not lookups:
+        return {}
+    inventory = context.binding_inventory
+    ambiguous = {
+        name
+        for bindings in inventory.bindings.values()
+        for name, sites in bindings.items()
+        if (mapping := mappings.get(name)) is not None and sites != (mapping.node,)
+    }
+
+    def resolves(receiver: ast.Name, mapping: _Mapping) -> bool:
+        return receiver.id not in ambiguous or context.runtime_bindings.lookup(
+            inventory.scope(receiver), receiver.id
+        ) == (mapping.node,)
+
+    parents = context.parents
+    written = {
+        name
+        for name, mapping in mappings.items()
+        if any(
+            _mapping_write(receiver, parents) and resolves(receiver, mapping)
+            for receiver in inventory.reads.get(name, ())
+        )
+    }
+    return {
+        lookup.node: lookup.mapping
+        for lookup in lookups
+        if lookup.receiver.id not in written and resolves(lookup.receiver, lookup.mapping)
+    }
+
+
+def _mapping_write(receiver: ast.Name, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match parents.get(receiver):
+        case ast.Subscript(value=value, ctx=ast.Store()):
+            return value is receiver
+        case ast.Attribute(value=value, attr=method) as attribute if value is receiver and method in _MAPPING_WRITES:
+            call = parents.get(attribute)
+            return isinstance(call, ast.Call) and call.func is attribute
+        case _:
+            return False
 
 
 def _closed_constant(node: ast.expr) -> bool:
@@ -275,9 +333,9 @@ def _closed_constant(node: ast.expr) -> bool:
 
 
 class _Sinks:
-    def __init__(self, tree: ast.Module, parents: Mapping[ast.AST, ast.AST], mappings: Mapping[str, _Mapping]) -> None:
-        self._parents = parents
-        self._mappings = mappings
+    def __init__(self, tree: ast.Module, context: PythonFileContext, lookups: Mapping[ast.expr, _Mapping]) -> None:
+        self._parents = context.parents
+        self._lookups = lookups
         self._classes: Mapping[str, ast.ClassDef] = {
             node.name: node for node in tree.body if isinstance(node, ast.ClassDef)
         }
@@ -285,8 +343,8 @@ class _Sinks:
             node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
         self._calls: dict[str, list[ast.Call]] = {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+        for node in context.nodes(ast.Call):
+            if isinstance(node.func, ast.Name):
                 self._calls.setdefault(node.func.id, []).append(node)
 
     def closed_sink(self, lookup: ast.expr) -> _Sink | None:
@@ -306,6 +364,8 @@ class _Sinks:
 
     def _keyword_sink(self, callee: str, slot: str) -> _Sink | None:
         if (function := self._functions.get(callee)) is not None:
+            if any(parameter.arg == slot for parameter in function.args.posonlyargs):
+                return None
             return self._parameter_sink(function, slot)
         owner = self._classes.get(callee)
         field = None if owner is None or _OPEN_SLOT.search(slot) else _field(owner, slot)
@@ -325,16 +385,19 @@ class _Sinks:
         return self._parameter_sink(function, positional[position])
 
     def _parameter_sink(self, function: _Function, name: str) -> _Sink | None:
-        parameter = next((item for item in _parameters(function) if item.arg == name), None)
-        if parameter is None or not _str_slot(parameter.annotation) or _OPEN_SLOT.search(name):
+        arguments = function.args
+        parameters = parameters_with_defaults(arguments)
+        index = next((index for index, item in enumerate(parameters) if item.parameter.arg == name), None)
+        if index is None or not _str_slot(parameters[index].parameter.annotation) or _OPEN_SLOT.search(name):
             return None
         calls = self._calls.get(function.name, [])
         if any(_unpacks(call) for call in calls):
             return None
-        positional = _positional(function)
-        position = positional.index(name) if name in positional else len(positional)
-        values = [_argument(call, name, position) for call in calls]
-        return _Sink(function.name, name) if all(self._closed(value) for value in values) else None
+        keyword = name if index >= len(arguments.posonlyargs) else None
+        position = index if index < len(arguments.posonlyargs) + len(arguments.args) else None
+        default = parameters[index].default
+        closed = all(self._closed(_argument(call, position, keyword, default)) for call in calls)
+        return _Sink(function.name, name) if closed else None
 
     def _return_sink(self, lookup: ast.expr) -> _Sink | None:
         function = self._enclosing_function(lookup)
@@ -344,7 +407,7 @@ class _Sinks:
         return _Sink(function.name, None) if closed else None
 
     def _closed(self, node: ast.expr | None) -> bool:
-        return node is None or _closed_constant(node) or _lookup_mapping(node, self._mappings) is not None
+        return node is None or _closed_constant(node) or node in self._lookups
 
     def _enclosing_function(self, node: ast.AST) -> _Function | None:
         current = self._parents.get(node)
@@ -387,15 +450,12 @@ def _positional(function: _Function) -> list[str]:
     return [item.arg for item in (*function.args.posonlyargs, *function.args.args)]
 
 
-def _parameters(function: _Function) -> list[ast.arg]:
-    arguments = function.args
-    return [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
-
-
-def _argument(call: ast.Call, name: str, position: int) -> ast.expr | None:
-    if position < len(call.args):
+def _argument(call: ast.Call, position: int | None, keyword: str | None, default: ast.expr | None) -> ast.expr | None:
+    if position is not None and position < len(call.args):
         return call.args[position]
-    return next((item.value for item in call.keywords if item.arg == name), None)
+    if keyword is None:
+        return default
+    return next((item.value for item in call.keywords if item.arg == keyword), default)
 
 
 def _own_returns(function: _Function) -> Iterator[ast.Return]:
