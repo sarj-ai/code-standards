@@ -138,6 +138,94 @@ def test_init_containers(project: Path, body: str, count: int) -> None:
     assert len(_check(project, body)) == count
 
 
+@pytest.mark.parametrize(
+    ("declaration", "expression", "count"),
+    [
+        (_PRICES, "self._prices.get('x')", 1),
+        (_PRICES, "self._prices.items()", 1),
+        (_PRICES, "self._prices.keys()", 1),
+        (_PRICES, "self._prices.values()", 1),
+        (_PRICES, "self._prices.copy()", 0),
+        (_PRICES, "dict(self._prices)", 1),
+        (_PRICES, "tuple(reversed(self._prices))", 0),
+        (_NAMES, "self._names.count('x')", 1),
+        (_NAMES, "self._names.index('x')", 1),
+        (_NAMES, "self._names.copy()", 0),
+        (_NAMES, "list(self._names)", 1),
+        (_NAMES, "tuple(reversed(self._names))", 1),
+        (_TAGS, "self._tags.isdisjoint(['other'])", 1),
+        (_TAGS, "self._tags.copy()", 0),
+        (_TAGS, "self._tags.difference(['other'])", 0),
+        (_TAGS, "self._tags.intersection(['other'])", 0),
+        (_TAGS, "self._tags.issubset(['other'])", 0),
+        (_TAGS, "self._tags.issuperset(['other'])", 0),
+        (_TAGS, "self._tags.symmetric_difference(['other'])", 0),
+        (_TAGS, "self._tags.union(['other'])", 0),
+        (_TAGS, "set(self._tags)", 1),
+        (_NAMES, "self._names.copy() if isinstance(self._names, list) else list(self._names)", 0),
+    ],
+)
+def test_interface_compatible_reads(project: Path, declaration: str, expression: str, count: int) -> None:
+    body = declaration + f"    def read(self) -> object:\n        return {expression}\n"
+    assert len(_check(project, body)) == count
+
+
+@pytest.mark.parametrize(("expression", "count"), [("catalog._prices.copy()", 0), ("dict(catalog._prices)", 1)])
+def test_concrete_container_reader_in_other_module(project: Path, expression: str, count: int) -> None:
+    body = _PRICES + "    def price(self, name: str) -> int:\n        return self._prices[name]\n"
+    reader = f"from app.catalog import Catalog\n\ndef read(catalog: Catalog) -> object:\n    return {expression}\n"
+    assert len(_check(project, body, {"app/reader.py": reader})) == count
+
+
+@pytest.mark.parametrize(
+    ("declaration", "count"),
+    [
+        ("    def __init__(self, /) -> None:\n        self._prices = {'x': 1}\n", 1),
+        ("    def __init__(self, /, other: Catalog) -> None:\n        other._prices = {'x': 1}\n", 0),
+        (
+            (
+                "    def __init__(self) -> None:\n        match True:\n            case True:\n"
+                "                self._prices = {'x': 1}\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "    def __init__(self, other: Catalog) -> None:\n        match other:\n            case self:\n"
+                "                self._prices = {'x': 1}\n"
+            ),
+            0,
+        ),
+    ],
+)
+def test_interface_compatible_reads_in_constructor_suites(project: Path, declaration: str, count: int) -> None:
+    body = "class Catalog:\n" + declaration + "\n    def price(self) -> int:\n        return self._prices['x']\n"
+    assert len(_check(project, body)) == count
+
+
+def test_interface_compatible_reads_with_concrete_slice_return(project: Path) -> None:
+    body = _NAMES + "    def snapshot(self) -> list[str]:\n        return self._names[:]\n"
+    assert _check(project, body) == []
+
+
+@pytest.mark.parametrize(
+    ("binding", "count"),
+    [("from collections.abc import Mapping", 1), ("type Mapping[K, V] = dict[K, V]", 0)],
+)
+def test_interface_compatible_reads_check_return_annotation_binding(project: Path, binding: str, count: int) -> None:
+    body = binding + "\n\n" + _PRICES + "    def table(self) -> Mapping[str, int]:\n        return self._prices\n"
+    assert len(_check(project, body)) == count
+
+
+def test_interface_compatible_reads_check_join_receiver(project: Path) -> None:
+    body = (
+        "class Sink:\n    def join(self, table: dict[str, int]) -> None:\n        table['y'] = 2\n\n"
+        + _PRICES
+        + "    def send(self, sink: Sink) -> None:\n        sink.join(self._prices)\n"
+    )
+    assert _check(project, body) == []
+
+
 def test_class_body_dict_annotation_is_reported(project: Path) -> None:
     body = (
         "class Store:\n    _settings: dict[str, int]\n\n    def __init__(self) -> None:\n"
