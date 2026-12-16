@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f57227fc4c7a8e72caf9e46f5df73e98275fe47e57763fda84bff89db0562f79",
-  "cliSha256": "c2f50d35b01bd76731f0bcffab9cb513141b75aa30236ab304af21abfdb2565a",
+  "catalogSha256": "08af2c28183e3d258c257f23791b0618f70573ae246e8e0da3f5bff168a930f1",
+  "cliSha256": "c067cc79733df4c4750ae67081623e5d09ac9e24ea3ea723c111b81d30a2ed7b",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -36916,6 +36916,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "One service operation still needs its contract"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-finite-timedelta-input": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shutdown.py",
+              "source": "from datetime import timedelta\nfrom pydantic import BaseModel, Field, NonNegativeFloat\n\n\nclass Config(BaseModel):\n    delay: NonNegativeFloat = Field(allow_inf_nan=False)\n\n\ndef interval(config: Config) -> timedelta:\n    return timedelta(seconds=config.delay)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shutdown.py",
+          "id": "finite-shutdown-delay",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The setting rejects infinity and keeps its nonnegative bound"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/shutdown.py",
+              "source": "from datetime import timedelta\nfrom pydantic import BaseModel, Field, NonNegativeFloat\n\n\nclass Config(BaseModel):\n    delay: NonNegativeFloat\n\n\ndef interval(config: Config) -> timedelta:\n    return timedelta(seconds=config.delay)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shutdown.py",
+          "id": "infinite-shutdown-delay",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A nonnegative setting admits positive infinity"
         }
       ],
       "optionsSchemaSource": null

@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("require-finite-timedelta-input"),
+        module="sarj_python_lint.rules.require_finite_timedelta_input",
+        class_name="RequireFiniteTimedeltaInput",
+        code="SARJ792",
+        description="Reject infinity in signed Pydantic floats passed to timedelta.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-guarded-flag-pair"),
         module="sarj_python_lint.rules.no_guarded_flag_pair",
         class_name="NoGuardedFlagPair",
