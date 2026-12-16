@@ -157,11 +157,13 @@ class NoTransportErrorTextInLog(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if not any(library in context.symbol_source for library in _HTTP_LIBRARIES):
+            return []
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
-        imports = context.imports
         if not _imports_http_library(context):
             return []
+        imports = context.imports
         findings: list[Diagnostic] = []
         ambiguous = ambiguous_import_names(context)
         builtin_str = imports.builtin_is_unshadowed("str") and not ambiguous.intersection({"str", "*"})

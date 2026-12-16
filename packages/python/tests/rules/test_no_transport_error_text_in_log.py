@@ -43,6 +43,14 @@ CASES = (
         ExpectedOutcome.MATCH,
     ),
     _case(
+        "    except transport.HTTPError as exc:\n        logger.warning('failed: %s', str(exc))\n",
+        "unicode-normalized-http-import",
+        ExpectedOutcome.MATCH,
+        head=_HEAD.replace("import httpx", "import ｈｔｔｐｘ as transport").replace(
+            "httpx.AsyncClient", "transport.AsyncClient"
+        ),
+    ),
+    _case(
         "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', exc)\n",
         "log-bare-name",
         ExpectedOutcome.MATCH,
@@ -272,7 +280,9 @@ CASES = (
 def test_labeled_cases(case: EvaluationCase) -> None:
     findings = NoTransportErrorTextInLog().check(_CASE_PATH, case.source)
     assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
-    expected_severity = Severity.ERROR if case.case_id == "log-str" else Severity.WARNING
+    expected_severity = (
+        Severity.ERROR if case.case_id in {"log-str", "unicode-normalized-http-import"} else Severity.WARNING
+    )
     assert all(finding.severity is expected_severity and not finding.fixes for finding in findings)
 
 
