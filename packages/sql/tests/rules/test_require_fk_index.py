@@ -432,14 +432,44 @@ def test_index_coverage_preserves_relation_identity(child: str, indexed: str, ex
         ("parent_id IS NOT NULL", 0),
         ("active", 0),
         ("falſe", 0),
+        ("finished_at IS NULL", 1),
+        ('(("Closed At" IS NULL) AND ((finished_at) IS NULL AND archived_at IS NULL))', 1),
+        ("parent_id IS NULL", 1),
+        ("finished_at IS NULL OR active", 0),
+        ("finished_at IS NULL AND active", 0),
+        ("finished_at IS NULL AND archived_at IS NOT NULL", 0),
+        ("coalesce(finished_at, archived_at) IS NULL", 0),
+        ("finished_at IS NULL AND", 0),
     ],
 )
-def test_only_provably_empty_partial_indexes_stop_proving_coverage(predicate: str, expected: int) -> None:
+def test_partial_index_coverage_for_fk_equality(predicate: str, expected: int) -> None:
     source = (
-        "CREATE TABLE child(parent_id int REFERENCES parent(id) ON DELETE CASCADE, active bool, falſe bool);\n"
+        "CREATE TABLE child(parent_id int REFERENCES parent(id) ON DELETE CASCADE, "
+        'active bool, falſe bool, finished_at timestamp, "Closed At" timestamp, archived_at timestamp);\n'
         f"CREATE INDEX child_parent ON child(parent_id) WHERE {predicate};"
     )
     assert len(_check(source)) == expected
+
+
+def test_partial_open_index_cannot_cover_composite_fk_from_sibling(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    child = migrations / "001_child.sql"
+    source = (
+        'CREATE TABLE child ("Tenant ID" int, parent_id int, email text, closed_at timestamp, '
+        'FOREIGN KEY ("Tenant ID", parent_id) REFERENCES parent(tenant_id, id) ON DELETE CASCADE);'
+    )
+    child.write_text(source)
+    (migrations / "002_indexes.sql").write_text(
+        'CREATE UNIQUE INDEX child_open ON child(parent_id, "Tenant ID", lower(email)) WHERE closed_at IS NULL;\n'
+        'CREATE INDEX child_included ON child(parent_id) INCLUDE ("Tenant ID");'
+    )
+    assert [diagnostic.code for diagnostic in _check(source, child)] == ["SARJ112"]
+
+    (migrations / "003_full_index.sql").write_text(
+        'CREATE INDEX child_covering ON child(parent_id, "Tenant ID", lower(email));'
+    )
+    assert _check(source, child) == []
 
 
 def test_empty_index_does_not_override_another_covering_index() -> None:
