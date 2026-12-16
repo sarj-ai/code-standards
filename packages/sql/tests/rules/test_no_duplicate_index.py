@@ -43,6 +43,39 @@ CREATE INDEX second_idx ON PUBLIC.event ( owner_id desc nulls last, name TEXT_PA
 
 
 @pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("a, b DESC", "a ASC, b DESC NULLS FIRST"),
+        ('"desc", "a""b"', '"desc"ASC /* default */ NULLS LAST, "a""b"NULLS LAST'),
+        ("a NULLS FIRST, b", "a ASC NULLS FIRST, b ASC NULLS LAST"),
+    ],
+)
+def test_equivalent_btree_column_order_reports_one_exact_duplicate(first: str, second: str) -> None:
+    [finding] = _check(f"CREATE INDEX first_idx ON event({first});\nCREATE INDEX second_idx ON event({second});")
+    assert (finding.line, finding.col, finding.severity) == (2, 1, DefaultLevel.ERROR)
+    assert "duplicates" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("(a)", "(a NULLS FIRST)"),
+        ("(a DESC)", "(a DESC NULLS LAST)"),
+        ("(a, b DESC)", "(a ASC, b ASC)"),
+        ("(a)", "(a ASC NULLS)"),
+        ("(a)", "(a asc$tag)"),
+        ("(a)", "(a ASC text_pattern_ops)"),
+        ("(a)", '(a COLLATE "C" ASC)'),
+        ("(a)", "((lower(a)) ASC)"),
+        ("(a) WHERE status = 'open'", "(a ASC) WHERE status = 'Open'"),
+        ("USING hash (a)", "USING hash (a ASC)"),
+    ],
+)
+def test_btree_order_comparison_keeps_other_index_details(first: str, second: str) -> None:
+    assert _check(f"CREATE INDEX first_idx ON event {first};\nCREATE INDEX second_idx ON event {second};") == []
+
+
+@pytest.mark.parametrize(
     "second",
     [
         "CREATE INDEX second_idx ON event(b, a);",
@@ -94,11 +127,12 @@ CREATE INDEX lookup_a ON event(external_id);
 def test_reports_later_unique_index_when_it_covers_an_existing_nonunique_copy() -> None:
     source = """
 CREATE INDEX lookup_a ON event(external_id);
-CREATE UNIQUE INDEX unique_a ON event(external_id);
+CREATE UNIQUE INDEX unique_a ON event(external_id ASC NULLS LAST);
 """
 
     [finding] = _check(source)
     assert finding.line == 3
+    assert finding.severity is DefaultLevel.WARNING
     assert "lookup_a" in finding.message
     assert "unique_a" in finding.message
 
@@ -106,7 +140,7 @@ CREATE UNIQUE INDEX unique_a ON event(external_id);
 def test_reports_strict_nonunique_btree_left_prefix_overlap() -> None:
     source = """
 CREATE INDEX event_owner ON event(owner_id);
-CREATE INDEX event_owner_created ON event(owner_id, created_at DESC);
+CREATE INDEX event_owner_created ON event(owner_id ASC, created_at DESC);
 """
     [finding] = _check(source)
     assert finding.line == 3
@@ -407,6 +441,7 @@ def test_comment_masking_preserves_literal_values_and_authored_source_scope() ->
     [
         "CREATE TABLE session (id uuid PRIMARY KEY, room_id text NOT NULL UNIQUE);\nCREATE INDEX idx_session_room_id ON session(room_id);\n",
         "CREATE TABLE cache (input_hash text, operation text, UNIQUE(input_hash, operation));\nCREATE INDEX idx_cache_lookup ON cache(input_hash, operation);\n",
+        "CREATE TABLE t (a uuid, b text, UNIQUE(a, b));\nCREATE INDEX idx_lookup ON t(a ASC NULLS LAST, b ASC);\n",
         "ALTER TABLE organization ADD CONSTRAINT organization_domain_key UNIQUE (domain);\nCREATE INDEX idx_organization_domain ON organization(domain);\n",
         "CREATE TABLE t (id uuid PRIMARY KEY);\nCREATE INDEX idx_t_id ON t(id);\n",
     ],
@@ -423,6 +458,7 @@ def test_reports_constraint_backed_nonunique_copies(source: str) -> None:
     [
         "CREATE INDEX i ON t(a) WHERE a IS NOT NULL;",
         "CREATE INDEX i ON t(a DESC);",
+        "CREATE INDEX i ON t(a ASC NULLS FIRST);",
         "CREATE INDEX i ON t(b, a);",
         "CREATE INDEX i ON t(a) INCLUDE (b);",
         "CREATE INDEX i ON t USING hash (a);",

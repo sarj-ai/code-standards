@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
+    POSTGRES_IDENTIFIER_PART,
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
@@ -32,6 +34,13 @@ from sarj_sql_lint.rules.require_fk_index import constraint_index_keys
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+_ORDER_KEYWORD_BOUNDARY = r'(?: |(?<="))'
+_BTREE_COLUMN_ORDER = re.compile(
+    rf"(?P<column>{POSTGRES_IDENTIFIER_PART})(?:{_ORDER_KEYWORD_BOUNDARY}(?P<direction>asc|desc))?"
+    rf"(?:{_ORDER_KEYWORD_BOUNDARY}nulls (?P<nulls>first|last))?"
+)
 
 
 @final
@@ -90,7 +99,7 @@ class NoDuplicateIndex(Rule):
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         source = mask_copy_input(source)
-        indexes = _active_indexes(path, source)
+        indexes = [_normalize_btree_order(index) for index in _active_indexes(path, source)]
         findings: list[Diagnostic] = []
         reported: set[int] = set()
         seen: dict[IndexSignature, IndexDefinition] = {}
@@ -111,9 +120,7 @@ class NoDuplicateIndex(Rule):
         _find_repeated_access_paths(indexes, reported, findings, path, self.code)
         contexts: dict[_IndexContext, list[IndexDefinition]] = {}
         for later in indexes:
-            if later.start in reported:
-                continue
-            if later.unique or later.method != "btree":
+            if later.start in reported or later.unique or later.method != "btree":
                 continue
             previous = contexts.setdefault(_prefix_context(later), [])
             earlier = next(
@@ -144,6 +151,27 @@ class NoDuplicateIndex(Rule):
         _find_constraint_backed_copies(source, indexes, reported, findings, path, code=self.code)
         findings.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return findings
+
+
+def _normalize_btree_order(index: IndexDefinition) -> IndexDefinition:
+    if index.method != "btree":
+        return index
+    keys = tuple(_normalize_btree_key(key) for key in index.keys)
+    return replace(index, keys=keys) if keys != index.keys else index
+
+
+def _normalize_btree_key(key: str) -> str:
+    if not key.endswith(("asc", "desc", " first", " last")):
+        return key
+    match = _BTREE_COLUMN_ORDER.fullmatch(key)
+    if match is None:
+        return key
+    column = match["column"]
+    descending = match["direction"] == "desc"
+    nulls = match["nulls"]
+    default_nulls = "first" if descending else "last"
+    ordered = f"{column} desc" if descending else column
+    return f"{ordered} nulls {nulls}" if nulls and nulls != default_nulls else ordered
 
 
 def _find_constraint_backed_copies(
