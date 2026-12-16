@@ -12,6 +12,10 @@ import re
 from stat import S_ISREG
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
+import sqlglot
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
+
 from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
     POSTGRES_IDENTIFIER_PART,
@@ -120,6 +124,8 @@ _COLUMN_KEY = re.compile(
     re.IGNORECASE,
 )
 _EMPTY_PREDICATE = re.compile(r"[\s(]*false[\s)]*", re.IGNORECASE | re.ASCII)
+_IS_NULL_TEST = re.compile(r"\bis\s+null\b", re.IGNORECASE | re.ASCII)
+_MAX_PREDICATE_LENGTH = 4096
 TABLE_SCOPE_PATTERN = re.compile(
     rf"\b(?:CREATE|ALTER)\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:ONLY\s+)?({_QUALIFIED_IDENTIFIER})",
     re.IGNORECASE,
@@ -169,7 +175,7 @@ def _column_names(value: str) -> tuple[str, ...]:
 def _collect_indexes(source: str) -> dict[_TableKey, set[tuple[str, ...]]]:
     indexed_cols: dict[_TableKey, set[tuple[str, ...]]] = {}
     for index in parse_indexes(source, include_executable_bodies=True):
-        if _EMPTY_PREDICATE.fullmatch(index.predicate) is not None:
+        if _EMPTY_PREDICATE.fullmatch(index.predicate) is not None or _is_null_only_predicate(index.predicate):
             continue
         full_table = sql_relation_key(index.table)
         cols = tuple(_normalize_name(column) for column in index.keys)
@@ -180,6 +186,31 @@ def _collect_indexes(source: str) -> dict[_TableKey, set[tuple[str, ...]]]:
     for _, stmt in _segments(masked, _STATEMENT_DELIMITER):
         _collect_constraint_indexes(stmt, indexed_cols)
     return indexed_cols
+
+
+def _is_null_only_predicate(predicate: str) -> bool:
+    if len(predicate) > _MAX_PREDICATE_LENGTH or _IS_NULL_TEST.search(predicate) is None:
+        return False
+    try:
+        expression = sqlglot.parse_one(predicate, read="postgres", max_nodes=128)
+    except SqlglotError, RecursionError:
+        return False
+
+    pending = [expression]
+    while pending:
+        node = pending.pop().unnest()
+        if isinstance(node, exp.And):
+            pending.extend((node.left, node.right))
+        elif not (
+            isinstance(node, exp.Is)
+            and not node.args.get("negate")
+            and isinstance(node.right, exp.Null)
+            and isinstance(column := node.left.unnest(), exp.Column)
+            and isinstance(column.args.get("this"), exp.Identifier)
+            and len(column.parts) == 1
+        ):
+            return False
+    return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -421,7 +452,8 @@ class RequireFkIndex(Rule):
         limitations=(
             "Only CASCADE, SET NULL, and SET DEFAULT actions are checked; ordinary NO ACTION/RESTRICT foreign keys stay silent.",
             "Explicit schemas and quoted identifier case remain distinct; mixed qualification is unresolved and may refer to the same relation.",
-            "Literal FALSE partial indexes cannot cover foreign keys. Other partial predicates retain conservative legacy coverage; arbitrary implication and migration-time index drops are not evaluated.",
+            "Literal FALSE and conjunctions of simple column IS NULL tests cannot support the foreign-key equality lookup. Other partial predicates retain legacy coverage.",
+            "General predicate implication, migration-time index drops, and runtime index validity are outside the analysis.",
             "Unicode escape identifiers (U&) and server-side identifier truncation are not resolved.",
             (
                 "Sibling discovery classifies at most 12,000 directory entries, with one lookahead to detect exhaustion, "
