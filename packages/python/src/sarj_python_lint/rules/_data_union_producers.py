@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
+    from sarj_python_lint.rule_base import DiagnosticSeverity
+
 _MODEL_FIELDS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _MODEL_CONFIGS = frozenset({"pydantic.ConfigDict", "pydantic.config.ConfigDict"})
 _MODEL_BASES = frozenset(f"{module}.BaseModel" for module in MODEL_SOURCES)
@@ -53,6 +55,13 @@ class _Producer:
     keywords: Mapping[str, ast.expr]
 
 
+@dataclass(frozen=True, slots=True)
+class _GroupFinding:
+    model: ast.ClassDef
+    message: str
+    severity: DiagnosticSeverity
+
+
 @final
 class ProducerCorrelations:
     def __init__(self, project: ProjectIndexSet, *, grouped: bool) -> None:
@@ -76,9 +85,16 @@ class ProducerCorrelations:
         if unit is None or unit.module is None or unit.source != context.source:
             return []
         return [
-            Diagnostic(context.path, model.lineno, model.col_offset + 1, code, message, severity=Severity.ERROR)
-            for model, message in self._groups.get(unit.module, ())
-            if not context.suppressions.is_suppressed(model.lineno, code)
+            Diagnostic(
+                context.path,
+                finding.model.lineno,
+                finding.model.col_offset + 1,
+                code,
+                finding.message,
+                severity=finding.severity,
+            )
+            for finding in self._groups.get(unit.module, ())
+            if not context.suppressions.is_suppressed(finding.model.lineno, code)
         ]
 
     @cached_property
@@ -97,22 +113,32 @@ class ProducerCorrelations:
         return findings
 
     @cached_property
-    def _groups(self) -> dict[str, list[tuple[ast.ClassDef, str]]]:
-        findings: dict[str, list[tuple[ast.ClassDef, str]]] = {}
+    def _groups(self) -> dict[str, list[_GroupFinding]]:
+        findings: dict[str, list[_GroupFinding]] = {}
         for symbol, record, producers in self._produced:
-            for group in _guarded_groups(record, producers):
-                fields = ", ".join(f"`{field}`" for field in group)
-                findings.setdefault(symbol.module, []).append(
-                    (
-                        record.model,
-                        (
-                            f"Every constructor of `{record.model.name}` sets {fields} together under one guard and "
-                            "leaves them None together otherwise; hold them in one optional nested model so a partial "
-                            "set cannot be built."
-                        ),
-                    )
-                )
+            for finding in self._groups_for_record(symbol, record, producers):
+                findings.setdefault(symbol.module, []).append(finding)
         return findings
+
+    def _groups_for_record(
+        self, symbol: SymbolRef, record: _Record, producers: Sequence[_Producer]
+    ) -> Iterator[_GroupFinding]:
+        for group in _guarded_groups(record, producers):
+            yield _group_finding(record.model, group, Severity.ERROR)
+        groups = _explicit_groups(record, producers)
+        unit = self.project.source_unit(symbol.module)
+        if not groups or unit is None:
+            return
+        facts = AnnotationOrigins(PythonFileContext(unit.path, unit.source, self._session))
+        fields = record_fields(record.model, facts)
+        if _has_annotation_metadata(fields, facts):
+            return
+        tags = self._tags(unit, fields, facts)
+        if _message(_Record(record.model, tags, record.payloads), producers) is not None:
+            return
+        for presence, group in groups.items():
+            if not any(_tag_dispatch(producers, tag, domain, presence) for tag, domain in tags.items()):
+                yield _group_finding(record.model, group, Severity.WARNING)
 
     def _records(self) -> dict[SymbolRef, _Record]:
         records: dict[SymbolRef, _Record] = {}
@@ -173,12 +199,17 @@ class ProducerCorrelations:
             return _Record(model, {}, payloads) if len(payloads) > 1 else None
         if not payloads:
             return None
-        tags = {
+        tags = self._tags(unit, fields, facts)
+        return _Record(model, tags, payloads) if tags else None
+
+    def _tags(
+        self, unit: SourceUnit, fields: Mapping[str, ast.AnnAssign], facts: AnnotationOrigins
+    ) -> dict[str, _Domain]:
+        return {
             name: domain
             for name, field in fields.items()
             if (domain := self._domain(field.annotation, facts, unit)) is not None
         }
-        return _Record(model, tags, payloads) if tags else None
 
     def _payloads(
         self, model: ast.ClassDef, fields: Mapping[str, ast.AnnAssign], facts: AnnotationOrigins, *, required: bool
@@ -557,6 +588,63 @@ def _guard(value: ast.expr | None) -> str | None:
             return "not " + ast.dump(test)
         case _:
             return None
+
+
+def _group_finding(model: ast.ClassDef, group: tuple[str, ...], severity: DiagnosticSeverity) -> _GroupFinding:
+    fields = ", ".join(f"`{field}`" for field in group)
+    if severity is Severity.WARNING:
+        message = (
+            f"Constructors of `{model.name}` always pass {fields} together or pass None for all of them. "
+            "Hold them in one optional nested model so a partial set cannot be built."
+        )
+    else:
+        message = (
+            f"Every constructor of `{model.name}` sets {fields} together under one guard and "
+            "leaves them None together otherwise; hold them in one optional nested model so a partial set cannot be built."
+        )
+    return _GroupFinding(model, message, severity)
+
+
+def _explicit_groups(record: _Record, producers: Sequence[_Producer]) -> dict[tuple[bool, ...], tuple[str, ...]]:
+    groups: dict[tuple[bool, ...], list[str]] = {}
+    for payload in record.payloads:
+        states = [_explicit_presence(producer, payload) for producer in producers]
+        presence = tuple(state for state in states if state is not None)
+        if len(presence) == len(states) and any(presence) and not all(presence):
+            groups.setdefault(presence, []).append(payload)
+    return {presence: tuple(fields) for presence, fields in groups.items() if len(fields) > 1}
+
+
+def _explicit_presence(producer: _Producer, payload: str) -> bool | None:
+    value = producer.keywords.get(payload)
+    match value:
+        case ast.Call(func=func, args=[ast.GeneratorExp(elt=ast.Constant(value=literal))], keywords=[]) if (
+            type(literal) is int and literal == 1 and producer.facts.builtin(func, "sum", func)
+        ):
+            return True
+        case None:
+            return None
+        case _:
+            return _present(value, producer.facts, allow_opaque=False)
+
+
+def _has_annotation_metadata(fields: Mapping[str, ast.AnnAssign], facts: AnnotationOrigins) -> bool:
+    metadata: list[ast.expr] = []
+    for field in fields.values():
+        facts.context.annotation_semantics.transparent_members(field.annotation, annotated_metadata=metadata)
+        if metadata:
+            return True
+    return False
+
+
+def _tag_dispatch(producers: Sequence[_Producer], field: str, domain: _Domain, presence: Sequence[bool]) -> bool:
+    present_tags: set[str] = set()
+    absent_tags: set[str] = set()
+    for producer, present in zip(producers, presence, strict=True):
+        if (tag := _tag_value(producer, field, domain)) is None:
+            return False
+        (present_tags if present else absent_tags).add(tag)
+    return present_tags.isdisjoint(absent_tags)
 
 
 def _message(record: _Record, producers: Sequence[_Producer]) -> str | None:

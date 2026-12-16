@@ -61,6 +61,16 @@ _INDEPENDENT = _MODEL + (
     "        llm_fallback_output_tokens=fallback[1],\n"
     "    )\n"
 )
+_SEPARATE_CONSTRUCTORS = (
+    "from pydantic import BaseModel, NonNegativeInt\n\n\n"
+    "class PlaybackCounts(BaseModel):\n"
+    "    audio_frames: NonNegativeInt | None\n"
+    "    dropped_frames: NonNegativeInt | None\n\n\n"
+    "def playback_counts(frames: list[bool] | None) -> PlaybackCounts:\n"
+    "    if frames is None:\n"
+    "        return PlaybackCounts(audio_frames=None, dropped_frames=None)\n"
+    "    return PlaybackCounts(audio_frames=len(frames), dropped_frames=sum(1 for dropped in frames if dropped))\n"
+)
 
 
 @final
@@ -84,7 +94,7 @@ class PreferOptionalFieldGroup(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Reports passive Pydantic models, dataclasses and TypedDicts whose nullable fields default to None, "
+                "Reports passive Pydantic models, dataclasses and TypedDicts with nullable fields "
                 "when every project reference is a keyword constructor and no model_copy or replace call rebuilds them."
             ),
             (
@@ -93,9 +103,12 @@ class PreferOptionalFieldGroup(ProjectRule):
                 "set unconditionally, positionally, through `**` or under a different guard leaves the group unreported."
             ),
             (
-                "Records SARJ571 reports for a nullable error are skipped. Fields assigned through local variables or "
-                "if-statement branches are not traced."
+                "Warns when every constructor explicitly passes either None or a provably non-None value for all "
+                "fields in the group and both states occur. Counts from builtin `sum(1 for ...)` without a start "
+                "qualify. Missing keywords, unproven expressions, annotation metadata and groups controlled by a "
+                "literal tag abstain."
             ),
+            "Records SARJ571 reports for a nullable error are skipped. Assignments to local variables are not traced.",
         ),
         examples={
             "fields-set-under-one-guard": RuleExample(
@@ -120,6 +133,13 @@ class PreferOptionalFieldGroup(ProjectRule):
                 files={_PATH: _INDEPENDENT},
                 focus_path=_PATH,
                 expected_count=0,
+            ),
+            "counts-present-in-the-same-constructors": RuleExample(
+                title="Separate constructors pass both counts or pass None for both",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _SEPARATE_CONSTRUCTORS},
+                focus_path=_PATH,
+                expected_count=1,
             ),
         },
     )
