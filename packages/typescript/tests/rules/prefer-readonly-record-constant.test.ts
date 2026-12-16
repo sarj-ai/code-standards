@@ -2,6 +2,15 @@ import rule from "../../src/rules/prefer-readonly-record-constant.js";
 import { ruleTester } from "./_tester.js";
 
 const error = { messageId: "readonlyRecord" } as const;
+const table = "const TABLE: Record<'item', number> = { item: 1 };";
+const readonlyTable = "const TABLE: Readonly<Record<'item', number>> = { item: 1 };";
+const defaultRead = "export function read(input: [number?]): number { let result = 0; [result = TABLE.item] = input; return result; }";
+const computedKeyRead = "export function read(input: Record<number, number>): number { let result = 0; ({ [TABLE.item]: result } = input); return result; }";
+const deepTable = "type Link = { next: Link }; declare const link: Link; const TABLE: Record<'item', Link> = { item: link };";
+const deepMember = `TABLE.item${".next".repeat(96)}`;
+const deepRead = `export function read(): Link { return ${deepMember}; }`;
+const computedObjectRead = "const assign = 'keys'; export const keys = Object[assign](TABLE);";
+const shadowedObjectRead = "export function read(Object: { assign: (value: unknown) => void }): void { Object.assign(TABLE); }";
 
 ruleTester().run("prefer-readonly-record-constant", rule, {
   valid: [
@@ -12,6 +21,17 @@ ruleTester().run("prefer-readonly-record-constant", rule, {
     "const EXTRA: Record<string, string> = {}; export function merge(next: Record<string, string>): void { Object.assign(EXTRA, next); }",
     "const TABLE: Record<string, string> = {}; export function put(key: string): void { const alias = TABLE; alias[key] = key; }",
     "const QUEUES: Record<string, number[]> = { a: [] }; export function push(value: number): void { QUEUES.a.push(value); }",
+    `${table} export function update(input: [number?]): void { [TABLE.item = 2] = input; }`,
+    "const TABLE: Partial<Record<'item', number>> = {}; export function update(input: { entry?: number }): void { ({ entry: TABLE.item = 2 } = input); }",
+    "const TABLE: Record<'item', number[]> = { item: [] }; export function update(input: number[]): void { [...TABLE.item] = input; }",
+    "const TABLE: Record<'item', { count: number }> = { item: { count: 0 } }; export function update(input: { count: number }): void { ({ ...TABLE.item } = input); }",
+    `${table} export function update(): void { TABLE!.item = 2; }`,
+    `${table} export function update(): void { const alias = TABLE satisfies Record<'item', number>; alias.item = 2; }`,
+    `${deepTable} export function update(input: [Link?]): void { [${deepMember} = link] = input; }`,
+    `${table} export function update(): void { Object['assign'](TABLE, { item: 2 }); }`,
+    `${table} export { TABLE }; export function update(): void { Object['assign'](TABLE, { item: 2 }); }`,
+    `${table} export default TABLE; export function update(): void { Object['assign'](TABLE, { item: 2 }); }`,
+    "const TABLE: Record<'item', number[]> = { item: [] }; export function update(): void { TABLE.item.copyWithin(0, 0); }",
     "const labels: Record<string, string> = { a: 'A' }; export const label = (key: string): string | undefined => labels[key];",
     "export function local(): string { const LABELS: Record<string, string> = { a: 'A' }; return LABELS.a ?? ''; }",
     "type Record<K extends string, V> = { [key in K]: V }; const LABELS: Record<'a', string> = { a: 'A' }; export const a = LABELS.a;",
@@ -41,6 +61,28 @@ ruleTester().run("prefer-readonly-record-constant", rule, {
     {
       code: "const LABELS: Record<string, string> = { a: 'A' }; export function all(): string[] { const view = LABELS; for (const key in view) void key; return Object.values(LABELS); }",
       output: "const LABELS: Readonly<Record<string, string>> = { a: 'A' }; export function all(): string[] { const view = LABELS; for (const key in view) void key; return Object.values(LABELS); }",
+      errors: [error],
+    },
+    { code: `${table} ${defaultRead}`, output: `${readonlyTable} ${defaultRead}`, errors: [error] },
+    { code: `${table} ${computedKeyRead}`, output: `${readonlyTable} ${computedKeyRead}`, errors: [error] },
+    {
+      code: `${deepTable} ${deepRead}`,
+      output: `type Link = { next: Link }; declare const link: Link; const TABLE: Readonly<Record<'item', Link>> = { item: link }; ${deepRead}`,
+      errors: [error],
+    },
+    { code: `${table} ${computedObjectRead}`, output: `${readonlyTable} ${computedObjectRead}`, errors: [error] },
+    { code: `${table} ${shadowedObjectRead}`, output: `${readonlyTable} ${shadowedObjectRead}`, errors: [error] },
+    {
+      code: "const TABLE: Re\\u0063ord<'item', number> = { item: 1 }; export const value = TABLE.item;",
+      output: "const TABLE: Readonly<Re\\u0063ord<'item', number>> = { item: 1 }; export const value = TABLE.item;",
+      errors: [error],
+    },
+    { code: `type Readonly<T> = never; ${table} export const value = TABLE.item;`, errors: [error] },
+    { code: `${table} export default TABLE;`, errors: [error] },
+    { code: "const table: Record<'item', number> = { item: 1 }; export default table;", errors: [error] },
+    {
+      code: `${table} export { type TABLE }; export const value = TABLE.item;`,
+      output: `${readonlyTable} export { type TABLE }; export const value = TABLE.item;`,
       errors: [error],
     },
   ],
