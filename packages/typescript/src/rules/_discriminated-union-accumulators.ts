@@ -1,4 +1,4 @@
-/** @fileoverview Detect tag-specific rows in a returned local accumulator. */
+/** @fileoverview _discriminated-union-accumulators — detect tag-specific rows in a returned local accumulator. */
 
 import type { ESTree, Identifier, Node, SourceCode } from "../types.js";
 import { forEachOwnAstChild, isErasedExpression, parentOf } from "../utils/ast.js";
