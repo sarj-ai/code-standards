@@ -107,6 +107,17 @@ def test_secret_named_payload_is_owned_by_secret_rule() -> None:
     assert _check("logger.info(f'{secret_response_body}')") == []
 
 
+def test_mapping_keeps_metadata_and_secret_precedence_alongside_a_payload() -> None:
+    source = (
+        "logger.warning('provider failed', extra={"
+        "'response_body': secret_response_body, "
+        "'status_code': response.status_code, 'raw': response.text})"
+    )
+
+    [finding] = _check(source)
+    assert (finding.line, finding.col) == (1, source.index("response.text") + 1)
+
+
 @pytest.mark.parametrize(
     "selection", ["[:]", "[-500:]", "[::2]", "[key]", "['details']", "['password']", "['not_sanitized']"]
 )

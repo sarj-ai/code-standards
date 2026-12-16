@@ -114,10 +114,6 @@ def _is_bounded_view(value: ast.expr) -> bool:
             return False
 
 
-def _is_secret_reference(value: ast.expr) -> bool:
-    return any(is_secret_name(token) for token in _reference_tokens(value))
-
-
 def _logging_payloads(node: ast.Call, facts: _SuiteFacts | None, *, statement_index: int) -> list[ast.expr]:
     sink_position = statement_index, node.col_offset
     values: list[ast.expr] = []
@@ -219,7 +215,10 @@ def _resolved_payloads(
     mapping_only: bool = False,
     resolving: frozenset[str] = frozenset(),
 ) -> tuple[ast.expr, ...]:
-    if _is_safe_transform(value) or _is_secret_reference(value):
+    if _is_safe_transform(value):
+        return ()
+    tokens = _reference_tokens(value)
+    if any(is_secret_name(token) for token in tokens):
         return ()
     alias = _resolved_alias(value, facts, sink_position=sink_position, resolving=resolving)
     if alias is not None:
@@ -232,7 +231,7 @@ def _resolved_payloads(
             mapping_only=mapping_only,
             resolving=resolving | {alias_name},
         )
-    if not mapping_only and _is_payload_reference(value, label=label):
+    if not mapping_only and _is_payload_reference(tokens, label=label):
         return (value,)
     if isinstance(value, ast.Dict):
         return _mapping_payloads(value, facts, sink_position=sink_position, resolving=resolving)
@@ -296,10 +295,8 @@ def _interpolation_values(value: ast.expr) -> tuple[ast.expr, ...]:
             return ()
 
 
-def _is_payload_reference(value: ast.expr, *, label: str | None = None) -> bool:
-    if _is_safe_transform(value) or _is_secret_reference(value):
-        return False
-    tokens = (*identifier_tokens(label or ""), *_reference_tokens(value))
+def _is_payload_reference(reference: tuple[str, ...], *, label: str | None = None) -> bool:
+    tokens = (*identifier_tokens(label or ""), *reference)
     if not tokens or ("not" not in tokens and any(token in _SAFE_METADATA for token in tokens)):
         return False
     return bool(_REQUEST_RESPONSE.intersection(tokens) and _PAYLOAD_TERMINALS.intersection(tokens))
