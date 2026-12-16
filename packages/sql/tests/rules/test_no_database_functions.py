@@ -72,6 +72,20 @@ def test_labeled_function_policy(case: EvaluationCase) -> None:
     assert bool(findings) is (case.expected is ExpectedOutcome.MATCH)
 
 
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "CrEaTe /* migration note */ FuNcTiOn app.f() RETURNS int LANGUAGE sql AS $body$SELECT 1$body$;",
+        "CrEaTe /* migration note */ PrOcEdUrE app.p() LANGUAGE sql AS $body$SELECT 1$body$;",
+        "AlTeR /* migration note */ RoUtInE app.f() IMMUTABLE;",
+    ],
+)
+def test_reports_mixed_case_routine_ddl_after_comment_masking(statement: str) -> None:
+    source = f"DO $outer$ BEGIN\n    {statement}\nEND $outer$;"
+    [finding] = NoDatabaseFunctions().check(Path("migrations/001.sql"), source)
+    assert (finding.code, finding.line, finding.col) == ("SARJ120", 2, 5)
+
+
 def test_each_statement_has_one_diagnostic_without_trigger_overlap() -> None:
     source = (
         _BAD
