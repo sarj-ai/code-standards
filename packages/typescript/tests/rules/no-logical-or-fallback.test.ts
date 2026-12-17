@@ -1,7 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { RuleTester } from "oxlint/plugins-dev";
-import { describe, it } from "vitest";
+import { afterAll, describe, it } from "vitest";
 
 import rule from "../../src/rules/no-logical-or-fallback.js";
 
@@ -75,5 +77,35 @@ TESTER.run("no-logical-or-fallback", rule, {
     { name: "branded bigint fallback", code: 'type Count = bigint & { readonly tag: unique symbol }; declare const value: Count; const result = value || 10n;', output: null, errors: [ERROR] },
     { name: "mixed branded primitive fallback", code: 'type Name = string & { readonly tag: unique symbol }; declare const value: Name | number; const result = value || "default";', output: null, errors: [ERROR] },
     { name: "nonboolean call argument in a condition", code: 'function check(value: string) { if (consume(value || "default")) work(); }', output: null, errors: [ERROR] },
+  ]),
+});
+
+const solution = mkdtempSync(join(tmpdir(), "logical-or-solution-"));
+afterAll(() => rmSync(solution, { recursive: true, force: true }));
+writeFileSync(join(solution, "tsconfig.json"), JSON.stringify({
+  files: [],
+  references: [{ path: "./tsconfig.loose.json" }, { path: "./tsconfig.strict.json" }],
+}));
+const FALLBACK = 'export function label(header: string) { return header.replace(/^===\\s*/, "") || "Text"; }';
+for (const [name, strictNullChecks] of [["loose", false], ["strict", true]] as const) {
+  writeFileSync(join(solution, `tsconfig.${name}.json`), JSON.stringify({
+    compilerOptions: { composite: true, strictNullChecks, types: [] },
+    files: [`${name}.ts`],
+  }));
+  writeFileSync(join(solution, `${name}.ts`), FALLBACK);
+}
+
+TESTER.run("no-logical-or-fallback in referenced projects", rule, {
+  valid: typed([
+    { name: "loose referenced project", filename: join(solution, "loose.ts"), code: FALLBACK },
+    { name: "file outside referenced projects", filename: join(solution, "outside.ts"), code: FALLBACK },
+    {
+      name: "nullable value in strict referenced project",
+      filename: join(solution, "strict.ts"),
+      code: 'declare const title: string | undefined; const result = title || "Untitled";',
+    },
+  ]),
+  invalid: typed([
+    { name: "strict referenced project", filename: join(solution, "strict.ts"), code: FALLBACK, errors: [ERROR] },
   ]),
 });
