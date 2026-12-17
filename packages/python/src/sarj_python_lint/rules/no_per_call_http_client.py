@@ -71,31 +71,36 @@ class NoPerCallHttpClient(Rule):
             "httpx" not in context.symbol_source
             or context.generated
             or context.tree is None
-            or context.has_wildcard_import
-            or context.dynamic_namespace
+            or is_test_path(context.path)
+            or is_test_support_path(context.path)
         ):
+            return []
+        candidates = [
+            (item.context_expr, item.optional_vars)
+            for item in context.nodes(ast.withitem)
+            if isinstance(item.context_expr, ast.Call) and isinstance(item.optional_vars, ast.Name)
+        ]
+        if not candidates or context.has_wildcard_import or context.dynamic_namespace:
             return []
         clients = frozenset[str]().union(
             *(kind for kind in (ASYNC_CLIENTS, SYNC_CLIENTS) if imports_untouched(context, kind))
         )
-        if not clients or is_test_path(context.path) or is_test_support_path(context.path):
+        if not clients:
             return []
         factories: dict[ast.FunctionDef | ast.Lambda, bool] = {}
         return [
             Diagnostic(
                 path=context.path,
-                line=item.context_expr.lineno,
-                col=item.context_expr.col_offset + 1,
+                line=call.lineno,
+                col=call.col_offset + 1,
                 code=self.code,
                 severity=Severity.ERROR,
                 message="httpx client opened and closed inside one call; inject a client owned by the composition root",
             )
-            for item in context.nodes(ast.withitem)
-            if isinstance(item.context_expr, ast.Call)
-            and isinstance(item.optional_vars, ast.Name)
-            and allocates(context, item.context_expr, clients=clients, follow_factory=True, factories=factories)
-            and _used_only_locally(context, item.optional_vars)
-            and not context.suppressions.is_suppressed(item.context_expr.lineno, self.code)
+            for call, target in candidates
+            if allocates(context, call, clients=clients, follow_factory=True, factories=factories)
+            and _used_only_locally(context, target)
+            and not context.suppressions.is_suppressed(call.lineno, self.code)
         ]
 
 
