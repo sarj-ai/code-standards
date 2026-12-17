@@ -90,6 +90,8 @@ class NoCreateTrigger(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
+        if "trigger" not in source.lower():
+            return []
         source = sql_before_copy_input(source)
         if is_dump_file(source, path) or not is_postgres_source(path, source):
             return []
