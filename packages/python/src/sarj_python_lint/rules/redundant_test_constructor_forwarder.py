@@ -91,11 +91,11 @@ class RedundantTestConstructorForwarder(ProjectRule):
         unit = project.unit_or_source(context.path, context.source, tree)
         if unit is None:
             return []
-        provenance = context.resource_provenance
         findings: list[Diagnostic] = []
         for function in tree.body:
             if not isinstance(function, ast.FunctionDef) or (constructor := _forwarded_constructor(function)) is None:
                 continue
+            provenance = context.resource_provenance
             references = closed_references(context, function, provenance)
             if references is None or any(
                 (call := direct_call(reference, context)) is None or not call_matches(function, call)
