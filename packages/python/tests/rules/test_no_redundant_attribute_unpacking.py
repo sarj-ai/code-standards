@@ -56,3 +56,34 @@ def test_nested_function_report_is_not_duplicated(rule: Rule) -> None:
 def test_branch_normalization_keeps_common_retry_bindings(rule: Rule) -> None:
     source = "def retry(conflict, state, loaded):\n    if conflict:\n        updated_at, latest_version_id = state.updated_at, state.latest_version_id\n    else:\n        updated_at, latest_version_id = loaded.updated_at, loaded.applied_version_id\n    return send(updated_at, latest_version_id)\n"
     assert rule.check(Path("app/retry.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def publish(result):\n    global title, description\n    title, description = result.title, result.description\n",
+        (
+            "def observe():\n"
+            "    title = ''\n"
+            "    def publish(result):\n"
+            "        if False:\n"
+            "            nonlocal title\n"
+            "        title, description = result.title, result.description\n"
+            "    return publish\n"
+        ),
+    ],
+)
+def test_ignores_writes_to_bindings_outside_the_function(rule: Rule, source: str) -> None:
+    assert rule.check(Path("app/publication.py"), source) == []
+
+
+def test_declarations_in_nested_functions_do_not_exempt_local_aliases(rule: Rule) -> None:
+    source = (
+        "def render(result):\n"
+        "    def publish():\n"
+        "        global title, description\n"
+        "    title, description = result.title, result.description\n"
+        "    return title, description\n"
+    )
+    [finding] = rule.check(Path("app/publication.py"), source)
+    assert (finding.code, finding.line) == ("SARJ554", 4)
