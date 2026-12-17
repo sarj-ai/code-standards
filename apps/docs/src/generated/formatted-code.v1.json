@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "3be6343245e01b132a8b817a6482a0a057b97c33a013c9afcb15e327573d0ecb",
-  "cliSha256": "7f344413cac8bad26dceb7a66310be092ee1cf2ffac354467a63dbc2d061aa39",
+  "catalogSha256": "959707dd28846c668db783a8cafa3ad87292ad0d9559c03d16ec11968282a2a2",
+  "cliSha256": "d7b9149e4f6a25339f9f92ffb3324ad6307c5936192e156a5fd1af378b72cac7",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -4125,6 +4125,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "src/icon-picker.tsx",
+              "source": "\"use client\";\n\nexport async function loadIcons() {\n  return typeof window === \"undefined\"\n    ? []\n    : Object.entries(await import(\"@hugeicons/core-free-icons\"));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/icon-picker.tsx",
+          "id": "guarded-icon-enumeration",
+          "outcome": "accept",
+          "scenarioId": "client-enumeration",
+          "title": "Enumerate the icon library only in the browser"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "src/toolbar.tsx",
               "source": "import { Search } from \"lucide-react\";\n\nexport function Toolbar() {\n  return <Search />;\n}\n"
             }
@@ -4135,6 +4150,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Import specific icons by name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/icon-picker.tsx",
+              "source": "\"use client\";\n\nexport async function loadIcons() {\n  const library = await import(\"@hugeicons/core-free-icons\");\n  return Object.entries(library);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/icon-picker.tsx",
+          "id": "unguarded-icon-enumeration",
+          "outcome": "reject",
+          "scenarioId": "client-enumeration",
+          "title": "Enumerate a dynamically imported icon library in a client module"
         },
         {
           "expectedCount": 1,
