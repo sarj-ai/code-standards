@@ -102,6 +102,18 @@ def test_preserves_exact_standalone_execution_directives(directive: str) -> None
     assert NoMigrationComments().check(MIGRATION, f"-- {directive}\nSELECT 1;") == []
 
 
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        ("-- prose\n-- TIMEOUT-JUSTIFICATION: lock_timeout -- bounded\nSET LOCAL lock_timeout = '5s';\n", [1]),
+        ("-- timeout-justification: statement_timeout -- bounded\nSET LOCAL lock_timeout = '5s';\n", [1]),
+        ("-- timeout-justification: lock_timeout -- bounded\n-- prose\nSET LOCAL lock_timeout = '5s';\n", [1, 2]),
+    ],
+)
+def test_keeps_only_timeout_justifications_bound_to_their_setting(source: str, lines: list[int]) -> None:
+    assert [finding.line for finding in NoMigrationComments().check(MIGRATION, source)] == lines
+
+
 def test_strings_identifiers_and_scalar_dollar_data_are_not_comments() -> None:
     source = (
         "SELECT '-- prose', '/* prose */', $$-- data$$, $outer$/* data */$outer$;\n"
