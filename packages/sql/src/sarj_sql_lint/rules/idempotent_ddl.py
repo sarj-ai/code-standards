@@ -65,7 +65,7 @@ _CHECKS = (
     ),
     DdlCheck(
         re.compile(
-            rf"{_DDL_START}CREATE\s+(?:UNIQUE\s+)?INDEX(?>\s+)(?!(?:CONCURRENTLY\s+)?IF\s+NOT\s+EXISTS\b)",
+            rf"{_DDL_START}CREATE\s+(?:UNIQUE\s+)?INDEX(?>\s+)(?!CONCURRENTLY\b|IF\s+NOT\s+EXISTS\b)",
             re.ASCII | re.IGNORECASE,
         ),
         "`CREATE INDEX` without `IF NOT EXISTS` — use the supported existence guard.",
@@ -168,7 +168,7 @@ class IdempotentDdl(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Checks native guards on table/index/schema/extension/sequence creation, materialized views, foreign tables, statistics, collations, servers and user mappings; PostgreSQL DROP object families; and ADD/DROP COLUMN, DROP CONSTRAINT/ATTRIBUTE and DROP IDENTITY/EXPRESSION.",
-            "CREATE TYPE, CREATE DOMAIN, ADD CONSTRAINT and rename operations have no native replay guard and are excluded. CREATE OR REPLACE is not required because replacing an existing definition changes behavior. An outer ALTER TABLE IF EXISTS does not guard missing columns and is not required.",
+            "CREATE TYPE, CREATE DOMAIN, ADD CONSTRAINT and rename operations have no native replay guard and are excluded. CREATE INDEX CONCURRENTLY is excluded because a failed concurrent build leaves an INVALID index that IF NOT EXISTS would skip on retry; PostgreSQL's recovery is to drop and rebuild it. CREATE OR REPLACE is not required because replacing an existing definition changes behavior. An outer ALTER TABLE IF EXISTS does not guard missing columns and is not required.",
             "Dialect-specific DDL forms are checked only where the guard syntax is supported. Existence guards do not verify that an existing object's definition matches the intended schema.",
             "Analysis stops at COPY FROM STDIN because raw data framing and commands after its terminator are not modeled.",
             "Safe fixes add only supported PostgreSQL existence guards to parseable authored DDL. They intentionally make an existing or absent object a no-op on replay; dumps, generator-owned files, unsupported syntax and other dialects remain unchanged.",
@@ -196,9 +196,9 @@ class IdempotentDdl(Rule):
             "unguarded-index-creation": RuleExample(
                 title="An index creation that fails when replayed",
                 outcome=ExampleOutcome.MATCH,
-                files={"migrations/001_orders.sql": "CREATE INDEX CONCURRENTLY orders_total ON orders (total);\n"},
+                files={"migrations/001_orders.sql": "CREATE INDEX orders_total ON orders (total);\n"},
                 fixed_files={
-                    "migrations/001_orders.sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n"
+                    "migrations/001_orders.sql": "CREATE INDEX IF NOT EXISTS orders_total ON orders (total);\n"
                 },
                 focus_path="migrations/001_orders.sql",
                 expected_count=1,
@@ -206,15 +206,20 @@ class IdempotentDdl(Rule):
                 scenario="index-existence",
             ),
             "guarded-index-creation": RuleExample(
-                title="A replay-safe concurrent index creation",
+                title="A replay-safe index creation",
                 outcome=ExampleOutcome.NO_MATCH,
-                files={
-                    "migrations/001_orders.sql": "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n"
-                },
+                files={"migrations/001_orders.sql": "CREATE INDEX IF NOT EXISTS orders_total ON orders (total);\n"},
                 focus_path="migrations/001_orders.sql",
                 expected_count=0,
                 public=True,
                 scenario="index-existence",
+            ),
+            "concurrent-index-creation": RuleExample(
+                title="A concurrent index build that fails loudly on retry",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"migrations/001_orders.sql": "CREATE INDEX CONCURRENTLY orders_total ON orders (total);\n"},
+                focus_path="migrations/001_orders.sql",
+                expected_count=0,
             ),
         },
     )

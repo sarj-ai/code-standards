@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     ("source", "expected"),
     [
         ("CREATE TABLE users (id INT);\n", "CREATE TABLE IF NOT EXISTS users (id INT);\n"),
-        ("CREATE INDEX CONCURRENTLY ix ON users(id);", "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix ON users(id);"),
         ("DROP INDEX CONCURRENTLY ix;", "DROP INDEX CONCURRENTLY IF EXISTS ix;"),
         ("ALTER TABLE users ADD COLUMN email TEXT;", "ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;"),
         ("-- ==== Users ====\r\nSELECT '☃';\r\n", "\r\nSELECT '☃';\r\n"),
@@ -40,6 +39,7 @@ def test_safe_fixes_parse_and_converge(source: str, expected: str) -> None:
     "source",
     [
         "CREATE TABLE users (id INT); -- sarj-noqa: SARJ102\n",
+        "CREATE INDEX CONCURRENTLY ix ON users(id);\n",
         "--> statement-breakpoint\nCREATE TABLE users (id INT);\n",
         "CREATE TABLE users (id INT;\n",
         "-- TODO: recover the old table\nSELECT 1;\n",

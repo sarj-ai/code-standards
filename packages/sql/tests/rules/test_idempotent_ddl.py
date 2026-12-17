@@ -91,8 +91,15 @@ def test_allows_create_index_if_not_exists():
     assert _check(src) == []
 
 
-def test_allows_create_index_concurrently_if_not_exists():
-    src = "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_u ON orders(user_id);"
+@pytest.mark.parametrize(
+    "src",
+    [
+        "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_u ON orders(user_id);",
+        "CREATE UNIQUE INDEX CONCURRENTLY idx_u ON orders(user_id);",
+        "CREATE INDEX -- built online\nconcurrently idx_u ON orders(user_id);",
+    ],
+)
+def test_concurrent_index_retry_must_not_skip_an_invalid_leftover(src: str) -> None:
     assert _check(src) == []
 
 
