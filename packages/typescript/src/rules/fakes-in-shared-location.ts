@@ -3,7 +3,7 @@
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { directArgumentCall, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { isGeneratedFile, isTestFile, scopedFilename } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
 import { testVitestMockMethod } from "./_test-vitest-mock-method.js";
 
@@ -48,7 +48,7 @@ export default defineRule({
       before() {
         reported.clear();
         const file = { filename: context.filename, cwd: context.cwd };
-        if (!isTestFile(file) || isGeneratedFile(file, context.sourceCode.text) || SHARED_SUPPORT.test(context.filename)) return false;
+        if (!isTestFile(file) || isGeneratedFile(file, context.sourceCode.text) || SHARED_SUPPORT.test(scopedFilename(file))) return false;
         return undefined;
       },
       BinaryExpression(node: ESTree.BinaryExpression): void {

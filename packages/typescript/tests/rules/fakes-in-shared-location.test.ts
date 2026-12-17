@@ -1,7 +1,10 @@
+import { join } from "node:path";
+
 import rule from "../../src/rules/fakes-in-shared-location.js";
-import { ruleTester } from "./_tester.js";
+import { FIXTURES, ruleTester } from "./_tester.js";
 
 const FILE = "calls.test.ts";
+const CHECKOUT = join(FIXTURES, "testing", "checkout");
 const CLASSIFIER = "import { vi as mocks } from 'vitest'; class FakeApiError extends Error {} mocks.mock('sdk', () => ({ isApiError: (error: unknown) => error instanceof FakeApiError }));";
 
 ruleTester().run("fakes-in-shared-location", rule, {
@@ -12,5 +15,14 @@ ruleTester().run("fakes-in-shared-location", rule, {
   ],
   invalid: [
     { name: "module classifier for a local fake class", filename: FILE, code: CLASSIFIER, errors: [{ messageId: "sharedFake" }] },
+  ],
+});
+
+ruleTester({ cwd: CHECKOUT }).run("fakes-in-shared-location checkout scope", rule, {
+  valid: [
+    { name: "shared support in the checkout", filename: join(CHECKOUT, "test-support", FILE), code: CLASSIFIER },
+  ],
+  invalid: [
+    { name: "checkout under a similarly named directory", filename: join(CHECKOUT, "src", FILE), code: CLASSIFIER, errors: [{ messageId: "sharedFake" }] },
   ],
 });
