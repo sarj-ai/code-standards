@@ -54,6 +54,7 @@ class InlineSingleUseFixture(Rule):
         limitations=(
             "Only `test_*.py` and `*_test.py` modules outside `testing/` directories are analyzed; `conftest.py` fixtures are shared and never reported.",
             "Reports module-level or `Test*` class fixtures whose only decorator arguments are `autouse=False` or `scope='function'`, without `yield`, and with at most three statements spanning at most six lines after the `def` line.",
+            "A `type[...]` fixture that only returns a class reference, after an optional docstring, is the typed factory seam `prefer-pytest-dependency-fixtures` asks for and is never reported.",
             "Exactly one collected test in the module, in the fixture's class for a class fixture, must request the fixture. A fixture parameter, a `Name` read outside that test, a string literal naming it (as in `usefixtures`, `getfixturevalue`, `parametrize` or `__all__`) or a second definition skips it.",
             "Requests from other modules, plugins and `conftest.py` overrides are not visible.",
         ),
@@ -104,6 +105,7 @@ class InlineSingleUseFixture(Rule):
             if definitions[fixture.name] == 1
             and fixture.name not in blocked
             and _small_function_fixture(fixture)
+            and not _typed_factory(fixture.node)
             and _only_request(fixture, requests.get(fixture.name, []), reads[fixture.name], context)
         ]
 
@@ -142,6 +144,18 @@ def _small_function_fixture(fixture: FixtureDeclaration) -> bool:
                 len(node.body) <= _MAX_STATEMENTS and (node.end_lineno or node.lineno) - node.lineno <= _MAX_BODY_LINES
             )
             return small and not fixture_yields(node)
+
+
+def _typed_factory(node: _Function) -> bool:
+    match node.returns, node.body:
+        case (
+            ast.Subscript(value=ast.Name(id="type")),
+            [ast.Return(value=ast.Name() | ast.Attribute())]
+            | [ast.Expr(value=ast.Constant(value=str())), ast.Return(value=ast.Name() | ast.Attribute())],
+        ):
+            return True
+        case _:
+            return False
 
 
 def _only_request(fixture: FixtureDeclaration, tests: list[_Function], reads: int, context: PythonFileContext) -> bool:
