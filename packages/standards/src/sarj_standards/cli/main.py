@@ -2784,6 +2784,11 @@ def _baseline_analysis_reports(args: _Args, root: Path, selected: list[str] | No
     operations: list[Callable[[], AnalysisReport]] = []
     selection = _baseline_scan_rules(args)
     scoped_rules, upstream_typescript = selection.rules, selection.upstream_typescript
+    external_capabilities = {
+        capability
+        for selector in args.baseline_rules
+        if (capability := _baseline_external_capability(selector)) is not None
+    }
     if scoped_rules is None or scoped_rules:
         operations.append(
             partial(
@@ -2799,7 +2804,7 @@ def _baseline_analysis_reports(args: _Args, root: Path, selected: list[str] | No
                 if not (
                     upstream_typescript
                     or _react_doctor_rules_for_baseline(args.baseline_rules)
-                    or _shellcheck_rules_for_baseline(args.baseline_rules)
+                    or external_capabilities
                 )
                 else 1,
             )
@@ -2808,8 +2813,10 @@ def _baseline_analysis_reports(args: _Args, root: Path, selected: list[str] | No
         operations.append(partial(_baseline_upstream_typescript_report, args, root, selected, trust))
     if _react_doctor_rules_for_baseline(args.baseline_rules):
         operations.append(partial(_react_doctor_baseline_report, root, selected, trust, _baseline_corpus_policy(root)))
-    if _shellcheck_rules_for_baseline(args.baseline_rules):
-        operations.append(partial(_baseline_external_report, root, selected, trust, "shellcheck"))
+    operations.extend(
+        partial(_baseline_external_report, root, selected, trust, capability)
+        for capability in sorted(external_capabilities)
+    )
     if args.jobs == 1 or len(operations) <= 1:
         return [operation() for operation in operations]
     with ThreadPoolExecutor(max_workers=args.jobs, thread_name_prefix="baseline") as workers:
@@ -2953,9 +2960,10 @@ def _analysis_rules_for_baseline(selectors: Sequence[str]) -> list[str] | None:
     normalized: list[str] = []
     for selector in selectors:
         source, separator, rule_id = selector.partition(":")
-        if _is_react_doctor_selector(source=source, rule_id=rule_id, separator=bool(separator)):
-            continue
-        if selector == "shellcheck:*" or re.fullmatch(r"shellcheck:SC[0-9]{4}", selector) is not None:
+        if (
+            _is_react_doctor_selector(source=source, rule_id=rule_id, separator=bool(separator))
+            or _baseline_external_capability(selector) is not None
+        ):
             continue
         if separator and source in _RULE_SOURCE_ALIASES:
             normalized.append(f"{_RULE_SOURCE_ALIASES[source]}:{rule_id}")
@@ -2989,12 +2997,13 @@ def _react_doctor_rules_for_baseline(selectors: Sequence[str]) -> frozenset[str]
     )
 
 
-def _shellcheck_rules_for_baseline(selectors: Sequence[str]) -> frozenset[str]:
-    return frozenset(
-        selector
-        for selector in selectors
-        if selector == "shellcheck:*" or re.fullmatch(r"shellcheck:SC[0-9]{4}", selector) is not None
-    )
+def _baseline_external_capability(selector: str) -> str | None:
+    source, _, rule_id = selector.partition(":")
+    if (source == "ruff" and re.fullmatch(r"[A-Z]+[0-9]+|[a-z][a-z0-9-]*", rule_id) is not None) or (
+        source == "shellcheck" and (rule_id == "*" or re.fullmatch(r"SC[0-9]{4}", rule_id) is not None)
+    ):
+        return source
+    return None
 
 
 def _is_react_doctor_selector(*, source: str, rule_id: str, separator: bool) -> bool:

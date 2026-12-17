@@ -166,3 +166,36 @@ def test_rule_and_path_scope_replace_only_rows_matching_both(tmp_path: Path) -> 
     assert merged.count('"fingerprint":') == 2
     assert f'"fingerprint": "{"a" * 64}"' in merged
     assert f'"fingerprint": "{"f" * 64}"' in merged
+
+
+def test_ruff_rule_update_prunes_only_the_selected_diagnostic(tmp_path: Path) -> None:
+    (tmp_path / "ruff.toml").write_text(
+        'preview = true\n[lint]\nselect = ["F401", "shared-clock-mock"]\n',
+        encoding="utf-8",
+    )
+    source = tmp_path / "clock.py"
+    source.write_text(
+        "import time\nfrom unittest.mock import patch\n\n"
+        'def test_retry():\n    with patch("asyncio.sleep"):\n        pass\n',
+        encoding="utf-8",
+    )
+    output = tmp_path / "diagnostic-baseline.json"
+    output.write_text(
+        baseline.render(
+            (),
+            bundle_version=api.__version__,
+            consumer_base_sha="0" * 40,
+            catalog_digest=baseline.bundled_catalog_digest(),
+        ),
+        encoding="utf-8",
+    )
+    _update(tmp_path, "--rule", "ruff:F401", source.name)
+    other_rows = _rows(output)
+    assert [row["ruleId"] for row in other_rows] == ["F401"]
+
+    _update(tmp_path, "--rule", "ruff:shared-clock-mock", source.name)
+    assert [row["ruleId"] for row in _rows(output)] == ["F401", "shared-clock-mock"]
+
+    source.write_text("import time\n", encoding="utf-8")
+    _update(tmp_path, "--rule", "ruff:shared-clock-mock", source.name)
+    assert _rows(output) == other_rows
