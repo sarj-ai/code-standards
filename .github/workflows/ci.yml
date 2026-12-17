@@ -45,6 +45,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       test-event: ${{ steps.scope.outputs.test-event }}
+      comparison-base: ${{ steps.scope.outputs.comparison-base }}
       bootstrap: ${{ steps.reviewed.outputs.reviewed-ci == 'true' && 'false' || steps.scope.outputs.bootstrap }}
       python: ${{ steps.reviewed.outputs.reviewed-ci == 'true' && 'false' || steps.scope.outputs.python }}
       sql: ${{ steps.reviewed.outputs.reviewed-ci == 'true' && 'false' || steps.scope.outputs.sql }}
@@ -258,7 +259,7 @@ jobs:
       - name: Run affected python package tests (complete on pushes, shared changes and audits)
         env:
           EVENT_NAME: ${{ needs.changes.outputs.test-event }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ needs.changes.outputs.comparison-base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash ../../.github/scripts/ci-python-tests.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
       - run: uv run ruff check src/ tests/
@@ -645,6 +646,8 @@ jobs:
         run: uv run code-standards --root ../.. check --trust-repository-code --jobs 2 .
       - name: Check changed files against repository standards
         if: needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'
+        env:
+          SARJ_STANDARDS_BASE: ${{ needs.changes.outputs.comparison-base }}
         run: uv run code-standards --root ../.. check --trust-repository-code --jobs 2
       - name: Record the successfully checked PR tree
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -753,7 +756,7 @@ jobs:
       - name: Run affected wheel tests (full on shared changes or scheduled/manual audits)
         if: needs.changes.outputs.reviewed-wheels != 'true'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ needs.changes.outputs.comparison-base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ needs.changes.outputs.test-event }}
         run: >-
