@@ -10,7 +10,8 @@ import { runtimeNamedImport, vitestFixtureTestName } from "../utils/test-mock-pr
 const NAME = "require-each-title-placeholder";
 const RUNNERS: ReadonlySet<string> = new Set(["describe", "suite", "test", "it"]);
 const MODIFIERS: ReadonlySet<string> = new Set(["only", "skip", "concurrent", "sequential", "fails"]);
-const SUBSTITUTION = /%[sdifjoOc#$]|\$[\p{ID_Continue}]+/u;
+// Vitest consumes %c without printing the row value.
+const SUBSTITUTION = /%[sdifjoO#$]|\$[\p{ID_Continue}]+/u;
 
 function isLiteralCaseTable(source: SourceCode, expression: Node): boolean {
   const call = unwrapExpression(expression);
@@ -55,7 +56,8 @@ export default defineRule({
         const [title] = node.arguments;
         if (title === undefined || !isLiteralCaseTable(context.sourceCode, node.callee)) return;
         const value = staticString(unwrapExpression(title));
-        if (value !== null && !SUBSTITUTION.test(value.replaceAll("%%", ""))) {
+        // Keep escaped percents from joining a dollar sign to a field name.
+        if (value !== null && !SUBSTITUTION.test(value.replaceAll("%%", " "))) {
           context.report({ node: title, messageId: "caseTitle" });
         }
       },
