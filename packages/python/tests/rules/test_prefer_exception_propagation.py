@@ -267,3 +267,29 @@ def test_validator_conversion_into_value_error_abstains(tmp_path: Path, source: 
     path = tmp_path / "window.py"
     path.write_text(source)
     assert sorted(finding.line for finding in analyze(["prefer-exception-propagation"], [path])) == expected
+
+
+_CONTEXTUAL_VALIDATOR = (
+    "from pydantic import BaseModel, field_validator\n"
+    "class Address(BaseModel):\n    port: str\n"
+    "    @field_validator('port')\n    @classmethod\n"
+    "    def validate_port(cls, port: str) -> str:\n"
+    "        try:\n            int(port)\n        except ValueError as error:\n"
+    "            message = 'Port must be a decimal integer'\n"
+    "            raise ValueError(message) from error\n        return port\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (_CONTEXTUAL_VALIDATOR, 0),
+        (_CONTEXTUAL_VALIDATOR.replace("    @field_validator('port')\n", ""), 1),
+        (_CONTEXTUAL_VALIDATOR.replace("'Port must be a decimal integer'", "str(error)"), 1),
+        (_CONTEXTUAL_VALIDATOR.replace("'Port must be a decimal integer'", "''"), 1),
+        (_CONTEXTUAL_VALIDATOR.replace("from error", "from None"), 1),
+    ],
+    ids=["contextual-validation", "ordinary-method", "copied-message", "empty-message", "hidden-cause"],
+)
+def test_chained_validation_context_preserves_meaningful_messages(source: str, expected: int) -> None:
+    assert len(PreferExceptionPropagation().check(Path("app/address.py"), source)) == expected
