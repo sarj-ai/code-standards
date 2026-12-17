@@ -24,7 +24,7 @@ from sarj_sql_lint.rules._column_contracts import child, column_key, column_offs
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Collection, Iterator, Sequence
     from pathlib import Path
 
     from sarj_sql_lint.rules._column_contracts import TableContract
@@ -354,7 +354,7 @@ def _check_components(checks: tuple[exp.Expr, ...]) -> Iterator[tuple[frozenset[
 
 
 def _connected_checks(
-    checks: tuple[exp.Expr, ...], referenced: list[frozenset[str]]
+    checks: tuple[exp.Expr, ...], referenced: Sequence[frozenset[str]]
 ) -> Iterator[tuple[frozenset[str], tuple[exp.Expr, ...]]]:
     pending = [(names, (check,)) for check, names in zip(checks, referenced, strict=True) if names]
     while pending:
@@ -422,7 +422,7 @@ def _has_valid_table_identifiers(table: TableContract, columns: tuple[exp.Column
 def _unguarded_stage_entry(
     column: exp.ColumnDef,
     checked_columns: frozenset[str],
-    seen_stages: set[str],
+    seen_stages: Collection[str],
 ) -> tuple[str, str] | None:
     name = column_key(column)
     if name in checked_columns:
