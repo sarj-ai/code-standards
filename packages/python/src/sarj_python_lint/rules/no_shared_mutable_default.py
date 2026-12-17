@@ -98,27 +98,23 @@ class NoSharedMutableDefault(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated:
             return []
-        names = RuntimeNames(context)
+        names: RuntimeNames | None = None
         findings: list[Diagnostic] = []
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda):
             arguments = function.args
+            if not arguments.defaults and not arguments.kw_defaults:
+                continue
             positional = [*arguments.posonlyargs, *arguments.args]
-            defaults = [
+            defaults = (
                 *zip(positional[len(positional) - len(arguments.defaults) :], arguments.defaults, strict=True),
-                *(
-                    (parameter, value)
-                    for parameter, value in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
-                    if value is not None
-                ),
-            ]
+                *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+            )
             for parameter, value in defaults:
-                if not _mutable(value, names, frozenset()):
+                if value is None or isinstance(value, ast.Constant | ast.Tuple):
                     continue
-                if not (
-                    isinstance(function, ast.Lambda)
-                    or _readonly(parameter.annotation, names)
-                    or not _native_mutable_default(value, names)
-                ):
+                if names is None:
+                    names = RuntimeNames(context)
+                if not _requires_diagnostic(function, parameter.annotation, value, names):
                     continue
                 findings.append(
                     Diagnostic(
@@ -130,6 +126,17 @@ class NoSharedMutableDefault(Rule):
                     )
                 )
         return findings
+
+
+def _requires_diagnostic(
+    function: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda,
+    annotation: ast.expr | None,
+    value: ast.expr,
+    names: RuntimeNames,
+) -> bool:
+    return _mutable(value, names, frozenset()) and (
+        isinstance(function, ast.Lambda) or _readonly(annotation, names) or not _native_mutable_default(value, names)
+    )
 
 
 def _mutable(value: ast.expr, names: RuntimeNames, seen: frozenset[ast.AST]) -> bool:
