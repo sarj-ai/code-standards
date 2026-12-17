@@ -44,6 +44,7 @@ _RUNNER_DIRECTIVE = re.compile(
     r"atlas:txmode[ \t]+(?:file|none)|> statement-breakpoint)",
     re.IGNORECASE,
 )
+_TIMEOUT_JUSTIFICATION = re.compile(r"timeout-justification:", re.IGNORECASE | re.ASCII)
 _COMMENT_ON = re.compile(
     rf"(?<!{POSTGRES_IDENTIFIER_CONTINUATION})(?ai:COMMENT)[ \t\r\n\f\v]+(?ai:ON)(?!{POSTGRES_IDENTIFIER_CONTINUATION})"
 )
@@ -175,11 +176,6 @@ class NoMigrationComments(Rule):
         if is_dump_file(source, path) or not is_migration_source(path, source):
             return []
         lines = physical_lines(source)
-        timeout_directives = {
-            (justification.line, justification.column)
-            for control in migration_timeout_controls(source)
-            if (justification := control.justification) is not None
-        }
         findings = [
             Diagnostic(
                 path,
@@ -189,8 +185,7 @@ class NoMigrationComments(Rule):
                 "Migration comment is not an executable tool directive; encode invariants in SQL constraints "
                 "and move deployment context to the change description.",
             )
-            for comment in sql_comments(source, mask_dollar_literals=True)
-            if (comment.line, comment.column) not in timeout_directives and not _is_tool_directive(comment, lines)
+            for comment in _non_directive_comments(source, lines)
         ]
         masked = mask_sql(source, mask_dollar_literals=True)
         comment_statements = tuple(_COMMENT_ON.finditer(masked))
@@ -210,6 +205,20 @@ class NoMigrationComments(Rule):
                 )
             )
         return redirect_to_model(findings, model_owned=is_generated_migration(path, source))
+
+
+def _non_directive_comments(source: str, lines: Sequence[str]) -> list[SourceComment]:
+    comments = [
+        comment for comment in sql_comments(source, mask_dollar_literals=True) if not _is_tool_directive(comment, lines)
+    ]
+    if not any(_TIMEOUT_JUSTIFICATION.search(comment.body) for comment in comments):
+        return comments
+    timeout_directives = {
+        (justification.line, justification.column)
+        for control in migration_timeout_controls(source)
+        if (justification := control.justification) is not None
+    }
+    return [comment for comment in comments if (comment.line, comment.column) not in timeout_directives]
 
 
 def _is_tool_directive(comment: SourceComment, lines: Sequence[str]) -> bool:
