@@ -118,14 +118,13 @@ class NoUnusedValueMarker(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
         source = context.source
-        if "_" not in source or "=" not in source or context.generated:
+        if "_" not in source or "=" not in source or context.generated or context.tree is None:
             return []
-        if context.tree is None:
-            return []
+        scope_reads: dict[ast.AST, bool] = {}
         markers = [
             node
             for node in context.nodes(ast.Assign, ast.AnnAssign)
-            if _is_unused_value_marker(node) and not _scope_reads_marker(context, node)
+            if _is_unused_value_marker(node) and not _scope_reads_marker(context, node, scope_reads)
         ]
         if not markers:
             return []
@@ -152,12 +151,17 @@ def _is_unused_value_marker(node: ast.Assign | ast.AnnAssign) -> bool:
     return any(isinstance(target, ast.Name) and target.id == "_" for target in node.targets)
 
 
-def _scope_reads_marker(context: PythonFileContext, marker: ast.Assign | ast.AnnAssign) -> bool:
+def _scope_reads_marker(
+    context: PythonFileContext, marker: ast.Assign | ast.AnnAssign, scope_reads: dict[ast.AST, bool]
+) -> bool:
     scope: ast.AST = marker
     while (parent := context.parents.get(scope)) is not None:
         scope = parent
         if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Module):
             break
-    return any(
-        isinstance(node, ast.Name) and node.id == "_" and isinstance(node.ctx, ast.Load) for node in ast.walk(scope)
-    )
+    if (reads := scope_reads.get(scope)) is None:
+        reads = any(
+            isinstance(node, ast.Name) and node.id == "_" and isinstance(node.ctx, ast.Load) for node in ast.walk(scope)
+        )
+        scope_reads[scope] = reads
+    return reads

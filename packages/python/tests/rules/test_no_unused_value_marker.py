@@ -184,3 +184,22 @@ def test_an_unrelated_scope_read_does_not_hide_a_discard() -> None:
     source = "def first(value):\n    _ = value\ndef second(_):\n    return _\n"
 
     assert len(_check(source)) == 1
+
+
+def test_repeated_markers_share_only_their_own_scope_reads() -> None:
+    diagnostics = _check(
+        """
+        def consumed(first, second):
+            _ = first
+            _: object = second
+            def read():
+                return _
+            return read
+
+        async def discarded(first, second):
+            _ = first
+            _: object = second
+        """
+    )
+
+    assert [(item.line, item.col) for item in diagnostics] == [(10, 5), (11, 5)]
