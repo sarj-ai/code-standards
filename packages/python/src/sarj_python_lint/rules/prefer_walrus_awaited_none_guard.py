@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, final, override
 
@@ -220,7 +221,7 @@ def none_guard_candidates(
 
 
 def _guard_candidate(
-    body: list[ast.stmt],
+    body: Sequence[ast.stmt],
     index: int,
     context: PythonFileContext,
     code: str,
@@ -251,7 +252,7 @@ def _context_guard(
     statement: ast.stmt,
     guard: ast.stmt,
     source: str,
-    source_lines: list[str],
+    source_lines: Sequence[str],
     comment_lines: frozenset[int],
 ) -> _ContextGuard | None:
     if not isinstance(statement, ast.With | ast.AsyncWith) or not statement.body or not isinstance(guard, ast.If):
@@ -303,7 +304,7 @@ def _candidate(
     assignment: ast.stmt,
     guard: ast.stmt,
     source: str,
-    source_lines: list[str],
+    source_lines: Sequence[str],
     comment_lines: frozenset[int],
     *,
     awaited: bool,
@@ -352,7 +353,7 @@ def _candidate(
 
 
 def _guard_inline_suffix(
-    guard: ast.If, source: str, source_lines: list[str], comment_lines: frozenset[int]
+    guard: ast.If, source: str, source_lines: Sequence[str], comment_lines: frozenset[int]
 ) -> str | None:
     if guard.lineno in comment_lines:
         header = source_lines[guard.lineno - 1].encode("utf-8")
@@ -394,7 +395,7 @@ def _loads_name(node: ast.AST, name: str) -> bool:
     )
 
 
-def name_flow(statements: list[ast.stmt], name: str) -> _NameFlow:
+def name_flow(statements: Sequence[ast.stmt], name: str) -> _NameFlow:
     for statement in statements:
         usage = _NameUsage(name)
         usage.visit(statement)

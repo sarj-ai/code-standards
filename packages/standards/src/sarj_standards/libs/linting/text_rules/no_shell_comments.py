@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -126,7 +127,7 @@ def _is_tool_directive(text: str, *, inline: bool) -> bool:
     return _TOOL_DIRECTIVE.match(text) is not None or (inline and _INLINE_TOOL_DIRECTIVE.fullmatch(text) is not None)
 
 
-def _standalone_comments(lines: list[str], comments: list[ShellComment]) -> dict[int, str]:
+def _standalone_comments(lines: Sequence[str], comments: Sequence[ShellComment]) -> dict[int, str]:
     standalone: dict[int, str] = {}
     for comment in comments:
         line = comment.position.line
@@ -135,7 +136,7 @@ def _standalone_comments(lines: list[str], comments: list[ShellComment]) -> dict
     return standalone
 
 
-def _legal_header_lines(lines: list[str], standalone: dict[int, str]) -> set[int]:
+def _legal_header_lines(lines: Sequence[str], standalone: Mapping[int, str]) -> set[int]:
     header: dict[int, str] = {}
     for line, source_line in enumerate(lines, start=1):
         if (value := standalone.get(line)) is not None:
@@ -151,7 +152,7 @@ def _legal_header_lines(lines: list[str], standalone: dict[int, str]) -> set[int
     }
 
 
-def _legal_paragraph_lines(header: dict[int, str], start: str, end: str) -> set[int]:
+def _legal_paragraph_lines(header: Mapping[int, str], start: str, end: str) -> set[int]:
     lines: set[int] = set()
     paragraph_start = None
     for line, text in header.items():

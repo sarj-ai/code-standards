@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import replace
 import re
 from typing import TYPE_CHECKING, final, override
@@ -166,14 +167,14 @@ class ExcessiveCommentary(Rule):
         ]
 
 
-def _enclosing_function_end(functions: list[tuple[int, int]], line: int) -> int | None:
+def _enclosing_function_end(functions: Sequence[tuple[int, int]], line: int) -> int | None:
     owner = min(
         (span for span in functions if span[0] <= line <= span[1]), key=lambda span: span[1] - span[0], default=None
     )
     return None if owner is None else owner[1]
 
 
-def _budget_findings(context: PythonFileContext, existing: list[Diagnostic]) -> list[Diagnostic]:
+def _budget_findings(context: PythonFileContext, existing: Sequence[Diagnostic]) -> list[Diagnostic]:
     budgeted = owns_test_comments(context)
     comments, _ = standalone_comments(context.source)
     metadata = script_metadata_lines(context.source, comments)
@@ -213,7 +214,7 @@ def _inline_findings(context: PythonFileContext, *, budgeted: bool) -> list[Diag
     ]
 
 
-def _paragraphs(comments: list[PositionedComment], lines: list[str]) -> list[list[PositionedComment]]:
+def _paragraphs(comments: Sequence[PositionedComment], lines: Sequence[str]) -> list[list[PositionedComment]]:
     paragraphs: list[list[PositionedComment]] = []
     for comment in comments:
         if paragraphs and not any(line.strip() for line in lines[paragraphs[-1][-1].line : comment.line - 1]):
@@ -223,7 +224,7 @@ def _paragraphs(comments: list[PositionedComment], lines: list[str]) -> list[lis
     return paragraphs
 
 
-def _reported_paragraph(paragraph: list[PositionedComment], *, budgeted: bool) -> bool:
+def _reported_paragraph(paragraph: Sequence[PositionedComment], *, budgeted: bool) -> bool:
     text = "\n".join(item.body for item in paragraph)
     return (
         bool(text.strip())

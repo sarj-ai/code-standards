@@ -168,7 +168,7 @@ class NoMutableFieldOnFrozenModel(Rule):
     id = "no-mutable-field-on-frozen-model"
     code = "SARJ728"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Disallow mutable container fields on frozen dataclasses, Pydantic models and NamedTuples.",
         rationale=(
             "Setting `frozen=True` on a dataclass or Pydantic model, or declaring a `NamedTuple`, prevents attribute rebinding, "
@@ -670,6 +670,7 @@ def _class_findings(
         ):
             continue
         if (mutable_kind := _mutable_container_kind(statement.annotation, context, generic_aliases)) is not None:
+            severity = Severity.ERROR
             message = _message(
                 cls.name,
                 statement.target.id,
@@ -683,6 +684,7 @@ def _class_findings(
             and _has_mutable_mapping_default(statement, context)
             and _has_generated_frozen_dataclass_init(cls, context)
         ):
+            severity = Severity.WARNING
             message = (
                 f"Frozen dataclass `{cls.name}` exposes a mutable `dict` through `Mapping` field "
                 f"`{statement.target.id}`. Snapshot the supplied and default mappings with "
@@ -696,7 +698,7 @@ def _class_findings(
                 line=statement.lineno,
                 col=statement.col_offset + 1,
                 code=code,
-                severity=Severity.WARNING,
+                severity=severity,
                 message=message,
             )
         )
@@ -788,7 +790,7 @@ def _root_model_finding(
         line=cls.lineno,
         col=cls.col_offset + 1,
         code=code,
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
         message=_message(cls.name, "root", mutable_kind, is_pydantic=True, is_named_tuple=False),
     )
 

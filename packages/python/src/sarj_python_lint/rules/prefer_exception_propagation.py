@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -284,7 +285,7 @@ def _message_only_raise(handler: ast.ExceptHandler, facts: AnnotationOrigins) ->
     return None
 
 
-def _message_argument(body: list[ast.stmt], argument: ast.expr, caught: str | None) -> ast.expr | None:
+def _message_argument(body: Sequence[ast.stmt], argument: ast.expr, caught: str | None) -> ast.expr | None:
     if len(body) == 1:
         return argument
     assignment = body[0]
