@@ -108,7 +108,7 @@ class RequirePublicDependencyContract(ProjectRule):
         if implementation is None:
             return None
         contract = _existing_substitutable_contract(implementation, project)
-        members = _dependency_members(node, fields, context)
+        members = _dependency_members(node, fields, context) if contract is not None else None
         if contract is None or members is None or not members <= _public_operations(contract):
             return None
         signatures_match = _matching_operation_signatures(implementation, contract, members, project)
