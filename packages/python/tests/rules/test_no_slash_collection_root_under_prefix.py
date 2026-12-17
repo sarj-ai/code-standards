@@ -29,6 +29,8 @@ def test_documented_examples() -> None:
         pytest.param("@router.post('/', status_code=201)", id="post"),
         pytest.param("@router.get(\n    '/',\n    status_code=200,\n)", id="multiline"),
         pytest.param("@router.get(path='/')", id="path-keyword"),
+        pytest.param(r"@router.get(path='\x2f')", id="escaped-slash"),
+        pytest.param("@router.api_route('/' '', methods=['GET', 'POST'])", id="concatenated-multi-method"),
     ],
 )
 def test_reports_slash_root_under_prefix(decorator: str) -> None:

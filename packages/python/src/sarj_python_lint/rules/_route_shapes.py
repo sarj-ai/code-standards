@@ -7,6 +7,7 @@ from http import HTTPStatus
 import re
 from typing import TYPE_CHECKING, Final
 
+from sarj_python_lint.rules._fastapi import route_path
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -29,17 +30,20 @@ class RouteDecorator:
     prefix: ast.expr | None
 
 
-def route_decorators(context: PythonFileContext) -> Iterator[RouteDecorator]:
+def route_decorators(context: PythonFileContext, *, path: str | None = None) -> Iterator[RouteDecorator]:
     if context.tree is None or context.generated or is_test_path(context.path):
         return
     if "APIRouter" not in context.symbol_source and "FastAPI" not in context.symbol_source:
         return
-    index = context.fastapi
     for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        if path is not None and not any(
+            isinstance(decorator, ast.Call) and route_path(decorator) == path for decorator in function.decorator_list
+        ):
+            continue
         grouped: dict[int, list[str]] = defaultdict(list)
         first: dict[int, RouteDecorator] = {}
-        for route in index.routes(function):
-            if route.has_unpack:
+        for route in context.fastapi.routes(function):
+            if route.has_unpack or (path is not None and route.path != path):
                 continue
             grouped[id(route.decorator)].append(route.method)
             first.setdefault(

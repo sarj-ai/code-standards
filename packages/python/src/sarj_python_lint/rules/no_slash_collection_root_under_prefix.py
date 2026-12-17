@@ -85,8 +85,8 @@ class NoSlashCollectionRootUnderPrefix(Rule):
                 _MESSAGE,
                 severity=Severity.ERROR,
             )
-            for route in route_decorators(context)
-            if route.path == "/" and _is_literal_prefix(route.prefix)
+            for route in route_decorators(context, path="/")
+            if _is_literal_prefix(route.prefix)
         ]
 
 
