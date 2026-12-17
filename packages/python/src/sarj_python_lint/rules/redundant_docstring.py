@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     is_suppressed,
 )
-from sarj_python_lint.rules._ast_index import children
+from sarj_python_lint.rules._ast_index import statement_blocks
 from sarj_python_lint.rules._comments import is_protected, split_identifier, stem
 from sarj_python_lint.rules._docstrings import (
     VALUE_MARKER_RE,
@@ -121,24 +121,24 @@ class RedundantDocstring(Rule):
         consumed_docstrings = context.consumed_docstring_names
         diags: list[Diagnostic] = []
         analysis_context = _ScanContext(path, source_lines, consumed_docstrings, diags)
-        self._walk(tree, analysis_context)
+        self._walk(tree.body, analysis_context)
         return sorted(diags, key=lambda d: d.line)
 
     def _walk(
         self,
-        node: ast.AST,
+        statements: list[ast.stmt],
         context: _ScanContext,
     ) -> None:
-        for child in children(node):
-            match child:
-                case ast.FunctionDef() | ast.AsyncFunctionDef():
-                    self._check_function(child, context)
-                    self._walk(child, context)
-                case ast.ClassDef():
-                    if not child.bases and not child.keywords and not child.decorator_list:
-                        self._walk(child, context)
-                case _:
-                    self._walk(child, context)
+        for block in statement_blocks(statements):
+            for statement in block:
+                match statement:
+                    case ast.FunctionDef() | ast.AsyncFunctionDef():
+                        self._check_function(statement, context)
+                        self._walk(statement.body, context)
+                    case ast.ClassDef() if not (statement.bases or statement.keywords or statement.decorator_list):
+                        self._walk(statement.body, context)
+                    case _:
+                        pass
 
     def _check_function(
         self,
