@@ -67,7 +67,7 @@ class NoTerraformGuardBlocks(Rule):
             "Retained contracted variable validations still emit unsuppressible, non-baselineable migration warnings. A prohibited block is detectable even when no safe replacement for its substantive invariant has been established.",
             "Reports variable validation, resource/data/ephemeral lifecycle preconditions and postconditions, output preconditions, and top-level check blocks in .tf files.",
             "Ordinary conditional expressions, count, for_each, provider condition blocks, prevent_destroy and deletion protection are allowed.",
-            "A variable validation whose condition only checks that variable against a closed set (contains over string literals, or == literals joined by ||) or a format (can of regex with a literal pattern, cidrnetmask or cidrhost) is allowed; Terraform has no other construct that closes a string input.",
+            "A variable validation whose condition only checks that variable against a closed set (contains over string literals, or == literals) or a format (can of regex with a literal pattern, cidrnetmask or cidrhost), or an || of such checks, is allowed; Terraform has no other construct that closes a string input.",
             "Comments, strings, heredoc payloads, provider blocks with similar names and Terraform test assertions are not guard blocks.",
             "Covers .tf and .tf.json variable validation blocks, including cross-variable conditions. Other HCL dialects are excluded. Native Terraform validation remains a separate required control.",
             "A check block receives one diagnostic even when it contains multiple assertions or nested data sources.",
@@ -286,16 +286,20 @@ def closes_variable_input(owner: Block, guard: Block) -> bool:
         parts = strip_outer_parentheses(tokens(condition.value))
     except ValueError:
         return False
-    if not parts:
+    return bool(parts) and all(_closes(strip_outer_parentheses(term), subject) for term in _disjuncts(parts))
+
+
+def _closes(term: tuple[str, ...], subject: str) -> bool:
+    if not term:
         return False
-    match parts[0], call_arguments(parts):
+    match term[0], call_arguments(term):
         case "contains", (items, (value,)):
             return value == subject and _literal_list(strip_outer_parentheses(items))
         case "can", (checked,):
             inner = strip_outer_parentheses(checked)
-            return _format_check(inner[0], call_arguments(inner), subject)
+            return bool(inner) and _format_check(inner[0], call_arguments(inner), subject)
         case _:
-            return all(_equals_literal(strip_outer_parentheses(term), subject) for term in _disjuncts(parts))
+            return _equals_literal(term, subject)
 
 
 def _literal_list(items: tuple[str, ...]) -> bool:
