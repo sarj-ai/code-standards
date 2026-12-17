@@ -6,7 +6,9 @@ on:
     branches: [main, maintenance/standards-8.101, maintenance/standards-8.129, maintenance/standards-8.208]
   workflow_dispatch:
   schedule:
-    - cron: '23 9 * * 1'
+    # Nightly complete audit: every package, every lane, no change routing.
+    # Pull requests and pushes run only what their change affects.
+    - cron: '23 3 * * *'
 
 permissions:
   contents: read
@@ -251,7 +253,12 @@ jobs:
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
-      - run: uv run --with pytest-xdist==3.8.0 pytest -q -n auto --dist worksteal
+      - name: Run affected python package tests (complete on pushes, shared changes and audits)
+        env:
+          EVENT_NAME: ${{ needs.changes.outputs.test-event }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash ../../.github/scripts/ci-python-tests.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
       - run: uv run ruff check src/ tests/
       - run: uv run basedpyright
       - run: uv build
@@ -628,9 +635,15 @@ jobs:
         run: bash ../../.github/scripts/ci-static-analysis.sh
       # The canonical dispatcher also enforces the exact committed repository
       # manifest and its explicitly opted-in native warning ratchet.
+      # Pull requests use the product's own pull-request scope: only changed
+      # files, plus the repository-wide adoption gate. Pushes and the nightly
+      # audit keep the complete self-check.
       - name: Check repository standards
-        if: needs.changes.outputs.reviewed-static != 'true'
+        if: needs.changes.outputs.reviewed-static != 'true' && github.event_name != 'pull_request'
         run: uv run code-standards --root ../.. check --trust-repository-code --jobs 2 .
+      - name: Check changed files against repository standards
+        if: needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'
+        run: uv run code-standards --root ../.. check --trust-repository-code --jobs 2
       - name: Record the successfully checked PR tree
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         run: bash ../../.github/scripts/ci-record-analysis.sh static "$RUNNER_TEMP/reviewed-static"
@@ -854,7 +867,9 @@ jobs:
   python-compatibility:
     name: Python 3.14 compatibility
     needs: changes
-    if: always() && github.event_name != 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
+    # Minimum-runtime coverage is a nightly and manual audit lane; it is not a
+    # per-commit release barrier.
+    if: always() && github.event_name != 'pull_request' && github.event_name != 'push' && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -1102,6 +1117,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/ci-install-gitleaks.sh
       - name: Scan tracked tree and reachable history
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/ci-gitleaks-scan.sh
   dependency-review:
     if: github.event_name == 'pull_request'
@@ -1313,3 +1332,27 @@ jobs:
           path: ${{ runner.temp }}/reviewed-ci
           if-no-files-found: error
           retention-days: 1
+
+  audit-report:
+    name: nightly audit report
+    needs: complete
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or update the single tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.complete.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .github/scripts/ci-audit-report.sh

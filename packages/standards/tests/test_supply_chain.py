@@ -721,11 +721,14 @@ def test_parallel_package_workflows_are_always_present_with_stable_contexts() ->
         )  # sarj-noqa: SARJ402 -- exact required check names are the merge contract
 
 
-def test_standards_package_dogfoods_full_scope_on_pull_requests_and_pushes() -> None:
+def test_standards_package_dogfoods_changed_files_on_pull_requests_and_full_scope_on_pushes() -> None:
     workflow = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 
-    assert (  # sarj-noqa: SARJ402 -- explicit root is the PR and push scope parity contract
-        "uv run code-standards --root ../.. check --trust-repository-code --jobs 2 ." in workflow
+    assert (  # sarj-noqa: SARJ402 -- explicit root is the push and audit full-scope contract
+        "uv run code-standards --root ../.. check --trust-repository-code --jobs 2 .\n" in workflow
+    )
+    assert (  # sarj-noqa: SARJ402 -- no path argument selects the product's pull-request scope
+        "uv run code-standards --root ../.. check --trust-repository-code --jobs 2\n" in workflow
     )
 
 
