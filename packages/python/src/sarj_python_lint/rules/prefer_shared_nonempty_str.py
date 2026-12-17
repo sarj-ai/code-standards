@@ -147,7 +147,7 @@ class PreferSharedNonemptyStr(ProjectRule):
             return []
         contracts = DeclaredContracts(context)
         facts = AnnotationOrigins(context)
-        alias = _shared_alias(context, contracts.project)
+        alias: AliasDefinition | None = None
         findings: list[Diagnostic] = []
         for model in context.tree.body:
             if not isinstance(model, ast.ClassDef):
@@ -156,22 +156,27 @@ class PreferSharedNonemptyStr(ProjectRule):
             if resolved is None or not contracts.inherits(resolved, MODEL_BASES | SETTINGS_BASES):
                 continue
             validated = _validated_fields(model, facts)
-            findings.extend(
-                Diagnostic(
-                    context.path,
-                    field.lineno,
-                    field.col_offset + 1,
-                    self.code,
-                    _message(alias),
-                    severity=Severity.ERROR,
-                    fixes=_alias_fix(alias, rewrite, field, facts),
+            for name, field in contracts.model_fields(resolved).items():
+                if (
+                    name in validated
+                    or _named_elsewhere(name, contracts.project)
+                    or (rewrite := _lone_min_length(field, facts, contracts)) is None
+                    or context.suppressions.is_suppressed(field.lineno, self.code)
+                ):
+                    continue
+                if not findings:
+                    alias = _shared_alias(context, contracts.project)
+                findings.append(
+                    Diagnostic(
+                        context.path,
+                        field.lineno,
+                        field.col_offset + 1,
+                        self.code,
+                        _message(alias),
+                        severity=Severity.ERROR,
+                        fixes=_alias_fix(alias, rewrite, field, facts),
+                    )
                 )
-                for name, field in contracts.model_fields(resolved).items()
-                if name not in validated
-                and not _named_elsewhere(name, contracts.project)
-                and (rewrite := _lone_min_length(field, facts, contracts)) is not None
-                and not context.suppressions.is_suppressed(field.lineno, self.code)
-            )
         return findings
 
 
