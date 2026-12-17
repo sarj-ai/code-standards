@@ -179,6 +179,24 @@ def test_nested_function_is_checked():
     assert len(_check(src)) == 1
 
 
+def test_checks_async_function_in_match_case_exception_handler() -> None:
+    source = (
+        "def outer(value):\n"
+        "    match value:\n"
+        "        case 1:\n"
+        "            try:\n"
+        "                print(value)\n"
+        "            except ValueError:\n"
+        "                async def get_task(task_id: str):\n"
+        '                    """Get a task."""\n'
+        "                    return None\n"
+    )
+
+    findings = _check(source)
+
+    assert [finding.line for finding in findings] == [8]
+
+
 def test_fastapi_route_docstring_is_the_openapi_description():
     # A first-party `@router.post("/desk/create-ticket")` handler — the text is what
     # an API consumer reads in the generated schema.
