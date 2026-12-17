@@ -65,6 +65,25 @@ def test_protects_directives_and_preserves_surrounding_findings() -> None:
     assert [finding.line for finding in NoShellComments().check(Path("app.sh"), source)] == [7, 9, 11]
 
 
+def test_preserves_inline_tool_directives_without_exempting_prose(tmp_path: Path) -> None:
+    source = (
+        "# Comment before the tool directives.\n"
+        "value=demo # pragma: allowlist secret\n"
+        "checksum=demo # pragma: allowlist secret - Public digest.\n"
+        "printf thirdparty # codespell:ignore thirdparty,acme\n"
+        "printf '%s' '# pragma: allowlist secret' # Explain the output.\n"
+        "run # pragma: allowlist secretkeeper\n"
+        "run # codespell:ignore-list acme\n"
+        "# pragma: allowlist secret\n"
+        "run\n"
+        "# Comment after the tool directives.\n"
+    )
+    path = tmp_path / "app.sh"
+    path.write_text(source)
+    findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({NoShellComments.id}))
+    assert [finding.line for finding in findings] == [1, 5, 6, 7, 8, 10]
+
+
 def test_license_header_exempts_legal_lines_only() -> None:
     source = (
         "#!/usr/bin/env bash\n"
