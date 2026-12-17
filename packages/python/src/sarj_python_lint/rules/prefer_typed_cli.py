@@ -169,10 +169,11 @@ class PreferTypedCli(Rule):
         facts = AnnotationOrigins(context)
         if facts.provenance.wildcard or facts.provenance.dynamic_namespace:
             return []
-        raw = _raw_cli_inputs(facts)
+        reads = _argv_reads(facts)
+        raw = _raw_cli_inputs(facts, reads)
         nodes: set[ast.expr | ast.arg] = set(raw)
         commands: set[Function] = _registered_commands(facts) if "typer" in source else set()
-        parses = _hand_parsed_vectors(facts, raw, self.code, commands=commands)
+        parses = _hand_parsed_vectors(facts, reads, raw, self.code, commands=commands)
         for function in commands:
             for argument in ast.iter_child_nodes(function.args):
                 if isinstance(argument, ast.arg) and _untyped_parameter(argument, facts):
@@ -251,16 +252,18 @@ def _typer(raw: object) -> bool:
         return False
 
 
-def _raw_cli_inputs(facts: AnnotationOrigins) -> set[ast.expr]:
-    nodes: set[ast.expr] = set()
-    if "argv" in facts.context.symbol_source:
-        nodes.update(
-            node
-            for node in facts.context.nodes(ast.Attribute, ast.Name)
-            if isinstance(node.ctx, ast.Load)
-            and facts.qualified(node, node) == "sys.argv"
-            and not _retained_argv(node, facts)
-        )
+def _argv_reads(facts: AnnotationOrigins) -> tuple[ast.expr, ...]:
+    if "argv" not in facts.context.symbol_source:
+        return ()
+    return tuple(
+        node
+        for node in facts.context.nodes(ast.Attribute, ast.Name)
+        if isinstance(node.ctx, ast.Load) and facts.qualified(node, node) == "sys.argv"
+    )
+
+
+def _raw_cli_inputs(facts: AnnotationOrigins, reads: tuple[ast.expr, ...]) -> set[ast.expr]:
+    nodes = {node for node in reads if not _retained_argv(node, facts)}
     for call in facts.context.nodes(ast.Call):
         if facts.qualified(call.func, call) in _RAW_PARSERS | _CLICK_COMMANDS:
             nodes.add(call)
@@ -283,18 +286,18 @@ class _ParseEvidence:
 
 
 def _hand_parsed_vectors(
-    facts: AnnotationOrigins, raw: set[ast.expr], code: str, *, commands: set[Function]
+    facts: AnnotationOrigins,
+    reads: tuple[ast.expr, ...],
+    raw: set[ast.expr],
+    code: str,
+    *,
+    commands: set[Function],
 ) -> list[ast.expr]:
     context = facts.context
     tree = context.tree
     if tree is None or "argv" not in context.symbol_source:
         return []
-    reads = {
-        node
-        for node in context.nodes(ast.Attribute, ast.Name)
-        if isinstance(node.ctx, ast.Load) and facts.qualified(node, node) == "sys.argv"
-    }
-    seeds: set[ast.expr] = {node for node in reads & raw if context.suppressions.is_suppressed(node.lineno, code)}
+    seeds = {node for node in reads if node in raw and context.suppressions.is_suppressed(node.lineno, code)}
     vectors: dict[_Scope, set[str]] = {
         scope: set()
         for node in seeds

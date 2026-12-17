@@ -517,6 +517,28 @@ def test_hand_parse_message_names_the_suppression_gap() -> None:
     assert finding.fixes == ()
 
 
+def test_reports_suppressed_hand_parse_and_untyped_command_in_same_file() -> None:
+    source = f"""import sys
+import typer
+
+app = typer.Typer()
+
+@app.command()
+def show(name):
+    print(name)
+
+def legacy(argv: list[str]) -> None:
+    if len(argv) == 1:
+        print(argv[0])
+
+program = sys.argv[0]
+legacy(sys.argv[1:])  {_NOQA}
+"""
+    findings = PreferTypedCli().check(Path("scripts/tool.py"), source)
+
+    assert [finding.line for finding in findings] == [7, 11]
+
+
 @pytest.mark.parametrize(
     "source",
     [
