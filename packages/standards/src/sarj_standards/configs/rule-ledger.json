@@ -681,6 +681,7 @@
       "no-typed-doc-sections",
       "no-unbounded-promise-all-fanout",
       "no-unchecked-numeric-parse",
+      "no-unchecked-user-media-ref",
       "no-unhandled-clipboard-write",
       "no-union-in-comment",
       "no-unlocalized-jsx-attributes",

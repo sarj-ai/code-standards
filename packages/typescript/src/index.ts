@@ -176,6 +176,7 @@ import noTrivialReexportModule from "./rules/no-trivial-reexport-module.js";
 import noTypedDocSections from "./rules/no-typed-doc-sections.js";
 import noUnboundedPromiseAllFanout from "./rules/no-unbounded-promise-all-fanout.js";
 import noUncheckedNumericParse from "./rules/no-unchecked-numeric-parse.js";
+import noUncheckedUserMediaRef from "./rules/no-unchecked-user-media-ref.js";
 import noUnhandledClipboardWrite from "./rules/no-unhandled-clipboard-write.js";
 import noUnionInComment from "./rules/no-union-in-comment.js";
 import noUnlocalizedJsxAttributes from "./rules/no-unlocalized-jsx-attributes.js";
@@ -473,6 +474,7 @@ const RULES = {
   "no-typed-doc-sections": noTypedDocSections,
   "no-unbounded-promise-all-fanout": noUnboundedPromiseAllFanout,
   "no-unchecked-numeric-parse": noUncheckedNumericParse,
+  "no-unchecked-user-media-ref": noUncheckedUserMediaRef,
   "no-unhandled-clipboard-write": noUnhandledClipboardWrite,
   "no-union-in-comment": noUnionInComment,
   "no-unlocalized-jsx-attributes": noUnlocalizedJsxAttributes,

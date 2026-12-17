@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ceab4723297e8f61989480e09118fc530b8255f6f87382b48e125c8246dfafc2",
+  "catalogSha256": "eeb4d0cf2592eb40fb92485d18e820c5939156bcea0026af2fe43e73196ecac8",
   "cliSha256": "eefe92ff62634ff6feaa7b1248907e883667447bd90dacf652163c3170787743",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -12124,6 +12124,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Unchecked parseInt lets NaN propagate when input is malformed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-unchecked-user-media-ref": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "use-recorder.ts",
+              "source": "import { useEffect, useRef } from \"react\";\n\nexport function useRecorder() {\n  const streamRef = useRef<MediaStream | null>(null);\n  const attempt = useRef(0);\n  useEffect(\n    () => () => {\n      attempt.current += 1;\n      for (const track of streamRef.current?.getTracks() ?? []) track.stop();\n    },\n    [],\n  );\n  return async function start() {\n    attempt.current += 1;\n    const mine = attempt.current;\n    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });\n    if (attempt.current !== mine) {\n      for (const track of stream.getTracks()) track.stop();\n      return;\n    }\n    streamRef.current = stream;\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-recorder.ts",
+          "id": "accepts-attempt-token",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Compare an attempt token before storing the stream"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "use-recorder.ts",
+              "source": "import { useEffect, useRef } from \"react\";\n\nexport function useRecorder() {\n  const streamRef = useRef<MediaStream | null>(null);\n  useEffect(\n    () => () => {\n      for (const track of streamRef.current?.getTracks() ?? []) track.stop();\n    },\n    [],\n  );\n  return async function start() {\n    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });\n    streamRef.current = stream;\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-recorder.ts",
+          "id": "rejects-unchecked-late-stream",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Store a late stream after unmount cleanup has run"
         }
       ],
       "optionsSchemaSource": null
