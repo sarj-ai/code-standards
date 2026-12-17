@@ -191,7 +191,7 @@ export default defineRule({
         tsrs = null;
         candidates = [];
         if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
-        tsrs = tsrsServices(context);
+        tsrs = tsrsServices(context)?.forReferencedProject() ?? null;
         const options = tsrs?.compilerOptions;
         return options !== undefined && Boolean(options.strictNullChecks ?? options.strict ?? false);
       },

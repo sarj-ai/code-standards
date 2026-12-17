@@ -129,6 +129,8 @@ interface TsrsProject {
 
 interface TsrsParsedCommandLine {
   readonly options: TsrsCompilerOptions;
+  readonly fileNames: readonly string[];
+  readonly projectReferences?: readonly { readonly path: string }[] | undefined;
   readonly raw?: { readonly references?: readonly { readonly path: string }[] } | undefined;
 }
 
@@ -218,7 +220,12 @@ let failed = false;
 
 // Every typed rule on one file shares one set of services.
 let servicesAst: object | null = null;
-let servicesValue: TsrsServices | null = null;
+interface TsrsProjectServices extends TsrsServices {
+  /** Use the owning referenced project for a file under a solution-only config. */
+  forReferencedProject(): TsrsServices;
+}
+
+let servicesValue: TsrsProjectServices | null = null;
 
 // Standards opts in before loading the plugin. Start the child before Oxlint
 // reserves its large per-thread arenas: Linux can reject a later fork with
@@ -234,7 +241,7 @@ if (process.env["SARJ_TYPE_AWARE"] === "1") {
 }
 
 /** tsrs type services for the current file, or null when off, unavailable, or failed. */
-export function tsrsServices(context: Context): TsrsServices | null {
+export function tsrsServices(context: Context): TsrsProjectServices | null {
   if (failed) return null;
   const sourceCode = context.sourceCode;
   if (sourceCode.ast !== servicesAst) {
@@ -251,7 +258,7 @@ function typeAwareEnabled(context: Context): boolean {
   return settings.sarj?.typeAware !== false && process.env["SARJ_TYPE_AWARE"] !== "0";
 }
 
-function openServices(context: Context): TsrsServices | null {
+function openServices(context: Context): TsrsProjectServices | null {
   try {
     // Null caches "tsrs is not installed", so a missing tsrs is looked up once per run.
     if (modules === undefined) modules = loadTsrs(context.cwd);
@@ -313,9 +320,21 @@ function answers(api: TsrsApi): boolean {
 // Options for a file no tsconfig.json covers.
 const NO_PROJECT_OPTIONS: TsrsCompilerOptions = Object.freeze({ strict: true });
 
-function buildServices(tsrs: TsrsModules, filename: string, sourceCode: SourceCode): TsrsServices {
+function buildServices(tsrs: TsrsModules, filename: string, sourceCode: SourceCode): TsrsProjectServices {
   const config = nearestConfig(dirname(filename));
   const entry = config === null ? null : configEntry(tsrs.api, config);
+  const services = fileServices(tsrs, filename, sourceCode, entry);
+  return {
+    ...services,
+    forReferencedProject() {
+      if (entry === null || entry.fileNames.length !== 0 || entry.projectReferences.length === 0) return services;
+      const owner = solutionProjects(tsrs.api, entry).get(filename);
+      return owner === undefined ? services : fileServices(tsrs, filename, sourceCode, owner);
+    },
+  };
+}
+
+function fileServices(tsrs: TsrsModules, filename: string, sourceCode: SourceCode, entry: ConfigEntry | null): TsrsServices {
   const text = sourceCode.text;
   let file: TsrsFile | null | undefined;
   return {
@@ -353,6 +372,8 @@ function nearestConfig(dir: string): string | null {
 interface ConfigEntry {
   readonly config: string;
   readonly options: TsrsCompilerOptions;
+  readonly fileNames: readonly string[];
+  readonly projectReferences: readonly { readonly path: string }[];
   readonly references: readonly { path: string }[] | undefined;
 }
 
@@ -377,11 +398,37 @@ function configEntry(api: TsrsApi, config: string): ConfigEntry | null {
     entry = parsed === null ? null : {
       config,
       options: parsed.options,
+      fileNames: parsed.fileNames,
+      projectReferences: parsed.projectReferences ?? [],
       references: parsed.raw?.references?.map((reference) => ({ ...reference, path: join(configDir, reference.path) })),
     };
     CONFIGS.set(config, entry);
   }
   return entry;
+}
+
+// Index each solution once so selecting a reference adds no per-file scan.
+const SOLUTION_PROJECTS = new Map<ConfigEntry, ReadonlyMap<string, ConfigEntry>>();
+function solutionProjects(api: TsrsApi, root: ConfigEntry): ReadonlyMap<string, ConfigEntry> {
+  const cached = SOLUTION_PROJECTS.get(root);
+  if (cached !== undefined) return cached;
+  const projects = new Map<string, ConfigEntry>();
+  const queue = [root];
+  const seen = new Set([root.config]);
+  for (const entry of queue) {
+    for (const file of entry.fileNames) {
+      if (!projects.has(file)) projects.set(file, entry);
+    }
+    for (const reference of entry.projectReferences) {
+      const config = reference.path.endsWith(".json") ? reference.path : join(reference.path, "tsconfig.json");
+      if (seen.has(config)) continue;
+      seen.add(config);
+      const child = configEntry(api, config);
+      if (child !== null) queue.push(child);
+    }
+  }
+  SOLUTION_PROJECTS.set(root, projects);
+  return projects;
 }
 
 function openFile(tsrs: TsrsModules, filename: string, text: string, entry: ConfigEntry | null): { program: TsrsProgram; sourceFile: TsrsSourceFile } | null {
