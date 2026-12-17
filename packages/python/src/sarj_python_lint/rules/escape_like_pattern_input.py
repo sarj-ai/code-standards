@@ -90,7 +90,12 @@ class EscapeLikePatternInput(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.tree is None or context.generated or is_test_path(context.path):
+        if (
+            is_test_path(context.path)
+            or ("%" not in context.source and "\\" not in context.source)
+            or context.tree is None
+            or context.generated
+        ):
             return []
         findings: list[Diagnostic] = []
         for pattern in context.nodes(ast.JoinedStr):
