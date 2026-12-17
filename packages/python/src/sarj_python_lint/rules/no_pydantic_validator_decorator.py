@@ -48,7 +48,10 @@ _DERIVED = "This model validator checks a stored field against a value the model
 _UNIQUE = "This validator rejects duplicates; name the unique collection once as a module-level Annotated type and reuse it, or key the items in a mapping when one attribute identifies them (a frozenset field drops duplicates silently and loses order)."
 _SELECTION = "This model validator allows an optional field only for some values of another field; declare it required on the variant model for that value and accept the discriminated union."
 _STRICT = "This before validator rebuilds an enum, UUID or similar value from a string; strict models already accept those strings from JSON, so validate wire data with model_validate_json, or convert where the raw value is read, and drop the hook."
-_NON_BLANK = "This field validator rejects blank text; annotate the field with one shared alias such as `NonEmptyStr = Annotated[str, StringConstraints(pattern=r'\\S')]`, adding strip_whitespace=True only when trimming is intended."
+_NON_BLANK = (
+    "This field validator rejects blank text. For a shared alias that preserves str.strip() whitespace, "
+    "use StringConstraints(pattern=re.compile(r'\\S')). Add strip_whitespace=True only when trimming is intended."
+)
 _BOUND = "This validator checks a numeric or length bound on one field; use PositiveInt, NonNegativeInt, Field(ge=..., le=...) or StringConstraints(min_length=..., max_length=...) so the schema states the bound."
 _CLOSED = "This field validator admits a fixed set of values; type the field as a Literal or a StrEnum instead."
 _REWRITE = "This model validator rewrites fields instead of rejecting input, so the model holds something other than what it was given; normalize where the raw value is read, or expose the computed value as a plain property."
@@ -84,8 +87,8 @@ _BAD = (
     "        if not response.strip():\n            raise ValueError('A response is required')\n        return response\n"
 )
 _GOOD = (
-    "from typing import Annotated\n\nfrom pydantic import BaseModel, Field, StringConstraints\n\n"
-    "NonEmptyStr = Annotated[str, StringConstraints(pattern=r'\\S')]\n\n"
+    "import re\nfrom typing import Annotated\n\nfrom pydantic import BaseModel, Field, StringConstraints\n\n"
+    "NonEmptyStr = Annotated[str, StringConstraints(pattern=re.compile(r'\\S'))]\n\n"
     "class PostTurnMapping(BaseModel):\n    response: Annotated[NonEmptyStr, Field(max_length=500)]\n"
 )
 _BOUND_BAD = (

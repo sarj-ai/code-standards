@@ -69,6 +69,10 @@ _EXCEPTION_PROPAGATION_FINGERPRINT_ANCHOR = (
     "This handler only copies the caught message into a generic error; review letting the original "
     "exception propagate while preserving intentional boundary contracts."
 )
+_NON_BLANK_VALIDATOR_FINGERPRINT_ANCHOR = (
+    "This field validator rejects blank text; annotate the field with one shared alias such as "
+    "`NonEmptyStr = Annotated[str, StringConstraints(pattern=r'\\S')]`, adding strip_whitespace=True only when trimming is intended."
+)
 _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR = "Keep agent instructions within 1,000 words."
 _LINE_REFERENCE = re.compile(r"(\bline |\.(?:py|[cm]?tsx?):)\d+")
 _LINE_REFERENCE_RULES = frozenset(
@@ -379,6 +383,12 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
         return _POST_CREATE_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "prefer-exception-propagation":
         return _EXCEPTION_PROPAGATION_FINGERPRINT_ANCHOR
+    if (
+        diagnostic.source == "sarj-python-lint"
+        and diagnostic.rule_id == "no-pydantic-validator-decorator"
+        and diagnostic.message.startswith("This field validator rejects blank text.")
+    ):
+        return _NON_BLANK_VALIDATOR_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-text-lint" and diagnostic.rule_id == "agent-instruction-budget":
         return _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-empty-string-absence-default":
