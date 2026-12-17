@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e7ce57d657c7c7f422e25b4703740f4b7e0a0d3c25934536ca21af6ffa9461d3",
-  "cliSha256": "87268f5d014f22037ca8f3948763a6af13db2bb77845ac1a8efa491f4035309f",
+  "catalogSha256": "2016f74fc834263ecc74ba30585193f46db20364e103283a877302c2fc812510",
+  "cliSha256": "8ea28438b8e1813cd139deb58708e384e97eaf17c0b794e0b460b2bc5ddd4ff5",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -11278,6 +11278,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"debounceFunctions\": {\n      \"description\": \"Names of debounce or throttle helpers whose first argument runs later.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-state-update-before-transition-await": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "send-button.tsx",
+              "source": "import { useState, useTransition } from \"react\";\n\nexport function SendButton({ send }: { send: () => Promise<string> }) {\n  const [result, setResult] = useState<string | null>(null);\n  const [isPending, startTransition] = useTransition();\n  const submit = () => {\n    setResult(null);\n    startTransition(async () => {\n      setResult(await send());\n    });\n  };\n  return (\n    <button disabled={isPending} onClick={submit}>\n      {result ?? \"Send\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "send-button.tsx",
+          "id": "accepts-reset-before-transition",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Reset before starting the Transition"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "send-button.tsx",
+              "source": "import { useState, useTransition } from \"react\";\n\nexport function SendButton({ send }: { send: () => Promise<string> }) {\n  const [result, setResult] = useState<string | null>(null);\n  const [isPending, startTransition] = useTransition();\n  const submit = () => {\n    startTransition(async () => {\n      setResult(null);\n      setResult(await send());\n    });\n  };\n  return (\n    <button disabled={isPending} onClick={submit}>\n      {result ?? \"Send\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "send-button.tsx",
+          "id": "rejects-reset-inside-action",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reset inside the Action before its first await"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-static-inline-style": {
       "examples": [
