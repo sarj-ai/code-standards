@@ -149,30 +149,44 @@ export function childrenNameStatus(
   source: SourceCode,
   iconModules: readonly string[],
 ): NameStatus {
-  const iconModuleSet = new Set(iconModules);
-  const states = children.map((child): NameStatus => {
-    if (child.type === "JSXText") return child.value.trim() === "" ? "empty" : "named";
-    if (child.type === "JSXExpressionContainer") {
-      const text = staticText(child);
-      return textNameStatus(text);
-    }
-    if (child.type === "JSXFragment") return childrenNameStatus(child.children, source, iconModules);
-    if (child.type !== "JSXElement") return "unknown";
-    const opening = child.openingElement;
-    if (isHidden(opening, source)) return "empty";
-    const imported = importedComponent(opening.name, source);
-    const intrinsic = opening.name.type === "JSXIdentifier" && /^[a-z]/u.test(opening.name.name);
-    if (!intrinsic && (imported === null || !iconModuleSet.has(imported.module))) return "unknown";
-    const named = attributeNameStatus(opening);
-    if (named !== "empty") return named;
-    if (opening.name.type === "JSXIdentifier" && opening.name.name === "img") {
-      const alt = attributeText(opening, "alt");
-      return textNameStatus(alt);
-    }
-    return childrenNameStatus(child.children, source, iconModules);
-  });
+  return combinedNameStatus(children, source, new Set(iconModules));
+}
+
+function combinedNameStatus(
+  children: readonly Node[],
+  source: SourceCode,
+  iconModules: ReadonlySet<string>,
+): NameStatus {
+  const states = children.map((child) => childNameStatus(child, source, iconModules));
   if (states.includes("named")) return "named";
   return states.includes("unknown") ? "unknown" : "empty";
+}
+
+function childNameStatus(child: Node, source: SourceCode, iconModules: ReadonlySet<string>): NameStatus {
+  if (child.type === "JSXText") return child.value.trim() === "" ? "empty" : "named";
+  if (child.type === "JSXExpressionContainer") return childNameStatus(child.expression, source, iconModules);
+  const text = staticText(child);
+  if (text !== null) return textNameStatus(text);
+  child = unwrapExpression(child);
+  // Both rendered states must agree; a mixed conditional stays unknown.
+  if (child.type === "ConditionalExpression") {
+    const consequent = childNameStatus(child.consequent, source, iconModules);
+    return consequent === childNameStatus(child.alternate, source, iconModules) ? consequent : "unknown";
+  }
+  if (child.type === "JSXFragment") return combinedNameStatus(child.children, source, iconModules);
+  if (child.type !== "JSXElement") return "unknown";
+  const opening = child.openingElement;
+  if (isHidden(opening, source)) return "empty";
+  const imported = importedComponent(opening.name, source);
+  const intrinsic = opening.name.type === "JSXIdentifier" && /^[a-z]/u.test(opening.name.name);
+  if (!intrinsic && (imported === null || !iconModules.has(imported.module))) return "unknown";
+  const named = attributeNameStatus(opening);
+  if (named !== "empty") return named;
+  if (opening.name.type === "JSXIdentifier" && opening.name.name === "img") {
+    const alt = attributeText(opening, "alt");
+    return textNameStatus(alt);
+  }
+  return combinedNameStatus(child.children, source, iconModules);
 }
 
 export function isPassedAsProp(node: ESTree.JSXElement, source: SourceCode): boolean {
