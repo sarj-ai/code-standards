@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -22,7 +23,7 @@ from sarj_python_lint.rules._tag_dependent_constructions import tag_dependent_re
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Iterator, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -314,7 +315,7 @@ def _until_rebound(statements: Sequence[ast.stmt], receiver: str) -> list[ast.st
     return collected
 
 
-def _terminates(body: list[ast.stmt]) -> bool:
+def _terminates(body: Sequence[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], _EXITS)
 
 
@@ -416,7 +417,7 @@ def _terms(test: ast.expr, operator: type[ast.boolop]) -> list[ast.expr]:
             return [test]
 
 
-def _raises(body: list[ast.stmt]) -> bool:
+def _raises(body: Sequence[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], ast.Raise)
 
 
@@ -740,7 +741,7 @@ def _method_self_assignments(method: ast.FunctionDef | ast.AsyncFunctionDef) -> 
 
 def _self_conjunction_checks(
     body: Sequence[ast.stmt],
-    state_domains: dict[str, _StateDomain],
+    state_domains: Mapping[str, _StateDomain],
     nullable_fields: Mapping[str, str],
     contracts: DeclaredContracts,
 ) -> Iterator[_Finding]:
@@ -754,7 +755,7 @@ def _self_conjunction_checks(
 
 def _conjunction_findings(
     terms: Sequence[ast.expr],
-    state_domains: dict[str, _StateDomain],
+    state_domains: Mapping[str, _StateDomain],
     nullable_fields: Mapping[str, str],
     contracts: DeclaredContracts,
 ) -> Iterator[_Finding]:

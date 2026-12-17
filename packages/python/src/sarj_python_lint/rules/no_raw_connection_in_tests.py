@@ -174,7 +174,7 @@ def _connection_diagnostics(
 
 
 def _raw_connections(
-    scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, nodes: list[ast.AST], names: frozenset[str]
+    scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef, nodes: Sequence[ast.AST], names: frozenset[str]
 ) -> list[ast.Call]:
     return [
         node

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -287,7 +288,7 @@ def _raise_template(statement: ast.Raise, facts: AnnotationOrigins) -> str:
     return ast.dump(argument, include_attributes=False)
 
 
-def _message(function: Function, matches: set[str], all_messages: dict[str, set[str]]) -> str:
+def _message(function: Function, matches: Collection[str], all_messages: Mapping[str, set[str]]) -> str:
     count = sum(len(all_messages[error]) for error in matches)
     exceptions = " or ".join(sorted(matches))
     exits = "one rejection" if count == 1 else f"{count} distinct rejections"

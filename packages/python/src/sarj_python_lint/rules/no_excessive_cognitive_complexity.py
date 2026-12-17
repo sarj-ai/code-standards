@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import deque
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -120,7 +121,7 @@ class _Complexity:
                     self.visit_else(node.orelse, nesting)
                     return
 
-    def visit_else(self, body: list[ast.stmt], nesting: int) -> None:
+    def visit_else(self, body: Sequence[ast.stmt], nesting: int) -> None:
         if body:
             self.add(body[0], 0, "else")
             self.visit_all(body, nesting + 1)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Collection, Sequence
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
@@ -178,7 +179,7 @@ class NamedRecordAtBoundaries(Rule):
         return sorted(diags, key=lambda diagnostic: (diagnostic.line, diagnostic.col, diagnostic.message))
 
     def _abstract_contract_findings(
-        self, context: PythonFileContext, tree: ast.Module, shadowed: set[int]
+        self, context: PythonFileContext, tree: ast.Module, shadowed: Collection[int]
     ) -> Iterator[Diagnostic]:
         classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
         subclasses = _direct_subclasses(classes)
@@ -193,7 +194,7 @@ class NamedRecordAtBoundaries(Rule):
                     yield finding
 
     def _abstract_diagnostic(
-        self, context: PythonFileContext, owner: ast.ClassDef, node: Function, implementations: list[ast.ClassDef]
+        self, context: PythonFileContext, owner: ast.ClassDef, node: Function, implementations: Sequence[ast.ClassDef]
     ) -> Diagnostic | None:
         if is_suppressed(context.source_lines, node.lineno, self.code):
             return None
@@ -225,7 +226,7 @@ def _base_expression(node: ast.expr) -> ast.expr:
     return node.value if isinstance(node, ast.Subscript) else node
 
 
-def _direct_subclasses(classes: list[ast.ClassDef]) -> dict[str, list[ast.ClassDef]]:
+def _direct_subclasses(classes: Sequence[ast.ClassDef]) -> dict[str, list[ast.ClassDef]]:
     subclasses: dict[str, list[ast.ClassDef]] = {}
     for owner in classes:
         for base in owner.bases:
@@ -235,7 +236,7 @@ def _direct_subclasses(classes: list[ast.ClassDef]) -> dict[str, list[ast.ClassD
     return subclasses
 
 
-def _abstract_methods(owner: ast.ClassDef, context: PythonFileContext, shadowed: set[int]) -> Iterator[Function]:
+def _abstract_methods(owner: ast.ClassDef, context: PythonFileContext, shadowed: Collection[int]) -> Iterator[Function]:
     imports = context.annotation_semantics.imports
     protocol = any(_is_typing_type(_base_expression(base), imports, "Protocol") for base in owner.bases)
     bindings = context.binding_inventory.bindings.get(owner, {})
@@ -272,7 +273,7 @@ def _is_stub(node: Function) -> bool:
 
 def _implementation_records(
     context: PythonFileContext,
-    implementations: list[ast.ClassDef],
+    implementations: Sequence[ast.ClassDef],
     name: str,
 ) -> dict[str, frozenset[str]]:
     records: dict[str, frozenset[str]] = {}

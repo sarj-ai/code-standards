@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Sequence
 from itertools import combinations
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -27,7 +28,7 @@ from sarj_python_lint.rules._state_machine_ast import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Iterator, Mapping, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -533,7 +534,7 @@ def _class_finding(cls: ast.ClassDef) -> _Finding | None:
     return min(findings, key=lambda item: (item.node.lineno, item.node.col_offset), default=None)
 
 
-def _slot_pair_findings(cls: ast.ClassDef, methods: Sequence[_Method], others: list[_Method]) -> Iterator[_Finding]:
+def _slot_pair_findings(cls: ast.ClassDef, methods: Sequence[_Method], others: Sequence[_Method]) -> Iterator[_Finding]:
     slots = _none_slots(cls, methods)
     if len(slots) < _PAIR:
         return
@@ -560,7 +561,7 @@ def _slot_pair_findings(cls: ast.ClassDef, methods: Sequence[_Method], others: l
             )
 
 
-def _first_population(methods: list[_Method], pair: frozenset[str]) -> ast.expr | None:
+def _first_population(methods: Sequence[_Method], pair: frozenset[str]) -> ast.expr | None:
     values = [
         write.value for write in _block_writes(methods, pair) if write.value is not None and not is_none(write.value)
     ]

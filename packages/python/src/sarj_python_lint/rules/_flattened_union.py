@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -22,7 +23,7 @@ _MIN_VARIANTS = 2
 class _Union:
     name: str
     tag: str
-    variants: dict[str, dict[str, ast.expr]]
+    variants: Mapping[str, dict[str, ast.expr]]
 
 
 def flattened_union_diagnostics(context: PythonFileContext, code: str) -> list[Diagnostic]:
@@ -44,9 +45,9 @@ def flattened_union_diagnostics(context: PythonFileContext, code: str) -> list[D
 
 def _flattening(
     name: str,
-    fields: dict[str, ast.expr],
-    unions: list[_Union],
-    laundered: dict[str, set[str]],
+    fields: Mapping[str, ast.expr],
+    unions: Sequence[_Union],
+    laundered: Mapping[str, set[str]],
     context: PythonFileContext,
 ) -> str | None:
     for union in unions:
@@ -69,7 +70,7 @@ def _message(name: str, union: _Union, field: str, *, laundered: bool) -> str:
     )
 
 
-def _laundered(tree: ast.Module, unions: set[str]) -> dict[str, set[str]]:
+def _laundered(tree: ast.Module, unions: Collection[str]) -> dict[str, set[str]]:
     returns = {
         node.name: node.returns.id
         for node in tree.body
@@ -86,7 +87,7 @@ def _laundered(tree: ast.Module, unions: set[str]) -> dict[str, set[str]]:
 
 
 def _validated(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, typed: dict[str, str], returns: dict[str, str]
+    function: ast.FunctionDef | ast.AsyncFunctionDef, typed: Mapping[str, str], returns: Mapping[str, str]
 ) -> Iterator[tuple[str, str]]:
     for node in ast.walk(function):
         match node:
@@ -109,7 +110,7 @@ def _dumped(payload: ast.expr) -> list[ast.expr]:
 
 
 def _typed_names(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, unions: set[str], returns: dict[str, str]
+    function: ast.FunctionDef | ast.AsyncFunctionDef, unions: Collection[str], returns: Mapping[str, str]
 ) -> dict[str, str]:
     arguments = function.args
     typed = {
@@ -130,7 +131,7 @@ def _typed_names(
     return typed
 
 
-def _source_union(source: ast.expr, typed: dict[str, str], returns: dict[str, str]) -> str | None:
+def _source_union(source: ast.expr, typed: Mapping[str, str], returns: Mapping[str, str]) -> str | None:
     match source:
         case ast.Call(func=ast.Name(id=producer)):
             return returns.get(producer)
@@ -140,7 +141,7 @@ def _source_union(source: ast.expr, typed: dict[str, str], returns: dict[str, st
             return None
 
 
-def _dependent_field(fields: dict[str, ast.expr], union: _Union, context: PythonFileContext) -> str | None:
+def _dependent_field(fields: Mapping[str, ast.expr], union: _Union, context: PythonFileContext) -> str | None:
     for field, annotation in fields.items():
         owners = [members[field] for members in union.variants.values() if field in members]
         if (
@@ -164,7 +165,7 @@ def _fields(model: ast.ClassDef) -> dict[str, ast.expr]:
 
 
 def _declared_union(
-    node: ast.stmt, classes: dict[str, dict[str, ast.expr]], context: PythonFileContext
+    node: ast.stmt, classes: Mapping[str, dict[str, ast.expr]], context: PythonFileContext
 ) -> _Union | None:
     match node:
         case (
@@ -245,7 +246,7 @@ def _discriminator(metadata: ast.expr, context: PythonFileContext) -> str | None
             return None
 
 
-def _all_literal(field: str, variants: dict[str, dict[str, ast.expr]], context: PythonFileContext) -> bool:
+def _all_literal(field: str, variants: Mapping[str, dict[str, ast.expr]], context: PythonFileContext) -> bool:
     return all(
         isinstance(annotation := members.get(field), ast.Subscript)
         and context.imports.resolves(annotation.value, sources=TYPING_SOURCES, symbol="Literal")

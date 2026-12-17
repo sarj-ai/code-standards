@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Collection
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
@@ -172,7 +173,7 @@ def pattern_match_signal(sql: str) -> str | None:
     return None
 
 
-def _ends_operand(token: Token, operand_starts: set[TokenType]) -> bool:
+def _ends_operand(token: Token, operand_starts: Collection[TokenType]) -> bool:
     from sqlglot.tokenizer_core import TokenType  # ruff: ignore[import-outside-top-level] -- paired with the lazy tokenizer.
 
     if token.token_type in operand_starts:

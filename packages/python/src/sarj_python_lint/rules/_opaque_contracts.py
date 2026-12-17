@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, final
@@ -24,7 +25,7 @@ from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingSha
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -1349,7 +1350,7 @@ def _preceding_conditions(node: ast.stmt, parent: ast.AST) -> Iterator[tuple[ast
                 pass
 
 
-def _terminates(body: list[ast.stmt]) -> bool:
+def _terminates(body: Sequence[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], ast.Return | ast.Raise)
 
 

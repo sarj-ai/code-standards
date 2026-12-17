@@ -1,5 +1,6 @@
 import ast
 from bisect import bisect_left
+from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, final, override
@@ -20,7 +21,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Iterator, Mapping, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -1442,7 +1443,7 @@ def _if_assigned_non_none_key(stmt: ast.If, orelse_mutated: frozenset[_ExprKey])
     return single.key
 
 
-def _orelse_invalidates_key(orelse: list[ast.stmt], key: _ExprKey, orelse_mutated: frozenset[_ExprKey]) -> bool:
+def _orelse_invalidates_key(orelse: Sequence[ast.stmt], key: _ExprKey, orelse_mutated: frozenset[_ExprKey]) -> bool:
     return bool(orelse) and not _stmt_always_exits(orelse) and _key_affected(key, orelse_mutated)
 
 

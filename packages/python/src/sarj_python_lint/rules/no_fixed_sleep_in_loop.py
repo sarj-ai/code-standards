@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, NamedTuple, final, override
@@ -21,8 +22,6 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -183,10 +182,10 @@ def _duration(call: ast.Call) -> ast.expr | None:
     return next((keyword.value for keyword in call.keywords if keyword.arg in _DURATION_KEYWORDS), None)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _ModuleConstants:
-    seconds: dict[str, float]
-    schedules: set[str]
+    seconds: Mapping[str, float]
+    schedules: frozenset[str]
 
 
 def _module_constants(context: PythonFileContext) -> _ModuleConstants:
@@ -194,13 +193,13 @@ def _module_constants(context: PythonFileContext) -> _ModuleConstants:
     constants = {
         name: seconds for name, value in assignments.items() if (seconds := _folded_seconds(value, {})) is not None
     }
-    schedules = {
+    schedules = frozenset(
         name
         for name, value in assignments.items()
         if isinstance(value, ast.Tuple)
         and value.elts
         and all((seconds := _folded_seconds(element, {})) is not None and seconds > 0 for element in value.elts)
-    }
+    )
     return _ModuleConstants(constants, schedules)
 
 

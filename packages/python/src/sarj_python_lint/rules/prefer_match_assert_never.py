@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 from itertools import chain
@@ -63,7 +64,7 @@ class _EnumComparison(NamedTuple):
 class _EnumChain:
     target: ast.expr
     coverage: _EnumCoverage
-    branches: list[ast.If]
+    branches: tuple[ast.If, ...]
 
 
 class _Binding(NamedTuple):
@@ -371,7 +372,7 @@ def _annotated_local_enum(
     return enum_name
 
 
-def _scope_bindings(statements: list[ast.stmt]) -> list[_Binding]:
+def _scope_bindings(statements: Sequence[ast.stmt]) -> list[_Binding]:
     bindings: list[_Binding] = []
 
     def visit(node: ast.AST) -> None:
@@ -455,11 +456,11 @@ def _is_catch_all(pattern: ast.pattern) -> bool:
             return False
 
 
-def _is_assignment_only(body: list[ast.stmt]) -> bool:
+def _is_assignment_only(body: Sequence[ast.stmt]) -> bool:
     return all(isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign)) for stmt in body)
 
 
-def _is_silent_body(body: list[ast.stmt]) -> bool:
+def _is_silent_body(body: Sequence[ast.stmt]) -> bool:
     if len(body) != 1:
         return False
     statement = body[0]
@@ -540,7 +541,7 @@ def _enum_chain(head: ast.If, lookup: _EnumLookup, *, elif_only: bool = False) -
             return None
         branches.append(child)
         covered.update(parsed.coverage.covered)
-    return _EnumChain(first.target, _EnumCoverage(domain, frozenset(covered)), branches)
+    return _EnumChain(first.target, _EnumCoverage(domain, frozenset(covered)), tuple(branches))
 
 
 def _defaulting_error(
@@ -642,7 +643,7 @@ def _part_of_elif_chain(node: ast.If, context: PythonFileContext) -> bool:
     return isinstance(parent, ast.If) and parent.orelse == [node] and parent.col_offset == node.col_offset
 
 
-def _is_bool_return_body(body: list[ast.stmt]) -> bool:
+def _is_bool_return_body(body: Sequence[ast.stmt]) -> bool:
     return (
         len(body) == 1
         and isinstance(body[0], ast.Return)
@@ -732,7 +733,7 @@ def _pattern_classes(pattern: ast.pattern, *, bare: bool = False) -> Iterator[as
 
 
 def _unnamed_union_members(
-    node: ast.Match, patterns: list[ast.expr | None], context: PythonFileContext, contracts: DeclaredContracts
+    node: ast.Match, patterns: Sequence[ast.expr | None], context: PythonFileContext, contracts: DeclaredContracts
 ) -> list[str]:
     annotations = _subject_annotations(node.subject, context, contracts, anchor=node)
     if not annotations:
@@ -896,7 +897,7 @@ def _unwrap_none_conditional(value: ast.expr) -> ast.expr:
 
 
 def _resolve_field_chain(
-    annotations: list[DeclaredAnnotation], fields: list[str], contracts: DeclaredContracts
+    annotations: list[DeclaredAnnotation], fields: Sequence[str], contracts: DeclaredContracts
 ) -> list[DeclaredAnnotation]:
     current = annotations
     for field in fields:

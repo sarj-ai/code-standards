@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict, deque
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -424,7 +425,7 @@ def _collaborator_fields(
     return _RetainedCollaborators(frozenset(fields), frozenset(typed_fields))
 
 
-def _is_value_parameter(annotation: ast.expr | None, imports: ImportIndex, value_names: set[str]) -> bool:
+def _is_value_parameter(annotation: ast.expr | None, imports: ImportIndex, value_names: Collection[str]) -> bool:
     name = annotation_tail(annotation)
     if name in value_names:
         return True
@@ -467,8 +468,8 @@ def operations_for_fields(
 
 
 def _reachable_public_operations(
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef],
-    callers: dict[str, set[str]],
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
+    callers: Mapping[str, set[str]],
     reaches_collaborator: set[str],
 ) -> frozenset[str]:
     pending = deque(reaches_collaborator)
@@ -515,7 +516,7 @@ class _CollaboratorCalls(ast.NodeVisitor):
             self.invalidated = True
         self.generic_visit(node)
 
-    def visit_statements(self, statements: list[ast.stmt]) -> bool:
+    def visit_statements(self, statements: Sequence[ast.stmt]) -> bool:
         for statement in statements:
             if isinstance(statement, ast.If):
                 self.visit(statement.test)
@@ -675,7 +676,7 @@ def _http_boundary_call(node: ast.Call, context: PythonFileContext | None) -> bo
     )
 
 
-def _known_decorators(decorators: list[ast.expr], imports: ImportIndex) -> bool:
+def _known_decorators(decorators: Sequence[ast.expr], imports: ImportIndex) -> bool:
     return all(
         imports.resolved_symbol(decorator, sources=TYPING_SOURCES) in {"final", "override", "runtime_checkable"}
         or imports.resolves(decorator, sources=ABC_SOURCES, symbol="abstractmethod")
@@ -743,7 +744,7 @@ def _contract_status(
 
 def _resolve_base(
     base: ast.expr,
-    classes: dict[str, ast.ClassDef],
+    classes: Mapping[str, ast.ClassDef],
     imports: ImportIndex,
     project: ProjectIndexSet | None,
     unit: SourceUnit | None,

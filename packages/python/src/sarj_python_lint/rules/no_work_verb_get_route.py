@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -112,5 +113,5 @@ class NoWorkVerbGetRoute(Rule):
         ]
 
 
-def _is_work_segment(words: list[str]) -> bool:
+def _is_work_segment(words: Sequence[str]) -> bool:
     return bool(words) and words[0] in _WORK_VERBS and not (len(words) > 1 and words[-1] in _READ_NOUNS)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, ClassVar, final, override
@@ -226,7 +227,7 @@ class _TaskObservation:
                 pending.extend(successors)
         return True
 
-    def _ruff_owned(self, slots: list[_Slot]) -> bool:
+    def _ruff_owned(self, slots: Sequence[_Slot]) -> bool:
         return all(
             slot.kind is _Kind.TASK
             and isinstance(slot.owner, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Collection, Sequence
 import sys
 from typing import TYPE_CHECKING, final, override
 
@@ -196,7 +197,7 @@ def _state_fields(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
 
 def _retained_collaborator(
     constructor: ast.FunctionDef | ast.AsyncFunctionDef,
-    methods: list[ast.FunctionDef | ast.AsyncFunctionDef],
+    methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
     context: PythonFileContext,
 ) -> bool:
     arguments = [*constructor.args.posonlyargs, *constructor.args.args]
@@ -224,7 +225,7 @@ def _external_annotation(annotation: ast.expr, facts: AnnotationOrigins, context
 
 
 def _stored_arguments(
-    constructor: ast.FunctionDef | ast.AsyncFunctionDef, imported: set[str], instance: str
+    constructor: ast.FunctionDef | ast.AsyncFunctionDef, imported: Collection[str], instance: str
 ) -> set[str]:
     retained: set[str] = set()
     for node in _own_nodes(constructor):
@@ -246,7 +247,7 @@ def _stored_arguments(
     return retained
 
 
-def _reads_retained(method: ast.FunctionDef | ast.AsyncFunctionDef, retained: set[str], instance: str) -> bool:
+def _reads_retained(method: ast.FunctionDef | ast.AsyncFunctionDef, retained: Collection[str], instance: str) -> bool:
     return any(
         isinstance(node, ast.Attribute)
         and isinstance(node.ctx, ast.Load)
