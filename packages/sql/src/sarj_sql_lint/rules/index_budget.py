@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import Counter
 from typing import TYPE_CHECKING, final, override
 
@@ -13,6 +14,7 @@ from sarj_sql_lint.rule_base import (
     RuleCategory,
     RuleDocumentation,
     RuleExample,
+    dbmate_section_boundaries,
 )
 from sarj_sql_lint.rules._index_analysis import IndexDefinition, IndexSignature, authored_indexes, index_namespace_key
 
@@ -47,6 +49,7 @@ class IndexBudget(Rule):
         limitations=(
             "Only authored production migrations are checked; tests, dumps, fixtures, and recognized generator-owned migrations are excluded.",
             "Duplicate index shapes and same-name replacement statements do not consume this budget; SARJ117 reports structural duplicates.",
+            "Indexes in a dbmate migrate:down section restore rollback state and do not consume this budget.",
             "Index declarations inside dollar-quoted stored or anonymous program bodies are not inferred.",
             "The policy budgets distinct explicit index definitions in one file; it does not dereference query or EXPLAIN links, estimate workload selectivity, or reconstruct fleet-wide index state.",
             "Comment-based index justifications do not waive the budget. The historical rule ID is retained for configuration compatibility.",
@@ -81,7 +84,7 @@ class IndexBudget(Rule):
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         source = mask_copy_input(source)
-        indexes = authored_indexes(path, source)
+        indexes = _apply_indexes(source, authored_indexes(path, source))
         table_positions: Counter[str] = Counter()
         findings: list[Diagnostic] = []
         distinct_indexes = _distinct_indexes(indexes)
@@ -110,6 +113,19 @@ class IndexBudget(Rule):
                 )
             )
         return findings
+
+
+def _apply_indexes(source: str, indexes: tuple[IndexDefinition, ...]) -> tuple[IndexDefinition, ...]:
+    if not indexes or "migrate:down" not in source:
+        return indexes
+    boundaries = dbmate_section_boundaries(source)
+    starts = [offset for offset, _ in boundaries]
+    sections = [directive.group("section") for _, directive in boundaries]
+    return tuple(
+        index
+        for index in indexes
+        if (position := bisect_right(starts, index.start) - 1) < 0 or sections[position] != "down"
+    )
 
 
 def _distinct_indexes(indexes: tuple[IndexDefinition, ...]) -> list[IndexDefinition]:
