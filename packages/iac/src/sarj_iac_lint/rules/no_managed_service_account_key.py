@@ -13,6 +13,7 @@ from sarj_iac_lint.rule_base import (
     RuleExample,
 )
 from sarj_iac_lint.rules._literal_policy import balanced_blocks
+from sarj_iac_lint.terraform import terraform_blocks
 
 
 if TYPE_CHECKING:
@@ -31,7 +32,7 @@ class NoManagedServiceAccountKey(Rule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only google_service_account_key resource blocks in .tf files are checked; data sources are allowed.",
+            "Checks google_service_account_key resource blocks in .tf and .tf.json files. Data sources are allowed.",
         ),
         examples={
             example_id: RuleExample(
@@ -64,10 +65,11 @@ class NoManagedServiceAccountKey(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if path.suffix.lower() != ".tf":
+        is_json = path.name.endswith(".tf.json")
+        if path.suffix.lower() != ".tf" and not is_json:
             return []
         try:
-            top = balanced_blocks(source)
+            top = terraform_blocks(path, source) if is_json else balanced_blocks(source)
         except ValueError:
             return []
         return [
