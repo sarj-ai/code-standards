@@ -3,7 +3,9 @@ set -euo pipefail
 
 "$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --redact --no-banner
 log_opts=--all
-if [[ "${EVENT_NAME:-}" == pull_request && "${BASE_SHA:-}" =~ ^[0-9a-f]{40}$ && "${HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
-  log_opts="$(git merge-base "$BASE_SHA" "$HEAD_SHA")..$HEAD_SHA"
+pr_base=${GITLEAKS_PR_BASE:-}
+pr_head=${GITLEAKS_PR_HEAD:-}
+if [[ "$pr_base" =~ ^[0-9a-f]{40}$ && "$pr_head" =~ ^[0-9a-f]{40}$ ]] && fork=$(git merge-base "$pr_base" "$pr_head" 2>/dev/null); then
+  log_opts="$fork..$pr_head"
 fi
 "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner --log-opts="$log_opts"
