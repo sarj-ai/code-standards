@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
@@ -125,6 +126,14 @@ def test_public_examples(example: RuleExample) -> None:
 @pytest.mark.parametrize("path", ["app/records.py", "tests/conftest.py", "vendor/tests/test_records.py"])
 def test_non_owned_paths(path: str) -> None:
     assert RedundantTestConstructorForwarder().check(Path(path), _BASE) == []
+
+
+def test_helper_with_default_skips_binding_analysis() -> None:
+    source = _BASE.replace("value: str) ->", "value: str = 'item') ->")
+    context = PythonFileContext(Path("tests/test_record.py"), source)
+
+    assert RedundantTestConstructorForwarder().check_context(context) == []
+    assert "resource_provenance" not in vars(context)
 
 
 def test_fresh_process_cli_loads_registry() -> None:
