@@ -763,11 +763,11 @@ def _count_domain(name: str, default: ast.expr | None) -> bool:
     )
 
 
-def _unsigned_name(tokens: list[str]) -> bool:
+def _unsigned_name(tokens: Sequence[str]) -> bool:
     return "id" not in tokens and _SIGNED_TOKENS.isdisjoint(tokens) and _TEMPORAL_TOKENS.isdisjoint(tokens)
 
 
-def _magnitude_name(tokens: list[str]) -> bool:
+def _magnitude_name(tokens: Sequence[str]) -> bool:
     return tokens[-1] in _MAGNITUDE_UNITS and _INSTANT_TOKENS.isdisjoint(tokens[:-1])
 
 

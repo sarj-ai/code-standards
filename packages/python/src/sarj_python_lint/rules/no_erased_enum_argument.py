@@ -379,6 +379,9 @@ class _ArgumentResolver(ClassResolver):
         return self._str_typed(argument)
 
     def _str_typed(self, argument: ast.expr) -> bool:
+        return (declared := self.declared(argument)) is not None and _str_annotation(*declared)
+
+    def declared(self, argument: ast.expr) -> tuple[ast.expr, AnnotationOrigins] | None:
         annotation: ast.expr | None = None
         facts = self.local
         match argument:
@@ -400,7 +403,7 @@ class _ArgumentResolver(ClassResolver):
                 annotation, facts = _class_field(model.node, field), model.facts
             case _:
                 pass
-        return annotation is not None and _str_annotation(annotation, facts)
+        return None if annotation is None else (annotation, facts)
 
     def _own_method(self, call: ast.Call) -> _Function | None:
         match call.func:
