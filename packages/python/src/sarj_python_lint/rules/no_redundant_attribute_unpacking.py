@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._binding_inventory import enclosing_scope
 
 
 if TYPE_CHECKING:
@@ -43,6 +44,7 @@ class NoRedundantAttributeUnpacking(Rule):
         limitations=(
             "Reports unconditional tuple/list assignments directly in function bodies only when every element aliases an identically named attribute of the same simple receiver and no target rebinds that receiver.",
             "Conditional/loop/context-manager aliases can normalize branch results or preserve resource scopes and are excluded. Renamed attributes, mixed receivers, nested unpacking, calls, module/class bindings, generated source and malformed source are excluded.",
+            "Assignments to global or nonlocal names write outside the function and are excluded.",
             "This is an organization style policy. A retained snapshot can be meaningful when the aggregate changes; preserve that contract with an explained exact-code exception. No autofix or claim of behavioral equivalence is made.",
         ),
         examples={
@@ -79,8 +81,9 @@ class NoRedundantAttributeUnpacking(Rule):
             for node in function.body:
                 if (
                     not isinstance(node, ast.Assign)
-                    or not _redundant_unpacking(node)
+                    or (targets := _attribute_alias_targets(node)) is None
                     or context.suppressions.is_suppressed(node.lineno, self.code)
+                    or _writes_outside_function(context, function, targets)
                 ):
                     continue
                 findings.append(
@@ -96,23 +99,32 @@ class NoRedundantAttributeUnpacking(Rule):
         return list({(finding.line, finding.col): finding for finding in findings}.values())
 
 
-def _redundant_unpacking(node: ast.Assign) -> bool:
+def _writes_outside_function(
+    context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, targets: set[str]
+) -> bool:
+    return any(
+        not targets.isdisjoint(declaration.names) and enclosing_scope(context.parents, declaration) is function
+        for declaration in context.nodes(ast.Global, ast.Nonlocal)
+    )
+
+
+def _attribute_alias_targets(node: ast.Assign) -> set[str] | None:
     if len(node.targets) != 1:
-        return False
+        return None
     target = node.targets[0]
     if not isinstance(target, ast.Tuple | ast.List) or not isinstance(node.value, ast.Tuple | ast.List):
-        return False
+        return None
     if len(target.elts) < _MIN_ATTRIBUTES or len(target.elts) != len(node.value.elts):
-        return False
+        return None
     receivers: set[str] = set()
     targets: set[str] = set()
     for left, right in zip(target.elts, node.value.elts, strict=True):
         pair = _attribute_alias(left, right)
         if pair is None:
-            return False
+            return None
         targets.add(pair.target)
         receivers.add(pair.receiver)
-    return len(receivers) == 1 and receivers.isdisjoint(targets)
+    return targets if len(receivers) == 1 and receivers.isdisjoint(targets) else None
 
 
 def _attribute_alias(left: ast.expr, right: ast.expr) -> _AttributeAlias | None:
