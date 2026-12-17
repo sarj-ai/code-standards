@@ -196,3 +196,23 @@ def test_direct_native_config_preserves_advisory_exit_behavior(
     )
     assert output.returncode == status
     assert frozenset(item.rule_id for item in parse_shellcheck(output.stdout, root=tmp_path)) == rules
+
+
+@pytest.mark.parametrize(
+    ("condition", "calls"),
+    [
+        pytest.param("if ! f; then :; fi", 1, id="negated-if"),
+        pytest.param('until value=$(f) && [ "$value" = x ]; do :; done', 1, id="until-and-list"),
+        pytest.param("if ! f && ! f; then :; fi", 2, id="separate-calls-stay-separate"),
+    ],
+)
+def test_one_suppressed_errexit_finding_per_call_site(tmp_path: Path, condition: str, calls: int) -> None:
+    path = tmp_path / "job.bash"
+    path.write_text(f"#!/bin/bash\nset -e\nf() {{ false; echo x; }}\n{condition}\n")
+    [report] = analyze_external(
+        (str(path),), root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"shellcheck"})
+    )
+    assert report.completion is Completion.COMPLETE
+    findings = [item for item in report.diagnostics if item.rule_id == "SC2310"]
+    assert len(findings) == calls
+    assert len({item.location for item in findings}) == calls

@@ -7,7 +7,7 @@ from datetime import timedelta
 from enum import StrEnum
 from functools import cache, partial
 import io
-from itertools import batched
+from itertools import batched, groupby
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -3070,18 +3070,17 @@ def parse_shellcheck(
                 rule_id=rule,
             )
         )
-    return tuple(
-        sorted(
-            diagnostics,
-            key=lambda item: (
-                item.location.path,
-                -1 if item.location.region is None else item.location.region.start.line,
-                -1 if item.location.region is None else item.location.region.start.character,
-                item.code,
-                item.message,
-            ),
-        )
+    ordered = sorted(
+        diagnostics,
+        key=lambda item: (
+            item.location.path,
+            -1 if item.location.region is None else item.location.region.start.line,
+            -1 if item.location.region is None else item.location.region.start.character,
+            item.code,
+            item.message,
+        ),
     )
+    return tuple(next(per_site) for _, per_site in groupby(ordered, key=lambda item: (item.location, item.code)))
 
 
 def _shellcheck_documents(
