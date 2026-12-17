@@ -6,6 +6,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, check_source
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecutionInLoop
 
 
@@ -79,6 +80,21 @@ def test_comprehension_execution_is_not_a_bulk_query(body: str) -> None:
 )
 def test_in_memory_loops_unknown_receivers_and_deferred_work_remain_valid(source: str) -> None:
     assert NoPsycopgExecutionInLoop().check(P, source) == []
+
+
+def test_preparation_loop_does_not_build_static_cursor_provenance() -> None:
+    context = PythonFileContext(
+        P,
+        "from psycopg import AsyncConnection\n"
+        "async def remove(connection: AsyncConnection, rows):\n"
+        "    identifiers = []\n"
+        "    for row in rows:\n"
+        "        identifiers.append(row.id)\n"
+        "    await connection.execute('DELETE FROM item WHERE id = ANY(%s)', (identifiers,))\n",
+    )
+
+    assert NoPsycopgExecutionInLoop().check_context(context) == []
+    assert "static_resource_provenance" not in vars(context)
 
 
 def test_specific_executemany_rule_owns_its_existing_diagnostic() -> None:

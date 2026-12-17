@@ -127,7 +127,6 @@ class NoPsycopgExecutionInLoop(Rule):
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
     def _batchable_writes(self, context: PythonFileContext) -> list[Diagnostic]:
-        provenance = context.static_resource_provenance
         findings: list[Diagnostic] = []
         for loop in context.nodes(ast.For):
             candidate = discarded_call(loop)
@@ -142,6 +141,7 @@ class NoPsycopgExecutionInLoop(Rule):
                 or call.keywords
             ):
                 continue
+            provenance = context.static_resource_provenance
             qualified = _cursor_contract(call.func.value, call, context, provenance)
             if qualified not in {"psycopg.Cursor", "psycopg.AsyncCursor"} or awaited != (
                 qualified == "psycopg.AsyncCursor"
