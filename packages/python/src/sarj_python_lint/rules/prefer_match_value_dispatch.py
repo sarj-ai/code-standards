@@ -494,7 +494,6 @@ def _qualified_dispatch_subject(branches: list[ast.If], context: PythonFileConte
     subject: str | None = None
     namespace: str | None = None
     members: set[str] = set()
-    bodies: set[tuple[str, ...]] = set()
     for branch in branches:
         match branch.test:
             case ast.Compare(
@@ -503,19 +502,17 @@ def _qualified_dispatch_subject(branches: list[ast.If], context: PythonFileConte
                 owner = _subject(value.value)
             case _:
                 return None
-        body = tuple(ast.dump(statement) for statement in branch.body)
         if owner is None or not _qualified_namespace(value.value, context):
             return None
         if isinstance(operator, ast.Is) and not _proven_enum(value.value, context, branch):
             return None
         if (subject is not None and subject != name) or (namespace is not None and namespace != owner):
             return None
-        if value.attr in members or body in bodies:
+        if value.attr in members:
             return None
         subject, namespace = name, owner
         members.add(value.attr)
-        bodies.add(body)
-    return subject if len(branches) >= _MIN_TESTS else None
+    return subject if len(branches) >= _MIN_TESTS and _distinct_branch_bodies(branches) else None
 
 
 def _qualified_namespace(node: ast.expr, context: PythonFileContext) -> bool:
@@ -635,12 +632,7 @@ def _expanded_dispatch_subject(branches: list[ast.If], constants: dict[str, _Lit
         return None
     subject: str | None = None
     values: set[_Literal] = set()
-    bodies: set[tuple[str, ...]] = set()
     for index, branch in enumerate(branches):
-        body = tuple(ast.dump(statement) for statement in branch.body)
-        if body in bodies:
-            return None
-        bodies.add(body)
         selector = _guarded_selector(branch.test, is_last=index == len(branches) - 1)
         if (
             not isinstance(selector, ast.Compare)
@@ -657,7 +649,7 @@ def _expanded_dispatch_subject(branches: list[ast.If], constants: dict[str, _Lit
             return None
         subject = candidate
         values.update(alternatives)
-    return subject
+    return subject if _distinct_branch_bodies(branches) else None
 
 
 def _expanded_values(expression: ast.Compare, constants: dict[str, _Literal]) -> set[_Literal] | None:
@@ -741,12 +733,7 @@ def _literal(expression: ast.expr) -> _Literal | None:
 def _dispatch_subject(branches: list[ast.If], constants: dict[str, _Literal]) -> str | None:
     subject: str | None = None
     values: set[_Literal] = set()
-    bodies: set[tuple[str, ...]] = set()
     for branch in branches:
-        body = tuple(ast.dump(statement) for statement in branch.body)
-        if body in bodies:
-            return None
-        bodies.add(body)
         match branch.test:
             case ast.Compare(left=left, ops=[ast.Eq()], comparators=[right]):
                 candidate = _subject(left)
@@ -759,7 +746,20 @@ def _dispatch_subject(branches: list[ast.If], constants: dict[str, _Literal]) ->
             return None
         subject = candidate
         values.add(value)
-    return subject
+    return subject if _distinct_branch_bodies(branches) else None
+
+
+def _distinct_branch_bodies(branches: list[ast.If]) -> bool:
+    bodies: set[tuple[str, ...]] = set()
+    try:
+        for branch in branches:
+            body = tuple(ast.dump(statement) for statement in branch.body)
+            if body in bodies:
+                return False
+            bodies.add(body)
+    except RecursionError:
+        return False
+    return True
 
 
 def _subject(expression: ast.expr) -> str | None:
