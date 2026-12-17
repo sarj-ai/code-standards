@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import union_members
+from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._inherited_contract import inherited_contract
 from sarj_python_lint.rules._nullable_outcome import RESULT_SHAPE
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
 
 
 def _builtin_exception_names() -> frozenset[str]:
@@ -147,6 +149,7 @@ class PreferResultOverNullableException(ProjectRule):
 
 def _nullable_exception(annotation: ast.expr, context: PythonFileContext, proof: _ExceptionProof) -> ast.expr | None:
     semantics = context.annotation_semantics
+    imports = context.imports
     pending: list[tuple[ast.expr, frozenset[str]]] = [(annotation, frozenset())]
     while pending:
         node, seen = pending.pop()
@@ -157,23 +160,42 @@ def _nullable_exception(annotation: ast.expr, context: PythonFileContext, proof:
             continue
         if parsed is None:
             continue
-        members = union_members(parsed, context.imports)
-        if members is not None and _nullable_union(members, proof):
+        members = union_members(parsed, imports)
+        if members is not None and _nullable_union(members, imports, proof):
             return parsed
-        pending.extend((child, seen) for child in (members if members is not None else _type_arguments(parsed)))
+        children = members if members is not None else _type_arguments(parsed, imports)
+        pending.extend((child, seen) for child in children)
     return None
 
 
-def _nullable_union(members: list[ast.expr], proof: _ExceptionProof) -> bool:
-    return any(_is_none(member) for member in members) and any(proof.exception(member) for member in members)
+def _nullable_union(members: list[ast.expr], imports: ImportIndex, proof: _ExceptionProof) -> bool:
+    types = [_annotated_type(member, imports) for member in members]
+    return any(_is_none(member) for member in types) and any(proof.exception(member) for member in types)
 
 
-def _type_arguments(node: ast.expr) -> list[ast.expr]:
+def _annotated_type(node: ast.expr, imports: ImportIndex) -> ast.expr:
+    while (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.slice, ast.Tuple)
+        and node.slice.elts
+        and imports.resolves(node.value, sources=TYPING_SOURCES, symbol="Annotated")
+    ):
+        node = node.slice.elts[0]
+    return node
+
+
+def _type_arguments(node: ast.expr, imports: ImportIndex) -> list[ast.expr]:
     match node:
-        case ast.Subscript(slice=ast.Tuple(elts=elements) | ast.List(elts=elements)):
-            return elements
-        case ast.Subscript(slice=element):
-            return [element]
+        case ast.Subscript(value=wrapper, slice=element):
+            match imports.resolved_symbol(wrapper, sources=TYPING_SOURCES), element:
+                case "Literal", _:
+                    return []
+                case "Annotated", ast.Tuple(elts=[first, *_]):
+                    return [first]
+                case _, ast.Tuple(elts=elements) | ast.List(elts=elements):
+                    return elements
+                case _:
+                    return [element]
         case ast.List(elts=elements) | ast.Tuple(elts=elements):
             return elements
         case _:
