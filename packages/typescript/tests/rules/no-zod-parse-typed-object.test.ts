@@ -43,6 +43,8 @@ TESTER.run("no-zod-parse-typed-object", rule, typed({
     { name: "story fixtures may validate examples", filename: "row.stories.ts", code: KNOWN + 'const value = RowSchema.parse(row);' },
     { name: "generated code is owned by its generator", code: '// @generated\n' + KNOWN + 'const value = RowSchema.parse(row);' },
     { name: "optional call is not a direct parse", code: KNOWN + 'const value = RowSchema.parse?.(row);' },
+    { name: "Server Action input is client-controlled", code: '"use server";\n' + ROW + 'export async function save(row: { id: string }) { return RowSchema.parse(row); }' },
+    { name: "Server Action directive after another directive", code: '"use strict";\n"use server";\n' + KNOWN + 'const value = RowSchema.parse(row);' },
   ],
   invalid: [
     { name: "documented typed service result", code: TYPED_SERVICE_EXAMPLE, output: null, errors: [ERROR] },
@@ -64,6 +66,8 @@ TESTER.run("no-zod-parse-typed-object", rule, typed({
     { name: "known object literal", code: ROW + 'const value = RowSchema.parse({ id: "ok" });', output: null, errors: [ERROR] },
     { name: "legacy known object contract", code: 'import { z } from "zod/v3"; const Schema = z.object({ id: z.string() }); declare const row: { id: string }; const value = Schema.parse(row);', output: null, errors: [ERROR] },
     { name: "typed service with nested SDK defaults and refinements", code: 'import { z } from "zod"; const NoticeSchema = z.object({ id: z.string().min(1), title: z.string().trim().min(1), enabled: z.boolean().default(false), messages: z.record(z.string(), z.string()), startsAt: z.iso.datetime(), timezone: z.string().refine(value => value.length > 0) }); const ResultSchema = z.object({ notice: NoticeSchema, revision: z.number().int().positive() }); declare const service: { stop(): Promise<{ notice: { id: string; title: string; enabled?: boolean; messages: { en?: string; ar?: string }; startsAt: string; timezone: string }; revision: number }> }; async function stop() { return { data: ResultSchema.parse(await service.stop()) }; }', output: null, errors: [ERROR] },
+    { name: "use server after an import is not a directive", code: ROW + '"use server"; declare const row: { id: string }; const value = RowSchema.parse(row);', output: null, errors: [ERROR] },
+    { name: "use client modules are not Server Action boundaries", code: '"use client";\n' + KNOWN + 'const value = RowSchema.parse(row);', output: null, errors: [ERROR] },
     { name: "one diagnostic per parse", code: KNOWN + 'const first = RowSchema.parse(row); const second = RowSchema.safeParse(row);', output: null, errors: [ERROR, ERROR] },
   ],
 }));

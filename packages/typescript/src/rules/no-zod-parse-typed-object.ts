@@ -22,6 +22,8 @@ import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { type TsrsFile, type TsrsRequest, type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
+import { hasDirective } from "./_import-binding.js";
+
 const NAME = "no-zod-parse-typed-object";
 const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
 const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
@@ -266,7 +268,10 @@ export default defineRule({
         tsrs = null;
         candidates = [];
         const file = { filename: context.filename, cwd: context.cwd };
-        if (isGeneratedFile(file, context.sourceCode.text) || isTestFile(file) || isStoryFile(file)) return false;
+        // A "use server" module exports Server Actions: their typed parameters are client-controlled input,
+        // which require-schema-for-server-action-input asks to parse.
+        if (isGeneratedFile(file, context.sourceCode.text) || isTestFile(file) || isStoryFile(file) ||
+          hasDirective(context.sourceCode.ast, "use server")) return false;
         tsrs = tsrsServices(context);
         const options = tsrs?.compilerOptions;
         return options !== undefined && Boolean(options.strictNullChecks ?? options.strict ?? false);
