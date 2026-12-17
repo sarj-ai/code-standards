@@ -18,6 +18,9 @@ _SHEBANG = re.compile(r"^#![ \t]*/\S+")
 _TOOL_DIRECTIVE = re.compile(
     r"^(?:shellcheck[ \t]+[\w-]+=|shfmt[ \t]+--?\w|(?:SBATCH|PBS|BSUB)[ \t]+\S)", re.IGNORECASE
 )
+_INLINE_TOOL_DIRECTIVE = re.compile(
+    r"(?:pragma: ?allowlist[ -]secret(?:[ \t]+-[ \t]+\S.*)?|codespell:ignore[ \t]+\w+(?:,\w+)*)"
+)
 _SUPPRESSION = re.compile(
     r"^sarj-noqa:\s*(?P<codes>SARJ[0-9]{3}(?:\s*,\s*SARJ[0-9]{3})*)\s+(?:--|[–—])\s+\S", re.IGNORECASE
 )
@@ -58,6 +61,7 @@ class NoShellComments(Rule):
         limitations=(
             "Reports the first line of each consecutive standalone comment block. Trailing comments have their own anchors.",
             "Keeps the shebang, ShellCheck and shfmt directives, SBATCH/PBS/BSUB directives, justified sarj-noqa suppressions, and license notices in the file header.",
+            "Keeps inline Detect Secrets allowlist and Codespell word-list directives.",
             "Uses the native shell parser to preserve quoted hashes and heredoc bodies, including usage output. Parser failures propagate.",
             "A preceding justified sarj-noqa directive can suppress its exact rule code. Moving a comment's meaning into code requires a manual edit.",
         ),
@@ -105,12 +109,21 @@ class NoShellComments(Rule):
                 if code in suppressed_codes:
                     suppressed = line
                 continue
-            if line in legal or _TOOL_DIRECTIVE.match(text) or (line == 1 and _SHEBANG.match(lines[0])):
+            is_standalone = line in standalone
+            if (
+                line in legal
+                or _is_tool_directive(text, inline=not is_standalone)
+                or (line == 1 and _SHEBANG.match(lines[0]))
+            ):
                 continue
-            if (line not in standalone or previous != line - 1) and suppressed != line - 1:
+            if (not is_standalone or previous != line - 1) and suppressed != line - 1:
                 findings.append(Finding(path, line, code, _MESSAGE))
-            previous = line if line in standalone else -1
+            previous = line if is_standalone else -1
         return findings
+
+
+def _is_tool_directive(text: str, *, inline: bool) -> bool:
+    return _TOOL_DIRECTIVE.match(text) is not None or (inline and _INLINE_TOOL_DIRECTIVE.fullmatch(text) is not None)
 
 
 def _standalone_comments(lines: list[str], comments: list[ShellComment]) -> dict[int, str]:
@@ -125,8 +138,8 @@ def _standalone_comments(lines: list[str], comments: list[ShellComment]) -> dict
 def _legal_header_lines(lines: list[str], standalone: dict[int, str]) -> set[int]:
     header: dict[int, str] = {}
     for line, source_line in enumerate(lines, start=1):
-        if line in standalone:
-            header[line] = standalone[line]
+        if (value := standalone.get(line)) is not None:
+            header[line] = value
         elif source_line.strip():
             break
     legal = {line for line, text in header.items() if _LEGAL_LINE.match(text)}
