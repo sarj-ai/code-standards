@@ -1,5 +1,7 @@
 from pathlib import Path
+import runpy
 
+from pydantic import ValidationError
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 from sarj_rule_contracts.examples import verify_native_rule
@@ -259,6 +261,20 @@ def test_inline_field_reports_once() -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(NoPydanticValidatorDecorator, analyze)
+
+
+def test_non_blank_example_preserves_python_whitespace_validation(tmp_path: Path) -> None:
+    documentation = NoPydanticValidatorDecorator.documentation
+    assert documentation is not None
+    source = documentation.examples["precise-type"].focus_source
+    path = tmp_path / "mapping.py"
+    path.write_text(source + "\nPostTurnMapping(response='\\x1c')\n", encoding="utf-8")
+    with pytest.raises(ValidationError):
+        runpy.run_path(str(path))
+
+    response = "  وَعَلَيْكُمُ  "
+    path.write_text(source + f"\nresult = PostTurnMapping(response={response!r}).response\n", encoding="utf-8")
+    assert runpy.run_path(str(path))["result"] == response
 
 
 @pytest.mark.parametrize(

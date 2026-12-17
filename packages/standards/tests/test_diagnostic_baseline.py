@@ -393,6 +393,22 @@ def test_policy_analysis_hides_only_exact_baselined_diagnostics(tmp_path: Path) 
             "c074045223a3d44fcbe390a22b883c837e3b1fb66448fb566c162af083911302",
         ),
         (
+            "python:no-pydantic-validator-decorator",
+            "response_model.py",
+            (
+                "from pydantic import BaseModel, field_validator\n"
+                "class Response(BaseModel):\n"
+                "    body: str\n"
+                "    @field_validator('body')\n"
+                "    @classmethod\n"
+                "    def _nonempty(cls, value: str) -> str:\n"
+                "        if not value.strip():\n"
+                "            raise ValueError('response is required')\n"
+                "        return value\n"
+            ),
+            "0a493b0010ee8e19db16865abded99473b8d0e7c42b6bb9d4a9d5fbdc16639c0",
+        ),
+        (
             "python:prefer-defaultdict",
             "group.py",
             "def group(rows):\n    groups = {}\n    for key, value in rows:\n        groups.setdefault(key, []).append(value)\n    return dict(groups)\n",
