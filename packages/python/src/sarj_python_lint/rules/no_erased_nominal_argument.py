@@ -471,13 +471,17 @@ def _class_method(
 
 
 def _own_method(call: ast.Call, resolver: _ArgumentResolver) -> _Method | None:
-    match call:
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=receiver) as name, attr=method)):
+    if any(isinstance(argument, ast.Starred) for argument in call.args):
+        return None
+    return _resolve_own_method(call.func, resolver)
+
+
+def _resolve_own_method(callee: ast.expr, resolver: _ArgumentResolver) -> _Method | None:
+    match callee:
+        case ast.Attribute(value=ast.Name(id=receiver) as name, attr=method):
             pass
         case _:
             return None
-    if any(isinstance(argument, ast.Starred) for argument in call.args):
-        return None
     owner = _receiver_class(resolver.local.provenance.runtime_binding(receiver, name), resolver)
     if owner is None:
         return None
