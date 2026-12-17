@@ -79,6 +79,12 @@ def test_explicit_positivity_requires_a_check(kind: str, comment: str) -> None:
     assert len(_check(f"CREATE TABLE t (n {kind} -- {comment}\n);")) == 1
 
 
+@pytest.mark.parametrize("comment", ["MUST BE POSITIVE", "NonNegative", "NON NEGATIVE", "capped 1..10"])
+def test_block_declarations_keep_their_detection(comment: str) -> None:
+    source = f"CREATE TABLE t (n INTEGER /* {comment} */);"
+    assert len(_check(source)) == 1
+
+
 @pytest.mark.parametrize("check", ["n > 0", "n >= 1"])
 def test_positive_integer_checks_are_equivalent(check: str) -> None:
     assert _check(f"CREATE TABLE t (n INTEGER -- must be positive\n, CHECK ({check}));") == []
