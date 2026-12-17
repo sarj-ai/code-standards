@@ -27,6 +27,15 @@ def test_reports_parameter_wrapped_in_wildcards(pattern: str) -> None:
     assert [(item.line, item.severity) for item in findings] == [(3, Severity.ERROR)]
 
 
+def test_reports_wildcards_spelled_as_escape_sequences() -> None:
+    source = r"""def search(term):
+    sql = "name ILIKE :term"
+    return f"\x25{term}\045"
+"""
+    findings = EscapeLikePatternInput().check(Path("app/store.py"), source)
+    assert [(item.line, item.severity) for item in findings] == [(3, Severity.ERROR)]
+
+
 @pytest.mark.parametrize(
     "body",
     [
