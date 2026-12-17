@@ -70,13 +70,13 @@ def _controller_literals() -> frozenset[str]:
     )
 
 
-def test_rollout_is_downstream_of_release_and_reconciles_hourly() -> None:
+def test_rollout_is_downstream_of_release_and_reconciles_every_four_hours() -> None:
     workflow = _workflow()
     trigger = workflow.get("on")
     assert _is_object(trigger)
 
     assert set(trigger) == {"schedule", "workflow_dispatch"}
-    assert trigger["schedule"] == [{"cron": "37 * * * *"}]
+    assert trigger["schedule"] == [{"cron": "37 */4 * * *"}]
     dispatch = trigger["workflow_dispatch"]
     assert _is_object(dispatch)
     inputs = dispatch["inputs"]
