@@ -34,16 +34,19 @@ _READING_CALLS: Final = frozenset(
         "any",
         "dict",
         "enumerate",
+        "filter",
         "frozenset",
         "iter",
         "len",
         "list",
+        "map",
         "max",
         "min",
         "set",
         "sorted",
         "sum",
         "tuple",
+        "zip",
         "MappingProxyType",
     }
 )
@@ -95,7 +98,8 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 "Reports a module-level `NAME: Final[dict[K, V]] = ...` (or `typing.Final`, `Dict`) in production "
                 "code when every load of `NAME` in the indexed first-party project, tests included, is a read: a "
                 "subscript load, `get`/`items`/`keys`/`values`, a membership test, iteration, unpacking with `**` or "
-                "`*`, or an argument to a builtin that only reads it (`len`, `sorted`, `dict`, `tuple`, ...)."
+                "`*`, an `==`/`!=` comparison, the argument of a literal separator's `join`, or an argument to a builtin "
+                "that only reads it (`len`, `sorted`, `dict`, `map`, `zip`, ...)."
             ),
             (
                 "Uses are matched by identifier (`NAME` and `module.NAME`), so any other use of the same name "
@@ -360,12 +364,16 @@ def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
         case ast.Attribute(value=value, attr=attribute) if value is node:
             call = parents.get(parent)
             return attribute in _READ_METHODS and isinstance(call, ast.Call) and call.func is parent
+        case ast.Compare(ops=[ast.Eq() | ast.NotEq()]):
+            return True
         case ast.Compare(comparators=comparators, ops=ops):
             return any(item is node for item in comparators) and all(isinstance(op, ast.In | ast.NotIn) for op in ops)
         case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable):
             return iterable is node
         case ast.Call(func=ast.Name(id=function), args=args) if function in _READING_CALLS:
             return any(argument is node for argument in args)
+        case ast.Call(func=ast.Attribute(value=ast.Constant(value=str()), attr="join"), args=[argument]):
+            return argument is node
         case ast.keyword(arg=None) | ast.Starred():
             return True
         case ast.Dict(keys=keys, values=values):
