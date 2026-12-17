@@ -812,6 +812,10 @@
     "@sarj/no-manual-async-state-triplet": {
       "level": "warn"
     },
+    "@sarj/no-state-update-before-transition-await": {
+      "level": "warn",
+      "note": "Async Transition Actions hold pre-await state updates until they settle, leaving stale results beside the pending indicator."
+    },
     "@sarj/no-mirroring-query-data-in-state": {
       "level": "warn"
     },

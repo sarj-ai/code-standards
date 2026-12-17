@@ -664,6 +664,7 @@
       "no-sleep-in-test-body",
       "no-space-between-utilities",
       "no-stale-search-params-in-timer",
+      "no-state-update-before-transition-await",
       "no-static-inline-style",
       "no-storage-in-stateless-modules",
       "no-string-concat-in-loop",
