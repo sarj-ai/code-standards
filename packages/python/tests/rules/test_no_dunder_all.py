@@ -280,6 +280,14 @@ def test_large_declaration_is_fast() -> None:
     assert perf_counter() - started < 1.0
 
 
+@pytest.mark.parametrize("binding", ["__all__ = {}", "__all__ += {}", "__all__: list[str] = {}"])
+def test_reports_export_without_traversing_its_deep_value(binding: str) -> None:
+    value = " + ".join(["exports"] * 800)
+    source = f"{binding.format(value)}\n__all__.append('Widget')\n"
+
+    assert [(finding.line, finding.col) for finding in _check(source)] == [(1, 1), (2, 1)]
+
+
 def test_cli_honors_exact_code_suppression_on_multiline_alias(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
