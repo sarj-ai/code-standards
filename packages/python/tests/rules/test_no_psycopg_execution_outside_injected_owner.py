@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
@@ -68,6 +69,22 @@ def mark(dsn: str):
     conn = psycopg.connect(dsn)
     cursor = conn.cursor()
     cursor.execute("UPDATE calls SET retry = true")
+""",
+        """
+import psycopg.sql
+
+def mark(dsn: str):
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE calls SET retry = true")
+""",
+        """
+import typing
+
+if typing.TYPE_CHECKING:
+    from psycopg import Connection as DbConnection
+
+def mark(conn: "DbConnection"):
+    conn.execute("UPDATE calls SET retry = true")
 """,
         """
 from psycopg_pool import ConnectionPool
@@ -409,6 +426,31 @@ def run(conn: Connection, other, stop: bool):
     )
     assert len(_check(source)) == 1
     assert _check(dead) == []
+
+
+@pytest.mark.parametrize(
+    ("relative_path", "expected"),
+    [
+        ("python/scripts/validate_rows.py", 0),
+        ("python/app/scripts/validate_rows.py", 1),
+    ],
+)
+def test_native_analysis_classifies_absolute_paths_relative_to_repository(
+    tmp_path: Path, relative_path: str, expected: int
+) -> None:
+    (tmp_path / ".git").mkdir()
+    path = tmp_path / relative_path
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        """from psycopg import Connection
+
+def read(conn: Connection):
+    conn.execute('SELECT * FROM rows')
+""",
+        encoding="utf-8",
+    )
+    findings = analyze([NoPsycopgExecutionOutsideInjectedOwner.id], [path], root=tmp_path)
+    assert len(findings) == expected
 
 
 def test_operational_exclusion_does_not_hide_nested_application_modules() -> None:

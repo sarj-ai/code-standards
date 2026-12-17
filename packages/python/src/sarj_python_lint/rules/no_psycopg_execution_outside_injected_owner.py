@@ -16,20 +16,20 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import comprehension_results, walk as walk_ast
-from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _node_is_suppressed
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
 
 
 _POOL_MODULES = frozenset({"psycopg_pool"})
 _POOL_TYPES = frozenset({"AsyncConnectionPool", "ConnectionPool"})
 _CONNECTION_MODULES = frozenset({"psycopg"})
+_PSYCOPG_MODULES = _POOL_MODULES | _CONNECTION_MODULES
 _CONNECTION_TYPES = frozenset({"AsyncConnection", "Connection"})
 _CURSOR_TYPES = frozenset({"AsyncCursor", "Cursor", "AsyncServerCursor", "ServerCursor", "AsyncRawCursor", "RawCursor"})
 _EXECUTE_METHODS = frozenset({"execute", "executemany"})
@@ -117,15 +117,12 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
         path = context.path
         path_parts = {part.lower() for part in path.parts}
         collected_test = path.name == "conftest.py" or path.name.startswith("test_") or path.name.endswith("_test.py")
-        if (
-            context.generated
-            or collected_test
-            or not path_parts.isdisjoint({"migration", "migrations"})
-            or _is_operational_path(path)
-        ):
+        if context.generated or collected_test or not path_parts.isdisjoint({"migration", "migrations"}):
+            return []
+        calls = psycopg_execution_calls(context, include_injected=False, include_probes=False)
+        if not calls or _is_operational_path(context):
             return []
         source_lines = context.source_lines
-        calls = psycopg_execution_calls(context, include_injected=False, include_probes=False)
         unique = {(call.lineno, call.col_offset): call for call in calls}
         return [
             Diagnostic(
@@ -168,12 +165,16 @@ def _psycopg_operation_calls(
         isinstance(call.func, ast.Attribute) and call.func.attr in operations for call in context.nodes(ast.Call)
     ):
         return []
+    imports = context.module_imports
+    if _PSYCOPG_MODULES.isdisjoint(target.module for target in imports.bindings.values()):
+        return []
+
     mutated_modules: frozenset[str] | None = frozenset()
     if (project := context.session.project) is not None:
         unit = project.unit(context.path)
         if unit is not None and unit.source == context.source:
             mutated_modules = project.import_namespace_mutations.for_unit(unit)
-    types = _type_index(tree, mutated_modules)
+    types = _type_index(tree, imports, mutated_modules)
     annotations = {node: _class_annotation_types(node, types) for node in context.nodes(ast.ClassDef)}
     ownership = {node: _class_ownership(node, types, annotations[node]) for node in context.nodes(ast.ClassDef)}
     calls: list[ast.Call] = []
@@ -194,12 +195,11 @@ def _psycopg_operation_calls(
     return calls
 
 
-def _type_index(tree: ast.Module, mutated_modules: frozenset[str] | None = frozenset()) -> _TypeIndex:
+def _type_index(tree: ast.Module, imports: ImportIndex, mutated_modules: frozenset[str] | None) -> _TypeIndex:
     counts = _module_binding_counts(tree)
     for name in _global_writes(tree):
         counts[name] = counts.get(name, 0) + 1
     aliases = _module_type_aliases(tree, counts)
-    imports = ImportIndex.from_tree(tree, module_scope_only=True)
     preliminary = _TypeIndex(
         imports,
         aliases,
@@ -940,7 +940,13 @@ def _root_name(node: ast.expr | None) -> str:
     return current.id if isinstance(current, ast.Name) else ""
 
 
-def _is_operational_path(path: Path) -> bool:
+def _is_operational_path(context: PythonFileContext) -> bool:
+    path = context.path
+    if path.is_absolute():
+        root = context.session.first_party.project_root(path)
+        if root is None or not path.is_relative_to(root):
+            return False
+        path = path.relative_to(root)
     parts = [part.lower() for part in path.parts if part not in {"", ".", "/"}]
     if parts and parts[0] in _OPERATIONAL_ROOTS:
         return True
