@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_SHUTDOWN_METHODS = frozenset({"shutdown"})
 _EXECUTORS = ("concurrent.futures.ThreadPoolExecutor", "concurrent.futures.ProcessPoolExecutor")
 _BAD = "from concurrent.futures import ThreadPoolExecutor\n\nasync def close():\n    executor = ThreadPoolExecutor()\n    executor.shutdown(wait=True)\n"
 _GOOD = "import asyncio\nfrom concurrent.futures import ThreadPoolExecutor\n\nasync def close():\n    executor = ThreadPoolExecutor()\n    await asyncio.to_thread(executor.shutdown, wait=True)\n"
@@ -67,13 +68,15 @@ class AsyncExecutorShutdown(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if "shutdown" not in context.symbol_source or context.generated or context.tree is None:
             return []
-        proof = AsyncApiProof(context)
+        proof: AsyncApiProof | None = None
         diagnostics: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
-            receiver = method_receiver(call, frozenset({"shutdown"}))
-            if receiver is None or not isinstance(proof.provenance.scope(call), ast.AsyncFunctionDef):
+            receiver = method_receiver(call, _SHUTDOWN_METHODS)
+            if receiver is None or not _waiting_shutdown(call):
                 continue
-            if not _waiting_shutdown(call):
+            if proof is None:
+                proof = AsyncApiProof(context)
+            if not isinstance(proof.provenance.scope(call), ast.AsyncFunctionDef):
                 continue
             assigned = proof.assignment(receiver, call)
             if assigned is None:

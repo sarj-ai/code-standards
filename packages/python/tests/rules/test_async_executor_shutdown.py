@@ -158,6 +158,15 @@ def test_ordinary_keyword_argument_use_preserves_constructor_identity() -> None:
     assert len(AsyncExecutorShutdown().check(Path("app/lifecycle.py"), source)) == 1
 
 
+def test_waiting_shutdown_is_reported_after_nonwaiting_and_dynamic_calls() -> None:
+    source = _BASE.replace(
+        "    executor.shutdown(wait=True)",
+        "    executor.shutdown(wait=False)\n    executor.shutdown(wait=policy)\n    executor.shutdown()",
+    )
+    findings = AsyncExecutorShutdown().check(Path("app/lifecycle.py"), source)
+    assert [(finding.line, finding.code) for finding in findings] == [(7, "SARJ540")]
+
+
 def test_documented_examples() -> None:
     verify_native_rule(AsyncExecutorShutdown, analyze)
 
