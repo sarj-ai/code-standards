@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 from typing import ClassVar
 
@@ -854,3 +855,71 @@ def test_python_package_pushes_run_the_complete_suite(repository: Path) -> None:
     (repository / "packages/python/src/sarj_python_lint/rules/one_rule.py").write_text("VALUE = 1\n")
     git(repository, "commit", "-qam", "change")
     assert _python_test_command(repository, event="push").endswith(_COMPLETE)
+
+
+def _select_scope(root: Path, *, base: str, head: str, certified: str) -> dict[str, str]:
+    scripts = root / ".github/scripts"
+    scripts.mkdir(parents=True, exist_ok=True)
+    for name in ("ci-select-scope.sh", "ci-scope.sh", "ci-base-certified.sh", "ci-release-metadata-only.py"):
+        shutil.copy2(SCRIPT.with_name(name), scripts / name)
+    executable = root / "bin/gh"
+    executable.parent.mkdir(exist_ok=True)
+    executable.write_text(
+        "#!/usr/bin/env bash\n"
+        'sha=$(printf "%s\\n" "$@" | sed -n "s/^head_sha=//p")\n'
+        "sha=${sha:-$CERTIFIED}\n"
+        'conclusion=$([[ "$sha" == "$CERTIFIED" ]] && echo success || echo failure)\n'
+        'printf \'{"workflow_runs":[{"id":1,"head_sha":"%s","event":"push","head_branch":"main",'
+        '"head_repository":{"full_name":"owner/repo"},"path":".github/workflows/ci.yml","conclusion":"%s"}]}\' '
+        '"$sha" "$conclusion"\n',
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+    output = root / "select-output"
+    environment = credential_free_environment()
+    environment.update(
+        {
+            "PATH": str(executable.parent) + os.pathsep + environment.get("PATH", os.defpath),
+            "CERTIFIED": certified,
+            "EVENT_NAME": "pull_request",
+            "BASE_SHA": base,
+            "HEAD_SHA": head,
+            "GITHUB_REPOSITORY": "owner/repo",
+            "GITHUB_OUTPUT": str(output),
+        }
+    )
+    subprocess.run(
+        ("bash", ".github/scripts/ci-select-scope.sh"),
+        cwd=root,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return dict(line.split("=", 1) for line in output.read_text().splitlines())
+
+
+def _commit_file(root: Path, name: str) -> str:
+    (root / name).parent.mkdir(parents=True, exist_ok=True)
+    (root / name).write_text("VALUE = 0\n")
+    git(root, "add", name)
+    git(root, "commit", "-qm", name)
+    return git(root, "rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("certified_index", [0, 1, None], ids=["base", "ancestor", "none"])
+def test_uncertified_base_compares_from_the_nearest_certified_main_ancestor(
+    repository: Path, certified_index: int | None
+) -> None:
+    ancestor = _commit_file(repository, "packages/sql/src/a.py")
+    base = _commit_file(repository, "packages/python/src/b.py")
+    head = _commit_file(repository, "packages/iac/src/c.py")
+    certified = {0: base, 1: ancestor, None: "0" * 40}[certified_index]
+
+    outputs = _select_scope(repository, base=base, head=head, certified=certified)
+
+    expected_event = "uncertified-base" if certified_index is None else "pull_request"
+    expected_base = base if certified_index is None else certified
+    assert (outputs["test-event"], outputs["comparison-base"]) == (expected_event, expected_base)
+    assert (outputs["python"], outputs["iac"]) == ("false" if certified_index == 0 else "true", "true")
