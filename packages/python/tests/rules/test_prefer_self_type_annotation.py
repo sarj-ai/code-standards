@@ -64,6 +64,22 @@ def test_flags_classmethod_constructor_annotated_with_enclosing_class() -> None:
     assert "returns an instance of its class" in diags[0].message
 
 
+def test_skips_deep_method_with_unrelated_return_annotation() -> None:
+    expression = " + ".join(["1"] * 1_200)
+    source = f"""\
+class Builder:
+    def count(self) -> int:
+        return {expression}
+
+    @classmethod
+    def create(cls) -> "Builder":
+        return cls()
+"""
+    assert [(finding.line, finding.severity) for finding in _check(source)] == [
+        (6, Severity.WARNING),
+    ]
+
+
 @pytest.mark.parametrize(
     ("import_line", "decorator"),
     [

@@ -297,10 +297,14 @@ class PreferSelfTypeAnnotation(Rule):
             def _check_func(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
                 if not self.class_stack:
                     return
-                if node.name == "__init__" or _ruff_owns_self_annotation(node.name):
+                returns = node.returns
+                if returns is None or node.name == "__init__" or _ruff_owns_self_annotation(node.name):
                     return
                 current_class = self.class_stack[-1]
-                if node.name in scope_bound_names([member for member in current_class.body if member is not node]):
+                matched_name = _matched_enclosing_class_annotation(returns, current_class.name)
+                if matched_name is None or node.name in scope_bound_names(
+                    [member for member in current_class.body if member is not node]
+                ):
                     return
                 if id(current_class) in metaclass_ids or _is_final_class(current_class, imports):
                     return
@@ -313,22 +317,13 @@ class PreferSelfTypeAnnotation(Rule):
                 scope = _method_scope_facts(node)
                 if receiver is None or receiver in scope.bindings or scope.is_generator:
                     return
-                returns = node.returns
-                if returns is None:
-                    return
 
-                matched_name = _matched_enclosing_class_annotation(returns, current_class.name)
-
-                if (
-                    matched_name
-                    and _is_return_self_or_cls(
-                        node,
-                        receiver=receiver,
-                        is_classmethod=method_kind is _MethodKind.CLASS,
-                        allow_pydantic_constructors=_is_pydantic_model(current_class, imports),
-                    )
-                    and not is_suppressed(source_lines, returns.lineno, "SARJ078")
-                ):
+                if _is_return_self_or_cls(
+                    node,
+                    receiver=receiver,
+                    is_classmethod=method_kind is _MethodKind.CLASS,
+                    allow_pydantic_constructors=_is_pydantic_model(current_class, imports),
+                ) and not is_suppressed(source_lines, returns.lineno, "SARJ078"):
                     diags.append(
                         Diagnostic(
                             path=path,
