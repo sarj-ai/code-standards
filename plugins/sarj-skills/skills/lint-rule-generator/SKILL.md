@@ -14,8 +14,9 @@ repo-standards; source/config semantics and integration in code-standards.
 Parse semantic relationships; names cannot prove intent.
 
 Use `maintain rules new`/`prepare` for new rules; `verify` checks examples/tests
-without changing severity. Keep metadata, registration, versions and artifacts
-atomic. Run `make verify` with pinned native tools and a private non-Git temp root.
+without changing severity. Keep metadata, registration and artifacts atomic;
+never edit release versions, which the release stamp on main assigns. Run the
+rule's focused tests; `make verify` is an optional diagnostic.
 
 Evaluate immutable corpora without silent repinning: labeled bad/near-miss cases,
 live hits or disclosed unbiased samples, TP/FP/FN/TN, duplicates and blind spots.

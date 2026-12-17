@@ -22,7 +22,7 @@ def _write_manifest(tmp_path: Path, relative: str, version: str, *, json: bool =
     path.write_text(contents, encoding="utf-8")
 
 
-def test_publishable_source_change_without_version_bump_fails(tmp_path: Path) -> None:
+def test_publishable_source_change_without_version_bump_awaits_the_release_stamp(tmp_path: Path) -> None:
     _write_manifest(tmp_path, "packages/python/pyproject.toml", "0.49.0")
 
     def runner(
@@ -44,11 +44,11 @@ def test_publishable_source_change_without_version_bump_fails(tmp_path: Path) ->
         publication_checker=lambda _requirement: True,
     )
 
-    assert not report.ok
+    assert report.ok
     assert report.changed_targets == ("python",)
-    assert report.violations[0].target == "python"
-    assert report.violations[0].render() == (
-        "python: bump [project].version in packages/python/pyproject.toml; "
+    assert report.awaiting_stamp[0].target == "python"
+    assert report.awaiting_stamp[0].render() == (
+        "python: awaiting the release stamp for [project].version in packages/python/pyproject.toml; "
         "publishable files changed: packages/python/src/sarj_python_lint/api.py"
     )
 
@@ -75,9 +75,9 @@ def test_bootstrap_source_is_owned_by_the_bootstrap_release(tmp_path: Path) -> N
         publication_checker=lambda _requirement: True,
     )
 
-    assert not report.ok
+    assert report.ok
     assert report.changed_targets == ("bootstrap",)
-    assert report.violations[0].manifest.as_posix() == "packages/bootstrap/pyproject.toml"
+    assert report.awaiting_stamp[0].manifest.as_posix() == "packages/bootstrap/pyproject.toml"
 
 
 def test_json_package_failure_names_its_exact_version_field(tmp_path: Path) -> None:
@@ -102,8 +102,8 @@ def test_json_package_failure_names_its_exact_version_field(tmp_path: Path) -> N
         publication_checker=lambda _requirement: True,
     )
 
-    assert report.violations[0].render() == (
-        'typescript: bump top-level "version" in packages/typescript/package.json; '
+    assert report.awaiting_stamp[0].render() == (
+        'typescript: awaiting the release stamp for top-level "version" in packages/typescript/package.json; '
         "publishable files changed: packages/typescript/src/index.ts"
     )
 
@@ -130,8 +130,9 @@ def test_compatibility_source_is_owned_by_the_atomic_standards_release(tmp_path:
         publication_checker=lambda _requirement: True,
     )
 
-    assert not report.ok
+    assert report.ok
     assert report.changed_targets == ("standards",)
+    assert [pending.target for pending in report.awaiting_stamp] == ["standards"]
 
 
 def test_unpublished_current_version_can_be_repaired_without_another_bump(tmp_path: Path) -> None:

@@ -146,7 +146,7 @@ def test_verify_remote_release_tags_accepts_exact_and_unchanged_existing_tags(tm
     assert verify_remote_release_tags(tmp_path, commit="publish-sha", runner=runner) == ()
 
 
-def test_verify_remote_release_tags_rejects_wrong_existing_tag_tree(tmp_path: Path) -> None:
+def test_verify_remote_release_tags_leaves_changed_ancestor_tags_awaiting_the_stamp(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
     exact = "a" * 40
     wrong = "b" * 40
@@ -170,8 +170,7 @@ def test_verify_remote_release_tags_rejects_wrong_existing_tag_tree(tmp_path: Pa
             raise ProcessFailureError(argv, 1)
         raise AssertionError(argv)
 
-    with pytest.raises(ValueError, match=r"existing remote tag typescript-v1\.2\.3 points to"):
-        verify_remote_release_tags(tmp_path, commit="publish-sha", runner=runner)
+    assert verify_remote_release_tags(tmp_path, commit="publish-sha", runner=runner) == ()
 
 
 def test_verify_remote_release_tags_rejects_tag_that_does_not_peel_to_a_commit(tmp_path: Path) -> None:
@@ -396,7 +395,7 @@ def test_create_release_tags_retries_registry_propagation(tmp_path: Path) -> Non
     assert sleeps == [2.0, 2.0]
 
 
-def test_create_release_tags_rejects_an_existing_tag_on_another_commit(tmp_path: Path) -> None:
+def test_create_release_tags_keeps_a_changed_ancestor_tag_without_retagging(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
 
     def runner(
@@ -421,14 +420,15 @@ def test_create_release_tags_rejects_an_existing_tag_on_another_commit(tmp_path:
             raise ProcessFailureError(argv, 1)
         raise AssertionError(argv)
 
-    with pytest.raises(ValueError, match="not publishing commit published-commit"):
-        create_release_tags(
-            tmp_path,
-            ("python",),
-            commit="publish-sha",
-            runner=runner,
-            publication_checker=lambda _requirement: True,
-        )
+    result = create_release_tags(
+        tmp_path,
+        ("python",),
+        commit="publish-sha",
+        runner=runner,
+        publication_checker=lambda _requirement: True,
+    )
+    assert result.created == ()
+    assert result.existing == ("python-v1.2.3",)
 
 
 def test_create_release_tags_accepts_unchanged_target_tagged_on_older_commit(tmp_path: Path) -> None:

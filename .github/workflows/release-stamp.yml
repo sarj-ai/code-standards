@@ -1,0 +1,68 @@
+name: release-stamp
+
+# Pull requests never edit release versions. This workflow assigns them once,
+# on main: it bumps every target whose publishable files changed since its tag,
+# opens one stamp pull request, waits for its required checks and merges it.
+# The `release` workflow then publishes the stamped revision as before.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '47 * * * *'
+  workflow_dispatch:
+
+# One stamp at a time. A newer main push waits for the running stamp to merge
+# and then stamps whatever landed in the meantime.
+concurrency:
+  group: release-stamp
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  stamp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.14'
+          enable-cache: true
+          cache-dependency-glob: 'packages/**/uv.lock'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            packages/typescript/package-lock.json
+            apps/docs/package-lock.json
+      - run: uv python install 3.15
+      - name: Install locked stamp toolchains
+        run: |
+          npm --prefix packages/typescript ci --ignore-scripts --no-audit --no-fund
+          npm --prefix apps/docs ci --ignore-scripts --no-audit --no-fund
+      - name: Assign versions to unreleased changes
+        run: bash .github/scripts/release-stamp.sh
+      - name: Mint the release stamp token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.STANDARDS_ROLLOUT_APP_ID }}
+          private-key: ${{ secrets.STANDARDS_ROLLOUT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-checks: read
+      - name: Open, verify and merge the stamp pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: bash .github/scripts/release-stamp-pr.sh

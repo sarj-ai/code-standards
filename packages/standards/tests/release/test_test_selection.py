@@ -137,6 +137,69 @@ def test_rule_change_and_local_pin_bump_select_integration(repository: Path) -> 
     assert "tests/test_mobile_tools.py" not in plan.tests
 
 
+def test_version_bump_restamping_generated_provenance_stays_focused(repository: Path) -> None:
+    baseline = '{"schemaVersion": 2, "provenance": {"bundleVersion": "1.0.0"}, "diagnostics": []}\n'
+    formatted = '{"schemaVersion": 1, "cliSha256": "a", "examples": []}\n'
+    _write(repository, "diagnostic-baseline.json", baseline)
+    _write(repository, "apps/docs/src/generated/formatted-code.v1.json", formatted)
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-qm", "generated")
+    _write(repository, "diagnostic-baseline.json", baseline.replace("1.0.0", "1.0.1"))
+    _write(repository, "apps/docs/src/generated/formatted-code.v1.json", formatted.replace('"a"', '"b"'))
+    _write(repository, "packages/python/src/sarj_python_lint/rules/new_rule.py", "VALUE = 1\n")
+    plan = select_tests(repository, base="HEAD")
+    assert not plan.full
+    assert "tests/test_runner.py" in plan.tests
+
+
+def test_typescript_rule_registration_and_plugin_peer_bump_stay_focused(repository: Path) -> None:
+    configs = "packages/standards/src/sarj_standards/configs/"
+    peers = '{"peers": {"@sarj/eslint-plugin": "1.0.0", "oxlint": "1.0.0"}, "ageGatePreapprovals": {"@sarj/eslint-plugin": "1.0.0"}}\n'
+    preset = 'const RULES = {\n  "@sarj/old-rule": "warn",\n};\n'
+    _write(repository, f"{configs}typescript.peers.json", peers)
+    _write(repository, f"{configs}oxlint.strict.mts", preset)
+    package = '{\n  "name": "@sarj/eslint-plugin",\n  "version": "1.0.0",\n  "dependencies": {}\n}\n'
+    _write(repository, "packages/typescript/package.json", package)
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-qm", "typescript")
+    _write(
+        repository,
+        f"{configs}typescript.peers.json",
+        peers.replace("1.0.0", "1.1.0").replace('"oxlint": "1.1.0"', '"oxlint": "1.0.0"'),
+    )
+    _write(repository, f"{configs}oxlint.strict.mts", preset.replace("};", '  "@sarj/new-rule": "warn",\n};'))
+    _write(repository, "packages/typescript/package.json", package.replace("1.0.0", "1.1.0"))
+    plan = select_tests(repository, base="HEAD")
+    assert not plan.full
+    assert "tests/test_runner.py" in plan.tests
+
+
+@pytest.mark.parametrize(
+    ("peer", "line"),
+    [("oxlint", '  "@sarj/new-rule": "warn",'), ("@sarj/eslint-plugin", "const PRESET = 1;")],
+    ids=["third-party-peer", "preset-code"],
+)
+def test_shared_typescript_configuration_keeps_full_suite(repository: Path, peer: str, line: str) -> None:
+    configs = "packages/standards/src/sarj_standards/configs/"
+    peers = '{"peers": {"@sarj/eslint-plugin": "1.0.0", "oxlint": "1.0.0"}}\n'
+    _write(repository, f"{configs}typescript.peers.json", peers)
+    _write(repository, f"{configs}oxlint.strict.mts", "const RULES = {};\n")
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-qm", "typescript")
+    _write(repository, f"{configs}typescript.peers.json", peers.replace(f'"{peer}": "1.0.0"', f'"{peer}": "2.0.0"'))
+    _write(repository, f"{configs}oxlint.strict.mts", f"const RULES = {{}};\n{line}\n")
+    assert select_tests(repository, base="HEAD").full
+
+
+def test_baseline_finding_change_keeps_full_suite(repository: Path) -> None:
+    baseline = '{"schemaVersion": 2, "provenance": {}, "diagnostics": []}\n'
+    _write(repository, "diagnostic-baseline.json", baseline)
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-qm", "baseline")
+    _write(repository, "diagnostic-baseline.json", baseline.replace("[]", '[{"fingerprint": "x"}]'))
+    assert select_tests(repository, base="HEAD").full
+
+
 def test_dependency_change_keeps_full_suite(repository: Path) -> None:
     manifest = repository / "packages/standards/pyproject.toml"
     manifest.write_text(manifest.read_text(encoding="utf-8").replace("2.13.5", "2.14.0"), encoding="utf-8")
