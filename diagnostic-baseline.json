@@ -5985,20 +5985,6 @@
       "count": 1
     },
     {
-      "fingerprint": "58299eba6d8ed02a75ee21658881f9a676a56e35d6f6c32d28651c37b80b9907",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-read-only-container-parameter",
-      "path": "packages/sql/src/sarj_sql_lint/rules/prefer_constrained_status.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "b936af11b42cfe6dede5da2e85a0609a28f62c8aa7ed5a35ad0000925487efa6",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-read-only-container-parameter",
-      "path": "packages/sql/src/sarj_sql_lint/rules/prefer_constrained_status.py",
-      "count": 1
-    },
-    {
       "fingerprint": "5ca470ed3fcd659f59d88cb6a9a6e48f586c725a93cd701e6f73c9ca5daa472e",
       "source": "sarj-python-lint",
       "ruleId": "prefer-read-only-container-parameter",
