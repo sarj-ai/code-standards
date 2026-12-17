@@ -17,7 +17,7 @@ changed=$(mktemp)
 trap 'rm -f "$changed"' EXIT
 git diff --no-renames --name-only -z "$comparison" "$head" -- ":(top)packages/python" >"$changed" || full "diff failed"
 
-declare -A rule_tests=()
+declare -A rule_tests=() rule_codes=()
 while IFS= read -r -d '' path; do
   relative=${path#packages/python/}
   case "$relative" in
@@ -27,6 +27,10 @@ while IFS= read -r -d '' path; do
       test_file=tests/rules/test_${relative##*/}
       [[ -f "$test_file" ]] || full "no focused test for $relative"
       rule_tests[$test_file]=1
+      declared=$(sed -nE 's/^\s+code = "(SARJ[0-9]+)"$/\1/p' "$relative")
+      for code in $declared; do
+        rule_codes[$code]=1
+      done
       ;;
     tests/rules/test_*.py)
       [[ ! -e "$relative" ]] || rule_tests[$relative]=1
@@ -44,5 +48,12 @@ done <"$changed"
 focused=("${!rule_tests[@]}")
 echo "Focused python package suite: ${#focused[@]} rule test file(s) plus cross-cutting tests"
 shopt -s nullglob
-cross_cutting=(tests/test_*.py)
-exec uv run --with pytest-xdist==3.8.0 pytest -q -n auto --dist worksteal "${cross_cutting[@]}" "${focused[@]}"
+cross_cutting=()
+for test in tests/test_*.py; do
+  [[ "$test" == tests/test_perf.py ]] || cross_cutting+=("$test")
+done
+matrix="not test_every_safe_fixer_preserves_unrelated_quoted_shadow_source"
+for code in "${!rule_codes[@]}"; do
+  matrix+=" or $code"
+done
+exec uv run --with pytest-xdist==3.8.0 pytest -q -n auto --dist worksteal -k "$matrix" "${cross_cutting[@]}" "${focused[@]}"

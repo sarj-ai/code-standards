@@ -18,7 +18,7 @@ without changing severity. Keep metadata, registration and artifacts atomic;
 never edit release versions, which the release stamp on main assigns. Run the
 rule's focused tests; `make verify` is an optional diagnostic.
 
-Evaluate immutable corpora without silent repinning: labeled bad/near-miss cases,
+Use `make test-rule` and `make calibrate-rule` for the inner loop. Evaluate immutable corpora without silent repinning: labeled bad/near-miss cases,
 live hits or disclosed unbiased samples, TP/FP/FN/TN, duplicates and blind spots.
 Use `run_isolated_corpora`; check affected suppressions/severity/precedence/malformed
 input and semantic fix/formatter convergence. Compare repeated cold/warm medians

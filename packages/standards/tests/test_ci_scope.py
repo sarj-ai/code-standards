@@ -808,6 +808,7 @@ def _python_package(root: Path) -> None:
         "src/sarj_python_lint/rules/other_rule.py",
         "src/sarj_python_lint/rules/_shared.py",
         "tests/test_registry.py",
+        "tests/test_perf.py",
         "tests/rules/test_one_rule.py",
         "tests/rules/test_other_rule.py",
     ):
@@ -819,14 +820,16 @@ def _python_package(root: Path) -> None:
     git(root, "commit", "-qm", "package")
 
 
-_FOCUSED = "--dist worksteal tests/test_registry.py tests/rules/test_one_rule.py"
+_MATRIX = "-k not test_every_safe_fixer_preserves_unrelated_quoted_shadow_source"
+_FOCUSED = f"--dist worksteal {_MATRIX} tests/test_registry.py tests/rules/test_one_rule.py"
+_FOCUSED_RULE = f"--dist worksteal {_MATRIX} or SARJ001 tests/test_registry.py tests/rules/test_one_rule.py"
 _COMPLETE = "--dist worksteal"
 
 
 @pytest.mark.parametrize(
     ("changed", "content", "selection"),
     [
-        ("src/sarj_python_lint/rules/one_rule.py", "VALUE = 1\n", _FOCUSED),
+        ("src/sarj_python_lint/rules/one_rule.py", 'class OneRule:\n    code = "SARJ001"\n', _FOCUSED_RULE),
         ("pyproject.toml", '[project]\nversion = "1.1.0"\ndependencies = []\n', _FOCUSED),
         ("pyproject.toml", '[project]\nversion = "1.0.0"\ndependencies = ["x"]\n', _COMPLETE),
         ("src/sarj_python_lint/rules/_shared.py", "VALUE = 1\n", _COMPLETE),
