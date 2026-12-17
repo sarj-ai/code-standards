@@ -119,6 +119,24 @@ def test_follows_same_file_local_aliases_once_at_the_consumer() -> None:
     assert findings[0].line == 6
 
 
+def test_local_aliases_are_resolved_within_each_module(tmp_path: Path) -> None:
+    optional = tmp_path / "optional"
+    fixed = tmp_path / "fixed"
+    optional.mkdir()
+    fixed.mkdir()
+    (optional / "locals.tf").write_text("locals { instances = var.enabled ? 1 : 0 }\n")
+    (fixed / "locals.tf").write_text("locals { instances = 2 }\n")
+    first = optional / "first.tf"
+    middle = fixed / "first.tf"
+    last = optional / "last.tf"
+    for path in (first, middle, last):
+        path.write_text(f'resource "example_service" "{path.stem}" {{ count = local.instances }}\n')
+
+    findings = analyze(["conditional-resource-presence"], [first, middle, last])
+
+    assert [finding.path for finding in findings] == [first, last]
+
+
 @pytest.mark.parametrize(
     "locals_source",
     ["locals { a = local.b\n b = local.a }", "locals { a = local.missing }"],
