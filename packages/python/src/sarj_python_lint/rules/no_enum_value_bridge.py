@@ -115,12 +115,12 @@ class NoEnumValueBridge(ProjectRule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.tree is None or context.generated or context.has_wildcard_import or context.dynamic_namespace:
+        if context.tree is None or context.generated:
             return []
         calls = [
             (call, owner) for call in context.nodes(ast.Call) if (owner := _value_argument_owner(call)) is not None
         ]
-        if not calls:
+        if not calls or context.has_wildcard_import or context.dynamic_namespace:
             return []
         resolver = ClassResolver(context)
         return [finding for call, owner in calls if (finding := _finding(call, owner, resolver)) is not None]

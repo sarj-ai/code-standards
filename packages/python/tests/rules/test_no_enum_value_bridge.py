@@ -123,6 +123,29 @@ def test_other_constructions_are_accepted(expression: str) -> None:
     assert NoEnumValueBridge().check(_PATH, source) == []
 
 
+@pytest.mark.parametrize(
+    ("namespace_change", "expected_count"),
+    [
+        pytest.param("", 1, id="static-namespace"),
+        pytest.param("from external import *", 0, id="wildcard-import"),
+        pytest.param("globals()['DomainCode'] = object", 0, id="dynamic-namespace"),
+    ],
+)
+def test_multiline_value_argument_respects_namespace_guards(namespace_change: str, expected_count: int) -> None:
+    source = (
+        _TYPES
+        + f"\n{namespace_change}\n"
+        + dedent("""
+        def convert(client: ClientCode) -> DomainCode:
+            return DomainCode(
+                client
+                .value
+            )
+    """)
+    )
+    assert len(NoEnumValueBridge().check(_PATH, source)) == expected_count
+
+
 def test_parameter_shadowing_blocks_enum_resolution() -> None:
     source = _TYPES + "\ndef convert(client: ClientCode, DomainCode):\n    return DomainCode(client.value)\n"
     assert NoEnumValueBridge().check(_PATH, source) == []
