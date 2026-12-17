@@ -60,6 +60,20 @@ def test_annotated_collaborator_and_lifecycle_assignments_need_a_contract() -> N
     [
         (_LEASE + _LEASE_PROTOCOL, 1),
         (
+            _LEASE + "import typing as contracts\n"
+            "class Heartbeat(contracts.Protocol):\n"
+            "    def run(self, lease: Lease, /) -> None: ...\n",
+            1,
+        ),
+        (
+            _LEASE + "from abc import abstractmethod as required\n"
+            "def callbacks():\n"
+            "    class Heartbeat:\n"
+            "        @required\n"
+            "        def run(self, *, lease: Lease) -> None: ...\n",
+            1,
+        ),
+        (
             _LEASE + "import abc as contracts\n"
             "from contextlib import AbstractAsyncContextManager\n"
             "class LockStore(contracts.ABC):\n"
@@ -72,7 +86,16 @@ def test_annotated_collaborator_and_lifecycle_assignments_need_a_contract() -> N
         (_LEASE.replace("asyncio.Event()", "event") + _LEASE_PROTOCOL, 0),
         ("from abc import ABC\n" + _LEASE.replace("class Lease:", "class Lease(ABC):") + _LEASE_PROTOCOL, 0),
     ],
-    ids=["protocol-parameter", "abstract-return", "concrete-signature", "one-operation", "parameter-only", "abc-base"],
+    ids=[
+        "protocol-parameter",
+        "qualified-protocol",
+        "nested-abstract-method",
+        "abstract-return",
+        "concrete-signature",
+        "one-operation",
+        "parameter-only",
+        "abc-base",
+    ],
 )
 def test_same_module_contract_names_stateful_class(source: str, expected_count: int) -> None:
     findings = PreferExplicitClassContract().check(Path("app/runner.py"), source)
@@ -90,6 +113,7 @@ def test_same_module_contract_names_stateful_class(source: str, expected_count: 
         "from typing import final\n@final\n" + _BEHAVIOR,
         "import typing as t\n@t.final\n" + _BEHAVIOR,
         _BEHAVIOR.replace("Execution:", "Execution(ExecutionPort):"),
+        "class object: ...\n" + _BEHAVIOR.replace("Execution:", "Execution(object):"),
         "from dataclasses import dataclass\n@dataclass\nclass Record:\n    value: int\n",
         "class Namespace:\n    LIMIT = 10\n",
         "class Utility:\n    def run(self):\n        return 42\n",
@@ -105,6 +129,7 @@ def test_same_module_contract_names_stateful_class(source: str, expected_count: 
         "final",
         "qualified-final",
         "inherited-port",
+        "shadowed-object",
         "dataclass",
         "namespace",
         "stateless",
