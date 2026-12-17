@@ -54,22 +54,20 @@ class _FormatterInputs:
 
 def equivalent_paths(root: Path, paths: Iterable[str], *, staged: bool) -> frozenset[str]:
     try:
-        selected = sorted(
-            {_relative_path(root, Path(path)) for path in paths if Path(path).suffix in _SUFFIXES | {".py", ".pyi"}}
-        )
-        if not selected:
+        relatives = {
+            _relative_path(root, Path(path)) for path in paths if Path(path).suffix in _SUFFIXES | {".py", ".pyi"}
+        }
+        selected = sorted(path for path in relatives if path is not None)
+        if not selected or None in relatives:
             return frozenset()
         return _equivalent_paths(root, selected, staged=staged)
     except OSError, TypeError, ValueError, UnicodeError, RecursionError, subprocess.SubprocessError:
         return frozenset()
 
 
-def _relative_path(root: Path, path: Path) -> str:
+def _relative_path(root: Path, path: Path) -> str | None:
     relative = (root / path).relative_to(root)
-    if ".." in relative.parts:
-        msg = "format-only source must stay inside the repository"
-        raise ValueError(msg)
-    return relative.as_posix()
+    return None if ".." in relative.parts else relative.as_posix()
 
 
 def _equivalent_paths(root: Path, selected: list[str], *, staged: bool) -> frozenset[str]:

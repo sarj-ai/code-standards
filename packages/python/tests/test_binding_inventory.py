@@ -283,3 +283,38 @@ def test_retained_inventory_and_shared_runtime_tables_do_not_retain_the_file_con
     for provenance in (ordinary, static):
         with pytest.raises(ReferenceError, match="file context has been released"):
             provenance.context.nodes(ast.AST)
+
+
+@pytest.mark.parametrize(
+    ("comprehension", "resolves"),
+    [
+        pytest.param("[runtime(item) for item in items]", True, id="list"),
+        pytest.param("{runtime(item) for item in items}", True, id="set"),
+        pytest.param("{item: runtime(item) for item in items}", True, id="dict"),
+        pytest.param("list(runtime(item) for item in items)", False, id="generator-runs-later"),
+        pytest.param("[[runtime(item) for item in row] for row in items]", True, id="nested"),
+        pytest.param("[runtime(runtime) for runtime in items]", False, id="shadowed-by-target"),
+    ],
+)
+@pytest.mark.parametrize("static", [False, True], ids=["runtime", "static"])
+def test_runtime_binding_inside_inlined_comprehension_is_the_enclosing_binding(
+    comprehension: str, *, static: bool, resolves: bool
+) -> None:
+    source = f"def runtime(value): ...\n\n\ndef use(items):\n    return {comprehension}\n"
+    context = PythonFileContext(Path("app.py"), source)
+    reference = next(
+        call.func for call in context.nodes(ast.Call) if isinstance(call.func, ast.Name) and call.func.id == "runtime"
+    )
+    provenance = context.static_resource_provenance if static else context.resource_provenance
+    binding = provenance.runtime_binding("runtime", reference)
+    assert isinstance(binding, ast.FunctionDef) is resolves
+    assert resolves or binding is None
+
+
+@pytest.mark.parametrize("static", [False, True], ids=["runtime", "static"])
+def test_runtime_binding_inside_class_body_comprehension_does_not_see_class_names(*, static: bool) -> None:
+    source = "class Table:\n    runtime = 1\n    values = [runtime for _ in range(2)]\n"
+    context = PythonFileContext(Path("app.py"), source)
+    [reference] = [node for node in context.nodes(ast.Name) if node.id == "runtime" and isinstance(node.ctx, ast.Load)]
+    provenance = context.static_resource_provenance if static else context.resource_provenance
+    assert provenance.runtime_binding("runtime", reference) is None

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._runtime_bindings import RuntimeBindings
 
 
+_INLINED_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp)
 _RESOURCE_OWNERS = MappingProxyType(
     {
         "builtins": frozenset({"open"}),
@@ -118,10 +119,19 @@ class ResourceProvenance:
         return self.context.runtime_bindings
 
     def runtime_binding(self, name: str, at: ast.AST) -> ast.AST | None:
-        nodes = self.runtime_bindings.lookup(self.scope(at), name)
+        scope = self.scope(at)
+        if isinstance(scope, _INLINED_COMPREHENSIONS):
+            scope = self._inlining_scope(name, scope)
+        nodes = self.runtime_bindings.lookup(scope, name)
         if not nodes:
             return None
         return nodes[0] if len(nodes) == 1 or self._same_import_bindings(nodes) else None
+
+    def _inlining_scope(self, name: str, comprehension: ast.AST) -> ast.AST | None:
+        scope = comprehension
+        while isinstance(scope, _INLINED_COMPREHENSIONS) and name not in self.bindings.get(scope, {}):
+            scope = self.scope(scope)
+        return None if isinstance(scope, ast.ClassDef) else scope
 
     def runtime_import_name(self, node: ast.expr) -> str | None:
         root = _root_name(node)

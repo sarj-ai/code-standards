@@ -163,6 +163,10 @@ class _Found:
 
 
 class _ValueSources(_AnnotatedSources):
+    def __init__(self, context: PythonFileContext, bindings: _NominalBindings) -> None:
+        super().__init__(context, bindings)
+        self.typed_list_rows = True
+
     def value_brand(self, value: ast.expr) -> _Found | None:
         source = self._value(value, _MAX_DEPTH)
         contract = self._contract(source.reference, _MAX_DEPTH) if source is not None else None
@@ -205,7 +209,8 @@ class NoErasedNominalArgument(ProjectRule):
             ),
             (
                 "The argument is passed unchanged (a name, attribute or call result) and resolves through "
-                "parameters, locals and first-party fields to a `NewType` over that carrier. An optional value must "
+                "parameters, locals, first-party fields and `for` or comprehension targets over a `list[...]` of a "
+                "first-party model to a `NewType` over that carrier. An optional value must "
                 "go to an optional slot or sit in the body of an `if x` / `if x is not None` test. `str(x)` is left "
                 "to SARJ775. Tests and generated files are skipped."
             ),

@@ -195,6 +195,7 @@ class _AnnotatedSources:
     def __init__(self, context: PythonFileContext, bindings: _NominalBindings) -> None:
         self.context = context
         self.sliced_list_rows = False
+        self.typed_list_rows = False
         self._providers: dict[Path, PythonFileContext] = {}
         self._nominals = {context.path: bindings}
 
@@ -309,6 +310,8 @@ class _AnnotatedSources:
                 return _Source(reference, returned=True) if reference is not None else None
             case ast.BoolOp(op=ast.Or(), values=[left, right]):
                 return self._record_fallback(left, right, remaining - 1)
+            case ast.Subscript(value=rows, slice=ast.Slice()) if self.typed_list_rows:
+                return self._value(rows, remaining - 1, at=at)
             case _:
                 return None
 
@@ -387,8 +390,8 @@ class _AnnotatedSources:
                 self.sliced_list_rows and isinstance(at, ast.For) and at.iter is rows
             ):
                 return self._sliced_list_row(receiver, name, remaining)
-            case ast.Name() as cursor:
-                return self._cursor_row(cursor, at)
+            case ast.Name() as cursor if (row := self._cursor_row(cursor, at)) is not None:
+                return row
             case (
                 ast.Await(value=ast.Call(func=ast.Attribute(value=ast.Name() as cursor, attr=method)))
                 | ast.Call(func=ast.Attribute(value=ast.Name() as cursor, attr=method))
@@ -397,7 +400,17 @@ class _AnnotatedSources:
             case ast.Call(func=function, args=[argument], keywords=[]) if remaining > 0 and self._unwraps(function):
                 return self._iterated_row(argument, at, remaining - 1)
             case _:
-                return None
+                pass
+        return self._typed_list_row(rows, at, remaining) if self.typed_list_rows else None
+
+    def _typed_list_row(self, rows: ast.expr, at: ast.AST, remaining: int) -> _Source | None:
+        first_iterable_scope = at if isinstance(at, _COMPREHENSIONS) else None
+        if (source := self._value(rows, remaining, at=first_iterable_scope)) is None:
+            return None
+        element = self._contract(source.reference, remaining, list_element=True)
+        if element is None or element.optional or self._declared_model(element.reference) is None:
+            return None
+        return _Source(element.reference)
 
     def _sliced_list_row(self, receiver: ast.Name, name: str, remaining: int) -> _Source | None:
         owner = self.context
