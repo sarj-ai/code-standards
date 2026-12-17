@@ -119,6 +119,7 @@ class ConditionalResourcePresence(Rule):
 
     def __init__(self, *, session: TerraformSession | None = None) -> None:
         self.session = session
+        self._module_locals: dict[Path, Mapping[str, str]] = {}
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
@@ -130,18 +131,23 @@ class ConditionalResourcePresence(Rule):
             return []
         try:
             top = terraform_blocks(path, source)
-            values = local_collections(self.session.blocks(path) if self.session is not None else top)
-            findings: list[Diagnostic] = []
-            for block, attribute in _presence_attributes(top):
-                if (message := _presence_message(block, attribute, values)) is not None:
-                    findings.append(
-                        Diagnostic(
-                            path, attribute.line, attribute.col, self.code, message, severity=DefaultLevel.WARNING
-                        )
-                    )
+            values = self._local_values(path, top)
+            return [
+                Diagnostic(path, attribute.line, attribute.col, self.code, message, severity=DefaultLevel.WARNING)
+                for block, attribute in _presence_attributes(top)
+                if (message := _presence_message(block, attribute, values)) is not None
+            ]
         except ValueError:
             return []
-        return findings
+
+    def _local_values(self, path: Path, top: tuple[Block, ...]) -> Mapping[str, str]:
+        if self.session is None:
+            return local_collections(top)
+        directory = path.parent
+        if (values := self._module_locals.get(directory)) is None:
+            values = local_collections(self.session.blocks(path))
+            self._module_locals[directory] = values
+        return values
 
 
 def _presence_message(block: Block, attribute: Attribute, values: Mapping[str, str]) -> str | None:
