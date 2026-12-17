@@ -21,6 +21,19 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     assert len(ExcessiveCommentary().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
+@pytest.mark.parametrize(
+    ("source", "expected_lines"),
+    [
+        ('"""A module with documentation."""\nvalue = "plain"\n', []),
+        ('value = "#"\n', []),
+        ('value = "#"  # Reports real comments beside string data.\n', [1]),
+    ],
+)
+def test_only_python_comment_tokens_can_produce_findings(source: str, expected_lines: list[int]) -> None:
+    findings = ExcessiveCommentary().check(Path("app.py"), source)
+    assert [finding.line for finding in findings] == expected_lines
+
+
 def test_original_activation_rationale_is_not_mechanically_proven_noise_requires_a_concise_contract() -> None:
     source = """def reasons_not_to_activate():
     # Everything standing between this integration and being usable.

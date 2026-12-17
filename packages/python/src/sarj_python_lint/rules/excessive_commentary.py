@@ -137,7 +137,7 @@ class ExcessiveCommentary(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.tree is None or context.generated:
+        if "#" not in context.source or context.tree is None or context.generated:
             return []
         narration = CommentNarration(context)
         findings: list[Diagnostic] = []
