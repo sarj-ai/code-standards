@@ -18,6 +18,7 @@ from sarj_sql_lint.rule_base import (
     RuleExample,
     mask_sql_literals_and_comments,
     source_location,
+    sql_comments,
     sql_relation_key,
 )
 from sarj_sql_lint.rules._constraint_analysis import migration_section_lines
@@ -41,6 +42,7 @@ _BTREE_COLUMN_ORDER = re.compile(
     rf"(?P<column>{POSTGRES_IDENTIFIER_PART})(?:{_ORDER_KEYWORD_BOUNDARY}(?P<direction>asc|desc))?"
     rf"(?:{_ORDER_KEYWORD_BOUNDARY}nulls (?P<nulls>first|last))?"
 )
+_MIGRATION_DIRECTION = re.compile(r"^\s*(?:migrate:|\+goose\s+)(up|down)\b", re.IGNORECASE)
 
 
 @final
@@ -63,7 +65,7 @@ class NoDuplicateIndex(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only explicit indexes in one authored production migration are checked; PRIMARY KEY / UNIQUE constraints declared earlier in the same migration section are compared as unique access paths at WARNING; tests, dumps, fixtures, recognized generator-owned migrations, and indexes that exist only outside the file are excluded.",
-            "DROP INDEX operations in the same migration remove the named definition from the final active set before repeated definitions are compared.",
+            "Apply and rollback sections in dbmate and Goose migrations are checked independently. A DROP INDEX removes a definition from its own direction before comparisons.",
             "The normalized definition includes uniqueness, table and ONLY scope, access method, ordered key expressions and operator classes, INCLUDE columns, NULLS DISTINCT treatment, storage parameters, tablespace, and WHERE predicate.",
             "Semantically equivalent expressions with different normalized source spelling are intentionally not inferred.",
             "Left-prefix review is limited to ordinary non-unique B-tree indexes with identical physical options and compatible INCLUDE coverage.",
@@ -99,7 +101,15 @@ class NoDuplicateIndex(Rule):
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         source = mask_copy_input(source)
-        indexes = [_normalize_btree_order(index) for index in _active_indexes(path, source)]
+        findings = [
+            finding
+            for indexes in _active_indexes_by_direction(path, source)
+            for finding in self._check_active(path, source, [_normalize_btree_order(index) for index in indexes])
+        ]
+        findings.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
+        return findings
+
+    def _check_active(self, path: Path, source: str, indexes: list[IndexDefinition]) -> list[Diagnostic]:
         findings: list[Diagnostic] = []
         reported: set[int] = set()
         seen: dict[IndexSignature, IndexDefinition] = {}
@@ -149,7 +159,6 @@ class NoDuplicateIndex(Rule):
                 )
             )
         _find_constraint_backed_copies(source, indexes, reported, findings, path, code=self.code)
-        findings.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return findings
 
 
@@ -269,17 +278,29 @@ def _prefix_context(index: IndexDefinition) -> _IndexContext:
     )
 
 
-def _active_indexes(path: Path, source: str) -> list[IndexDefinition]:
-    active: dict[str, IndexDefinition] = {}
-    for operation in authored_index_operations(path, source):
+def _active_indexes_by_direction(path: Path, source: str) -> tuple[list[IndexDefinition], ...]:
+    operations = authored_index_operations(path, source)
+    if not operations:
+        return ()
+    direction_by_line = {0: "up"}
+    direction_by_line.update(
+        (comment.line, direction[1].lower())
+        for comment in sql_comments(source, mask_dollar_literals=True)
+        if not comment.block and (direction := _MIGRATION_DIRECTION.match(comment.body))
+    )
+    section_lines = tuple(direction_by_line)
+    active_by_direction: dict[str, dict[str, IndexDefinition]] = {"up": {}, "down": {}}
+    section_indexes = tuple(active_by_direction[direction] for direction in direction_by_line.values())
+    for operation in operations:
+        line = source_location(source, operation.start).line if isinstance(operation, IndexDrop) else operation.line
+        active = section_indexes[bisect_right(section_lines, line) - 1]
         if isinstance(operation, IndexDrop):
-            dropped = drop_namespace_keys(operation, set(active))
-            active = {key: index for key, index in active.items() if key not in dropped}
-            continue
-        index = operation
-        key = index_namespace_key(index) or f"<unnamed>@{index.start}"
-        active.setdefault(key, index)
-    return sorted(active.values(), key=lambda definition: definition.start)
+            for key in drop_namespace_keys(operation, set(active)):
+                active.pop(key, None)
+        else:
+            key = index_namespace_key(operation) or f"<unnamed>@{operation.start}"
+            active.setdefault(key, operation)
+    return tuple(list(active.values()) for active in active_by_direction.values() if active)
 
 
 def _find_repeated_access_paths(

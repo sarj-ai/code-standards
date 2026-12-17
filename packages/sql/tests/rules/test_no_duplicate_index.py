@@ -307,6 +307,65 @@ CREATE INDEX new_idx ON event(owner_id);
     assert _check(source) == []
 
 
+@pytest.mark.parametrize(("up", "down"), [("migrate:up", "migrate:down"), ("+goose Up", "+goose Down")])
+def test_rollback_drops_do_not_hide_apply_duplicates(up: str, down: str) -> None:
+    source = (
+        f"-- {up}\n"
+        "CREATE INDEX first_idx ON event(owner_id);\n"
+        "CREATE INDEX second_idx ON event(owner_id);\n"
+        f"-- {down}\n"
+        "DROP INDEX second_idx;\n"
+        "DROP INDEX first_idx;\n"
+    )
+    [finding] = _check(source)
+    assert (finding.line, finding.severity) == (3, DefaultLevel.ERROR)
+
+
+def test_rollback_drop_does_not_hide_constraint_backed_copy() -> None:
+    source = """
+-- migrate:up
+CREATE TABLE account (id uuid PRIMARY KEY, email text UNIQUE);
+CREATE INDEX account_email_idx ON account(email);
+-- migrate:down
+DROP INDEX account_email_idx;
+DROP TABLE account;
+"""
+    [finding] = _check(source)
+    assert (finding.line, finding.severity) == (4, DefaultLevel.WARNING)
+    assert "constraint access path" in finding.message
+
+
+def test_rollback_indexes_are_compared_with_each_other() -> None:
+    source = """
+-- migrate:up
+CREATE INDEX apply_idx ON event(owner_id);
+-- migrate:down
+DROP TABLE event;
+CREATE TABLE event (owner_id bigint);
+CREATE INDEX first_idx ON event(owner_id);
+CREATE INDEX second_idx ON event(owner_id);
+"""
+    [finding] = _check(source)
+    assert (finding.line, finding.severity) == (8, DefaultLevel.ERROR)
+    assert "duplicates `first_idx`" in finding.message
+
+
+def test_marker_inside_dollar_quoted_body_does_not_change_direction() -> None:
+    source = """
+-- migrate:up
+CREATE INDEX first_idx ON event(owner_id);
+DO $$
+BEGIN
+    -- migrate:down
+    PERFORM 1;
+END;
+$$;
+CREATE INDEX second_idx ON event(owner_id);
+DROP INDEX second_idx;
+"""
+    assert _check(source) == []
+
+
 def test_same_name_idempotent_create_preserves_existing_definition() -> None:
     source = (
         "CREATE INDEX original ON event(owner_id);\n"
