@@ -33,6 +33,20 @@ def _handler(body: str, *, attempt: str = "Event.model_validate(payload)", caugh
         pytest.param(_handler("        logger.info('bad: {}'.format(repr(exc)))\n"), [8], id="format-repr"),
         pytest.param(_handler("        logger.info('bad: %s' % exc)\n"), [8], id="percent"),
         pytest.param(_handler("        logger.exception('bad', errors=exc.errors())\n"), [8], id="errors-with-input"),
+        pytest.param(
+            _handler(
+                "        log.warning('bad', errors=exc.errors(include_url=False))\n",
+                attempt="parse_record(payload)",
+            ),
+            [8],
+            id="delegated-validation-with-input",
+        ),
+        pytest.param(
+            _handler("        log.warning('bad', errors=exc.errors())\n", attempt="parse_record(payload)")
+            + "    except ValueError as exc:\n        log.warning(str(exc))\n",
+            [8],
+            id="delegated-validation-with-sibling-handler-reusing-name",
+        ),
         pytest.param(_handler("        logger.warning('bad', extra={'error': str(exc)})\n"), [8], id="extra-mapping"),
         pytest.param(
             _handler("        logger.warning('bad', errors=exc.errors(include_input=False))\n"),
@@ -179,6 +193,22 @@ def test_structured_loguru_validation_severity(source: str, severity: Diagnostic
         pytest.param(
             _IMPORTS + _handler("        logger.warning('bad', error=str(exc))\n", attempt="json.loads(payload)"),
             id="no-visible-validation",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _handler(
+                "        logger.warning('bad', errors=exc.errors(include_input=False, include_context=False))\n",
+                attempt="parse_record(payload)",
+            ),
+            id="delegated-validation-without-input",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _handler(
+                "        exc = Redacted()\n        logger.warning('bad', errors=exc.errors())\n",
+                attempt="parse_record(payload)",
+            ),
+            id="delegated-validation-rebound-exception",
         ),
         pytest.param(
             _IMPORTS + _handler("        logger.warning('bad', error=str(exc))\n", caught="ValueError"),
