@@ -104,6 +104,17 @@ CREATE TRIGGER second AFTER UPDATE ON calls EXECUTE FUNCTION second_fn();
     assert [finding.line for finding in _check(source)] == [2, 3]
 
 
+def test_reports_mixed_case_trigger_after_comment_masking() -> None:
+    source = (
+        "DO $$ BEGIN\n"
+        "    cReAtE /* migration note */ Or RePlAcE\n"
+        "        TrIgGeR audit AFTER INSERT ON batch EXECUTE FUNCTION audit();\n"
+        "END $$;\n"
+    )
+    [finding] = _check(source)
+    assert (finding.code, finding.line, finding.col) == ("SARJ114", 2, 5)
+
+
 @pytest.mark.parametrize(
     "source",
     [
