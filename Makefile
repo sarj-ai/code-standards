@@ -13,12 +13,15 @@ CONSUMER ?=
 DRY_RUN ?=
 TEST_JOBS ?= $(if $(filter 0,$(value PYTEST_XDIST_AUTO_NUM_WORKERS)),1,$(or $(value PYTEST_XDIST_AUTO_NUM_WORKERS),4))
 PYTEST_ARGS ?=
+RULE ?=
+CONTRACTS ?=
+PLATFORM ?= $(HOME)/code/sarj-ai/platform
 BASE ?= origin/main
 COMMIT ?= HEAD
 ROLLOUT_OPTIONS = --registry "$(REGISTRY)" --jobs "$(JOBS)"
 ROLLOUT_TARGET = --channel "$(CHANNEL)" $(if $(CONSUMER),--consumer "$(CONSUMER)")
 
-.PHONY: help setup build typescript-build verify doctor docs-artifacts-check docs-code-sync docs-check test lint dogfood dogfood-python dogfood-typescript format-check typecheck repo-check check-no-private-refs check-file-conventions check-versions-synced release-check release-portability release-check-lock-age release-check-tags release-check-typescript sync-rule-ledger rollout rollout-plan rollout-status rollout-reconcile rollout-check docs-deploy-check shell-check test-typescript test-bootstrap test-contracts test-python test-sql test-iac test-standards test-tsconfig release-status test-plan test-standards-changed verify-test-typescript verify-test-python verify-test-standards
+.PHONY: help setup build typescript-build verify doctor docs-artifacts-check docs-code-sync docs-check test lint dogfood dogfood-python dogfood-typescript format-check typecheck repo-check check-no-private-refs check-file-conventions check-versions-synced release-check release-portability release-check-lock-age release-check-tags release-check-typescript sync-rule-ledger rollout rollout-plan rollout-status rollout-reconcile rollout-check docs-deploy-check shell-check test-typescript test-bootstrap test-contracts test-python test-sql test-iac test-standards test-tsconfig release-status test-plan test-standards-changed verify-test-typescript verify-test-python verify-test-standards test-rule calibrate-rule
 
 help:
 	@echo "Targets: setup | verify | doctor | build | test | lint | dogfood | typecheck"
@@ -27,9 +30,10 @@ help:
 	@echo "         Optional: CONSUMER=owner/repo@branch JOBS=4 DRY_RUN=1 CHANNEL=stable"
 	@printf '%s\n' "         test-{python,standards} TEST_JOBS=4 PYTEST_ARGS='-k release' | test -j4" "         test-standards PYTEST_ARGS='--test-path tests/release/test_distribution_performance.py'"
 	@echo "         test-plan | test-standards-changed BASE=origin/main"
+	@echo "         test-rule RULE=SARJ789 [CONTRACTS=1] | calibrate-rule [RULE=...] PLATFORM=<checkout> BASE=origin/main"
 	@echo "         release-status COMMIT=origin/main | release-portability"
 	@echo "         rollout-check VERSION=<published-version> | docs-deploy-check"
-	@echo "Releases are published only after a version-changing merge to main."
+	@echo "Versions are stamped on main by the release-stamp workflow; feature PRs never bump them."
 
 rollout:
 	@bash .github/scripts/make-require-version.sh "$@" "$(VERSION)"
@@ -132,6 +136,12 @@ test-plan:
 test-standards-changed: typescript-build
 	bash .github/scripts/make-native-test-tools.sh uv run --project packages/standards --frozen python -m sarj_standards.libs.release.wheel_tests --root . --jobs "$(TEST_JOBS)" --changed --base "$(BASE)" $(PYTEST_ARGS)
 
+test-rule:
+	bash .github/scripts/make-test-rule.sh "$(RULE)" "$(TEST_JOBS)" "$(CONTRACTS)"
+
+calibrate-rule:
+	bash .github/scripts/make-calibrate-rule.sh "$(PLATFORM)" "$(RULE)" "$(BASE)" "$(JOBS)"
+
 test-tsconfig:
 	node .github/scripts/ci-validate-tsconfig.mts packages/tsconfig
 
@@ -172,27 +182,15 @@ typecheck:
 check-no-private-refs:
 	@bash .github/scripts/make-check-private-refs.sh $(STANDARDS)
 
-# Filename casing, rule<->test pairing, markdown placement, and strict-config
-# ownership. Setup synchronizes the root `.ruff-strict.toml` and
-# `.pyright-strict.json` from $(CONFIG_SRC); packages extend the root copies so
-# Ruff anchors `per-file-ignores` at the repository root. The gate rejects drift
-# and additional copies.
-# Regenerate the shipped record of every rule identifier and what became of it.
-# It never deletes: a rule that leaves a registry is moved to `retired`, because
-# a consumer config naming a removed rule makes Oxlint fail to build its config
-# and `doctor` needs the record to warn before the upgrade rather than after.
+# Regenerate the shipped record of every rule identifier; retired rules stay
+# listed so `doctor` can warn before a consumer upgrade breaks its config.
 sync-rule-ledger:
 	@$(STANDARDS) --root . maintain sync-ledger
 
 check-file-conventions:
 	@$(STANDARDS) --root . maintain check --only file-conventions
 
-# Every one of the 21 places a version is written, not just the two this target
-# used to compare. Pre-commit consumers install the ROOT package, so a root
-# version lagging packages/python ships a stale linter under a fresh number --
-# but that was the only case covered, which is why #183 could bump
-# `packages/typescript/package.json` and leave `package-lock.json` two minor
-# versions behind, and why the root `uv.lock` sat two versions stale on main.
+# Every place a version is written, including the root package and lockfiles.
 check-versions-synced:
 	@$(STANDARDS) --root . maintain check --only versions
 

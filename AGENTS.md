@@ -15,7 +15,10 @@ Examples: banning a tracked verifier filename belongs in `repo-standards`; rejec
 Terraform expression that derives access from `var.environment` belongs here.
 
 For rule work, follow `plugins/sarj-skills/skills/lint-rule-generator/SKILL.md`. Run
-the focused tests for the change before review; CI owns the full suites. `make verify`
+the focused tests for the change before review; CI owns the full suites:
+`make test-rule RULE=SARJ789` (code or name) runs one rule's tests in seconds (`CONTRACTS=1`
+adds the cross-cutting contracts), and `make calibrate-rule RULE=SARJ789 PLATFORM=../platform`
+compares findings with cached results from `BASE`. `make verify`
 and `Native make verify` are optional diagnostics, not merge gates.
 
 Do not edit release versions, sibling pins, the bundle, baseline provenance or
