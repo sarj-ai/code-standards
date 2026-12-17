@@ -148,6 +148,26 @@ RULE_TESTER.run("no-json-stringify-object-equality", rule, typed({
       code: "const stored = JSON.stringify(value);",
     },
     {
+      name: "allows comparison with a persisted fingerprint",
+      filename: PRODUCTION,
+      code: "declare const config: { id: string }; declare const previous: { fingerprint: string }; const fingerprint = JSON.stringify(config); const retry = previous.fingerprint === fingerprint;",
+    },
+    {
+      name: "excludes captured primitive arrays",
+      filename: PRODUCTION,
+      code: "declare const left: readonly string[]; declare const right: readonly string[]; const serialized = JSON.stringify(left); const same = serialized === JSON.stringify(right);",
+    },
+    {
+      name: "does not follow a mutable serialized value",
+      filename: PRODUCTION,
+      code: "let serialized = JSON.stringify({ id: '1' }); serialized = stored; const same = serialized === JSON.stringify({ id: '2' });",
+    },
+    {
+      name: "does not follow an initializer using shadowed JSON",
+      filename: PRODUCTION,
+      code: "const { stringify } = JSON; function compare(JSON: Serializer) { const serialized = JSON.stringify({ id: '1' }); return serialized === stringify({ id: '2' }); }",
+    },
+    {
       name: "allows one-sided text comparison",
       filename: PRODUCTION,
       code: "const same = JSON.stringify(value) === stored;",
@@ -254,6 +274,18 @@ RULE_TESTER.run("no-json-stringify-object-equality", rule, typed({
       errors: [{ messageId: "serializedObjectEquality" }],
     },
 
+    {
+      name: "reports a stable serialized configuration captured by a callback",
+      filename: PRODUCTION,
+      code: "declare const entries: { config: { id: string } }[]; const first = JSON.stringify(entries[0]?.config); const mismatch = entries.some(({ config }) => JSON.stringify(config) !== first);",
+      errors: [{ messageId: "serializedObjectEquality" }],
+    },
+    {
+      name: "reports a captured object serialization on the left",
+      filename: PRODUCTION,
+      code: "const serialized = JSON.stringify({ id: '1' }); const same = serialized === JSON.stringify({ id: '2' });",
+      errors: [{ messageId: "serializedObjectEquality" }],
+    },
     {
       name: "reports the documented object comparison",
       filename: PRODUCTION,
