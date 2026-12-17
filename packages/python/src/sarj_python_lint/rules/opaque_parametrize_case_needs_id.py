@@ -92,7 +92,7 @@ class OpaqueParametrizeCaseNeedsId(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        if not is_test_path(path) or context.generated:
+        if not is_test_path(path) or _PARAMETRIZE not in context.symbol_source or context.generated:
             return []
         tree = context.tree
         if tree is None:

@@ -466,6 +466,7 @@ def test_thing(payload):
     ("import_line", "decorator"),
     [
         ("import pytest as pt", "pt.mark.parametrize"),
+        ("import pytest", "pytest.mark.ｐarametrize"),
         ("from pytest import mark as pytest_mark", "pytest_mark.parametrize"),
     ],
 )
