@@ -1120,9 +1120,8 @@ jobs:
         run: bash .github/scripts/ci-install-gitleaks.sh
       - name: Scan tracked tree and reachable history
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITLEAKS_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GITLEAKS_PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/ci-gitleaks-scan.sh
   dependency-review:
     if: github.event_name == 'pull_request'
