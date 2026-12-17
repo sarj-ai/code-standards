@@ -939,6 +939,29 @@ def factory():
     assert _check(src) == []
 
 
+def test_only_public_scopes_inside_control_flow_are_checked() -> None:
+    source = """
+if enabled:
+    async def public_payload() -> dict[str, int]:
+        def local_payload() -> dict[str, int]:
+            return {"local": 1}
+        return {"public": 1}
+
+    class _Internal:
+        class PublicLooking:
+            def hidden_payload(self) -> dict[str, int]:
+                return {"internal": 1}
+
+    class Public:
+        def method_payload(self) -> dict[str, int]:
+            return {"method": 1}
+"""
+    public, method = _check(source)
+
+    assert "public_payload" in public.message
+    assert "method_payload" in method.message
+
+
 def test_module_level_class_method_is_still_a_boundary():
     src = """
 class Service:
