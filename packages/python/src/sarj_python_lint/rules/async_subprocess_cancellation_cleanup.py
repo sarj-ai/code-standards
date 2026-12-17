@@ -29,13 +29,16 @@ if TYPE_CHECKING:
 _BAD = "import asyncio\n\nasync def run(args):\n    process = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)\n    return await process.communicate()\n"
 _GOOD = "import asyncio\nfrom contextlib import suppress\n\nasync def run(args):\n    process = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)\n    try:\n        return await process.communicate()\n    except asyncio.CancelledError:\n        if process.returncode is None:\n            with suppress(ProcessLookupError):\n                process.kill()\n        await process.communicate()\n        raise\n"
 
+_WAIT_METHODS = frozenset({"wait", "communicate"})
 _GLOBAL_REAPERS = frozenset({"wait", "waitpid", "waitid", "wait3", "wait4"})
 
 
 @dataclass(frozen=True, slots=True)
 class _AsyncChildWait:
-    binding: ast.Name
+    awaited: ast.Await
     call: ast.Call
+    receiver: ast.Name
+    owner: ast.AsyncFunctionDef
 
 
 @final
@@ -82,25 +85,31 @@ class AsyncSubprocessCancellationCleanup(Rule):
             not any(symbol in context.symbol_source for symbol in ("create_subprocess_exec", "create_subprocess_shell"))
             or context.generated
             or context.tree is None
-            or _global_child_owner(context)
         ):
             return []
         return sorted(_async_process_diagnostics(context, self.code), key=lambda finding: (finding.line, finding.col))
 
 
 def _async_process_diagnostics(context: PythonFileContext, code: str) -> list[Diagnostic]:
-    if not any(symbol in context.symbol_source for symbol in ("create_subprocess_exec", "create_subprocess_shell")):
+    candidates = [
+        candidate
+        for awaited in context.nodes(ast.Await)
+        if (candidate := _direct_child_wait(context, awaited)) is not None
+    ]
+    if not candidates or _global_child_owner(context):
         return []
     proof = AsyncApiProof(context)
     findings: list[Diagnostic] = []
     reported: set[ast.Name] = set()
-    for awaited in context.nodes(ast.Await):
-        candidate = _unsettled_async_child(proof, awaited)
-        if candidate is None:
-            continue
-        binding = candidate.binding
+    for candidate in candidates:
+        binding = _created_child_binding(proof, candidate.receiver, candidate.awaited, candidate.owner)
         call = candidate.call
-        if binding in reported or context.suppressions.is_suppressed(call.lineno, code):
+        if (
+            binding is None
+            or binding in reported
+            or not _child_reads_are_unsettled_waits(proof, binding, candidate.awaited, candidate.owner)
+            or context.suppressions.is_suppressed(call.lineno, code)
+        ):
             continue
         reported.add(binding)
         findings.append(
@@ -116,25 +125,20 @@ def _async_process_diagnostics(context: PythonFileContext, code: str) -> list[Di
     return findings
 
 
-def _unsettled_async_child(proof: AsyncApiProof, awaited: ast.Await) -> _AsyncChildWait | None:
+def _direct_child_wait(context: PythonFileContext, awaited: ast.Await) -> _AsyncChildWait | None:
     call = awaited.value
-    if not isinstance(call, ast.Call):
-        return None
-    receiver = method_receiver(call, frozenset({"wait", "communicate"}))
-    owner = proof.provenance.scope(awaited)
-    statement = proof.context.parents.get(awaited)
+    statement = context.parents.get(awaited)
     if (
-        receiver is None
-        or not isinstance(owner, ast.AsyncFunctionDef)
+        not isinstance(call, ast.Call)
         or not isinstance(statement, ast.Expr | ast.Assign | ast.AnnAssign | ast.Return)
         or statement.value is not awaited
-        or proof.context.parents.get(statement) is not owner
     ):
         return None
-    binding = _created_child_binding(proof, receiver, awaited, owner)
-    if binding is None or not _child_reads_are_unsettled_waits(proof, binding, awaited, owner):
+    owner = context.parents.get(statement)
+    receiver = method_receiver(call, _WAIT_METHODS)
+    if not isinstance(owner, ast.AsyncFunctionDef) or receiver is None:
         return None
-    return _AsyncChildWait(binding=binding, call=call)
+    return _AsyncChildWait(awaited=awaited, call=call, receiver=receiver, owner=owner)
 
 
 def _created_child_binding(
@@ -177,7 +181,7 @@ def _child_reads_are_unsettled_waits(
 def _is_same_or_later_wait(proof: AsyncApiProof, member: ast.Attribute, awaited: ast.Await) -> bool:
     consumer = proof.context.parents.get(member)
     wait = proof.context.parents.get(consumer) if consumer is not None else None
-    if member.attr not in {"wait", "communicate"} or not isinstance(consumer, ast.Call) or consumer.func is not member:
+    if member.attr not in _WAIT_METHODS or not isinstance(consumer, ast.Call) or consumer.func is not member:
         return False
     return isinstance(wait, ast.Await) and wait.value is consumer and wait.lineno >= awaited.lineno
 
