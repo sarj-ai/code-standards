@@ -31,6 +31,8 @@ def flattened_union_diagnostics(context: PythonFileContext, code: str) -> list[D
         return []
     classes = {node.name: _fields(node) for node in tree.body if isinstance(node, ast.ClassDef)}
     unions = [union for node in tree.body if (union := _declared_union(node, classes, context)) is not None]
+    if not unions:
+        return []
     laundered = _laundered(tree, {union.name for union in unions})
     return [
         Diagnostic(context.path, node.lineno, node.col_offset + 1, code, message, severity=Severity.ERROR)
