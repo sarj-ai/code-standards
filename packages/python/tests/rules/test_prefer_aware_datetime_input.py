@@ -88,3 +88,68 @@ def test_silent_on_responses_helpers_injections_and_explicit_kinds(tmp_path: Pat
         ),
     }
     assert _analyze(tmp_path, files) == []
+
+
+def test_reports_route_module_that_never_names_datetime(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/requests.py": (
+            "from datetime import datetime\n\n"
+            "from pydantic import BaseModel\n\n"
+            "type Since = datetime | None\n\n\n"
+            "class ListCallsRequest(BaseModel):\n"
+            "    date_from: datetime | None = None\n"
+        ),
+        "app/routes.py": (
+            "from typing import Annotated\n\n"
+            "from fastapi import APIRouter, Body, Query\n\n"
+            "from app.requests import ListCallsRequest, Since\n\n"
+            "router = APIRouter()\n\n\n"
+            '@router.post("/calls/list")\n'
+            "async def list_calls(args: Annotated[ListCallsRequest, Body()]) -> None: ...\n\n\n"
+            '@router.get("/calls")\n'
+            "async def calls(since: Annotated[Since, Query()] = None) -> None: ...\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == ["routes.py:11", "routes.py:15"]
+
+
+def test_skips_fields_rewritten_before_parsing(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/webhooks.py": (
+            "from datetime import datetime\n"
+            "from zoneinfo import ZoneInfo\n\n"
+            "import pydantic\n"
+            "from pydantic import BaseModel, field_validator\n\n\n"
+            "class VendorEvent(BaseModel):\n"
+            "    created_at: datetime\n"
+            "    sent_at: datetime\n"
+            "    seen_at: datetime\n\n"
+            '    @pydantic.field_validator("created_at", mode="before")\n'
+            "    @classmethod\n"
+            "    def attach_zone(cls, value: str) -> datetime:\n"
+            '        return datetime.fromisoformat(value).replace(tzinfo=ZoneInfo("Asia/Riyadh"))\n\n'
+            '    @field_validator("sent_at", mode="wrap")\n'
+            "    @classmethod\n"
+            "    def wrap(cls, value: object, handler: object) -> datetime: ...\n\n"
+            '    @field_validator("seen_at")\n'
+            "    @classmethod\n"
+            "    def after(cls, value: datetime) -> datetime:\n"
+            "        return value\n"
+        ),
+        "app/routes.py": (
+            "from fastapi import APIRouter\n\n"
+            "from app.webhooks import VendorEvent\n\n"
+            "router = APIRouter()\n\n\n"
+            '@router.post("/webhooks/vendor")\n'
+            "async def vendor_webhook(event: VendorEvent) -> None: ...\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == ["routes.py:9"]
+    diagnostics = analyze(
+        [PreferAwareDatetimeInput.id], [tmp_path / "app" / "routes.py", tmp_path / "app" / "webhooks.py"]
+    )
+    assert [diagnostic.message.split(" accepts")[0] for diagnostic in diagnostics] == [
+        "Request field `VendorEvent.seen_at`"
+    ]

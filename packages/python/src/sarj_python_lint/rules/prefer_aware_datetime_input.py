@@ -12,12 +12,13 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
-from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
+from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
     from sarj_python_lint.rules._project_index import SourceUnit
 
 
@@ -69,6 +70,8 @@ async def list_jobs(
 _ROUTE_METHODS: Final = frozenset({"get", "post", "put", "patch", "delete", "head", "options", "api_route"})
 _INJECTORS: Final = frozenset({"Depends", "Security"})
 _DATETIME: Final = frozenset({"datetime"})
+_PYDANTIC: Final = frozenset({"pydantic", "pydantic.functional_validators"})
+_RAW_INPUT_MODES: Final = frozenset({"before", "wrap", "plain"})
 _MAX_ALIAS_DEPTH: Final = 4
 _REASON = (
     "accepts a timestamp without an offset; declare it `AwareDatetime` so a naive value is rejected with 422 "
@@ -105,6 +108,10 @@ class PreferAwareDatetimeInput(ProjectRule):
                 "route parameter."
             ),
             "Parameters injected with `Depends` or `Security`, nested models, tests and generated files are skipped.",
+            (
+                "A model field named by a Pydantic `field_validator` in `before`, `wrap` or `plain` mode on the same "
+                "class is skipped, since that validator may attach a time zone before parsing."
+            ),
         ),
         examples={
             "naive-route-input": RuleExample(
@@ -129,17 +136,23 @@ class PreferAwareDatetimeInput(ProjectRule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.tree is None or context.generated or is_test_path(context.path) or "datetime" not in context.source:
+        if context.tree is None or context.generated or is_test_path(context.path):
+            return []
+        routes = [
+            function
+            for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+            if any(_route_decorator(decorator) for decorator in function.decorator_list)
+        ]
+        if not routes:
             return []
         contracts = DeclaredContracts(context)
         unit = contracts.unit
         if unit is None:
             return []
         findings: dict[ast.arg | ast.AnnAssign, str] = {}
-        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            if any(_route_decorator(decorator) for decorator in function.decorator_list):
-                for parameter in _client_parameters(function.args):
-                    findings.update(_parameter_findings(contracts, unit, context.tree, parameter))
+        for function in routes:
+            for parameter in _client_parameters(function.args):
+                findings.update(_parameter_findings(contracts, unit, context.tree, parameter))
         ordered = sorted(findings, key=lambda node: (node.lineno, node.col_offset))
         return [
             Diagnostic(
@@ -199,10 +212,11 @@ def _parameter_findings(
     if model is None or not contracts.inherits(model, MODEL_BASES):
         return {}
     owner = model.declaration.name
+    rewritten = _raw_input_validated_fields(contracts, model)
     naive = {
         name: field
         for name, field in contracts.model_fields(model, inherited=True).items()
-        if _naive(contracts, field.annotation, model.unit, 0)
+        if name not in rewritten and _naive(contracts, field.annotation, model.unit, 0)
     }
     if model.unit.tree is tree:
         return {field: f"Request field `{owner}.{name}` {_REASON}" for name, field in naive.items()}
@@ -210,6 +224,35 @@ def _parameter_findings(
         return {}
     names = ", ".join(f"`{owner}.{name}`" for name in naive)
     return {parameter: f"Request field {names} {_REASON}"}
+
+
+def _raw_input_validated_fields(contracts: DeclaredContracts, model: DeclaredClass) -> frozenset[str]:
+    imports = contracts.semantics_for(model.unit).imports
+    decorators = [
+        decorator
+        for method in model.declaration.body
+        if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
+        for decorator in method.decorator_list
+    ]
+    return frozenset[str]().union(*(_raw_input_targets(imports, decorator) for decorator in decorators))
+
+
+def _raw_input_targets(imports: ImportIndex, decorator: ast.expr) -> frozenset[str]:
+    match decorator:
+        case ast.Call(func=func, args=args, keywords=keywords) if imports.resolves(
+            func, sources=_PYDANTIC, symbol="field_validator"
+        ) and any(_raw_input_mode(keyword) for keyword in keywords):
+            return frozenset(
+                argument.value
+                for argument in args
+                if isinstance(argument, ast.Constant) and isinstance(argument.value, str)
+            )
+        case _:
+            return frozenset()
+
+
+def _raw_input_mode(keyword: ast.keyword) -> bool:
+    return keyword.arg == "mode" and isinstance(keyword.value, ast.Constant) and keyword.value.value in _RAW_INPUT_MODES
 
 
 def _naive(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUnit, depth: int) -> bool:
