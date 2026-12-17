@@ -114,6 +114,10 @@ class _ExecutionFacts:
     def blocks(self) -> tuple[ExecutionBlock, ...]:
         return tuple(execution_blocks(self.relative, self.source))
 
+    @cached_property
+    def workflow_steps(self) -> tuple[MappingNode, ...]:
+        return tuple(_workflow_step_nodes(self.source))
+
 
 class _StandaloneComment(NamedTuple):
     indent: int
@@ -1262,7 +1266,7 @@ class TextChecker:
         if enabled_codes is None or "SARJ302" in enabled_codes:
             path_findings.extend(_artifact_findings(path, relative, source, self._durable_patterns))
         if enabled_codes is None or "SARJ309" in enabled_codes:
-            path_findings.extend(_declarative_deployment_findings(path, relative, source, execution=execution))
+            path_findings.extend(_declarative_deployment_findings(path, execution))
         if enabled_codes is None or "SARJ310" in enabled_codes:
             path_findings.extend(
                 _workflow_embedded_program_findings(
@@ -1560,18 +1564,15 @@ def _shell_heredoc_delimiters(line: str) -> list[_ShellHeredoc]:
     return delimiters
 
 
-def _declarative_deployment_findings(
-    path: Path, relative: str, source: str, *, execution: _ExecutionFacts | None = None
-) -> list[Finding]:
+def _declarative_deployment_findings(path: Path, execution: _ExecutionFacts) -> list[Finding]:
     if path.suffix.casefold() == ".tf":
-        return _terraform_deployment_findings(path, source)
-    pure = PurePosixPath(relative)
-    in_workflow = _workflow_path(path, relative)
+        return _terraform_deployment_findings(path, execution.source)
+    pure = PurePosixPath(execution.relative)
+    in_workflow = _workflow_path(path, execution.relative)
     in_operational_tree = bool(pure.parts) and pure.parts[0].casefold() in _OPERATIONAL_ROOTS
     if (not in_workflow and not in_operational_tree) or path.suffix.casefold() in {".md", ".mdx"}:
         return []
-    mutation_line = _deployment_mutation_line(relative, source, in_workflow=in_workflow, execution=execution)
-    if mutation_line is not None:
+    if (mutation_line := _deployment_mutation_line(execution, in_workflow=in_workflow)) is not None:
         return [
             Finding(
                 path,
@@ -1581,7 +1582,9 @@ def _declarative_deployment_findings(
             )
         ]
     if in_workflow:
-        action = next((item for item in _workflow_actions(source) if _workflow_action_mutates(item)), None)
+        action = next(
+            (item for item in _workflow_actions(execution.workflow_steps) if _workflow_action_mutates(item)), None
+        )
         if action is not None:
             return [
                 Finding(
@@ -1624,16 +1627,12 @@ def _terraform_local_exec_lines(source: str) -> list[_ShellLogicalLine]:
     return commands
 
 
-def _deployment_mutation_line(
-    relative: str, source: str, *, in_workflow: bool, execution: _ExecutionFacts | None = None
-) -> int | None:
-    for block in execution.blocks if execution is not None else execution_blocks(relative, source):
+def _deployment_mutation_line(execution: _ExecutionFacts, *, in_workflow: bool) -> int | None:
+    for block in execution.blocks:
         if block.argv and _command_mutates_control_plane(block.argv):
             return block.line
-    for command in _deployment_shell_lines(source, workflow=in_workflow):
-        if _shell_line_mutates_control_plane(command.command):
-            return command.line
-    return None
+    commands = _workflow_run_lines(execution.workflow_steps) if in_workflow else _shell_logical_lines(execution.source)
+    return next((command.line for command in commands if _shell_line_mutates_control_plane(command.command)), None)
 
 
 def _workflow_path(path: Path, relative: str) -> bool:
@@ -1722,13 +1721,9 @@ def _shell_heredoc_specs(line: str) -> list[_HeredocSpec]:
     return specs
 
 
-def _deployment_shell_lines(source: str, *, workflow: bool) -> list[_ShellLogicalLine]:
-    return _workflow_run_lines(source) if workflow else _shell_logical_lines(source)
-
-
-def _workflow_run_lines(source: str) -> list[_ShellLogicalLine]:
+def _workflow_run_lines(steps: Sequence[MappingNode]) -> list[_ShellLogicalLine]:
     commands: list[_ShellLogicalLine] = []
-    for step in _workflow_step_nodes(source):
+    for step in steps:
         run = _mapping_value(step, "run")
         if not isinstance(run, ScalarNode):
             continue
@@ -1743,9 +1738,9 @@ def _workflow_run_lines(source: str) -> list[_ShellLogicalLine]:
     return commands
 
 
-def _workflow_actions(source: str) -> list[_WorkflowAction]:
+def _workflow_actions(steps: Sequence[MappingNode]) -> list[_WorkflowAction]:
     actions: list[_WorkflowAction] = []
-    for step in _workflow_step_nodes(source):
+    for step in steps:
         uses = _mapping_value(step, "uses")
         if not isinstance(uses, ScalarNode):
             continue
