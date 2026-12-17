@@ -909,6 +909,29 @@ def test_declarative_deployment_boundary_flags_direct_deployment_actions(tmp_pat
     assert _codes(path, root=tmp_path) == ["SARJ309"]
 
 
+@pytest.mark.parametrize(
+    ("command", "expected_line"),
+    [
+        ("terraform plan -out=plan.tfplan", 6),
+        ("gcloud run services delete api", 5),
+    ],
+)
+def test_deployment_boundary_preserves_workflow_run_and_action_priority(
+    tmp_path: Path, command: str, expected_line: int
+) -> None:
+    path = tmp_path / ".github" / "workflows" / "deploy.yml"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "jobs:\n  deploy:\n    steps:\n      - run: |\n"
+        f"          {command}\n"
+        "      - uses: google-github-actions/deploy-cloud-functions@v4\n",
+        encoding="utf-8",
+    )
+
+    findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
+    assert [(finding.code, finding.line) for finding in findings] == [("SARJ309", expected_line)]
+
+
 def test_declarative_deployment_boundary_allows_cloud_run_application_publish_action(tmp_path: Path) -> None:
     path = tmp_path / ".github" / "workflows" / "deploy.yml"
     path.parent.mkdir(parents=True)
