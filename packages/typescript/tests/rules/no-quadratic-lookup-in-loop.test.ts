@@ -133,6 +133,10 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "export function lookup(items: string[], records: Record<string, string>[], field: string): (Record<string, string> | undefined)[] { return items.map((item) => records.find((row) => row[field] === item)); }",
     },
     {
+      name: "predicate key fallbacks that are not a nullish static string excluded",
+      code: "export function buckets(keys: readonly string[], rows: readonly { id?: string; alt?: string }[]): unknown[] { return keys.map((key) => [rows.filter((row) => (row.id ?? key) === key), rows.filter((row) => (row.id || '?') === key), rows.filter((row) => (row.id ?? row.alt) === key)]); }",
+    },
+    {
       name: "predicate with defaulted destructured parameter excluded",
       code: "export function lookup(items: string[], records: { id?: string }[]): ({ id?: string } | undefined)[] { return items.map((item) => records.find(({ id = 'none' }) => id === item)); }",
     },
@@ -197,6 +201,16 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       name: "array filter key lookup inside map callback",
       code: "export function buckets(groups: { id: string }[], records: { groupId: string }[]): { groupId: string }[][] { return groups.map((group) => records.filter((record) => record.groupId === group.id)); }",
       errors: [{ messageId: "quadraticFilter" }],
+    },
+    {
+      name: "array filter on a key with a literal fallback inside map callback",
+      code: "export function buckets(keys: readonly string[], rows: readonly { id?: string }[]): { id?: string }[][] { return keys.map((key) => rows.filter((row) => (row.id ?? \"?\") === key)); }",
+      errors: [{ messageId: "quadraticFilter" }],
+    },
+    {
+      name: "reversed block-return find on a destructured key with a literal fallback inside for-of loop",
+      code: "export function pick(keys: readonly string[], rows: readonly { id?: string }[]): ({ id?: string } | undefined)[] { const out: ({ id?: string } | undefined)[] = []; for (const key of keys) { out.push(rows.find(({ id }) => { return key === (id ?? ``); })); } return out; }",
+      errors: [{ messageId: "quadraticFind" }],
     },
     {
       name: "optional chaining on receiver and outer iterable",
