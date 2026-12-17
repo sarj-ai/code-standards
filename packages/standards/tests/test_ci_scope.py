@@ -471,7 +471,9 @@ def test_smoke_reuse_requires_complete_reviewed_ci_and_keeps_fresh_fallback(job_
 def test_minimum_runtime_and_codeql_run_fresh_after_merge_instead_of_on_pull_requests() -> None:
     ci = workflow("ci.yml")
     compatibility = ci.jobs["python-compatibility"]
-    assert compatibility.condition.startswith("always() && github.event_name != 'pull_request' && ")
+    assert compatibility.condition.startswith(
+        "always() && github.event_name != 'pull_request' && github.event_name != 'push' && "
+    )
     assert all("reviewed-ci" not in step.condition for step in compatibility.steps)
     for language in ("python", "javascript-typescript"):
         assert ci.jobs["changes"].outputs[f"codeql-{language}"] == (
@@ -602,7 +604,8 @@ def test_ci_completion_covers_every_job_and_rejects_failures(result: str, accept
     terminal = jobs["complete"]
     assert terminal.name == "CI complete"
     assert isinstance(terminal.needs, list)
-    assert set(terminal.needs) == set(jobs) - {"complete"}
+    assert set(terminal.needs) == set(jobs) - {"complete", "audit-report"}
+    assert jobs["audit-report"].needs == "complete"
     assert terminal.condition == "always()"
     [step] = [step for step in terminal.steps if step.run and step.name == "Require all selected checks to succeed"]
     # GitHub defines needs.<job>.result as this closed four-value set:
@@ -697,9 +700,15 @@ def test_parallel_static_gate_propagates_every_background_failure(tmp_path: Path
         if step.name in {"Lint, typecheck, and native shell checks", "Check repository standards"}
     ]
     assert len(steps) == 2
-    assert all(step.condition == "needs.changes.outputs.reviewed-static != 'true'" for step in steps)
+    assert all(step.condition.startswith("needs.changes.outputs.reviewed-static != 'true'") for step in steps)
+    [scoped] = [step for step in job.steps if step.name == "Check changed files against repository standards"]
+    assert scoped.condition == (
+        "needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'"
+    )
+    assert steps[1].condition.endswith("&& github.event_name != 'pull_request'")
+    assert scoped.run.endswith("check --trust-repository-code --jobs 2")
     [certificate] = [step for step in job.steps if step.name == "Record the successfully checked PR tree"]
-    assert job.steps.index(steps[1]) < job.steps.index(certificate)
+    assert job.steps.index(steps[1]) < job.steps.index(scoped) < job.steps.index(certificate)
     executable = tmp_path / "bin/uv"
     executable.parent.mkdir()
     executable.write_text(
@@ -763,3 +772,82 @@ def test_parallel_static_gate_propagates_every_background_failure(tmp_path: Path
     assert len(summary.read_text().splitlines()) == 5
     checks = (tmp_path / "checks.log").read_text().splitlines()
     assert checks.count("dogfood") == (1 if failed in {"none", "dogfood"} else 0)
+
+
+def _python_test_command(root: Path, *, event: str = "pull_request", base: str = "") -> str:
+    package = root / "packages/python"
+    executable = root / "bin/uv"
+    executable.parent.mkdir(exist_ok=True)
+    executable.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" > "$UV_LOG"\n')
+    executable.chmod(0o755)
+    environment = credential_free_environment()
+    environment.update(
+        {
+            "PATH": str(executable.parent) + os.pathsep + environment.get("PATH", os.defpath),
+            "UV_LOG": str(root / "uv.log"),
+        }
+    )
+    head = git(root, "rev-parse", "HEAD")
+    subprocess.run(
+        ("bash", str(SCRIPT.with_name("ci-python-tests.sh")), event, base or git(root, "rev-parse", "HEAD~1"), head),
+        cwd=package,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return (root / "uv.log").read_text().strip()
+
+
+def _python_package(root: Path) -> None:
+    package = root / "packages/python"
+    for path in (
+        "pyproject.toml",
+        "src/sarj_python_lint/rules/one_rule.py",
+        "src/sarj_python_lint/rules/other_rule.py",
+        "src/sarj_python_lint/rules/_shared.py",
+        "tests/test_registry.py",
+        "tests/rules/test_one_rule.py",
+        "tests/rules/test_other_rule.py",
+    ):
+        (package / path).parent.mkdir(parents=True, exist_ok=True)
+        (package / path).write_text(
+            '[project]\nversion = "1.0.0"\ndependencies = []\n' if path == "pyproject.toml" else ""
+        )
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "package")
+
+
+_FOCUSED = "--dist worksteal tests/test_registry.py tests/rules/test_one_rule.py"
+_COMPLETE = "--dist worksteal"
+
+
+@pytest.mark.parametrize(
+    ("changed", "content", "selection"),
+    [
+        ("src/sarj_python_lint/rules/one_rule.py", "VALUE = 1\n", _FOCUSED),
+        ("pyproject.toml", '[project]\nversion = "1.1.0"\ndependencies = []\n', _FOCUSED),
+        ("pyproject.toml", '[project]\nversion = "1.0.0"\ndependencies = ["x"]\n', _COMPLETE),
+        ("src/sarj_python_lint/rules/_shared.py", "VALUE = 1\n", _COMPLETE),
+        ("tests/test_registry.py", "VALUE = 1\n", _COMPLETE),
+    ],
+    ids=["rule", "version-only", "dependency", "shared-helper", "shared-test"],
+)
+def test_python_package_pull_requests_run_only_changed_rule_tests(
+    repository: Path, *, changed: str, content: str, selection: str
+) -> None:
+    _python_package(repository)
+    (repository / "packages/python/src/sarj_python_lint/rules/one_rule.py").write_text("VALUE = 0\n")
+    (repository / "packages/python" / changed).write_text(content)
+    git(repository, "add", ".")
+    git(repository, "commit", "-qm", "change")
+    command = _python_test_command(repository)
+    assert command == f"run --with pytest-xdist==3.8.0 pytest -q -n auto {selection}"
+
+
+def test_python_package_pushes_run_the_complete_suite(repository: Path) -> None:
+    _python_package(repository)
+    (repository / "packages/python/src/sarj_python_lint/rules/one_rule.py").write_text("VALUE = 1\n")
+    git(repository, "commit", "-qam", "change")
+    assert _python_test_command(repository, event="push").endswith(_COMPLETE)
