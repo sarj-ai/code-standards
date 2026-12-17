@@ -75,6 +75,40 @@ def test_read_from_a_pydantic_after_validator() -> None:
     assert [item.line for item in findings] == [6]
 
 
+_HOLDER = """
+
+
+class Holder:
+    def __init__(self, settings: Credentials, other: Credentials, unannotated) -> None:
+        {init}
+
+    def use(self):
+        if self._settings.token:
+            return self._settings.token
+"""
+
+
+@pytest.mark.parametrize(
+    ("init", "expected"),
+    [
+        ("self._settings = settings", [6]),
+        ("self._settings = unannotated", []),
+        ("self._settings = Credentials()", []),
+        ("settings = other\n        self._settings = settings", []),
+        ("if other:\n            self._settings = settings", []),
+        (
+            "self._settings = settings\n\n    def reset(self, other: Credentials) -> None:\n        self._settings = other",
+            [],
+        ),
+    ],
+    ids=["parameter", "unannotated", "call", "rebound", "conditional", "reassigned"],
+)
+def test_instance_attribute_set_once_from_an_initializer_parameter(init: str, expected: list[int]) -> None:
+    source = _SETTINGS + _HOLDER.format(init=init)
+    findings = NoEmptyStringAbsenceDefault().check(Path("app/settings.py"), source)
+    assert [item.line for item in findings] == expected
+
+
 def test_only_a_truth_test_on_the_right_field_counts() -> None:
     source = (
         _SETTINGS

@@ -262,6 +262,8 @@ def _read_annotation(
     if receiver is None:
         receiver = _mapping_value_receiver(read.value, context, sources)
     if receiver is None:
+        receiver = _initializer_parameter_receiver(read.value, context, sources)
+    if receiver is None:
         return _validator_self_annotation(read, context, origins)
     field = sources._field(receiver, read.attr, _MAX_DEPTH)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- Match the exact field declaration.
     return field.expression if field is not None else None
@@ -330,6 +332,50 @@ def _mapping_value_receiver(
             return sources._model(_Reference(owner, member, at or annotation), _MAX_DEPTH)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- Resolve the collection member in its defining module.
         case _:
             return None
+
+
+def _initializer_parameter_receiver(
+    receiver: ast.expr, context: PythonFileContext, sources: _AnnotatedSources
+) -> _Model | None:
+    match receiver:
+        case ast.Attribute(value=ast.Name() as instance, attr=attribute):
+            pass
+        case _:
+            return None
+    owner = sources._receiver(instance, _MAX_DEPTH)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- Resolve the method's own class.
+    if owner is None or owner.owner is not context:
+        return None
+    match context.static_resource_provenance.bindings.get(owner.declaration, {}).get("__init__", ()):
+        case [ast.FunctionDef(decorator_list=[]) as initializer]:
+            pass
+        case _:
+            return None
+    stores = [
+        node
+        for node in ast.walk(owner.declaration)
+        if isinstance(node, ast.Attribute)
+        and node.attr == attribute
+        and isinstance(node.ctx, ast.Store)
+        and isinstance(node.value, ast.Name)
+    ]
+    positional = (*initializer.args.posonlyargs, *initializer.args.args)
+    match stores:
+        case [ast.Attribute(value=ast.Name(id=self_name)) as store] if positional and self_name == positional[0].arg:
+            pass
+        case _:
+            return None
+    match context.parents.get(store):
+        case ast.Assign(targets=[target], value=ast.Name() as value) as statement if (
+            target is store and statement in initializer.body
+        ):
+            pass
+        case _:
+            return None
+    binding = context.static_resource_provenance.runtime_binding(value.id, value)
+    parameters = (*positional[1:], *initializer.args.kwonlyargs)
+    if not isinstance(binding, ast.arg) or binding not in parameters or binding.annotation is None:
+        return None
+    return sources._model(_Reference(context, binding.annotation), _MAX_DEPTH)  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- Resolve the parameter's declared model.
 
 
 def _items_loop(read: ast.Name, context: PythonFileContext, *, value: bool) -> ast.expr | None:
