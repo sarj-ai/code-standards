@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
-from sarj_python_lint.rules._value_models import value_model
+from sarj_python_lint.rules._value_models import declared_generic_dataclass, value_model
 
 
 if TYPE_CHECKING:
@@ -44,8 +44,8 @@ class PreferExplicitValueModelConstruction(ProjectRule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Warns on direct declarations of __post_init__, model_post_init and __post_init_post_parse__ in module-level import-proven stdlib/Pydantic dataclasses and Pydantic BaseModel subclasses. Source-visible stable Pydantic ancestry is followed with a bounded cycle guard.",
-            "Class names, hook bodies and field names do not establish model identity. Unknown decorators, class-creation keywords, generic class parameters, ambiguous or mutated native imports, wildcard imports, dynamic namespaces, generated sources and unresolved ancestry are excluded. Dataclass identity inherited without a native decorator and nested classes are outside this initial scope.",
+            "Warns on direct declarations of __post_init__, model_post_init and __post_init_post_parse__ in module-level import-proven stdlib/Pydantic dataclasses and Pydantic BaseModel subclasses. Direct dataclass decorators on generic classes resolve outside the type-parameter scope. Source-visible stable Pydantic ancestry is followed with a bounded cycle guard.",
+            "Class names, hook bodies and field names do not establish model identity. Unknown decorators, unsupported class-creation keywords, generic Pydantic ancestry, ambiguous or mutated native imports, wildcard imports, dynamic namespaces, generated sources and unresolved ancestry are excluded. Dataclass identity inherited without a native decorator and nested classes are outside this initial scope.",
             "Ordinary constructors, iteration and context-manager protocols, unrelated classes and free functions remain legal. Native field/model validators are supported alternatives. This is warning-first design guidance, not a claim that framework initialization hooks are invalid Python; no automatic rewrite changes validation or construction behavior.",
         ),
         examples={
@@ -101,17 +101,20 @@ class PreferExplicitValueModelConstruction(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.generated or context.tree is None or not any(hook in context.symbol_source for hook in _HOOKS):
             return []
-        if context.has_wildcard_import or context.dynamic_namespace:
+        declarations = [
+            (owner, hooks)
+            for owner in context.tree.body
+            if isinstance(owner, ast.ClassDef) and (hooks := _declared_hooks(owner))
+        ]
+        if not declarations or context.has_wildcard_import or context.dynamic_namespace:
             return []
         contracts = DeclaredContracts(context)
         if contracts.unit is None:
             return []
         findings: list[Diagnostic] = []
-        for owner in context.tree.body:
-            if not isinstance(owner, ast.ClassDef):
-                continue
-            hooks = _declared_hooks(owner)
-            if not hooks or not value_model(DeclaredClass(contracts.unit, owner), contracts):
+        for owner, hooks in declarations:
+            model = DeclaredClass(contracts.unit, owner)
+            if not (declared_generic_dataclass(model, contracts) or value_model(model, contracts)):
                 continue
             findings.extend(
                 Diagnostic(
