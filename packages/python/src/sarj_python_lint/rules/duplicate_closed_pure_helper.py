@@ -88,7 +88,6 @@ class DuplicateClosedPureHelper(Rule):
         tree = context.tree
         if context.generated or tree is None or ".group" not in context.symbol_source:
             return []
-        provenance = context.resource_provenance
         owners: dict[str, ast.FunctionDef] = {}
         findings: list[Diagnostic] = []
         for function in tree.body:
@@ -99,7 +98,10 @@ class DuplicateClosedPureHelper(Rule):
             ):
                 continue
             annotation = function.args.args[0].annotation if function.args.args else None
-            if not isinstance(annotation, ast.Subscript) or not provenance.imported(annotation.value, "re.Match"):
+            if not isinstance(annotation, ast.Subscript):
+                continue
+            provenance = context.resource_provenance
+            if not provenance.imported(annotation.value, "re.Match"):
                 continue
             references = closed_references(context, function, provenance)
             if references is None or any(
