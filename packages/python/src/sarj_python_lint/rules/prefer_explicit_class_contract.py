@@ -77,23 +77,32 @@ class PreferExplicitClassContract(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path) or context.path.stem.startswith("_"):
             return []
-        contract_names = _contract_annotation_names(context)
+        contract_names: set[str] | None = None
         findings: list[Diagnostic] = []
         for node in context.tree.body:
             if not isinstance(node, ast.ClassDef) or context.suppressions.is_suppressed(node.lineno, self.code):
                 continue
-            if _execution_boundary(node, context):
+            if (stateful := _stateful_class(node, context)) is None:
+                continue
+            constructor, methods = stateful
+            if (
+                not node.decorator_list
+                and len(_state_fields(constructor)) >= _MIN_STATE_FIELDS
+                and _retained_collaborator(constructor, methods, context)
+            ):
                 message = (
                     "This stateful behavior class has no declared contract; share a focused ABC or Protocol "
                     "with its consumers, or mark an intentionally concrete class final."
                 )
-            elif node.name in contract_names and _stateful_contract_subject(node, context):
+            else:
+                if contract_names is None:
+                    contract_names = _contract_annotation_names(context)
+                if node.name not in contract_names:
+                    continue
                 message = (
                     "This stateful class is named by a contract in this module; declare a focused ABC or Protocol "
                     "for it and type the contract against that. Marking it final does not help: the contract already exposes it."
                 )
-            else:
-                continue
             findings.append(
                 Diagnostic(
                     context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.WARNING
@@ -137,51 +146,27 @@ def _contract_methods(owner: ast.ClassDef, context: PythonFileContext) -> list[a
     ]
 
 
-def _stateful_contract_subject(node: ast.ClassDef, context: PythonFileContext) -> bool:
+def _stateful_class(
+    node: ast.ClassDef, context: PythonFileContext
+) -> tuple[ast.FunctionDef | ast.AsyncFunctionDef, list[ast.FunctionDef | ast.AsyncFunctionDef]] | None:
     if (
         node.name.startswith("_")
         or node.keywords
         or len(node.decorator_list) > 1
-        or any(
-            not context.imports.resolves(decorator, sources=TYPING_SOURCES, symbol="final")
-            for decorator in node.decorator_list
-        )
-        or any(not AnnotationOrigins(context).builtin(base, "object", base) for base in node.bases)
+        or any(not isinstance(base, ast.Name) or base.id != "object" for base in node.bases)
     ):
-        return False
+        return None
     methods = class_methods(node)
     constructors = [method for method in methods if method.name == "__init__"]
-    return (
-        len(constructors) == 1
-        and sum(not method.name.startswith("_") for method in methods) >= _MIN_OPERATIONS
-        and _initializes_state(constructors[0])
-    )
-
-
-def _execution_boundary(node: ast.ClassDef, context: PythonFileContext) -> bool:
-    if not _uncontracted(node, context):
-        return False
-    methods = [member for member in node.body if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)]
-    if sum(not method.name.startswith("_") for method in methods) < _MIN_OPERATIONS:
-        return False
-    constructors = [method for method in methods if method.name == "__init__"]
-    if len(constructors) != 1:
-        return False
+    if len(constructors) != 1 or sum(not method.name.startswith("_") for method in methods) < _MIN_OPERATIONS:
+        return None
+    if any(
+        not context.imports.resolves(decorator, sources=TYPING_SOURCES, symbol="final")
+        for decorator in node.decorator_list
+    ) or any(not AnnotationOrigins(context).builtin(base, "object", base) for base in node.bases):
+        return None
     constructor = constructors[0]
-    return (
-        len(_state_fields(constructor)) >= _MIN_STATE_FIELDS
-        and _initializes_state(constructor)
-        and _retained_collaborator(constructor, methods, context)
-    )
-
-
-def _uncontracted(node: ast.ClassDef, context: PythonFileContext) -> bool:
-    return (
-        not node.name.startswith("_")
-        and not node.decorator_list
-        and not node.keywords
-        and all(AnnotationOrigins(context).builtin(base, "object", base) for base in node.bases)
-    )
+    return (constructor, methods) if _initializes_state(constructor) else None
 
 
 def _own_nodes(method: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
