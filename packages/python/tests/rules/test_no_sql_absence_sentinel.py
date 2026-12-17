@@ -55,6 +55,11 @@ def test_reports_sentinel_result_columns(tmp_path: Path, query: str) -> None:
     assert _lines(tmp_path, _READ.replace("QUERY", query)) == [4]
 
 
+def test_reports_a_deep_union_chain(tmp_path: Path) -> None:
+    query = "SELECT COALESCE(note, '') AS note FROM entry" + " UNION ALL SELECT note FROM entry" * 1000
+    assert _lines(tmp_path, _READ.replace("QUERY", query)) == [4]
+
+
 def test_reports_module_level_query_and_fstring(tmp_path: Path) -> None:
     source = (
         "from psycopg import AsyncCursor\n\n"

@@ -193,17 +193,18 @@ def _sentinel_columns(text: str) -> Iterator[str]:
 def _result_columns(statement: exp.Expr) -> Iterator[exp.Expr]:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
 
-    match statement:
-        case exp.SetOperation() | exp.Subquery():
-            for key in ("this", "expression"):
-                if (arm := sql_child(statement, key)) is not None:
-                    yield from _result_columns(arm)
-        case exp.Select():
-            yield from sql_children(statement, "expressions")
-        case _:
-            pass
-    if (returning := sql_child(statement, "returning")) is not None:
-        yield from sql_children(returning, "expressions")
+    pending = [statement]
+    while pending:
+        node = pending.pop()
+        match node:
+            case exp.SetOperation() | exp.Subquery():
+                pending.extend(arm for key in ("expression", "this") if (arm := sql_child(node, key)) is not None)
+            case exp.Select():
+                yield from sql_children(node, "expressions")
+            case _:
+                pass
+        if (returning := sql_child(node, "returning")) is not None:
+            yield from sql_children(returning, "expressions")
 
 
 def _is_sentinel_coalesce(column: exp.Expr) -> bool:
