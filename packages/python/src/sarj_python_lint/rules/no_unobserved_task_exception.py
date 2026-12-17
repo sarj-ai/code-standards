@@ -237,13 +237,13 @@ class _TaskObservation:
     def _creates_task(self, call: ast.Call) -> bool:
         if not call.args or isinstance(call.args[0], ast.Starred):
             return False
-        if self._proof.imported(call.func, "asyncio.create_task"):
-            return True
-        if self._proof.imported(call.func, "asyncio.ensure_future"):
-            return isinstance(call.args[0], ast.Call)
         match call.func:
-            case ast.Attribute(value=loop, attr="create_task"):
-                return self._event_loop(loop, call)
+            case ast.Attribute(value=loop, attr="create_task") as factory:
+                return self._proof.imported(factory, "asyncio.create_task") or self._event_loop(loop, call)
+            case ast.Name() | ast.Attribute(attr="ensure_future") as factory:
+                return self._proof.imported(factory, "asyncio.create_task") or (
+                    isinstance(call.args[0], ast.Call) and self._proof.imported(factory, "asyncio.ensure_future")
+                )
             case _:
                 return False
 
