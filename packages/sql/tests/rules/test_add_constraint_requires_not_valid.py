@@ -30,8 +30,18 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     )
 
 
-def test_check_constraint_without_not_valid_is_reported() -> None:
-    diags = _check("ALTER TABLE users ADD CONSTRAINT check_age CHECK (age >= 18);")
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param("ALTER TABLE users ADD CONSTRAINT check_age CHECK (age >= 18);", id="direct-check"),
+        pytest.param(
+            "do $$ begin alter table child add /* reference */ foreign key (parent_id) references parent(id); end $$;",
+            id="lowercase-guarded-foreign-key",
+        ),
+    ],
+)
+def test_constraint_without_not_valid_is_reported(source: str) -> None:
+    diags = _check(source)
     assert len(diags) == 1
     assert diags[0].code == "SARJ111"
 

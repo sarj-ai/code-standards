@@ -146,6 +146,9 @@ class AddConstraintRequiresNotValid(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
+        if not _may_add_constraint(source):
+            return []
+
         source = mask_copy_input(source)
         if (
             is_dump_file(source, path)
@@ -183,6 +186,11 @@ class AddConstraintRequiresNotValid(Rule):
                 diags.extend(_constraint_action_findings(actions, table, fresh_tables, statement, path, code=self.code))
 
         return diags
+
+
+def _may_add_constraint(source: str) -> bool:
+    upper = source.upper()
+    return "ALTER" in upper and "ADD" in upper and ("CHECK" in upper or "FOREIGN" in upper)
 
 
 def _embedded_alter_tokens(tokens: list[Token]) -> list[Token]:
