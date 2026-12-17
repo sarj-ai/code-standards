@@ -124,6 +124,23 @@ CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
+        "submodule-import-among-unrelated-method-calls",
+        Language.PYTHON,
+        _LOCAL.replace("import asyncio", "import asyncio.tasks").replace(
+            "        await serve()",
+            "        queue.put(task.done())\n        await serve()",
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "aliased-ensure-future",
+        Language.PYTHON,
+        _LOCAL.replace("import asyncio", "from asyncio import ensure_future as spawn").replace(
+            "asyncio.create_task", "spawn"
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
         "ensure-future-of-call",
         Language.PYTHON,
         _LOCAL.replace("asyncio.create_task", "asyncio.ensure_future"),
