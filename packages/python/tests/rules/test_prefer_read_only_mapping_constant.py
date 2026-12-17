@@ -73,7 +73,6 @@ _LABELS = "_LABELS: Final[dict[Kind, str]] = {Kind.ONE: 'One', Kind.TWO: 'Two'}\
         (_LABELS + "def table() -> dict[Kind, str]:\n    return _LABELS\n", 0),
         (_LABELS + "def render(sink) -> None:\n    sink(_LABELS)\n", 0),
         (_LABELS + "def copied() -> dict[Kind, str]:\n    return _LABELS | {Kind.ONE: 'Uno'}\n", 0),
-        ("_LABELS: Final = {Kind.ONE: 'One'}\n\n\ndef label(kind: Kind) -> str:\n    return _LABELS[kind]\n", 0),
         ("_LABELS: Final[typing.Mapping[Kind, str]] = {}\n\n\ndef label(k: Kind) -> str:\n    return _LABELS[k]\n", 0),
         ("_LABELS: dict[Kind, str] = {}\n\n\ndef label(kind: Kind) -> str:\n    return _LABELS[kind]\n", 0),
         ("def label(kind: Kind) -> str:\n    _LABELS: Final[dict[Kind, str]] = {}\n    return _LABELS[kind]\n", 0),
@@ -191,3 +190,40 @@ def test_same_private_name_in_another_module_is_a_different_binding(project: Pat
 def test_private_constant_written_by_an_importer_is_silent(project: Path) -> None:
     writer = "from app.table import _LABELS\n\n\ndef reset() -> None:\n    _LABELS.clear()\n"
     assert _check(project, _HEADER + _LABELS, {"app/writer.py": writer}) == []
+
+
+_BARE = "_LABELS: Final = {Kind.ONE: 'One'}\n\n\n"
+_LABEL = "def label(kind: Kind) -> str:\n    return _LABELS[kind]\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "count"),
+    [
+        (_BARE + _LABEL, 1),
+        ("_LABELS: typing.Final = {kind: str(kind) for kind in Kind}\n\n\n" + _LABEL, 1),
+        (_BARE + "def relabel(kind: Kind) -> None:\n    _LABELS[kind] = 'Other'\n", 0),
+        (_BARE + "def table() -> dict[Kind, str]:\n    return _LABELS\n", 0),
+        ("_LABELS: Final = dict(one='One')\n\n\n" + _LABEL, 0),
+        ("_NAMES: Final = ['one']\n\n\ndef first() -> str:\n    return _NAMES[0]\n", 0),
+        ("_LABELS: Final = {Kind.ONE: 'One'}  # sarj-noqa: SARJ736 -- fixture\n\n\n" + _LABEL, 0),
+    ],
+)
+def test_bare_final_dict_literals(project: Path, body: str, count: int) -> None:
+    assert len(_check(project, _HEADER + body)) == count
+
+
+def test_bare_final_dict_literal_is_a_warning(project: Path) -> None:
+    path = _write(project, "app/table.py", _HEADER + _BARE + _LABEL)
+    [finding] = analyze([_RULE], [path])
+    assert finding.severity is Severity.WARNING
+    assert finding.message == (
+        "`_LABELS` is a bare `Final` dict literal that the project only reads; the type checker infers `dict`, so "
+        "in-place writes stay legal. Annotate it `Final[Mapping[K, V]]` with its key and value types so the type "
+        "checker rejects writes."
+    )
+
+
+def test_bare_class_var_dict_literal_is_not_reported(project: Path) -> None:
+    body = _CLASS_HEADER + "class Grouped:\n    _groups: ClassVar = {'a': 'b'}\n\n"
+    body += "    def first(self) -> str:\n        return self._groups['a']\n"
+    assert _check(project, body) == []

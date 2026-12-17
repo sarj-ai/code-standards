@@ -112,6 +112,11 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 "Returning the constant from a function annotated `-> Mapping[...]` counts as a read. A `ClassVar` "
                 "dict that overrides a third-party base attribute is not recognised and may need a suppression."
             ),
+            (
+                "A module-level `NAME: Final = {...}` (a dict display or comprehension under a bare `Final`) is a "
+                "warning under the same conditions: the type checker infers `dict` for it. Bare `Final` with any "
+                "other value, and bare `ClassVar`, are not reported."
+            ),
             "Tests, test support and generated files are not reported. No autofix: the import must be added.",
         ),
         examples={
@@ -163,6 +168,19 @@ class PreferReadOnlyMappingConstant(ProjectRule):
         ]
 
     def _diagnostic(self, context: PythonFileContext, constant: _Constant) -> Diagnostic:
+        if constant.inferred:
+            return Diagnostic(
+                path=context.path,
+                line=constant.node.lineno,
+                col=constant.node.col_offset + 1,
+                code=self.code,
+                severity=Severity.WARNING,
+                message=(
+                    f"`{constant.label}` is a bare `Final` dict literal that the project only reads; the type checker "
+                    "infers `dict`, so in-place writes stay legal. Annotate it `Final[Mapping[K, V]]` with its key "
+                    "and value types so the type checker rejects writes."
+                ),
+            )
         return Diagnostic(
             path=context.path,
             line=constant.node.lineno,
@@ -204,28 +222,17 @@ def _production(path: Path, source: str) -> bool:
     return not (path.suffix == ".pyi" or is_test_path(path) or is_test_support_path(path) or is_generated(path, source))
 
 
-def _dict_constants(tree: ast.Module) -> dict[str, ast.AnnAssign]:
-    final_names = _typing_names(tree, "Final")
-    return {
-        node.target.id: node
-        for node in tree.body
-        if isinstance(node, ast.AnnAssign)
-        and isinstance(node.target, ast.Name)
-        and node.value is not None
-        and _wrapped_dict(node.annotation, "Final", final_names)
-    }
-
-
 @dataclass(frozen=True, slots=True)
 class _Constant:
     node: ast.AnnAssign
     name: str
     label: str
     wrapper: str
+    inferred: bool = False
 
 
 def _declared(tree: ast.Module) -> list[_Constant]:
-    constants = [_Constant(node, name, name, "Final") for name, node in _dict_constants(tree).items()]
+    constants = _final_constants(tree)
     class_var_names = _typing_names(tree, "ClassVar")
     constants.extend(
         _Constant(node, node.target.id, f"{owner.name}.{node.target.id}", "ClassVar")
@@ -238,6 +245,30 @@ def _declared(tree: ast.Module) -> list[_Constant]:
         and _wrapped_dict(node.annotation, "ClassVar", class_var_names)
     )
     return constants
+
+
+def _final_constants(tree: ast.Module) -> list[_Constant]:
+    final_names = _typing_names(tree, "Final")
+    constants: list[_Constant] = []
+    for node in tree.body:
+        if not (isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None):
+            continue
+        name = node.target.id
+        if _wrapped_dict(node.annotation, "Final", final_names):
+            constants.append(_Constant(node, name, name, "Final"))
+        elif _bare_qualifier(node.annotation, "Final", final_names) and isinstance(node.value, ast.Dict | ast.DictComp):
+            constants.append(_Constant(node, name, name, "Final", inferred=True))
+    return constants
+
+
+def _bare_qualifier(annotation: ast.expr, qualifier: str, local_names: frozenset[str]) -> bool:
+    match annotation:
+        case ast.Name(id=name):
+            return name in local_names
+        case ast.Attribute(value=ast.Name(id=module), attr=attribute):
+            return module in _TYPING_MODULES and attribute == qualifier
+        case _:
+            return False
 
 
 def _typing_names(tree: ast.Module, qualifier: str) -> frozenset[str]:
