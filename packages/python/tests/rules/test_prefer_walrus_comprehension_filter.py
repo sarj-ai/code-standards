@@ -1,4 +1,5 @@
 from pathlib import Path
+import sys
 import textwrap
 from typing import TYPE_CHECKING
 
@@ -226,6 +227,31 @@ def test_flags_calls_inside_callable_bodies(source: str) -> None:
 )
 def test_leaves_semantically_unsafe_repeated_calls_alone(source: str) -> None:
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("value_expression", "expected_count"),
+    [
+        pytest.param("normalize(x)", 1, id="identical-key-and-value"),
+        pytest.param("normalize(x.other)", 0, id="different-key-and-value"),
+        pytest.param("x", 1, id="only-key-repeats"),
+    ],
+)
+def test_matches_calls_across_both_parts_of_a_dict_comprehension(value_expression: str, expected_count: int) -> None:
+    source = f"""
+    def collect(xs):
+        return {{normalize(x): {value_expression} for x in xs if normalize(x)}}
+    """
+    assert len(_check(source)) == expected_count
+
+
+@pytest.mark.skipif(sys.version_info < (3, 15), reason="Dictionary-unpacking comprehensions require Python 3.15")
+def test_flags_a_repeated_call_in_a_dictionary_unpacking_comprehension() -> None:
+    source = """
+    def collect(xs):
+        return {**normalize(x) for x in xs if normalize(x)}
+    """
+    assert len(_check(source)) == 1
 
 
 def test_reports_one_diagnostic_for_repetition_across_multiple_filters() -> None:

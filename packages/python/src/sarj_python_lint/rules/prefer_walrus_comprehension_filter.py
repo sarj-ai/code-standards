@@ -76,60 +76,55 @@ def _check_comprehension_node(
     if not gen.ifs:
         return []
 
-    elt_nodes: list[ast.expr] = (
-        [node.elt] if isinstance(node, ast.ListComp | ast.SetComp | ast.GeneratorExp) else [node.key, node.value]
-    )
+    elt_nodes = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
     calls_in_elts = [candidate for elt in elt_nodes for candidate in _calls_in_immediate_scope(elt)]
-    diags: list[Diagnostic] = []
-    reported: set[str] = set()
+    if not calls_in_elts:
+        return []
 
-    def collect_filter_calls(if_clause: ast.expr) -> None:
-        calls_in_if = _calls_in_immediate_scope(if_clause)
-        for call in calls_in_if:
-            signature = ast.dump(call, include_attributes=False)
-            if signature in reported or _should_abstain_for_callee(call):
-                continue
-            if not _runs_on_every_retained_path(call, if_clause, parents):
-                continue
-            if any(not ast.compare(call, other) for other in calls_in_if):
-                continue
-            if not any(ast.compare(call, candidate) for candidate in calls_in_elts):
-                continue
-            if any(not ast.compare(call, candidate) for candidate in calls_in_elts):
-                continue
-            reported.add(signature)
-            line = getattr(  # sarj-noqa: SARJ557 -- Preserve diagnostic positions when synthetic AST expressions omit source locations.
-                if_clause, "lineno", 1
-            )
-            col = (
-                getattr(  # sarj-noqa: SARJ557 -- Preserve diagnostic positions when synthetic AST expressions omit source locations.
-                    if_clause, "col_offset", 0
-                )
-                + 1
-            )
-            if not is_suppressed(source_lines, line, code):
-                diags.append(
-                    Diagnostic(
-                        path=path,
-                        line=line,
-                        col=col,
-                        code=code,
-                        severity=Severity.ERROR,
-                        message=(
-                            "The same call runs in this comprehension filter and result — "
-                            "if reevaluation is unintended, bind it once with a fresh name."
-                        ),
-                    )
-                )
+    result_call, *other_calls = calls_in_elts
+    if _should_abstain_for_callee(result_call) or any(not ast.compare(result_call, call) for call in other_calls):
+        return []
 
     for if_clause in gen.ifs:
-        collect_filter_calls(if_clause)
+        if not _matches_filter_call(result_call, if_clause, parents):
+            continue
 
-    return diags
+        line = getattr(  # sarj-noqa: SARJ557 -- Preserve diagnostic positions when synthetic AST expressions omit source locations.
+            if_clause, "lineno", 1
+        )
+        if is_suppressed(source_lines, line, code):
+            return []
+        col = (
+            getattr(  # sarj-noqa: SARJ557 -- Preserve diagnostic positions when synthetic AST expressions omit source locations.
+                if_clause, "col_offset", 0
+            )
+            + 1
+        )
+        return [
+            Diagnostic(
+                path=path,
+                line=line,
+                col=col,
+                code=code,
+                severity=Severity.ERROR,
+                message=(
+                    "The same call runs in this comprehension filter and result — "
+                    "if reevaluation is unintended, bind it once with a fresh name."
+                ),
+            )
+        ]
+    return []
 
 
-def _calls_in_immediate_scope(expression: ast.expr) -> list[ast.Call]:
-    if isinstance(expression, _DEFERRED_SCOPES):
+def _matches_filter_call(result_call: ast.Call, clause: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    calls = _calls_in_immediate_scope(clause)
+    return all(ast.compare(result_call, call) for call in calls) and any(
+        _runs_on_every_retained_path(call, clause, parents) for call in calls
+    )
+
+
+def _calls_in_immediate_scope(expression: ast.expr | None) -> list[ast.Call]:
+    if expression is None or isinstance(expression, _DEFERRED_SCOPES):
         return []
     calls: list[ast.Call] = []
     stack: list[ast.AST] = [expression]
