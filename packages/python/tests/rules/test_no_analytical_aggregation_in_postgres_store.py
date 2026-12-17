@@ -8,6 +8,7 @@ from sarj_sql_lint.postgres_policy import normalize_postgres_ctas
 import sqlglot
 
 from sarj_python_lint.__main__ import analyze, check_source, main
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Diagnostic, RuleExample, Severity
 from sarj_python_lint.rules._first_party import FirstPartyFacts
 from sarj_python_lint.rules._nominal_project import NominalProjectFacts
@@ -29,6 +30,21 @@ def _check(source: str, filename: str = "event_store.py") -> list[Diagnostic]:
 
 
 _PUBLIC_EXAMPLES = NoAnalyticalAggregationInPostgresStore.public_examples()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "connection.execute('SELECT COUNT(*) FROM event')\n",
+        "import duckdb\nconnection.execute('SELECT DISTINCT id FROM event')\n",
+    ],
+)
+def test_modules_without_transactional_drivers_skip_query_recovery(source: str) -> None:
+    context = PythonFileContext(Path("service.py"), source)
+
+    assert NoAnalyticalAggregationInPostgresStore().check_context(context) == []
+    assert "docstring_node_ids" not in vars(context)
+    assert "imports" not in vars(context)
 
 
 @pytest.mark.parametrize(
@@ -1093,6 +1109,7 @@ def test_reports_pattern_matching_fragments(fragment: str, operator: str) -> Non
     [
         'import psycopg\n\nQUERY = "SELECT id FROM agent WHERE name ILIKE %s LIMIT 20"\n',
         'from psycopg.sql import SQL as Q\n\nQUERY = Q("SELECT id FROM agent WHERE " + "name LIKE %s")\n',
+        'from p\N{FULLWIDTH LATIN SMALL LETTER S}ycopg.sql import SQL\nQUERY = SQL("name ILIKE %s")\n',
     ],
 )
 def test_reports_pattern_matching_queries(source: str) -> None:

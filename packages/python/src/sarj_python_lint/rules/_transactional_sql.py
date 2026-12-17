@@ -235,12 +235,14 @@ def _statement_signal(statement: exp.Expr, sql: str, dialect: str) -> str | None
 
 
 def transactional_queries(context: PythonFileContext) -> Iterator[TransactionalQuery]:
+    dialects = _imported_dialects(context)
+    if not dialects or dialects == {"analytical"}:
+        return
     queries = tuple(_recover_queries(context))
     if not queries:
         return
-    dialects = _source_dialects(context)
-    if not dialects or dialects == {"analytical"}:
-        return
+    if "analytical" not in dialects and _has_analytical_wrapper(context):
+        dialects.add("analytical")
     single = next(iter(dialects)) if len(dialects) == 1 else None
     for candidate in queries:
         dialect = single or _executing_dialect(candidate.node, context)
@@ -332,7 +334,7 @@ def _driver_dialect(qualified: str) -> str | None:
     )
 
 
-def _source_dialects(context: PythonFileContext) -> set[str]:
+def _imported_dialects(context: PythonFileContext) -> set[str]:
     dialects: set[str] = set()
     for node in context.nodes(ast.Import, ast.ImportFrom):
         if isinstance(node, ast.ImportFrom):
@@ -342,8 +344,6 @@ def _source_dialects(context: PythonFileContext) -> set[str]:
         else:
             names = (alias.name for alias in node.names)
         dialects.update(dialect for name in names if (dialect := _driver_dialect(name)) is not None)
-    if dialects and "analytical" not in dialects and _has_analytical_wrapper(context):
-        dialects.add("analytical")
     return dialects
 
 

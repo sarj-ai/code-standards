@@ -262,6 +262,8 @@ class _Fragment:
 
 
 def _psycopg_sql_fragments(context: PythonFileContext) -> Iterator[_Fragment]:
+    if "psycopg" not in context.symbol_source:
+        return
     for call in context.nodes(ast.Call):
         if not call.args or not (
             context.imports.resolves(call.func, sources=frozenset({"psycopg.sql"}), symbol="SQL")
