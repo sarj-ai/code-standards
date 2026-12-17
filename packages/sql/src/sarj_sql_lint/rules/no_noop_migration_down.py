@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -37,8 +38,16 @@ _EMPTY_DO = re.compile(
     r"(?:LANGUAGE\s+plpgsql\s*)?;",
     re.IGNORECASE,
 )
+_NOOP_START = re.compile(r"\s*(?:(?:SELECT|SET|RESET|BEGIN|START|COMMIT|END|ROLLBACK|ABORT)\b|$)", re.IGNORECASE)
 _DOWN_FILE = re.compile(r"(?:^|[._-])down\.sql$", re.IGNORECASE)
 type _SqlArgument = exp.Expr | list[exp.Expr] | str | int | float | bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class _DownSection:
+    line: int
+    up: str | None
+    body: str
 
 
 @final
@@ -61,6 +70,7 @@ class NoNoopMigrationDown(Rule):
         limitations=(
             "Checks explicit dbmate, Goose and sql-migrate down sections and conventional .down.sql files; forward-only migration formats are not required to add down sections.",
             "Reports only empty bodies, literal-only SELECT statements, session settings, transaction delimiters and empty PL/pgSQL DO blocks, or combinations of these.",
+            "A down section is accepted when the up section before it is itself a no-op, because there is no change to reverse.",
             "Calls, queries reading relations, dynamic SQL, malformed SQL and nonempty procedural blocks are preserved; inverse correctness is not inferred.",
             "SQL strings and comments cannot introduce a down section. Schema dumps and non-migration SQL are excluded.",
         ),
@@ -98,19 +108,19 @@ class NoNoopMigrationDown(Rule):
         findings = [
             Diagnostic(
                 path,
-                line,
+                section.line,
                 1,
                 self.code,
                 "Down migration contains only no-op statements; reverse the schema/data change or raise an "
                 "explicit error when rollback is unsupported.",
             )
-            for line, body in _down_sections(path, source)
-            if _is_noop(body)
+            for section in _down_sections(path, source)
+            if _is_noop(section.body) and (section.up is None or not _is_noop(section.up))
         ]
         return redirect_to_model(findings, model_owned=is_generated_migration(path, source))
 
 
-def _down_sections(path: Path, source: str) -> list[tuple[int, str]]:
+def _down_sections(path: Path, source: str) -> list[_DownSection]:
     lines = source.splitlines(keepends=True)
     body_lines = {
         line
@@ -125,13 +135,16 @@ def _down_sections(path: Path, source: str) -> list[tuple[int, str]]:
         and not lines[comment.line - 1][: comment.column - 1].strip()
         and (match := _SECTION.match(comment.body)) is not None
     ]
-    sections = [
-        (line, "".join(lines[line : boundaries[index + 1][0] - 1 if index + 1 < len(boundaries) else None]))
-        for index, (line, section) in enumerate(boundaries)
-        if section == "down"
-    ]
+    sections: list[_DownSection] = []
+    up: str | None = None
+    for index, (line, section) in enumerate(boundaries):
+        body = "".join(lines[line : boundaries[index + 1][0] - 1 if index + 1 < len(boundaries) else None])
+        if section == "up":
+            up = body
+        else:
+            sections.append(_DownSection(line, up, body))
     if not boundaries and _DOWN_FILE.search(path.name) is not None:
-        sections.append((1, source))
+        sections.append(_DownSection(1, None, source))
     return sections
 
 
@@ -140,6 +153,8 @@ def _is_noop(source: str) -> bool:
     chars = list(source)
     for match in _EMPTY_DO.finditer(masked):
         chars[match.start() : match.end()] = ("\n" if char == "\n" else " " for char in match.group())
+    if any(_NOOP_START.match(statement) is None for statement in _EMPTY_DO.sub("", masked).split(";")):
+        return False
     try:
         statements = parse_postgres("".join(chars))
     except ParseError, TokenError:
