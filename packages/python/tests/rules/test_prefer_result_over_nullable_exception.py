@@ -36,6 +36,11 @@ _ERRORS = "class BaseError(Exception):\n    pass\nclass ParsingError(BaseError):
         "def prepare() -> tuple[dict[str, bytes], BaseException | None]: ...\n",
         "def prepare() -> dict[str, OSError | None]: ...\n",
         "type Outcome = tuple[int, BaseException | None]\ndef prepare() -> Outcome: ...\n",
+        "from typing import Annotated\ndef prepare() -> Annotated[OSError | None, 'result']: ...\n",
+        "from typing import Annotated\ntype Outcome = OSError | None\ndef prepare() -> Annotated[Outcome, 'result']: ...\n",
+        "from typing import Annotated\ndef prepare() -> Annotated['OSError | None', 'result']: ...\n",
+        "from typing import Annotated, Optional\ndef prepare() -> Optional[Annotated[OSError, 'error']]: ...\n",
+        "from vendor import Annotated\ndef prepare() -> Annotated[str, 'OSError | None']: ...\n",
         "class Service(Port):\n    def _prepare(self) -> tuple[int, BaseException | None]: ...\n",
     ],
 )
@@ -50,6 +55,10 @@ def test_reports_nullable_exception_returns(source: str) -> None:
     "source",
     [
         "def load() -> str | None: ...\n",
+        "from typing import Annotated\ndef load() -> Annotated[str, 'OSError | None']: ...\n",
+        "from typing import Annotated\ndef load() -> Annotated[str, OSError | None]: ...\n",
+        "from typing import Literal\ndef load() -> Literal['Exception | None']: ...\n",
+        "from typing_extensions import Literal as Choice\ndef load() -> dict[str, Choice['OSError | None']]: ...\n",
         "def failure() -> BaseException: ...\n",
         "from vendor import VendorError\ndef call() -> VendorError | None: ...\n",
         "class ValueError:\n    pass\ndef call() -> ValueError | None: ...\n",
