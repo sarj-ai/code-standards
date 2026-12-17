@@ -302,19 +302,40 @@ def test_fixes_lookup_none_guards_and_keeps_guard_comments(source: str, fixed: s
     assert fix_source(path, fixed, rule_ids=["prefer-walrus-awaited-none-guard"]) == fixed
 
 
-@pytest.mark.parametrize("comment", ["# pragma: no cover", "# An empty cursor is handled here"])
-def test_keeps_lookup_separate_from_commented_guard(comment: str) -> None:
+@pytest.mark.parametrize(
+    ("comment", "name"),
+    [
+        ("# pragma: no cover", "row"),
+        ("# An empty cursor is handled here", "row"),
+        ("# An empty cursor is handled here", "résumé"),
+    ],
+)
+def test_keeps_lookup_separate_from_commented_guard(comment: str, name: str) -> None:
     source = (
         "async def load(cursor):\n"
-        "    row = await cursor.fetchone()\n"
-        f"    if row is None:  {comment}\n"
+        f"    {name} = await cursor.fetchone()\n"
+        f"    if {name} is None:  {comment}\n"
         "        return None\n"
-        "    return row\n"
+        f"    return {name}\n"
     )
     path = Path("app/service.py")
     [finding] = PreferWalrusAwaitedNoneGuard().check(path, source)
     assert (finding.line, finding.severity) == (2, Severity.ERROR)
     assert fix_source(path, source, rule_ids=["prefer-walrus-awaited-none-guard"]) == source
+
+
+def test_skips_comment_inside_parenthesized_guard() -> None:
+    diagnostics = _check(
+        """
+        async def load(cursor):
+            row = await cursor.fetchone()
+            if (row is None  # Missing row: return early
+            ):
+                return None
+            return row
+        """
+    )
+    assert diagnostics == []
 
 
 def test_preserves_assignment_with_coverage_pragma() -> None:
