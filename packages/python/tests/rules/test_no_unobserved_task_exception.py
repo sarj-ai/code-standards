@@ -33,6 +33,25 @@ async def run() -> None:
     finally:
         task.cancel()
 """
+_SPARE = """import asyncio
+
+
+class Transport:
+    def __init__(self) -> None:
+        self._opening: asyncio.Task[None] | None = None
+
+    def handle(self) -> None:
+        if self._opening is None or self._opening.done():
+            self._opening = asyncio.create_task(self._open())
+
+    async def aclose(self) -> None:
+        if self._opening is not None:
+            self._opening.cancel()
+            await asyncio.wait([self._opening])
+
+    async def _open(self) -> None:
+        await asyncio.sleep(1)
+"""
 _BACKGROUND = """import asyncio
 
 
@@ -74,6 +93,20 @@ async def lifespan():
 CASES = (
     EvaluationCase("owned-attribute-only-cancelled", Language.PYTHON, _OWNED, ExpectedOutcome.MATCH),
     EvaluationCase("local-only-cancelled", Language.PYTHON, _LOCAL, ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "waited-without-reading",
+        Language.PYTHON,
+        _LOCAL + "        await asyncio.wait([task])\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase("spare-waited-on-close", Language.PYTHON, _SPARE, ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "imported-wait-on-tuple",
+        Language.PYTHON,
+        _LOCAL.replace("import asyncio", "import asyncio\nfrom asyncio import wait as settle")
+        + "        await settle((task,))\n",
+        ExpectedOutcome.MATCH,
+    ),
     EvaluationCase("set-with-discard-callback", Language.PYTHON, _BACKGROUND, ExpectedOutcome.MATCH),
     EvaluationCase("event-callback-closure-set", Language.PYTHON, _CALLBACK, ExpectedOutcome.MATCH),
     EvaluationCase(
@@ -175,7 +208,28 @@ CASES = (
         Language.PYTHON,
         _LOCAL + "        await asyncio.gather(task, return_exceptions=True)\n",
     ),
-    EvaluationCase("waited-on", Language.PYTHON, _LOCAL + "        await asyncio.wait([task])\n"),
+    EvaluationCase(
+        "wait-result-read",
+        Language.PYTHON,
+        _LOCAL + "        done, _ = await asyncio.wait([task])\n        use(done)\n",
+    ),
+    EvaluationCase(
+        "waited-then-exception-read",
+        Language.PYTHON,
+        _LOCAL + "        await asyncio.wait({task})\n        if not task.cancelled():\n            task.exception()\n",
+    ),
+    EvaluationCase("wait-with-timeout", Language.PYTHON, _LOCAL + "        await asyncio.wait([task], timeout=1)\n"),
+    EvaluationCase(
+        "wait-first-exception",
+        Language.PYTHON,
+        _LOCAL + "        await asyncio.wait([task], return_when=asyncio.FIRST_EXCEPTION)\n",
+    ),
+    EvaluationCase("unproven-wait", Language.PYTHON, _LOCAL + "        await wait([task])\n"),
+    EvaluationCase(
+        "asserted-cancelled",
+        Language.PYTHON,
+        _LOCAL + "        await asyncio.wait([task])\n        assert task.cancelled()\n",
+    ),
     EvaluationCase("result-read", Language.PYTHON, _LOCAL + "        if task.done():\n            task.result()\n"),
     EvaluationCase(
         "joined-in-aclose",
