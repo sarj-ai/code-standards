@@ -33,6 +33,14 @@ _CASES = (
     ),
     EvaluationCase("closed-native-callbacks", Language.PYTHON, _BASE, ExpectedOutcome.MATCH),
     EvaluationCase(
+        "native-callback-with-distinct-global-lookup",
+        Language.PYTHON,
+        _PREFIX
+        + _HELPER
+        + "def _label(match: re.Match[str]) -> str:\n    return LABELS[match.group(1)]\n"
+        + "PATTERN.sub(_expand, text)\nOTHER.sub(_label, text)\n",
+    ),
+    EvaluationCase(
         "immutable-pattern-fragment",
         Language.PYTHON,
         _BASE.replace("PATTERN = re.compile", "PREFIX = 'item '\nPATTERN = re.compile").replace(
