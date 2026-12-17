@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 from functools import cached_property
 from http import HTTPStatus
@@ -711,14 +712,14 @@ class FastapiIndex:
                 return ()
 
     def _response_provider_values(
-        self, node: ast.AST, values: tuple[ast.expr, ...], route_calls: set[int]
+        self, node: ast.AST, values: tuple[ast.expr, ...], route_calls: Collection[int]
     ) -> tuple[ast.expr, ...]:
         if not isinstance(node, ast.Call):
             return values
         trusted_keyword = self._trusted_response_keyword(node, route_calls)
         return (*node.args, *(keyword.value for keyword in node.keywords if keyword.arg != trusted_keyword))
 
-    def _trusted_response_keyword(self, node: ast.Call, route_calls: set[int]) -> str | None:
+    def _trusted_response_keyword(self, node: ast.Call, route_calls: Collection[int]) -> str | None:
         trusted_keyword = "response_class" if id(node) in route_calls else None
         if (
             any(keyword.arg == "default_response_class" for keyword in node.keywords)

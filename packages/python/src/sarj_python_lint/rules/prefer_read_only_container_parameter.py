@@ -139,7 +139,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
     id = "prefer-read-only-container-parameter"
     code = "SARJ738"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Annotate a list, dict or set parameter that the function only reads as Sequence, Mapping or Collection.",
         rationale=(
             "A `list`, `dict` or `set` parameter tells callers the function may change the container they pass and "
@@ -247,7 +247,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                         line=parameter.lineno,
                         col=parameter.col_offset + 1,
                         code=self.code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message=(
                             f"`{function.name}` only reads `{parameter.arg}`; annotate it `{kind}[...]` instead of a "
                             "mutable container so the type checker rejects writes and callers can pass any "

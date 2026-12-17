@@ -5747,7 +5747,9 @@
       "task": "rule-audit/python/no-mutable-field-on-frozen-model",
       "family": "python",
       "ruleId": "no-mutable-field-on-frozen-model",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 58/65 at the NamedTuple widening with 7 schema-handle false positives, removed by the handle and open-JSON-root precision fix (#3428) with 0 true positives lost; lane ledger 383/387 (99.0%) and the original labelled set 74/78 (100% once 4 handle fields were shown true by pyright); second repository 4/4; code-standards sample 12/12. The frozen-dataclass Mapping-with-dict-default path has no labelled sample and stays at warning. code-standards dogfood re-run on main over every tracked Python file: 0 findings outside files other open pull requests touch (4 remaining there, baselined).",
+      "outcome": "Promoted SARJ728 (no-mutable-field-on-frozen-model) from warning to error, except the Mapping-with-dict-default dataclass path."
     },
     {
       "task": "rule-audit/python/no-logical-or-fallback",
@@ -6159,7 +6161,9 @@
       "task": "rule-audit/python/prefer-read-only-container-parameter",
       "family": "python",
       "ruleId": "prefer-read-only-container-parameter",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Campaign lane labels on internal consumer repositories: 87/87 at introduction (0/6 lane negatives), 67/67 for the forwarding widening, and the membership-narrowing precision fix dropped 5 false positives with 0 true positives lost. code-standards dogfood re-run on main over every tracked Python file: 0 findings outside files other open pull requests touch (9 remaining there, baselined).",
+      "outcome": "Promoted SARJ738 (prefer-read-only-container-parameter) from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-duplicate-type-declaration",

@@ -44,7 +44,7 @@ class Snapshot:
     findings = _check(source)
     assert len(findings) == 1
     assert findings[0].code == "SARJ728"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert expected_snippet in findings[0].message
 
 
@@ -197,7 +197,7 @@ class ApiPayload(BaseModel):
 """
     findings = _check(source)
     assert len(findings) == 3
-    assert all(f.code == "SARJ728" and f.severity is Severity.WARNING for f in findings)
+    assert all(f.code == "SARJ728" and f.severity is Severity.ERROR for f in findings)
     assert "Pydantic v2" in findings[0].message
     assert "Mapping[K, V]" in findings[1].message
     assert "frozenset[T]" in findings[2].message
@@ -350,7 +350,7 @@ class ApiPayload(BaseModel):
     assert {f.line for f in findings} == {7, 12}
     assert all(
         f.code == "SARJ728"
-        and f.severity is Severity.WARNING
+        and f.severity is Severity.ERROR
         and "mutable byte sequence" in f.message
         and "`bytes`" in f.message
         for f in findings

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -243,7 +244,7 @@ def _comprehension_repeats(parent: ast.comprehension, child: ast.AST, context: P
     return child is parent.iter and index > 0 and not _at_most_once(owner.generators[:index])
 
 
-def _at_most_once(generators: list[ast.comprehension]) -> bool:
+def _at_most_once(generators: Sequence[ast.comprehension]) -> bool:
     return any(_empty(item.iter) for item in generators) or all(
         known_single_iteration(item.iter) for item in generators
     )
