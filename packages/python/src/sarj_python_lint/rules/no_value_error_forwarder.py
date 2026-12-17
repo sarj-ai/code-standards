@@ -63,6 +63,13 @@ class NoValueErrorForwarder(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.generated or context.tree is None or "ValueError" not in context.symbol_source:
             return []
+        candidates = [
+            (function, error)
+            for function in context.nodes(ast.FunctionDef)
+            if (error := _forwarded_error(function)) is not None
+        ]
+        if not candidates:
+            return []
         facts = AnnotationOrigins(context)
         if facts.provenance.wildcard or facts.provenance.dynamic_namespace:
             return []
@@ -75,24 +82,15 @@ class NoValueErrorForwarder(Rule):
                 "This helper only raises ValueError with an unchanged message; review raising it directly at the failure boundary while preserving callable contracts.",
                 severity=Severity.ERROR,
             )
-            for function in context.nodes(ast.FunctionDef)
-            if _forwarder(function, facts) and not context.suppressions.is_suppressed(function.lineno, self.code)
+            for function, error in candidates
+            if _local_forwarder(function, error, facts)
+            and not context.suppressions.is_suppressed(function.lineno, self.code)
         ]
 
 
-def _forwarder(function: ast.FunctionDef, facts: AnnotationOrigins) -> bool:
-    if function.decorator_list or function.type_params or isinstance(facts.provenance.scope(function), ast.ClassDef):
-        return False
-    arguments = function.args
-    if (
-        arguments.vararg
-        or arguments.kwarg
-        or any(
-            default is not None and not isinstance(default, ast.Constant)
-            for default in (*arguments.defaults, *arguments.kw_defaults)
-        )
-    ):
-        return False
+def _forwarded_error(function: ast.FunctionDef) -> ast.Call | None:
+    if function.decorator_list or function.type_params:
+        return None
     body = function.body
     if (
         body
@@ -102,21 +100,38 @@ def _forwarder(function: ast.FunctionDef, facts: AnnotationOrigins) -> bool:
     ):
         body = body[1:]
     if len(body) != 1 or not isinstance(body[0], ast.Raise) or body[0].cause is not None:
-        return False
+        return None
     error = body[0].exc
     if not (
         isinstance(error, ast.Call)
+        and isinstance(error.func, ast.Name)
+        and error.func.id == "ValueError"
         and len(error.args) == 1
         and not error.keywords
-        and facts.builtin(error.func, "ValueError", error)
     ):
-        return False
+        return None
+    arguments = function.args
+    if (
+        arguments.vararg
+        or arguments.kwarg
+        or any(
+            default is not None and not isinstance(default, ast.Constant)
+            for default in (*arguments.defaults, *arguments.kw_defaults)
+        )
+    ):
+        return None
     message = error.args[0]
-    parameters = {parameter.arg for parameter in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)}
-    if not (
-        (isinstance(message, ast.Name) and message.id in parameters)
-        or (isinstance(message, ast.Constant) and isinstance(message.value, str))
+    if isinstance(message, ast.Constant) and isinstance(message.value, str):
+        return error
+    if isinstance(message, ast.Name) and any(
+        message.id == parameter.arg for parameter in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
     ):
+        return error
+    return None
+
+
+def _local_forwarder(function: ast.FunctionDef, error: ast.Call, facts: AnnotationOrigins) -> bool:
+    if isinstance(facts.provenance.scope(function), ast.ClassDef) or not facts.builtin(error.func, "ValueError", error):
         return False
     reads = facts.provenance.binding_reads(function.name, function)
     return bool(reads) and all(

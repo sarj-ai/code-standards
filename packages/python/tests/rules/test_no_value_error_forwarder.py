@@ -5,6 +5,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules.no_value_error_forwarder import NoValueErrorForwarder
 
 
@@ -60,3 +61,11 @@ def test_contract_and_semantic_boundaries(rule: Rule, source: str) -> None:
 def test_docstring_does_not_hide_forwarding(rule: Rule) -> None:
     source = 'def fail(message):\n    """Reject a message."""\n    raise ValueError(message)\nfail("bad")\n'
     assert len(rule.check(Path("tests/test_parse.py"), source)) == 1
+
+
+def test_computed_message_skips_binding_analysis(rule: Rule) -> None:
+    source = "def fail(message):\n    raise ValueError(f'invalid: {message}')\nfail('bad')\n"
+    context = PythonFileContext(Path("app/parse.py"), source)
+
+    assert rule.check_context(context) == []
+    assert "static_resource_provenance" not in vars(context)
