@@ -20,8 +20,6 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._imports import ImportIndex
 
 
-_MAX_KEYWORDS = 6
-
 _MIN_CONSTRUCTIONS = 2
 _MIN_SHARED_KEYWORDS = 7
 
@@ -178,13 +176,14 @@ class _KwargHeavyVisitor(ast.NodeVisitor):
 
     def visit_Call(self, node: ast.Call) -> None:
         if (
-            self._in_test_function()
+            len(node.keywords) >= _MIN_SHARED_KEYWORDS
+            and self._in_test_function()
             and not _is_data_callable(node.func, self._imports)
             and not _is_mock_assertion(node.func)
         ):
             keywords = frozenset(keyword.arg for keyword in node.keywords if keyword.arg is not None)
             callee = _callee_identity(node.func, tuple(self._class_names))
-            if len(keywords) > _MAX_KEYWORDS and callee is not None:
+            if len(keywords) >= _MIN_SHARED_KEYWORDS and callee is not None:
                 self.hits.append(_CallHit(node=node, callee=callee, keywords=keywords))
         self.generic_visit(node)
 

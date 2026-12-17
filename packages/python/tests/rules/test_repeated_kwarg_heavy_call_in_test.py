@@ -204,9 +204,21 @@ def test_kwargs_forwarding_is_not_counted_as_a_keyword():
     src = f"""
 def test_thing(overrides):
     row = UpsertCall({_SIX_KWARGS}, **overrides)
-    assert row
+    other = UpsertCall({_SIX_KWARGS}, **overrides)
+    assert row and other
 """
     assert _check(src) == []
+
+
+def test_wide_call_inside_narrow_wrapper_still_forms_a_repeat() -> None:
+    source = f"""
+def test_one():
+    assert transform(UpsertCall({_NINE_KWARGS}))
+
+def test_two():
+    assert transform(UpsertCall({_NINE_KWARGS}))
+"""
+    assert [(diag.line, diag.col) for diag in _check(source)] == [(3, 22), (6, 22)]
 
 
 def test_non_test_function_is_exempt():
