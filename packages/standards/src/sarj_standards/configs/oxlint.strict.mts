@@ -1069,6 +1069,7 @@ const RULES = {
   "@sarj/no-silent-promise-catch": "error",
   "@sarj/no-sleep-in-test-body": "error",
   "@sarj/no-stale-search-params-in-timer": "warn",
+  "@sarj/no-unchecked-user-media-ref": "warn",
   "@sarj/no-string-concat-in-loop": "error",
   "@sarj/no-swap-prone-positional-parameters": "error",
   "@sarj/no-tautological-expect": "error",
