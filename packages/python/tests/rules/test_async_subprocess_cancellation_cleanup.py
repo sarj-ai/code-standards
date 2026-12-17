@@ -128,6 +128,17 @@ def test_async_subprocess_finalizer_owns_settlement() -> None:
     assert not AsyncSubprocessCancellationCleanup().check(Path("app/processes.py"), source)
 
 
+def test_guarded_wait_does_not_hide_an_unguarded_wait_in_the_same_file() -> None:
+    guarded = _ASYNC_BASE.replace("async def run", "async def guarded").replace(
+        "    return await process.communicate()",
+        "    try:\n        return await process.communicate()\n    finally:\n        await close_owned_child(process)",
+    )
+    source = guarded + "\n" + _ASYNC_BASE.removeprefix("import asyncio\n\n")
+    findings = AsyncSubprocessCancellationCleanup().check(Path("app/processes.py"), source)
+    assert len(findings) == 1
+    assert findings[0].line > len(guarded.splitlines())
+
+
 def test_a_later_unguarded_wait_does_not_cover_cancellation_of_the_first_wait() -> None:
     source = _ASYNC_BASE.replace(
         "    return await process.communicate()", "    await process.communicate()\n    return await process.wait()"
