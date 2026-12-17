@@ -135,8 +135,10 @@ class DeclaredColumnBounds(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
+        lowered = source.lower()
         if (
-            not any(marker in source for marker in ("--", "/*"))
+            not any(marker in lowered for marker in ("--", "/*"))
+            or not any(hint in lowered for hint in ("..", "positive", "negative"))
             or not is_postgres_migration(path, source)
             or is_dump_file(source, path)
             or is_generated_migration(path, source)
