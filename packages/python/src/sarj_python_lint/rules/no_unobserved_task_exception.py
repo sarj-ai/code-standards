@@ -50,7 +50,8 @@ _CONTAINER_BUILDERS = frozenset({"set", "list", "dict"})
 _ATTRIBUTE_REFLECTION = frozenset({"getattr", "setattr", "delattr"})
 _MESSAGE = (
     "nothing observes this stored task's outcome, so its failure surfaces only as "
-    '"Task exception was never retrieved" at garbage collection; await or gather it where its owner stops, '
+    '"Task exception was never retrieved" at garbage collection, or never once the finished task is cancelled; '
+    "await or gather it where its owner stops, "
     "or add a done callback that logs task.exception()"
 )
 _UNSTORED_MESSAGE = (
@@ -117,7 +118,7 @@ class NoUnobservedTaskException(Rule):
         limitations=(
             "Recognizes import-proven asyncio.create_task, asyncio.ensure_future of a call, and create_task or bare run_in_executor on a loop from asyncio.get_running_loop, get_event_loop or new_event_loop. TaskGroup tasks and custom factories are not reported. Ruff RUF006 still owns never-read local bindings.",
             "Follows a task through local and closure names, private module names, private attributes of its own class, and set, list or dict containers those names build. Public attributes, parameters, other objects' attributes, global or nonlocal rebinding and reflective attribute access abstain because another component may own the task. Subclasses in other files are not inspected.",
-            "Await, result(), exception(), return, yield, asyncio.gather/wait/wait_for/shield and every unrecognized consumer count as observation, including asyncio.wait results that are never read. A done callback observes unless it resolves in the file to a container discard/remove or to a function whose task parameter is only cancelled, inspected for state or discarded.",
+            "Await, result(), exception(), return, yield, asyncio.gather/wait/wait_for/shield, asserting task.cancelled() and every unrecognized consumer count as observation. The exception is a statement that only awaits an import-proven asyncio.wait of one positional container without keywords: it retrieves no failure, so the task's other uses decide. A done callback observes unless it resolves in the file to a container discard/remove or to a function whose task parameter is only cancelled, inspected for state or discarded.",
             "A coroutine resolved in the file whose whole body is one try statement with a non-re-raising except Exception or BaseException handler observes its own failures. Lifespan tasks reported by cancel-owned-task-without-join are left to that rule.",
             "Observation is not flow-sensitive: an observation of any binding of the same name, attribute or container counts for every task stored there.",
         ),
@@ -364,6 +365,8 @@ class _TaskObservation:
         if call.func is not member:
             return [] if kind is _Kind.CONTAINER and _removal_callback(member, call) else None
         if kind is _Kind.TASK:
+            if member.attr == "cancelled" and _asserted(call, self._parents.get(call)):
+                return None
             if member.attr in _INERT_TASK_METHODS:
                 return []
             if member.attr == "add_done_callback" and len(call.args) == 1 and not call.keywords:
@@ -392,8 +395,18 @@ class _TaskObservation:
                 kind is _Kind.CONTAINER and builtin in _CONTAINER_COPIES and self._builtin(builtin, call)
             ):
                 return self._expression_slots(call, _Kind.CONTAINER)
+            case _ if kind is _Kind.CONTAINER and self._discarded_wait(call):
+                return []
             case _:
                 return None
+
+    def _discarded_wait(self, call: ast.Call) -> bool:
+        awaited = self._parents.get(call)
+        return (
+            isinstance(awaited, ast.Await)
+            and isinstance(self._parents.get(awaited), ast.Expr)
+            and self._proof.imported(call.func, "asyncio.wait")
+        )
 
     def _callback_slots(self, callback: ast.expr, at: ast.AST) -> _Successors:
         match callback:
@@ -550,6 +563,10 @@ def _collection_element(node: ast.expr, collection: ast.expr) -> bool:
             return value is node
         case _:
             return False
+
+
+def _asserted(check: ast.Call, parent: ast.AST | None) -> bool:
+    return isinstance(parent, ast.Assert) and parent.test is check
 
 
 def _removal_callback(member: ast.Attribute, call: ast.Call) -> bool:
