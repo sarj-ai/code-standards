@@ -17,6 +17,10 @@ _CLASS = (
     "    def test_total(self, order):\n        assert order['total'] == 0\n"
 )
 _MATCH = ExpectedOutcome.MATCH
+_FACTORY = (
+    "import pytest\n\nclass Order:\n    total = 0\n\n@pytest.fixture\ndef make_order() -> type[Order]:\n    return Order\n\n"
+    "def test_total(make_order):\n    assert make_order().total == 0\n"
+)
 CASES = (
     EvaluationCase("module", Language.PYTHON, _BASE, _MATCH),
     EvaluationCase("called", Language.PYTHON, _BASE.replace("fixture\n", "fixture()\n"), _MATCH),
@@ -71,6 +75,20 @@ CASES = (
         "seven-line-body", Language.PYTHON, _BASE.replace("{'total': 0}", "{\n" + "        'total': 0,\n" * 5 + "    }")
     ),
     EvaluationCase("not-a-fixture", Language.PYTHON, _BASE.replace("@pytest.fixture\n", "")),
+    EvaluationCase("typed-factory", Language.PYTHON, _FACTORY),
+    EvaluationCase(
+        "documented-typed-factory",
+        Language.PYTHON,
+        _FACTORY.replace("    return", "    '''Fresh orders.'''\n    return"),
+    ),
+    EvaluationCase("attribute-typed-factory", Language.PYTHON, _FACTORY.replace("return Order", "return orders.Order")),
+    EvaluationCase("untyped-class-return", Language.PYTHON, _FACTORY.replace(" -> type[Order]", ""), _MATCH),
+    EvaluationCase(
+        "typed-factory-with-setup", Language.PYTHON, _FACTORY.replace("    return", "    x = 1\n    return"), _MATCH
+    ),
+    EvaluationCase(
+        "typed-instance-return", Language.PYTHON, _FACTORY.replace("return Order", "return Order()"), _MATCH
+    ),
 )
 
 
