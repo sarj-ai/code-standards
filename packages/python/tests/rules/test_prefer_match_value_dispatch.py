@@ -1681,6 +1681,17 @@ def test_documentation_examples(example: RuleExample) -> None:
     assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
+@pytest.mark.parametrize("selector", ["ready()", "mode == 'a'"], ids=["unrelated-selector", "literal-selector"])
+def test_deep_ladder_does_not_hide_later_dispatch(selector: str) -> None:
+    operands = " + ".join(["item"] * 2000)
+    source = (
+        f"if {selector}:\n    result = {operands}\n"
+        "elif mode == 'b':\n    result = 2\n"
+        "else:\n    result = 3\n\n" + _ladder()
+    )
+    assert [(diagnostic.line, diagnostic.code) for diagnostic in _check(source)] == [(8, "SARJ439")]
+
+
 def test_two_tests_and_fallback_are_a_warning() -> None:
     diagnostics = _check(_ladder())
     assert len(diagnostics) == 1
