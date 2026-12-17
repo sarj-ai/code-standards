@@ -85,6 +85,7 @@ class RateLimit:
         _PRIVATE + "def inspect(record):\n    return record.__dict__\n",
         _PRIVATE + "def update(record):\n    object.__setattr__(record, 'extra', 1)\n",
         _PRIVATE + "from builtins import setattr as set_attribute\n",
+        _PRIVATE + "reflection_name = '__setattr__'\n",
         _PRIVATE.replace("@dataclass", "@dataclass\n@other"),
         _PRIVATE.replace("@dataclass", "@dataclass(**options)"),
         _PRIVATE.replace("@dataclass", "dataclass = other\n@dataclass"),
@@ -139,4 +140,7 @@ def test_fixes_private_records_with_a_stable_hash(module: Path, options: str, fi
 
 def test_autofix_skips_modules_with_undeclared_attribute_writes(module: Path) -> None:
     source = _PRIVATE.replace("@dataclass", "@dataclass(eq=False)") + "def annotate(record):\n    record.extra = 1\n"
+    module.write_text(source, encoding="utf-8")
+    (finding,) = analyze([_RULE], [module])
+    assert finding.fixes == ()
     assert fix_source(module, source, rule_ids=[_RULE]) == source
