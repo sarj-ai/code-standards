@@ -37,6 +37,7 @@ PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_POSSIBLE_TIMESTAMP = re.compile(r"TIMESTAMP", re.IGNORECASE)
 _OPENS_LIST_ITEM = frozenset("(,")
 _CLOSES_LIST_ITEM = frozenset(",)")
 
@@ -169,15 +170,19 @@ class EnforceTimestamptz(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
+        if _POSSIBLE_TIMESTAMP.search(source) is None:
+            return []
         source = mask_copy_input(source)
         if is_dump_file(source, path) or not is_postgres_source(path, source):
             return []
-        model_owned = is_generated_migration(path, source)
 
-        diags: list[Diagnostic] = []
         masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
         candidates = tuple(PATTERN.finditer(masked))
-        identifiers = _identifier_spans(source) if candidates else None
+        if not candidates:
+            return []
+
+        diags: list[Diagnostic] = []
+        identifiers = _identifier_spans(source)
         starts = tuple(first for first, _ in identifiers) if identifiers is not None else ()
         code = mask_sql(source, mask_dollar_literals=True)
         for match in candidates:
@@ -204,4 +209,4 @@ class EnforceTimestamptz(Rule):
                     ),
                 )
             )
-        return redirect_to_model(diags, model_owned=model_owned)
+        return redirect_to_model(diags, model_owned=bool(diags) and is_generated_migration(path, source))

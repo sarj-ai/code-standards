@@ -71,6 +71,12 @@ def test_multiline_naive_type_reports_its_keyword_location() -> None:
     assert [(item.line, item.col) for item in _check(source)] == [(2, 16)]
 
 
+def test_mixed_case_naive_type_among_zoned_columns() -> None:
+    source = "CREATE TABLE events (created_at TIMESTAMPTZ, updated_at TiMeStAmP(3) /* legacy */ WITHOUT TIME ZONE);"
+
+    assert [(item.line, item.col) for item in _check(source)] == [(1, 57)]
+
+
 def test_allows_timestamptz_keyword():
     src = """
 CREATE TABLE orders (
