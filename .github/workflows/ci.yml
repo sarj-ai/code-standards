@@ -13,8 +13,12 @@ on:
 permissions:
   contents: read
 
+# Every main push gets its own group: GitHub keeps only one pending run per
+# group, so a shared group cancelled most main runs during busy periods. A
+# cancelled run certifies nothing, so release-safety refused that commit and
+# pull requests based on it routed every package.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'full-audit' || 'validation' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'schedule' && 'full-audit' || github.event_name == 'push' && github.sha || 'validation' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
