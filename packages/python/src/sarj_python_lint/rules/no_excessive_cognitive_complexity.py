@@ -61,6 +61,8 @@ class _Complexity:
             self.visit(item, nesting)
 
     def visit(self, node: ast.AST, nesting: int) -> None:
+        if not node._fields or isinstance(node, (ast.Name, ast.Constant)):
+            return
         self._pending.append((node, nesting))
 
     def scan(self, node: ast.AST, nesting: int) -> None:
