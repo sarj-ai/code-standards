@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, final, override
@@ -47,7 +48,7 @@ class _Origin(StrEnum):
 @dataclass(frozen=True, slots=True)
 class _TypeIndex:
     imports: ImportIndex
-    aliases: dict[str, ast.expr]
+    aliases: Mapping[str, ast.expr]
     ambiguous: frozenset[str]
     globals: frozenset[str]
 
@@ -217,7 +218,7 @@ def _type_index(tree: ast.Module, imports: ImportIndex, mutated_modules: frozens
     )
 
 
-def _module_database_globals(tree: ast.Module, counts: dict[str, int], types: _TypeIndex) -> frozenset[str]:
+def _module_database_globals(tree: ast.Module, counts: Mapping[str, int], types: _TypeIndex) -> frozenset[str]:
     globals_ = {
         target.id
         for statement in tree.body
@@ -242,7 +243,7 @@ def _class_annotation_types(cls: ast.ClassDef, types: _TypeIndex) -> _TypeIndex:
     return _TypeIndex(types.imports, types.aliases, types.ambiguous | frozenset(bindings), types.globals)
 
 
-def _namespace_mutated_roots(tree: ast.Module, aliases: dict[str, ast.expr], imports: ImportIndex) -> frozenset[str]:
+def _namespace_mutated_roots(tree: ast.Module, aliases: Mapping[str, ast.expr], imports: ImportIndex) -> frozenset[str]:
     roots: set[str] = set()
     pending_nodes: list[ast.AST] = [tree]
     while pending_nodes:
@@ -260,7 +261,7 @@ def _namespace_mutated_roots(tree: ast.Module, aliases: dict[str, ast.expr], imp
     return frozenset(roots) | _related_import_roots(roots, imports)
 
 
-def _related_import_roots(roots: set[str], imports: ImportIndex) -> frozenset[str]:
+def _related_import_roots(roots: Collection[str], imports: ImportIndex) -> frozenset[str]:
     modules = {target.module for root in roots if (target := imports.bindings.get(root)) is not None}
     return frozenset(name for name, target in imports.bindings.items() if target.module in modules)
 
@@ -395,7 +396,7 @@ def _apply_constructor_statement(
 def _assign_constructor_attribute(
     statement: ast.stmt,
     types: _TypeIndex,
-    origins: dict[str, _Origin],
+    origins: Mapping[str, _Origin],
     injected: set[str],
     external: set[str],
 ) -> None:
@@ -526,7 +527,7 @@ class _FunctionAnalyzer:
         self._block(function.body, state)
         return self._findings
 
-    def _block(self, statements: Iterable[ast.stmt], state: dict[str, _Origin]) -> dict[str, _Origin] | None:
+    def _block(self, statements: Iterable[ast.stmt], state: Mapping[str, _Origin]) -> dict[str, _Origin] | None:
         current = dict(state)
         for statement in statements:
             next_state = self._statement(statement, current)
@@ -535,7 +536,7 @@ class _FunctionAnalyzer:
             current = next_state
         return current
 
-    def _statement(self, statement: ast.stmt, state: dict[str, _Origin]) -> dict[str, _Origin] | None:
+    def _statement(self, statement: ast.stmt, state: Mapping[str, _Origin]) -> dict[str, _Origin] | None:
         current = dict(state)
         match statement:
             case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
@@ -585,7 +586,7 @@ class _FunctionAnalyzer:
                 return self._control_statement(statement, current)
 
     def _with_statement(
-        self, items: list[ast.withitem], body: list[ast.stmt], current: dict[str, _Origin]
+        self, items: Sequence[ast.withitem], body: Sequence[ast.stmt], current: dict[str, _Origin]
     ) -> dict[str, _Origin] | None:
         for item in items:
             self._inspect(item.context_expr, current)
@@ -651,10 +652,10 @@ class _FunctionAnalyzer:
 
     def _try_statement(
         self,
-        body: list[ast.stmt],
-        handlers: list[ast.ExceptHandler],
-        orelse: list[ast.stmt],
-        finalbody: list[ast.stmt],
+        body: Sequence[ast.stmt],
+        handlers: Sequence[ast.ExceptHandler],
+        orelse: Sequence[ast.stmt],
+        finalbody: Sequence[ast.stmt],
         current: dict[str, _Origin],
     ) -> dict[str, _Origin] | None:
         body_exit = self._block(body, current)
@@ -703,7 +704,7 @@ class _FunctionAnalyzer:
             def visit_DictComp(self, node: ast.DictComp) -> None:
                 self._comprehension(node.generators, comprehension_results(node))
 
-            def _comprehension(self, generators: list[ast.comprehension], results: list[ast.expr]) -> None:
+            def _comprehension(self, generators: Sequence[ast.comprehension], results: Sequence[ast.expr]) -> None:
                 saved_shadowed = set(analyzer._shadowed)
                 saved_state = dict(state)
                 for generator in generators:
@@ -793,7 +794,7 @@ class _FunctionAnalyzer:
                     state[child.id] = origin
 
 
-def _database_creator(node: ast.expr | None, types: _TypeIndex, shadowed: set[str] | None = None) -> bool:
+def _database_creator(node: ast.expr | None, types: _TypeIndex, shadowed: Collection[str] | None = None) -> bool:
     if not isinstance(node, ast.Call):
         return False
     if _root_name(node.func) in types.ambiguous or (shadowed and _root_name(node.func) in shadowed):
@@ -907,7 +908,7 @@ def _join_exits(left: dict[str, _Origin] | None, right: dict[str, _Origin] | Non
     return _join(left, right)
 
 
-def _join(left: dict[str, _Origin], right: dict[str, _Origin]) -> dict[str, _Origin]:
+def _join(left: Mapping[str, _Origin], right: Mapping[str, _Origin]) -> dict[str, _Origin]:
     return {name: origin for name, origin in left.items() if right.get(name) is origin}
 
 
@@ -962,7 +963,7 @@ def _is_connection_probe(call: ast.Call) -> bool:
     return isinstance(query, ast.Constant) and isinstance(query.value, str) and query.value.strip(" ;") == "SELECT 1"
 
 
-def _module_type_aliases(tree: ast.Module, counts: dict[str, int]) -> dict[str, ast.expr]:
+def _module_type_aliases(tree: ast.Module, counts: Mapping[str, int]) -> dict[str, ast.expr]:
     aliases: dict[str, ast.expr] = {}
     for statement in tree.body:
         match statement:

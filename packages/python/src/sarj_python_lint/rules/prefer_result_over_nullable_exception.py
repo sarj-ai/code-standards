@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -168,7 +169,7 @@ def _nullable_exception(annotation: ast.expr, context: PythonFileContext, proof:
     return None
 
 
-def _nullable_union(members: list[ast.expr], imports: ImportIndex, proof: _ExceptionProof) -> bool:
+def _nullable_union(members: Sequence[ast.expr], imports: ImportIndex, proof: _ExceptionProof) -> bool:
     types = [_annotated_type(member, imports) for member in members]
     return any(_is_none(member) for member in types) and any(proof.exception(member) for member in types)
 

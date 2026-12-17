@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
 import re
@@ -33,8 +34,6 @@ _HTTP_STATUS_CLASS_WIDTH = 100
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import DiagnosticSeverity
 
@@ -829,7 +828,7 @@ def _check_direct_responses(
     return findings
 
 
-def _undocumented_direct_statuses(route: Route, statuses: set[int], index: FastapiIndex) -> list[int]:
+def _undocumented_direct_statuses(route: Route, statuses: frozenset[int], index: FastapiIndex) -> list[int]:
     if route.has_unpack or (route.inherited_has_unpack and route.inherited_responses is None):
         return []
     proven_primary = index.operation_status_code(route)
@@ -848,8 +847,8 @@ def _undocumented_direct_statuses(route: Route, statuses: set[int], index: Fasta
 
 @dataclass(frozen=True, slots=True)
 class _DirectResponseStatuses:
-    statuses: set[int]
-    invalid: dict[int, ast.Call]
+    statuses: frozenset[int]
+    invalid: Mapping[int, ast.Call]
 
 
 def _direct_response_statuses(
@@ -873,7 +872,7 @@ def _direct_response_statuses(
             else:
                 invalid.setdefault(status, call)
         stack.extend((child, catches_http_exception) for child in children(current))
-    return _DirectResponseStatuses(statuses=statuses, invalid=invalid)
+    return _DirectResponseStatuses(statuses=frozenset(statuses), invalid=invalid)
 
 
 def _extend_response_try(
@@ -995,7 +994,7 @@ def _function_scopes(tree: ast.Module) -> dict[int, int]:
     return scopes
 
 
-def _check_route_conflicts(routes: list[tuple[int, Route]], parents: Mapping[ast.AST, ast.AST]) -> list[_Finding]:
+def _check_route_conflicts(routes: Sequence[tuple[int, Route]], parents: Mapping[ast.AST, ast.AST]) -> list[_Finding]:
     findings: list[_Finding] = []
     seen: dict[tuple[int, str, str, str], Route] = {}
     dynamic: dict[tuple[int, str, str], list[tuple[Route, re.Pattern[str]]]] = {}
@@ -1027,7 +1026,7 @@ def _check_route_conflicts(routes: list[tuple[int, Route]], parents: Mapping[ast
     return findings
 
 
-def _check_operation_ids(routes: list[tuple[int, Route]], parents: Mapping[ast.AST, ast.AST]) -> list[_Finding]:
+def _check_operation_ids(routes: Sequence[tuple[int, Route]], parents: Mapping[ast.AST, ast.AST]) -> list[_Finding]:
     findings: list[_Finding] = []
     seen: dict[tuple[int, str, str], Route] = {}
     reported: set[int] = set()

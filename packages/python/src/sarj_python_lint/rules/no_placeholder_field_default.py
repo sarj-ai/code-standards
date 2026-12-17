@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -16,7 +17,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Iterable, Iterator, Mapping, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -263,7 +264,7 @@ def _functions(tree: ast.Module) -> Iterator[_Function]:
                 continue
 
 
-def _filled_placeholders(built: _Built, following: list[ast.stmt], optional: frozenset[str]) -> str:
+def _filled_placeholders(built: _Built, following: Sequence[ast.stmt], optional: frozenset[str]) -> str:
     declared = dict(_placeholder_fields(built.cls))
     filled = [
         fill.name
@@ -368,7 +369,11 @@ def _methods(cls: ast.ClassDef) -> Iterator[_Function]:
 
 
 def _placeholder_slot(
-    name: str, declaration: ast.stmt, initial: Mapping[str, ast.stmt], writes: Sequence[_Write], guards: list[_Guard]
+    name: str,
+    declaration: ast.stmt,
+    initial: Mapping[str, ast.stmt],
+    writes: Sequence[_Write],
+    guards: Sequence[_Guard],
 ) -> str | None:
     value = _assigned_value(declaration)
     sites = [write.statement for write in writes if write.name == name]

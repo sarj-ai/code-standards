@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, final
@@ -9,7 +10,7 @@ from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Sequence
     from typing import Final
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -524,7 +525,7 @@ class _Analysis:
         return _Result(returned=False, value=_constant(None))
 
     def _bytes_comparison(
-        self, function: ast.FunctionDef, environment: dict[str, _Value], omitted: frozenset[str]
+        self, function: ast.FunctionDef, environment: Mapping[str, _Value], omitted: frozenset[str]
     ) -> bool:
         if len(function.body) != _PAIR_SIZE:
             return False

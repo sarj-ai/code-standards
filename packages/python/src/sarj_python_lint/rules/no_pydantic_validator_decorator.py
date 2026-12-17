@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from itertools import chain, pairwise
 from typing import TYPE_CHECKING, Final, final, override
@@ -307,7 +308,7 @@ def _hooks(context: PythonFileContext, code: str) -> Iterator[_HookFinding]:
 
 def _diagnosed_hook(
     function: Hook,
-    decorators: list[tuple[ast.expr, str]],
+    decorators: Sequence[tuple[ast.expr, str]],
     bodies: tuple[Hook, ...],
     context: PythonFileContext,
     code: str,
@@ -404,7 +405,7 @@ def _reads_context(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     )
 
 
-def _named(node: ast.expr, names: set[str]) -> bool:
+def _named(node: ast.expr, names: Collection[str]) -> bool:
     return isinstance(node, ast.Name) and node.id in names
 
 

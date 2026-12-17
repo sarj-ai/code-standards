@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
 import copy
 import re
 import textwrap
@@ -25,7 +26,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -345,7 +346,7 @@ def _collect_duplicate_bucket(
     bucket: Sequence[_Outline],
     comments: Mapping[int, str],
     imports: ImportIndex,
-    positions: dict[int, int],
+    positions: Mapping[int, int],
     found: list[list[_Shape]],
 ) -> None:
     groups: dict[tuple[str, tuple[str, ...]], list[_Shape]] = defaultdict(list)
@@ -364,7 +365,7 @@ def _collect_duplicate_bucket(
         )
 
 
-def _duplicate_candidates(members: list[_Shape], positions: dict[int, int]) -> list[list[_Shape]]:
+def _duplicate_candidates(members: list[_Shape], positions: Mapping[int, int]) -> list[list[_Shape]]:
     if all(_is_short_case(member.node) for member in members):
         candidates = [
             run
@@ -384,7 +385,7 @@ def _duplicate_candidates(members: list[_Shape], positions: dict[int, int]) -> l
     return candidates
 
 
-def _consecutive_embedded_source_groups(members: list[_Shape], positions: dict[int, int]) -> list[list[_Shape]]:
+def _consecutive_embedded_source_groups(members: Sequence[_Shape], positions: Mapping[int, int]) -> list[list[_Shape]]:
     return [
         run
         for run in _consecutive_groups(members, positions)

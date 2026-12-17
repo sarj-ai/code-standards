@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -169,7 +170,7 @@ def _combined_waits(nodes: tuple[ast.expr, ...], imports: ImportIndex) -> bool |
     return None if None in parts else any(parts)
 
 
-def _random_waits(args: list[ast.expr], keywords: list[ast.keyword]) -> bool | None:
+def _random_waits(args: Sequence[ast.expr], keywords: Sequence[ast.keyword]) -> bool | None:
     names = ("min", "max")
     if len(args) > len(names) or any(isinstance(argument, ast.Starred) for argument in args):
         return None

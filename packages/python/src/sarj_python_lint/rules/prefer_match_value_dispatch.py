@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -289,7 +290,7 @@ class PreferMatchValueDispatch(Rule):
         qualified: bool,
         frozen_self: bool = False,
     ) -> Diagnostic:
-        arms = [node] if frozen_self else _dispatch_arms(node, context)
+        arms = (node,) if frozen_self else _dispatch_arms(node, context)
         identity = any(_identity_test(arm.test) for arm in arms)
         fallback = bool(arms[-1].orelse) or len(arms) == 1 or not node.orelse
         blocking = frozen_self and _blocking_target(context)
@@ -318,7 +319,7 @@ class PreferMatchValueDispatch(Rule):
 
 
 def _owned_dispatch_nodes(
-    context: PythonFileContext, tree: ast.Module, candidates: list[tuple[ast.If, str, bool]]
+    context: PythonFileContext, tree: ast.Module, candidates: Sequence[tuple[ast.If, str, bool]]
 ) -> set[int]:
     owned = {id(node) for node, _, _ in candidates}
     if owned:
@@ -385,18 +386,18 @@ def _frozen_self_dispatches(context: PythonFileContext) -> dict[ast.If, str]:
 class _SelfBranch:
     node: ast.If
     attribute: str
-    values: set[_Literal]
+    values: frozenset[_Literal]
     body: tuple[str, ...]
 
 
-def _collect_frozen_siblings(block: list[ast.stmt], runs: dict[ast.If, str]) -> None:
+def _collect_frozen_siblings(block: Sequence[ast.stmt], runs: dict[ast.If, str]) -> None:
     index = 0
     while index + _MIN_TESTS < len(block):
         first = _self_branch(block[index])
         index += 1
         if first is None:
             continue
-        values = first.values.copy()
+        values = set(first.values)
         bodies = {first.body}
         while index < len(block) and (sibling := _self_branch(block[index])) is not None:
             if sibling.attribute != first.attribute or not values.isdisjoint(sibling.values) or sibling.body in bodies:
@@ -416,7 +417,9 @@ def _self_branch(statement: ast.stmt) -> _SelfBranch | None:
             orelse=[],
         ) if (values := _expanded_values(test, {})) is not None:
             try:
-                return _SelfBranch(statement, attribute, values, tuple(ast.dump(item) for item in statement.body))
+                return _SelfBranch(
+                    statement, attribute, frozenset(values), tuple(ast.dump(item) for item in statement.body)
+                )
             except RecursionError:
                 return None
         case _:
@@ -486,11 +489,11 @@ def _declared_frozen(node: ast.ClassDef, context: PythonFileContext) -> ast.expr
     return None
 
 
-def _frozen_keyword(keywords: list[ast.keyword]) -> ast.expr | None:
+def _frozen_keyword(keywords: Sequence[ast.keyword]) -> ast.expr | None:
     return next((keyword.value for keyword in keywords if keyword.arg == "frozen"), None)
 
 
-def _qualified_dispatch_subject(branches: list[ast.If], context: PythonFileContext) -> str | None:
+def _qualified_dispatch_subject(branches: Sequence[ast.If], context: PythonFileContext) -> str | None:
     subject: str | None = None
     namespace: str | None = None
     members: set[str] = set()
@@ -554,7 +557,7 @@ def _identity_test(test: ast.expr) -> bool:
     return isinstance(test, ast.Compare) and isinstance(test.ops[0], ast.Is)
 
 
-def _dispatch_arms(node: ast.If, context: PythonFileContext) -> list[ast.If]:
+def _dispatch_arms(node: ast.If, context: PythonFileContext) -> Sequence[ast.If]:
     arms = _elif_chain(node, context.source_lines, set()).branches
     if len(arms) > 1 or node.orelse:
         return arms
@@ -627,7 +630,7 @@ def _terminal_sibling_dispatches(tree: ast.Module, *, node_index: NodeIndex | No
     return candidates
 
 
-def _expanded_dispatch_subject(branches: list[ast.If], constants: dict[str, _Literal]) -> str | None:
+def _expanded_dispatch_subject(branches: Sequence[ast.If], constants: Mapping[str, _Literal]) -> str | None:
     if len(branches) < _MIN_EXPANDED_ARMS:
         return None
     subject: str | None = None
@@ -652,7 +655,7 @@ def _expanded_dispatch_subject(branches: list[ast.If], constants: dict[str, _Lit
     return subject if _distinct_branch_bodies(branches) else None
 
 
-def _expanded_values(expression: ast.Compare, constants: dict[str, _Literal]) -> set[_Literal] | None:
+def _expanded_values(expression: ast.Compare, constants: Mapping[str, _Literal]) -> set[_Literal] | None:
     match expression:
         case ast.Compare(ops=[ast.Eq()], comparators=[right]):
             value = constants.get(right.id) if isinstance(right, ast.Name) else _literal(right)
@@ -730,7 +733,7 @@ def _literal(expression: ast.expr) -> _Literal | None:
             return None
 
 
-def _dispatch_subject(branches: list[ast.If], constants: dict[str, _Literal]) -> str | None:
+def _dispatch_subject(branches: Sequence[ast.If], constants: Mapping[str, _Literal]) -> str | None:
     subject: str | None = None
     values: set[_Literal] = set()
     for branch in branches:
@@ -749,7 +752,7 @@ def _dispatch_subject(branches: list[ast.If], constants: dict[str, _Literal]) ->
     return subject if _distinct_branch_bodies(branches) else None
 
 
-def _distinct_branch_bodies(branches: list[ast.If]) -> bool:
+def _distinct_branch_bodies(branches: Sequence[ast.If]) -> bool:
     bodies: set[tuple[str, ...]] = set()
     try:
         for branch in branches:
@@ -775,11 +778,11 @@ def _subject(expression: ast.expr) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class _ElifChain:
-    branches: list[ast.If]
+    branches: tuple[ast.If, ...]
     last: ast.If
 
 
-def _elif_chain(node: ast.If, lines: list[str], continuations: set[int]) -> _ElifChain:
+def _elif_chain(node: ast.If, lines: Sequence[str], continuations: set[int]) -> _ElifChain:
     branches = [node]
     current = node
     while len(current.orelse) == 1:
@@ -789,10 +792,10 @@ def _elif_chain(node: ast.If, lines: list[str], continuations: set[int]) -> _Eli
         continuations.add(id(child))
         branches.append(child)
         current = child
-    return _ElifChain(branches=branches, last=current)
+    return _ElifChain(branches=tuple(branches), last=current)
 
 
-def _collect_terminal_siblings(field: list[ast.stmt], candidates: list[list[ast.If]]) -> None:
+def _collect_terminal_siblings(field: Sequence[ast.stmt], candidates: list[list[ast.If]]) -> None:
     branches: list[ast.If] = []
     for statement in field:
         if isinstance(statement, ast.If) and not statement.orelse:

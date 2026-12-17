@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, final, override
 
@@ -21,7 +22,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Iterator, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -257,7 +258,7 @@ def _receivers(owner: ast.ClassDef) -> set[ast.arg]:
 
 def _operations(
     nodes: Sequence[ast.AST],
-    fields: dict[str, tuple[ast.stmt, str]],
+    fields: Mapping[str, tuple[ast.stmt, str]],
     receivers: set[ast.arg],
     context: PythonFileContext,
     provenance: ResourceProvenance,

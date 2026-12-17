@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import groupby
 import re
@@ -28,7 +29,7 @@ from sarj_sql_lint.rules._constraint_analysis import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator
     from pathlib import Path
 
     from sarj_sql_lint.rules._constraint_analysis import TableKey
@@ -103,7 +104,7 @@ def _locked_validation_in_batch(section: str) -> int | None:
     return None
 
 
-def _alter_statement(tokens: list[Token]) -> _Alter | None:
+def _alter_statement(tokens: Sequence[Token]) -> _Alter | None:
     if (parsed := table_actions(tokens)) is None:
         return None
     table, actions = parsed

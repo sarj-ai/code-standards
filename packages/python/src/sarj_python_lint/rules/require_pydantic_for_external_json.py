@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
 
@@ -62,30 +63,30 @@ class _ExternalRecordFinding(NamedTuple):
 @dataclass(frozen=True, slots=True)
 class _WrapperSummary:
     parameters: tuple[str, ...]
-    fields: dict[str, str]
-    accessors: dict[str, str]
+    fields: Mapping[str, str]
+    accessors: Mapping[str, str]
 
 
 @dataclass(frozen=True, slots=True)
 class _WrapperFactorySummary:
     wrapper: _WrapperSummary
-    accessor_origins: dict[str, frozenset[ast.Call]]
-    accessor_parameters: dict[str, frozenset[str]]
+    accessor_origins: Mapping[str, frozenset[ast.Call]]
+    accessor_parameters: Mapping[str, frozenset[str]]
     signature: ast.arguments
     narrowing_helpers: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
 class _ModuleSummaries:
-    wrappers: dict[str, _WrapperSummary]
-    wrapper_factories: dict[str, _WrapperFactorySummary]
-    decoder_parameters: dict[str, int]
-    record_parameters: dict[str, frozenset[int]]
-    local_parameters: dict[str, frozenset[int]]
+    wrappers: Mapping[str, _WrapperSummary]
+    wrapper_factories: Mapping[str, _WrapperFactorySummary]
+    decoder_parameters: Mapping[str, int]
+    record_parameters: Mapping[str, frozenset[int]]
+    local_parameters: Mapping[str, frozenset[int]]
     response_functions: frozenset[str]
     response_methods: frozenset[tuple[int, str]]
     client_methods: frozenset[tuple[int, str]]
-    function_owners: dict[int, int]
+    function_owners: Mapping[int, int]
     http_client_attributes: frozenset[_OwnedName]
     marshmallow_schema_names: frozenset[str]
     marshmallow_schema_instances: frozenset[str]
@@ -112,7 +113,7 @@ class _ResponseCallables(NamedTuple):
     functions: frozenset[str]
     methods: frozenset[tuple[int, str]]
     client_methods: frozenset[tuple[int, str]]
-    function_owners: dict[int, int]
+    function_owners: Mapping[int, int]
 
 
 @final
@@ -244,7 +245,7 @@ def _functions(
 
 
 def _module_summaries(
-    tree: ast.Module, imports: ImportIndex, source_lines: list[str], *, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, source_lines: Sequence[str], *, node_index: NodeIndex | None = None
 ) -> _ModuleSummaries:
     binding_counts = _suite_binding_counts(tree.body)
     schema_names = _marshmallow_schema_names(tree, imports, binding_counts)
@@ -316,7 +317,7 @@ def _module_rebound_names(tree: ast.Module) -> frozenset[str]:
     return _suite_rebound_names(tree.body)
 
 
-def _suite_rebound_names(statements: list[ast.stmt]) -> frozenset[str]:
+def _suite_rebound_names(statements: Sequence[ast.stmt]) -> frozenset[str]:
     names: set[str] = set()
     for statement in statements:
         match statement:
@@ -376,7 +377,7 @@ def _marshmallow_schema_instances(
     )
 
 
-def _suite_unique_bindings(statements: list[ast.stmt]) -> dict[str, ast.expr]:
+def _suite_unique_bindings(statements: Sequence[ast.stmt]) -> dict[str, ast.expr]:
     candidates: dict[str, list[ast.expr]] = {}
     for statement in statements:
         if isinstance(statement, ast.Assign):
@@ -389,7 +390,7 @@ def _suite_unique_bindings(statements: list[ast.stmt]) -> dict[str, ast.expr]:
 
 
 def _expand_unique_aliases(
-    roots: set[str], bindings: dict[str, ast.expr], binding_counts: Counter[str]
+    roots: Collection[str], bindings: Mapping[str, ast.expr], binding_counts: Counter[str]
 ) -> frozenset[str]:
     names = set(roots)
     for _round in range(len(bindings)):
@@ -405,7 +406,7 @@ def _expand_unique_aliases(
 
 
 def _jsonschema_validator_names_from_statements(
-    statements: list[ast.stmt],
+    statements: Sequence[ast.stmt],
     imports: ImportIndex,
     inherited: frozenset[str] = frozenset(),
     *,
@@ -463,7 +464,7 @@ def _pydantic_model_names(tree: ast.Module, imports: ImportIndex, binding_counts
     return _expand_unique_aliases(names, _suite_unique_bindings(tree.body), binding_counts)
 
 
-def _suite_binding_counts(statements: list[ast.stmt]) -> Counter[str]:
+def _suite_binding_counts(statements: Sequence[ast.stmt]) -> Counter[str]:
     counts: Counter[str] = Counter()
     stack: list[ast.AST] = list(reversed(statements))
     while stack:
@@ -509,7 +510,7 @@ def _suite_binding_counts(statements: list[ast.stmt]) -> Counter[str]:
     return counts
 
 
-def _type_parameter_names(parameters: list[ast.type_param]) -> tuple[str, ...]:
+def _type_parameter_names(parameters: Sequence[ast.type_param]) -> tuple[str, ...]:
     names: list[str] = []
     for parameter in parameters:
         match parameter:
@@ -1094,7 +1095,7 @@ class _WrapperReferences:
 
     def unknown_member(self, node: ast.Attribute) -> bool:
         if self.wrapper(node.value):
-            return node.attr not in self.summary.accessors | self.summary.fields
+            return node.attr not in self.summary.accessors and node.attr not in self.summary.fields
         return self.payload(node.value) and node.attr not in _RECORD_METHODS
 
 
@@ -1210,7 +1211,7 @@ def _http_response_names(
 
 
 def _bound_http_response_names(
-    bindings: dict[str, ast.expr],
+    bindings: Mapping[str, ast.expr],
     imports: ImportIndex,
     summaries: _ModuleSummaries,
     typed_clients: set[str],
@@ -1237,10 +1238,10 @@ def _context_http_response_names(
     scope: tuple[ast.AST, ...],
     imports: ImportIndex,
     summaries: _ModuleSummaries,
-    typed_clients: set[str],
+    typed_clients: Collection[str],
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     *,
-    assigned_names: set[str],
+    assigned_names: Collection[str],
     shadowed_names: frozenset[str],
 ) -> frozenset[str]:
     names: set[str] = set()
@@ -1268,7 +1269,7 @@ def _is_http_response_call(
     call: ast.Call,
     imports: ImportIndex,
     summaries: _ModuleSummaries,
-    typed_clients: set[str],
+    typed_clients: Collection[str],
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     *,
     shadowed_names: frozenset[str] = frozenset(),
@@ -1500,7 +1501,7 @@ def _summarize_function(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     imports: ImportIndex,
     module_validator_names: frozenset[str],
-    source_lines: list[str],
+    source_lines: Sequence[str],
     decoders: dict[str, int],
     *,
     records: dict[str, frozenset[int]],
@@ -1546,7 +1547,7 @@ def _summary_record_receiver(node: ast.AST) -> ast.expr | None:
 
 def _decoded_parameter_position(
     value: ast.expr,
-    parameters: dict[str, int],
+    parameters: Mapping[str, int],
     imports: ImportIndex,
 ) -> int | None:
     value = _unwrap_await(value)
@@ -1688,7 +1689,7 @@ def _assigned_names(scope: tuple[ast.AST, ...]) -> set[str]:
 
 
 def _typed_http_clients(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, imports: ImportIndex, assigned_names: set[str]
+    function: ast.FunctionDef | ast.AsyncFunctionDef, imports: ImportIndex, assigned_names: Collection[str]
 ) -> set[str]:
     return {
         argument.arg
@@ -1739,7 +1740,7 @@ def _wrapper_summary(node: ast.ClassDef, narrowing_helpers: frozenset[str]) -> _
 
 def _wrapper_accessors(
     node: ast.ClassDef,
-    methods: list[ast.FunctionDef],
+    methods: Sequence[ast.FunctionDef],
     fields: dict[str, str],
     narrowing_helpers: frozenset[str],
 ) -> dict[str, str]:
@@ -1956,7 +1957,7 @@ def _factory_body(function: ast.FunctionDef) -> tuple[ast.Call, dict[str, ast.ex
     return returned, bindings
 
 
-def _factory_bindings(function: ast.FunctionDef, statements: list[ast.stmt]) -> dict[str, ast.expr] | None:
+def _factory_bindings(function: ast.FunctionDef, statements: Sequence[ast.stmt]) -> dict[str, ast.expr] | None:
     parameters = {
         argument.arg for argument in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
     }
@@ -2032,7 +2033,7 @@ def _factory_http_request(call: ast.Call, imports: ImportIndex, local_names: fro
 
 
 def _factory_response_names(
-    bindings: dict[str, ast.expr], imports: ImportIndex, local_names: frozenset[str]
+    bindings: Mapping[str, ast.expr], imports: ImportIndex, local_names: frozenset[str]
 ) -> frozenset[str]:
     responses: set[str] = set()
     for name, value in bindings.items():

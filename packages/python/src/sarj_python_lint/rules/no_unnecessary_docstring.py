@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
@@ -25,7 +26,7 @@ from sarj_python_lint.rules._suppression_comments import comment_lines
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -804,7 +805,7 @@ def _click_group_docstring_consumers(tree: ast.Module, imports: dict[str, str]) 
 
 
 def _schema_docstring_consumers(
-    tree: ast.Module, imports: dict[str, str], *, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: Mapping[str, str], *, node_index: NodeIndex | None = None
 ) -> frozenset[int]:
     classes = {
         statement.name: statement
