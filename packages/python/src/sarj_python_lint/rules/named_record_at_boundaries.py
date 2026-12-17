@@ -131,8 +131,6 @@ class NamedRecordAtBoundaries(Rule):
             return []
         diags: list[Diagnostic] = []
         source_lines = context.source_lines
-        local = _local_function_ids(tree)
-        private_class_methods = _private_class_function_ids(tree)
         semantics = context.annotation_semantics
         imports = semantics.imports
         class_shadowed_annotations = _class_shadowed_annotation_ids(tree, semantics, node_index=context.node_index)
@@ -141,8 +139,6 @@ class NamedRecordAtBoundaries(Rule):
             if _is_overload(node, imports):
                 return
             if node.name.startswith("_"):
-                return
-            if id(node) in local or id(node) in private_class_methods:
                 return
             if id(node) in class_shadowed_annotations:
                 return
@@ -176,7 +172,7 @@ class NamedRecordAtBoundaries(Rule):
                 )
             )
 
-        for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        for node in _boundary_functions(tree):
             collect_boundary(node)
         diags.extend(self._abstract_contract_findings(context, tree, class_shadowed_annotations))
         return sorted(diags, key=lambda diagnostic: (diagnostic.line, diagnostic.col, diagnostic.message))
@@ -341,17 +337,16 @@ def _literal_return_keys(value: ast.expr, imports: ImportIndex) -> frozenset[str
     return frozenset()
 
 
-def _local_function_ids(tree: ast.Module) -> set[int]:
-    out: set[int] = set()
-    stack: list[tuple[ast.AST, bool]] = [(tree, False)]
-    while stack:
-        node, inside = stack.pop()
-        for child in children(node):
-            child_is_func = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-            if child_is_func and inside:
-                out.add(id(child))
-            stack.append((child, inside or child_is_func))
-    return out
+def _boundary_functions(tree: ast.Module) -> Iterator[Function]:
+    pending: list[ast.AST] = [tree]
+    while pending:
+        match pending.pop():
+            case ast.FunctionDef() | ast.AsyncFunctionDef() as function:
+                yield function
+            case ast.ClassDef(name=name) if name.startswith("_"):
+                continue
+            case node:
+                pending.extend(reversed(children(node)))
 
 
 def _is_documentation_path(path: Path) -> bool:
@@ -409,19 +404,6 @@ def _is_framework_hook(node: ast.FunctionDef | ast.AsyncFunctionDef, imports: Im
         ):
             return True
     return False
-
-
-def _private_class_function_ids(tree: ast.Module) -> set[int]:
-    private: set[int] = set()
-    pending: list[tuple[ast.AST, bool]] = [(tree, False)]
-    while pending:
-        node, inside_private_class = pending.pop()
-        if isinstance(node, ast.ClassDef):
-            inside_private_class = inside_private_class or node.name.startswith("_")
-        if inside_private_class and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            private.add(id(node))
-        pending.extend((child, inside_private_class) for child in reversed(children(node)))
-    return private
 
 
 def _resolve_annotation(node: ast.expr | None) -> ast.expr | None:
