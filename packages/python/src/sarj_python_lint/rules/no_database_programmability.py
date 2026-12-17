@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_PROGRAMMABILITY_KEYWORD = re.compile(r"FUNCTION|TRIGGER", re.IGNORECASE)
 _DATABASE_BEHAVIOR = re.compile(
     r"(?:\A|;)\s*(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|TRIGGER)|"
     r"CREATE\s+CONSTRAINT\s+TRIGGER|ALTER\s+TABLE\s+[^;]+?\s+ENABLE\s+(?:(?:ALWAYS|REPLICA)\s+)?TRIGGER)\b",
@@ -74,11 +75,15 @@ class NoDatabaseProgrammability(Rule):
             return []
         diagnostics: list[Diagnostic] = []
         for node in context.nodes(ast.Call):
-            query = _query_expression(node, context)
+            query = _query_expression(node)
             value = _literal_sql(query) if query is not None else None
-            if value is None or _DATABASE_BEHAVIOR.search(strip_sql_noise(value)) is None:
-                continue
-            if context.suppressions.is_suppressed(node.lineno, self.code):
+            if (
+                value is None
+                or _PROGRAMMABILITY_KEYWORD.search(value) is None
+                or not _is_sql_call(node.func, context)
+                or _DATABASE_BEHAVIOR.search(strip_sql_noise(value)) is None
+                or context.suppressions.is_suppressed(node.lineno, self.code)
+            ):
                 continue
             diagnostics.append(
                 Diagnostic(
@@ -93,18 +98,31 @@ class NoDatabaseProgrammability(Rule):
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
 
 
-def _query_expression(node: ast.Call, context: PythonFileContext) -> ast.expr | None:
-    if context.imports.resolves(node.func, sources=frozenset({"psycopg.sql"}), symbol="SQL") or (
-        isinstance(node.func, ast.Attribute)
-        and node.func.attr == "SQL"
-        and context.imports.resolves(node.func.value, sources=frozenset({"psycopg"}), symbol="sql")
-    ):
+def _is_execution(func: ast.expr) -> bool:
+    return isinstance(func, ast.Attribute) and func.attr in {"execute", "executemany"}
+
+
+def _query_expression(node: ast.Call) -> ast.expr | None:
+    func = node.func
+    if _is_execution(func):
+        if node.args:
+            return node.args[0]
+        return next((keyword.value for keyword in node.keywords if keyword.arg == "query"), None)
+    if isinstance(func, ast.Name) or (isinstance(func, ast.Attribute) and func.attr == "SQL"):
         return node.args[0] if node.args else None
-    if not isinstance(node.func, ast.Attribute) or node.func.attr not in {"execute", "executemany"}:
-        return None
-    if node.args:
-        return node.args[0]
-    return next((keyword.value for keyword in node.keywords if keyword.arg == "query"), None)
+    return None
+
+
+def _is_sql_call(func: ast.expr, context: PythonFileContext) -> bool:
+    return (
+        _is_execution(func)
+        or context.imports.resolves(func, sources=frozenset({"psycopg.sql"}), symbol="SQL")
+        or (
+            isinstance(func, ast.Attribute)
+            and func.attr == "SQL"
+            and context.imports.resolves(func.value, sources=frozenset({"psycopg"}), symbol="sql")
+        )
+    )
 
 
 def _literal_sql(node: ast.expr) -> str | None:

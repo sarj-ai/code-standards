@@ -81,6 +81,12 @@ _CASES = (
         "disable-trigger", Language.PYTHON, _BAD.replace(_FUNCTION, "ALTER TABLE batch DISABLE TRIGGER fail_counter")
     ),
     EvaluationCase("builtin-call", Language.PYTHON, _BAD.replace(_FUNCTION, "SELECT uuidv7()")),
+    EvaluationCase(
+        "mixed-case-ddl-after-leading-comment",
+        Language.PYTHON,
+        _BAD.replace(_FUNCTION, _FUNCTION.replace("CREATE FUNCTION", "/* setup */ cReAtE fUnCtIoN")),
+        ExpectedOutcome.MATCH,
+    ),
     EvaluationCase("sql-comment", Language.PYTHON, _BAD.replace(_FUNCTION, "-- CREATE FUNCTION example()")),
     EvaluationCase("quoted-value", Language.PYTHON, "conn.execute(\"SELECT 'CREATE TRIGGER example'\")"),
     EvaluationCase("dollar-value", Language.PYTHON, 'conn.execute("SELECT $$CREATE FUNCTION example()$$")'),
@@ -121,6 +127,7 @@ _CASES = (
         "nested-sql-comment", Language.PYTHON, f"conn.execute({'/* outer /* inner */ ' + _FUNCTION + ' */'!r})"
     ),
     EvaluationCase("test-data", Language.PYTHON, f"example = {_FUNCTION!r}\n"),
+    EvaluationCase("unrelated-call", Language.PYTHON, f"load_example({_FUNCTION!r})"),
     EvaluationCase("python-function", Language.PYTHON, 'def create_function():\n    return "trigger"\n'),
     EvaluationCase("generated", Language.PYTHON, "# @generated\n" + _BAD),
     EvaluationCase("malformed-python", Language.PYTHON, "def install(:"),
