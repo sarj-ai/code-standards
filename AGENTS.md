@@ -27,8 +27,9 @@ versions on main: it bumps each target changed since its tag, opens one stamp PR
 waits for its complete CI and merges it; `release` then publishes. To merge a
 feature PR, squash-merge with `--admin` once the required checks pass; rebase only
 for conflicts. Release refuses a main revision whose CI failed, so fix a red main
-forward. If the stamp workflow is down, run `bash .github/scripts/release-stamp.sh` on current main
-and merge the result as its own PR.
+forward. If the workflow cannot stamp, it keeps the "Release stamp is waiting for a manual run"
+issue open: run `bash .github/scripts/release-stamp.sh` on a `release/stamp` branch from
+current main and merge the result as its own PR.
 
 Never retarget an immutable package tag. A target whose files changed after its
 tag simply awaits the next stamp; it does not block other packages. To verify

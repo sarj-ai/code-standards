@@ -23,6 +23,9 @@ permissions:
 jobs:
   stamp:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
     timeout-minutes: 75
     steps:
       - name: Harden the runner
@@ -57,6 +60,7 @@ jobs:
         run: bash .github/scripts/release-stamp.sh
       - name: Mint the release stamp token
         id: app-token
+        continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.STANDARDS_ROLLOUT_APP_ID }}
@@ -65,6 +69,15 @@ jobs:
           permission-pull-requests: write
           permission-checks: read
       - name: Open, verify and merge the stamp pull request
+        if: steps.app-token.outcome == 'success'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: bash .github/scripts/release-stamp-pr.sh
+      # Without the App token, keep one issue that lists the pending stamp and
+      # the command to run, instead of a red run every hour.
+      - name: Record the pending stamp
+        if: steps.app-token.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .github/scripts/release-stamp-report.sh
