@@ -1940,3 +1940,58 @@ async def read_items() -> ItemResponse:
     findings = _check(source)
 
     assert any("[status]" in finding.message and invalid in finding.message for finding in findings)
+
+
+def test_empty_accepted_response_needs_no_content_schema() -> None:
+    source = _source("""
+@router.post("/support", status_code=202, response_class=Response, responses={503: {"description": "Unavailable"}})
+async def accept_support_event() -> Response:
+    if unavailable():
+        raise HTTPException(status_code=503)
+    return Response(status_code=202)
+""")
+
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'return Response("accepted", status_code=202)',
+        "return Response(status_code=202, **response_options)",
+        'if has_content():\n        return Response("accepted", status_code=202)\n    return Response(status_code=202)',
+        "if alternate_response():\n        raise HTTPException(status_code=202)\n    return Response(status_code=202)",
+    ],
+    ids=["content", "unpacked-options", "mixed-content", "same-status-exception"],
+)
+def test_accepted_response_with_possible_content_still_needs_a_schema(body: str) -> None:
+    source = _source(f"""
+@router.post("/support", status_code=202, response_class=Response)
+async def accept_support_event() -> Response:
+    {body}
+""")
+
+    assert any("responses content schema" in finding.message for finding in _check(source))
+
+
+@pytest.mark.parametrize(
+    ("prefix", "findings"),
+    [
+        ('"/calls/{call_id}"', 0),
+        ('"/calls/{other_id}"', 1),
+        ("configured_prefix", 0),
+    ],
+    ids=["matching-prefix", "different-prefix", "unknown-prefix"],
+)
+def test_path_marker_accounts_for_the_router_prefix(prefix: str, findings: int) -> None:
+    source = _source(f"""
+calls = APIRouter(prefix={prefix})
+
+@calls.get("/flags", status_code=200)
+def list_flags(call_id: Annotated[str, Path()]) -> list[str]:
+    return [call_id]
+""")
+
+    diagnostics = _check(source)
+    assert len(diagnostics) == findings
+    assert all("is not present in route path" in finding.message for finding in diagnostics)
