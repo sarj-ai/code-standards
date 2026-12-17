@@ -26,6 +26,7 @@ from sarj_sql_lint.rule_base import (
     split_statements,
 )
 from sarj_sql_lint.rules._dbmate_backfill import locked_backfill
+from sarj_sql_lint.rules._dbmate_validation import locked_validation
 
 
 if TYPE_CHECKING:
@@ -63,11 +64,11 @@ class MixedMigrationPhases(Rule):
     code = "SARJ119"
     documentation = RuleDocumentation(
         default_level=DefaultLevel.WARNING,
-        summary="Review mixed migration phases and PostgreSQL backfills under an exclusive schema lock.",
+        summary="Review mixed migration phases and PostgreSQL scans under an exclusive schema lock.",
         rationale=(
             "Combining data movement with destructive or enforcing schema changes removes deployment checkpoints and "
             "makes lock duration, rollback, and compatibility harder to control. PostgreSQL holds an exclusive "
-            "schema lock through an adjacent backfill in the same dbmate batch."
+            "schema lock through an adjacent backfill or CHECK validation in the same dbmate batch."
         ),
         remediation=(
             "Split expand, backfill, enforcement, and contract work into independently deployable migrations. "
@@ -81,6 +82,7 @@ class MixedMigrationPhases(Rule):
             "Dollar-quoted procedure and anonymous-block bodies and dynamically executed SQL are intentionally ignored.",
             "The general phase check reports BACKFILL plus CONTRACT or three distinct phases.",
             "In a PostgreSQL dbmate up section, the rule also reports a plain UPDATE immediately after adding an unconstrained column to the same existing table when the UPDATE has no WHERE clause or only checks that an added column IS NULL. Joins, CTEs, other predicates and intervening statements are outside this check.",
+            "The rule reports a standalone VALIDATE CONSTRAINT immediately after adding the same named CHECK NOT VALID on an existing table in a PostgreSQL dbmate up section. Sections with SQL-standard BEGIN ATOMIC routine bodies are excluded from this lock check.",
             "dbmate sends a section as a single SQL batch even with transaction:false. Separate sections or files are evaluated separately.",
             "Header comments cannot waive phase findings; operational review belongs in the change description.",
         ),
@@ -124,6 +126,33 @@ class MixedMigrationPhases(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "add-check-and-validate": RuleExample(
+                scenario="dbmate-check-lock-lifetime",
+                title="An adjacent CHECK validation retains the exclusive lock from adding the constraint",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "migrations/007_limit.sql": "-- migrate:up\n"
+                    "ALTER TABLE account ADD CONSTRAINT positive_limit CHECK (spending_limit > 0) NOT VALID;\n"
+                    "ALTER TABLE account VALIDATE CONSTRAINT positive_limit;\n",
+                },
+                focus_path="migrations/007_limit.sql",
+                expected_count=1,
+                public=True,
+            ),
+            "add-check-before-separate-validation": RuleExample(
+                scenario="dbmate-check-lock-lifetime",
+                title="The schema migration commits before CHECK validation",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "migrations/007_limit.sql": "-- migrate:up\n"
+                    "ALTER TABLE account ADD CONSTRAINT positive_limit CHECK (spending_limit > 0) NOT VALID;\n",
+                    "migrations/008_validate_limit.sql": "-- migrate:up\n"
+                    "ALTER TABLE account VALIDATE CONSTRAINT positive_limit;\n",
+                },
+                focus_path="migrations/008_validate_limit.sql",
+                expected_count=0,
+                public=True,
+            ),
             "fresh-table-bootstrap": RuleExample(
                 title="A fresh lookup table is created, seeded, and indexed atomically",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -153,7 +182,11 @@ class MixedMigrationPhases(Rule):
             return []
         forward = _forward_section(source)
         masked = _mask_dollar_bodies(forward, mask_sql_literals_and_comments(forward, mask_dollar_literals=True))
-        return _find_mixed_phase_diagnostic(path, masked, self.code) or locked_backfill(path, source, masked, self.code)
+        return (
+            _find_mixed_phase_diagnostic(path, masked, self.code)
+            or locked_backfill(path, source, masked, self.code)
+            or locked_validation(path, source, masked, self.code)
+        )
 
 
 def _find_mixed_phase_diagnostic(path: Path, masked: str, code: str) -> list[Diagnostic]:
