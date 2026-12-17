@@ -4542,6 +4542,12 @@
       "outcome": "Ship at WARNING with no autofix. The remediation is an `{ ok: false }` result from the action, so it is manual. Action modules are recognised by import path convention (an `actions` last segment or an `actions` folder below `app`, never `store` or `redux` folders); continue calibration with other module layouts before promotion."
     },
     {
+      "task": "rule-audit/typescript/no-unchecked-user-media-ref",
+      "family": "typescript",
+      "ruleId": "no-unchecked-user-media-ref",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-stale-search-params-in-timer",
       "family": "typescript",
       "ruleId": "no-stale-search-params-in-timer",
