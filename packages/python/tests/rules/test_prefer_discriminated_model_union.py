@@ -1048,8 +1048,12 @@ def test_flat_copy_of_union_sharing_a_literal_tag() -> None:
         _FLATTENED.replace("    reason: str\n", "    reason: str | None = None\n"),
         _FLATTENED.replace("    vetoes: list[str]\n", "    vetoes: list[str]\n    note: str | None = None\n", 1),
         _FLATTENED.replace("    outcome: Outcome\n", ""),
+        _FLATTENED.replace(
+            "type _Decision = Annotated[_Won | _Undecided, Field(discriminator='outcome')]",
+            "type _Decision = _Undecided",
+        ),
     ],
-    ids=("nullable-in-variant", "extra-flat-field", "no-tag-field"),
+    ids=("nullable-in-variant", "extra-flat-field", "no-tag-field", "dump-of-a-single-model"),
 )
 def test_flat_record_without_variant_dependency_is_not_a_flattened_union(source: str) -> None:
     assert [finding for finding in _check(source) if "flattens" in finding.message] == []
