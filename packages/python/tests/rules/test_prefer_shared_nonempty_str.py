@@ -41,6 +41,25 @@ def test_lone_min_length_on_str_fields(declaration: str, expected: int) -> None:
     assert [item.severity for item in diagnostics] == [Severity.ERROR] * expected
 
 
+def test_shared_alias_is_reused_in_multiple_models() -> None:
+    source = (
+        _HEADER
+        + "NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n"
+        + "class Bounded(BaseModel):\n"
+        + "    title: str = Field(min_length=1, max_length=80)\n"
+        + "class Message(BaseModel):\n"
+        + "    text: str = Field(min_length=1)\n"
+        + "class Transcript(BaseModel):\n"
+        + "    spoken: str | None = Field(default=None, min_length=1)\n"
+    )
+    diagnostics = PreferSharedNonemptyStr().check(Path("app/models.py"), source)
+    assert len(diagnostics) == 2
+    fixed = apply_fixes(source, [fix for diagnostic in diagnostics for fix in diagnostic.fixes])
+    assert fixed == source.replace("text: str = Field(min_length=1)", "text: NonEmptyStr").replace(
+        "spoken: str | None = Field(default=None, min_length=1)", "spoken: NonEmptyStr | None = Field(default=None)"
+    )
+
+
 def test_field_with_its_own_validator_is_left_alone() -> None:
     source = (
         _HEADER
