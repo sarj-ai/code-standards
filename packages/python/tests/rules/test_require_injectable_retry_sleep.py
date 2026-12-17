@@ -172,7 +172,10 @@ def test_reports_each_policy_once_through_the_analyzer(tmp_path: Path) -> None:
     module = tmp_path / "app" / "retry.py"
     module.parent.mkdir()
     module.write_text(
-        _IMPORTS + "\nfirst = retry(wait=wait_fixed(1)); second = AsyncRetrying(wait=wait_fixed(2))\n",
+        _IMPORTS + "\nfirst = retry(wait=wait_fixed(1)); second = AsyncRetrying(wait=wait_fixed(2))\n"
+        "without_wait = retry()\n"
+        "positional = Retrying(sleeper, wait=wait_fixed(3))\n"
+        "expanded = retry(wait=wait_fixed(4), **retry_options)\n",
         encoding="utf-8",
     )
 

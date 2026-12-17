@@ -111,7 +111,9 @@ class RequireInjectableRetrySleep(Rule):
                 severity=Severity.ERROR,
             )
             for call in context.nodes(ast.Call)
-            if imports.resolved_qualified_name(call.func) in _POLICIES
+            if call.keywords
+            and not call.args
+            and imports.resolved_qualified_name(call.func) in _POLICIES
             and _waits_without_seam(call, imports)
             and not context.suppressions.is_suppressed(call.lineno, self.code)
         ]
@@ -119,7 +121,7 @@ class RequireInjectableRetrySleep(Rule):
 
 
 def _waits_without_seam(call: ast.Call, imports: ImportIndex) -> bool:
-    if call.args or any(keyword.arg is None for keyword in call.keywords):
+    if any(keyword.arg is None for keyword in call.keywords):
         return False
     arguments = {keyword.arg: keyword.value for keyword in call.keywords}
     wait = arguments.get("wait")
