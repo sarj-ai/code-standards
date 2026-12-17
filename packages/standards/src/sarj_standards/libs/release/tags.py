@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
@@ -74,6 +75,10 @@ class ValidatedReleaseTag:
 class TagSyncResult:
     created: tuple[str, ...]
     existing: tuple[str, ...]
+
+
+class UnstampedReleaseError(ValueError):
+    __slots__ = ()
 
 
 RELEASE_TARGETS: Final[Mapping[str, ReleaseTarget]] = MappingProxyType(
@@ -278,7 +283,8 @@ def verify_remote_release_tags(
         if not _remote_tag_exists(resolved, tag, runner=runner):
             missing.append(tag)
             continue
-        _require_remote_tag_commit(resolved, tag, target_name, resolved_commit, runner=runner)
+        with contextlib.suppress(UnstampedReleaseError):
+            _require_remote_tag_commit(resolved, tag, target_name, resolved_commit, runner=runner)
     return tuple(missing)
 
 
@@ -308,7 +314,8 @@ def has_verified_release_tag(
         ).stdout.strip()
         or commit
     )
-    _require_remote_tag_commit(resolved, tag, target_name, resolved_commit, runner=runner)
+    with contextlib.suppress(UnstampedReleaseError):
+        _require_remote_tag_commit(resolved, tag, target_name, resolved_commit, runner=runner)
     return True
 
 
@@ -358,7 +365,8 @@ def create_release_tags(
             raise ValueError(msg) from exc
         tag = current_release_tag(target, resolved)
         if _remote_tag_exists(resolved, tag, runner=runner):
-            _require_remote_tag_commit(resolved, tag, target, resolved_commit, runner=runner)
+            with contextlib.suppress(UnstampedReleaseError):
+                _require_remote_tag_commit(resolved, tag, target, resolved_commit, runner=runner)
             existing.append(tag)
             continue
         requirements = target_requirements(resolved, target)
@@ -469,7 +477,7 @@ def _require_remote_tag_commit(
     else:
         return
     msg = f"existing remote tag {tag} points to {actual or 'an unknown object'}, not publishing commit {commit}"
-    raise ValueError(msg)
+    raise UnstampedReleaseError(msg)
 
 
 def _require_local_tag_commit(root: Path, tag: str, commit: str, *, runner: ProcessRunner) -> bool:

@@ -18,17 +18,16 @@ For rule work, follow `plugins/sarj-skills/skills/lint-rule-generator/SKILL.md`.
 the focused tests for the change before review; CI owns the full suites. `make verify`
 and `Native make verify` are optional diagnostics, not merge gates.
 
-To merge, rebase onto current main, bump each changed package past main's version
-with exact sibling pins (two bumps merged back to back can claim one version, as
-#2143 and #2150 did), regenerate generated files, and push. Squash-merge with
-`--admin` once the required checks pass. If a later rebase changed only versions or
-generated files, merge once `release-ready` passes. Release refuses a main revision
-whose CI failed, so fix a red main forward.
+Do not edit release versions, sibling pins, the bundle, baseline provenance or
+other version-derived files in a feature PR. The `release-stamp` workflow assigns
+versions on main: it bumps each target changed since its tag, opens one stamp PR,
+waits for its complete CI and merges it; `release` then publishes. To merge a
+feature PR, squash-merge with `--admin` once the required checks pass; rebase only
+for conflicts. Release refuses a main revision whose CI failed, so fix a red main
+forward. If the stamp workflow is down, run `bash .github/scripts/release-stamp.sh` on current main
+and merge the result as its own PR.
 
-For release recovery, never retarget an immutable package tag. If publishable
-files changed after a tagged version, bump the affected package and exact
-sibling pins, then require a separate non-publishable merge with normal
-exact-revision CI before reconciliation publishes. That barrier changes no
-publishable file and bumps no version. To verify the exact main
-checks, publication, and tags, run `make release-status COMMIT=<reconciliation-squash>`.
+Never retarget an immutable package tag. A target whose files changed after its
+tag simply awaits the next stamp; it does not block other packages. To verify
+the exact main checks, publication, and tags, run `make release-status COMMIT=<sha>`.
 Use the rollout controller after publication and leave consumer approvals intact.

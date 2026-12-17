@@ -1,8 +1,10 @@
 name: release
 
 # Publishing model:
-# - Before admin-merging a publishable PR, compare its version with current main;
-#   another merge can claim that version after the PR's release-ready check ran.
+# - Feature PRs never edit versions. The release-stamp workflow assigns them on
+#   main in one serialized stamp PR, so two PRs cannot claim one version. A
+#   target whose files changed after its tag awaits that stamp; it neither
+#   publishes nor blocks other targets.
 # - Push to main or hourly reconciliation: the `detect` job finds current
 #   versions missing either an authoritative-registry publication or their
 #   immutable verification tag. This automatically recovers a release skipped

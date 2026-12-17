@@ -77,7 +77,9 @@ jobs:
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
+          # Release stamp pull requests carry everything about to be published,
+          # so they run the complete audit instead of change-scoped checks.
+          EVENT_NAME: ${{ github.head_ref == 'release/stamp' && 'release-stamp' || github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/ci-select-scope.sh

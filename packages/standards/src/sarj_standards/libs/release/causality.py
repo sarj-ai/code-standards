@@ -44,7 +44,8 @@ class CausalityViolation:
             else ""
         )
         return (
-            f"{self.target}: bump {self.version_field} in {self.manifest}; publishable files changed: {paths}{suffix}"
+            f"{self.target}: awaiting the release stamp for {self.version_field} in {self.manifest};"
+            f" publishable files changed: {paths}{suffix}"
         )
 
 
@@ -64,7 +65,8 @@ class ReleaseCausalityReport:
     after: str
     changed_targets: tuple[str, ...]
     bumped_targets: tuple[str, ...]
-    violations: tuple[CausalityViolation | SupersededReleaseViolation, ...]
+    violations: tuple[SupersededReleaseViolation, ...]
+    awaiting_stamp: tuple[CausalityViolation, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -90,7 +92,7 @@ def check_release_causality(
     }
     changed_targets = tuple(name for name, paths in by_target.items() if paths)
     checker = publication_exists if publication_checker is None else publication_checker
-    causality_violations = _changed_artifact_violations(
+    awaiting_stamp = _changed_artifact_violations(
         root, after, changed_targets, bumped, by_target, runner=runner, tag_checker=tag_checker, checker=checker
     )
     supersession_violations = _supersession_violations(
@@ -101,7 +103,8 @@ def check_release_causality(
         after,
         changed_targets,
         tuple(name for name, changed in bumped.items() if changed),
-        (*causality_violations, *supersession_violations),
+        tuple(supersession_violations),
+        tuple(awaiting_stamp),
     )
 
 

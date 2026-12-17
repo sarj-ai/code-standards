@@ -4949,6 +4949,8 @@ def _run_repo_release_causality(args: _Args, root: Path) -> int:
     if report.violations:
         print("\n".join(violation.render() for violation in report.violations))
         return 1
+    if report.awaiting_stamp:
+        print("\n".join(pending.render() for pending in report.awaiting_stamp))
     changed = ", ".join(report.changed_targets) or "none"
     print(f"release causality ✓ (publishable targets changed: {changed})")
     return 0
