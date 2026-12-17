@@ -77,6 +77,19 @@ _READING_CALLS: Final = frozenset(
         "builtins.zip",
     }
 )
+_SET_READ_METHODS: Final = frozenset(
+    {"difference", "intersection", "isdisjoint", "issubset", "issuperset", "symmetric_difference", "union"}
+)
+_SET_BUILTINS: Final = ("frozenset", "set")
+_SET_TYPES: Final = frozenset(
+    f"{module}.{name}"
+    for module, names in (
+        ("collections.abc", ("MutableSet", "Set")),
+        ("typing", ("AbstractSet", "FrozenSet", "MutableSet", "Set")),
+        ("typing_extensions", ("AbstractSet", "FrozenSet", "MutableSet", "Set")),
+    )
+    for name in names
+)
 _SIGNATURE_KEEPING_DECORATORS: Final = frozenset(
     {
         "builtins.classmethod",
@@ -161,8 +174,13 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "membership or identity test, truthiness, `*`/`**` unpacking, a read-only method "
                 "(`get`/`items`/`keys`/`values`, "
                 "`index`/`count`), an argument to a reading builtin (`bool`, `len`, `sorted`, `any`, `tuple`, ...) or to "
-                "`str.join`, or an argument to a source-resolved first-party function whose matching parameter "
-                "accepts the suggested interface. The builtin `reversed` requires the suggested interface to be "
+                "`str.join`, an argument to a read-only set method (`isdisjoint`, `issubset`, `issuperset`, `union`, "
+                "`intersection`, `difference`, `symmetric_difference`) called on a known set, or an argument to a "
+                "source-resolved first-party function whose matching parameter accepts the suggested interface. A "
+                "set is known when it is a set literal or comprehension, a `set(...)`/`frozenset(...)` call, a set "
+                "operator whose left side is known, or a name or attribute declared as `set`, `frozenset` or "
+                "`AbstractSet` (`| None` allowed) or assigned once from a known set; mutating methods such as "
+                "`update` keep the rule silent. The builtin `reversed` requires the suggested interface to be "
                 "`Sequence`."
             ),
             (
@@ -271,6 +289,34 @@ class _Reader:
         return resolver is not None and any(
             found.value is value and _read_only_slot(found.slot, kind) for found in resolver.slots(call)
         )
+
+    def set_valued(self, node: ast.expr, depth: int = 0) -> bool:
+        if depth >= _MAX_REFERENCE:
+            return False
+        match node:
+            case ast.Set() | ast.SetComp():
+                return True
+            case ast.BinOp(op=ast.BitOr() | ast.BitAnd() | ast.BitXor() | ast.Sub(), left=left):
+                return self.set_valued(left, depth + 1)
+            case ast.Call(func=ast.Name(id=builtin) as callee) if builtin in _SET_BUILTINS:
+                return self.names.builtin(callee)
+            case ast.Name() | ast.Attribute():
+                pass
+            case _:
+                return False
+        resolver = self._resolve()
+        if resolver is not None and (declared := resolver.declared(node)) is not None and _set_annotation(*declared):
+            return True
+        match self._bindings(node):
+            case [ast.Name() as binding]:
+                statement = self.parents.get(binding)
+                return (
+                    isinstance(statement, ast.Assign | ast.AnnAssign)
+                    and statement.value is not None
+                    and self.set_valued(statement.value, depth + 1)
+                )
+            case _:
+                return False
 
     def narrows_nullable(self, compare: ast.Compare, node: ast.expr) -> bool:
         operands = [compare.left, *compare.comparators]
@@ -456,6 +502,22 @@ def _read_only_slot(slot: _Slot, kind: _ReadOnlyType) -> bool:
     return qualified in _READ_ONLY_SLOTS[kind]
 
 
+def _set_annotation(annotation: ast.expr, facts: AnnotationOrigins) -> bool:
+    members = [
+        member
+        for member in facts.context.annotation_semantics.transparent_members(annotation)
+        if not (isinstance(member, ast.Constant) and member.value is None)
+    ]
+    match members:
+        case [member]:
+            head = member.value if isinstance(member, ast.Subscript) else member
+            return any(facts.builtin(head, name, annotation) for name in _SET_BUILTINS) or (
+                facts.qualified(head, annotation) in _SET_TYPES
+            )
+        case _:
+            return False
+
+
 def _none_check(value: ast.expr, reference: ast.expr) -> bool:
     match value:
         case (
@@ -629,6 +691,8 @@ def _reading_call(call: ast.Call, value: ast.expr, kind: _ReadOnlyType, reader: 
         case ast.Name(id=builtin) if names.builtin(callee):
             qualified = f"builtins.{builtin}"
         case ast.Attribute(value=ast.Constant(value=str()), attr="join"):
+            return True
+        case ast.Attribute(value=receiver, attr=method) if method in _SET_READ_METHODS and reader.set_valued(receiver):
             return True
         case _:
             qualified = names.qualified(callee)

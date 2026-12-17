@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Collection, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
@@ -329,7 +329,7 @@ def _money(node: ast.expr) -> bool:
     return name is not None and _money_words(_words(name))
 
 
-def _money_words(words: set[str]) -> bool:
+def _money_words(words: Collection[str]) -> bool:
     return not _MONEY.isdisjoint(words) and _NOT_MONEY.isdisjoint(words)
 
 

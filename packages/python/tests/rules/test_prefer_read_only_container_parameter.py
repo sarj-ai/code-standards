@@ -370,3 +370,119 @@ def test_ignores_a_container_that_narrows_a_nullable_membership_operand(tmp_path
 )
 def test_reports_a_container_whose_membership_operand_is_not_nullable(tmp_path: Path, body: str) -> None:
     assert _check(tmp_path, _TURNS + body) == [_TURNS.count("\n") + 1]
+
+
+_STOP_WORDS = """\
+from dataclasses import dataclass
+
+_STOPS = frozenset({"stop"})
+_WAITS: typing.Final = {"wait"}
+_HELD: typing.AbstractSet[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class WordList:
+    words: frozenset[str]
+    skills: set[str] | None
+
+
+class Judge:
+    def __init__(self, declines: frozenset[str]) -> None:
+        self._declines = declines
+
+"""
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "def stopped(words: list[str]) -> bool:\n    return not _STOPS.isdisjoint(words)\n", id="constant"
+        ),
+        pytest.param(
+            "def waited(words: list[str]) -> bool:\n    return _WAITS.issuperset(words)\n", id="final-literal"
+        ),
+        pytest.param("def held(words: list[str]) -> bool:\n    return _HELD.isdisjoint(words)\n", id="abstract-set"),
+        pytest.param(
+            "def stopped(words: list[str], stops: WordList) -> bool:\n    return not stops.words.isdisjoint(words)\n",
+            id="field",
+        ),
+        pytest.param(
+            "def skilled(words: list[str], spec: WordList) -> bool:\n"
+            "    return spec.skills is None or not spec.skills.isdisjoint(words)\n",
+            id="optional-field",
+        ),
+        pytest.param(
+            "def either(words: list[str]) -> frozenset[str]:\n    return (_STOPS | _WAITS).intersection(words)\n",
+            id="set-operator",
+        ),
+        pytest.param(
+            "def known(labels: dict[str, int]) -> set[str]:\n    return {'a'}.union(labels) - set().difference(labels)\n",
+            id="literal-and-constructor",
+        ),
+        pytest.param(
+            "def subset(names: set[str]) -> bool:\n    return frozenset(('a',)).issubset(names)\n",
+            id="set-parameter",
+        ),
+    ],
+)
+def test_reports_a_container_passed_to_a_read_only_set_method(tmp_path: Path, body: str) -> None:
+    assert _check(tmp_path, _STOP_WORDS + body) == [_STOP_WORDS.count("\n") + 1]
+
+
+def test_reports_a_container_passed_to_a_read_only_method_of_an_own_set_attribute(tmp_path: Path) -> None:
+    body = "    def declined(self, words: list[str]) -> bool:\n        return not self._declines.isdisjoint(words)\n"
+    assert _check(tmp_path, _STOP_WORDS + body) == [_STOP_WORDS.count("\n") + 1]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("def remember(words: list[str]) -> None:\n    _HELD_SET.update(words)\n", id="update"),
+        pytest.param(
+            "def forget(words: list[str]) -> None:\n    _HELD_SET.difference_update(words)\n", id="difference-update"
+        ),
+        pytest.param(
+            "def keep(words: list[str]) -> None:\n    _HELD_SET.intersection_update(words)\n", id="intersection-update"
+        ),
+        pytest.param(
+            "def unknown(words: list[str], other) -> bool:\n    return other.isdisjoint(words)\n", id="untyped"
+        ),
+        pytest.param(
+            "def joined(nodes: list[str], graph: Graph) -> None:\n    graph.union(nodes)\n", id="other-class-union"
+        ),
+        pytest.param(
+            "def listed(words: list[str], items: list[str]) -> bool:\n    return items.isdisjoint(words)\n",
+            id="list-receiver",
+        ),
+    ],
+)
+def test_ignores_a_container_passed_to_a_mutating_or_unknown_set_method(tmp_path: Path, body: str) -> None:
+    support = """\
+_HELD_SET: set[str] = set()
+
+
+class Graph:
+    def union(self, nodes: list[str]) -> None:
+        nodes.append("x")
+
+
+"""
+    assert _check(tmp_path, support + body) == []
+
+
+def test_reports_a_container_passed_to_a_set_field_of_an_imported_class(tmp_path: Path) -> None:
+    (tmp_path / "app").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
+    words = tmp_path / "app" / "words.py"
+    words.write_text(
+        "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Stops:\n    words: frozenset[str]\n",
+        encoding="utf-8",
+    )
+    judge = tmp_path / "app" / "judge.py"
+    judge.write_text(
+        "from app.words import Stops\n\n\ndef stopped(words: list[str], stops: Stops) -> bool:\n"
+        "    return not stops.words.isdisjoint(words)\n",
+        encoding="utf-8",
+    )
+    assert [(finding.path, finding.line) for finding in analyze([_RULE], [judge, words])] == [(judge, 4)]
