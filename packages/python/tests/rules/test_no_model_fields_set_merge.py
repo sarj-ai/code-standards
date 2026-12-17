@@ -52,6 +52,26 @@ def resolve(tool: Tool, previous: Tool | None) -> Tool:
     assert "`execution`" in findings[0].message
 
 
+@pytest.mark.parametrize(
+    ("reassignment", "expected"),
+    [
+        ("", [3]),
+        ("    fields = elsewhere\n", []),
+        ("    handoff = elsewhere\n", []),
+    ],
+)
+def test_follows_a_stable_local_field_set_alias(reassignment: str, expected: list[int]) -> None:
+    source = """\
+def merge_handoff(current, handoff, elsewhere):
+    fields = handoff.model_fields_set
+REASSIGNMENT    phrase = handoff.handoff_phrase if "handoff_phrase" in fields else current.exit_message
+    return current.model_copy(update={"exit_message": phrase})
+""".replace("REASSIGNMENT", reassignment)
+    findings = NoModelFieldsSetMerge().check(Path("app/handoffs.py"), source)
+
+    assert [finding.line for finding in findings] == expected
+
+
 def test_reports_flag_used_to_apply_a_patch_mapping_in_test_helper() -> None:
     source = """\
 def update(patch, stored):
