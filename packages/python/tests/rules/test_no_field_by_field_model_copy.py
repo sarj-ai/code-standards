@@ -151,8 +151,10 @@ def test_resolves_cls_in_a_class_method(project: Path) -> None:
     )
     [finding] = analyze([_RULE], [path])
     assert finding.severity is Severity.ERROR
-    assert finding.message.startswith("`Mirror(...)` copies 6 fields one by one from `src`")
-    assert "`Mirror.model_validate(src, from_attributes=True)`" in finding.message
+    assert finding.message == (
+        "`cls(...)` copies 6 fields one by one from `src`; use "
+        "`cls.model_validate(src, from_attributes=True)`, or embed or merge the two types."
+    )
 
 
 def test_skips_tests(project: Path) -> None:

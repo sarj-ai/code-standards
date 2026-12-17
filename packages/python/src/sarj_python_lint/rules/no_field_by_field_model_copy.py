@@ -128,7 +128,7 @@ class NoFieldByFieldModelCopy(ProjectRule):
             summary = project.class_for(unit, expression)
             if summary is None or not _model_ancestry(project, summary, _MAX_ANCESTRY):
                 continue
-            target = ast.unparse(expression)
+            target = ast.unparse(call.func)
             source = ast.unparse(copy.source)
             findings.append(
                 Diagnostic(
