@@ -22,6 +22,14 @@ _GATHER = (
 _LOOP = (
     _GATHER + "    for result in results:\n        if isinstance(result, BaseException):\n            raise result\n"
 )
+_MATCH = (
+    _GATHER + "    for result in results:\n"
+    "        match result:\n"
+    "            case BaseException() as error:\n"
+    "                raise error from None\n"
+    "            case None:\n"
+    "                pass\n"
+)
 _UNPACKED = (
     "import asyncio\n\n\n"
     "async def load() -> tuple[object, object]:\n"
@@ -47,6 +55,8 @@ def test_documented_examples() -> None:
     "source",
     [
         _LOOP,
+        _MATCH,
+        _MATCH.replace("BaseException()", "Exception()"),
         _LOOP.replace("BaseException)", "Exception)"),
         _LOOP.replace("BaseException)", "(ValueError, Exception))"),
         _LOOP.replace("BaseException)", "ValueError | BaseException)"),
@@ -63,6 +73,8 @@ def test_documented_examples() -> None:
     ],
     ids=[
         "base-exception",
+        "match-base-exception",
+        "match-exception",
         "exception",
         "tuple-classes",
         "union-classes",
@@ -100,6 +112,15 @@ def test_unpacked_sequence_reports_once_at_first_raise(tmp_path: Path) -> None:
         + "    for path, result in zip(paths, results, strict=True):\n"
         + "        if isinstance(result, BaseException):\n            logger.warning('skip', path=path)\n"
         + "        else:\n            done.append(result)\n",
+        _MATCH.replace("BaseException()", "ValueError()"),
+        _MATCH.replace("as error:", "as error if retryable(error):"),
+        _MATCH.replace("raise error from None", "report(error)"),
+        _MATCH.replace("raise error from None", "raise unrelated from None"),
+        _MATCH.replace("match result:", "match other:"),
+        _MATCH.replace("    for result in results:", "    results = replacements\n    for result in results:"),
+        _MATCH.replace("        match result:", "        result = substitute()\n        match result:"),
+        _MATCH.replace("for result in results:", "for _, result in zip(results, other, strict=True):"),
+        "BaseException = Marker\n" + _MATCH,
         _LOOP.replace("BaseException)", "ValueError)"),
         _LOOP.replace("BaseException)", "asyncio.CancelledError)"),
         _LOOP.replace("raise result\n", "raise CleanupError(path) from result\n"),
@@ -124,6 +145,15 @@ def test_unpacked_sequence_reports_once_at_first_raise(tmp_path: Path) -> None:
         "exception-group",
         "collected",
         "handled-individually",
+        "match-specific-type",
+        "match-guarded",
+        "match-handled",
+        "match-unrelated-raise",
+        "match-unrelated-subject",
+        "match-rebound-results",
+        "match-rebound-item",
+        "match-unproven-zip-item",
+        "match-shadowed-type",
         "specific-type",
         "cancellation-only",
         "translated-with-cause",

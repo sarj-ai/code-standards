@@ -68,7 +68,9 @@ class NoGatherFirstExceptionReraise(Rule):
             ),
             (
                 "A loop over the results (directly, through zip or enumerate) is reported when an "
-                "isinstance(item, BaseException | Exception) branch raises that item. Unpacked results are reported "
+                "isinstance(item, BaseException | Exception) branch raises that item. A direct loop immediately "
+                "after the gather is also reported if its first statement matches and raises the result through an "
+                "unguarded first BaseException or Exception case with an as capture. Unpacked results are reported "
                 "when at least two names are checked and raised in turn. One diagnostic is reported per gather, at "
                 "its first such raise. Raising a collected list element or an "
                 "exception group, keeping successes, and handling specific exception types are not reported."
@@ -202,12 +204,14 @@ def _gathered_targets(statement: ast.stmt, imports: ImportIndex) -> ast.expr | N
 def _first_failure_raises(target: ast.expr, following: Sequence[ast.stmt], imports: ImportIndex) -> list[ast.Raise]:
     match target:
         case ast.Name(id=results):
-            return [
+            match_raise = _first_loop_match_raise(following, results, imports)
+            conditional_raises = [
                 raised
                 for statement in following
                 if isinstance(statement, ast.For | ast.AsyncFor) and _iterates(statement.iter, results, imports)
                 for raised in _guarded_raises(statement.body, _target_names(statement.target), imports)
             ]
+            return conditional_raises if match_raise is None else [match_raise, *conditional_raises]
         case _:
             names = frozenset(element.id for element in ast.walk(target) if isinstance(element, ast.Name))
             raises = _guarded_raises(following, names, imports)
@@ -244,6 +248,43 @@ def _guarded_raises(statements: Sequence[ast.stmt], names: frozenset[str], impor
             if isinstance(child, ast.Raise) and isinstance(child.exc, ast.Name) and child.exc.id == checked
         )
     return raises
+
+
+def _first_loop_match_raise(following: Sequence[ast.stmt], results: str, imports: ImportIndex) -> ast.Raise | None:
+    match following:
+        case [
+            ast.For(
+                iter=ast.Name(id=iterated),
+                target=ast.Name(id=item),
+                body=[ast.Match() as statement, *_],
+            ),
+            *_,
+        ] if iterated == results:
+            return _match_raise(statement, item, imports)
+        case _:
+            return None
+
+
+def _match_raise(statement: ast.Match, item: str, imports: ImportIndex) -> ast.Raise | None:
+    case = statement.cases[0]
+    match statement.subject, case.pattern, case.body:
+        case (
+            ast.Name(id=subject),
+            ast.MatchAs(
+                pattern=ast.MatchClass(cls=ast.Name(id=kind), patterns=[], kwd_patterns=[]),
+                name=capture,
+            ),
+            [ast.Raise(exc=ast.Name(id=raised)) as failure],
+        ) if (
+            case.guard is None
+            and subject == item
+            and raised in {capture, subject}
+            and kind in _FAILURE_TYPES
+            and imports.builtin_is_unshadowed(kind)
+        ):
+            return failure
+        case _:
+            return None
 
 
 def _failure_check(test: ast.expr, imports: ImportIndex) -> str | None:
