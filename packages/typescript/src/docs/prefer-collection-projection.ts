@@ -11,6 +11,7 @@ export const PREFER_COLLECTION_PROJECTION_DOCUMENTATION = {
   limitations: [
     "Checks single-purpose synchronous for-of loops that build and immediately return a fresh const array, an Object.entries object, or a fresh Map, as well as first-match return loops and boolean-flag break loops.",
     "Awaited operations, iterator-method calls (.values(), .keys(), .entries(), .matchAll()) for search loops, spreads into the accumulator, aliases, extra writes, tests, and generated sources are excluded.",
+    "With type information, a first-match loop that falls back to `null` is skipped when its returned match may be `undefined` (including holes, `unknown`, `any` and type parameters), because `.find(...)` cannot tell that match from exhaustion. Without type information, and for sparse arrays typed as dense, the rule still reports.",
   ],
   examples: [
     { id: "push-projection", title: "The loop only projects headings", outcome: "match", files: [{ path: "headings.ts", source: "function headings(text: string) { const names: string[] = []; for (const match of text.matchAll(HEADING)) { names.push(match[0]); } return names; }" }], focusPath: "headings.ts", expectedCount: 1, public: true },

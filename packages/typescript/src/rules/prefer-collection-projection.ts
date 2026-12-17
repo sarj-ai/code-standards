@@ -8,6 +8,13 @@ import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { type TsrsFile, tsrsServices, type TsrsServices } from "../utils/tsrs-services.js";
 
+interface SearchCandidate {
+  readonly node: ESTree.ForOfStatement;
+  readonly messageId: "useFind" | "useSome";
+  /** The returned match when the loop falls back to `null`, which `.find(...)` cannot tell apart from a matched `undefined`. */
+  readonly nullFallbackMatch: Identifier | null;
+}
+
 const NAME = "prefer-collection-projection";
 const SUMMARY = "Build returned collections and simple searches with direct functional operations.";
 const ITERATOR_METHODS: ReadonlySet<string> = new Set(["entries", "keys", "matchAll", "values"]);
@@ -52,11 +59,26 @@ function areArrays(file: TsrsFile, nodes: readonly Node[]): boolean[] {
   return types.map((type) => type !== undefined && arrays[next++] === true);
 }
 
+function admitUndefined(file: TsrsFile, nodes: readonly Node[]): boolean[] {
+  const types = file.typesOf(nodes);
+  const unions = types.flatMap((type) => (type?.isUnionType() === true ? [type] : []));
+  const members = file.batch(unions.map((type) => type.getTypes.gen()));
+  const { flags } = file;
+  const open = flags.Any | flags.Unknown | flags.Undefined | flags.Void | flags.TypeParameter | flags.IndexedAccess |
+    flags.Conditional | flags.Substitution;
+  let next = 0;
+  return types.map((type) => {
+    if (type === undefined) return true;
+    const parts = type.isUnionType() ? (members[next++] ?? [type]) : [type];
+    return parts.some((part) => (part.flags & open) !== 0);
+  });
+}
+
 function checkFirstMatchLoop(
   node: ESTree.ForOfStatement,
   after: ESTree.Statement | undefined,
   source: Readonly<SourceCode>,
-): boolean {
+): Identifier | null {
   if (
     node.await ||
     node.left.type !== "VariableDeclaration" ||
@@ -66,29 +88,34 @@ function checkFirstMatchLoop(
     isNonArrayIterable(node.right, source) ||
     !isNullishReturn(after, source)
   ) {
-    return false;
+    return null;
   }
   const statements = unwrapStatements(node.body);
-  if (statements.length !== 1 || statements[0]?.type !== "IfStatement" || statements[0].alternate !== null) return false;
+  if (statements.length !== 1 || statements[0]?.type !== "IfStatement" || statements[0].alternate !== null) return null;
   const consequent = unwrapStatements(statements[0].consequent);
   if (consequent.length !== 1 || consequent[0]?.type !== "ReturnStatement" || consequent[0].argument?.type !== "Identifier") {
-    return false;
+    return null;
   }
   const loopVar = node.left.declarations[0].id;
   const returned = consequent[0].argument;
   const loopBinding = findVariable(source.getScope(loopVar), loopVar.name);
-  return (
-    loopBinding !== null &&
+  return loopBinding !== null &&
     findVariable(source.getScope(returned), returned.name) === loopBinding &&
     !transfersControl(node.body, source)
-  );
+    ? returned
+    : null;
+}
+
+function isNullReturn(statement: ESTree.Statement | undefined): boolean {
+  if (statement?.type !== "ReturnStatement" || statement.argument === null) return false;
+  const value = unwrapExpression(statement.argument);
+  return value.type === "Literal" && value.value === null;
 }
 
 function isNullishReturn(statement: ESTree.Statement | undefined, source: Readonly<SourceCode>): boolean {
   if (statement?.type !== "ReturnStatement") return false;
-  if (statement.argument === null) return true;
+  if (statement.argument === null || isNullReturn(statement)) return true;
   const value = unwrapExpression(statement.argument);
-  if (value.type === "Literal" && value.value === null) return true;
   return (
     value.type === "Identifier" &&
     value.name === "undefined" &&
@@ -301,7 +328,7 @@ export default defineRule({
   },
   createOnce(context) {
     let tsrs: TsrsServices | null = null;
-    let searchCandidates: { readonly node: ESTree.ForOfStatement; readonly messageId: "useFind" | "useSome" }[] = [];
+    let searchCandidates: SearchCandidate[] = [];
 
     return {
       before() {
@@ -324,22 +351,29 @@ export default defineRule({
           context.report({ node, messageId: builderKind });
           return;
         }
-        if (checkFirstMatchLoop(node, after, source)) {
+        const match = checkFirstMatchLoop(node, after, source);
+        if (match !== null) {
           if (tsrs === null) context.report({ node, messageId: "useFind" });
-          else searchCandidates.push({ node, messageId: "useFind" });
+          else searchCandidates.push({ node, messageId: "useFind", nullFallbackMatch: isNullReturn(after) ? match : null });
           return;
         }
         if (checkBooleanSearchLoop(node, before, source)) {
           if (tsrs === null) context.report({ node, messageId: "useSome" });
-          else searchCandidates.push({ node, messageId: "useSome" });
+          else searchCandidates.push({ node, messageId: "useSome", nullFallbackMatch: null });
         }
       },
       "Program:exit"() {
         if (tsrs === null || searchCandidates.length === 0) return;
-        const arrays = tsrs.run((file) => areArrays(file, searchCandidates.map((candidate) => candidate.node.right)));
-        if (arrays === null) return;
+        const matches = searchCandidates.flatMap((candidate) => candidate.nullFallbackMatch ?? []);
+        const typed = tsrs.run((file) => ({
+          arrays: areArrays(file, searchCandidates.map((candidate) => candidate.node.right)),
+          ambiguous: admitUndefined(file, matches),
+        }));
+        if (typed === null) return;
+        let next = 0;
         for (const [index, candidate] of searchCandidates.entries()) {
-          if (arrays[index] === true) context.report({ node: candidate.node, messageId: candidate.messageId });
+          const ambiguous = candidate.nullFallbackMatch !== null && typed.ambiguous[next++] === true;
+          if (typed.arrays[index] === true && !ambiguous) context.report({ node: candidate.node, messageId: candidate.messageId });
         }
       },
     };
