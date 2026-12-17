@@ -274,6 +274,9 @@ def fix_baselined(
         after = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
         for change in plan.changes:
             transaction.assert_expected(root, change.path, change.replacement)
+        if introduced := after - before:
+            msg = f"the fix would leave {introduced.total()} new {selector} finding(s); fix these files by hand"
+            raise ValueError(msg)
         remaining = {
             fingerprint: after[fingerprint] for fingerprint, count in before.items() if after[fingerprint] < count
         }
