@@ -6,6 +6,7 @@ const ERROR = { messageId: "swapProne" } as const;
 
 ruleTester().run("no-swap-prone-positional-parameters", rule, {
   valid: [
+    "function load(sourcePath: string = '') {}",
     "function copy(paths: { source: string; target: string }) {}",
     "function copy(sourcePath: SourcePath, targetPath: TargetPath) {}",
     "function move(sourceId: string, targetId: string) {}",
@@ -23,6 +24,7 @@ ruleTester().run("no-swap-prone-positional-parameters", rule, {
   ],
   invalid: [
     { code: SOURCE_TARGET, errors: [ERROR] },
+    { code: "function compare(expected: number, actual: number) {}", errors: [ERROR] },
     { code: "const compare = (expected: number, message: string, actual: number) => [expected, actual];", errors: [ERROR] },
     { code: "class Copier { copy(sourcePath: string, targetPath: string = '') {} }", errors: [ERROR] },
     { code: "function connect(serverURL: string, accessToken: string, basePath: string) {}", errors: [ERROR] },

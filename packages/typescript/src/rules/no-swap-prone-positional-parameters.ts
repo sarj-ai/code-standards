@@ -66,6 +66,7 @@ export default defineRule({
   },
   createOnce(context) {
     function check(node: ESTree.Function | ESTree.ArrowFunctionExpression): void {
+      if (node.params.length < 2) return;
       const pair = swapPronePair(node);
       if (pair === undefined || !ownsCallingConvention(node, context.sourceCode)) return;
       const { first, second } = pair;
