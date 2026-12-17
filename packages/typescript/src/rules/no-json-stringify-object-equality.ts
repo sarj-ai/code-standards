@@ -12,6 +12,7 @@ import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import type { TsrsFile, TsrsServices, TsrsSymbol, TsrsType, TsrsTypeFlags } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
@@ -34,6 +35,13 @@ function jsonStringifyArgument(node: Node, sourceCode: SourceCode): Expression |
   if (expression.type !== "CallExpression" || expression.callee.type === "Super" || !isJsonStringify(expression.callee, sourceCode)) return null;
   const argument = expression.arguments[0];
   return argument !== undefined && argument.type !== "SpreadElement" ? argument : null;
+}
+
+function capturedStringifyArgument(node: Node, sourceCode: SourceCode): Expression | null {
+  const expression = unwrapComparisonExpression(node);
+  if (expression.type !== "Identifier") return null;
+  const initializer = stableConstInitializer(sourceCode, expression);
+  return initializer === null ? null : jsonStringifyArgument(initializer.value, sourceCode);
 }
 
 function isJsonStringify(node: Node, sourceCode: SourceCode): boolean {
@@ -191,8 +199,11 @@ export default defineRule({
       BinaryExpression(node) {
         if (!EQUALITY_OPERATORS.has(node.operator) || (node.left as Node).type === "PrivateIdentifier") return;
         const sourceCode = context.sourceCode;
-        const left = jsonStringifyArgument(node.left, sourceCode);
-        const right = left === null ? null : jsonStringifyArgument(node.right, sourceCode);
+        const directLeft = jsonStringifyArgument(node.left, sourceCode);
+        const directRight = jsonStringifyArgument(node.right, sourceCode);
+        if (directLeft === null && directRight === null) return;
+        const left = directLeft ?? capturedStringifyArgument(node.left, sourceCode);
+        const right = directRight ?? capturedStringifyArgument(node.right, sourceCode);
         if (left === null || right === null) return;
         const leftSyntax = syntaxMayContainObject(left);
         const rightSyntax = syntaxMayContainObject(right);
