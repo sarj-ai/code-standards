@@ -283,7 +283,12 @@ class PreferConstrainedStatus(Rule):
             return []
         findings: list[Diagnostic] = []
         for table in table_contracts(source):
-            for column, names in _status_candidates(table):
+            columns = table.columns
+            booleans = tuple(column for column in columns if _is_plain_boolean(column))
+            if len(booleans) < _MIN_FLAGS or not _has_valid_table_identifiers(table, columns):
+                continue
+            checks = table.checks
+            for column, names in _status_candidates(booleans, checks):
                 location = source_location(source, table.offset + column_offset(column))
                 findings.append(
                     Diagnostic(
@@ -296,7 +301,7 @@ class PreferConstrainedStatus(Rule):
                         DefaultLevel.WARNING,
                     )
                 )
-            unguarded = _unguarded_lifecycle_candidate(table)
+            unguarded = _unguarded_lifecycle_candidate(booleans, checks)
             if unguarded is not None:
                 column, names = unguarded
                 location = source_location(source, table.offset + column_offset(column))
@@ -314,10 +319,14 @@ class PreferConstrainedStatus(Rule):
         return findings
 
 
-def _status_candidates(table: TableContract) -> Iterator[tuple[exp.ColumnDef, frozenset[str]]]:
-    flags = {column_key(column): column for column in table.columns if _required_boolean(column)}
+def _status_candidates(
+    booleans: tuple[exp.ColumnDef, ...], checks: tuple[exp.Expr, ...]
+) -> Iterator[tuple[exp.ColumnDef, frozenset[str]]]:
+    flags = {column_key(column): column for column in booleans if _is_not_null(column)}
+    if len(flags) < _MIN_FLAGS:
+        return
     candidates: list[tuple[exp.ColumnDef, frozenset[str]]] = []
-    for names, guards in _check_components(table):
+    for names, guards in _check_components(checks):
         if len(names) > _MAX_FLAGS or not names <= flags.keys():
             continue
         ordered = tuple(sorted(names))
@@ -332,13 +341,7 @@ def _status_candidates(table: TableContract) -> Iterator[tuple[exp.ColumnDef, fr
     yield from sorted(candidates, key=lambda candidate: column_offset(candidate[0]))
 
 
-def _check_components(table: TableContract) -> Iterator[tuple[frozenset[str], tuple[exp.Expr, ...]]]:
-    columns = table.columns
-    if len({column_key(column) for column in columns}) != len(columns) or any(
-        not identifier.name for identifier in table.schema.find_all(exp.Identifier)
-    ):
-        return
-    checks = table.checks
+def _check_components(checks: tuple[exp.Expr, ...]) -> Iterator[tuple[frozenset[str], tuple[exp.Expr, ...]]]:
     nodes = chain.from_iterable(check.walk() for check in checks)
     if len(checks) > _MAX_CHECKS or sum(1 for _ in islice(nodes, _MAX_PREDICATE_NODES + 1)) > _MAX_PREDICATE_NODES:
         return
@@ -380,25 +383,24 @@ def _accepted_states(checks: tuple[exp.Expr, ...], names: tuple[str, ...]) -> fr
     return frozenset(accepted)
 
 
-def _required_boolean(column: exp.ColumnDef) -> bool:
-    return (
-        isinstance(column.kind, exp.DataType)
-        and column.kind.is_type(exp.DataType.Type.BOOLEAN)
-        and any(
-            isinstance(item.kind, exp.NotNullColumnConstraint) and item.kind.args.get("allow_null") is not True
-            for item in column.constraints
-        )
-        and not any(isinstance(item.kind, exp.ComputedColumnConstraint) for item in column.constraints)
+def _is_not_null(column: exp.ColumnDef) -> bool:
+    return any(
+        isinstance(item.kind, exp.NotNullColumnConstraint) and item.kind.args.get("allow_null") is not True
+        for item in column.constraints
     )
 
 
-def _unguarded_lifecycle_candidate(table: TableContract) -> tuple[exp.ColumnDef, frozenset[str]] | None:
-    if not _has_valid_table_identifiers(table):
+def _unguarded_lifecycle_candidate(
+    booleans: tuple[exp.ColumnDef, ...], checks: tuple[exp.Expr, ...]
+) -> tuple[exp.ColumnDef, frozenset[str]] | None:
+    if len(booleans) < _MIN_UNGUARDED_LIFECYCLE_FLAGS:
         return None
-    checked_columns = _checked_column_names(table)
+    checked_columns = frozenset(
+        column_key(col) for check in checks for col in check.find_all(exp.Column) if not col.table
+    )
     matched: list[tuple[exp.ColumnDef, str]] = []
     seen_stages: set[str] = set()
-    for column in table.columns:
+    for column in booleans:
         entry = _unguarded_stage_entry(column, checked_columns, seen_stages)
         if entry is None:
             continue
@@ -411,15 +413,10 @@ def _unguarded_lifecycle_candidate(table: TableContract) -> tuple[exp.ColumnDef,
     return first_column, frozenset(item[1] for item in matched)
 
 
-def _has_valid_table_identifiers(table: TableContract) -> bool:
-    columns = table.columns
+def _has_valid_table_identifiers(table: TableContract, columns: tuple[exp.ColumnDef, ...]) -> bool:
     return len({column_key(column) for column in columns}) == len(columns) and not any(
         not identifier.name for identifier in table.schema.find_all(exp.Identifier)
     )
-
-
-def _checked_column_names(table: TableContract) -> frozenset[str]:
-    return frozenset(column_key(col) for check in table.checks for col in check.find_all(exp.Column) if not col.table)
 
 
 def _unguarded_stage_entry(
@@ -427,8 +424,6 @@ def _unguarded_stage_entry(
     checked_columns: frozenset[str],
     seen_stages: set[str],
 ) -> tuple[str, str] | None:
-    if not _is_plain_boolean(column):
-        return None
     name = column_key(column)
     if name in checked_columns:
         return None

@@ -386,3 +386,17 @@ def test_checked_lifecycle_booleans_are_not_double_reported_as_unguarded() -> No
     findings = _check(source)
     assert len(findings) == 1
     assert findings[0].message.startswith("CHECK restricts combinations")
+
+
+def test_sparse_tables_do_not_hide_guarded_or_nullable_lifecycle_groups() -> None:
+    source = (
+        "CREATE TABLE feature (enabled BOOLEAN NOT NULL, CHECK (enabled));\n"
+        "CREATE TABLE workflow (requested BOOLEAN NOT NULL, confirmed BOOLEAN NOT NULL, "
+        "CHECK (NOT confirmed OR requested));\n"
+        "CREATE TABLE pipeline (is_preprocessed BOOLEAN, is_transcribed BOOLEAN, is_aligned BOOLEAN);"
+    )
+    guarded, unguarded = _check(source)
+    assert guarded.line == 2
+    assert _fields(guarded) == frozenset({"requested", "confirmed"})
+    assert unguarded.line == 3
+    assert "is_aligned, is_preprocessed, is_transcribed" in unguarded.message
