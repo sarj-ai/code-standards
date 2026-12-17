@@ -24,6 +24,7 @@ UP = "-- migrate:up\nCREATE TABLE IF NOT EXISTS work (id UUID PRIMARY KEY);\n"
         "DO LANGUAGE plpgsql $$ BEGIN NULL; END $$;",
         "DO $$ BEGIN NULL; END $$ LANGUAGE plpgsql;",
         "RESET ALL; SELECT 1;",
+        'SELECT 1 AS "drop; table";',
     ],
 )
 def test_reports_proven_noop_down_sections(body: str) -> None:
@@ -47,6 +48,7 @@ def test_reports_proven_noop_down_sections(body: str) -> None:
         "SELECT 1 / 0;",
         "SELECT invalid syntax !;",
         "SELECT 'unterminated;",
+        "SELECT 1; DROP TABLE work;",
     ],
 )
 def test_preserves_substantive_or_unproven_down_sections(body: str) -> None:
@@ -91,3 +93,25 @@ def test_noop_literal_with_semicolon_does_not_split_statements() -> None:
 
 def test_schema_dump_is_excluded() -> None:
     assert NoNoopMigrationDown().check(Path("schema.sql"), "-- migrate:down\nSELECT 1;") == []
+
+
+@pytest.fixture
+def rule() -> NoNoopMigrationDown:
+    return NoNoopMigrationDown()
+
+
+@pytest.mark.parametrize(
+    "up", ["", "SELECT 1;\n", "-- Version marker only.\nSELECT\n  1;\n", "SET LOCAL lock_timeout = '1s';\n"]
+)
+def test_noop_down_after_noop_up_has_nothing_to_reverse(up: str, rule: NoNoopMigrationDown) -> None:
+    assert rule.check(MIGRATION, f"-- migrate:up\n{up}-- migrate:down\nSELECT 1;") == []
+
+
+def test_noop_down_is_judged_against_its_own_up_section(rule: NoNoopMigrationDown) -> None:
+    source = UP + "-- migrate:down\nSELECT 1;\n-- migrate:up\nSELECT 2;\n-- migrate:down\nSELECT 1;"
+    findings = rule.check(MIGRATION, source)
+    assert [finding.line for finding in findings] == [3]
+
+
+def test_noop_down_without_a_preceding_up_section_is_reported(rule: NoNoopMigrationDown) -> None:
+    assert len(rule.check(MIGRATION, "-- migrate:down\nSELECT 1;\n-- migrate:up\nSELECT 1;")) == 1
