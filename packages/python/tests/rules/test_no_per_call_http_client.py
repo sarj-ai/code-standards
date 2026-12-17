@@ -46,6 +46,18 @@ def test_documented_examples() -> None:
             "import httpx\nasync def run(urls):\n    async with httpx.AsyncClient() as client:\n        return [lambda: client.get(url) for url in urls]\n",
             0,
         ),
+        (
+            "import httpx as http\ndef open_client():\n    return http.AsyncClient()\nasync def run(url):\n    async with open_client() as client:\n        return await client.get(url)\n",
+            1,
+        ),
+        (
+            "import httpx\nasync def run(http: httpx.AsyncClient, url):\n    async with http.stream('GET', url) as response:\n        return await response.aread()\n",
+            0,
+        ),
+        (
+            "import httpx\nasync def run(url):\n    async with httpx.AsyncClient() as client:  # sarj-noqa: SARJ620 — controlled boundary\n        await client.get(url)\n",
+            0,
+        ),
         ("import httpx\nasync def run(url):\n    async with httpx.AsyncClient():\n        pass\n", 0),
         (
             "import httpx\nfrom async_lru import alru_cache\n@alru_cache(maxsize=1)\nasync def domains(url):\n    async with httpx.AsyncClient() as client:\n        response = await client.get(url)\n    return response.text\n",
