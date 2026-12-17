@@ -103,7 +103,13 @@ class NoRaisingProtocolMethod(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.tree is None or context.generated or "Protocol" not in context.source:
+        symbols = context.symbol_source
+        if (
+            "Protocol" not in symbols
+            or "NotImplementedError" not in symbols
+            or context.tree is None
+            or context.generated
+        ):
             return []
         imports = context.imports
         if not imports.builtin_is_unshadowed("NotImplementedError"):
