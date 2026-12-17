@@ -152,9 +152,17 @@ def _module_control_flow_bodies(statement: ast.stmt) -> list[ast.stmt]:
 
 
 def _dunder_all_location(statement: ast.stmt) -> AstPosition | None:
-    visitor = _DunderAllVisitor()
-    visitor.visit(statement)
-    return min(visitor.locations, default=None)
+    match statement:
+        case (
+            ast.Assign(targets=[ast.Name(id="__all__") as target, *_])
+            | ast.AugAssign(target=ast.Name(id="__all__") as target)
+            | ast.AnnAssign(target=ast.Name(id="__all__") as target)
+        ):
+            return AstPosition(target.lineno, target.col_offset + 1)
+        case _:
+            visitor = _DunderAllVisitor()
+            visitor.visit(statement)
+            return min(visitor.locations, default=None)
 
 
 _MUTATING_METHODS = frozenset({"append", "clear", "extend", "insert", "pop", "remove", "reverse", "sort"})
