@@ -1,7 +1,6 @@
 import ast
-from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -16,17 +15,18 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import union_members
+from sarj_python_lint.rules._ast_names import parameters_with_defaults
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._literal_domains import string_literal_members
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_erased_enum_argument import (
-    _Argument,  # pyright: ignore[reportPrivateUsage] -- same resolved argument record.
     _ArgumentResolver,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party call slot resolver.
+    _method,  # pyright: ignore[reportPrivateUsage] -- same initializer resolution.
     _plain_text,  # pyright: ignore[reportPrivateUsage] -- same exact-`str` slot test and open-text names.
     _Slot,  # pyright: ignore[reportPrivateUsage] -- same slot record.
 )
 from sarj_python_lint.rules.no_erased_nominal_argument import (
-    _slots,  # pyright: ignore[reportPrivateUsage] -- same slots, including own-class method calls.
+    _resolve_own_method,  # pyright: ignore[reportPrivateUsage] -- same own-class method resolution.
 )
 from sarj_python_lint.rules.no_nominal_rebrand import (
     _NominalBindings,  # pyright: ignore[reportPrivateUsage] -- the shared value resolver needs the scoped bindings.
@@ -35,19 +35,24 @@ from sarj_python_lint.rules.no_optional_nominal_rewrap import (
     _MAX_DEPTH,  # pyright: ignore[reportPrivateUsage] -- same resolution depth as the shared resolver.
     _AnnotatedSources,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party value resolver.
     _Reference,  # pyright: ignore[reportPrivateUsage] -- the value resolver's annotation reference.
+    _Source,  # pyright: ignore[reportPrivateUsage] -- the scoped value resolver's source record.
 )
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+    from sarj_python_lint.rules._enum_resolver import ResolvedClass
 
 
 _MIN_MEMBERS: Final = 2
 _IDENTIFIER_SLOT: Final = re.compile(r"(^|_)ids?$")
+_PYDANTIC_FIELD: Final = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _DATACLASS: Final = frozenset({"dataclasses.dataclass", "pydantic.dataclasses.dataclass"})
-_NON_FIELDS: Final = frozenset({"typing.ClassVar", "dataclasses.KW_ONLY", "dataclasses.InitVar"})
+_NON_FIELDS: Final = frozenset({"typing.ClassVar", "typing_extensions.ClassVar", "dataclasses.KW_ONLY"})
 _PATH: Final = "app/rooms.py"
 _BAD: Final = """\
 from dataclasses import dataclass
@@ -89,7 +94,21 @@ class _Domain:
 class _Received:
     argument: ast.expr
     slot: _Slot
-    domain: _Domain | None
+    domain: _Domain
+
+
+@dataclass(frozen=True, slots=True)
+class _Default:
+    value: ast.expr
+    factory: bool = False
+
+
+@dataclass(slots=True)
+class _Evidence:
+    slot: _Slot
+    default: _Default | None
+    members: set[str] = dataclass_field(default_factory=set)
+    candidates: list[_Received] = dataclass_field(default_factory=list)
 
 
 class _LiteralSources(_AnnotatedSources):
@@ -98,6 +117,60 @@ class _LiteralSources(_AnnotatedSources):
         if source is None or source.returned:
             return None
         return self._domain(source.reference, _MAX_DEPTH)
+
+    def default_domain(self, default: _Default) -> _Domain | None:
+        if default.factory:
+            return self._return_domain(default.value)
+        match default.value:
+            case ast.Call(func=callee):
+                return self._return_domain(callee)
+            case value:
+                if (constant := _constant_domain(value)) is not None:
+                    return constant
+                source = self._value(value, _MAX_DEPTH)
+                return self._domain(source.reference, _MAX_DEPTH) if source is not None else None
+
+    def _return_domain(self, callee: ast.expr) -> _Domain | None:
+        if isinstance(callee, ast.Lambda):
+            return _constant_domain(callee.body)
+        match self._call_definition(callee, _MAX_DEPTH):
+            case owner, ast.FunctionDef(returns=ast.expr() as annotation):
+                parsed = owner.annotation_semantics.parse(annotation)
+                if isinstance(parsed, ast.Constant) and _is_none(parsed):
+                    return _constant_domain(parsed)
+                return self._domain(_Reference(owner, annotation), _MAX_DEPTH)
+            case _:
+                return None
+
+    @override
+    def _name_value(self, expression: ast.Name, at: ast.expr, remaining: int) -> _Source | None:
+        owner = self.context
+        provenance = owner.static_resource_provenance
+        if expression.id not in provenance.external_bindings and isinstance(
+            binding := provenance.runtime_binding(expression.id, at), ast.Name
+        ):
+            statement = owner.parents.get(binding)
+            if (
+                isinstance(statement, ast.AnnAssign)
+                and provenance.scope(binding) in {owner.tree, provenance.scope(at)}
+                and provenance.assignment_value(binding, at) is not None
+            ):
+                annotation = statement.annotation
+                parsed = owner.annotation_semantics.parse(annotation)
+                reference = _Reference(owner, annotation)
+                if (
+                    isinstance(parsed, ast.Subscript)
+                    and (bindings := self._bindings(owner)) is not None
+                    and bindings.origins.qualified(parsed.value, annotation)
+                    in {
+                        "typing.Final",
+                        "typing_extensions.Final",
+                    }
+                ):
+                    reference = _Reference(owner, parsed.slice, annotation)
+                if self._domain(reference, remaining) is not None:
+                    return _Source(reference)
+        return super()._name_value(expression, at, remaining)
 
     def _domain(self, reference: _Reference, remaining: int) -> _Domain | None:
         owner, annotation, at = reference
@@ -220,23 +293,15 @@ class NoErasedLiteralArgument(ProjectRule):
         ):
             return []
         sources = _LiteralSources(context, _NominalBindings(context, tree))
-        findings: list[Diagnostic] = []
-        for received in _received(context, sources).values():
-            if any(item.domain is None for item in received):
-                continue
-            findings.extend(
-                self._diagnostic(context, item)
-                for item in received
-                if item.domain is not None
-                and len(item.domain.members) >= _MIN_MEMBERS
-                and not context.suppressions.is_suppressed(item.argument.lineno, self.code)
-            )
-        return findings
+        return [
+            self._diagnostic(context, item)
+            for item in _received(context, sources)
+            if not context.suppressions.is_suppressed(item.argument.lineno, self.code)
+        ]
 
     def _diagnostic(self, context: PythonFileContext, item: _Received) -> Diagnostic:
         domain = item.domain
-        members = sorted(domain.members) if domain is not None else []
-        shown = domain.name if domain is not None and domain.name is not None else _literal_text(members)
+        shown = domain.name if domain.name is not None else _literal_text(sorted(domain.members))
         return Diagnostic(
             path=context.path,
             line=item.argument.lineno,
@@ -250,70 +315,318 @@ class NoErasedLiteralArgument(ProjectRule):
         )
 
 
-def _received(context: PythonFileContext, sources: _LiteralSources) -> dict[int, list[_Received]]:
-    resolver = _ArgumentResolver(context)
-    received: defaultdict[int, list[_Received]] = defaultdict(list)
-    for call in context.nodes(ast.Call):
-        for found in (*_slots(call, resolver), *_positional_fields(call, resolver)):
-            argument, slot = found.value, found.slot
-            if (
-                slot.facts.context.generated
-                or is_test_path(slot.facts.context.path)
-                or _IDENTIFIER_SLOT.search(slot.name)
-                or not _plain_text(slot)
-            ):
-                continue
-            item = _item(argument, slot, sources)
-            if item is not None:
-                received[id(slot.annotation)].append(item)
-    return received
+@dataclass(frozen=True, slots=True)
+class _Binding:
+    slot: _Slot
+    value: ast.expr | None
+    default: _Default | None = None
 
 
-def _positional_fields(call: ast.Call, resolver: _ArgumentResolver) -> list[_Argument]:
-    if not call.args or (model := resolver.runtime_reference(call.func, resolver.local, call.func)) is None:
-        return []
-    declaration, facts = model.node, model.facts
-    dataclass = any(
-        facts.qualified(target, target) in _DATACLASS
-        for decorator in declaration.decorator_list
-        for target in [decorator.func if isinstance(decorator, ast.Call) else decorator]
+@dataclass(frozen=True, slots=True)
+class _Signature:
+    positional: tuple[str, ...]
+    keywords: frozenset[str]
+    slots: Mapping[str, _Slot]
+    defaults: Mapping[str, _Default]
+
+    def bind(self, call: ast.Call) -> Iterator[_Binding]:
+        explicit: dict[str, ast.expr] = {}
+        for name, value in zip(self.positional, call.args, strict=False):
+            if isinstance(value, ast.Starred):
+                break
+            explicit[name] = value
+        first_unbound = len(explicit)
+        for keyword in call.keywords:
+            if (name := keyword.arg) is not None and name in self.keywords:
+                explicit.setdefault(name, keyword.value)
+
+        for name, value in explicit.items():
+            if (slot := self.slots.get(name)) is not None:
+                yield _Binding(slot, value, self.defaults.get(name))
+        for name in self._opaque_names(call, explicit, first_unbound):
+            if (slot := self.slots.get(name)) is not None:
+                yield _Binding(slot, None)
+
+    def _opaque_names(self, call: ast.Call, explicit: Mapping[str, ast.expr], first_unbound: int) -> set[str]:
+        names: set[str] = set()
+        if any(keyword.arg is None for keyword in call.keywords):
+            names.update(self.keywords.difference(explicit))
+        if first_unbound < len(call.args) and isinstance(call.args[first_unbound], ast.Starred):
+            for name in self.positional[first_unbound:]:
+                if name in explicit:
+                    break
+                names.add(name)
+        return names
+
+
+class _LiteralReceiver(_ArgumentResolver):
+    def __init__(self, context: PythonFileContext) -> None:
+        super().__init__(context)
+        self.signatures: dict[ast.AST, _Signature | None] = {}
+
+    def bindings(self) -> Iterator[_Binding]:
+        for call in self.local.context.nodes(ast.Call):
+            if (signature := self._call_signature(call)) is not None:
+                yield from signature.bind(call)
+
+    def _call_signature(self, call: ast.Call) -> _Signature | None:
+        callee = call.func
+        if (method := _resolve_own_method(callee, self)) is not None:
+            return self._signature((function := method.function), function.name, self.local, method.skip)
+        if (model := self.runtime_reference(callee, self.local, callee)) is not None:
+            declaration = model.node
+            if declaration not in self.signatures:
+                self.signatures[declaration] = self._constructor(model)
+            return self.signatures[declaration]
+        if (own := self._own_method(call)) is not None:
+            return self._signature(own, own.name, self.local, 1)
+        if (target := self._function(callee)) is not None:
+            return self._signature(target.function, target.function.name, target.facts, 0)
+        return None
+
+    def _signature(
+        self, function: ast.FunctionDef | ast.AsyncFunctionDef, owner: str, facts: AnnotationOrigins, skip: int
+    ) -> _Signature | None:
+        if function not in self.signatures:
+            self.signatures[function] = _function_signature(function, owner, facts, skip)
+        return self.signatures[function]
+
+    def _constructor(self, model: ResolvedClass) -> _Signature | None:
+        declaration, facts = model.node, model.facts
+        if self.is_enum(model):
+            return None
+        if (init := _method(declaration, "__init__")) is not None:
+            if init.decorator_list:
+                return None
+            return _function_signature(init, declaration.name, facts, 1)
+        if not self._record(model, 0):
+            return None
+        fields = self._fields(model, 0)
+        slots = {name: slot for name, slot in fields.items() if _receives_text(slot)}
+        if not slots:
+            return None
+        defaults = {name: default for name, slot in slots.items() if (default := _field_default(slot)) is not None}
+        return _Signature(_positional_fields(model), frozenset(fields), slots, defaults)
+
+
+def _function_signature(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, owner: str, facts: AnnotationOrigins, skip: int
+) -> _Signature | None:
+    args = function.args
+    positional_count = len(args.posonlyargs) + len(args.args)
+    first = min(skip, positional_count)
+    parameters = parameters_with_defaults(args)
+    positional = tuple(parameter.arg for parameter, _ in parameters[first:positional_count])
+    keywords = frozenset(parameter.arg for parameter, _ in parameters[max(first, len(args.posonlyargs)) :])
+    slots: dict[str, _Slot] = {}
+    defaults: dict[str, _Default] = {}
+    for parameter, default in parameters[first:]:
+        if parameter.annotation is None:
+            continue
+        name = parameter.arg
+        slot = _Slot(owner, name, parameter.annotation, facts, function)
+        if _receives_text(slot):
+            slots[name] = slot
+            if default is not None:
+                defaults[name] = _Default(default)
+    return _Signature(positional, keywords, slots, defaults) if slots else None
+
+
+def _receives_text(slot: _Slot) -> bool:
+    context = slot.facts.context
+    return not (context.generated or is_test_path(context.path) or _IDENTIFIER_SLOT.search(slot.name)) and _plain_text(
+        slot
     )
-    named_tuple = [facts.qualified(base, base) for base in declaration.bases] == ["typing.NamedTuple"]
-    if not (dataclass and not declaration.bases) and not named_tuple:
-        return []
-    fields = [
-        (statement.target.id, statement.annotation)
-        for statement in declaration.body
-        if isinstance(statement, ast.AnnAssign)
-        and isinstance(statement.target, ast.Name)
-        and facts.qualified(_head(statement.annotation), statement.annotation) not in _NON_FIELDS
-    ]
-    if any(isinstance(value, ast.Starred) for value in call.args) or len(call.args) > len(fields):
-        return []
-    return [
-        _Argument(value, _Slot(declaration.name, name, annotation, facts, declaration))
-        for value, (name, annotation) in zip(call.args, fields, strict=False)
-    ]
+
+
+def _received(context: PythonFileContext, sources: _LiteralSources) -> Iterator[_Received]:
+    resolver = _LiteralReceiver(context)
+    evidence: dict[int, _Evidence] = {}
+    blocked: set[int] = set()
+    for binding in resolver.bindings():
+        slot, argument = binding.slot, binding.value
+        key = id(slot.annotation)
+        if key in blocked:
+            continue
+        if argument is None or (domain := _argument_domain(argument, sources)) is None:
+            blocked.add(key)
+            continue
+        if (group := evidence.get(key)) is None:
+            group = evidence[key] = _Evidence(slot, binding.default)
+        group.members.update(domain.members)
+        if _can_recommend(argument, domain, slot, context.path):
+            group.candidates.append(_Received(argument, slot, domain))
+
+    providers = {context.path: sources}
+    for key, group in evidence.items():
+        if key not in blocked and group.candidates:
+            yield from _compatible(group, providers)
+
+
+def _argument_domain(argument: ast.expr, sources: _LiteralSources) -> _Domain | None:
+    match argument:
+        case ast.Name() | ast.Attribute():
+            return sources.value_domain(argument)
+        case _:
+            return _constant_domain(argument)
+
+
+def _constant_domain(value: ast.expr) -> _Domain | None:
+    match value:
+        case ast.Constant(value=str() as text):
+            return _Domain(None, frozenset({text}), optional=False, private_to=None)
+        case ast.Constant(value=None):
+            return _Domain(None, frozenset(), optional=True, private_to=None)
+        case _:
+            return None
+
+
+def _can_recommend(argument: ast.expr, domain: _Domain, slot: _Slot, caller: Path) -> bool:
+    return (
+        not isinstance(argument, ast.Constant)
+        and len(domain.members) >= _MIN_MEMBERS
+        and (not domain.optional or _optional_slot(slot))
+        and (domain.private_to != caller or slot.facts.context.path == caller)
+    )
+
+
+def _compatible(group: _Evidence, providers: dict[Path, _LiteralSources]) -> Iterator[_Received]:
+    required = group.members
+    if group.default is not None:
+        default = _default_domain(group.slot, group.default, providers)
+        if default is None or (default.optional and not _optional_slot(group.slot)):
+            return
+        required.update(default.members)
+    yield from (item for item in group.candidates if required <= item.domain.members)
+
+
+def _default_domain(slot: _Slot, default: _Default, providers: dict[Path, _LiteralSources]) -> _Domain | None:
+    owner = slot.facts.context
+    if (sources := providers.get(owner.path)) is None:
+        if owner.tree is None:
+            return None
+        sources = providers[owner.path] = _LiteralSources(owner, _NominalBindings(owner, owner.tree))
+    return sources.default_domain(default)
+
+
+def _field_default(slot: _Slot) -> _Default | None:
+    facts = slot.facts
+    match facts.context.parents.get(slot.annotation):
+        case ast.AnnAssign(value=value):
+            if (default := _assigned_field_default(value, facts)) is not None:
+                return default
+            return _annotated_field_default(slot)
+        case _:
+            return None
+
+
+def _assigned_field_default(value: ast.expr | None, facts: AnnotationOrigins) -> _Default | None:
+    match value:
+        case ast.Call() if (origin := facts.qualified(value.func, value)) in _PYDANTIC_FIELD or (
+            origin == "dataclasses.field"
+        ):
+            return _wrapped_field_default(value, origin)
+        case ast.expr():
+            return _Default(value)
+        case _:
+            return None
+
+
+def _annotated_field_default(slot: _Slot) -> _Default | None:
+    facts = slot.facts
+    metadata: list[ast.expr] = []
+    facts.context.annotation_semantics.transparent_members(slot.annotation, annotated_metadata=metadata)
+    for expression in reversed(metadata):
+        if (
+            isinstance(expression, ast.Call)
+            and (origin := facts.qualified(expression.func, slot.annotation)) in _PYDANTIC_FIELD
+            and (default := _wrapped_field_default(expression, origin)) is not None
+        ):
+            return default
+    return None
+
+
+def _wrapped_field_default(wrapper: ast.Call, origin: str | None) -> _Default | None:
+    keywords = {keyword.arg: keyword.value for keyword in wrapper.keywords}
+    if None in keywords or any(isinstance(arg, ast.Starred) for arg in wrapper.args):
+        return _Default(wrapper)
+    if (factory := keywords.get("default_factory")) is not None and not _is_none(factory):
+        return _Default(factory, factory=True)
+    value = keywords.get("default")
+    if origin in _PYDANTIC_FIELD:
+        if wrapper.args:
+            value = wrapper.args[0]
+        if isinstance(value, ast.Constant) and value.value is Ellipsis:
+            return None
+    return _Default(value) if value is not None else None
+
+
+@dataclass(frozen=True, slots=True)
+class _Field:
+    name: str
+    origin: str | None
+    value: ast.expr | None
+
+
+def _declared_fields(model: ResolvedClass) -> Iterator[_Field]:
+    facts = model.facts
+    for statement in model.node.body:
+        if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
+            annotation = facts.context.annotation_semantics.parse(statement.annotation)
+            origin = facts.qualified(_head(annotation), statement.annotation) if annotation is not None else None
+            yield _Field(statement.target.id, origin, statement.value)
+
+
+def _positional_fields(model: ResolvedClass) -> tuple[str, ...]:
+    declaration, facts = model.node, model.facts
+    if declaration.bases:
+        if [facts.qualified(base, base) for base in declaration.bases] == ["typing.NamedTuple"]:
+            return tuple(field.name for field in _declared_fields(model) if field.origin not in _NON_FIELDS)
+        return ()
+    for decorator in declaration.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if facts.qualified(target, target) in _DATACLASS:
+            if _field_flag(decorator, "init", default=True) is True:
+                return tuple(_dataclass_positionals(model, kw_only=_field_flag(decorator, "kw_only", default=False)))
+            break
+    return ()
+
+
+def _dataclass_positionals(model: ResolvedClass, *, kw_only: bool | None) -> Iterator[str]:
+    for field in _declared_fields(model):
+        if field.origin == "dataclasses.KW_ONLY":
+            kw_only = True
+        if field.origin in _NON_FIELDS:
+            continue
+        if (is_positional := _dataclass_field_position(field.value, model.facts, kw_only=kw_only)) is None:
+            break
+        if is_positional:
+            yield field.name
+
+
+def _dataclass_field_position(value: ast.expr | None, facts: AnnotationOrigins, *, kw_only: bool | None) -> bool | None:
+    if isinstance(value, ast.Call) and facts.qualified(value.func, value) == "dataclasses.field":
+        if (init := _field_flag(value, "init", default=True)) is not True:
+            return init
+        kw_only = _field_flag(value, "kw_only", default=kw_only)
+    return None if kw_only is None else not kw_only
+
+
+def _field_flag(expression: ast.expr | None, key: str, *, default: bool | None) -> bool | None:
+    if not isinstance(expression, ast.Call):
+        return default
+    for keyword in expression.keywords:
+        if keyword.arg == key:
+            match keyword.value:
+                case ast.Constant(value=bool() as flag):
+                    return flag
+                case _:
+                    return None
+    return None if any(keyword.arg is None for keyword in expression.keywords) else default
 
 
 def _head(annotation: ast.expr) -> ast.expr:
     return annotation.value if isinstance(annotation, ast.Subscript) else annotation
-
-
-def _item(argument: ast.expr, slot: _Slot, sources: _LiteralSources) -> _Received | None:
-    match argument:
-        case ast.Constant(value=str() | None):
-            return None
-        case ast.Name() | ast.Attribute():
-            domain = sources.value_domain(argument)
-        case _:
-            domain = None
-    if domain is not None and domain.optional and not _optional_slot(slot):
-        return None
-    caller = sources.context.path
-    if domain is not None and domain.private_to == caller and slot.facts.context.path != caller:
-        return None
-    return _Received(argument, slot, domain)
 
 
 def _optional_slot(slot: _Slot) -> bool:
