@@ -148,30 +148,66 @@ def _diagnostic(context: PythonFileContext, matches: Mapping[ast.Compare, str]) 
 
 
 def _function_matches(function: Function, context: PythonFileContext) -> dict[ast.Compare, str]:
+    aliases = _field_set_aliases(function)
     matches: dict[ast.Compare, str] = {}
     for comparison in own_nodes(function):
-        if not isinstance(comparison, ast.Compare) or (field := _field(comparison, context)) is None:
-            continue
-        if _merge_patch_body(field.receiver, context):
+        if (
+            not isinstance(comparison, ast.Compare)
+            or (field := _field(comparison, aliases, context)) is None
+            or _merge_patch_body(field.receiver, context)
+        ):
             continue
         if any(_selects_update(use, field, function, context) for use in _uses(comparison, context)):
             matches[comparison] = field.name
     return matches
 
 
-def _field(comparison: ast.Compare, context: PythonFileContext) -> _Field | None:
+def _field_set_aliases(function: Function) -> frozenset[str]:
+    aliases: set[str] = set()
+    for statement in function.body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name() as target], value=value)
+                | ast.AnnAssign(target=ast.Name() as target, value=value)
+            ) if isinstance(value, ast.Attribute) and value.attr == "model_fields_set":
+                aliases.add(target.id)
+            case _:
+                continue
+    return frozenset(aliases)
+
+
+def _field(comparison: ast.Compare, aliases: frozenset[str], context: PythonFileContext) -> _Field | None:
     match comparison:
-        case ast.Compare(
-            left=left,
-            ops=[ast.In() | ast.NotIn()],
-            comparators=[ast.Attribute(value=(ast.Name() | ast.Attribute()) as receiver, attr="model_fields_set")],
-        ):
-            value = _literal_binding(left, context) if isinstance(left, ast.Name) else left
-            if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                return _Field(receiver, value.value)
+        case ast.Compare(left=left, ops=[ast.In() | ast.NotIn()], comparators=[right]):
+            receiver = _field_set_receiver(right, aliases, context)
+            if receiver is not None:
+                value = _literal_binding(left, context) if isinstance(left, ast.Name) else left
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    return _Field(receiver, value.value)
+            return None
         case _:
             return None
-    return None
+
+
+def _field_set_receiver(node: ast.expr, aliases: frozenset[str], context: PythonFileContext) -> ast.expr | None:
+    match node:
+        case ast.Attribute(value=(ast.Name() | ast.Attribute()) as receiver, attr="model_fields_set"):
+            return receiver
+        case ast.Name(id=name) if name in aliases:
+            match _literal_binding(node, context):
+                case ast.Attribute(value=ast.Name() as receiver, attr="model_fields_set"):
+                    provenance = context.static_resource_provenance
+                    if (
+                        receiver.id not in provenance.external_bindings
+                        and isinstance(provenance.runtime_binding(receiver.id, receiver), ast.arg)
+                        and provenance.scope(receiver) is provenance.scope(node)
+                    ):
+                        return receiver
+                    return None
+                case _:
+                    return None
+        case _:
+            return None
 
 
 def _literal_binding(node: ast.Name, context: PythonFileContext) -> ast.expr | None:
