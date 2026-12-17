@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from itertools import chain
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._fixes import python_source_hash
@@ -18,13 +19,13 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings, scope_bound_names
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import NodeIndex, walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -209,7 +210,7 @@ def _unfrozen_decorator(node: ast.ClassDef) -> bool:
 
 def _attribute_writes(tree: ast.AST) -> set[str] | None:
     writes: set[str] = set()
-    for node in walk_ast(tree):
+    for node in _mutation_nodes(tree):
         match node:
             case ast.Attribute(attr=name) if name in _MUTATION_ATTRIBUTES:
                 return None
@@ -226,6 +227,13 @@ def _attribute_writes(tree: ast.AST) -> set[str] | None:
             case _:
                 pass
     return writes
+
+
+def _mutation_nodes(tree: ast.AST) -> Iterable[ast.AST]:
+    index = NodeIndex.shared(tree)
+    if index is None:
+        return walk_ast(tree)
+    return chain.from_iterable(index.query((kind,)) for kind in (ast.Attribute, ast.Name, ast.ImportFrom, ast.Constant))
 
 
 def _project_writes(project: ProjectIndexSet, root: Path) -> set[str] | None:
