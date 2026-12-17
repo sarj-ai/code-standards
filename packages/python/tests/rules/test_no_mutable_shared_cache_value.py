@@ -121,6 +121,25 @@ def test_reports_an_lru_cache_returning_a_mutable_dataclass() -> None:
     assert _lines(source) == [9]
 
 
+@pytest.mark.parametrize(
+    ("imports", "decorator", "returns", "expected"),
+    [
+        ("from async_lru import alru_cache\n", "@alru_cache(maxsize=1)", "set[str]", [4]),
+        ("from async_lru import alru_cache as memoize\n", "@memoize", "list[str]", [4]),
+        ("import async_lru\n", "@async_lru.alru_cache(ttl=60)", "dict[str, int] | None", [4]),
+        ("from async_lru import alru_cache\n", "@alru_cache(ttl=60)", "bool", []),
+        ("from async_lru import alru_cache\n", "@alru_cache(maxsize=1)", "frozenset[str]", []),
+        ("from app.caching import alru_cache\n", "@alru_cache(maxsize=1)", "set[str]", []),
+    ],
+    ids=["mutable-set", "aliased", "module-attribute", "immutable-bool", "frozenset", "unrelated-homonym"],
+)
+def test_checks_the_declared_result_of_an_async_lru_cached_coroutine(
+    imports: str, decorator: str, returns: str, expected: list[int]
+) -> None:
+    source = f"{imports}\n{decorator}\nasync def fetch_domains() -> {returns}:\n    return await load()\n"
+    assert _lines(source) == expected
+
+
 def test_ignores_a_cached_function_installed_as_a_framework_callback() -> None:
     source = (
         "from functools import cache\n\n"

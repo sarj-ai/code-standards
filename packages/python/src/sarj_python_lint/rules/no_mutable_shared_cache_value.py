@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_CACHE_DECORATORS: Final = frozenset({"functools.cache", "functools.lru_cache"})
+_CACHE_DECORATORS: Final = frozenset({"functools.cache", "functools.lru_cache", "async_lru.alru_cache"})
 _DATACLASS: Final = "dataclasses.dataclass"
 _MUTABLE_BUILTINS: Final = frozenset({"bytearray", "dict", "list", "set"})
 _MUTABLE_IMPORTED: Final = frozenset(
@@ -116,10 +116,10 @@ class NoMutableSharedCacheValue(Rule):
         default_level=Severity.ERROR,
         summary="Do not hand every caller the same mutable object from a cache.",
         rationale=(
-            "A `functools.cache` function, or a method that stores its result in an instance cache and returns "
-            "it, gives every caller the same object. When that object is a `list`/`dict`/`set` or a non-frozen "
-            "Pydantic model or dataclass, one caller's in-place change silently rewrites what every later caller "
-            "reads, and the cache no longer matches its source."
+            "A `functools.cache` or `async_lru.alru_cache` function, or a method that stores its result in an "
+            "instance cache and returns it, gives every caller the same object. When that object is a "
+            "`list`/`dict`/`set` or a non-frozen Pydantic model or dataclass, one caller's in-place change silently "
+            "rewrites what every later caller reads, and the cache no longer matches its source."
         ),
         remediation=(
             "Freeze the cached record (`model_config = ConfigDict(frozen=True, ...)` or "
@@ -130,9 +130,9 @@ class NoMutableSharedCacheValue(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Cached functions are those decorated with `functools.cache` or `functools.lru_cache`; their "
-                "declared return type (without `None`) is checked. Instance caches are methods that assign a local "
-                "name to `self.<attribute>[key]` and return that same name."
+                "Cached functions are those decorated with `functools.cache`, `functools.lru_cache` or "
+                "`async_lru.alru_cache`; their declared return type (without `None`) is checked. Instance caches "
+                "are methods that assign a local name to `self.<attribute>[key]` and return that same name."
             ),
             (
                 "Records are module-level Pydantic models or plain dataclasses declared in the same file. A record "
