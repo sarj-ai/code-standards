@@ -320,7 +320,7 @@ function analyzeTypeMembers(
     const name = propertySignatureName(member.key);
     if (name === null) continue;
     const annotation = member.typeAnnotation?.typeAnnotation;
-    if (annotation === undefined) continue;
+    if (annotation === undefined || isAbsenceMarker(annotation)) continue;
     const isFinite = isStringLiteralUnionTypeNode(annotation, localUnions);
     fields.push({
       name,
@@ -332,6 +332,12 @@ function analyzeTypeMembers(
     });
   }
   return fields;
+}
+
+// `error?: never` and `error?: undefined` declare that the field never holds a value: the
+// exclusive-or marker of a discriminated variant, not a payload that can drift from its flag.
+function isAbsenceMarker(node: Node): boolean {
+  return node.type === "TSNeverKeyword" || node.type === "TSUndefinedKeyword";
 }
 
 function propertySignatureName(key: Node): string | null {
