@@ -1,0 +1,148 @@
+/**
+ * @fileoverview no-unreleased-object-url-state — report Blob URLs stored in React state without an effect that
+ * revokes them.
+ *
+ * A Blob URL keeps its Blob alive until `URL.revokeObjectURL` runs. When the URL lives in `useState`, replacing the
+ * state, clearing it or unmounting the component drops the only reference without releasing the Blob. An effect
+ * keyed on the state whose cleanup revokes it covers every one of those paths.
+ */
+
+import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { docsUrl } from "../utils/docs-url.js";
+import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
+import { stableValueBinding } from "../utils/stable-value-binding.js";
+import { findVariable } from "../utils/static-string.js";
+
+const NAME = "no-unreleased-object-url-state";
+const EFFECT_HOOKS = ["useEffect", "useLayoutEffect"] as const;
+
+/** The `useState` value that holds the URL, and the object property it sits under, if any. */
+interface StoredUrl {
+  readonly state: TsVariable;
+  readonly property: string | null;
+}
+
+export default defineRule({
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Release Blob URLs kept in React state when the state is replaced or unmounted",
+      url: docsUrl(NAME),
+    },
+    schema: [],
+    messages: {
+      noUnreleasedObjectUrlState:
+        "This Blob URL is stored in `{{state}}`, but no effect keyed on `{{state}}` revokes it, so replacing the state or unmounting keeps the Blob alive. Store the Blob and create the URL in an effect that revokes it, or revoke it in a cleanup keyed on `{{state}}`.",
+    },
+  },
+  createOnce(context) {
+    return {
+      before() {
+        const source = context.sourceCode;
+        const file = { filename: context.filename, cwd: context.cwd };
+        return source.text.includes("createObjectURL") && !isTestFile(file) && !isGeneratedFile(file, source.text) &&
+          importsReactValue(source);
+      },
+      CallExpression(node: Node) {
+        const source = context.sourceCode;
+        if (node.type !== "CallExpression" || !isUrlCall(source, node, "createObjectURL")) return;
+        const stored = storedUrl(source, node);
+        if (stored === null || releasedByEffect(source, stored)) return;
+        context.report({ node, messageId: "noUnreleasedObjectUrlState", data: { state: stored.state.name } });
+      },
+    };
+  },
+});
+
+/** A one-argument `URL.<method>(...)` call on the unshadowed global `URL`. */
+function isUrlCall(source: SourceCode, node: ESTree.CallExpression, method: string): boolean {
+  if (node.optional || node.arguments.length !== 1) return false;
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression" || callee.computed || callee.optional || callee.property.type !== "Identifier" ||
+    callee.property.name !== method) return false;
+  const url = unwrapExpression(callee.object);
+  return url.type === "Identifier" && url.name === "URL" && !findVariable(source.getScope(url), "URL")?.defs.length;
+}
+
+/** The URL passed straight to a `useState` setter, alone or as a plain property of an object literal. */
+function storedUrl(source: SourceCode, call: ESTree.CallExpression): StoredUrl | null {
+  let value = outerExpression(call);
+  let parent = parentOf(value);
+  let property: string | null = null;
+  if (parent?.type === "Property") {
+    const object = parentOf(parent);
+    if (object?.type !== "ObjectExpression") return null;
+    property = plainKey(parent as ESTree.ObjectProperty, value);
+    if (property === null) return null;
+    value = outerExpression(object);
+    parent = parentOf(value);
+  }
+  if (parent?.type !== "CallExpression" || parent.optional || parent.arguments.length !== 1 || parent.arguments[0] !== value) {
+    return null;
+  }
+  const setter = unwrapExpression(parent.callee);
+  if (setter.type !== "Identifier") return null;
+  const variable = findVariable(source.getScope(setter), setter.name);
+  const state = variable === null ? null : stateOfSetter(source, variable);
+  return state === null ? null : { state, property };
+}
+
+function plainKey(property: ESTree.ObjectProperty, value: Node): string | null {
+  if (property.value !== value || property.computed || property.kind !== "init" || property.method) return null;
+  const key = property.key;
+  if (key.type === "Identifier") return key.name;
+  return key.type === "Literal" && typeof key.value === "string" ? key.value : null;
+}
+
+/** The value binding of `const [value, setter] = useState(...)` for a stable setter binding. */
+function stateOfSetter(source: SourceCode, setter: TsVariable): TsVariable | null {
+  const definition = setter.defs[0];
+  if (setter.defs.length !== 1 || definition?.type !== "Variable" || !stableValueBinding(setter)) return null;
+  const declarator = definition.node;
+  if (declarator.type !== "VariableDeclarator" || declarator.id.type !== "ArrayPattern") return null;
+  const init = declarator.init === null ? null : unwrapExpression(declarator.init);
+  const [value, update] = declarator.id.elements;
+  if (init?.type !== "CallExpression" || init.optional || !reactHook(source, init.callee, "useState") ||
+    update !== setter.identifiers[0] || value?.type !== "Identifier") return null;
+  const state = (source.getDeclaredVariables(declarator) as TsVariable[]).find((item) => item.identifiers.includes(value));
+  return state !== undefined && stableValueBinding(state) ? state : null;
+}
+
+/** Some `URL.revokeObjectURL(state)` or `URL.revokeObjectURL(state.property)` inside an effect keyed on `state`. */
+function releasedByEffect(source: SourceCode, { state, property }: StoredUrl): boolean {
+  return state.references.some((reference) => {
+    const released = revokedExpression(reference.identifier, property);
+    const revoke = released === null ? null : parentOf(released);
+    return revoke?.type === "CallExpression" && isUrlCall(source, revoke, "revokeObjectURL") && revoke.arguments[0] === released &&
+      insideKeyedEffect(source, revoke, state);
+  });
+}
+
+function revokedExpression(read: Node, property: string | null): Node | null {
+  const value = outerExpression(read);
+  if (property === null) return value;
+  const member = parentOf(value);
+  if (member?.type !== "MemberExpression" || member.object !== value || member.computed ||
+    member.property.type !== "Identifier" || member.property.name !== property) return null;
+  const outer = outerExpression(member);
+  const chain = parentOf(outer);
+  return chain?.type === "ChainExpression" ? outerExpression(chain) : outer;
+}
+
+/** The nearest enclosing effect callback must list `state` in its dependency array. */
+function insideKeyedEffect(source: SourceCode, node: Node, state: TsVariable): boolean {
+  for (let current = parentOf(node); current !== null; current = parentOf(current)) {
+    if (current.type !== "ArrowFunctionExpression" && current.type !== "FunctionExpression") continue;
+    const callback = outerExpression(current);
+    const call = parentOf(callback);
+    if (call?.type !== "CallExpression" || call.arguments[0] !== callback ||
+      !EFFECT_HOOKS.some((hook) => reactHook(source, call.callee, hook))) continue;
+    const dependencies = call.arguments[1];
+    return dependencies?.type === "ArrayExpression" && dependencies.elements.some((element) =>
+      element?.type === "Identifier" &&
+      findVariable(source.getScope(element), element.name)?.identifiers[0] === state.identifiers[0]);
+  }
+  return false;
+}

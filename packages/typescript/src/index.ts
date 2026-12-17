@@ -184,6 +184,7 @@ import noUnlocalizedJsxText from "./rules/no-unlocalized-jsx-text.js";
 import noUnlocalizedToast from "./rules/no-unlocalized-toast.js";
 import noUnnecessaryDivWrapper from "./rules/no-unnecessary-div-wrapper.js";
 import noUnnecessaryUseClient from "./rules/no-unnecessary-use-client.js";
+import noUnreleasedObjectUrlState from "./rules/no-unreleased-object-url-state.js";
 import noUnsafeMockCasting from "./rules/no-unsafe-mock-casting.js";
 import noUnsafeOmit from "./rules/no-unsafe-omit.js";
 import noUnsafeTestDoubleCast from "./rules/no-unsafe-test-double-cast.js";
@@ -482,6 +483,7 @@ const RULES = {
   "no-unlocalized-toast": noUnlocalizedToast,
   "no-unnecessary-div-wrapper": noUnnecessaryDivWrapper,
   "no-unnecessary-use-client": noUnnecessaryUseClient,
+  "no-unreleased-object-url-state": noUnreleasedObjectUrlState,
   "no-unsafe-mock-casting": noUnsafeMockCasting,
   "no-unsafe-omit": noUnsafeOmit,
   "no-unsafe-test-double-cast": noUnsafeTestDoubleCast,

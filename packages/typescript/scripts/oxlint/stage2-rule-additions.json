@@ -820,6 +820,10 @@
       "level": "warn",
       "note": "Async Transition Actions hold pre-await state updates until they settle, leaving stale results beside the pending indicator."
     },
+    "@sarj/no-unreleased-object-url-state": {
+      "level": "warn",
+      "note": "Blob URLs kept in React state without an effect that revokes them keep each Blob alive after the state is replaced or unmounted."
+    },
     "@sarj/no-mirroring-query-data-in-state": {
       "level": "warn"
     },
