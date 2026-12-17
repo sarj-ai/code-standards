@@ -32,6 +32,20 @@ def test_documented_examples() -> None:
             "from typing import Protocol\nclass Sink(Protocol):\n    def push(self, frame):\n        if frame:\n            raise NotImplementedError\n",
             0,
         ),
+        (
+            (
+                "from typing import \N{FULLWIDTH LATIN CAPITAL LETTER P}rotocol as Shape\n"
+                "class Sink(Shape):\n    def push(self, frame):\n        raise NotImplementedError\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from typing import Protocol\nclass Sink(Protocol):\n"
+                "    def push(self, frame):\n        raise NotImplemented\N{FULLWIDTH LATIN CAPITAL LETTER E}rror\n"
+            ),
+            1,
+        ),
         ("class Sink:\n    def push(self, frame):\n        raise NotImplementedError\n", 0),
         (
             "from typing import Protocol\nclass NotImplementedError(Exception): ...\nclass Sink(Protocol):\n    def push(self, frame):\n        raise NotImplementedError\n",
