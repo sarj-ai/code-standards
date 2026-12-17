@@ -14,6 +14,7 @@ export const NO_BOOL_OR_STATE_COUPLED_NULLABLE_DOCUMENTATION = {
     "Inspects TypeScript `interface` declarations, object `type` aliases, and `z.object` / `z.strictObject` / `z.looseObject` schemas.",
     "A Zod state field is finite when it is written inline as `z.enum([...])` or a `z.union` of string `z.literal`s, or names a top-level `const` in the same file bound to one of those schemas. Imported or computed Zod schemas are not resolved.",
     "With type services enabled, an interface or type-alias state field whose declared type is a named reference is resolved to a finite string-literal or enum union; type services are requested only for files that have such a candidate.",
+    "A property typed exactly `never` or `undefined` (for example `error?: never`) declares that the field is absent, as in one variant of an exclusive union, and is not counted as a payload or lifecycle field.",
     "Exempts all-optional patch objects and types named `*Props`, `*Patch`, `*Update`, `*Filter(s)`, `*QueryParams`, `*SearchParams`, `*Options`, `*Config`, `*Settings`, `*Draft`, `*FormValues`, `*FormData`, `*Row`, or `*Entity`.",
     "Test files, generated files, and files over 200,000 characters are excluded.",
   ],

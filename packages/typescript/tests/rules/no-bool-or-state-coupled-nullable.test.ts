@@ -117,8 +117,45 @@ ruleTester().run(
           }
         `,
       },
+      {
+        filename: "src/absent-error-variant.ts",
+        code: `
+          interface SentResponse {
+            readonly data: unknown;
+            readonly error?: never;
+            readonly success: boolean;
+          }
+          interface FailedResponse {
+            readonly data: null;
+            readonly error: string;
+            readonly success: false;
+          }
+          export type TestResponse = FailedResponse | SentResponse;
+        `,
+      },
+      {
+        filename: "src/absent-lifecycle-variant.ts",
+        code: `
+          export interface QueuedRun {
+            readonly status: "queued" | "running";
+            readonly startedAt?: undefined;
+            readonly finishedAt?: undefined;
+          }
+        `,
+      },
     ],
     invalid: [
+      {
+        filename: "src/never-in-payload-union.ts",
+        code: `
+          export interface SentResponse {
+            readonly data: unknown;
+            readonly error?: never | string;
+            readonly success: boolean;
+          }
+        `,
+        errors: [{ messageId: "boolCoupledNullable" }],
+      },
       {
         filename: "src/outcome-interface.ts",
         code: `
