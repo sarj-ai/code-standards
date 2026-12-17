@@ -443,6 +443,7 @@ from sarj_python_lint.rules.require_entry_point_lifecycle import RequireEntryPoi
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 from sarj_python_lint.rules.require_explicit_frozen_settings_model import RequireExplicitFrozenSettingsModel
 from sarj_python_lint.rules.require_explicit_pydantic_model_config import RequireExplicitPydanticModelConfig
+from sarj_python_lint.rules.require_finite_timedelta_input import RequireFiniteTimedeltaInput
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
 from sarj_python_lint.rules.require_none_default_in_override_settings import RequireNoneDefaultInOverrideSettings
 from sarj_python_lint.rules.require_oauth_callback_error_params import RequireOauthCallbackErrorParams
@@ -462,6 +463,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireFiniteTimedeltaInput.id: RequireFiniteTimedeltaInput,
         NoGuardedFlagPair.id: NoGuardedFlagPair,
         NoStringifiedNominalId.id: NoStringifiedNominalId,
         NoErasedNominalReturn.id: NoErasedNominalReturn,
