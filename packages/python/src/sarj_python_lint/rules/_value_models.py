@@ -79,6 +79,15 @@ def value_model(
     return False
 
 
+def declared_generic_dataclass(model: DeclaredClass, contracts: DeclaredContracts) -> bool:
+    owner = model.declaration
+    tree = model.unit.tree
+    if not owner.type_params or owner.keywords or tree is None or _wildcard(tree):
+        return False
+    imports = contracts.imports_for(model.unit)
+    return _native_dataclass(model, imports) and _supported_decorators(model, imports)
+
+
 def _supported_declaration(
     model: DeclaredClass,
     contracts: DeclaredContracts,
@@ -96,10 +105,13 @@ def _supported_declaration(
         )
         if not record_options and not contracts.pydantic_config_keywords(model):
             return False
-    imports = contracts.imports_for(model.unit)
+    return _supported_decorators(model, contracts.imports_for(model.unit), allow_model_config=allow_model_config)
+
+
+def _supported_decorators(model: DeclaredClass, imports: ImportIndex, *, allow_model_config: bool = False) -> bool:
     return all(
         _identity_decorator(node, model, imports, allow_model_config=allow_model_config)
-        for node in owner.decorator_list
+        for node in model.declaration.decorator_list
     )
 
 
@@ -118,13 +130,19 @@ def _native_value_identity(
     model: DeclaredClass, contracts: DeclaredContracts, *, include_settings: bool, include_dataclasses: bool
 ) -> bool:
     imports = contracts.imports_for(model.unit)
-    decorators = [node.func if isinstance(node, ast.Call) else node for node in model.declaration.decorator_list]
-    if include_dataclasses and any(
-        imports.resolves(node, sources=_DATACLASSES, symbol="dataclass") for node in decorators
-    ):
+    if include_dataclasses and _native_dataclass(model, imports):
         return True
     return any(
         _native_model_base(base, model, imports, include_settings=include_settings) for base in model.declaration.bases
+    )
+
+
+def _native_dataclass(model: DeclaredClass, imports: ImportIndex) -> bool:
+    return any(
+        imports.resolves(
+            decorator.func if isinstance(decorator, ast.Call) else decorator, sources=_DATACLASSES, symbol="dataclass"
+        )
+        for decorator in model.declaration.decorator_list
     )
 
 

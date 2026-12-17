@@ -24,6 +24,11 @@ def test_documented_examples() -> None:
     "declaration",
     [
         pytest.param(_DATACLASS, id="stdlib-dataclass"),
+        pytest.param(_DATACLASS.replace("Value:", "Value[T: int]:"), id="generic-stdlib-dataclass"),
+        pytest.param(
+            "import dataclasses as dc\n@dc.dataclass\nclass Value[dc]:\n",
+            id="generic-parameter-does-not-shadow-decorator",
+        ),
         pytest.param("from dataclasses import dataclass as value\n@value\nclass Value:\n", id="aliased-decorator"),
         pytest.param("import dataclasses as dc\n@dc.dataclass\nclass Value:\n", id="aliased-module"),
         pytest.param("from pydantic.dataclasses import dataclass\n@dataclass\nclass Value:\n", id="pydantic-dataclass"),
@@ -62,6 +67,11 @@ def test_warns_on_named_value_initialization_hooks(declaration: str, hook: str) 
         pytest.param("from other import BaseModel\nclass Value(BaseModel):\n" + _HOOK, id="unrelated-import"),
         pytest.param("from other import dataclass\n@dataclass\nclass Value:\n" + _HOOK, id="unrelated-decorator"),
         pytest.param("def __post_init__() -> None:\n    pass\n", id="free-function"),
+        pytest.param(_DATACLASS + '    label = "__post_init__"\n', id="hook-in-string"),
+        pytest.param(
+            _DATACLASS.replace("Value:", "Value[T]:") + _HOOK.replace("pass", 'object.__setattr__(self, "value", 1)'),
+            id="generic-with-dynamic-namespace",
+        ),
         pytest.param(
             _DATACLASS.replace("@dataclass", "dataclass = custom\n@dataclass") + _HOOK, id="rebound-decorator"
         ),
@@ -91,6 +101,14 @@ def test_warns_on_named_value_initialization_hooks(declaration: str, hook: str) 
         pytest.param(
             "from pydantic import BaseModel\nclass Value[BaseModel](BaseModel):\n" + _HOOK,
             id="generic-parameter-shadows-native-base",
+        ),
+        pytest.param(
+            "import dataclasses as dc\ndc.dataclass = custom\n@dc.dataclass\nclass Value[T]:\n" + _HOOK,
+            id="generic-dataclass-with-mutated-decorator-module",
+        ),
+        pytest.param(
+            _DATACLASS.replace("Value:", "Value[T](metaclass=Custom):") + _HOOK,
+            id="generic-dataclass-with-custom-metaclass",
         ),
         pytest.param("def broken(\n", id="malformed-input"),
     ],
