@@ -71,6 +71,14 @@ _MAX_DEPTH: Final = 8
 _BUILTIN_CONTAINERS: Final = frozenset({"dict", "list", "set", "frozenset", "tuple"})
 _SQL_QUERY: Final = re.compile(r"\b(?:SELECT|RETURNING)\b", re.IGNORECASE)
 _SQL_PROJECTION: Final = re.compile(r'"?\b\w+"?\."?(?P<column>\w+)"?\s+AS\s+"?(?P<alias>\w+)\b"?', re.IGNORECASE)
+_SQL_ALIAS: Final = re.compile(r'\bAS\s+"?(?P<alias>\w+)\b"?', re.IGNORECASE)
+_SQL_COUNT: Final = re.compile(
+    r"\b(?:count|countIf|countDistinct|uniq|uniqExact|uniqIf|uniqExactIf)\s*\(", re.IGNORECASE
+)
+_SQL_ITEM_START: Final = re.compile(r"(?:,|\b(?:SELECT|DISTINCT))\Z", re.IGNORECASE)
+_SQL_CAST: Final = re.compile(r"\s*::\s*\w+")
+_SQL_FILTER: Final = re.compile(r"\s*FILTER\s*\(", re.IGNORECASE)
+_SQL_COUNT_ALIAS: Final = re.compile(r'\s*AS\s+"?(?P<alias>\w+)"?(?![\w.(])', re.IGNORECASE)
 
 _BAD = """\
 from dataclasses import dataclass
@@ -185,6 +193,7 @@ class NoErasedNumericBound(ProjectRule):
             "Warns on direct builtin `len()` values in a sole literal `model_copy(update={...})` with unique string keys when a local helper explicitly returns a plain, locally declared Pydantic model and the matching field is a bare `int`.",
             "The reverse copy, an unchanged read of a bare `int` or `float` field of a resolved first-party dataclass, Pydantic model, NamedTuple or TypedDict passed into a bounded field, is reported at error level. Transformed values such as `min(...)` or arithmetic, plain classes and third-party sources are ignored.",
             "Within one module, a bare `int` or `float` field of a value model is reported at error level when a `SELECT` or `RETURNING` string literal renames a column into it (`alias.column AS field`) and a value model of the module declares that column's name as a bounded field. Columns whose name is also a bare field of the module are ambiguous and ignored; SQL built outside string literals is out of scope.",
+            "Within one module, a bare `int` field of a value model is reported at warning level when every `AS` alias of its name in the module's `SELECT` or `RETURNING` string literals names a whole select item that is a counting aggregate (`count`, `countIf`, `countDistinct` or a ClickHouse `uniq` variant), optionally cast with `::type` or followed by `FILTER (...)`. Such a column is never negative, so the field should be `NonNegativeInt`. Arithmetic on a count, window counts, `CASE` and function wrappers, and aliases that any other expression of the module also produces are ignored.",
         ),
         examples={
             "bounded-reading-copied": RuleExample(
@@ -523,7 +532,33 @@ class _Checker:
             findings.extend(
                 self._projection(field, column, bounded[column]) for field in bare if _field_name(field) == alias
             )
+        counted = _count_aliases(self.context.tree)
+        findings.extend(
+            self._count_projection(field)
+            for model in models
+            for name, field in self.contracts.model_fields(model).items()
+            if name in counted and self._bare_int(field, model)
+        )
         return findings
+
+    def _bare_int(self, field: ast.AnnAssign, model: DeclaredClass) -> bool:
+        return _bare_number(field, model, self.contracts, self.facts) and all(
+            member is not None and member.primitive == "int"
+            for member in scalar_members(field.annotation, model.unit, self.contracts.project)
+        )
+
+    def _count_projection(self, field: ast.AnnAssign) -> Diagnostic:
+        owner = self.context.parents.get(field)
+        model = owner.name if isinstance(owner, ast.ClassDef) else "?"
+        return Diagnostic(
+            self.context.path,
+            field.lineno,
+            field.col_offset + 1,
+            self.code,
+            f"`{model}.{_field_name(field)}` is a bare `int` but this module's SQL fills it only from a counting "
+            "aggregate, which is never negative; declare it `NonNegativeInt` so the record keeps the count's domain.",
+            severity=Severity.WARNING,
+        )
 
     def _module_models(self, unit: SourceUnit) -> list[DeclaredClass]:
         tree = self.context.tree
@@ -598,6 +633,49 @@ def _projections(tree: ast.Module) -> dict[str, str]:
                 if column != alias:
                     renamed.setdefault(alias, column)
     return renamed
+
+
+def _count_aliases(tree: ast.Module) -> frozenset[str]:
+    named: dict[str, int] = {}
+    counted: dict[str, int] = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str) and _SQL_QUERY.search(node.value)):
+            continue
+        for match in _SQL_ALIAS.finditer(node.value):
+            named[match.group("alias")] = named.get(match.group("alias"), 0) + 1
+        for match in _SQL_COUNT.finditer(node.value):
+            if (alias := _counted_alias(node.value, match)) is not None:
+                counted[alias] = counted.get(alias, 0) + 1
+    return frozenset(alias for alias, count in counted.items() if named.get(alias) == count)
+
+
+def _counted_alias(sql: str, call: re.Match[str]) -> str | None:
+    if _SQL_ITEM_START.search(sql[: call.start()].rstrip()) is None:
+        return None
+    end = _closing_parenthesis(sql, call.end())
+    if end is None:
+        return None
+    if cast := _SQL_CAST.match(sql, end):
+        end = cast.end()
+    if (condition := _SQL_FILTER.match(sql, end)) and (end := _closing_parenthesis(sql, condition.end())) is None:
+        return None
+    alias = _SQL_COUNT_ALIAS.match(sql, end)
+    return alias.group("alias") if alias else None
+
+
+def _closing_parenthesis(sql: str, start: int) -> int | None:
+    depth = 1
+    for index in range(start, len(sql)):
+        match sql[index]:
+            case "(":
+                depth += 1
+            case ")":
+                depth -= 1
+                if depth == 0:
+                    return index + 1
+            case _:
+                pass
+    return None
 
 
 def _bare_number(
