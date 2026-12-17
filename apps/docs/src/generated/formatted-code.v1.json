@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "5e03f1c52135e06692f8b8b9c56697cdd00b380beeb0690079eceeeaf5bcccab",
+  "catalogSha256": "88beb8c3c54d6311ee759b413a500b868098b71332506b4cf2359c17fa384266",
   "cliSha256": "d7b9149e4f6a25339f9f92ffb3324ad6307c5936192e156a5fd1af378b72cac7",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -39220,7 +39220,7 @@
           "files": [
             {
               "path": "migrations/001_orders.sql",
-              "source": "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n"
+              "source": "CREATE INDEX IF NOT EXISTS orders_total ON orders (total);\n"
             }
           ],
           "fixedFiles": [],
@@ -39228,7 +39228,7 @@
           "id": "guarded-index-creation",
           "outcome": "accept",
           "scenarioId": "index-existence",
-          "title": "A replay-safe concurrent index creation"
+          "title": "A replay-safe index creation"
         },
         {
           "expectedCount": 0,
@@ -39250,13 +39250,13 @@
           "files": [
             {
               "path": "migrations/001_orders.sql",
-              "source": "CREATE INDEX CONCURRENTLY orders_total ON orders (total);\n"
+              "source": "CREATE INDEX orders_total ON orders (total);\n"
             }
           ],
           "fixedFiles": [
             {
               "path": "migrations/001_orders.sql",
-              "source": "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_total ON orders (total);\n"
+              "source": "CREATE INDEX IF NOT EXISTS orders_total ON orders (total);\n"
             }
           ],
           "focusPath": "migrations/001_orders.sql",
