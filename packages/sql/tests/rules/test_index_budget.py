@@ -264,3 +264,17 @@ def test_blank_line_does_not_reuse_an_earlier_valid_justification(newline: str) 
     )
     [finding] = _check(source.replace("\n", newline))
     assert finding.line == 6
+
+
+def test_rollback_restored_indexes_do_not_consume_budget() -> None:
+    restores = "\n".join(f"CREATE INDEX table_{i}_idx ON table_{i}(owner_id);" for i in range(1, 10))
+    same_table = "\n".join(f"CREATE INDEX event_{column}_idx ON event({column});" for column in "abcd")
+    drops = "\n".join(f"DROP INDEX IF EXISTS table_{i}_idx;" for i in range(1, 10))
+    source = f"-- migrate:up\n{drops}\n-- migrate:down\n{restores}\n{same_table}\n"
+    assert _check(source) == []
+
+
+def test_apply_section_after_rollback_section_still_consumes_budget() -> None:
+    apply = "\n".join(f"CREATE INDEX event_{column}_idx ON event({column});" for column in "abcd")
+    source = f"-- migrate:up\nDROP INDEX IF EXISTS old_idx;\n-- migrate:down\nCREATE INDEX old_idx ON event(z);\n-- migrate:up\n{apply}\n"
+    assert [finding.line for finding in _check(source)] == [9]
