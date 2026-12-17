@@ -27,6 +27,7 @@ from sarj_python_lint.rules.no_excessive_cognitive_complexity import (
         ("return a and b and c", 1),
         ("return a and (b or c) and d", 3),
         ("return (a and b) or (c and d)", 3),
+        ("return options[key if ready else 'default'].value and enabled", 2),
         ("return a if b else (c if d else e)", 3),
         ("try:\n    work()\nexcept Error:\n    if retry:\n        work()\nfinally:\n    cleanup()", 3),
         ("for item in items:\n    if item:\n        continue\nelse:\n    finish()", 4),
