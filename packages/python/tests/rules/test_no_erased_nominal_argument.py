@@ -90,6 +90,34 @@ def test_documented_examples() -> None:
         pytest.param(
             "def run(dock_id: DockId) -> None:\n    current = dock_id\n    reserve(current)\n", id="local-of-param"
         ),
+        pytest.param(
+            "def run(visits: list[Visit]) -> None:\n    for visit in visits:\n        reserve(visit.dock_id)\n",
+            id="loop-over-typed-list-parameter",
+        ),
+        pytest.param(
+            "def load() -> list[Visit]: ...\n\n\ndef run() -> None:\n    for visit in load():\n        reserve(visit.dock_id)\n",
+            id="loop-over-returned-list",
+        ),
+        pytest.param(
+            "async def load() -> list[Visit]: ...\n\n\nasync def run() -> None:\n"
+            "    rows = await load()\n    for visit in rows[:10]:\n        reserve(visit.dock_id)\n",
+            id="loop-over-sliced-awaited-list",
+        ),
+        pytest.param(
+            "class Page(BaseModel):\n    visits: list[Visit]\n\n\n"
+            "def run(page: Page) -> None:\n    for visit in page.visits:\n        reserve(visit.dock_id)\n",
+            id="loop-over-model-list-field",
+        ),
+        pytest.param(
+            "def run(visits: list[Visit]) -> list[DockConfig]:\n"
+            "    return [DockConfig(dock_id=visit.dock_id) for visit in visits]\n",
+            id="comprehension-over-typed-list",
+        ),
+        pytest.param(
+            "async def load() -> list[Visit]: ...\n\n\nasync def run() -> None:\n"
+            "    visits = await load()\n    _ = {visit.id: reserve(visit.dock_id) for visit in visits}\n",
+            id="dict-comprehension-over-awaited-list",
+        ),
     ],
 )
 def test_reports_nominal_id_passed_to_bare_slot(body: str) -> None:
@@ -140,6 +168,22 @@ def test_reports_nominal_id_passed_to_bare_slot(body: str) -> None:
             "    @property\n"
             "    def _require(self) -> object: ...\n",
             id="decorated-method",
+        ),
+        pytest.param(
+            "def run(visits: list[Visit] | None) -> None:\n    for visit in visits or []:\n        reserve(visit.dock_id)\n",
+            id="loop-over-optional-list",
+        ),
+        pytest.param(
+            "def run(visits: list[Visit | Adoption]) -> None:\n    for visit in visits:\n        reserve(visit.dock_id)\n",
+            id="loop-over-list-of-union",
+        ),
+        pytest.param(
+            "def run(visits: dict[str, Visit]) -> None:\n    for visit in visits:\n        reserve(visit)\n",
+            id="loop-over-mapping-keys",
+        ),
+        pytest.param(
+            "def run(visits) -> None:\n    for visit in visits:\n        reserve(visit.dock_id)\n",
+            id="loop-over-unannotated",
         ),
     ],
 )
