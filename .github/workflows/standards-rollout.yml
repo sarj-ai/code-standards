@@ -4,8 +4,10 @@ name: Standards rollout
 # rollout failure is visible here and in a durable issue, but can never change
 # the conclusion of the release or release-tags workflows.
 on:
+  # release-tags dispatches a rollout for each published release; this hourly
+  # run reconciles managed PRs and picks up releases whose dispatch deferred.
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '37 * * * *'
   workflow_dispatch:
     inputs:
       version:
@@ -88,8 +90,8 @@ jobs:
           REQUESTED_CONSUMER: ${{ inputs.consumer || '' }}
           REGISTRY_TOML: ${{ vars.STANDARDS_ROLLOUT_REGISTRY_TOML }}
         run: bash .github/scripts/rollout-plan.sh
-      # Stuck consumers otherwise repeat the same failing apply on paid runners
-      # every 15 minutes. A failure here keeps every planned consumer.
+      # Stuck consumers otherwise repeat the same failing apply every hour.
+      # A failure here keeps every planned consumer.
       - name: Skip consumers whose identical inputs already failed
         id: unchanged
         if: steps.plan.outputs.plan_status == '0'
