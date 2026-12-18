@@ -56,7 +56,7 @@ class NoTypeCheckingOnlyModelAnnotation(Rule):
     id = "no-type-checking-only-model-annotation"
     code = "SARJ680"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Annotations of Pydantic models and FastAPI routes must not use names imported only under TYPE_CHECKING.",
         rationale=(
             "Pydantic resolves field annotations when a model is built and FastAPI resolves route annotations when a "
@@ -132,7 +132,7 @@ class NoTypeCheckingOnlyModelAnnotation(Rule):
                     statement.col_offset + 1,
                     self.code,
                     _MESSAGE.format(owner=position.owner, field=position.field, names=names),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

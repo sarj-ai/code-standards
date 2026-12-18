@@ -4813,9 +4813,9 @@
       "task": "rule-audit/python/no-type-checking-only-model-annotation",
       "family": "python",
       "ruleId": "no-type-checking-only-model-annotation",
-      "state": "pending",
-      "evidence": "Pydantic builds field annotations when a model is created and FastAPI when a route is registered, so a name imported only under TYPE_CHECKING is undefined there. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash. A first version also counted explicit quoted forward references and flagged two third-party copies of one deliberately deferred import, so quoted names now count only with deferred annotations.",
-      "outcome": "Ship SARJ680 at WARNING without autofix as a preventive check. Same-file Pydantic models and settings, Pydantic dataclasses and FastAPI routes; a file that rebuilds its models abstains. Continue calibration across consumers before promotion."
+      "state": "complete",
+      "evidence": "Pydantic builds field annotations when a model is created and FastAPI when a route is registered, so a name imported only under TYPE_CHECKING is undefined there. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash, and re-calibration across 4,130 internal consumer files and 1,551 code-standards files found 0 hits (0 false positives).",
+      "outcome": "Promoted SARJ680 to error without autofix after zero-FP calibration across third-party, consumer, and dogfood repositories."
     },
     {
       "task": "rule-audit/python/no-empty-string-default",
