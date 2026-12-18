@@ -30,7 +30,7 @@ from sarj_python_lint._autofix_sql_projection import alias_fixes as sql_alias_fi
 from sarj_python_lint._autofix_tests import fixes as testing_fixes
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._fixes import apply_fixes as apply_native_fixes
-from sarj_python_lint.rule_base import AutofixPolicy, Severity
+from sarj_python_lint.rule_base import AutofixPolicy, ProjectRule, Severity
 from sarj_python_lint.rules import (
     REGISTRY,
     duplicate_adjacent_exception_handler as exception_rule,
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
-    from sarj_python_lint.rule_base import Diagnostic
+    from sarj_python_lint.rule_base import Diagnostic, Rule
 
 
 type _Located = ast.expr | ast.stmt | ast.pattern | ast.ExceptHandler | ast.keyword | ast.arg
@@ -100,6 +100,7 @@ _PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
 }
 _SEPARATOR = re.compile(r"[-=#*~_+.\s─-╿]{4,}\Z")
 _SIMPLE_VALIDATION_PATTERN = re.compile(r"\^\[[A-Za-z0-9 -]+\](?:[+*?]|\{[0-9]+(?:,[0-9]*)?\})?\$\Z")
+_SARJ_NOQA_HINT: Final = re.compile(r"sarj-noqa", re.IGNORECASE)
 
 
 class _Span(NamedTuple):
@@ -1647,6 +1648,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ504": _jwt_fix,
     "SARJ508": _loguru_fix,
     "SARJ509": _printf_fix,
+    "SARJ709": _native_fix,
     "SARJ712": _native_fix,
     "SARJ713": _native_fix,
     "SARJ724": _native_fix,
@@ -1665,15 +1667,19 @@ class _FixPass:
     codes: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class _PassRules:
+    active: Sequence[Rule]
+    judge_rules: tuple[Rule, ...] | None
+
+
 def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None) -> str:
     from sarj_python_lint.__main__ import check_context  # ruff: ignore[import-outside-top-level] -- the CLI imports this entry point lazily.
 
     selected = list(REGISTRY) if rule_ids is None else list(rule_ids)
-    rules = [REGISTRY[rule_id]() for rule_id in selected if REGISTRY[rule_id].code in _BUILDERS]
-    if any(character in source for character in "\v\f\x1c\x1d\x1e\x85\u2028\u2029") or "\r" in source.replace(
-        "\r\n", ""
-    ):
-        rules = [rule for rule in rules if rule.code in {"SARJ531", "SARJ567"}]
+    rules = _select_fix_rules(source, selected)
+    selected_codes = frozenset(rule.code for rule in rules)
+    judge_rules: tuple[Rule, ...] | None = None
     seen: set[bytes] = set()
     applied_codes: set[str] = set()
     passes = 0
@@ -1681,8 +1687,11 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
     while (fingerprint := sha256(current.encode("utf-8")).digest()) not in seen:
         seen.add(fingerprint)
         context = PythonFileContext(path, current)
-        diagnostics = check_context(rules, context)
-        candidates = _candidate_edits(context, diagnostics)
+        pass_rules = _pass_rules(current, rules, selected_codes, judge_rules)
+        judge_rules = pass_rules.judge_rules
+        candidates = _candidate_edits(
+            context, _filter_diagnostics(check_context(pass_rules.active, context), selected_codes)
+        )
         if not candidates:
             return current
         selected_pass = _coherent_edits(candidates)
@@ -1695,6 +1704,43 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
         applied_codes.update(selected_pass.codes)
         current = updated
     raise _convergence_error(path, reason="source cycle", passes=passes, codes=applied_codes)
+
+
+def _select_fix_rules(source: str, selected: Sequence[str]) -> list[Rule]:
+    rules = [REGISTRY[rule_id]() for rule_id in selected if REGISTRY[rule_id].code in _BUILDERS]
+    if any(character in source for character in "\v\f\x1c\x1d\x1e\x85\u2028\u2029") or "\r" in source.replace(
+        "\r\n", ""
+    ):
+        return [rule for rule in rules if rule.code in {"SARJ531", "SARJ567"}]
+    return rules
+
+
+def _pass_rules(
+    current: str,
+    rules: Sequence[Rule],
+    selected_codes: frozenset[str],
+    judge_rules: tuple[Rule, ...] | None,
+) -> _PassRules:
+    if "SARJ709" not in selected_codes or _SARJ_NOQA_HINT.search(current) is None:
+        return _PassRules(active=rules, judge_rules=judge_rules)
+    resolved = _suppression_judge_rules(rules) if judge_rules is None else judge_rules
+    return _PassRules(active=resolved, judge_rules=resolved)
+
+
+def _filter_diagnostics(diagnostics: Sequence[Diagnostic], selected_codes: frozenset[str]) -> list[Diagnostic]:
+    return [diagnostic for diagnostic in diagnostics if diagnostic.code in selected_codes]
+
+
+def _suppression_judge_rules(rules: Sequence[Rule]) -> tuple[Rule, ...]:
+    from sarj_python_lint.rules import DEFAULT_REGISTRY  # ruff: ignore[import-outside-top-level] -- only unused-suppression autofix needs default rules.
+
+    existing_ids = {rule.id for rule in rules}
+    extras = [
+        rule_cls()
+        for rule_id in DEFAULT_REGISTRY
+        if rule_id not in existing_ids and not issubclass((rule_cls := DEFAULT_REGISTRY[rule_id]), ProjectRule)
+    ]
+    return (*rules, *extras)
 
 
 def _apply_validated_edits(path: Path, current: str, edits: Sequence[TextEdit]) -> str:

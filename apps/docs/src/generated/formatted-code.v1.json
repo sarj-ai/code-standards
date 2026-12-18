@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f07ef33a1fbfa8b0744c8608a07810719eef065d09c701cb06a42d12950dd2c3",
+  "catalogSha256": "1a696d8eae8ea295f01703244740f3eff030049837605a8ce0dd940f03015de2",
   "cliSha256": "84f7bc2141e55fc8286bcbecd38738a3acdfbda2a91e52dc2d5ad71849380503",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -399,7 +399,12 @@
               "source": "resource \"google_compute_security_policy\" \"edge\" {\n  name = \"edge\"\n\n  rule {\n    action   = \"deny(403)\"\n    priority = 1000\n\n    match {\n      expr {\n        expression = \"request.path.matches('^/api/(traces|observations)/')\"\n      }\n    }\n  }\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_security_policy\" \"edge\" {\n  name = \"edge\"\n\n  rule {\n    action   = \"deny(403)\"\n    priority = 1000\n\n    match {\n      expr {\n        expression = \"request.path.matches('^/api/(?:traces|observations)/')\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
           "focusPath": "main.tf",
           "id": "capturing-group",
           "outcome": "reject",
@@ -7947,7 +7952,12 @@
               "source": "export function firstLabel(items: readonly string[]): string | null {\n  if (items.length === 0) return null;\n  return items[0]!;\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/leader.ts",
+              "source": "export function firstLabel(items: readonly string[]): string | null {\n  return items.at(0) ?? null;\n}\n"
+            }
+          ],
           "focusPath": "src/leader.ts",
           "id": "length-guard-with-non-null-assertion",
           "outcome": "reject",
@@ -8204,10 +8214,15 @@
           "files": [
             {
               "path": "src/cache.ts",
-              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  if (cache.has(key)) {\n    return cache.get(key) ?? null;\n  }\n  return null;\n}\n"
+              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  if (cache.has(key)) {\n    return cache.get(key)!;\n  }\n  return null;\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/cache.ts",
+              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  return cache.get(key) ?? null;\n}\n"
+            }
+          ],
           "focusPath": "src/cache.ts",
           "id": "has-then-get-double-lookup",
           "outcome": "reject",
@@ -9652,10 +9667,15 @@
           "files": [
             {
               "path": "src/greeting.tsx",
-              "source": "import type React from \"react\";\n\ninterface GreetingProps {\n  name: string;\n}\n\nexport const Greeting: React.FC<GreetingProps> = ({ name }) => <p>Hello, {name}</p>;\n"
+              "source": "import type { FC } from \"react\";\n\ninterface GreetingProps {\n  name: string;\n}\n\nconst Greeting: FC<GreetingProps> = ({ name }) => <p>Hello, {name}</p>;\n\nexport function Page() {\n  return <Greeting name=\"Ada\" />;\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/greeting.tsx",
+              "source": "interface GreetingProps {\n  name: string;\n}\n\nconst Greeting = ({ name }: GreetingProps) => <p>Hello, {name}</p>;\n\nexport function Page() {\n  return <Greeting name=\"Ada\" />;\n}\n"
+            }
+          ],
           "focusPath": "src/greeting.tsx",
           "id": "legacy-react-fc",
           "outcome": "reject",
@@ -29414,7 +29434,12 @@
               "source": "def first(values: dict[str, int]) -> int | None:\n    return values.get(\"a\")  # sarj-noqa: SARJ521 -- the vendor payload has no schema\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/payload.py",
+              "source": "def first(values: dict[str, int]) -> int | None:\n    return values.get(\"a\")\n"
+            }
+          ],
           "focusPath": "app/payload.py",
           "id": "unused-code",
           "outcome": "reject",

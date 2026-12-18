@@ -10,10 +10,13 @@ export const NO_REACT_FC_DOCUMENTATION = {
   remediation:
     "Remove the `React.FC` or `React.FunctionComponent` annotation and type the props parameter directly on a function declaration or arrow function.",
   category: "maintainability",
+  autofix: "safe",
   requiresTypeInformation: false,
   limitations: [
     "Flags `FC` and `FunctionComponent` imported from `react` (including aliased type imports) as well as `React.FC` and `React.FunctionComponent` via a `react` import or the global `React` namespace.",
     "Declaration files (`.d.ts`) and locally declared non-React `FC` types are ignored.",
+    "Autofix rewrites non-exported `const` components initialized directly to an arrow function or function expression with either zero parameters (when `React.FC` has no type argument or `Record<string, never>`) or one unannotated `Identifier` or `ObjectPattern` parameter, moving the props type onto the parameter and removing a now-unused named `FC`/`FunctionComponent` import.",
+    "Autofix abstains on exported components, wrapped initializers (`memo`, `forwardRef`, HOCs, conditionals), rest/default/pre-typed/multiple parameters, components with member access (`.displayName`, `.defaultProps`, `.propTypes`), `typeof` queries, non-JSX value escapes, JSX usages passing children, or comments inside removed annotation or import spans.",
   ],
   examples: [
     {
@@ -34,7 +37,11 @@ export const NO_REACT_FC_DOCUMENTATION = {
       outcome: "match",
       files: [{
         path: "src/greeting.tsx",
-        source: "import type React from \"react\";\n\ninterface GreetingProps { name: string }\n\nexport const Greeting: React.FC<GreetingProps> = ({ name }) => <p>Hello, {name}</p>;\n",
+        source: "import type { FC } from \"react\";\n\ninterface GreetingProps { name: string }\n\nconst Greeting: FC<GreetingProps> = ({ name }) => <p>Hello, {name}</p>;\n\nexport function Page() {\n  return <Greeting name=\"Ada\" />;\n}\n",
+      }],
+      fixedFiles: [{
+        path: "src/greeting.tsx",
+        source: "interface GreetingProps { name: string }\n\nconst Greeting = ({ name }: GreetingProps) => <p>Hello, {name}</p>;\n\nexport function Page() {\n  return <Greeting name=\"Ada\" />;\n}\n",
       }],
       focusPath: "src/greeting.tsx",
       expectedCount: 1,

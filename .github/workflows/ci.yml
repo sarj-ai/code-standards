@@ -147,11 +147,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/bootstrap/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
@@ -188,10 +188,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: ${{ github.event_name == 'pull_request' && matrix.os != 'windows-latest' && 'blob:none' || '' }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
+          enable-cache: ${{ matrix.os == 'windows-latest' }}
           cache-dependency-glob: 'packages/bootstrap/uv.lock'
       - run: uv python install 3.15
       - run: uv sync --locked --dev
@@ -222,12 +223,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
@@ -266,17 +267,16 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
-      - name: Run affected python package tests (complete on pushes, shared changes and audits) beside the type check
+      - name: Run affected python package tests beside the type check (complete on pushes and audits)
         env:
           EVENT_NAME: ${{ needs.changes.outputs.test-event }}
           BASE_SHA: ${{ needs.changes.outputs.comparison-base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: bash ../../.github/scripts/ci-python-checks.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
+        run: bash ../../.github/scripts/ci-python-tests.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
       - run: uv run ruff check src/ tests/
       - run: uv build
 
@@ -307,12 +307,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
@@ -348,12 +348,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
@@ -377,7 +377,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['22.22.2', '24', '26.15.0']
+        # Pull requests run the canonical runtime; pushes and the nightly audit run every runtime.
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '["24"]' || '["22.22.2", "24", "26.15.0"]') }}
     defaults:
       run:
         working-directory: packages/typescript
@@ -398,6 +399,7 @@ jobs:
         if: needs.changes.outputs.typescript != 'false'
         with:
           fetch-depth: 0
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.changes.outputs.typescript != 'false'
@@ -409,6 +411,7 @@ jobs:
         if: needs.changes.outputs.typescript != 'false'
         with:
           version: '0.13.14'
+          enable-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
         if: needs.changes.outputs.typescript != 'false'
       - run: npm --prefix ../standards/src/sarj_standards/configs/action-parser ci --ignore-scripts --no-audit --no-fund
@@ -417,12 +420,14 @@ jobs:
         if: needs.changes.outputs.typescript != 'false'
       # Static analysis uses the canonical development runtime. Build, tests,
       # and packed-artifact verification still exercise each matrix runtime.
-      - if: needs.changes.outputs.typescript != 'false' && matrix.node == '24'
-        run: npm run lint
-      - if: needs.changes.outputs.typescript != 'false' && matrix.node == '24'
-        run: npm run typecheck
-      - run: npm test
+      - name: Run affected typescript plugin tests (complete on pushes, shared changes and audits), beside lint and typecheck on Node 24
         if: needs.changes.outputs.typescript != 'false'
+        env:
+          TS_TEST_EVENT: ${{ needs.changes.outputs.test-event }}
+          TS_TEST_BASE: ${{ needs.changes.outputs.comparison-base }}
+          TS_TEST_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          TS_TEST_SCRIPT: ${{ matrix.node == '24' && 'ci-typescript-checks.sh' || 'ci-typescript-tests.sh' }}
+        run: bash "../../.github/scripts/$TS_TEST_SCRIPT" "$TS_TEST_EVENT" "$TS_TEST_BASE" "$TS_TEST_HEAD"
       - name: Pack and verify the publishable artifact
         if: needs.changes.outputs.typescript != 'false'
         run: uv run --project ../standards --frozen code-standards --root ../.. maintain release typescript pack --output "$RUNNER_TEMP/npm-artifacts"
@@ -486,13 +491,13 @@ jobs:
         if: needs.changes.outputs.reviewed-ci != 'true'
         with:
           fetch-depth: 0
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: needs.changes.outputs.reviewed-ci != 'true'
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.14 3.15
         if: needs.changes.outputs.reviewed-ci != 'true'
       - run: uv sync --locked --dev
@@ -572,8 +577,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - name: Identify Swift build toolchain
         id: swift-toolchain
         shell: bash
@@ -616,8 +620,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - if: needs.changes.outputs.reviewed-static != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -681,9 +684,15 @@ jobs:
   package-tests:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
-    name: standards wheel and integration
+    # Shard 1 keeps the job name that release and reviewed-tree reuse look up,
+    # and owns the uploads; every shard builds the same reproducible bytes.
+    name: standards wheel and integration${{ matrix.shard > 1 && format(' (shard {0})', matrix.shard) || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: packages/standards
@@ -710,17 +719,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
-      - if: needs.changes.outputs.reviewed-wheels != 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: 'npm'
-          cache-dependency-path: packages/typescript/package-lock.json
-      - name: Remove group and other write access from the preinstalled Node
-        if: needs.changes.outputs.reviewed-wheels != 'true'
-        run: bash ../../.github/scripts/ci-restrict-node.sh
+          enable-cache: false
       - if: needs.changes.outputs.reviewed-wheels != 'true'
         run: uv python install 3.14 3.15
       - if: needs.changes.outputs.reviewed-wheels != 'true'
@@ -735,6 +734,15 @@ jobs:
           WHEEL_PLAN_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           WHEEL_PLAN_EVENT: ${{ needs.changes.outputs.test-event }}
         run: bash ../../.github/scripts/ci-wheel-plan.sh
+      - if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: 'npm'
+          cache-dependency-path: packages/typescript/package-lock.json
+      - name: Remove group and other write access from the preinstalled Node
+        if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
+        run: bash ../../.github/scripts/ci-restrict-node.sh
       - if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
         run: npm --prefix ../typescript ci --ignore-scripts --no-audit --no-fund
       - name: Build the plugin for native Oxlint integration tests
@@ -778,6 +786,7 @@ jobs:
           BASE_SHA: ${{ needs.changes.outputs.comparison-base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ needs.changes.outputs.test-event }}
+          STANDARDS_WHEEL_SHARD: ${{ matrix.shard }}/3
         run: >-
           uv run --no-project python -m sarj_standards.libs.release.test_selection
           --root ../.. --base "$BASE_SHA" --head "$HEAD_SHA" --event "$EVENT_NAME"
@@ -800,10 +809,10 @@ jobs:
         if: steps.plan.outputs.skip != 'true'
         run: bash ../../.github/scripts/ci-bind-distributions.sh
       - name: Record the successfully tested PR wheel bytes
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
         run: bash ../../.github/scripts/ci-record-analysis.sh wheels dist
       - name: Keep immutable reviewed distributions
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reviewed-wheels-${{ github.run_attempt }}
@@ -811,7 +820,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Upload tested distributions for exact-main publication reuse
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: matrix.shard == 1 && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-standards-${{ github.run_attempt }}
@@ -851,8 +860,7 @@ jobs:
         if: needs.changes.outputs.reviewed-ci != 'true'
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.changes.outputs.reviewed-ci != 'true'
         with:
@@ -915,8 +923,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -1011,8 +1018,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - name: Install pinned Terraform CLI
         if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.docs-artifacts != 'false'
         env:
@@ -1222,6 +1228,8 @@ jobs:
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
+          # Main pushes scan shipped Python; the nightly and manual audits also scan tests.
+          config: "${{ github.event_name == 'push' && matrix.language == 'python' && 'paths-ignore: [packages/*/tests]' || '' }}"
       - name: Analyze
         id: analyze
         if: needs.changes.outputs[format('codeql-{0}', matrix.language)] != 'false' && needs.changes.outputs[format('reviewed-codeql-{0}', matrix.language)] != 'true'

@@ -10,10 +10,13 @@ export const NO_MAP_HAS_THEN_GET_DOCUMENTATION = {
   remediation:
     "Call `const value = map.get(key)` once and branch on `value !== undefined` (or `value !== null` for `Headers`, `URLSearchParams`, and `FormData`).",
   category: "maintainability",
+  autofix: "safe",
   limitations: [
     "Requires type-aware mode (`tsrs`) and inspects built-in `Map`, `ReadonlyMap`, `WeakMap`, `URLSearchParams`, `ReadonlyURLSearchParams`, `Headers`, and `FormData` receivers.",
     "Exempts `Map` and `WeakMap` whose value type allows `undefined` (including explicit `V | undefined` unions and unconstrained or undefined-allowing generic type parameters), because `get(key) === undefined` cannot distinguish an absent key from a stored `undefined`.",
     "Skips calls where the receiver or key has potential side effects or where an intervening `set`, `delete`, `clear`, or reassignment occurs before `get()`. Test files and generated files are excluded.",
+    "Autofix rewrites single-condition ternaries (`map.has(k) ? map.get(k)! : fallback` and `!map.has(k) ? fallback : map.get(k)!`) and adjacent or `if`/`else` single-return guards (`if (!map.has(k)) return fallback; return map.get(k)!;` and `if (map.has(k)) { return map.get(k)!; } return fallback;`) into `map.get(k) ?? fallback`, preserving optional chaining and inserting parentheses where operator precedence requires them.",
+    "Autofix abstains when a `Map`/`ReadonlyMap`/`WeakMap` value type allows `null` (or when `strictNullChecks` is disabled), when the positive branch is not a bare `get(k)!` non-null assertion, when compound conditions or extra statements are present, or when comments appear inside the replaced span.",
   ],
   examples: [
     {
@@ -26,9 +29,18 @@ export const NO_MAP_HAS_THEN_GET_DOCUMENTATION = {
           source:
             "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n" +
             "  if (cache.has(key)) {\n" +
-            "    return cache.get(key) ?? null;\n" +
+            "    return cache.get(key)!;\n" +
             "  }\n" +
             "  return null;\n" +
+            "}\n",
+        },
+      ],
+      fixedFiles: [
+        {
+          path: "src/cache.ts",
+          source:
+            "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n" +
+            "  return cache.get(key) ?? null;\n" +
             "}\n",
         },
       ],

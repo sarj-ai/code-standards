@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -787,11 +788,17 @@ def test_parallel_static_gate_propagates_every_background_failure(tmp_path: Path
     assert checks.count("dogfood") == (1 if failed in {"none", "dogfood"} else 0)
 
 
-def _python_test_command(root: Path, *, event: str = "pull_request", base: str = "") -> str:
+@dataclass(frozen=True, slots=True)
+class _PythonChecks:
+    pytest: str
+    typed: set[str]
+
+
+def _python_test_command(root: Path, *, event: str = "pull_request", base: str = "") -> _PythonChecks:
     package = root / "packages/python"
     executable = root / "bin/uv"
     executable.parent.mkdir(exist_ok=True)
-    executable.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" > "$UV_LOG"\n')
+    executable.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$UV_LOG"\n')
     executable.chmod(0o755)
     environment = credential_free_environment()
     environment.update(
@@ -810,63 +817,90 @@ def _python_test_command(root: Path, *, event: str = "pull_request", base: str =
         text=True,
         timeout=30,
     )
-    return (root / "uv.log").read_text().strip()
+    commands = (root / "uv.log").read_text().splitlines()
+    typed = next((command.split()[2:] for command in commands if command.startswith("run basedpyright")), None)
+    return _PythonChecks(
+        pytest=next(command for command in commands if "pytest" in command),
+        typed={"none"} if typed is None else set(typed) or {"all"},
+    )
 
 
 def _python_package(root: Path) -> None:
     package = root / "packages/python"
-    for path in (
-        "pyproject.toml",
-        "src/sarj_python_lint/rules/one_rule.py",
-        "src/sarj_python_lint/rules/other_rule.py",
-        "src/sarj_python_lint/rules/_shared.py",
-        "tests/test_registry.py",
-        "tests/test_perf.py",
-        "tests/rules/test_one_rule.py",
-        "tests/rules/test_other_rule.py",
+    for path, content in (
+        ("pyproject.toml", '[project]\nversion = "1.0.0"\ndependencies = []\n'),
+        ("src/sarj_python_lint/__main__.py", "from sarj_python_lint.rules._engine import VALUE\n"),
+        ("src/sarj_python_lint/_rule_descriptors.py", ""),
+        ("src/sarj_python_lint/rules/one_rule.py", ""),
+        ("src/sarj_python_lint/rules/other_rule.py", "from sarj_python_lint.rules._shared import VALUE\n"),
+        ("src/sarj_python_lint/rules/_shared.py", ""),
+        ("src/sarj_python_lint/rules/_engine.py", ""),
+        ("tests/test_registry.py", ""),
+        ("tests/test_perf.py", ""),
+        ("tests/rules/test_one_rule.py", ""),
+        ("tests/rules/test_other_rule.py", ""),
     ):
         (package / path).parent.mkdir(parents=True, exist_ok=True)
-        (package / path).write_text(
-            '[project]\nversion = "1.0.0"\ndependencies = []\n' if path == "pyproject.toml" else ""
-        )
+        (package / path).write_text(content)
     git(root, "add", ".")
     git(root, "commit", "-qm", "package")
 
 
 _MATRIX = "-k not test_every_safe_fixer_preserves_unrelated_quoted_shadow_source"
-_FOCUSED = f"--dist worksteal {_MATRIX} tests/test_registry.py tests/rules/test_one_rule.py"
+_CROSS_CUTTING = f"--dist worksteal {_MATRIX} tests/test_registry.py"
 _FOCUSED_RULE = f"--dist worksteal {_MATRIX} or SARJ001 tests/test_registry.py tests/rules/test_one_rule.py"
+_BROAD = f"--dist worksteal {_MATRIX} --ignore=tests/test_perf.py"
 _COMPLETE = "--dist worksteal"
+_RULES = "src/sarj_python_lint/rules"
 
 
 @pytest.mark.parametrize(
-    ("changed", "content", "selection"),
+    ("changed", "content", "selection", "typed"),
     [
-        ("src/sarj_python_lint/rules/one_rule.py", 'class OneRule:\n    code = "SARJ001"\n', _FOCUSED_RULE),
-        ("pyproject.toml", '[project]\nversion = "1.1.0"\ndependencies = []\n', _FOCUSED),
-        ("pyproject.toml", '[project]\nversion = "1.0.0"\ndependencies = ["x"]\n', _COMPLETE),
-        ("src/sarj_python_lint/rules/_shared.py", "VALUE = 1\n", _COMPLETE),
-        ("tests/test_registry.py", "VALUE = 1\n", _COMPLETE),
+        (
+            f"{_RULES}/one_rule.py",
+            'class OneRule:\n    code: str = "SARJ001"\n',
+            _FOCUSED_RULE,
+            {f"{_RULES}/one_rule.py", "tests/rules/test_one_rule.py"},
+        ),
+        ("pyproject.toml", '[project]\nversion = "1.1.0"\ndependencies = []\n', _CROSS_CUTTING, {"none"}),
+        ("pyproject.toml", '[project]\nversion = "1.0.0"\ndependencies = ["x"]\n', _BROAD, {"all"}),
+        (
+            f"{_RULES}/_shared.py",
+            "VALUE = 1\n",
+            f"{_CROSS_CUTTING} tests/rules/test_other_rule.py",
+            {f"{_RULES}/_shared.py", f"{_RULES}/other_rule.py", "tests/rules/test_other_rule.py"},
+        ),
+        (f"{_RULES}/_engine.py", "VALUE = 1\n", _BROAD, {"all"}),
+        (
+            "src/sarj_python_lint/_rule_descriptors.py",
+            "VALUE = 1\n",
+            _CROSS_CUTTING,
+            {"src/sarj_python_lint/_rule_descriptors.py"},
+        ),
+        ("tests/test_registry.py", "VALUE = 1\n", _BROAD, {"all"}),
     ],
-    ids=["rule", "version-only", "dependency", "shared-helper", "shared-test"],
+    ids=["rule", "version-only", "dependency", "shared-helper", "engine-helper", "descriptors", "shared-test"],
 )
-def test_python_package_pull_requests_run_only_changed_rule_tests(
-    repository: Path, *, changed: str, content: str, selection: str
+def test_python_package_pull_requests_run_only_affected_tests(
+    repository: Path, *, changed: str, content: str, selection: str, typed: set[str]
 ) -> None:
     _python_package(repository)
-    (repository / "packages/python/src/sarj_python_lint/rules/one_rule.py").write_text("VALUE = 0\n")
     (repository / "packages/python" / changed).write_text(content)
     git(repository, "add", ".")
     git(repository, "commit", "-qm", "change")
-    command = _python_test_command(repository)
-    assert command == f"run --with pytest-xdist==3.8.0 pytest -q -n auto {selection}"
+    assert _python_test_command(repository) == _PythonChecks(
+        pytest=f"run --with pytest-xdist==3.8.0 pytest -q -n auto {selection}", typed=typed
+    )
 
 
 def test_python_package_pushes_run_the_complete_suite(repository: Path) -> None:
     _python_package(repository)
-    (repository / "packages/python/src/sarj_python_lint/rules/one_rule.py").write_text("VALUE = 1\n")
+    (repository / f"packages/python/{_RULES}/one_rule.py").write_text("VALUE = 1\n")
     git(repository, "commit", "-qam", "change")
-    assert _python_test_command(repository, event="push").endswith(_COMPLETE)
+    assert _python_test_command(repository, event="push") == _PythonChecks(
+        pytest=f"run --with pytest-xdist==3.8.0 pytest -q -n auto {_COMPLETE}", typed={"all"}
+    )
 
 
 def _select_scope(root: Path, *, event: str, base: str, head: str, certified: str) -> dict[str, str]:
