@@ -506,6 +506,7 @@
       "require-deletion-protection",
       "require-helm-chart-version",
       "require-https-proxy-tls-policy",
+      "require-kubernetes-image-digest",
       "require-load-balancing-scheme",
       "require-namespace-reference",
       "require-precise-variable-type",
@@ -1330,7 +1331,8 @@
       "SARJ255",
       "SARJ256",
       "SARJ257",
-      "SARJ258"
+      "SARJ258",
+      "SARJ259"
     ],
     "text": [
       "SARJ300",

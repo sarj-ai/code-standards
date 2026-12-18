@@ -52,6 +52,7 @@ from sarj_iac_lint.rules.require_computed_pod_template_annotations import Requir
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
 from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
 from sarj_iac_lint.rules.require_https_proxy_tls_policy import RequireHttpsProxyTlsPolicy
+from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernetesImageDigest
 from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireKubernetesImageDigest.id: RequireKubernetesImageDigest,
         NoUnrestrictedGlobalInternalLoadBalancer.id: NoUnrestrictedGlobalInternalLoadBalancer,
         RequireNamespaceReference.id: RequireNamespaceReference,
         NoNullableBooleanVariable.id: NoNullableBooleanVariable,
