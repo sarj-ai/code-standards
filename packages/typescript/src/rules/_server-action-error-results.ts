@@ -274,6 +274,7 @@ class ActionResults {
         const alias = binding(parent.id, this.#sourceCode);
         return alias !== null && constInitializer(alias) !== null && this.#closedError(alias, owner, visited);
       }
+      if (parent.type === "CallExpression" && this.#consoleDiagnostic(parent, value)) return true;
       return parent.type === "CallExpression" && !parent.optional && parent.arguments.length === 1 &&
         parent.arguments[0] === value && this.#helper(parent.callee) !== null;
     });
@@ -293,6 +294,20 @@ class ActionResults {
       !(parent.type === "CallExpression" && parent.callee === value) &&
       !(parent.type === "Property" && parentOf(parent)?.type === "ObjectPattern") && parent.type !== "ArrayPattern" &&
       parent.type !== "ForOfStatement" && parent.type !== "ForInStatement";
+  }
+
+  /** A standalone `console.error("literal", error)` statement on the unchanged ambient console. */
+  #consoleDiagnostic(call: ESTree.CallExpression, value: Node): boolean {
+    const [prefix, ...details] = call.arguments;
+    const callee = unwrapExpression(call.callee);
+    if (call.optional || parentOf(call)?.type !== "ExpressionStatement" || !details.some((argument) => argument === value) ||
+      prefix?.type !== "Literal" || typeof prefix.value !== "string" || prefix.value.includes("%") ||
+      callee.type !== "MemberExpression" || callee.optional || staticPropertyName(callee, this.#sourceCode) !== "error") return false;
+    const console = unwrapExpression(callee.object);
+    if (console.type !== "Identifier" || console.name !== "console") return false;
+    const variable = binding(console, this.#sourceCode);
+    return (variable === null || (variable.defs.length === 0 && stable(variable))) && nativeRuntimeUnchanged(this.#sourceCode, "console") &&
+      nativeRuntimeUnchanged(this.#sourceCode, "Error");
   }
 
   #nativeError(node: Node): boolean {
