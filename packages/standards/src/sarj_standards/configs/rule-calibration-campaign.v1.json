@@ -6238,6 +6238,18 @@
       "state": "pending",
       "evidence": "Seeded from merged consumer fixes that pinned tag-only images by digest in a typed Terraform Job and two Deployments, and in three LiveKit Deployments the same week. Pinned Checkov 3.4.14 CKV_K8S_43 reports typed Deployments and Pods but not kubernetes_job_v1, kubernetes_cron_job_v1 or kubernetes_manifest, and the consumer disables Checkov. Labeled pairs: 8 of 8 tag-only images report, including a registry port and an escaped interpolation; their digest-pinned fixes, digest-only, variable, lifecycle-ignored and Cloud Run near misses do not. Known misses: two kubernetes_manifest bodies and one interpolated tag. Consumer head: 0 findings in 370 Terraform files; a 2026-11 snapshot has 6, all later pinned. No other rule's findings changed, and warm runtime and peak memory over 689 files stayed within noise.",
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
+      "task": "rule-audit/python/require-bounded-fetchall",
+      "family": "python",
+      "ruleId": "require-bounded-fetchall",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/limit-requires-order-by",
+      "family": "python",
+      "ruleId": "limit-requires-order-by",
+      "state": "pending"
     }
   ]
 }

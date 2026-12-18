@@ -16,6 +16,7 @@ _CONTINUED_QUOTE = re.compile(r"[ \t\f\v]*(?:--[^\r\n]*)?[\r\n](?:[ \t\f\v\r\n]|
 POSTGRES_IDENTIFIER_CONTINUATION = r"[A-Za-z0-9_$\u0080-\U0010ffff]"
 POSTGRES_UNQUOTED_IDENTIFIER = rf"[A-Za-z_\u0080-\U0010ffff]{POSTGRES_IDENTIFIER_CONTINUATION}*"
 SQL_WHITESPACE = " \t\r\n\f\v"
+_HASH_OPERATORS = ("#>", "#-", "#=", "##")
 _IDENTIFIER_CONTINUATION = re.compile(POSTGRES_IDENTIFIER_CONTINUATION)
 _DOLLAR_DELIMITER = re.compile(r"\$(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z0-9_\u0080-\U0010ffff]*)?\$")
 
@@ -114,7 +115,9 @@ def _sql_noise_end(text: str, start: int, *, mask_dollar_quotes: bool) -> int | 
     ch = text[start]
     if ch in {"'", '"'}:
         return _quoted_sql_end(text, start)
-    if text.startswith("--", start) or (ch == "#" and (start == 0 or text[start - 1].isspace())):
+    if text.startswith("--", start) or (
+        ch == "#" and (start == 0 or text[start - 1].isspace()) and not text.startswith(_HASH_OPERATORS, start)
+    ):
         end = _SQL_LINE_END.search(text, start)
         return len(text) if end is None else end.start()
     if text.startswith("/*", start):

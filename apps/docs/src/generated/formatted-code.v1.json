@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f8342411f39f3d92cb0cad59173a73babeac1747e221ecfc1eaf7d313ff46590",
-  "cliSha256": "e27deca075d53ab878412d16d3109f7638e575f55d9ccc67033dca7e25a62a0a",
+  "catalogSha256": "b485dbc88f4e81c15450e0d4a9963c00f2f474989f330d274fd2a1caa4872b7e",
+  "cliSha256": "ec1693ad80c76347aaa070b83cf6974e5f94b17156441f7403f6225127395083",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -19712,6 +19712,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:limit-requires-order-by": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/task_store.py",
+              "source": "LATEST = \"SELECT id, title FROM task WHERE owner = %s ORDER BY id LIMIT 10\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "limit-with-order",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The LIMIT follows a deterministic order"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/task_store.py",
+              "source": "LATEST = \"SELECT id, title FROM task WHERE owner = %s LIMIT 10\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "limit-without-order",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A LIMIT picks an arbitrary row"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:merge-converging-adjacent-guards": {
       "examples": [
         {
@@ -36698,6 +36733,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Replay-named store callable omits duplicate behavior"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-bounded-fetchall": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/report_store.py",
+              "source": "async def list_reports(connection):\n    cursor = await connection.execute(\n        \"SELECT id, title FROM report WHERE status = %s\", (\"open\",)\n    )\n    return await cursor.fetchall()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/report_store.py",
+          "id": "fetches-the-whole-table",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Every row of a table is loaded"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/report_store.py",
+              "source": "async def list_reports(connection, after):\n    cursor = await connection.execute(\n        \"SELECT id, title FROM report WHERE id > %s ORDER BY id LIMIT 100\", (after,)\n    )\n    return await cursor.fetchall()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/report_store.py",
+          "id": "limit-bounds-the-read",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A LIMIT bounds the read"
         }
       ],
       "optionsSchemaSource": null
