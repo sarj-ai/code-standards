@@ -1318,7 +1318,7 @@ jobs:
   packages-complete:
     name: CI packages
     # Publication waits for this job. The minimum-runtime lane and CodeQL report in `CI complete`.
-    needs: [size, changes, bootstrap, bootstrap-portability, contracts, python, sql, iac, typescript, tsconfig, portability-smoke, mobile-kotlin-smoke, mobile-swift-smoke, static-analysis, package-tests, adoption-smoke, standards, gitleaks, dependency-review, scorecard, reuse]
+    needs: [size, changes, bootstrap, bootstrap-portability, contracts, python, sql, iac, typescript, tsconfig, portability-smoke, mobile-kotlin-smoke, mobile-swift-smoke, static-analysis, package-tests, adoption-smoke, gitleaks, dependency-review, scorecard, reuse]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1328,7 +1328,7 @@ jobs:
         with:
           egress-policy: audit
       - name: Require every selected runtime, package and security check
-        if: needs.changes.result != 'success' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        if: needs.changes.result != 'success' || contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (needs.changes.outputs.standards != 'false' && (needs.static-analysis.result != 'success' || needs.package-tests.result != 'success' || needs.adoption-smoke.result != 'success'))
         run: exit 1
 
   complete:
