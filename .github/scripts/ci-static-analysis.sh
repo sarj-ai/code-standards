@@ -11,8 +11,8 @@ run_check() {
 }
 if [[ "${STATIC_EVENT:-}" == pull_request && "${STATIC_BASE:-}" =~ ^[0-9a-f]{40}$ ]]; then
   changed=$(git diff --no-renames --name-only "$STATIC_BASE" HEAD --)
-  if [[ -n "$changed" ]] && ! grep -qvE '^packages/(python|sql|iac|typescript)/(src|tests)/.+\.(py|ts|json|md)$' <<<"$changed"; then
-    echo 'Standards lint, type and shell checks: skipped; only rule package sources changed, and their package jobs check them' >>"$GITHUB_STEP_SUMMARY"
+  if [[ -n "$changed" ]] && ! grep -qvE '^(packages/(python|sql|iac|typescript)/(src|tests)/.+\.(py|ts|json|md)|apps/docs/src/generated/[^/]+\.json|packages/standards/src/sarj_standards/(schemas|configs)/rule-[^/]+\.json|diagnostic-baseline\.json)$' <<<"$changed"; then
+    echo 'Standards lint, type and shell checks: skipped; only rule package sources and their generated artifacts changed, which these checks do not read' >>"$GITHUB_STEP_SUMMARY"
     exit 0
   fi
 fi
