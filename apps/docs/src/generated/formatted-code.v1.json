@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "1d586ff9f28492c7a92e2d6c9533aec41b48b8d0a917972fd13dfd88a1181518",
+  "catalogSha256": "634051afa1d9874df1d1bc7850bbe788dc4fd949dd338febd093d5bb53933d3c",
   "cliSha256": "84f7bc2141e55fc8286bcbecd38738a3acdfbda2a91e52dc2d5ad71849380503",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -16346,6 +16346,92 @@
     },
     "oxlint:prefer-total-union-record": {
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nconst LABELS: Readonly<Record<State, string>> = {\n  failed: \"Failed\",\n  passed: \"Passed\",\n};\nexport const label = (state: State) => LABELS[state];\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "complete-partial-record-after",
+          "outcome": "accept",
+          "scenarioId": "complete-partial-record",
+          "title": "Keep the total readonly record directly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nconst LABELS: Readonly<Partial<Record<State, string>>> = {\n  failed: \"Failed\",\n  passed: \"Passed\",\n};\nexport const label = (state: State) => LABELS[state];\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\";\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nconst LABELS: Readonly<Record<State, string>> = {\n  failed: \"Failed\",\n  passed: \"Passed\",\n};\nexport const label = (state: State) => LABELS[state];\n"
+            }
+          ],
+          "focusPath": "label.ts",
+          "id": "complete-partial-record-before",
+          "outcome": "reject",
+          "scenarioId": "complete-partial-record",
+          "title": "Unwrap Partial on a complete non-exported lookup table"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nconst LABELS: Record<State, string> = { failed: \"Failed\", passed: \"Passed\" };\nexport const label = (state: State) => LABELS[state];\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\";\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "label.ts",
+          "id": "complete-string-record-after",
+          "outcome": "accept",
+          "scenarioId": "complete-string-record",
+          "title": "Use the finite key union directly on the complete lookup table"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nconst LABELS: Record<string, string> = { failed: \"Failed\", passed: \"Passed\" };\nexport const label = (state: State) => LABELS[state];\n"
+            },
+            {
+              "path": "states.ts",
+              "source": "export type State = \"failed\" | \"passed\";\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "label.ts",
+              "source": "import type { State } from \"./states.js\";\nconst LABELS: Record<State, string> = { failed: \"Failed\", passed: \"Passed\" };\nexport const label = (state: State) => LABELS[state];\n"
+            }
+          ],
+          "focusPath": "label.ts",
+          "id": "complete-string-record-before",
+          "outcome": "reject",
+          "scenarioId": "complete-string-record",
+          "title": "Tighten a complete string-indexed lookup table to its key union"
+        },
         {
           "expectedCount": 0,
           "files": [
