@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b4ed24032cb6d4e1dac89ce37694d206318679ffdff33077f2e1d7d776e624c9",
+  "catalogSha256": "c43372b304f65c49a41226ce740c0180b6523b46fdc4a74c130ea3a65f363844",
   "cliSha256": "e27deca075d53ab878412d16d3109f7638e575f55d9ccc67033dca7e25a62a0a",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -2781,6 +2781,36 @@
     },
     "iac:require-bounded-terraform-version": {
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_version = \"~> 1.10\"\n  required_providers {\n    random = {\n      source  = \"hashicorp/random\"\n      version = \"~> 3.9\"\n    }\n  }\n}\nephemeral \"random_bytes\" \"key\" {\n  length = 32\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "at-feature-floor",
+          "outcome": "accept",
+          "scenarioId": "feature-floors",
+          "title": "Floors at the releases that added the used features"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "terraform {\n  required_version = \">= 1.9\"\n  required_providers {\n    random = {\n      source  = \"hashicorp/random\"\n      version = \"~> 3.7\"\n    }\n  }\n}\nephemeral \"random_bytes\" \"key\" {\n  length = 32\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "below-feature-floor",
+          "outcome": "reject",
+          "scenarioId": "feature-floors",
+          "title": "A floor below the release that added a used feature admits releases that reject it"
+        },
         {
           "expectedCount": 0,
           "files": [
