@@ -934,3 +934,43 @@ def test_pull_request_compares_from_its_merge_base_even_when_main_is_uncertified
 
     assert (outputs["test-event"], outputs["comparison-base"]) == ("pull_request", base)
     assert (outputs["python"], outputs["sql"], outputs["iac"]) == ("false", "false", "true")
+
+
+@pytest.mark.parametrize(
+    ("event", "path", "build"),
+    [
+        pytest.param("pull_request", "packages/python/src/sarj_python_lint/rules/rule.py", "false", id="rule"),
+        pytest.param("pull_request", "apps/docs/src/generated/formatted-code.v1.json", "false", id="generated"),
+        pytest.param("pull_request", "apps/docs/src/content/guide.mdx", "true", id="site-source"),
+        pytest.param("pull_request", ".github/workflows/ci.yml", "true", id="workflow"),
+        pytest.param("push", "packages/python/src/sarj_python_lint/rules/rule.py", "true", id="main-push"),
+    ],
+)
+def test_documentation_site_builds_when_a_pull_request_changes_site_sources(
+    repository: Path, event: str, path: str, build: str
+) -> None:
+    base = git(repository, "rev-parse", "HEAD")
+    (repository / path).parent.mkdir(parents=True, exist_ok=True)
+    (repository / path).write_text("changed\n")
+    git(repository, "add", path)
+    git(repository, "commit", "-qm", "change")
+    output = repository / "site-output"
+    environment = credential_free_environment()
+    environment.update(
+        {
+            "DOCS_SITE_EVENT": event,
+            "DOCS_SITE_BASE": base,
+            "DOCS_SITE_HEAD": git(repository, "rev-parse", "HEAD"),
+            "GITHUB_OUTPUT": str(output),
+        }
+    )
+    subprocess.run(
+        ("bash", str(SCRIPT.with_name("ci-docs-site-scope.sh"))),
+        cwd=repository,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert output.read_text() == f"build={build}\n"

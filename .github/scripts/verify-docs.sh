@@ -17,6 +17,10 @@ run_check() {
 run_check Examples npm run code-examples:check
 run_check Catalog npm run third-party-catalog:check
 run_check Routing npm run test:routing
+if [[ "${DOCS_SITE_BUILD:-true}" == false ]]; then
+  echo 'Docs site: skipped; no site source changed, so main pushes type-check and build it'
+  exit 0
+fi
 # Both checks read the prepared source. Oxlint ignores Astro's generated
 # .astro directory; neither check depends on the other's output.
 run_check Lint npm --ignore-scripts run lint &

@@ -1033,11 +1033,21 @@ jobs:
         run: |
           git fetch --no-tags origin "$BASE_SHA"
           uv run --project packages/standards --frozen --no-dev code-standards --root . check plugins/sarj-skills
+      - name: Decide whether the documentation site needs a build
+        id: site
+        if: needs.changes.outputs.reviewed-docs != 'true'
+        working-directory: .
+        env:
+          DOCS_SITE_EVENT: ${{ github.event_name }}
+          DOCS_SITE_BASE: ${{ github.event.pull_request.base.sha }}
+          DOCS_SITE_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/ci-docs-site-scope.sh
       - name: Verify source artifacts and build site
         if: needs.changes.outputs.reviewed-docs != 'true'
         working-directory: .
         env:
           WORKERS_CI_COMMIT_SHA: ${{ github.sha }}
+          DOCS_SITE_BUILD: ${{ steps.site.outputs.build }}
         run: make docs-check
       - name: Build fresh deployment from the reviewed source tree
         if: needs.changes.outputs.reviewed-docs == 'true'
@@ -1047,11 +1057,11 @@ jobs:
           REVIEWED_RUN: ${{ needs.changes.outputs.reviewed-run }}
         run: bash .github/scripts/ci-docs-reviewed-build.sh
       - name: Record the validated documentation tree
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.site.outputs.build != 'false'
         working-directory: .
         run: bash .github/scripts/ci-record-analysis.sh docs "$RUNNER_TEMP/reviewed-docs"
       - name: Keep immutable reviewed documentation proof
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.site.outputs.build != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reviewed-docs-${{ github.run_attempt }}
