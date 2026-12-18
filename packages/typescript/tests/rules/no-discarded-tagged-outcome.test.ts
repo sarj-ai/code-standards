@@ -67,6 +67,6 @@ ruleTester().run("no-discarded-tagged-outcome", rule, {
 ],
 });
 
-it("executes the documented examples", async () => {
+it("executes the documented examples (probe)", async () => {
   await expect(verifyRuleExamples(RULES["no-discarded-tagged-outcome"])).resolves.toBeGreaterThan(0);
 });
