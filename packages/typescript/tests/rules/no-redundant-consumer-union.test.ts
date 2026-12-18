@@ -18,7 +18,7 @@ const MERGED_OPTIONAL_SOURCE = "export {};\ninterface Name {readonly name: strin
 
 TESTER.run("no-redundant-consumer-union mutual optional surfaces", rule, typed({
   valid: [
-    {name: "mixed exported and local fragments cannot establish one binding", filename: "probe.tsx",
+    {name: "probe: mixed exported and local fragments cannot establish one binding", filename: "probe.tsx",
       code: MERGED_OPTIONAL_SOURCE.replace("interface Full {readonly note?: string}", "export interface Full {readonly name: number; readonly note?: string}")},
     {name: "same-source-global-contract-unsupported", filename: "probe.tsx", code: "export {};\ndeclare global {interface __Pass05GlobalName {readonly name: string}}\ninterface Full extends __Pass05GlobalName {readonly email?: string}\nexport type KeptFull = Full;\nconst input = {name: 'Ada', email: 42};\nfunction label(p: Full | __Pass05GlobalName): string {return p.name;}\nlabel(input);\n"},
     {name: "defaulted-generic-alias-unsupported", filename: "probe.tsx", code: "export {};\ninterface Name {readonly name: string}\ntype Full<_Unused = unknown> = {readonly name: string; readonly email?: string};\nexport type KeptFull = Full;\nconst input = {name: 'Ada', email: 42};\nfunction label(p: Full | Name): string {return p.name;}\nlabel(input);\n"},
