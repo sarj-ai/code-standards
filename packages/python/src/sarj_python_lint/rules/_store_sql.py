@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 _HOLE = "__sarj_store_sql_hole__"
 _FORMAT_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
-_MAX_RECOVERY_DEPTH = 8
+_MAX_RECOVERY_DEPTZ = 8
 _MAX_APPEND_VARIANTS = 16
 
 
@@ -273,7 +273,7 @@ def _literal_append(
 
 def _query_origin(expression: ast.expr, context: PythonFileContext) -> ast.expr:
     seen: set[int] = set()
-    while id(expression) not in seen and len(seen) < _MAX_RECOVERY_DEPTH:
+    while id(expression) not in seen and len(seen) < _MAX_RECOVERY_DEPTZ:
         seen.add(id(expression))
         if isinstance(expression, ast.Name):
             value = _bound_value(expression, context)
@@ -320,7 +320,7 @@ def sql_children(node: exp.Expr, key: str) -> tuple[exp.Expr, ...]:
 
 
 def _query_text(expression: ast.expr, context: PythonFileContext, *, seen: frozenset[int]) -> str | None:
-    if id(expression) in seen or len(seen) >= _MAX_RECOVERY_DEPTH:
+    if id(expression) in seen or len(seen) >= _MAX_RECOVERY_DEPTZ:
         return None
     seen |= {id(expression)}
     if (literal := sql_string_value(expression, interpolation_placeholder=_HOLE)) is not None:
