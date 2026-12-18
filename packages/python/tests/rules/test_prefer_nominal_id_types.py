@@ -2084,3 +2084,88 @@ def test_field_consensus_precedence_and_parallel_analysis(tmp_path: Path) -> Non
     assert {
         (item.line, item.code, item.severity) for item in analyze(rules, paths, jobs=2) if item.path == focus
     } == expected
+
+
+def test_plural_project_nominal_parameter_warns_and_preserves_carriers(tmp_path: Path) -> None:
+    files = {
+        "app/ids.py": (
+            "from typing import Annotated, NewType\n"
+            "from pydantic import AfterValidator\n"
+            "SipTrunkId = NewType('SipTrunkId', str)\n"
+            "KamailioGroupId = NewType('KamailioGroupId', int)\n"
+            "ValidatedTrunkId = Annotated[str, AfterValidator(str.strip)]\n"
+        ),
+        "app/usage.py": (
+            "from pydantic import BaseModel\n"
+            "from app.ids import KamailioGroupId, SipTrunkId, ValidatedTrunkId\n"
+            "class Routing(BaseModel):\n"
+            "    trunk_id: SipTrunkId\n"
+            "    group_id: KamailioGroupId\n"
+            "    validated_id: ValidatedTrunkId\n"
+        ),
+        "app/service.py": (
+            "from collections.abc import Sequence\n"
+            "from app.ids import KamailioGroupId, SipTrunkId\n"
+            "def load_raw(trunk_ids: Sequence[str]) -> None: ...\n"
+            "def load_opt(group_ids: list[int] | None = None) -> None: ...\n"
+            "def load_typed(trunk_ids: Sequence[SipTrunkId], group_ids: list[KamailioGroupId] | None = None) -> None: ...\n"
+            "def wrong_carrier(trunk_ids: list[int], group_ids: list[str]) -> None: ...\n"
+            "def nested(trunk_ids: list[list[str]]) -> None: ...\n"
+            "def validated(validated_ids: list[str]) -> None: ...\n"
+            "def operational(request_ids: list[str]) -> None: ...\n"
+        ),
+    }
+    findings = _indexed_check(tmp_path, files, "app/service.py", every=True)
+    assert [(item.line, item.severity) for item in findings] == [
+        (3, Severity.WARNING),
+        (4, Severity.WARNING),
+    ]
+    assert "`SipTrunkId`" in findings[0].message
+    assert "`KamailioGroupId`" in findings[1].message
+
+
+@pytest.mark.parametrize(
+    ("kind", "field_line", "expected"),
+    [
+        ("pydantic", "trunk_ids: list[str]", 1),
+        ("pydantic", "trunk_ids: tuple[str, ...] | None = None", 1),
+        ("dataclass", "trunk_ids: frozenset[str]", 1),
+        ("named-tuple", "trunk_ids: tuple[str, ...]", 1),
+        ("typed-dict", "trunk_ids: NotRequired[list[str]]", 1),
+        ("pydantic", "trunk_ids: list[SipTrunkId]", 0),
+        ("pydantic", "trunk_ids: list[int]", 0),
+        ("pydantic", "trunk_ids: list[str]  # sarj-noqa: SARJ093 -- legacy payload", 0),
+    ],
+)
+def test_plural_project_nominal_record_field_warns(tmp_path: Path, kind: str, field_line: str, expected: int) -> None:
+    files = {
+        "app/ids.py": "from typing import NewType\nSipTrunkId = NewType('SipTrunkId', str)\n",
+        "app/usage.py": (
+            "from pydantic import BaseModel\n"
+            "from app.ids import SipTrunkId\n"
+            "class Routing(BaseModel):\n"
+            "    trunk_id: SipTrunkId\n"
+        ),
+        "app/message.py": (
+            "from typing import NotRequired\nfrom app.ids import SipTrunkId\n" + _RECORDS[kind] + f"    {field_line}\n"
+        ),
+    }
+    findings = _indexed_check(tmp_path, files, "app/message.py", every=True)
+    assert [(item.severity, "`SipTrunkId`" in item.message) for item in findings] == [
+        (Severity.WARNING, True)
+    ] * expected
+
+
+@pytest.mark.parametrize("focus", ["tools/message.py", "scripts/message.py", "tests/test_message.py"])
+def test_plural_project_nominal_skips_non_production_paths(tmp_path: Path, focus: str) -> None:
+    files = {
+        "app/ids.py": "from typing import NewType\nSipTrunkId = NewType('SipTrunkId', str)\n",
+        "app/usage.py": (
+            "from pydantic import BaseModel\n"
+            "from app.ids import SipTrunkId\n"
+            "class Routing(BaseModel):\n"
+            "    trunk_id: SipTrunkId\n"
+        ),
+        focus: _RECORDS["pydantic"] + "    trunk_ids: list[str]\n",
+    }
+    assert _indexed_check(tmp_path, files, focus, every=True) == []
