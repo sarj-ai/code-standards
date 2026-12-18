@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
+from sarj_iac_lint._hcl import conditional_branches, literal_string, object_members, tokens
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -13,14 +14,19 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import balanced_blocks, expand_locals, local_collections
+from sarj_iac_lint.rules._literal_policy import (
+    balanced_blocks,
+    expand_locals,
+    local_collections,
+    resolve_local_tokens,
+)
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from pathlib import Path
 
-    from sarj_iac_lint._hcl import Attribute, Block
+    from sarj_iac_lint._hcl import Block
 
 _LIMIT_SECONDS: Final = 25 * 3600
 _MIN_INTERVAL_SECONDS: Final = 300
@@ -28,7 +34,7 @@ _UNITS: Final = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86_400, "w": 604_
 _DURATION: Final = r"(?:\d+(?:ms|[smhdwy]))+"
 _RANGE = re.compile(rf"\[\s*({_DURATION})\s*(?::[^\]]*)?\]")
 _EACH_VALUE = re.compile(r"\$\{\s*each\.value\.(\w+)\s*\}")
-_LOCAL_NAME = re.compile(r"\blocal\.(\w+)")
+_EACH_FIELD = re.compile(r"each\.value\.(\w+)")
 
 
 def _policy(condition: str) -> dict[str, str]:
@@ -62,11 +68,14 @@ class NoRetestOnLongPromqlLookback(Rule):
         limitations=(
             "Only the `query` of `condition_prometheus_query_language` blocks inside `google_monitoring_alert_policy` resources in .tf files is checked.",
             (
-                "A range is read from the query text, a local of the same file that the query interpolates, or an "
-                "`each.value` field taken from the locals that the resource's `for_each` names; the largest value "
-                "found is used."
+                "A range is read from the query text or a local of the same file that the query interpolates. When "
+                "`for_each` names a same-file local object of objects, each `each.value` field is read from the "
+                "same member, and every member is checked."
             ),
-            "Only literal `duration` and `evaluation_interval` values are compared; references are not followed.",
+            (
+                "Only literal `duration` and `evaluation_interval` values, directly or through such an `each.value` "
+                "field, are compared; other references are not followed."
+            ),
         ),
         examples={
             "retest-window": RuleExample(
@@ -111,7 +120,7 @@ class NoRetestOnLongPromqlLookback(Rule):
             for resource in top
             if resource.type == "resource" and resource.labels[:1] == ("google_monitoring_alert_policy",)
             for condition in _conditions(resource)
-            if _rejected(condition, _each_values(resource, locals_by_name), locals_by_name)
+            if any(_rejected(condition, member, locals_by_name) for member in _members(resource, locals_by_name))
         ]
 
 
@@ -126,38 +135,50 @@ def _conditions(block: Block) -> Iterator[Block]:
             yield from _conditions(child)
 
 
-def _each_values(resource: Block, local_values: Mapping[str, str]) -> str:
-    for_each = resource.attribute("for_each")
-    if for_each is None:
-        return ""
-    return "\n".join(local_values.get(match[1], "") for match in _LOCAL_NAME.finditer(for_each.value))
+def _members(resource: Block, local_values: Mapping[str, str]) -> tuple[Mapping[str, tuple[str, ...]], ...]:
+    if (for_each := resource.attribute("for_each")) is None:
+        return ({},)
+    parts = tokens(for_each.value)
+    members: list[Mapping[str, tuple[str, ...]]] = []
+    for branch in conditional_branches(parts) or (parts,):
+        resolved = resolve_local_tokens(branch, local_values)
+        collection = None if resolved is None else object_members(resolved)
+        if collection is None:
+            return ({},)
+        for value in collection.values():
+            if (fields := object_members(value)) is None:
+                return ({},)
+            members.append(fields)
+    return tuple(members) or ({},)
 
 
-def _rejected(condition: Block, each_values: str, local_values: Mapping[str, str]) -> bool:
-    if (query := condition.attribute("query")) is None:
+def _rejected(condition: Block, member: Mapping[str, tuple[str, ...]], local_values: Mapping[str, str]) -> bool:
+    if (query := _bound(condition, "query", member)) is None:
         return False
     expanded = _EACH_VALUE.sub(
-        lambda match: _largest_field(each_values, match[1]), expand_locals(query.value, local_values)
+        lambda match: literal_string(" ".join(member.get(match[1], ()))) or match[0],
+        expand_locals(query, local_values),
     )
     if max((_seconds(match[1]) for match in _RANGE.finditer(expanded)), default=0) <= _LIMIT_SECONDS:
         return False
-    duration = _literal_seconds(condition.attribute("duration"))
-    interval = _literal_seconds(condition.attribute("evaluation_interval"))
+    duration = _literal_seconds(_bound(condition, "duration", member))
+    interval = _literal_seconds(_bound(condition, "evaluation_interval", member))
     return bool(duration) or (interval is not None and interval < _MIN_INTERVAL_SECONDS)
 
 
-def _largest_field(text: str, field: str) -> str:
-    return max(
-        (match[1] for match in re.finditer(rf'\b{re.escape(field)}\s*=\s*"({_DURATION})"', text)),
-        key=_seconds,
-        default=field,
-    )
-
-
-def _literal_seconds(attribute: Attribute | None) -> float | None:
-    if attribute is None or re.fullmatch(rf'"{_DURATION}"', attribute.value.strip()) is None:
+def _bound(condition: Block, name: str, member: Mapping[str, tuple[str, ...]]) -> str | None:
+    if (attribute := condition.attribute(name)) is None:
         return None
-    return _seconds(attribute.value)
+    value = attribute.value.strip()
+    if (match := _EACH_FIELD.fullmatch(value)) is None:
+        return value
+    return " ".join(member[match[1]]) if match[1] in member else None
+
+
+def _literal_seconds(value: str | None) -> float | None:
+    if value is None or re.fullmatch(rf'"{_DURATION}"', value) is None:
+        return None
+    return _seconds(value)
 
 
 def _seconds(text: str) -> float:
