@@ -122,7 +122,7 @@ class NoDiscardedTaggedOutcome(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Blocking review policy for standalone synchronous calls and directly awaited async calls to stable source-visible module functions and method calls on annotated receivers (self.<attr>, parameters, annotated locals, or self) whose type resolves through the project index to a first-party class or Protocol. The return must resolve to at least two direct Pydantic, dataclass or required TypedDict variants sharing a string or Boolean Literal discriminator with disjoint values. No name such as Result or Error establishes proof.",
+            "Blocking review policy for standalone synchronous calls and directly awaited async calls to stable source-visible module functions and method calls on annotated receivers (self.<attr>, parameters, annotated locals, a name a for loop unpacks from a local or parameter annotated as list[tuple[...]] with matching arity, or self) whose type resolves through the project index to a first-party class or Protocol. The return must resolve to at least two direct Pydantic, dataclass or required TypedDict variants sharing a string or Boolean Literal discriminator with disjoint values. No name such as Result or Error establishes proof.",
             "Module-local and prepared-project absolute imports, quoted bare aliases and PEP 604 returns, unquoted typing.Union and Annotated, and bounded type aliases are supported. Simple same-module callable assignment aliases are followed only through unique, earlier bindings with no escapes or mutations. Method checks accept undecorated methods as well as @abstractmethod, @override and @final, and exclude test paths. Ordinary PEP 695 function parameters and explicitly specialized records/aliases are supported when tags and variant identities are independent of payload parameters. Parameter-dependent variants/tags, bounded/defaulted/variadic parameters, incorrect arity, quoted typing-wrapper combinations, unresolved or third-party receivers, arbitrarily decorated functions or methods, re-exports, optional/scalar branches, dynamic namespaces, rebound or escaped callable identities, generator functions and unsupported annotations abstain.",
             "Named assignments, returned, passed or conditionally consumed results are preserved. A direct assignment to the single underscore target is an explicit discard and is reviewed. An unawaited async call belongs to coroutine checks. Direct class-body execution, generated sources and opaque providers are excluded. Assignment aliases of imported functions, callbacks, factories and forward alias declarations remain outside the proof. This rule identifies discarding; it does not prove that an assignment handles every variant or infer expected failure from a record name.",
             "String or Boolean Literal tags must be direct instance fields on every variant and retain their original class-scope binding. Existing Boolean wire discriminators remain valid; the analyzer does not rename tags or impose Success/Error class names. Quoted field tags remain outside the proof; quoted module return annotations retain their source declaration anchor. Dynamic fields, optional TypedDict fields, other tag types, computed Literal values and multi-field discriminator hierarchies are not inferred. A discriminator does not prove JSON serialization for arbitrary payloads. No automatic rewrite changes call behavior or error handling.",
@@ -323,7 +323,9 @@ class _OutcomeCalls:
                 annotation = _class_attribute_annotation(enclosing, attr_name)
                 return self._resolve_class_annotation(annotation, enclosing) if annotation is not None else None
             case ast.Name(id=var_name):
-                annotation = _variable_annotation(var_name, receiver, self.context)
+                annotation = _variable_annotation(var_name, receiver, self.context) or _loop_item_annotation(
+                    var_name, receiver, self.context
+                )
                 return self._resolve_class_annotation(annotation, receiver) if annotation is not None else None
             case _:
                 return None
@@ -879,6 +881,75 @@ def _variable_annotation(name: str, anchor: ast.Name, context: PythonFileContext
         case _:
             pass
     return None
+
+
+def _loop_item_annotation(name: str, anchor: ast.Name, context: PythonFileContext) -> ast.expr | None:
+    loop = _binding_loop(name, anchor, context)
+    if loop is None or not isinstance(loop.target, ast.Tuple) or not isinstance(loop.iter, ast.Name):
+        return None
+    positions = [index for index, item in enumerate(loop.target.elts) if isinstance(item, ast.Name) and item.id == name]
+    if len(positions) != 1 or not all(isinstance(item, ast.Name) for item in loop.target.elts):
+        return None
+    target = loop.target.elts[positions[0]]
+    writes = context.runtime_bindings.lookup(context.binding_inventory.scope(loop), name)
+    if (
+        writes is None
+        or target not in writes
+        or name in context.binding_inventory.mutated
+        or any(write is not target and _within(write, loop, context) for write in writes)
+    ):
+        return None
+    items = _builtin_list_of_tuple(
+        context.annotation_semantics.parse(_variable_annotation(loop.iter.id, loop.iter, context)), loop.iter, context
+    )
+    return items[positions[0]] if items is not None and len(items) == len(loop.target.elts) else None
+
+
+def _binding_loop(name: str, anchor: ast.Name, context: PythonFileContext) -> ast.For | None:
+    scope = context.binding_inventory.scope(anchor)
+    current: ast.AST = anchor
+    while (parent := context.parents.get(current)) is not None and parent is not scope:
+        if (
+            isinstance(parent, ast.For)
+            and current in parent.body
+            and any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(parent.target))
+        ):
+            return parent
+        current = parent
+    return None
+
+
+def _within(node: ast.AST, ancestor: ast.AST, context: PythonFileContext) -> bool:
+    current: ast.AST | None = node
+    while current is not None:
+        if current is ancestor:
+            return True
+        current = context.parents.get(current)
+    return False
+
+
+def _builtin_list_of_tuple(
+    annotation: ast.expr | None, anchor: ast.AST, context: PythonFileContext
+) -> list[ast.expr] | None:
+    match annotation:
+        case ast.Subscript(
+            value=ast.Name(id="list"), slice=ast.Subscript(value=ast.Name(id="tuple"), slice=ast.Tuple(elts=items))
+        ) if all(_builtin(builtin, anchor, context) for builtin in ("list", "tuple")) and not any(
+            isinstance(item, ast.Starred) or (isinstance(item, ast.Constant) and item.value is Ellipsis)
+            for item in items
+        ):
+            return items
+        case _:
+            return None
+
+
+def _builtin(name: str, anchor: ast.AST, context: PythonFileContext) -> bool:
+    provenance = context.static_resource_provenance
+    return (
+        context.imports.builtin_is_unshadowed(name)
+        and provenance.binding(name, anchor) is None
+        and provenance.builtin_namespace_untouched
+    )
 
 
 def _unwrap_receiver_annotation(node: ast.expr, context: PythonFileContext, anchor: ast.AST) -> ast.expr:
