@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "634051afa1d9874df1d1bc7850bbe788dc4fd949dd338febd093d5bb53933d3c",
+  "catalogSha256": "e41b13dbe8f0f7e06613f23f718220c6dfac6c0dfff3091743c12f797057cc6b",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -24893,7 +24893,12 @@
               "source": "from pydantic import BaseModel, Field\n\n\nclass Greeting(BaseModel):\n    text: str = Field(json_schema_extra={\"examples\": [\"hello\"]})\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel, Field\n\n\nclass Greeting(BaseModel):\n    text: str = Field(examples=[\"hello\"])\n"
+            }
+          ],
           "focusPath": "app/models.py",
           "id": "examples-in-schema-extra",
           "outcome": "reject",
