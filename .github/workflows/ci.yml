@@ -424,17 +424,14 @@ jobs:
         if: needs.changes.outputs.typescript != 'false'
       # Static analysis uses the canonical development runtime. Build, tests,
       # and packed-artifact verification still exercise each matrix runtime.
-      - if: needs.changes.outputs.typescript != 'false' && matrix.node == '24'
-        run: npm run lint
-      - if: needs.changes.outputs.typescript != 'false' && matrix.node == '24'
-        run: npm run typecheck
-      - name: Run affected typescript plugin tests (complete on pushes, shared changes and audits)
+      - name: Run affected typescript plugin tests (complete on pushes, shared changes and audits), beside lint and typecheck on Node 24
         if: needs.changes.outputs.typescript != 'false'
         env:
           TS_TEST_EVENT: ${{ needs.changes.outputs.test-event }}
           TS_TEST_BASE: ${{ needs.changes.outputs.comparison-base }}
           TS_TEST_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: bash ../../.github/scripts/ci-typescript-tests.sh "$TS_TEST_EVENT" "$TS_TEST_BASE" "$TS_TEST_HEAD"
+          TS_TEST_SCRIPT: ${{ matrix.node == '24' && 'ci-typescript-checks.sh' || 'ci-typescript-tests.sh' }}
+        run: bash "../../.github/scripts/$TS_TEST_SCRIPT" "$TS_TEST_EVENT" "$TS_TEST_BASE" "$TS_TEST_HEAD"
       - name: Pack and verify the publishable artifact
         if: needs.changes.outputs.typescript != 'false'
         run: uv run --project ../standards --frozen code-standards --root ../.. maintain release typescript pack --output "$RUNNER_TEMP/npm-artifacts"
