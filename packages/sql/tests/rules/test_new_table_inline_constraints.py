@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -7,6 +8,8 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_sql_lint.__main__ import analyze, main
+from sarj_sql_lint._postgres import parse_postgres
+from sarj_sql_lint.autofix import fix_source
 from sarj_sql_lint.rule_base import DefaultLevel
 from sarj_sql_lint.rules.add_constraint_requires_not_valid import AddConstraintRequiresNotValid
 from sarj_sql_lint.rules.new_table_inline_constraints import NewTableInlineConstraints
@@ -33,8 +36,15 @@ def _check(source: str, path: Path = P) -> list[Diagnostic]:
     return NewTableInlineConstraints().check(path, source)
 
 
+def _fix(source: str, path: Path = P) -> str:
+    return fix_source(path, source, rule_ids=[NewTableInlineConstraints.id])
+
+
 def test_documented_examples() -> None:
-    verify_native_rule(NewTableInlineConstraints, analyze)
+    def fix(_root: Path, path: Path, source: str) -> str:
+        return fix_source(path, source, rule_ids=(NewTableInlineConstraints.id,))
+
+    verify_native_rule(NewTableInlineConstraints, analyze, fix=fix)
 
 
 @pytest.mark.parametrize(
@@ -394,3 +404,288 @@ def test_error_exit_and_exact_code_suppression(tmp_path: Path) -> None:
         source + " -- sarj-noqa: SARJ121 -- existing catalog compatibility requires the separate statement\n"
     )
     assert main(["check", "--rule", NewTableInlineConstraints.id, str(target)]) == 0
+
+
+@pytest.mark.parametrize(
+    ("action", "expected_constraint"),
+    [
+        ("ADD PRIMARY KEY (id)", "PRIMARY KEY (id)"),
+        ("ADD CONSTRAINT child_pkey PRIMARY KEY (id)", "CONSTRAINT child_pkey PRIMARY KEY (id)"),
+        ("ADD UNIQUE (email)", "UNIQUE (email)"),
+        ("ADD CONSTRAINT child_unique UNIQUE (parent_id, email)", "CONSTRAINT child_unique UNIQUE (parent_id, email)"),
+        ("ADD UNIQUE NULLS NOT DISTINCT (email)", "UNIQUE NULLS NOT DISTINCT (email)"),
+        ("ADD CONSTRAINT positive CHECK (id > 0)", "CONSTRAINT positive CHECK (id > 0)"),
+        ("ADD CHECK (id > 0)", "CHECK (id > 0)"),
+        (
+            "ADD CONSTRAINT parent_fk FOREIGN KEY (parent_id) REFERENCES parent(id) ON DELETE CASCADE",
+            "CONSTRAINT parent_fk FOREIGN KEY (parent_id) REFERENCES parent(id) ON DELETE CASCADE",
+        ),
+        ("ADD FOREIGN KEY (parent_id) REFERENCES parent", "FOREIGN KEY (parent_id) REFERENCES parent"),
+        (
+            "ADD PRIMARY KEY (id) DEFERRABLE INITIALLY DEFERRED",
+            "PRIMARY KEY (id) DEFERRABLE INITIALLY DEFERRED",
+        ),
+    ],
+)
+def test_autofix_inlines_adjacent_single_action_constraints(action: str, expected_constraint: str) -> None:
+    source = _CREATE + f"ALTER TABLE child {action};\n"
+    expected = f"CREATE TABLE child (id BIGINT, parent_id BIGINT, email TEXT,\n    {expected_constraint});\n"
+    fixed = _fix(source)
+    assert fixed == expected
+    assert parse_postgres(fixed)
+    assert _check(fixed) == []
+    assert _fix(fixed) == fixed
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            (
+                "CREATE TABLE invite (id UUID, email TEXT);\n"
+                "ALTER TABLE invite ADD CONSTRAINT invite_pkey PRIMARY KEY (id);\n"
+            ),
+            "CREATE TABLE invite (id UUID, email TEXT,\n    CONSTRAINT invite_pkey PRIMARY KEY (id));\n",
+        ),
+        (
+            "CREATE TABLE child (id BIGINT); ALTER TABLE child ADD PRIMARY KEY (id);",
+            "CREATE TABLE child (id BIGINT, PRIMARY KEY (id));",
+        ),
+        (
+            "CREATE TABLE child (id BIGINT);\n  ALTER TABLE child ADD PRIMARY KEY (id);\n",
+            "CREATE TABLE child (id BIGINT,\n  PRIMARY KEY (id));\n",
+        ),
+        (
+            "CREATE TABLE child (\n    id BIGINT,\n    email TEXT\n);\nALTER TABLE child ADD PRIMARY KEY (id);\n",
+            "CREATE TABLE child (\n    id BIGINT,\n    email TEXT\n,\n    PRIMARY KEY (id));\n",
+        ),
+        (
+            "CREATE TABLE child (id BIGINT);\nALTER TABLE child\n    ADD CONSTRAINT child_pkey PRIMARY KEY (id);\n",
+            "CREATE TABLE child (id BIGINT,\n\n    CONSTRAINT child_pkey PRIMARY KEY (id));\n",
+        ),
+        (
+            "CREATE TABLE child (id BIGINT);\n-- enforce primary key\nALTER TABLE child ADD PRIMARY KEY (id);\n",
+            "CREATE TABLE child (id BIGINT,\n-- enforce primary key\n    PRIMARY KEY (id));\n",
+        ),
+        (
+            (
+                'CREATE TEMP TABLE "tenant.name"."child;archive" (id BIGINT);\n'
+                'ALTER TABLE "tenant.name"."child;archive" ADD PRIMARY KEY (id);\n'
+            ),
+            'CREATE TEMP TABLE "tenant.name"."child;archive" (id BIGINT,\n    PRIMARY KEY (id));\n',
+        ),
+        (
+            'CREATE TABLE "only" (id BIGINT);\nALTER TABLE "only" ADD PRIMARY KEY (id);\n',
+            'CREATE TABLE "only" (id BIGINT,\n    PRIMARY KEY (id));\n',
+        ),
+    ],
+)
+def test_autofix_handles_formatting_comments_and_identifiers(source: str, expected: str) -> None:
+    assert len(_check(source)) == 1
+    fixed = _fix(source)
+    assert fixed == expected
+    assert parse_postgres(fixed)
+    assert _check(fixed) == []
+    assert _fix(fixed) == fixed
+
+
+def test_autofix_inlines_chained_and_multiple_tables_in_one_file() -> None:
+    source = (
+        "CREATE TABLE parent (id BIGINT, code TEXT);\n"
+        "ALTER TABLE parent ADD CONSTRAINT parent_pkey PRIMARY KEY (id);\n"
+        "ALTER TABLE parent ADD CONSTRAINT parent_code_key UNIQUE (code);\n"
+        "CREATE TABLE child (id BIGINT, parent_id BIGINT);\n"
+        "ALTER TABLE child ADD PRIMARY KEY (id);\n"
+        "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES parent(id);\n"
+        "ALTER TABLE child ADD CHECK (id > 0);\n"
+    )
+    expected = (
+        "CREATE TABLE parent (id BIGINT, code TEXT,\n"
+        "    CONSTRAINT parent_pkey PRIMARY KEY (id),\n"
+        "    CONSTRAINT parent_code_key UNIQUE (code));\n"
+        "CREATE TABLE child (id BIGINT, parent_id BIGINT,\n"
+        "    PRIMARY KEY (id),\n"
+        "    FOREIGN KEY (parent_id) REFERENCES parent(id),\n"
+        "    CHECK (id > 0));\n"
+    )
+    assert len(_check(source)) == 5
+    fixed = _fix(source)
+    assert fixed == expected
+    assert parse_postgres(fixed)
+    assert _check(fixed) == []
+    assert _fix(fixed) == fixed
+
+
+def test_autofix_converges_self_referential_foreign_key_after_primary_key() -> None:
+    source = (
+        "CREATE TABLE child (id BIGINT, parent_id BIGINT);\n"
+        "ALTER TABLE child ADD PRIMARY KEY (id);\n"
+        "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES child(id);\n"
+    )
+    expected = (
+        "CREATE TABLE child (id BIGINT, parent_id BIGINT,\n"
+        "    PRIMARY KEY (id),\n"
+        "    FOREIGN KEY (parent_id) REFERENCES child(id));\n"
+    )
+    fixed = _fix(source)
+    assert fixed == expected
+    assert parse_postgres(fixed)
+    assert _check(fixed) == []
+    assert _fix(fixed) == fixed
+
+
+@pytest.mark.parametrize(
+    ("ending", "separator"),
+    list(itertools.product(["\n", "\r\n", "\r"], ["\u2028", "\u2029", "\x85", "\f"])),
+)
+def test_autofix_preserves_line_endings_and_unicode_physical_separators(ending: str, separator: str) -> None:
+    source = (
+        f"CREATE TABLE invite (id BIGINT, label TEXT DEFAULT 'a{separator}b');{ending}"
+        f"ALTER TABLE invite ADD CHECK (label <> 'c{separator}d');{ending}"
+    )
+    expected = (
+        f"CREATE TABLE invite (id BIGINT, label TEXT DEFAULT 'a{separator}b',{ending}"
+        f"    CHECK (label <> 'c{separator}d'));{ending}"
+    )
+    assert len(_check(source)) == 1
+    fixed = _fix(source)
+    assert fixed == expected
+    assert parse_postgres(fixed)
+    assert _check(fixed) == []
+    assert _fix(fixed) == fixed
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _CREATE + "CREATE UNIQUE INDEX child_email_key ON child (email);\n",
+            id="create-unique-index",
+        ),
+        pytest.param(
+            _CREATE + "SET LOCAL lock_timeout = '5s';\nALTER TABLE child ADD PRIMARY KEY (id);\n",
+            id="non-adjacent-timeout",
+        ),
+        pytest.param(
+            _CREATE + "CREATE INDEX child_email ON child (email);\nALTER TABLE child ADD PRIMARY KEY (id);\n",
+            id="non-adjacent-index",
+        ),
+        pytest.param(
+            _CREATE + ";\nALTER TABLE child ADD PRIMARY KEY (id);\n",
+            id="non-adjacent-empty-statement",
+        ),
+        pytest.param(
+            _CREATE + "ALTER TABLE ONLY child ADD PRIMARY KEY (id);\n",
+            id="alter-only",
+        ),
+        pytest.param(
+            _CREATE + "ALTER TABLE IF EXISTS child ADD PRIMARY KEY (id);\n",
+            id="alter-if-exists",
+        ),
+        pytest.param(
+            _CREATE + "ALTER TABLE child * ADD PRIMARY KEY (id);\n",
+            id="alter-descendants",
+        ),
+        pytest.param(
+            _CREATE + "ALTER TABLE child ADD CONSTRAINT positive CHECK (id > 0), ADD UNIQUE (email);\n",
+            id="multi-action-alter",
+        ),
+        pytest.param(
+            "CREATE TABLE child (id BIGINT) /* close */ ;\nALTER TABLE child ADD PRIMARY KEY (id);\n",
+            id="comment-in-create-close-block",
+        ),
+        pytest.param(
+            "CREATE TABLE child (id BIGINT) -- close\n;\nALTER TABLE child ADD PRIMARY KEY (id);\n",
+            id="comment-in-create-close-line",
+        ),
+        pytest.param(
+            _CREATE + "ALTER /* lock */ TABLE child ADD PRIMARY KEY (id);\n",
+            id="comment-in-alter-header",
+        ),
+        pytest.param(
+            _CREATE + "ALTER TABLE child ADD /* pk */ PRIMARY KEY (id);\n",
+            id="comment-after-add-block",
+        ),
+        pytest.param(
+            _CREATE + "ALTER TABLE child ADD -- pk\n    PRIMARY KEY (id);\n",
+            id="comment-after-add-line",
+        ),
+        pytest.param(
+            _CREATE + "ALTER TABLE child ADD PRIMARY KEY (id)",
+            id="missing-alter-semicolon",
+        ),
+        pytest.param(
+            _CREATE + "ALTER TABLE child ADD CONSTRAINT child_unique UNIQUE NULLS DISTINCT (email);\n",
+            id="unparseable-after-inline",
+        ),
+        pytest.param(
+            "CREATE TABLE child (id BIGINT, parent_id BIGINT);\n"
+            "ALTER TABLE child ADD PRIMARY KEY (id);\n"
+            "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES child(id), ADD CHECK (id > 0);\n",
+            id="would-introduce-unresolved-finding",
+        ),
+    ],
+)
+def test_autofix_bails_out_safely_while_preserving_diagnostics(source: str) -> None:
+    assert len(_check(source)) >= 1
+    assert _fix(source) == source
+
+
+def test_autofix_bails_out_on_empty_create_table_body_and_section_boundary() -> None:
+    empty_body = "CREATE TABLE child ();\nALTER TABLE child ADD CHECK (true);\n"
+    assert _fix(empty_body) == empty_body
+    section_split = "-- migrate:up\n" + _CREATE + "-- migrate:down\nALTER TABLE child ADD PRIMARY KEY (id);\n"
+    assert _fix(section_split) == section_split
+
+
+def test_autofix_fixes_safe_table_when_sibling_table_bails_out() -> None:
+    source = (
+        "CREATE TABLE alpha (id BIGINT);\n"
+        "ALTER TABLE alpha ADD PRIMARY KEY (id);\n"
+        "CREATE TABLE child (id BIGINT, parent_id BIGINT);\n"
+        "ALTER TABLE child ADD PRIMARY KEY (id);\n"
+        "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES child(id), ADD CONSTRAINT positive CHECK (id > 0);\n"
+    )
+    expected = (
+        "CREATE TABLE alpha (id BIGINT,\n"
+        "    PRIMARY KEY (id));\n"
+        "CREATE TABLE child (id BIGINT, parent_id BIGINT);\n"
+        "ALTER TABLE child ADD PRIMARY KEY (id);\n"
+        "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES child(id), ADD CONSTRAINT positive CHECK (id > 0);\n"
+    )
+    fixed = _fix(source)
+    assert fixed == expected
+    assert parse_postgres(fixed)
+    assert len(_check(fixed)) == 1
+    assert _fix(fixed) == fixed
+
+
+def test_autofix_respects_suppression_selection_and_other_rules() -> None:
+    source = (
+        "CREATE TABLE invite (id UUID, email TEXT);\nALTER TABLE invite ADD CONSTRAINT invite_pkey PRIMARY KEY (id);\n"
+    )
+    assert fix_source(P, source, rule_ids=[]) == source
+    suppressed = (
+        "CREATE TABLE invite (id UUID, email TEXT);\n"
+        "ALTER TABLE invite ADD CONSTRAINT invite_pkey PRIMARY KEY (id); -- sarj-noqa: SARJ121\n"
+    )
+    assert _fix(suppressed) == suppressed
+    combined = fix_source(P, source)
+    assert combined == (
+        "CREATE TABLE IF NOT EXISTS invite (id UUID, email TEXT,\n    CONSTRAINT invite_pkey PRIMARY KEY (id));\n"
+    )
+    assert fix_source(P, combined) == combined
+
+
+def test_cli_autofixes_new_table_inline_constraints(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target = tmp_path / "supabase/migrations/001_invite.sql"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(
+        b"CREATE TABLE invite (id UUID, email TEXT);\r\n"
+        b"ALTER TABLE invite ADD CONSTRAINT invite_pkey PRIMARY KEY (id);\r\n"
+    )
+    assert main(["check", "--rule", NewTableInlineConstraints.id, "--fix", str(target)]) == 0
+    assert target.read_bytes() == (
+        b"CREATE TABLE invite (id UUID, email TEXT,\r\n    CONSTRAINT invite_pkey PRIMARY KEY (id));\r\n"
+    )
+    assert not capsys.readouterr().out

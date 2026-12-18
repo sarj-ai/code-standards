@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections import Counter
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
+
+from sarj_rule_contracts import TextEdit, apply_edits
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
@@ -18,7 +22,9 @@ from sarj_sql_lint.rule_base import (
     is_dump_file,
     is_generated_migration,
     is_postgres_migration,
+    is_suppressed,
     mask_sql,
+    mask_sql_comments,
     mask_sql_literals_and_comments,
     source_location,
 )
@@ -42,16 +48,79 @@ from sarj_sql_lint.rules._constraint_analysis import (
 
 
 _UNIQUE_INDEX_PREFIX_TOKENS = 3
+_MIN_ADD_ACTION_TOKENS = 2
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from pathlib import Path
 
 
 _NON_NEWLINE = re.compile(r"[^\r\n]")
 _NON_PRODUCTION = frozenset({"test", "tests", "testing", "__tests__", "fixtures", "vendor", "node_modules"})
 _MAX_RELATION_PARTS = 2
+
+
+class _StatementSpan(NamedTuple):
+    statement: Statement
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class _ParsedCreate:
+    table: TableKey
+    info: _FreshTable
+    close_paren: int
+
+
+@dataclass(frozen=True, slots=True)
+class _CreatedTable:
+    table: TableKey
+    statement: Statement
+    close_paren: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class _PlainAddAction:
+    table: TableKey
+    constraint_start: int
+
+
+@dataclass(frozen=True, slots=True)
+class _InlineEdits:
+    close_edit: TextEdit
+    header_edit: TextEdit
+    insert_edit: TextEdit
+
+    def as_tuple(self) -> tuple[TextEdit, ...]:
+        return (self.close_edit, self.header_edit, self.insert_edit)
+
+    def next_close_paren(self) -> int:
+        delta = (
+            len(self.close_edit.replacement)
+            - (self.close_edit.end - self.close_edit.start)
+            + len(self.header_edit.replacement)
+            - (self.header_edit.end - self.header_edit.start)
+        )
+        return self.insert_edit.start + delta
+
+
+@dataclass(frozen=True, slots=True)
+class _SectionTable:
+    section: int
+    table: TableKey
+
+
+@dataclass(frozen=True, slots=True)
+class _CandidateContext:
+    source: str
+    masked_copy: str
+    view: str
+    fresh: Mapping[TableKey, _FreshTable]
+    definitions: Mapping[_SectionTable, tuple[_Definition, ...]]
+    consumers: _IndexConsumers
+    is_parseable: Callable[[str], bool]
 
 
 class _FreshTable(NamedTuple):
@@ -92,13 +161,14 @@ class NewTableInlineConstraints(Rule):
             "and concurrent indexes separate; PostgreSQL cannot express those as equivalent table constraints."
         ),
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Only authored PostgreSQL migrations and unconditional empty CREATE TABLE definitions are checked. Conditional creation, dumps, generated migrations, fixtures, LIKE, inheritance, and partition definitions are excluded.",
             "Unknown SQL, data statements, transaction or migration-section boundaries, and alterations other than inline constraint candidates revoke the empty-table proof. NOT VALID, NOT ENFORCED, and USING INDEX contracts remain separate.",
             "Foreign keys remain separate when their referenced table or matching unique key is declared after the child definition in the same section; cyclic table dependencies are not reordered. Unknown key expressions retain conservative ordering checks.",
             "Only plain unique indexes over original columns without guards, ordering, expressions, predicates, concurrency, or physical options are candidates for an inline UNIQUE constraint. Later named index attachment, alteration, or removal preserves the standalone index contract, including Down sections. No automatic rewrite changes catalog objects or migration behavior.",
             "Relation matching preserves explicit schemas and quoted identifier case; search_path, catalog-qualified foreign-key targets, and unsupported unquoted identifier spellings are not inferred.",
+            "Safe autofix only inlines single-action ALTER TABLE ... ADD constraints immediately following a non-empty CREATE TABLE in the same migration section without ONLY, IF EXISTS, descendant modifiers, or comments overlapping the rewritten boundary. Standalone CREATE UNIQUE INDEX statements, multi-action or non-adjacent ALTER TABLE statements, and constructs unparseable after inlining require a manual fix.",
         ),
         examples={
             "separate-new-table-primary-key": RuleExample(
@@ -110,6 +180,10 @@ class NewTableInlineConstraints(Rule):
                 },
                 focus_path="supabase/migrations/001_invite.sql",
                 expected_count=1,
+                fixed_files={
+                    "supabase/migrations/001_invite.sql": "CREATE TABLE invite (id UUID, email TEXT,\n"
+                    "    CONSTRAINT invite_pkey PRIMARY KEY (id));\n"
+                },
                 public=True,
             ),
             "inline-constraints-and-partial-index": RuleExample(
@@ -130,12 +204,7 @@ class NewTableInlineConstraints(Rule):
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         source = mask_copy_input(source)
-        if (
-            not _NON_PRODUCTION.isdisjoint(part.casefold() for part in path.parts)
-            or is_dump_file(source, path)
-            or is_generated_migration(path, source)
-            or not is_postgres_migration(path, source)
-        ):
+        if not _is_eligible_source(path, source):
             return []
         statements = tuple(_statements(source))
         definitions = _definition_positions(statements)
@@ -166,7 +235,260 @@ class NewTableInlineConstraints(Rule):
         return findings
 
 
+def inline_new_table_constraints(
+    path: Path,
+    source: str,
+    *,
+    is_parseable: Callable[[str], bool],
+) -> str:
+    if not _is_eligible_source(path, mask_copy_input(source)):
+        return source
+    initial = _unsuppressed_finding_statements(path, source)
+    if not initial:
+        return source
+    converged = _converge_all(path, source, is_parseable)
+    if (
+        converged != source
+        and is_parseable(converged)
+        and _no_new_findings(initial, _unsuppressed_finding_statements(path, converged))
+    ):
+        return converged
+    return _converge_independent_chains(path, source, is_parseable)
+
+
+def _is_eligible_source(path: Path, source: str) -> bool:
+    return not (
+        not _NON_PRODUCTION.isdisjoint(part.casefold() for part in path.parts)
+        or is_dump_file(source, path)
+        or is_generated_migration(path, source)
+        or not is_postgres_migration(path, source)
+    )
+
+
+def _unsuppressed_finding_statements(path: Path, source: str) -> Counter[str]:
+    masked_copy = mask_copy_input(source)
+    if not _is_eligible_source(path, masked_copy):
+        return Counter()
+    spans = tuple(_statement_spans(masked_copy))
+    statements = tuple(span.statement for span in spans)
+    definitions = _definition_positions(statements)
+    consumers = _index_consumers(statements)
+    fresh: dict[TableKey, _FreshTable] = {}
+    flagged: Counter[str] = Counter()
+    previous_section = -1
+    for span in spans:
+        statement = span.statement
+        if statement.section != previous_section:
+            fresh.clear()
+            previous_section = statement.section
+        if _track_creation(statement, fresh):
+            continue
+        if _has_inline_candidate(statement, fresh, definitions, consumers):
+            start = statement.start + statement.tokens[0].start
+            if not is_suppressed(source, source_location(source, start).line, NewTableInlineConstraints.code):
+                flagged[source[start : span.end]] += 1
+        elif not _preserves_fresh_tables(statement.tokens):
+            fresh.clear()
+    return flagged
+
+
+def _no_new_findings(before: Counter[str], after: Counter[str]) -> bool:
+    return not (after - before) and after.total() < before.total()
+
+
+def _converge_all(path: Path, source: str, is_parseable: Callable[[str], bool]) -> str:
+    current = source
+    for _ in range(max(1, source.count(";"))):
+        groups = _candidate_edit_groups(path, current, is_parseable)
+        if not groups:
+            break
+        current = apply_edits(current, [edit for group in groups for edit in group.as_tuple()])
+    return current
+
+
+def _converge_independent_chains(path: Path, source: str, is_parseable: Callable[[str], bool]) -> str:
+    current = source
+    blocked: set[int] = set()
+    for _ in range(max(1, source.count(";"))):
+        groups = [
+            group
+            for group in _candidate_edit_groups(path, current, is_parseable)
+            if group.close_edit.start not in blocked
+        ]
+        if not groups:
+            break
+        before = _unsuppressed_finding_statements(path, current)
+        progressed = False
+        for group in groups:
+            converged = _converge_single_chain(path, current, group, before, is_parseable)
+            if converged is not None and is_parseable(converged):
+                current = converged
+                blocked.clear()
+                progressed = True
+                break
+            blocked.add(group.close_edit.start)
+        if not progressed:
+            break
+    return current
+
+
+def _converge_single_chain(
+    path: Path,
+    source: str,
+    group: _InlineEdits,
+    before: Counter[str],
+    is_parseable: Callable[[str], bool],
+) -> str | None:
+    current = apply_edits(source, group.as_tuple())
+    expected_close = group.next_close_paren()
+    for _ in range(max(1, current.count(";"))):
+        matching = [
+            item
+            for item in _candidate_edit_groups(path, current, is_parseable)
+            if item.close_edit.start == expected_close
+        ]
+        if not matching:
+            break
+        current = apply_edits(current, matching[0].as_tuple())
+        expected_close = matching[0].next_close_paren()
+    return current if _no_new_findings(before, _unsuppressed_finding_statements(path, current)) else None
+
+
+def _candidate_edit_groups(path: Path, source: str, is_parseable: Callable[[str], bool]) -> list[_InlineEdits]:
+    masked_copy = mask_copy_input(source)
+    if not _is_eligible_source(path, masked_copy):
+        return []
+    spans = tuple(_statement_spans(masked_copy))
+    statements = tuple(span.statement for span in spans)
+    fresh: dict[TableKey, _FreshTable] = {}
+    context = _CandidateContext(
+        source=source,
+        masked_copy=masked_copy,
+        view=mask_sql_comments(source),
+        fresh=fresh,
+        definitions=_definition_positions(statements),
+        consumers=_index_consumers(statements),
+        is_parseable=is_parseable,
+    )
+    groups: list[_InlineEdits] = []
+    previous_section = -1
+    last_create: _CreatedTable | None = None
+    for span in spans:
+        statement = span.statement
+        if statement.section != previous_section:
+            fresh.clear()
+            last_create = None
+            previous_section = statement.section
+        if (created := _parse_creation(statement)) is not None:
+            fresh[created.table] = created.info
+            last_create = _CreatedTable(created.table, statement, created.close_paren, span.end)
+            continue
+        if last_create is not None and (edits := _adjacent_inline_edits(context, last_create, span)) is not None:
+            groups.append(edits)
+            last_create = None
+            continue
+        last_create = None
+        if not _has_inline_candidate(
+            statement, fresh, context.definitions, context.consumers
+        ) and not _preserves_fresh_tables(statement.tokens):
+            fresh.clear()
+    return groups
+
+
+def _adjacent_inline_edits(
+    context: _CandidateContext, created: _CreatedTable, alter_span: _StatementSpan
+) -> _InlineEdits | None:
+    if not _is_adjacent_semicolon_pair(context.source, created, alter_span):
+        return None
+    alter_stmt = alter_span.statement
+    if (
+        (parsed := _single_plain_add_action(alter_stmt.tokens)) is None
+        or parsed.table != created.table
+        or not _has_inline_candidate(alter_stmt, context.fresh, context.definitions, context.consumers)
+    ):
+        return None
+    header_start = alter_stmt.start + alter_stmt.tokens[0].start
+    header_end = alter_stmt.start + parsed.constraint_start
+    if not _has_clean_boundary(context, created, alter_span.end, header_start, header_end):
+        return None
+    edits = _build_inline_edits(context.source, created, alter_span.end, header_start, header_end)
+    snippet_start = created.statement.start + created.statement.tokens[0].start
+    shifted = tuple(
+        TextEdit(edit.start - snippet_start, edit.end - snippet_start, edit.replacement) for edit in edits.as_tuple()
+    )
+    return (
+        edits
+        if context.is_parseable(apply_edits(context.source[snippet_start : alter_span.end + 1], shifted))
+        else None
+    )
+
+
+def _is_adjacent_semicolon_pair(source: str, created: _CreatedTable, alter_span: _StatementSpan) -> bool:
+    alter_stmt = alter_span.statement
+    if (
+        alter_stmt.section != created.statement.section
+        or created.end + 1 != alter_stmt.start
+        or created.end >= len(source)
+        or alter_span.end >= len(source)
+    ):
+        return False
+    return source[created.close_paren] == ")" and source[created.end] == ";" and source[alter_span.end] == ";"
+
+
+def _has_clean_boundary(
+    context: _CandidateContext, created: _CreatedTable, alter_end: int, header_start: int, header_end: int
+) -> bool:
+    source = context.source
+    return not (
+        is_suppressed(source, source_location(source, header_start).line, NewTableInlineConstraints.code)
+        or source[created.close_paren : created.end + 1] != context.view[created.close_paren : created.end + 1]
+        or source[header_start:header_end] != context.view[header_start:header_end]
+        or source[created.close_paren : alter_end + 1] != context.masked_copy[created.close_paren : alter_end + 1]
+    )
+
+
+def _build_inline_edits(
+    source: str, created: _CreatedTable, alter_end: int, header_start: int, header_end: int
+) -> _InlineEdits:
+    close_replacement = "," + _NON_NEWLINE.sub("", source[created.close_paren : created.end + 1])
+    header_replacement = _NON_NEWLINE.sub("", source[header_start:header_end])
+    if header_start > 0 and source[header_start - 1] in "\r\n":
+        header_replacement += "    "
+    return _InlineEdits(
+        close_edit=TextEdit(created.close_paren, created.end + 1, close_replacement),
+        header_edit=TextEdit(header_start, header_end, header_replacement),
+        insert_edit=TextEdit(alter_end, alter_end, ")"),
+    )
+
+
+def _single_plain_add_action(tokens: Sequence[Token]) -> _PlainAddAction | None:
+    if not sequence(tokens, 0, ("ALTER", "TABLE")):
+        return None
+    cursor = 2
+    if (
+        sequence(tokens, cursor, ("IF", "EXISTS"))
+        or consume(tokens, cursor, "ONLY")
+        or (parsed := identifier(tokens, cursor)) is None
+    ):
+        return None
+    table, cursor = parsed
+    if cursor < len(tokens) and tokens[cursor].text == "*":
+        return None
+    segments = split_actions(tokens[cursor:])
+    if segments is None or len(segments) != 1:
+        return None
+    action = segments[0]
+    if not consume(action, 0, "ADD") or len(action) < _MIN_ADD_ACTION_TOKENS:
+        return None
+    return _PlainAddAction(table, action[1].start)
+
+
 def _statements(source: str) -> Iterator[Statement]:
+    for span in _statement_spans(source):
+        yield span.statement
+
+
+def _statement_spans(source: str) -> Iterator[_StatementSpan]:
     masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
     for start, end in dollar_quoted_spans(source):
         masked = masked[:start] + _NON_NEWLINE.sub(" ", masked[start:end]) + masked[end:]
@@ -177,9 +499,9 @@ def _statements(source: str) -> Iterator[Statement]:
         tokens = tokenize(text)
         if tokens:
             line = source_location(source, start + tokens[0].start).line
-            yield Statement(tuple(tokens), start, bisect_right(sections, line))
+            yield _StatementSpan(Statement(tuple(tokens), start, bisect_right(sections, line)), end)
         elif text.strip():
-            yield Statement((), start, -1)
+            yield _StatementSpan(Statement((), start, -1), end)
         start = end + 1
 
 
@@ -199,11 +521,11 @@ def _create_target(tokens: Sequence[Token]) -> tuple[TableKey, int] | None:
     return identifier(tokens, cursor)
 
 
-def _definition_positions(statements: tuple[Statement, ...]) -> dict[tuple[int, TableKey], tuple[_Definition, ...]]:
-    definitions: dict[tuple[int, TableKey], tuple[_Definition, ...]] = {}
+def _definition_positions(statements: tuple[Statement, ...]) -> dict[_SectionTable, tuple[_Definition, ...]]:
+    definitions: dict[_SectionTable, tuple[_Definition, ...]] = {}
     for statement in statements:
         if (table := _definition_target(statement.tokens)) is not None:
-            key = (statement.section, table)
+            key = _SectionTable(statement.section, table)
             definitions[key] = (
                 *definitions.get(key, ()),
                 _Definition(statement.start, _defined_key_columns(statement.tokens)),
@@ -258,18 +580,25 @@ def _adds_unique_key(action: Sequence[Token]) -> bool:
 
 
 def _track_creation(statement: Statement, fresh: dict[TableKey, _FreshTable]) -> bool:
+    if (created := _parse_creation(statement)) is None:
+        return False
+    fresh[created.table] = created.info
+    return True
+
+
+def _parse_creation(statement: Statement) -> _ParsedCreate | None:
     tokens = statement.tokens
     table = fresh_create_table(tokens)
     parsed = _create_target(tokens)
     if table is None or parsed is None:
-        return False
+        return None
     _, opening = parsed
     closing = matching_paren(tokens, opening)
-    if closing is None or closing != len(tokens) - 1:
-        return False
+    if closing is None or closing != len(tokens) - 1 or closing <= opening + 1:
+        return None
     segments = split_actions(tokens[opening + 1 : closing])
     if segments is None or any(consume(segment, 0, "LIKE") for segment in segments):
-        return False
+        return None
     columns = frozenset(
         parsed_column[0][0]
         for segment in segments
@@ -279,14 +608,13 @@ def _track_creation(statement: Statement, fresh: dict[TableKey, _FreshTable]) ->
         and (parsed_column := identifier(segment, 0)) is not None
         and len(parsed_column[0]) == 1
     )
-    fresh[table] = _FreshTable(columns, statement.start)
-    return True
+    return _ParsedCreate(table, _FreshTable(columns, statement.start), statement.start + tokens[closing].start)
 
 
 def _has_inline_candidate(
     statement: Statement,
     fresh: Mapping[TableKey, _FreshTable],
-    definitions: dict[tuple[int, TableKey], tuple[_Definition, ...]],
+    definitions: Mapping[_SectionTable, tuple[_Definition, ...]],
     consumers: _IndexConsumers,
 ) -> bool:
     tokens = statement.tokens
@@ -309,7 +637,7 @@ def _inline_action(
     action: list[Token],
     origin: _FreshTable,
     section: int,
-    definitions: Mapping[tuple[int, TableKey], tuple[_Definition, ...]],
+    definitions: Mapping[_SectionTable, tuple[_Definition, ...]],
 ) -> bool:
     if not consume(action, 0, "ADD"):
         return False
@@ -346,7 +674,7 @@ def _inline_foreign_key(
     origin: _FreshTable,
     *,
     section: int,
-    definitions: Mapping[tuple[int, TableKey], tuple[_Definition, ...]],
+    definitions: Mapping[_SectionTable, tuple[_Definition, ...]],
 ) -> bool:
     columns = _column_list(action, cursor + 2)
     if columns is None or not columns[0] <= origin.columns:
@@ -366,16 +694,16 @@ def _reference_precedes_origin(
     target: TableKey,
     origin: _FreshTable,
     section: int,
-    definitions: Mapping[tuple[int, TableKey], tuple[_Definition, ...]],
+    definitions: Mapping[_SectionTable, tuple[_Definition, ...]],
     referenced_columns: frozenset[str] | None,
 ) -> bool:
     return not any(
         definition.start > origin.start
         and (referenced_columns is None or definition.columns is None or referenced_columns == definition.columns)
-        for (candidate_section, candidate), positions in definitions.items()
-        if candidate_section == section
+        for key, positions in definitions.items()
+        if key.section == section
         and (
-            candidate[-2:] == target[-2:] or (candidate[-1] == target[-1] and (len(candidate) == 1 or len(target) == 1))
+            key.table[-2:] == target[-2:] or (key.table[-1] == target[-1] and (len(key.table) == 1 or len(target) == 1))
         )
         for definition in positions
     )
