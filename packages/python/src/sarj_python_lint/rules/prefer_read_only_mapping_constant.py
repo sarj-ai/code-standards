@@ -158,6 +158,8 @@ class PreferReadOnlyMappingConstant(ProjectRule):
         if tree is None or not _qualified(context.source) or not _production(context.path, context.source):
             return []
         declared = _declared(tree)
+        if not declared:
+            return []
         local = frozenset(constant.name for constant in declared)
         project = self.project_indexes
         if project is None:

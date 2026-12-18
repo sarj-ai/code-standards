@@ -136,12 +136,17 @@ class NoLiteralFlagArgument(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or not _production(context.path, context.source) or "bool" not in context.source:
             return []
+        flagged = [
+            (function, parameters)
+            for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+            if not function.name.startswith("test_") and (parameters := list(_tested_flags(function)))
+        ]
+        if not flagged:
+            return []
         literal = self._literal_calls(context.tree)
         findings: list[Diagnostic] = []
-        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            if function.name.startswith("test_"):
-                continue
-            for parameter in _tested_flags(function):
+        for function, parameters in flagged:
+            for parameter in parameters:
                 if not literal.get(function.name, {}).get(parameter.arg) or context.suppressions.is_suppressed(
                     parameter.lineno, self.code
                 ):

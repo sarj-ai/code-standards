@@ -112,7 +112,13 @@ class NoDuplicateEnumSubset(ProjectRule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         project = context.session.project or ProjectIndexSet.single(context.path, context.source)
-        if (unit := project.unit(context.path)) is None:
+        if (
+            (unit := project.unit(context.path)) is None
+            or unit.module is None
+            or is_test_path(unit.path)
+            or next(_unit_subsets(PythonFileContext(unit.path, unit.source, context.session), unit.module), None)
+            is None
+        ):
             return []
         findings = _project_findings(project, context.session).get(unit.path, ())
         return [replace(finding, path=context.path) for finding in findings]

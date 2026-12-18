@@ -69,10 +69,11 @@ class ProducerCorrelations:
         self.grouped = grouped
         self._session = AnalysisSession()
         self._session.project = project
+        self._owned: dict[Path, tuple[_Record, ...]] = {}
 
     def diagnostics(self, context: PythonFileContext, code: str) -> list[Diagnostic]:
         unit = self.project.unit(context.path)
-        if unit is None or unit.module is None or unit.source != context.source:
+        if unit is None or unit.module is None or unit.source != context.source or not self._has_records(unit.module):
             return []
         return [
             Diagnostic(context.path, model.lineno, model.col_offset + 1, code, message, severity=Severity.ERROR)
@@ -82,7 +83,7 @@ class ProducerCorrelations:
 
     def group_diagnostics(self, context: PythonFileContext, code: str) -> list[Diagnostic]:
         unit = self.project.unit(context.path)
-        if unit is None or unit.module is None or unit.source != context.source:
+        if unit is None or unit.module is None or unit.source != context.source or not self._has_records(unit.module):
             return []
         return [
             Diagnostic(
@@ -140,21 +141,31 @@ class ProducerCorrelations:
             if not any(_tag_dispatch(producers, tag, domain, presence) for tag, domain in tags.items()):
                 yield _group_finding(record.model, group, Severity.WARNING)
 
+    def _has_records(self, module: str) -> bool:
+        unit = self.project.source_unit(module)
+        return unit is not None and bool(self._owned_records(unit))
+
     def _records(self) -> dict[SymbolRef, _Record]:
-        records: dict[SymbolRef, _Record] = {}
-        for unit in self.project.source_units:
-            if unit.tree is None or unit.module is None or self.project.source_unit(unit.module) is not unit:
-                continue
-            if is_test_path(unit.path) or is_test_support_path(unit.path) or unit.path.suffix != ".py":
-                continue
-            context = PythonFileContext(unit.path, unit.source, self._session)
-            if context.generated:
-                continue
-            records.update(
-                (SymbolRef(unit.module, record.model.name), record)
-                for record in self._unit_records(unit, context, unit.tree)
-            )
-        return records
+        return {
+            SymbolRef(unit.module, record.model.name): record
+            for unit in self.project.source_units
+            if unit.module is not None
+            for record in self._owned_records(unit)
+        }
+
+    def _owned_records(self, unit: SourceUnit) -> tuple[_Record, ...]:
+        if (owned := self._owned.get(unit.path)) is None:
+            owned = self._owned[unit.path] = tuple(self._collect_owned(unit))
+        return owned
+
+    def _collect_owned(self, unit: SourceUnit) -> Iterator[_Record]:
+        if unit.tree is None or unit.module is None or self.project.source_unit(unit.module) is not unit:
+            return
+        if is_test_path(unit.path) or is_test_support_path(unit.path) or unit.path.suffix != ".py":
+            return
+        context = PythonFileContext(unit.path, unit.source, self._session)
+        if not context.generated:
+            yield from self._unit_records(unit, context, unit.tree)
 
     def _unit_records(self, unit: SourceUnit, context: PythonFileContext, tree: ast.Module) -> Iterator[_Record]:
         if not any(marker in context.symbol_source for marker in ("BaseModel", "TypedDict", "dataclass")):

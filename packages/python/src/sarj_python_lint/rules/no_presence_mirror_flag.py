@@ -173,12 +173,16 @@ class NoPresenceMirrorFlag(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or not _production(context.path, context.source) or "bool" not in context.source:
             return []
+        records = [
+            (record, fields)
+            for record in context.nodes(ast.ClassDef)
+            if (fields := _fields(record)) is not None and any(_is_bool(field.annotation) for field in fields.values())
+        ]
+        if not records:
+            return []
         constructions = self._constructions(context)
         findings: list[Diagnostic] = []
-        for record in context.nodes(ast.ClassDef):
-            fields = _fields(record)
-            if fields is None:
-                continue
+        for record, fields in records:
             for flag, field in fields.items():
                 if (
                     not _is_bool(field.annotation)
