@@ -217,6 +217,29 @@ def test_cli_reference_update_does_not_expand_all_rule_artifacts(repository: Pat
     assert "tests/test_rule_inventory_artifact.py" not in plan.tests
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "packages/python/src/sarj_python_lint/_rule_descriptors.py",
+        "packages/python/tests/rules/test_new_rule.py",
+        "packages/typescript/src/documentation.ts",
+        "diagnostic-baseline.json",
+        "apps/docs/src/content/docs/rules.md",
+    ],
+)
+def test_rule_local_pull_request_leaves_wheel_integration_to_main(repository: Path, path: str) -> None:
+    _write(repository, path)
+    plan = select_tests(repository, base="HEAD", event="pull_request")
+    assert not plan.full
+    assert plan.tests == ()
+
+
+def test_pull_request_touching_standards_source_keeps_wheel_tests(repository: Path) -> None:
+    _write(repository, "packages/python/src/sarj_python_lint/rules/new_rule.py")
+    _write(repository, "packages/standards/src/sarj_standards/api.py")
+    assert select_tests(repository, base="HEAD", event="pull_request").full
+
+
 @pytest.mark.parametrize("event", ["schedule", "workflow_dispatch", "unknown"])
 def test_audit_events_run_all_tests_even_without_changes(repository: Path, event: str) -> None:
     assert select_tests(repository, base="HEAD", event=event).full
