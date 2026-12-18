@@ -31,7 +31,7 @@ forward. If the workflow cannot stamp, it keeps the "Release stamp is waiting fo
 issue open: run `bash .github/scripts/release-stamp-local.sh`, which stamps current main,
 opens the `release/stamp` PR and merges it once its required checks pass.
 
-Never retarget an immutable package tag. A target whose files changed after its
+Never retarget an immutable package tag at all. A target whose files changed after its
 tag simply awaits the next stamp; it does not block other packages. To verify
 the exact main checks, publication, and tags, run `make release-status COMMIT=<sha>`.
 Use the rollout controller after publication and leave consumer approvals intact.
