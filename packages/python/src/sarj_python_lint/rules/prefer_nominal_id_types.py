@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._ast_index import NodeIndex
     from sarj_python_lint.rules._imports import ImportIndex
     from sarj_python_lint.rules._literal_domains import StringDomain
-    from sarj_python_lint.rules._project_index import NominalType, ProjectIndexSet
+    from sarj_python_lint.rules._project_index import NominalType
 
 
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
@@ -241,7 +241,6 @@ class PreferNominalIdTypes(ProjectRule):
             "Functions and properties receive a warning when a raw return erases a unique matching nominal ID. Return roles match exactly, optionally after one leading verb, and plural roles require a collection carrier. Methods of classes that inherit a non-marker base keep the inherited return contract and are skipped.",
             "Canonical object, ABC, Protocol and Generic bases do not hide owned fields or methods. A new method on a subclass is also checked when its first-party ancestry resolves and no ancestor declares that member. Inherited method signatures, dunder methods on these subclasses, and unresolved or mutable base providers retain their existing exclusions.",
             "An owned parameter can also reuse a unique project NewType already used for the same ID role. The carrier and distribution visibility must match.",
-            "Plural `*_ids` record fields and owned parameters receive a warning when a raw collection element carrier erases the unique project NewType for the matching singular `*_id` role. The element carrier and distribution visibility must match; validated aliases, test, script and tool code are excluded.",
             "An unbounded record field receives advisory type evidence when one importable refinement with the same carrier has at least five votes from fields with its exact name, twice the bare declarations and at least 80 percent of the typed votes. Test, script, adapter and settings records are excluded. Outside a validation boundary, the annotation documents the domain.",
             "Fields of Pydantic models, dataclasses, NamedTuples and TypedDicts are errors when their bare str, int or UUID annotation erases a project type for that field name: a NewType, or an Annotated alias with a validator or pattern, whose snake-case name equals the field name, or else the one such type that other fields and parameters of that exact name already use when both names end in the same two role tokens. Private nominal types only apply in their declaring module. The index spans every analyzed project module; test and script modules neither declare nor use project types, ambiguous names abstain, and settings models, test and script code and fields already reported for another reason are skipped. Scripts often mirror third-party payloads whose ids only share a name with a project type, such as an identity provider's connector_id. Length- or range-only aliases are refinements, not identities, and do not count.",
             "A NewType over str leaves the JSON schema and accepted wire values unchanged, so models that mirror LLM structured output or an external payload still use the nominal type. A validating alias such as a normalizing phone-number type changes the input a field accepts; that is the intent, but it is a behaviour change, so there is no automatic rewrite.",
@@ -546,51 +545,39 @@ class PreferNominalIdTypes(ProjectRule):
         if is_test_path(path) or is_test_support_path(path) or not {"scripts", "tools"}.isdisjoint(path.parts):
             return []
         occupied = {finding.line for finding in existing}
-        return [
-            diagnostic
-            for boundary in boundaries
-            if isinstance(boundary, ast.FunctionDef | ast.AsyncFunctionDef)
-            for role in _boundary_roles(boundary, context.annotation_imports, facts)
-            if (diagnostic := self._parameter_role_nominal_diagnostic(contracts, role, occupied)) is not None
-        ]
-
-    def _parameter_role_nominal_diagnostic(
-        self, contracts: DeclaredContracts, role: _IdRole, occupied: AbstractSet[int]
-    ) -> Diagnostic | None:
-        line = role.annotation.lineno
-        if not role.carrier.raw or line in occupied:
-            return None
-        match_info = _project_role_nominal(contracts.project, role.name, role.carrier.shape)
-        if match_info is None:
-            return None
-        nominal = match_info.nominal
-        context = contracts.context
-        if (
-            nominal.validated
-            or not _nominal_visible_in_module(nominal, contracts)
-            or context.suppressions.is_suppressed(line, self.code)
-        ):
-            return None
-        scope = context.session.nominal_project.scope(
-            context.path, context.session.first_party, project=contracts.project
-        )
-        if scope.get(nominal.symbol.module) is None:
-            return None
-        message = (
-            f"`{role.name}` uses a collection of raw identifiers where the project uses `{nominal.symbol.name}`; "
-            "preserve the nominal element type at this boundary."
-            if match_info.plural
-            else f"`{role.name}` uses a raw identifier where the project uses `{nominal.symbol.name}`; "
-            "preserve the nominal type and its optionality at this boundary."
-        )
-        return Diagnostic(
-            context.path,
-            line,
-            role.annotation.col_offset + 1,
-            self.code,
-            message,
-            severity=Severity.WARNING,
-        )
+        project = contracts.project
+        findings: list[Diagnostic] = []
+        for boundary in boundaries:
+            if not isinstance(boundary, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            for role in _boundary_roles(boundary, context.annotation_imports, facts):
+                line = role.annotation.lineno
+                if not role.carrier.raw or not role.name.endswith("_id") or line in occupied:
+                    continue
+                nominal = project.nominal_for_field(role.name)
+                if (
+                    nominal is None
+                    or nominal.validated
+                    or not _nominal_visible_in_module(nominal, contracts)
+                    or role.carrier.shape != nominal.carrier
+                    or context.suppressions.is_suppressed(line, self.code)
+                ):
+                    continue
+                scope = context.session.nominal_project.scope(path, context.session.first_party, project=project)
+                if scope.get(nominal.symbol.module) is None:
+                    continue
+                findings.append(
+                    Diagnostic(
+                        path,
+                        line,
+                        role.annotation.col_offset + 1,
+                        self.code,
+                        f"`{role.name}` uses a raw identifier where the project uses `{nominal.symbol.name}`; "
+                        "preserve the nominal type and its optionality at this boundary.",
+                        severity=Severity.WARNING,
+                    )
+                )
+        return findings
 
     def _project_nominal_diagnostics(
         self, contracts: DeclaredContracts, facts: _TypeFacts, existing: Sequence[Diagnostic]
@@ -618,9 +605,7 @@ class PreferNominalIdTypes(ProjectRule):
                 continue
             nominal = project.nominal_for_field(name)
             if nominal is None:
-                if (plural_warning := self._plural_nominal_field_warning(contracts, field, name, facts)) is not None:
-                    yield plural_warning
-                elif (warning := self._field_consensus_warning(contracts, node, field, name)) is not None:
+                if (warning := self._field_consensus_warning(contracts, node, field, name)) is not None:
                     yield warning
             elif (
                 _nominal_visible_in_module(nominal, contracts)
@@ -634,33 +619,6 @@ class PreferNominalIdTypes(ProjectRule):
                     _project_nominal_message(name, nominal),
                     severity=Severity.ERROR,
                 )
-
-    def _plural_nominal_field_warning(
-        self, contracts: DeclaredContracts, field: ast.AnnAssign, name: str, facts: _TypeFacts
-    ) -> Diagnostic | None:
-        context = contracts.context
-        if not name.endswith("_ids") or "tools" in context.path.parts:
-            return None
-        project = contracts.project
-        nominal = project.nominal_for_field(name[:-1])
-        if nominal is None or nominal.validated or not _nominal_visible_in_module(nominal, contracts):
-            return None
-        scope = context.session.nominal_project.scope(context.path, context.session.first_party, project=project)
-        if scope.get(nominal.symbol.module) is None:
-            return None
-        annotation = _typed_dict_annotation(field.annotation, context.annotation_imports)
-        carrier = _carrier(annotation, context.annotation_imports, facts)
-        if carrier is None or not carrier.raw or _collection_element_carrier(carrier.shape) != nominal.carrier:
-            return None
-        return Diagnostic(
-            context.path,
-            field.annotation.lineno,
-            field.annotation.col_offset + 1,
-            self.code,
-            f"`{name}` uses a collection of raw identifiers where the project uses `{nominal.symbol.name}`; "
-            "preserve the nominal element type at this boundary.",
-            severity=Severity.WARNING,
-        )
 
     def _field_consensus_warning(
         self, contracts: DeclaredContracts, owner: ast.ClassDef, field: ast.AnnAssign, name: str
@@ -1152,37 +1110,6 @@ def _record_class(node: ast.ClassDef, context: PythonFileContext, contracts: Dec
         return False
     model = DeclaredClass(contracts.unit, node)
     return not contracts.inherits(model, SETTINGS_BASES) and contracts.inherits(model, MODEL_BASES | _TYPED_DICT_BASES)
-
-
-@dataclass(frozen=True, slots=True)
-class _MatchedProjectNominal:
-    nominal: NominalType
-    plural: bool
-
-
-def _project_role_nominal(project: ProjectIndexSet, name: str, carrier_shape: str) -> _MatchedProjectNominal | None:
-    if name.endswith("_id"):
-        nominal = project.nominal_for_field(name)
-        return (
-            _MatchedProjectNominal(nominal, plural=False)
-            if nominal is not None and carrier_shape == nominal.carrier
-            else None
-        )
-    if name.endswith("_ids"):
-        nominal = project.nominal_for_field(name[:-1])
-        element = _collection_element_carrier(carrier_shape)
-        return (
-            _MatchedProjectNominal(nominal, plural=True) if nominal is not None and element == nominal.carrier else None
-        )
-    return None
-
-
-def _collection_element_carrier(shape: str) -> str | None:
-    prefix, sep, rest = shape.partition("[")
-    if not sep or not rest.endswith("]") or not prefix:
-        return None
-    element = rest[:-1]
-    return None if "[" in element or not element else element
 
 
 def _bare_primitive(annotation: ast.expr, imports: ImportIndex, facts: _TypeFacts) -> str | None:
