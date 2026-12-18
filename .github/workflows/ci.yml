@@ -1232,6 +1232,8 @@ jobs:
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
+          # Main pushes scan shipped Python; the nightly and manual audits also scan tests.
+          config: "${{ github.event_name == 'push' && matrix.language == 'python' && 'paths-ignore: [packages/*/tests]' || '' }}"
       - name: Analyze
         id: analyze
         if: needs.changes.outputs[format('codeql-{0}', matrix.language)] != 'false' && needs.changes.outputs[format('reviewed-codeql-{0}', matrix.language)] != 'true'
