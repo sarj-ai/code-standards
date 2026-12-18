@@ -44,6 +44,7 @@ class ExceptionClass:
 class _References:
     named: set[str] = field(default_factory=set)
     framework_mapped: set[str] = field(default_factory=set)
+    guard_raised: set[str] = field(default_factory=set)
     raised_in_validator: set[str] = field(default_factory=set)
 
 
@@ -61,6 +62,10 @@ class ExceptionClassFacts:
     @property
     def framework_mapped(self) -> set[str]:
         return self._references().framework_mapped
+
+    @property
+    def guard_raised(self) -> set[str]:
+        return self._references().guard_raised
 
     @property
     def raised_in_validator(self) -> set[str]:
@@ -172,6 +177,8 @@ def _unnamed_positions(node: ast.AST, facts: _References) -> Iterator[int]:
             yield id(func)
         case ast.ClassDef(bases=bases):
             yield from (id(base) for base in bases)
+        case ast.If(body=body, orelse=orelse):
+            facts.guard_raised.update(_guard_raised_names((*body, *orelse)))
         case ast.FunctionDef() | ast.AsyncFunctionDef():
             yield from _annotation_positions(node)
             if any("validator" in (reference_name(_decorator(item)) or "") for item in node.decorator_list):
@@ -180,6 +187,14 @@ def _unnamed_positions(node: ast.AST, facts: _References) -> Iterator[int]:
             yield from (id(item) for item in ast.walk(annotation))
         case _:
             pass
+
+
+def _guard_raised_names(branch: Iterable[ast.stmt]) -> Iterator[str]:
+    for statement in branch:
+        if isinstance(statement, ast.Raise) and statement.exc is not None and statement.cause is None:
+            name = reference_name(_decorator(statement.exc))
+            if name is not None:
+                yield name
 
 
 def _annotation_positions(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[int]:
