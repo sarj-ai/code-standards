@@ -137,6 +137,78 @@ def test_repeated_dbmate_sections_are_separate_batches() -> None:
     assert "implicit transaction" in finding.message
 
 
+_SECOND = "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS account_id ON account(id);"
+
+
+@pytest.mark.parametrize(
+    ("section", "lines"),
+    [
+        (f"{_UP}\n{_CREATE}\n{_SECOND}\n{_DOWN}\n{_DROP}\n", [2, 3]),
+        (f"{_UP}\n{_CREATE} /* ; */ {_SECOND.rstrip(';')}\n{_DOWN}\n{_DROP}\n", [2, 2]),
+        (f"{_UP}\n{_CREATE}\n-- {_DOWN}\n{_SECOND}\n{_DROP}\n{_DOWN}\n{_DROP}\n", [2, 4, 5]),
+        (f"{_UP}\n{_CREATE}\n{_DOWN}\n{_DROP}\n{_UP}\n{_SECOND}\n{_DOWN}\n{_CREATE}\n{_SECOND}\n", [8, 9]),
+    ],
+)
+def test_dbmate_sections_with_two_concurrent_builds_are_implicit_transactions(section: str, lines: list[int]) -> None:
+    findings = _check(section)
+    assert [finding.line for finding in findings] == lines
+    assert all("Another concurrent index build" in finding.message for finding in findings)
+
+
+@pytest.mark.parametrize(
+    "companion",
+    [
+        "SELECT 1;",
+        f"-- {_SECOND}",
+        f"/* {_SECOND} */",
+        f"SELECT '{_SECOND}';",
+        f"DO $$ BEGIN EXECUTE '{_SECOND}'; END $$;",
+        f"SELECT $body${_SECOND}$body$;",
+        "CREATE INDEX CONCURRENTLY account_id ON account;",
+        "CREATE INDEX account_id ON account(id);",
+    ],
+)
+def test_single_parseable_concurrent_build_keeps_its_own_section(companion: str) -> None:
+    assert _check(f"{_UP}\n{companion}\n{_CREATE}\n{_DOWN}\n{_DROP}\n") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"{_UP}\n{_CREATE}\n{_SECOND}",
+        f"{_UP}\n{_CREATE}\n{_DOWN}\n{_DOWN}\n{_SECOND}\n{_CREATE}",
+        f"{_UP}\n{_CREATE}\n/*\n{_DOWN}\n*/\n{_SECOND}",
+        f"{_UP}\n{_CREATE}\n{_DOWN}\n{_SECOND}\nCOPY account FROM STDIN;\n{_CREATE}\n\\.\n",
+    ],
+)
+def test_build_batch_proof_requires_complete_dbmate_boundaries(source: str) -> None:
+    assert _check(source) == []
+
+
+def test_build_batch_proof_preserves_timeout_and_explicit_transaction_messages() -> None:
+    source = f"{_UP}\nSET lock_timeout = '5s';\n{_CREATE}\n{_SECOND}\n{_DOWN}\nBEGIN;\n{_CREATE}\n{_SECOND}\n"
+    findings = _check(source)
+    assert [finding.line for finding in findings] == [3, 4, 7, 8]
+    assert [("timeout statement" in f.message, "transaction block" in f.message) for f in findings] == [
+        (True, False),
+        (True, False),
+        (False, True),
+        (False, True),
+    ]
+
+
+def test_real_cli_suppression_waives_one_build_of_a_batch(tmp_path: Path) -> None:
+    directory = tmp_path / "migrations"
+    directory.mkdir()
+    path = directory / "001_index.sql"
+    path.write_text(
+        f"{_UP}\n{_CREATE} -- sarj-noqa: SARJ125 -- documented fixture\n{_SECOND}\n{_DOWN}\n{_DROP}\n",
+        encoding="utf-8",
+    )
+    (finding,) = analyze([InvalidConcurrentDdl.id], [path])
+    assert finding.line == 3
+
+
 @pytest.mark.parametrize(
     "other_text",
     [
