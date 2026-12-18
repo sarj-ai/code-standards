@@ -12,6 +12,7 @@ from sarj_standards.libs.release.process import run_process
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from types import ModuleType
 
 
@@ -24,7 +25,7 @@ class Stamp(Protocol):
 
 
 class ReleaseStamp(Protocol):
-    def stamp_versions(self, root: Path) -> dict[str, Stamp]: ...
+    def stamp_versions(self, root: Path, *, published: Callable[[Path, str], bool]) -> dict[str, Stamp]: ...
 
     def next_version(self, current: str, tags: frozenset[str], target: str) -> str: ...
 
@@ -70,6 +71,14 @@ def _write(root: Path, relative: str, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def _published_nowhere(_root: Path, _target: str) -> bool:
+    return False
+
+
+def _sql_published(_root: Path, target: str) -> bool:
+    return target == "sql"
+
+
 @pytest.fixture
 def stamp(monkeypatch: pytest.MonkeyPatch) -> ReleaseStamp:
     path = Path(__file__).resolve().parents[4] / ".github/scripts/release_stamp.py"
@@ -107,8 +116,11 @@ def repository(tmp_path: Path) -> Path:
     return root
 
 
-def _stamped(stamp: ReleaseStamp, root: Path) -> dict[str, str]:
-    return {target: f"{result.old} -> {result.new}" for target, result in stamp.stamp_versions(root).items()}
+def _stamped(
+    stamp: ReleaseStamp, root: Path, *, published: Callable[[Path, str], bool] = _published_nowhere
+) -> dict[str, str]:
+    stamped = stamp.stamp_versions(root, published=published)
+    return {target: f"{result.old} -> {result.new}" for target, result in stamped.items()}
 
 
 def _toml(path: Path) -> dict[str, object]:
@@ -145,6 +157,16 @@ def test_untagged_pending_version_absorbs_dependency_changes(stamp: ReleaseStamp
         "name": "code-standards",
         "version": "2.0.0",
         "dependencies": ["sarj-sql-lint==1.1.0"],
+    }
+
+
+def test_published_untagged_version_with_later_changes_is_stamped(stamp: ReleaseStamp, repository: Path) -> None:
+    _git(repository, "push", "--quiet", "origin", ":refs/tags/sql-v1.0.0")
+    _change_sql_rule(repository)
+
+    assert _stamped(stamp, repository, published=_sql_published) == {
+        "sql": "1.0.0 -> 1.1.0",
+        "standards": "2.0.0 -> 2.1.0",
     }
 
 

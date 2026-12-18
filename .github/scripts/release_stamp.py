@@ -6,13 +6,18 @@ from pathlib import Path
 import re
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- bounded Git reads and tag listing on the release runner.
 import sys
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from sarj_standards.libs.diagnostics.baseline import catalog_digest
 from sarj_standards.libs.json_boundary import parse_json
+from sarj_standards.libs.release.registry import publication_exists, target_requirements
 from sarj_standards.libs.release.tags import RELEASE_ARTIFACT_FILES, RELEASE_ARTIFACT_PREFIXES
 from sarj_standards.libs.repository.repository import RepositoryPolicy, VersionReference, check_versions, load_policy
 import typer
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 __run_by__ = ".github/scripts/release-stamp.sh"
@@ -62,9 +67,28 @@ def manifest_version(path: Path) -> str:
     return match.group(1)
 
 
-def changed_since_tag(root: Path, target: str, tag: str) -> bool:
+def changed_since(root: Path, target: str, revision: str) -> bool:
     paths = (*RELEASE_ARTIFACT_FILES[target], *RELEASE_ARTIFACT_PREFIXES[target])
-    return _git(root, "diff", "--quiet", f"refs/tags/{tag}", "--", *paths, check=False).returncode == 1
+    return _git(root, "diff", "--quiet", revision, "--", *paths, check=False).returncode == 1
+
+
+def published_on_registry(root: Path, target: str) -> bool:
+    return any(publication_exists(requirement) for requirement in target_requirements(root, target))
+
+
+def needs_stamp(
+    root: Path, *, target: str, manifest: Path, tags: frozenset[str], published: Callable[[Path, str], bool]
+) -> bool:
+    version = manifest_version(root / manifest)
+    if f"{target}-v{version}" in tags:
+        return changed_since(root, target, f"refs/tags/{target}-v{version}")
+    version_set_at = _version_commit(root, manifest, version)
+    return bool(version_set_at) and changed_since(root, target, version_set_at) and published(root, target)
+
+
+def _version_commit(root: Path, manifest: Path, version: str) -> str:
+    needle = f'"version": "{version}"' if manifest.suffix == ".json" else f'version = "{version}"'
+    return _git(root, "log", "-1", "--format=%H", "-S", needle, "--", manifest.as_posix()).stdout.strip()
 
 
 def _replace_once(path: Path, pattern: str, replacement: str) -> None:
@@ -127,17 +151,16 @@ class Stamp:
     new: str
 
 
-def stamp_versions(root: Path) -> dict[str, Stamp]:
+def stamp_versions(root: Path, *, published: Callable[[Path, str], bool] = published_on_registry) -> dict[str, Stamp]:
     policy = load_policy(root)
     tags = remote_tags(root)
     stamped: dict[str, Stamp] = {}
     for _ in range(len(policy.versions) + 1):
         pending = {
-            target: version
+            target: manifest_version(root / paths[0])
             for target, paths in policy.versions.items()
             if target in RELEASE_ARTIFACT_PREFIXES
-            and f"{target}-v{(version := manifest_version(root / paths[0]))}" in tags
-            and changed_since_tag(root, target, f"{target}-v{version}")
+            and needs_stamp(root, target=target, manifest=Path(paths[0]), tags=tags, published=published)
         }
         if not pending:
             break
@@ -170,7 +193,7 @@ app = typer.Typer(
 
 @app.command()
 def versions(root: Annotated[Path, typer.Option("--root")] = Path()) -> None:
-    """Bump each target changed since its tag and every policy-listed version site."""
+    """Bump each target changed since its tag or its published version, and every policy-listed version site."""
     stamped = stamp_versions(root.resolve())
     for target, stamp in sorted(stamped.items()):
         sys.stdout.write(f"{target}: {stamp.old} -> {stamp.new}\n")
