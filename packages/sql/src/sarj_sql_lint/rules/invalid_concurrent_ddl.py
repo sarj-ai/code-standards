@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections import defaultdict
 from enum import StrEnum
-from functools import lru_cache
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -83,10 +81,6 @@ class _TransactionContext(StrEnum):
         "must run alone in its dbmate `transaction:false` section. "
         "A timeout statement in the same section puts the SQL batch in an implicit transaction."
     )
-    DBMATE_BUILD_BATCH = (
-        "must run alone in its dbmate `transaction:false` section. "
-        "Another concurrent index build in the same section puts the SQL batch in an implicit transaction."
-    )
 
 
 class _IndexRestriction(StrEnum):
@@ -116,8 +110,8 @@ class InvalidConcurrentDdl(Rule):
         summary="Keep concurrent PostgreSQL DDL in supported execution contexts.",
         rationale=(
             "PostgreSQL rejects concurrent index creation and removal inside a transaction block. "
-            "dbmate sends each section as one query, so a timeout statement or another concurrent index build "
-            "alongside a concurrent index command starts an implicit transaction even with transaction:false. "
+            "dbmate sends each section as one query, so a timeout statement alongside a concurrent index "
+            "command starts an implicit transaction even with transaction:false. "
             "Concurrent index removal also rejects multiple targets and CASCADE, and a concurrent "
             "materialized-view refresh cannot request WITH NO DATA."
         ),
@@ -133,7 +127,7 @@ class InvalidConcurrentDdl(Rule):
         limitations=(
             "Only authored PostgreSQL migrations are checked; tests, fixtures, dumps and recognized generator-owned migrations are excluded.",
             "Transaction proof comes from explicit BEGIN/START TRANSACTION or a valid dbmate up/down directive. COMMIT/END/ROLLBACK/ABORT, AND [NO] CHAIN and section boundaries are tracked; ROLLBACK TO a savepoint keeps the transaction active. Unknown caller transactions and other migration runners are not inferred.",
-            "For complete, unambiguous dbmate sections with transaction:false, the rule detects SET or RESET of lock_timeout or statement_timeout, or a second parseable concurrent index build, in the same section as a concurrent index command. Other companion statements are not inferred.",
+            "For complete, unambiguous dbmate sections with transaction:false, the rule detects SET or RESET of lock_timeout or statement_timeout in the same section as a concurrent index command.",
             "Only parseable CREATE INDEX CONCURRENTLY statements and complete DROP INDEX or REFRESH MATERIALIZED VIEW command forms are inspected. Dollar-quoted procedural and scalar bodies are ignored; SQL-standard BEGIN ATOMIC routine bodies cause file-level abstention. Dynamic SQL, REINDEX and external catalog restrictions are not inferred.",
             "A parsed COPY FROM STDIN command ends analysis, preserving earlier findings while ignoring inline native input and all later commands.",
             "One finding per command combines all demonstrated restrictions. No automatic transaction or DDL rewrite is safe.",
@@ -173,19 +167,6 @@ class InvalidConcurrentDdl(Rule):
                 expected_count=1,
                 public=True,
             ),
-            "batched-concurrent-index-builds": RuleExample(
-                title="Two concurrent index builds put one dbmate section in an implicit transaction",
-                outcome=ExampleOutcome.MATCH,
-                files={
-                    "migrations/001_index.sql": "-- migrate:up transaction:false\n"
-                    "CREATE INDEX CONCURRENTLY account_id ON account(id);\n"
-                    "CREATE UNIQUE INDEX CONCURRENTLY account_email ON account(email);\n"
-                    "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY account_email;\n"
-                },
-                focus_path="migrations/001_index.sql",
-                expected_count=2,
-                public=False,
-            ),
             "unsupported-concurrent-drop-options": RuleExample(
                 title="A concurrent index drop supports one target without CASCADE",
                 outcome=ExampleOutcome.MATCH,
@@ -215,19 +196,17 @@ class InvalidConcurrentDdl(Rule):
             return []
         directives = dbmate_directives(source)
         boundaries = tuple(directive.match.start() for directive in directives)
-        batched = _has_nontransactional_dbmate_sections(source, directives)
-        statements = tuple(_statements(source, section_starts=boundaries if batched else ()))
-        implicit_transactions = _dbmate_batches(source, statements, directives, boundaries) if batched else {}
+        timeout_batches = _dbmate_timeout_batches(source, directives, boundaries)
         section = -1
         transactional = False
         implicit_transaction: _TransactionContext | None = None
         findings: list[Diagnostic] = []
-        for statement in statements:
+        for statement in _statements(source, section_starts=boundaries if timeout_batches else ()):
             current_section = bisect_right(boundaries, statement.start) - 1
             if current_section != section:
                 section = current_section
                 transactional = directives[section].transactional if section >= 0 else False
-                implicit_transaction = implicit_transactions.get(section)
+                implicit_transaction = _TransactionContext.DBMATE_TIMEOUT_BATCH if section in timeout_batches else None
             transactional = _transaction_after(statement.text, transactional=transactional)
             transaction = _TransactionContext.EXPLICIT if transactional else implicit_transaction
             restrictions = _index_restrictions(statement.text, in_transaction=transaction is not None)
@@ -268,44 +247,25 @@ def _transaction_after(text: str, *, transactional: bool) -> bool:
     return transactional and _PREPARE.match(text) is None
 
 
-def _has_nontransactional_dbmate_sections(source: str, directives: tuple[DbmateDirective, ...]) -> bool:
+def _dbmate_timeout_batches(
+    source: str, directives: tuple[DbmateDirective, ...], boundaries: tuple[int, ...]
+) -> frozenset[int]:
     if (
         not directives
+        or _INDEX_TIMEOUT_WORD.search(source) is None
         or not any(not directive.transactional for directive in directives)
         or tuple(directive.section for directive in directives) != ("up", "down") * (len(directives) // 2)
     ):
-        return False
+        return frozenset()
     comment_lines = {
         comment.line
         for comment in sql_comments(source, mask_dollar_literals=True)
         if not comment.block and comment.column == 1
     }
-    return all(
-        source_location(source, directive.match.start()).line in comment_lines and "\n" not in directive.match["header"]
+    if any(
+        source_location(source, directive.match.start()).line not in comment_lines or "\n" in directive.match["header"]
         for directive in directives
-    )
-
-
-def _dbmate_batches(
-    source: str,
-    statements: tuple[_Statement, ...],
-    directives: tuple[DbmateDirective, ...],
-    boundaries: tuple[int, ...],
-) -> dict[int, _TransactionContext]:
-    return {
-        **dict.fromkeys(
-            _dbmate_build_batches(statements, directives, boundaries), _TransactionContext.DBMATE_BUILD_BATCH
-        ),
-        **dict.fromkeys(
-            _dbmate_timeout_batches(source, directives, boundaries), _TransactionContext.DBMATE_TIMEOUT_BATCH
-        ),
-    }
-
-
-def _dbmate_timeout_batches(
-    source: str, directives: tuple[DbmateDirective, ...], boundaries: tuple[int, ...]
-) -> frozenset[int]:
-    if _INDEX_TIMEOUT_WORD.search(source) is None:
+    ):
         return frozenset()
     ends = (*boundaries[1:], len(source))
     return frozenset(
@@ -316,19 +276,6 @@ def _dbmate_timeout_batches(
             control.setting in _INDEX_TIMEOUTS
             for control in migration_timeout_controls(source[boundaries[section] : ends[section]])
         )
-    )
-
-
-def _dbmate_build_batches(
-    statements: tuple[_Statement, ...], directives: tuple[DbmateDirective, ...], boundaries: tuple[int, ...]
-) -> frozenset[int]:
-    builds: defaultdict[int, list[str]] = defaultdict(list)
-    for statement in statements:
-        section = bisect_right(boundaries, statement.start) - 1
-        if section >= 0 and not directives[section].transactional and _CREATE_HEAD.match(statement.text):
-            builds[section].append(statement.text)
-    return frozenset(
-        section for section, texts in builds.items() if len(texts) > 1 and sum(map(_is_concurrent_create, texts)) > 1
     )
 
 
@@ -368,17 +315,15 @@ def _index_restrictions(text: str, *, in_transaction: bool) -> list[_IndexRestri
     return []
 
 
-@lru_cache(maxsize=64)
 def _is_concurrent_create(text: str) -> bool:
     try:
         parsed = parse_postgres(text)
     except SqlglotError, RecursionError:
         return False
-    if (
-        len(parsed) != 1
-        or not isinstance(created := parsed[0], exp.Create)
-        or not isinstance(index := created.args.get("this"), exp.Index)
-        or not isinstance(params := index.args.get("params"), exp.IndexParameters)
+    if len(parsed) != 1 or not isinstance(created := parsed[0], exp.Create):
+        return False
+    if not isinstance(index := created.args.get("this"), exp.Index) or not isinstance(
+        params := index.args.get("params"), exp.IndexParameters
     ):
         return False
     return (
