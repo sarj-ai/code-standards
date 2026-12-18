@@ -77,7 +77,7 @@ class PreferModelValidateJson(Rule):
     id = "prefer-model-validate-json"
     code = "SARJ713"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Use model_validate_json or validate_json directly instead of wrapping json.loads.",
         rationale=(
             "Calling `Model.model_validate(json.loads(raw))` or `adapter.validate_python(json.loads(raw))` "
@@ -156,7 +156,7 @@ class PreferModelValidateJson(Rule):
                         f"Use `.{target.replacement_method}(...)` directly instead of "
                         f"`.{target.outer_attr.attr}(json.loads(...))`."
                     ),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     fixes=_build_fix(target, context),
                 )
             )

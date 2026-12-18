@@ -90,7 +90,7 @@ def test_reports_and_fixes_direct_json_loads_validation(module: Path, source: st
     findings = analyze([_RULE], [module])
     assert len(findings) == 1
     assert findings[0].code == "SARJ713"
-    assert findings[0].severity == Severity.WARNING
+    assert findings[0].severity == Severity.ERROR
     fixed = fix_source(module, source, rule_ids=[_RULE])
     assert fixed == expected_fixed
     module.write_text(fixed, encoding="utf-8")

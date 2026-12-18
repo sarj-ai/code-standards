@@ -5523,7 +5523,9 @@
       "task": "rule-audit/python/prefer-model-validate-json",
       "family": "python",
       "ruleId": "prefer-model-validate-json",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Calibrated across 3,621 Python files in the primary internal consumer repository (8/8 findings inspected true positive, 0 false positives; custom json.loads hook call sites cleanly skipped) and all tracked Python files in code-standards (1/1 true positive, fixed in this PR for 0 remaining dogfood findings).",
+      "outcome": "Promoted SARJ713 (prefer-model-validate-json) from warning to error."
     },
     {
       "task": "rule-audit/python/no-future-annotations-py314",
