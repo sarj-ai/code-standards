@@ -11,12 +11,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
-@pytest.mark.parametrize(
-    "failure", ["none", "examples", "catalog", "routing", "lint", "types", "build", "distribution"]
-)
-def test_complete_docs_gate_checks_projections_once_and_stops_on_failure(tmp_path: Path, failure: str) -> None:
-    script = (REPO_ROOT / ".github/scripts/verify-docs.sh").read_text()
-    commands = script[script.index("run_check()") :]
+def _fake_docs_tools(tmp_path: Path) -> Path:
     signals = tmp_path / "signals"
     signals.mkdir()
     npm = tmp_path / "npm"
@@ -45,7 +40,13 @@ def test_complete_docs_gate_checks_projections_once_and_stops_on_failure(tmp_pat
         'printf "distribution\\n" >> "$SIGNALS/order"\n[ "$FAILURE" != distribution ]\n'
     )
     node.chmod(0o755)
-    result = subprocess.run(
+    return signals
+
+
+def _run_docs_gate(tmp_path: Path, signals: Path, **environment: str) -> subprocess.CompletedProcess[str]:
+    script = (REPO_ROOT / ".github/scripts/verify-docs.sh").read_text()
+    commands = script[script.index("run_check()") :]
+    return subprocess.run(
         (shutil.which("bash") or "/bin/bash", "-eu", "-o", "pipefail", "-c", commands),
         check=False,
         capture_output=True,
@@ -55,9 +56,17 @@ def test_complete_docs_gate_checks_projections_once_and_stops_on_failure(tmp_pat
             **os.environ,  # ruff: ignore[banned-api] -- actual verification shell with controlled package-manager inputs.
             "PATH": str(tmp_path) + os.pathsep + os.defpath,
             "SIGNALS": str(signals),
-            "FAILURE": failure,
+            **environment,
         },
     )
+
+
+@pytest.mark.parametrize(
+    "failure", ["none", "examples", "catalog", "routing", "lint", "types", "build", "distribution"]
+)
+def test_complete_docs_gate_checks_projections_once_and_stops_on_failure(tmp_path: Path, failure: str) -> None:
+    signals = _fake_docs_tools(tmp_path)
+    result = _run_docs_gate(tmp_path, signals, FAILURE=failure, DOCS_SITE_BUILD="true")
     expected = ["examples", "catalog", "routing", "lint", "types", "build", "distribution"]
     if failure != "none":
         expected = expected[: (5 if failure in {"lint", "types"} else expected.index(failure) + 1)]
@@ -67,3 +76,10 @@ def test_complete_docs_gate_checks_projections_once_and_stops_on_failure(tmp_pat
     assert observed[5:] == expected[5:]
     assert (result.returncode == 0) == (failure == "none")
     assert len(result.stdout.splitlines()) == len(expected)
+
+
+def test_docs_gate_without_site_changes_checks_projections_only(tmp_path: Path) -> None:
+    signals = _fake_docs_tools(tmp_path)
+    result = _run_docs_gate(tmp_path, signals, FAILURE="none", DOCS_SITE_BUILD="false")
+    assert (signals / "order").read_text().splitlines() == ["examples", "catalog", "routing"]
+    assert result.returncode == 0
