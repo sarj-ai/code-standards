@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a18a7d73840af918161312e06abb936615e4f85187cc1243feae7ae7b036c1e4",
+  "catalogSha256": "691841d8946aa48315dfd53311472e651e633ca0132e321de4e6f41420da5ca0",
   "cliSha256": "84f7bc2141e55fc8286bcbecd38738a3acdfbda2a91e52dc2d5ad71849380503",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -5274,7 +5274,12 @@
               "source": "function sanitize(input: { id?: string; title: string }) {\n  const copy = { ...input };\n  delete copy.id;\n  return copy;\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "scenario.ts",
+              "source": "function sanitize(input: { id?: string; title: string }) {\n  const { id: _id, ...copy } = { ...input };\n  return copy;\n}\n"
+            }
+          ],
           "focusPath": "scenario.ts",
           "id": "copy-then-delete",
           "outcome": "reject",
