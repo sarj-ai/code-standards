@@ -41,7 +41,7 @@ class NoJsonSchemaExampleValues(Rule):
     id = "no-json-schema-example-values"
     code = "SARJ685"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not carry field example values in Pydantic json_schema_extra; use Field(examples=).",
         rationale=(
             "Pydantic copies `examples` given to `Field` and `examples` hidden in `json_schema_extra` into the schema "
@@ -109,7 +109,7 @@ class NoJsonSchemaExampleValues(Rule):
                     node.col_offset + 1,
                     self.code,
                     _MESSAGE.format(key=key),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return sorted(findings, key=lambda item: item.line)
