@@ -44,6 +44,14 @@ class Retired:
             rf"(?<![\w-])(?:sarj-{re.escape(self.id)}|--rule[ =](?:{re.escape(self.kind)}:)?{re.escape(self.id)}|{re.escape(self.kind)}:{re.escape(self.id)})(?![\w-])"
         )
 
+    def mentioned(self, text: str) -> bool:
+        if self.kind in {OXLINT, CODE}:
+            return self.id in text
+        return any(
+            marker in text
+            for marker in (f"sarj-{self.id}", f"--rule {self.id}", f"--rule={self.id}", f"{self.kind}:{self.id}")
+        )
+
     @property
     def advice(self) -> str:
         if self.status is Status.RENAMED and self.replacement is not None:

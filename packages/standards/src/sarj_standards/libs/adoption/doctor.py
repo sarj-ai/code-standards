@@ -914,7 +914,11 @@ def retired_rule_counts(
         return retired_suppressions.reference_counts(path, text, retired=retired)
     entries = ledger.load().retired if retired is None else retired
     references = _reference_text(text, configured=configured)
-    return {entry.id: hits for entry in entries if (hits := len(entry.pattern.findall(references)))}
+    return {
+        entry.id: hits
+        for entry in entries
+        if entry.mentioned(references) and (hits := len(entry.pattern.findall(references)))
+    }
 
 
 def _configured_rule_reference_files(root: Path) -> frozenset[Path]:

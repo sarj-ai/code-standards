@@ -228,7 +228,7 @@ def _has_shell_retired_code(text: str, codes: Iterable[str]) -> bool:
 
 def _add_pattern_hits(counts: dict[str, int], retired: tuple[ledger.Retired, ...], text: str) -> None:
     for entry in retired:
-        hits = len(entry.pattern.findall(text))
+        hits = len(entry.pattern.findall(text)) if entry.mentioned(text) else 0
         if hits:
             counts[entry.id] = counts.get(entry.id, 0) + hits
 
