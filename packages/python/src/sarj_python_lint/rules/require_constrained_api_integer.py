@@ -25,7 +25,7 @@ class RequireConstrainedApiInteger(Rule):
     id = "require-constrained-api-integer"
     code = "SARJ553"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare numeric bounds for scalar integer FastAPI request parameters.",
         rationale="A bare integer request parameter accepts negative and arbitrarily large values even when the service expects a bounded page size or ordinal.",
         remediation="Use PositiveInt, NonNegativeInt or a domain Annotated type, or declare the appropriate Query/Path bounds. Keep signed and sentinel contracts explicit with a reasoned local exception.",
@@ -83,7 +83,7 @@ class RequireConstrainedApiInteger(Rule):
                         arg.col_offset + 1,
                         self.code,
                         "Declare the valid numeric domain for this integer request parameter with a constrained type or Query/Path bounds.",
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return findings
@@ -155,9 +155,11 @@ def _constraint_or_injection(node: ast.expr, context: PythonFileContext) -> bool
             return True
         if any(
             imports.resolves(
-                item.func, sources=frozenset({"fastapi", "fastapi.params", "pydantic", "pydantic.fields"}), symbol=name
+                item.func,
+                sources=frozenset({"fastapi", "fastapi.params", "pydantic", "pydantic.fields", "annotated_types"}),
+                symbol=name,
             )
-            for name in ("Query", "Path", "Field")
+            for name in ("Query", "Path", "Field", "Interval")
         ) and any(
             keyword.arg in {"ge", "gt", "le", "lt"}
             and not (isinstance(keyword.value, ast.Constant) and keyword.value.value is None)
