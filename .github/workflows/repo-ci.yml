@@ -29,6 +29,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Feature pull requests leave versions to the release stamp
+        if: github.event_name == 'pull_request' && github.head_ref != 'release/stamp'
+        env:
+          VERSION_GUARD_BASE: ${{ github.event.pull_request.base.sha }}
+        run: bash .github/scripts/ci-no-version-edits.sh
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'

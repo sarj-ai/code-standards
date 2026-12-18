@@ -4126,7 +4126,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
             )
         )
 
-    @group_maintain_release.command("causality", help="require every publishable package change to bump its version")
+    @group_maintain_release.command("causality", help="report publishable package changes awaiting the release stamp")
     def command_maintain_release_causality(
         ctx: typer.Context,
         *,
