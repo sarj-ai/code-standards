@@ -20,7 +20,7 @@ const INDEXES = new WeakMap<ESTree.Program, RuntimeIndex>();
 const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "window", "self"]);
 
 /** Whole-file visible uncertainty vetoes even earlier captures; external monkeypatches are not inferred. */
-export function nativeRuntimeUnchanged(sourceCode: Readonly<SourceCode>, name: "Error" | "RegExp" | "fetch" | "Date" | "Map" | "Set" | "Object"): boolean {
+export function nativeRuntimeUnchanged(sourceCode: Readonly<SourceCode>, name: "Error" | "RegExp" | "fetch" | "Date" | "Map" | "Set" | "Object" | "console"): boolean {
   const index = runtimeIndex(sourceCode);
   const cached = index.results.get(name);
   if (cached !== undefined) return cached;
@@ -158,6 +158,12 @@ function nativeRead(node: Node, name: string): boolean {
     return call?.type === "CallExpression" && !call.optional && call.callee === callable && call.arguments.length === (name === "Date" ? 0 : 1);
   }
   if (["Date", "Map", "Set"].includes(name) && parent?.type === "NewExpression" && parent.callee === value) return true;
+  if (name === "console") {
+    if (parent?.type !== "MemberExpression" || parent.object !== value || parent.optional || getPropertyName(parent) === null) return false;
+    const method = outerExpression(parent);
+    const call = parentOf(method);
+    return call?.type === "CallExpression" && !call.optional && call.callee === method;
+  }
   if (name !== "Error") return false;
   return (parent?.type === "NewExpression" && parent.callee === value) ||
     (parent?.type === "BinaryExpression" && parent.operator === "instanceof" && parent.right === value);
