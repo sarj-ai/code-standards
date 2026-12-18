@@ -7,7 +7,7 @@ from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.expression_complexity import ExpressionComplexity
 
 
-def test_documented_examples() -> None:
+def test_documented_examples_probe() -> None:
     verify_native_rule(ExpressionComplexity, analyze)
 
 
