@@ -114,7 +114,7 @@ def test_native_services_preserve_exact_pins_and_verified_bytes(
     ("case", "prefix", "status"),
     [("wrong-bytes", "", 1), ("missing", "", 22), ("unsafe", "../", 1)],
 )
-def test_native_services_fail_closed_before_extracting_or_exporting_paths(
+def test_native_services_fail_closed_before_extracting_or_exporting_paths_probe3(
     native_service_fixture: Path,
     monkeypatch: pytest.MonkeyPatch,
     case: str,
