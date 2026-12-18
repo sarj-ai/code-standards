@@ -1,5 +1,4 @@
 import ast
-from dataclasses import dataclass
 from enum import StrEnum
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
@@ -35,32 +34,6 @@ _NAMED_TUPLE_SOURCES: Final = frozenset({"typing", "typing_extensions"})
 _CONFIG_FACTORIES: Final = frozenset({"ConfigDict", "SettingsConfigDict", "dict"})
 _NON_DATACLASS_FIELDS: Final = frozenset({"ClassVar", "InitVar", "KW_ONLY"})
 _READ_ONLY_MAPPINGS: Final = frozenset({"collections.abc.Mapping", "typing.Mapping", "typing_extensions.Mapping"})
-_IMMUTABLE_CONTAINERS: Final = frozenset(
-    {
-        "builtins.frozenset",
-        "builtins.tuple",
-        "collections.abc.AbstractSet",
-        "collections.abc.Collection",
-        "collections.abc.Iterable",
-        "collections.abc.Mapping",
-        "collections.abc.Sequence",
-        "types.MappingProxyType",
-        "typing.AbstractSet",
-        "typing.Collection",
-        "typing.FrozenSet",
-        "typing.Iterable",
-        "typing.Mapping",
-        "typing.Sequence",
-        "typing.Tuple",
-        "typing_extensions.AbstractSet",
-        "typing_extensions.Collection",
-        "typing_extensions.FrozenSet",
-        "typing_extensions.Iterable",
-        "typing_extensions.Mapping",
-        "typing_extensions.Sequence",
-        "typing_extensions.Tuple",
-    }
-)
 _MUTABLE_SEQUENCES: Final = frozenset(
     {
         "builtins.list",
@@ -226,8 +199,8 @@ class NoMutableFieldOnFrozenModel(Rule):
                 "Inspects outer mutable container annotations (`list`, `dict`, `set`, `bytearray`, and standard "
                 "mutable sequence/mapping/set equivalents) including inside `T | None`, `Optional[T]`, `Union[...]`, "
                 "`Annotated[T, ...]`, and same-file non-generic or generic PEP 695 `type` aliases "
-                "(`type Alias[T] = ...`). Nested mutable containers inside immutable or read-only outer containers "
-                "(for example `tuple[dict[str, str], ...]` or `Mapping[str, list[str]]`) are reported at warning."
+                "(`type Alias[T] = ...`). Nested mutable containers inside immutable outer containers "
+                "(for example `tuple[dict[str, str], ...]`) are not checked."
             ),
             (
                 "Excludes `ClassVar`, `InitVar`, `KW_ONLY`, Pydantic private attributes, private non-init "
@@ -696,72 +669,40 @@ def _class_findings(
             or context.suppressions.is_suppressed(statement.lineno, code)
         ):
             continue
-        diagnostic = _field_diagnostic(
-            cls,
-            statement,
-            field_name=statement.target.id,
-            is_pydantic_frozen=is_pydantic_frozen,
-            is_named_tuple=is_named_tuple,
-            context=context,
-            generic_aliases=generic_aliases,
-            code=code,
+        if (mutable_kind := _mutable_container_kind(statement.annotation, context, generic_aliases)) is not None:
+            severity = Severity.ERROR
+            message = _message(
+                cls.name,
+                statement.target.id,
+                mutable_kind,
+                is_pydantic=is_pydantic_frozen,
+                is_named_tuple=is_named_tuple,
+            )
+        elif (
+            not is_pydantic_frozen
+            and not is_named_tuple
+            and _has_mutable_mapping_default(statement, context)
+            and _has_generated_frozen_dataclass_init(cls, context)
+        ):
+            severity = Severity.WARNING
+            message = (
+                f"Frozen dataclass `{cls.name}` exposes a mutable `dict` through `Mapping` field "
+                f"`{statement.target.id}`. Snapshot the supplied and default mappings with "
+                "`MappingProxyType(dict(value))` during initialization."
+            )
+        else:
+            continue
+        findings.append(
+            Diagnostic(
+                path=context.path,
+                line=statement.lineno,
+                col=statement.col_offset + 1,
+                code=code,
+                severity=severity,
+                message=message,
+            )
         )
-        if diagnostic is not None:
-            findings.append(diagnostic)
     return findings
-
-
-def _field_diagnostic(
-    cls: ast.ClassDef,
-    statement: ast.AnnAssign,
-    *,
-    field_name: str,
-    is_pydantic_frozen: bool,
-    is_named_tuple: bool,
-    context: PythonFileContext,
-    generic_aliases: Mapping[str, ast.expr],
-    code: str,
-) -> Diagnostic | None:
-    if (mutable_kind := _mutable_container_kind(statement.annotation, context, generic_aliases)) is not None:
-        severity = Severity.ERROR
-        message = _message(
-            cls.name,
-            field_name,
-            mutable_kind,
-            is_pydantic=is_pydantic_frozen,
-            is_named_tuple=is_named_tuple,
-        )
-    elif (
-        not is_pydantic_frozen
-        and not is_named_tuple
-        and _has_mutable_mapping_default(statement, context)
-        and _has_generated_frozen_dataclass_init(cls, context)
-    ):
-        severity = Severity.WARNING
-        message = (
-            f"Frozen dataclass `{cls.name}` exposes a mutable `dict` through `Mapping` field "
-            f"`{field_name}`. Snapshot the supplied and default mappings with "
-            "`MappingProxyType(dict(value))` during initialization."
-        )
-    elif (nested_kind := _nested_mutable_container_kind(statement.annotation, context, generic_aliases)) is not None:
-        severity = Severity.WARNING
-        message = _nested_message(
-            cls.name,
-            field_name,
-            nested_kind,
-            is_pydantic=is_pydantic_frozen,
-            is_named_tuple=is_named_tuple,
-        )
-    else:
-        return None
-    return Diagnostic(
-        path=context.path,
-        line=statement.lineno,
-        col=statement.col_offset + 1,
-        code=code,
-        severity=severity,
-        message=message,
-    )
 
 
 def _has_mutable_mapping_default(statement: ast.AnnAssign, context: PythonFileContext) -> bool:
@@ -938,56 +879,6 @@ def _mutable_container_kind(
     return None
 
 
-def _nested_mutable_container_kind(
-    annotation: ast.expr,
-    context: PythonFileContext,
-    generic_aliases: Mapping[str, ast.expr],
-    *,
-    seen_generic: frozenset[str] = frozenset(),
-) -> _ContainerKind | None:
-    for member in context.annotation_semantics.transparent_members(annotation):
-        if not isinstance(member, ast.Subscript):
-            continue
-        if (
-            isinstance(member.value, ast.Name)
-            and member.value.id in generic_aliases
-            and member.value.id not in seen_generic
-        ):
-            if (
-                resolved := _nested_mutable_container_kind(
-                    generic_aliases[member.value.id],
-                    context,
-                    generic_aliases,
-                    seen_generic=seen_generic | {member.value.id},
-                )
-            ) is not None:
-                return resolved
-            continue
-        if _outer_qualified_name(member, context) not in _IMMUTABLE_CONTAINERS:
-            continue
-        if (found := _nested_slice_mutable_kind(member.slice, context, generic_aliases, seen_generic)) is not None:
-            return found
-    return None
-
-
-def _nested_slice_mutable_kind(
-    slice_node: ast.expr,
-    context: PythonFileContext,
-    generic_aliases: Mapping[str, ast.expr],
-    seen_generic: frozenset[str],
-) -> _ContainerKind | None:
-    args = slice_node.elts if isinstance(slice_node, ast.Tuple) else (slice_node,)
-    for arg in args:
-        if isinstance(arg, ast.Constant) and arg.value is Ellipsis:
-            continue
-        if (found := _mutable_container_kind(arg, context, generic_aliases, seen_generic=seen_generic)) is not None:
-            return found
-        nested = _nested_mutable_container_kind(arg, context, generic_aliases, seen_generic=seen_generic)
-        if nested is not None:
-            return nested
-    return None
-
-
 def _outer_qualified_name(node: ast.expr, context: PythonFileContext) -> str | None:
     match node:
         case ast.Subscript(value=base):
@@ -1001,33 +892,10 @@ def _outer_qualified_name(node: ast.expr, context: PythonFileContext) -> str | N
             return context.module_imports.resolved_qualified_name(base)
 
 
-@final
-@dataclass(frozen=True, slots=True)
-class _ContainerGuidance:
-    replacement: str
-    note: str
-    container: str
-
-
-def _nested_message(
-    class_name: str, field_name: str, kind: _ContainerKind, *, is_pydantic: bool, is_named_tuple: bool
-) -> str:
-    guidance = _container_guidance(kind, is_pydantic=is_pydantic)
-    if is_named_tuple:
-        return (
-            f"NamedTuple `{class_name}` declares field `{field_name}` with a nested {guidance.container}; "
-            f"the outer container only prevents rebinding its slots, not in-place mutation of nested elements. "
-            f"Prefer {guidance.replacement}."
-        )
-    return (
-        f"Frozen model `{class_name}` declares field `{field_name}` with a nested {guidance.container}; "
-        f"`frozen=True` does not prevent in-place mutation of nested elements. Prefer {guidance.replacement}.{guidance.note}"
-    )
-
-
-def _container_guidance(kind: _ContainerKind, *, is_pydantic: bool) -> _ContainerGuidance:
+def _message(class_name: str, field_name: str, kind: _ContainerKind, *, is_pydantic: bool, is_named_tuple: bool) -> str:
     match kind:
         case _ContainerKind.SEQUENCE:
+            replacement = "`tuple[T, ...]` (or `Sequence[T]`)"
             note = (
                 " Pydantic v2 serializes `tuple[T, ...]` identically to `list[T]` as a JSON array; on a strict model "
                 "validated from Python lists (request bodies, database rows) use `Sequence[T]`, because strict mode "
@@ -1035,12 +903,11 @@ def _container_guidance(kind: _ContainerKind, *, is_pydantic: bool) -> _Containe
                 if is_pydantic
                 else ""
             )
-            return _ContainerGuidance(
-                replacement="`tuple[T, ...]` (or `Sequence[T]`)", note=note, container="mutable sequence"
-            )
+            container = "mutable sequence"
         case _ContainerKind.SET:
+            replacement = "`frozenset[T]`"
             note = " Pydantic v2 serializes `frozenset[T]` as a unique-items JSON array." if is_pydantic else ""
-            return _ContainerGuidance(replacement="`frozenset[T]`", note=note, container="mutable set")
+            container = "mutable set"
         case _ContainerKind.MAPPING:
             replacement = "`Mapping[K, V]`" if is_pydantic else "`Mapping[K, V]` (or `MappingProxyType[K, V]`)"
             note = (
@@ -1048,20 +915,18 @@ def _container_guidance(kind: _ContainerKind, *, is_pydantic: bool) -> _Containe
                 if is_pydantic
                 else ""
             )
-            return _ContainerGuidance(replacement=replacement, note=note, container="mutable mapping")
+            container = "mutable mapping"
         case _ContainerKind.BYTE_SEQUENCE:
-            return _ContainerGuidance(replacement="`bytes`", note="", container="mutable byte sequence")
-
-
-def _message(class_name: str, field_name: str, kind: _ContainerKind, *, is_pydantic: bool, is_named_tuple: bool) -> str:
-    guidance = _container_guidance(kind, is_pydantic=is_pydantic)
+            replacement = "`bytes`"
+            note = ""
+            container = "mutable byte sequence"
     if is_named_tuple:
         return (
-            f"NamedTuple `{class_name}` declares {guidance.container} field `{field_name}`; the tuple only prevents "
+            f"NamedTuple `{class_name}` declares {container} field `{field_name}`; the tuple only prevents "
             f"rebinding the field, not in-place mutation, and the mutable value makes the record unhashable. "
-            f"Prefer {guidance.replacement}."
+            f"Prefer {replacement}."
         )
     return (
-        f"Frozen model `{class_name}` declares {guidance.container} field `{field_name}`; "
-        f"`frozen=True` only prevents attribute rebinding, not in-place mutation. Prefer {guidance.replacement}.{guidance.note}"
+        f"Frozen model `{class_name}` declares {container} field `{field_name}`; "
+        f"`frozen=True` only prevents attribute rebinding, not in-place mutation. Prefer {replacement}.{note}"
     )
