@@ -368,6 +368,8 @@ _HANDLED = {"except ValueError": "pass"}
         pytest.param(_try(_ADVISORY, {"except* ValueError": "pass"}), 5, id="try-star"),
         pytest.param(_try(_ADVISORY_READ, {"except ValueError": "raise", "else": _WRITE}), 5, id="write-in-else"),
         pytest.param(f"{_ADVISORY_READ}\n" + _try("pass", {"except ValueError": _WRITE}), 4, id="lock-before-try"),
+        pytest.param(_try(f"{_ADVISORY}\nraise ValueError", _HANDLED), 5, id="caught-raise"),
+        pytest.param(_try(f"{_ADVISORY}\nraise ValueError", {"finally": "pass"}), 5, id="uncaught-raise"),
         pytest.param(
             _try("async with conn.transaction():\n" + indent(_ADVISORY, "    "), _HANDLED), None, id="protected"
         ),
@@ -386,6 +388,11 @@ _HANDLED = {"except ValueError": "pass"}
         pytest.param(_try(f"{_ADVISORY_READ}\nreturn", _HANDLED) + f"\n{_WRITE}", None, id="early-return"),
         pytest.param(_try(_ADVISORY, _HANDLED) + "\nawait conn.commit()", None, id="commit-after-try"),
         pytest.param(_try(_ADVISORY, {"finally": "await conn.commit()"}), None, id="commit-in-finally"),
+        pytest.param(
+            _try(f"{_ADVISORY}\nif skipped:\n    raise ValueError", _HANDLED) + "\nawait conn.commit()",
+            None,
+            id="commit-after-caught-raise",
+        ),
         pytest.param(
             _try(
                 f"{_ADVISORY_READ}\nasync with pool.connection() as other, other.cursor() as cur:\n    {_WRITE}",
