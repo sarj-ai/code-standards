@@ -944,9 +944,10 @@ def _nested_mutable_container_kind(
     generic_aliases: Mapping[str, ast.expr],
     *,
     seen_generic: frozenset[str] = frozenset(),
+    expanded: frozenset[str] = frozenset(),
 ) -> _ContainerKind | None:
     for member in context.annotation_semantics.transparent_members(annotation):
-        if not isinstance(member, ast.Subscript):
+        if not isinstance(member, ast.Subscript) or (shape := ast.dump(member)) in expanded:
             continue
         if (
             isinstance(member.value, ast.Name)
@@ -959,13 +960,18 @@ def _nested_mutable_container_kind(
                     context,
                     generic_aliases,
                     seen_generic=seen_generic | {member.value.id},
+                    expanded=expanded,
                 )
             ) is not None:
                 return resolved
             continue
         if _outer_qualified_name(member, context) not in _IMMUTABLE_CONTAINERS:
             continue
-        if (found := _nested_slice_mutable_kind(member.slice, context, generic_aliases, seen_generic)) is not None:
+        if (
+            found := _nested_slice_mutable_kind(
+                member.slice, context, generic_aliases, seen_generic, expanded | {shape}
+            )
+        ) is not None:
             return found
     return None
 
@@ -975,6 +981,7 @@ def _nested_slice_mutable_kind(
     context: PythonFileContext,
     generic_aliases: Mapping[str, ast.expr],
     seen_generic: frozenset[str],
+    expanded: frozenset[str],
 ) -> _ContainerKind | None:
     args = slice_node.elts if isinstance(slice_node, ast.Tuple) else (slice_node,)
     for arg in args:
@@ -982,7 +989,9 @@ def _nested_slice_mutable_kind(
             continue
         if (found := _mutable_container_kind(arg, context, generic_aliases, seen_generic=seen_generic)) is not None:
             return found
-        nested = _nested_mutable_container_kind(arg, context, generic_aliases, seen_generic=seen_generic)
+        nested = _nested_mutable_container_kind(
+            arg, context, generic_aliases, seen_generic=seen_generic, expanded=expanded
+        )
         if nested is not None:
             return nested
     return None
