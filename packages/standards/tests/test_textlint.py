@@ -1640,6 +1640,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "exact-config-comment-restatement",
         "hidden-markdown-heading",
         "no-collapsed-secrets-baseline",
+        "no-shell-comments",
     }
     assert set(textlint.REGISTRY) == {
         "agent-instruction-budget",
