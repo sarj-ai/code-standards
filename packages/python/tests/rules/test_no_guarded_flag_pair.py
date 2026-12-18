@@ -31,7 +31,7 @@ def _check(body: str, path: str = "app/shipping.py") -> list[str]:
     return [item.message for item in NoGuardedFlagPair().check(Path(path), _HEADER + body)]
 
 
-def test_documented_examples() -> None:
+def test_p_documented_examples() -> None:
     assert verify_native_rule(NoGuardedFlagPair, analyze) == 3
 
 
