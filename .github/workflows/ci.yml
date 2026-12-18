@@ -151,8 +151,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/bootstrap/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
@@ -189,11 +188,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+          filter: ${{ github.event_name == 'pull_request' && matrix.os != 'windows-latest' && 'blob:none' || '' }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
+          enable-cache: ${{ matrix.os == 'windows-latest' }}
           cache-dependency-glob: 'packages/bootstrap/uv.lock'
       - run: uv python install 3.15
       - run: uv sync --locked --dev
@@ -229,8 +228,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
@@ -269,8 +267,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
@@ -315,8 +312,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
@@ -357,8 +353,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.15
       - run: uv sync --locked --dev
       - run: uv audit --locked
@@ -416,6 +411,7 @@ jobs:
         if: needs.changes.outputs.typescript != 'false'
         with:
           version: '0.13.14'
+          enable-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
         if: needs.changes.outputs.typescript != 'false'
       - run: npm --prefix ../standards/src/sarj_standards/configs/action-parser ci --ignore-scripts --no-audit --no-fund
@@ -501,8 +497,7 @@ jobs:
         if: needs.changes.outputs.reviewed-ci != 'true'
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - run: uv python install 3.14 3.15
         if: needs.changes.outputs.reviewed-ci != 'true'
       - run: uv sync --locked --dev
@@ -582,8 +577,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - name: Identify Swift build toolchain
         id: swift-toolchain
         shell: bash
@@ -626,8 +620,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - if: needs.changes.outputs.reviewed-static != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -720,8 +713,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - if: needs.changes.outputs.reviewed-wheels != 'true'
         run: uv python install 3.14 3.15
       - if: needs.changes.outputs.reviewed-wheels != 'true'
@@ -861,8 +853,7 @@ jobs:
         if: needs.changes.outputs.reviewed-ci != 'true'
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: needs.changes.outputs.reviewed-ci != 'true'
         with:
@@ -925,8 +916,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -1021,8 +1011,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.14'
-          enable-cache: true
-          cache-dependency-glob: 'packages/**/uv.lock'
+          enable-cache: false
       - name: Install pinned Terraform CLI
         if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.docs-artifacts != 'false'
         env:
