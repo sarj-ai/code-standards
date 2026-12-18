@@ -18,7 +18,7 @@ from sarj_iac_lint.rules.no_nested_conditional import NoNestedConditional
         '((var.primary ? "one" : (var.secondary ? "two" : "three")))',
     ],
 )
-def test_reports_nested_selection(expression: str) -> None:
+def test_reports_nested_selection_probe(expression: str) -> None:
     findings = NoNestedConditional().check(Path("main.tf"), f"locals {{\n  value = {expression}\n}}\n")
 
     assert len(findings) == 1
