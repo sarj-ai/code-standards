@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "bd875f51a89ccdbb53149cac46b3a659226c6819f1a5917021dba1a689aeedba",
+  "catalogSha256": "415a2a3d004740914137204f8fa6b80daa166e4926e3b95532bf04ac35737c56",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -37456,7 +37456,12 @@
               "source": "from pydantic import SecretStr\nfrom pydantic_settings import BaseSettings, SettingsConfigDict\n\n\nclass Settings(BaseSettings):\n    api_token: SecretStr\n    region: str\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/settings.py",
+              "source": "from pydantic import SecretStr\nfrom pydantic_settings import BaseSettings, SettingsConfigDict\n\n\nclass Settings(BaseSettings):\n    model_config = SettingsConfigDict(hide_input_in_errors=True)\n    api_token: SecretStr\n    region: str\n"
+            }
+          ],
           "focusPath": "app/settings.py",
           "id": "exposed-secret-settings",
           "outcome": "reject",
