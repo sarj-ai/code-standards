@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8a0304cd32e9ca6fe5a2a2b5aa1af02c0a78aae5b761b79ed507d640a42f949a",
+  "catalogSha256": "47af8bd9eeaa2a40a0213ed60b60b972b0555f1ff1bba02ae9c4f4e4df2da54b",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -33037,7 +33037,12 @@
               "source": "def find_admin(users):\n    for user in users:\n        if user.is_admin:\n            return user\n    return None\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "service.py",
+              "source": "def find_admin(users):\n    return next((user for user in users if user.is_admin), None)\n"
+            }
+          ],
           "focusPath": "service.py",
           "id": "first-match-loop",
           "outcome": "reject",
