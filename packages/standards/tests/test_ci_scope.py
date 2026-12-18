@@ -857,7 +857,7 @@ def test_python_package_pushes_run_the_complete_suite(repository: Path) -> None:
     assert _python_test_command(repository, event="push").endswith(_COMPLETE)
 
 
-def _select_scope(root: Path, *, base: str, head: str, certified: str) -> dict[str, str]:
+def _select_scope(root: Path, *, event: str, base: str, head: str, certified: str) -> dict[str, str]:
     scripts = root / ".github/scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     for name in ("ci-select-scope.sh", "ci-scope.sh", "ci-base-certified.sh", "ci-release-metadata-only.py"):
@@ -881,7 +881,7 @@ def _select_scope(root: Path, *, base: str, head: str, certified: str) -> dict[s
         {
             "PATH": str(executable.parent) + os.pathsep + environment.get("PATH", os.defpath),
             "CERTIFIED": certified,
-            "EVENT_NAME": "pull_request",
+            "EVENT_NAME": event,
             "BASE_SHA": base,
             "HEAD_SHA": head,
             "GITHUB_REPOSITORY": "owner/repo",
@@ -909,7 +909,7 @@ def _commit_file(root: Path, name: str) -> str:
 
 
 @pytest.mark.parametrize("certified_index", [0, 1, None], ids=["base", "ancestor", "none"])
-def test_uncertified_base_compares_from_the_nearest_certified_main_ancestor(
+def test_uncertified_push_base_compares_from_the_nearest_certified_main_ancestor(
     repository: Path, certified_index: int | None
 ) -> None:
     ancestor = _commit_file(repository, "packages/sql/src/a.py")
@@ -917,9 +917,20 @@ def test_uncertified_base_compares_from_the_nearest_certified_main_ancestor(
     head = _commit_file(repository, "packages/iac/src/c.py")
     certified = {0: base, 1: ancestor, None: "0" * 40}[certified_index]
 
-    outputs = _select_scope(repository, base=base, head=head, certified=certified)
+    outputs = _select_scope(repository, event="push", base=base, head=head, certified=certified)
 
-    expected_event = "uncertified-base" if certified_index is None else "pull_request"
+    expected_event = "uncertified-base" if certified_index is None else "push"
     expected_base = base if certified_index is None else certified
     assert (outputs["test-event"], outputs["comparison-base"]) == (expected_event, expected_base)
     assert (outputs["python"], outputs["iac"]) == ("false" if certified_index == 0 else "true", "true")
+
+
+def test_pull_request_compares_from_its_merge_base_even_when_main_is_uncertified(repository: Path) -> None:
+    _commit_file(repository, "packages/sql/src/a.py")
+    base = _commit_file(repository, "packages/python/src/b.py")
+    head = _commit_file(repository, "packages/iac/src/c.py")
+
+    outputs = _select_scope(repository, event="pull_request", base=base, head=head, certified="0" * 40)
+
+    assert (outputs["test-event"], outputs["comparison-base"]) == ("pull_request", base)
+    assert (outputs["python"], outputs["sql"], outputs["iac"]) == ("false", "false", "true")

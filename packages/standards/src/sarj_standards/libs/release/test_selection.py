@@ -56,6 +56,10 @@ _RESTAMPED_KINDS = MappingProxyType(
         **dict.fromkeys((_OXLINT_PRESET, *_PLUGIN_INDEXES), "rules"),
     }
 )
+_LANGUAGE_SOURCES = tuple(
+    f"packages/{name}/{part}/" for name in ("python", "sql", "iac", "typescript") for part in ("src", "tests")
+)
+_PULL_REQUEST_LOCAL_KINDS = frozenset({"rules", "metadata", "docs", "artifacts", "cli-artifact"})
 _SMOKE = frozenset({"test_smoke.py", "test_cli_startup.py", "test_architecture.py", "test_supply_chain.py"})
 _RULE_INTEGRATION = frozenset(
     {
@@ -283,6 +287,16 @@ def select_tests(
     try:
         comparison = _comparison(root, base, head, event, runner)
         changed = comparison.changed
+        if event == "pull_request" and all(
+            _pull_request_local(root, comparison.base, path, runner) for path in changed
+        ):
+            return TestPlan(
+                full=False,
+                reason="rule-local pull request; its language package job tests it and main pushes run wheel integration",
+                changed_files=changed,
+                tests=(),
+                total_files=len(tests),
+            )
         selected = _focused_tests(root, comparison, tests, runner)
     except OSError, ProcessFailureError:
         return full("comparison unavailable; full fallback")
@@ -305,6 +319,15 @@ def _focused_tests(root: Path, comparison: _Comparison, tests: Sequence[Path], r
     if "release" in kinds:
         selected.update(_release_dependents(root, comparison.changed, tests))
     return selected
+
+
+def _pull_request_local(root: Path, base: str, path: str, runner: ProcessRunner) -> bool:
+    if path == _BASELINE or path.startswith(_LANGUAGE_SOURCES):
+        return True
+    try:
+        return _path_kind(root, base, path, runner) in _PULL_REQUEST_LOCAL_KINDS
+    except ValueError:
+        return False
 
 
 def _cohort_match(path: Path, kinds: set[str]) -> bool:

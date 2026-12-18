@@ -5,7 +5,7 @@ routing_event="$EVENT_NAME"
 comparison_base="$BASE_SHA"
 certified_ancestors=${CERTIFIED_ANCESTOR_LIMIT:-50}
 
-if [[ "$EVENT_NAME" == push || "$EVENT_NAME" == pull_request ]]; then
+if [[ "$EVENT_NAME" == push ]]; then
   comparison_base=""
   if bash .github/scripts/ci-base-certified.sh "$GITHUB_REPOSITORY" "$BASE_SHA"; then
     comparison_base="$BASE_SHA"
