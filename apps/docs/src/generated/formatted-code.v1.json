@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8161b5584c1e32bc911b05dd95d9c31686528c429f7f0ea807cb9a1a652a73a9",
+  "catalogSha256": "49347e13a35fbdc9064c9e375e155bbad78927a69f67e173a3fcb626fab5bb8d",
   "cliSha256": "aaa382afdf452981bdcb366ac771e7fd31a799af84bb4b0a9e6b5becbfddbc29",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -3429,7 +3429,12 @@
               "source": "/* eslint-disable no-console -- the CLI prints its report */\nconsole.log(report); // eslint-disable-line no-console -- the CLI prints its report\n/* eslint-enable no-console */\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/report.ts",
+              "source": "/* eslint-disable no-console -- the CLI prints its report */\nconsole.log(report);\n/* eslint-enable no-console */\n"
+            }
+          ],
           "focusPath": "src/report.ts",
           "id": "duplicate-line-disable",
           "outcome": "reject",
