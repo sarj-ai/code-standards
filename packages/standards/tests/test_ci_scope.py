@@ -525,7 +525,7 @@ def test_skill_source_check_preserves_complete_rule_introduction_history(reposit
     )
     assert (
         step.condition == "needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.standards == 'false'"
-        " && steps.site.outputs.artifacts != 'false'"
+        " && needs.changes.outputs.docs-artifacts != 'false'"
     )
     fetch, check = step.run.splitlines()
     subprocess.run(

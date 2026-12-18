@@ -58,6 +58,8 @@ jobs:
       tsconfig: ${{ steps.reviewed.outputs.reviewed-ci == 'true' && 'false' || steps.scope.outputs.tsconfig }}
       standards: ${{ steps.scope.outputs.standards }}
       docs: ${{ steps.scope.outputs.docs }}
+      docs-site: ${{ steps.site.outputs.build }}
+      docs-artifacts: ${{ steps.site.outputs.artifacts }}
       mobile: ${{ steps.reviewed.outputs.reviewed-ci == 'true' && 'false' || steps.scope.outputs.mobile }}
       codeql-python: ${{ github.event_name != 'pull_request' && steps.scope.outputs.codeql-python || 'false' }}
       codeql-javascript-typescript: ${{ github.event_name != 'pull_request' && steps.scope.outputs.codeql-javascript-typescript || 'false' }}
@@ -77,6 +79,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          # Routing diffs trees; pull requests fetch any blob it reads on demand.
+          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
           persist-credentials: false
       - name: Select affected package checks
         id: scope
@@ -88,6 +92,13 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/scripts/ci-select-scope.sh
+      - name: Decide whether the documentation site needs a build
+        id: site
+        env:
+          DOCS_SITE_EVENT: ${{ github.event_name }}
+          DOCS_SITE_BASE: ${{ github.event.pull_request.base.sha }}
+          DOCS_SITE_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/ci-docs-site-scope.sh
       - if: github.event_name == 'push'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -1003,17 +1014,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Decide whether the documentation site needs a build
-        id: site
-        if: needs.changes.outputs.reviewed-docs != 'true'
-        working-directory: .
-        env:
-          DOCS_SITE_EVENT: ${{ github.event_name }}
-          DOCS_SITE_BASE: ${{ github.event.pull_request.base.sha }}
-          DOCS_SITE_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: bash .github/scripts/ci-docs-site-scope.sh
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          fetch-depth: ${{ needs.changes.outputs.docs-artifacts == 'false' && 1 || 0 }}
+      - if: needs.changes.outputs.docs-artifacts != 'false'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -1027,17 +1030,17 @@ jobs:
           enable-cache: true
           cache-dependency-glob: 'packages/**/uv.lock'
       - name: Install pinned Terraform CLI
-        if: needs.changes.outputs.reviewed-docs != 'true' && steps.site.outputs.artifacts != 'false'
+        if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.docs-artifacts != 'false'
         env:
           TERRAFORM_SHA256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
           TERRAFORM_VERSION: '1.17.3'
         run: bash ../../.github/scripts/ci-install-terraform.sh
       - name: Install locked documentation toolchains
-        if: needs.changes.outputs.reviewed-docs != 'true' && steps.site.outputs.artifacts != 'false'
+        if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.docs-artifacts != 'false'
         working-directory: .
         run: bash .github/scripts/ci-docs-toolchains.sh
       - name: Check skill plugin source
-        if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.standards == 'false' && steps.site.outputs.artifacts != 'false'
+        if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.standards == 'false' && needs.changes.outputs.docs-artifacts != 'false'
         working-directory: .
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
@@ -1045,15 +1048,15 @@ jobs:
           git fetch --no-tags origin "$BASE_SHA"
           uv run --project packages/standards --frozen --no-dev code-standards --root . check plugins/sarj-skills
       - name: Check repository document links and the generated README
-        if: needs.changes.outputs.reviewed-docs != 'true' && steps.site.outputs.artifacts == 'false'
+        if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.docs-artifacts == 'false'
         working-directory: .
         run: uv run --project packages/standards --frozen --no-dev code-standards --root . maintain docs check
       - name: Verify source artifacts and build site
-        if: needs.changes.outputs.reviewed-docs != 'true' && steps.site.outputs.artifacts != 'false'
+        if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.docs-artifacts != 'false'
         working-directory: .
         env:
           WORKERS_CI_COMMIT_SHA: ${{ github.sha }}
-          DOCS_SITE_BUILD: ${{ steps.site.outputs.build }}
+          DOCS_SITE_BUILD: ${{ needs.changes.outputs.docs-site }}
         run: make docs-check
       - name: Build fresh deployment from the reviewed source tree
         if: needs.changes.outputs.reviewed-docs == 'true'
@@ -1063,11 +1066,11 @@ jobs:
           REVIEWED_RUN: ${{ needs.changes.outputs.reviewed-run }}
         run: bash .github/scripts/ci-docs-reviewed-build.sh
       - name: Record the validated documentation tree
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.site.outputs.build != 'false'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.docs-site != 'false'
         working-directory: .
         run: bash .github/scripts/ci-record-analysis.sh docs "$RUNNER_TEMP/reviewed-docs"
       - name: Keep immutable reviewed documentation proof
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.site.outputs.build != 'false'
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.docs-site != 'false'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reviewed-docs-${{ github.run_attempt }}
@@ -1355,6 +1358,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          sparse-checkout: .github/scripts
           persist-credentials: false
       - name: Record successful complete validation of the reviewed tree
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
