@@ -96,6 +96,7 @@ _POSTGRES_PLACEHOLDER = re.compile(r"%%|%(?:\([^)]+\))?[sbt]")
 _FORMAT_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
 _ORDER_BY = re.compile(r"\bORDER\s+BY\b", re.IGNORECASE)
 _SQL_HOLE = "__sarj_sql_hole__"
+_OVERRIDE_SOURCES = frozenset({"typing", "typing_extensions"})
 _MAX_WRAPPER_DEPTH = 8
 
 
@@ -347,6 +348,7 @@ class _Forwarding:
             not positional
             or parameter is positional[0]
             or len(self.provenance.bindings.get(owner, {}).get(function.name, ())) != 1
+            or not self._unwritten(function.name)
         ):
             return
         index = positional.index(parameter) - 1 if parameter in positional else None
@@ -361,7 +363,7 @@ class _Forwarding:
             return calls
         calls = self.class_calls[owner] = {}
         for method in owner.body:
-            if (receiver := _method_receiver(method)) is None:
+            if (receiver := self._method_receiver(method)) is None:
                 continue
             for call in walk(method):
                 if (
@@ -371,6 +373,15 @@ class _Forwarding:
                 ):
                     calls.setdefault(call.func.attr, []).append(call)
         return calls
+
+    def _method_receiver(self, node: ast.stmt) -> ast.arg | None:
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or any(
+            not self.context.imports.resolves(decorator, sources=_OVERRIDE_SOURCES, symbol="override")
+            for decorator in node.decorator_list
+        ):
+            return None
+        positional = (*node.args.posonlyargs, *node.args.args)
+        return positional[0] if positional else None
 
     def _is_receiver(self, expression: ast.expr, receiver: ast.AST | None) -> bool:
         return (
@@ -401,13 +412,6 @@ class _Forwarding:
 
     def _unwritten(self, name: str) -> bool:
         return (written := self.written_attributes) is not None and name not in written
-
-
-def _method_receiver(node: ast.stmt) -> ast.arg | None:
-    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or node.decorator_list:
-        return None
-    positional = (*node.args.posonlyargs, *node.args.args)
-    return positional[0] if positional else None
 
 
 def _bound_argument(call: ast.Call, index: int | None, keyword: str | None) -> ast.expr | None:

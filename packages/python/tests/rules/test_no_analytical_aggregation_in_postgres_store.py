@@ -1169,6 +1169,7 @@ def _forwarded_store(
         ("self._select_page(where, self.FIELDS)", "def _select_page(self, where, fields):"),
         ("self._select_page(where, fields=self.FIELDS)", "def _select_page(self, where, fields):"),
         ("self._select_page(where, fields=self.FIELDS)", "def _select_page(self, where, *, fields):"),
+        ("self._select_page(where, self.FIELDS)", "def _select_page(self, where, fields, /):"),
     ],
 )
 def test_reports_aggregate_projection_forwarded_into_psycopg_template(call: str, helper: str) -> None:
@@ -1191,6 +1192,18 @@ def test_reports_aggregate_projection_forwarded_into_psycopg_template(call: str,
             {"helper": "@rewrites_arguments\n    def _select_page(self, where, fields):"}, id="decorated-helper"
         ),
         pytest.param({"helper": "def _select_page(self, where, fields, *rest):"}, id="variadic-helper"),
+        pytest.param(
+            {
+                "helper": "def _select_page(self, where, fields, /):",
+                "call": "self._select_page(where, fields=self.FIELDS)",
+            },
+            id="positional-only-keyword",
+        ),
+        pytest.param({"extra": "        self._select_page = where\n"}, id="rebound-helper"),
+        pytest.param(
+            {"template": "SELECT {fields} FROM item s WHERE {where} ORDER BY {order} LIMIT '}}'"},
+            id="escaped-closing-brace",
+        ),
         pytest.param({"extra": "        fields = where\n"}, id="rebound-parameter"),
         pytest.param({"extra": "        self.FIELDS = where\n"}, id="written-attribute"),
         pytest.param({"extra": "        setattr(self, 'name', where)\n"}, id="dynamic-attribute"),
@@ -1209,6 +1222,16 @@ def test_reports_aggregate_projection_forwarded_into_psycopg_template(call: str,
 )
 def test_forwarded_projection_abstains_without_proven_binding(variant: dict[str, str]) -> None:
     assert _check(_forwarded_store(**variant)) == []
+
+
+@pytest.mark.parametrize(("decorator", "expected"), [("override", 1), ("staticmethod", 0)])
+def test_forwarded_projection_accepts_only_override_decorated_callers(decorator: str, expected: int) -> None:
+    caller = "    def list_summaries(self, where):"
+    receiver = "self" if decorator == "override" else "other"
+    source = "from typing import override\n" + _forwarded_store(
+        call=f"{receiver}._select_page(where, {receiver}.FIELDS)"
+    ).replace(caller, f"    @{decorator}\n    def list_summaries({receiver}, where):")
+    assert len(_check(source)) == expected
 
 
 def test_forwarded_projection_resolves_module_aliased_psycopg_sql() -> None:
