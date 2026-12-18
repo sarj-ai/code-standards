@@ -19,7 +19,7 @@ Until the App is installed here, run this from any checkout with \`gh\` signed i
 bash .github/scripts/release-stamp-local.sh
 \`\`\`
 
-Release publishes the stamped versions."
+Release then publishes the stamped versions."
 if [[ -n "$issue" ]]; then
   gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
 else
