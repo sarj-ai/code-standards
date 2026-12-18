@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
-_DRIVERS = (
+_DRIVERZ = (
     ("postgres", ("asyncpg", "psycopg", "psycopg2", "psycopg_pool", "sqlalchemy.dialects.postgresql")),
     ("sqlite", ("sqlite3", "aiosqlite", "sqlalchemy.dialects.sqlite")),
     ("mysql", ("mysql.connector", "pymysql", "aiomysql", "asyncmy", "sqlalchemy.dialects.mysql")),
@@ -483,7 +483,7 @@ def _driver_dialect(qualified: str) -> str | None:
     return next(
         (
             dialect
-            for dialect, prefixes in _DRIVERS
+            for dialect, prefixes in _DRIVERZ
             for prefix in prefixes
             if qualified == prefix or qualified.startswith(f"{prefix}.")
         ),
