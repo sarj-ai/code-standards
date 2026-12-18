@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -48,9 +48,22 @@ class _Helper:
 
 
 @dataclass(frozen=True, slots=True)
+class _Candidate:
+    path: Path
+    function: _Function
+
+
+@dataclass(slots=True)
 class _Index:
     project: ProjectIndexSet
-    helpers: Mapping[str, tuple[_Helper, ...]]
+    candidates: Mapping[tuple[str, ...], tuple[_Candidate, ...]]
+    helpers: dict[tuple[str, ...], Mapping[str, tuple[_Helper, ...]]] = field(default_factory=dict)
+
+    def copies(self, function: _Function) -> tuple[_Helper, ...]:
+        shape = _shape(function)
+        if shape not in self.helpers:
+            self.helpers[shape] = _grouped(self.candidates.get(shape, ()))
+        return self.helpers[shape].get(_fingerprint(function), ())
 
 
 @final
@@ -119,7 +132,7 @@ class DuplicateModuleHelper(ProjectRule):
         here = _resolved(context.path)
         findings: list[Diagnostic] = []
         for function in _candidates(context.tree):
-            other = next((helper for helper in index.get(_fingerprint(function), ()) if helper.path != here), None)
+            other = next((helper for helper in index.copies(function) if helper.path != here), None)
             if other is None or context.suppressions.is_suppressed(function.lineno, self.code):
                 continue
             findings.append(
@@ -137,23 +150,30 @@ class DuplicateModuleHelper(ProjectRule):
             )
         return findings
 
-    def _helpers(self, project: ProjectIndexSet) -> Mapping[str, tuple[_Helper, ...]]:
+    def _helpers(self, project: ProjectIndexSet) -> _Index:
         if self._index is not None and self._index.project is project:
-            return self._index.helpers
-        grouped: dict[str, list[_Helper]] = {}
+            return self._index
+        shaped: dict[tuple[str, ...], list[_Candidate]] = {}
         for unit in project.source_units:
             if unit.tree is None or not _production(unit.path, unit.source):
                 continue
             path = _resolved(unit.path)
             for function in _candidates(unit.tree):
-                grouped.setdefault(_fingerprint(function), []).append(_Helper(path, function.name, function.lineno))
-        index = {
-            key: tuple(sorted(copies, key=lambda helper: (str(helper.path), helper.line)))
-            for key, copies in grouped.items()
-            if len({helper.path for helper in copies}) > 1
-        }
-        self._index = _Index(project, index)
-        return index
+                shaped.setdefault(_shape(function), []).append(_Candidate(path, function))
+        self._index = _Index(project, {shape: tuple(candidates) for shape, candidates in shaped.items()})
+        return self._index
+
+
+def _grouped(candidates: tuple[_Candidate, ...]) -> Mapping[str, tuple[_Helper, ...]]:
+    grouped: dict[str, list[_Helper]] = {}
+    for candidate in candidates:
+        function = candidate.function
+        grouped.setdefault(_fingerprint(function), []).append(_Helper(candidate.path, function.name, function.lineno))
+    return {
+        key: tuple(sorted(copies, key=lambda helper: (str(helper.path), helper.line)))
+        for key, copies in grouped.items()
+        if len({helper.path for helper in copies}) > 1
+    }
 
 
 def _production(path: Path, source: str) -> bool:
@@ -203,6 +223,22 @@ def _body(function: _Function) -> list[ast.stmt]:
 
 def _statements(function: _Function) -> int:
     return sum(isinstance(node, ast.stmt) for statement in _body(function) for node in ast.walk(statement))
+
+
+def _shape(function: _Function) -> tuple[str, ...]:
+    return tuple(
+        _kind(node) for statement in _body(function) for node in ast.walk(statement) if isinstance(node, ast.stmt)
+    )
+
+
+def _kind(statement: ast.stmt) -> str:
+    match statement:
+        case ast.AnnAssign(value=None):
+            return "Pass"
+        case ast.AnnAssign():
+            return "Assign"
+        case _:
+            return type(statement).__name__
 
 
 class _Normalizer(ast.NodeTransformer):

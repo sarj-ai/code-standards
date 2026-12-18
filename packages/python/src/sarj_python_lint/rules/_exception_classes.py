@@ -41,12 +41,38 @@ class ExceptionClass:
 
 
 @dataclass(slots=True)
-class ExceptionClassFacts:
-    classes: dict[str, list[ExceptionClass]] = field(default_factory=dict)
+class _References:
     named: set[str] = field(default_factory=set)
-    subclassed: set[str] = field(default_factory=set)
     framework_mapped: set[str] = field(default_factory=set)
     raised_in_validator: set[str] = field(default_factory=set)
+
+
+@dataclass(slots=True)
+class ExceptionClassFacts:
+    classes: dict[str, list[ExceptionClass]] = field(default_factory=dict)
+    subclassed: set[str] = field(default_factory=set)
+    trees: list[ast.Module] = field(default_factory=list)
+    references: _References | None = None
+
+    @property
+    def named(self) -> set[str]:
+        return self._references().named
+
+    @property
+    def framework_mapped(self) -> set[str]:
+        return self._references().framework_mapped
+
+    @property
+    def raised_in_validator(self) -> set[str]:
+        return self._references().raised_in_validator
+
+    def _references(self) -> _References:
+        if self.references is None:
+            references = _References()
+            for tree in self.trees:
+                _collect_references(references, tree)
+            self.references = references
+        return self.references
 
     def exception_class(self, name: str) -> ExceptionClass | None:
         found = self.classes.get(name, ())
@@ -116,6 +142,10 @@ def _collect(facts: ExceptionClassFacts, path: Path, tree: ast.Module) -> None:
             facts.subclassed.update(bases)
             if len(bases) == len(node.bases):
                 facts.classes.setdefault(node.name, []).append(ExceptionClass(path, node, bases))
+    facts.trees.append(tree)
+
+
+def _collect_references(facts: _References, tree: ast.Module) -> None:
     ignored: set[int] = set()
     for node in ast.walk(tree):
         ignored.update(_unnamed_positions(node, facts))
@@ -128,7 +158,7 @@ def _collect(facts: ExceptionClassFacts, path: Path, tree: ast.Module) -> None:
     )
 
 
-def _unnamed_positions(node: ast.AST, facts: ExceptionClassFacts) -> Iterator[int]:
+def _unnamed_positions(node: ast.AST, facts: _References) -> Iterator[int]:
     match node:
         case ast.Raise(exc=ast.Name() | ast.Attribute() as raised):
             yield id(raised)
