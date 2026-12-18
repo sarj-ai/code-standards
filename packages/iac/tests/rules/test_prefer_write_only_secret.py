@@ -131,3 +131,80 @@ def test_reports_secrets_saved_in_state(tmp_path: Path, body: str, expected: lis
     found = analyze([PreferWriteOnlySecret.id], [tmp_path / "main.tf"])
 
     assert [next(text for text in expected if text in d.message) for d in found] == expected
+
+
+_TOKEN = "cloudflare_zero_trust_access_service_token.relay"
+
+
+def _regional_secret_findings(tmp_path: Path, value: str) -> list[tuple[int, int, str]]:
+    target = tmp_path / "main.tf"
+    target.write_text(
+        'resource "google_secret_manager_regional_secret_version" "v" {\n'
+        "  count  = 1\n"
+        '  secret = "s"\n'
+        f"  secret_data = {value}\n"
+        "}\n"
+    )
+    return [(d.line, d.col, d.message) for d in analyze([PreferWriteOnlySecret.id], [target])]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (
+            (
+                f'jsonencode(merge(local.base, {{\n    host = "h"\n    relay_id = {_TOKEN}[0].client_id\n'
+                f"    relay_key = {_TOKEN}[0].client_secret\n  }}))"
+            ),
+            f"{_TOKEN}[0].client_secret is already kept in Terraform state",
+        ),
+        (f'(jsonencode((merge({{ a = 1 }}, ({{ "k" = ({_TOKEN}.client_secret) }})))))', "already kept"),
+        (f"jsonencode({{ one = {_TOKEN}.client_secret, two = {_TOKEN}[0].client_secret }})", "already kept"),
+        (f"{_TOKEN}[0].client_secret", "already kept"),
+        (f"jsonencode({{ k = {_TOKEN}.client_secret, sa = google_service_account_key.k.private_key }})", "keyless"),
+    ],
+)
+def test_reports_access_service_token_secret_once(tmp_path: Path, value: str, expected: str) -> None:
+    ((line, col, message),) = _regional_secret_findings(tmp_path, value)
+
+    assert (line, col) == (4, 3)
+    assert expected in message
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"jsonencode(merge(local.base, {{ k = {_TOKEN}[0].client_id }}))",
+        f"jsonencode({{ k = {_TOKEN}.id }})",
+        f"jsonencode({{ k = {_TOKEN}.client_secret_version }})",
+        f'jsonencode({{ k = "{_TOKEN}.client_secret" }})',
+        f"jsonencode({{ k = 1 }}) # {_TOKEN}.client_secret",
+        "jsonencode({ k = cloudflare_zero_trust_tunnel_cloudflared.relay.tunnel_token })",
+        f"jsonencode({{ k = data.{_TOKEN}.client_secret }})",
+        f"jsonencode({{ k = length({_TOKEN}.client_secret) }})",
+        f"jsonencode({{ k = {_TOKEN}[count.index].client_secret }})",
+        f"jsonencode(merge({{ k = {_TOKEN}.client_secret }}, {{ k = 1 }}))",
+        f"jsonencode(merge({{ k = {_TOKEN}.client_secret }}, var.extra))",
+        f"jsonencode({{ k = {_TOKEN}.client_secret, k = 1 }})",
+        f"yamlencode({{ k = {_TOKEN}.client_secret }})",
+    ],
+)
+def test_ignores_access_service_token_lookalikes(tmp_path: Path, value: str) -> None:
+    assert _regional_secret_findings(tmp_path, value) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f'resource "google_secret_manager_secret_version" "v" {{\n  secret_data_wo = {_TOKEN}.client_secret\n}}',
+        (
+            f'resource "google_secret_manager_secret_version" "v" {{\n  secret_data = {_TOKEN}.client_secret\n'
+            "  lifecycle { ignore_changes = [secret_data] }\n}"
+        ),
+        f'output "relay" {{\n  value = {_TOKEN}.client_secret\n  sensitive = true\n}}',
+    ],
+)
+def test_ignores_access_service_token_secret_outside_stored_secret_data(tmp_path: Path, body: str) -> None:
+    (tmp_path / "main.tf").write_text(body + "\n")
+
+    assert analyze([PreferWriteOnlySecret.id], [tmp_path / "main.tf"]) == []
