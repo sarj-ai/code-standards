@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("limit-requires-order-by"),
+        module="sarj_python_lint.rules.limit_requires_order_by",
+        class_name="LimitRequiresOrderBy",
+        code="SARJ801",
+        description="A SELECT with LIMIT should have an ORDER BY unless its WHERE pins a unique key.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("require-bounded-fetchall"),
         module="sarj_python_lint.rules.require_bounded_fetchall",
         class_name="RequireBoundedFetchall",

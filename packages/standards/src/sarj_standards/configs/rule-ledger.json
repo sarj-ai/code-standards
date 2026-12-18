@@ -52,6 +52,7 @@
       "inline-single-use-fixture",
       "inline-single-use-local",
       "invalid-pydantic-field-default",
+      "limit-requires-order-by",
       "merge-converging-adjacent-guards",
       "mock-without-spec",
       "named-record-at-boundaries",
@@ -1232,7 +1233,8 @@
       "SARJ797",
       "SARJ798",
       "SARJ799",
-      "SARJ800"
+      "SARJ800",
+      "SARJ801"
     ],
     "sql": [
       "SARJ101",

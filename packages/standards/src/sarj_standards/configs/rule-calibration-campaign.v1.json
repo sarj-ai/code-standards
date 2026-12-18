@@ -6244,6 +6244,12 @@
       "family": "python",
       "ruleId": "require-bounded-fetchall",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/limit-requires-order-by",
+      "family": "python",
+      "ruleId": "limit-requires-order-by",
+      "state": "pending"
     }
   ]
 }
