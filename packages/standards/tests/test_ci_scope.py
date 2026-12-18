@@ -879,8 +879,18 @@ _RULES = "src/sarj_python_lint/rules"
             {"src/sarj_python_lint/_rule_descriptors.py"},
         ),
         ("tests/test_registry.py", "VALUE = 1\n", _BROAD, {"all"}),
+        ("../../.basedpyright-strict.json", "{}\n", _CROSS_CUTTING, {"all"}),
     ],
-    ids=["rule", "version-only", "dependency", "shared-helper", "engine-helper", "descriptors", "shared-test"],
+    ids=[
+        "rule",
+        "version-only",
+        "dependency",
+        "shared-helper",
+        "engine-helper",
+        "descriptors",
+        "shared-test",
+        "root-config",
+    ],
 )
 def test_python_package_pull_requests_run_only_affected_tests(
     repository: Path, *, changed: str, content: str, selection: str, typed: set[str]
