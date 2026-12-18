@@ -466,6 +466,72 @@ def test_unquoted_index_keys_only_fold_ascii_case(left: str, right: str, expecte
     assert len(_check(source)) == expected
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ('"organization_id"', "organization_id"),
+        ("organization_id", '"organization_id"'),
+        ('"organization_id"', "ORGANIZATION_ID"),
+        ('"a", "b" DESC', "a ASC, B DESC NULLS FIRST"),
+        ('"a" DESC NULLS FIRST', "a desc"),
+        ('"é"', "é"),
+        ('"Ä"', "Ä"),
+    ],
+)
+def test_quoted_and_bare_btree_column_spellings_report_one_exact_duplicate(first: str, second: str) -> None:
+    [finding] = _check(f"CREATE INDEX first_idx ON event({first});\nCREATE INDEX second_idx ON event({second});")
+    assert (finding.line, finding.col, finding.severity) == (2, 1, DefaultLevel.ERROR)
+    assert "duplicates `first_idx`" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ('"Organization_ID"', "organization_id"),
+        ('"a desc"', "a DESC"),
+        ('"a""b"', "ab"),
+        ('"a.b"', "b"),
+        ('"Ä"', "ä"),
+        ('"ä"', "Ä"),
+        ('"a" text_pattern_ops', "a"),
+        ('"a" COLLATE "C"', "a"),
+        ('"a" NULLS', "a"),
+        ('(lower("a"))', "(lower(a))"),
+        ('"a") WHERE active', "a) WHERE (NOT active)"),
+        ('"a") INCLUDE (b', "a"),
+    ],
+)
+def test_quoted_btree_column_comparison_keeps_distinct_keys_and_details(first: str, second: str) -> None:
+    assert _check(f"CREATE INDEX first_idx ON event({first});\nCREATE INDEX second_idx ON event({second});") == []
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ('CREATE UNIQUE INDEX u ON t("a");\nCREATE INDEX i ON t(a);', "unique access path"),
+        ('CREATE TABLE t (a text UNIQUE);\nCREATE INDEX i ON t("a");', "constraint access path"),
+        ('CREATE INDEX s ON t("a");\nCREATE INDEX l ON t(a, b);', "strict left prefix"),
+    ],
+)
+def test_quoted_btree_column_spelling_keeps_warning_comparisons(source: str, message: str) -> None:
+    [finding] = _check(source)
+    assert (finding.line, finding.severity) == (2, DefaultLevel.WARNING)
+    assert message in finding.message
+
+
+@pytest.mark.parametrize(
+    ("source", "path"),
+    [
+        ('CREATE INDEX a_idx ON t("a");\nDROP INDEX a_idx;\nCREATE INDEX b_idx ON t(a);', MIGRATION),
+        ('CREATE INDEX i ON t("a");\nCREATE INDEX IF NOT EXISTS i ON t(a);', MIGRATION),
+        ('CREATE INDEX a_idx ON t("a");\nCREATE INDEX b_idx ON t(a);', Path("queries/read.sql")),
+        ('CREATE INDEX a_idx ON t USING hash ("a");\nCREATE INDEX b_idx ON t USING hash (a);', MIGRATION),
+    ],
+)
+def test_quoted_btree_column_spelling_respects_drops_names_sources_and_methods(source: str, path: Path) -> None:
+    assert _check(source, path) == []
+
+
 def test_unicode_index_name_case_does_not_turn_if_not_exists_into_a_second_index() -> None:
     assert _check("CREATE INDEX CAFé_idx ON event(id); CREATE INDEX IF NOT EXISTS café_idx ON event(id);") == []
 
