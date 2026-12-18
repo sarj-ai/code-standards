@@ -165,7 +165,7 @@ def test_width_threshold_counts_fragment_placeholders(width: int) -> None:
         'cursor.execute(SQL("SELECT %s, {}").format(*rows), (item.id, item.id))',
         'cursor.execute(SQL("SELECT %s, {p}").format(p=SQL("%(id)s")), (item.id, item.id))',
         'cursor.execute(SQL("SELECT %s, {p}").format(p=SQL("%b")), (item.id, item.id))',
-        'cursor.execute(SQL("SELECT %s, {p}").format(p=SQL("1"), q=rows), (item.id, item.id))',
+        'cursor.execute(SQL("SELECT %s, {p}").format(p=part, q=rows), (item.id, item.id))',
         'cursor.execute(SQL("SELECT %s, {p}").format(p=part, **rows), (item.id, item.id))',
         'cursor.execute(SQL("SELECT %s, {p}").format(q=part), (item.id, item.id))',
         'cursor.execute(SQL("SELECT %s, {p!r}").format(p=part), (item.id, item.id))',
