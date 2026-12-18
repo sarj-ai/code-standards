@@ -32,7 +32,7 @@ def test_documented_examples() -> None:
 def test_warns_when_a_field_admits_infinity(annotation: str) -> None:
     source = _HEADER + f"    value: {annotation}\n" + _BODY
     findings = RequireFiniteTimedeltaInput().check(Path("app/timeouts.py"), source)
-    assert [(finding.line, finding.severity) for finding in findings] == [(9, Severity.WARNING)]
+    assert [(finding.line, finding.severity) for finding in findings] == [(9, Severity.ERROR)]
 
 
 @pytest.mark.parametrize(

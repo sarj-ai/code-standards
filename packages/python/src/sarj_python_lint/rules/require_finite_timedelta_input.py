@@ -99,7 +99,7 @@ class RequireFiniteTimedeltaInput(ProjectRule):
     id = "require-finite-timedelta-input"
     code = "SARJ792"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Reject infinity in signed Pydantic floats passed to timedelta.",
         rationale=(
             "Pydantic float fields admit infinity by default. A one-sided bound can still admit infinity, "
@@ -166,7 +166,7 @@ class RequireFiniteTimedeltaInput(ProjectRule):
                 field.col_offset + 1,
                 self.code,
                 "This Pydantic float can be infinite and cause timedelta to raise OverflowError. Require a finite field.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for call in candidates
             if origins.qualified(call.func, call) == "datetime.timedelta"
