@@ -3,7 +3,7 @@ set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
 tree=$(mktemp -d)/stamp
-git -C "$root" fetch --quiet origin main
+git -C "$root" fetch --quiet origin refs/heads/main
 git -C "$root" worktree add --quiet --detach "$tree" origin/main
 trap 'git -C "$root" worktree remove --force "$tree"' EXIT
 cd "$tree"
