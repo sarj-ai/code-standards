@@ -15,7 +15,7 @@ from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import p
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+    from collections.abc import Collection, Iterator, Mapping, Sequence
     from pathlib import Path
 
 
@@ -213,6 +213,22 @@ def _format_parts(
         cursor = match.end()
     parts.append(_FormatText(cursor, len(template)))
     return tuple(parts)
+
+
+def format_sql_template(template: str, arguments: Sequence[str], keywords: Mapping[str, str]) -> str | None:
+    parts = _format_parts(template, len(arguments), keywords.keys())
+    if isinstance(parts, SQLFormatMismatch) or len(parts) > _MAX_RENDER_NODES:
+        return None
+    pieces: list[str] = []
+    for part in parts:
+        match part:
+            case _FormatText(start, end):
+                pieces.append(template[start:end])
+            case _PositionalField(index):
+                pieces.append(arguments[index])
+            case _KeywordField(name):
+                pieces.append(keywords[name])
+    return "".join(pieces) if sum(map(len, pieces)) <= _MAX_RENDER_CHARS else None
 
 
 def _field_source(name: str, spec: str | None, conversion: str | None) -> str:
