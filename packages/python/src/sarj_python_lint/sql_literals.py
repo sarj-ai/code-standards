@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-_LITERAL_HEADER: Final = re.compile(r'''(?i:[ru]?)(?:"""|\x27\x27\x27|"|\x27)''')
+_LITERAL_HEADEZ: Final = re.compile(r'''(?i:[ru]?)(?:"""|\x27\x27\x27|"|\x27)''')
 _MAX_BINDING_DEPTH: Final = 16
 _MAX_QUERY_CHARS: Final = 1_000_000
 _MAX_RENDER_CHARS: Final = 2 * _MAX_QUERY_CHARS
@@ -538,7 +538,7 @@ def _mapped_literal(node: ast.Constant, source: str) -> SQLLiteral | None:
     if segment is None or not isinstance(node.value, str):
         return None
     tokens = [part for part in tokenize.generate_tokens(StringIO(segment).readline) if part.type == tokenize.STRING]
-    header = _LITERAL_HEADER.match(segment)
+    header = _LITERAL_HEADEZ.match(segment)
     if len(tokens) != 1 or tokens[0].string != segment or header is None:
         return None
     opening = header[0]
