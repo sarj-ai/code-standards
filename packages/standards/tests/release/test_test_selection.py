@@ -75,7 +75,6 @@ def test_test_only_change_includes_smoke_and_untracked_tests(repository: Path) -
     [
         "packages/standards/tests/conftest.py",
         "packages/standards/tests/release/fakes.py",
-        ".github/workflows/ci.yml",
         "packages/standards/src/sarj_standards/api.py",
         "packages/standards/src/sarj_standards/libs/release/test_selection.py",
         "new-owner/file.py",
@@ -86,6 +85,28 @@ def test_shared_or_unknown_changes_fall_back_to_every_test(repository: Path, pat
     plan = select_tests(repository, base="HEAD")
     assert plan.full
     assert len(plan.tests) == plan.total_files
+
+
+def test_github_change_selects_tests_that_reach_it_through_scripts(repository: Path) -> None:
+    _write(repository, ".github/scripts/install.sh", "echo install\n")
+    _write(repository, ".github/scripts/ci-run.sh", "bash .github/scripts/install.sh\n")
+    _write(repository, "Makefile", "check:\n\tbash .github/scripts/ci-run.sh\n")
+    tests = "packages/standards/tests/"
+    _write(repository, f"{tests}test_install.py", 'SCRIPT = "install.sh"\n')
+    _write(repository, f"{tests}test_make.py", 'TARGET = "Makefile"\n')
+    _write(repository, f"{tests}test_scripts.py", 'ROOT = Path(".github") / "scripts"\n')
+    _write(repository, f"{tests}test_workflows.py", 'WORKFLOWS = ".github/workflows"\n')
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-qm", "scripts")
+    _write(repository, ".github/scripts/install.sh", "echo install again\n")
+
+    plan = select_tests(repository, base="HEAD")
+
+    assert not plan.full
+    assert {"tests/test_install.py", "tests/test_make.py", "tests/test_scripts.py", "tests/test_smoke.py"} <= set(
+        plan.tests
+    )
+    assert {"tests/test_workflows.py", "tests/test_mobile_tools.py"}.isdisjoint(plan.tests)
 
 
 def test_release_change_tracks_transitive_relative_imports(repository: Path) -> None:
