@@ -493,6 +493,7 @@
       "no-terraform-comments",
       "no-terraform-data-condition",
       "no-terraform-guard-blocks",
+      "no-unrestricted-global-internal-load-balancer",
       "no-unused-module-inputs",
       "no-unused-module-outputs",
       "prefer-terraform-data",
@@ -1328,7 +1329,8 @@
       "SARJ254",
       "SARJ255",
       "SARJ256",
-      "SARJ257"
+      "SARJ257",
+      "SARJ258"
     ],
     "text": [
       "SARJ300",
