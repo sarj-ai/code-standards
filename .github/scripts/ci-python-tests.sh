@@ -110,6 +110,8 @@ typed=()
 for path in "${!selected[@]}" "${focused[@]}"; do
   [[ "$path" != *.py || ! -f "$path" ]] || typed+=("$path")
 done
-typecheck=(uv run basedpyright "${typed[@]}")
-((${#typed[@]})) || typecheck=(echo "No python file to type-check")
+if git diff --quiet "$comparison" "$head" -- ":(top)" ":(top,exclude)packages/python" ":(top,exclude).github"; then
+  typecheck=(uv run basedpyright "${typed[@]}")
+  ((${#typed[@]})) || typecheck=(echo "No python file to type-check")
+fi
 run_tests_beside_typecheck -k "$matrix" "${cross_cutting[@]}" "${focused[@]}"

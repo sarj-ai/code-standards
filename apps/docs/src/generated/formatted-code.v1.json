@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f63c12a34dcae3627fc017b117683dc30de46d8c876ec9f9b3b493648d5e90a6",
+  "catalogSha256": "c5671fcd3dad676b598c2cf5dab53f680a1cd2a21ac2f9c880add8adc07dba1e",
   "cliSha256": "84f7bc2141e55fc8286bcbecd38738a3acdfbda2a91e52dc2d5ad71849380503",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -42251,6 +42251,41 @@
     },
     "text:no-shell-comments": {
       "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app.sh",
+              "source": "#!/usr/bin/env bash\n#\nrun #\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app.sh",
+              "source": "#!/usr/bin/env bash\n\nrun\n"
+            }
+          ],
+          "focusPath": "app.sh",
+          "id": "empty-shell-comment",
+          "outcome": "reject",
+          "scenarioId": "empty-shell-comment",
+          "title": "Remove empty shell comments while keeping executable commands"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app.sh",
+              "source": "#!/usr/bin/env bash\n\nrun\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app.sh",
+          "id": "empty-shell-comment-fixed",
+          "outcome": "accept",
+          "scenarioId": "empty-shell-comment",
+          "title": "Executable shell commands remain unchanged after empty comments are removed"
+        },
         {
           "expectedCount": 1,
           "files": [
