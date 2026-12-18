@@ -58,13 +58,25 @@ export interface DisabledArea {
   readonly kind: "block" | "line";
   readonly start: Position;
   readonly end: Position | null;
+  /** The `enable` comment that closed this block area, or `null` when open or line-scoped. */
+  readonly closedBy: Comment | null;
+}
+
+/** A disable directive entry whose rule is already disabled at its start position. */
+export interface DuplicateDisable {
+  readonly comment: Comment;
+  readonly ruleId: string | null;
+  readonly area: DisabledArea;
+  readonly areaIndex: number;
+  readonly covering: DisabledArea;
+  readonly ruleIndex: number;
 }
 
 type OpenArea = { -readonly [Field in keyof DisabledArea]: DisabledArea[Field] };
 
 export interface DirectiveAreas {
   readonly areas: readonly DisabledArea[];
-  readonly duplicateDisables: readonly { readonly comment: Comment; readonly ruleId: string | null }[];
+  readonly duplicateDisables: readonly DuplicateDisable[];
   readonly unusedEnables: readonly { readonly comment: Comment; readonly ruleId: string | null }[];
   /** For each enable directive, how many disable directives it closed. */
   readonly closedDisables: ReadonlyMap<Comment, number>;
@@ -129,14 +141,18 @@ export function directiveAreas(sourceCode: SourceCode): DirectiveAreas {
 
 function collectDirectiveAreas(sourceCode: SourceCode): DirectiveAreas {
   const areas: OpenArea[] = [];
-  const duplicateDisables: { comment: Comment; ruleId: string | null }[] = [];
+  const duplicateDisables: DuplicateDisable[] = [];
   const unusedEnables: { comment: Comment; ruleId: string | null }[] = [];
   const closedDisables = new Map<Comment, number>();
 
   const disable = (comment: Comment, start: Position, ruleIds: readonly string[] | null, kind: DisabledArea["kind"]): void => {
-    for (const ruleId of ruleIds ?? [null]) {
-      if (areaAt(ruleId, start) !== undefined) duplicateDisables.push({ comment, ruleId });
-      areas.push({ comment, ruleId, kind, start, end: null });
+    const entries = ruleIds ?? [null];
+    for (const [ruleIndex, ruleId] of entries.entries()) {
+      const covering = areaAt(ruleId, start);
+      const area: OpenArea = { comment, ruleId, kind, start, end: null, closedBy: null };
+      const areaIndex = areas.length;
+      if (covering !== undefined) duplicateDisables.push({ comment, ruleId, area, areaIndex, covering, ruleIndex });
+      areas.push(area);
     }
   };
 
@@ -148,6 +164,7 @@ function collectDirectiveAreas(sourceCode: SourceCode): DirectiveAreas {
         if (area.end !== null || area.kind !== kind || (ruleId !== null && area.ruleId !== ruleId)) continue;
         closed.add(area.comment);
         area.end = end;
+        if (kind === "block") area.closedBy = comment;
         used = true;
       }
       if (!used) unusedEnables.push({ comment, ruleId });
