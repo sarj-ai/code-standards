@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d9b631a07562da87d9cbc5c981a4d97c6b3148370d389ac35b30573265d03d51",
+  "catalogSha256": "ec9576f8220057f3d075af0e43560e7dc5a75e83f9b922c8889e9ca77daaa0f6",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -34544,7 +34544,7 @@
           "files": [
             {
               "path": "pricing.py",
-              "source": "from collections.abc import Mapping\nfrom typing import Final\n\n_PRICE_PER_MILLION: Final[Mapping[str, float]] = {\"small\": 0.15, \"large\": 2.5}\n\n\ndef price(model: str, tokens: int) -> float | None:\n    rate = _PRICE_PER_MILLION.get(model)\n    return None if rate is None else rate * tokens / 1_000_000\n"
+              "source": "from collections.abc import Mapping\nfrom typing import Final\n\n_PRICE_PER_MILLION: Final[Mapping[str, float]] = {\"small\": 0.15, \"large\": 2.5}\n\n\ndef price(model: str, tokens: int) -> float | None:\n    rate = _PRICE_PER_MILLION.get(model)\n    return None if rate is None else rate * tokens / 1_000_000\n\n\ndef price_table() -> Mapping[str, float]:\n    return _PRICE_PER_MILLION\n"
             }
           ],
           "fixedFiles": [],
@@ -34559,10 +34559,15 @@
           "files": [
             {
               "path": "pricing.py",
-              "source": "from typing import Final\n\n_PRICE_PER_MILLION: Final[dict[str, float]] = {\"small\": 0.15, \"large\": 2.5}\n\n\ndef price(model: str, tokens: int) -> float | None:\n    rate = _PRICE_PER_MILLION.get(model)\n    return None if rate is None else rate * tokens / 1_000_000\n"
+              "source": "from collections.abc import Mapping\nfrom typing import Final\n\n_PRICE_PER_MILLION: Final[dict[str, float]] = {\"small\": 0.15, \"large\": 2.5}\n\n\ndef price(model: str, tokens: int) -> float | None:\n    rate = _PRICE_PER_MILLION.get(model)\n    return None if rate is None else rate * tokens / 1_000_000\n\n\ndef price_table() -> Mapping[str, float]:\n    return _PRICE_PER_MILLION\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "pricing.py",
+              "source": "from collections.abc import Mapping\nfrom typing import Final\n\n_PRICE_PER_MILLION: Final[Mapping[str, float]] = {\"small\": 0.15, \"large\": 2.5}\n\n\ndef price(model: str, tokens: int) -> float | None:\n    rate = _PRICE_PER_MILLION.get(model)\n    return None if rate is None else rate * tokens / 1_000_000\n\n\ndef price_table() -> Mapping[str, float]:\n    return _PRICE_PER_MILLION\n"
+            }
+          ],
           "focusPath": "pricing.py",
           "id": "read-only-price-table",
           "outcome": "reject",

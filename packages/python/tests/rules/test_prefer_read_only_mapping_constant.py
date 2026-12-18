@@ -1,16 +1,20 @@
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_read_only_mapping_constant import PreferReadOnlyMappingConstant
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
+
+
+_FIX_PATH = Path("app/pricing.py")
 
 
 _RULE = "prefer-read-only-mapping-constant"
@@ -236,3 +240,307 @@ def test_bare_class_var_dict_literal_is_not_reported(project: Path) -> None:
     body = _CLASS_HEADER + "class Grouped:\n    _groups: ClassVar = {'a': 'b'}\n\n"
     body += "    def first(self) -> str:\n        return self._groups['a']\n"
     assert _check(project, body) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "_RATES: Final[Mapping[str, float]] = {'a': 1.0}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            id="collections-abc-mapping",
+        ),
+        pytest.param(
+            "from typing import Final, Mapping\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            "from typing import Final, Mapping\n\n"
+            "_RATES: Final[Mapping[str, float]] = {'a': 1.0}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            id="typing-mapping",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nfrom typing import TYPE_CHECKING, Final\n\n"
+            "if TYPE_CHECKING:\n    from collections.abc import Mapping\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            "from __future__ import annotations\nfrom typing import TYPE_CHECKING, Final\n\n"
+            "if TYPE_CHECKING:\n    from collections.abc import Mapping\n\n"
+            "_RATES: Final[Mapping[str, float]] = {'a': 1.0}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            id="type-checking-with-future-annotations",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nimport typing\n\n"
+            "_RATES: typing.Final[typing.Dict[str, float]] = {'a': 1.0}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            "from collections.abc import Mapping\nimport typing\n\n"
+            "_RATES: typing.Final[Mapping[str, float]] = {'a': 1.0}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            id="typing-dict-with-retained-typing-import",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Dict, Final\n\n"
+            "_RATES: Final[Dict[str, float]] = {'a': 1.0}\n"
+            "MUTABLE: Dict[str, float] = {}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            "from collections.abc import Mapping\nfrom typing import Dict, Final\n\n"
+            "_RATES: Final[Mapping[str, float]] = {'a': 1.0}\n"
+            "MUTABLE: Dict[str, float] = {}\n\n"
+            "def rate(name: str) -> float | None:\n    return _RATES.get(name)\n",
+            id="dict-alias-with-retained-import-use",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import ClassVar\n\n"
+            "class _Config:\n"
+            "    _DEFAULTS: ClassVar[dict[str, str]] = {'mode': 'fast'}\n\n"
+            "    def mode(self) -> str:\n        return self._DEFAULTS['mode']\n",
+            "from collections.abc import Mapping\nfrom typing import ClassVar\n\n"
+            "class _Config:\n"
+            "    _DEFAULTS: ClassVar[Mapping[str, str]] = {'mode': 'fast'}\n\n"
+            "    def mode(self) -> str:\n        return self._DEFAULTS['mode']\n",
+            id="private-classvar",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import ClassVar\n\n"
+            "class _Config(object):\n"
+            "    _DEFAULTS: ClassVar[dict[str, str]] = {'mode': 'fast'}\n\n"
+            "    def mode(self) -> str:\n        return self._DEFAULTS['mode']\n",
+            "from collections.abc import Mapping\nfrom typing import ClassVar\n\n"
+            "class _Config(object):\n"
+            "    _DEFAULTS: ClassVar[Mapping[str, str]] = {'mode': 'fast'}\n\n"
+            "    def mode(self) -> str:\n        return self._DEFAULTS['mode']\n",
+            id="private-classvar-with-object-base",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import ClassVar, final\n\n"
+            "@final\nclass Config:\n"
+            "    _DEFAULTS: ClassVar[dict[str, str]] = {'mode': 'fast'}\n\n"
+            "    def mode(self) -> str:\n        return self._DEFAULTS['mode']\n",
+            "from collections.abc import Mapping\nfrom typing import ClassVar, final\n\n"
+            "@final\nclass Config:\n"
+            "    _DEFAULTS: ClassVar[Mapping[str, str]] = {'mode': 'fast'}\n\n"
+            "    def mode(self) -> str:\n        return self._DEFAULTS['mode']\n",
+            id="final-classvar",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "_RATES: Final[\n    dict[\n        str,\n        float,\n    ]\n] = {'a': 1.0}  # pricing table\n",
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "_RATES: Final[\n    Mapping[\n        str,\n        float,\n    ]\n] = {'a': 1.0}  # pricing table\n",
+            id="multiline-and-trailing-comment",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "_PRIX_É: Final[dict[str, float]] = {'café': 1.0}\n"
+            "_SECOND: Final[dict[str, int]] = {'b': 2}\n",
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "_PRIX_É: Final[Mapping[str, float]] = {'café': 1.0}\n"
+            "_SECOND: Final[Mapping[str, int]] = {'b': 2}\n",
+            id="utf8-columns-and-multiple-findings",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\r\nfrom typing import Final\r\n\r\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\r\n",
+            "from collections.abc import Mapping\r\nfrom typing import Final\r\n\r\n"
+            "_RATES: Final[Mapping[str, float]] = {'a': 1.0}\r\n",
+            id="crlf-preserved",
+        ),
+    ],
+)
+def test_safe_autofix_rewrites_supported_declarations(source: str, expected: str) -> None:
+    fixed = fix_source(_FIX_PATH, source, rule_ids=[_RULE])
+    assert fixed == expected
+    assert fix_source(_FIX_PATH, fixed, rule_ids=[_RULE]) == fixed
+    assert PreferReadOnlyMappingConstant().check(_FIX_PATH, fixed) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n_RATES: Final = {'a': 1.0}\n",
+            id="bare-inferred-final",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "__all__ = ['_RATES']\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
+            id="dunder-all-exported-private",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import ClassVar\n\n"
+            "class Config:\n"
+            "    _DEFAULTS: ClassVar[dict[str, str]] = {'a': 'b'}\n",
+            id="public-non-final-classvar",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import ClassVar, final\n\n"
+            "class Base:\n    pass\n\n"
+            "@final\nclass Config(Base):\n"
+            "    _DEFAULTS: ClassVar[dict[str, str]] = {'a': 'b'}\n",
+            id="classvar-with-base-class",
+        ),
+        pytest.param(
+            "from abc import ABCMeta\nfrom collections.abc import Mapping\nfrom typing import ClassVar\n\n"
+            "class _Config(metaclass=ABCMeta):\n"
+            "    _DEFAULTS: ClassVar[dict[str, str]] = {'a': 'b'}\n",
+            id="classvar-with-metaclass",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import ClassVar\n\n"
+            "class _Base:\n"
+            "    _DEFAULTS: ClassVar[dict[str, str]] = {'a': 'b'}\n\n"
+            "class _Child(_Base):\n    pass\n",
+            id="locally-subclassed-private-classvar",
+        ),
+        pytest.param(
+            "from typing import Final\n\n_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
+            id="missing-mapping-import",
+        ),
+        pytest.param(
+            "from typing import TYPE_CHECKING, Final\n\n"
+            "if TYPE_CHECKING:\n    from collections.abc import Mapping\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
+            id="type-checking-mapping-without-future-annotations",
+        ),
+        pytest.param(
+            "from typing import Final\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n\n"
+            "from collections.abc import Mapping\n",
+            id="mapping-imported-after-declaration",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping as Map\nfrom typing import Final\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
+            id="aliased-mapping-import",
+        ),
+        pytest.param(
+            "from custom import Mapping\nfrom typing import Final\n\n_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
+            id="non-canonical-mapping-import",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "Mapping = dict\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
+            id="shadowed-mapping",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "class _Box[Mapping]:\n    pass\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
+            id="type-param-shadowed-mapping",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "dict = object\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
+            id="shadowed-builtin-dict",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Dict, Final\n\n"
+            "_RATES: Final[Dict[str, float]] = {'a': 1.0}\n",
+            id="single-use-dict-import",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Dict, Final\n\n"
+            "_FIRST: Final[Dict[str, float]] = {'a': 1.0}\n"
+            "_SECOND: Final[Dict[str, float]] = {'b': 2.0}\n",
+            id="all-dict-import-uses-replaced",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\nimport typing\n\n"
+            "_RATES: Final[typing.Dict[str, float]] = {'a': 1.0}\n",
+            id="single-use-typing-module-import",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nimport typing\n\n"
+            "_RATES: typing.Final[\n    typing.  # keep comment\n    Dict[str, float]\n] = {'a': 1.0}\n",
+            id="comment-inside-replaced-head",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n"
+            "HINTS = __annotations__\n",
+            id="dunder-annotations-introspection",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final, get_type_hints\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n"
+            "def inspect_hints() -> object:\n    return get_type_hints(inspect_hints)\n",
+            id="get-type-hints-introspection",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom typing import Final\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n"
+            "def scope() -> object:\n    return globals()\n",
+            id="dynamic-namespace-globals",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nfrom other import *\nfrom typing import Final\n\n"
+            "_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
+            id="wildcard-import",
+        ),
+    ],
+)
+def test_safe_autofix_bails_out_while_keeping_diagnostic(source: str) -> None:
+    findings = PreferReadOnlyMappingConstant().check(_FIX_PATH, source)
+    assert len(findings) >= 1
+    assert all(not finding.fixes for finding in findings)
+    assert fix_source(_FIX_PATH, source, rule_ids=[_RULE]) == source
+
+
+def test_project_autofix_bails_out_on_public_final_and_project_subclassed_classvar(project: Path) -> None:
+    public_final = (
+        "from collections.abc import Mapping\nfrom typing import Final\n\nLABELS: Final[dict[str, str]] = {'a': 'b'}\n"
+    )
+    path = _write(project, "app/public_final.py", public_final)
+    [finding] = analyze([_RULE], [path])
+    assert finding.fixes == ()
+
+    base_source = (
+        "from collections.abc import Mapping\nfrom typing import ClassVar\n\n"
+        "class _Base:\n"
+        "    _DATA: ClassVar[dict[str, str]] = {'a': 'b'}\n"
+    )
+    child_source = "from app.base import _Base\n\nclass Child(_Base):\n    pass\n"
+    base_path = _write(project, "app/base.py", base_source)
+    child_path = _write(project, "app/child.py", child_source)
+    base_findings = [item for item in analyze([_RULE], [base_path, child_path]) if item.path == base_path]
+    assert len(base_findings) == 1
+    assert base_findings[0].fixes == ()
+
+
+def test_autofix_respects_suppression_and_empty_selection() -> None:
+    source = (
+        "from collections.abc import Mapping\nfrom typing import Final\n\n"
+        "_RATES: Final[dict[str, float]] = {'a': 1.0}\n"
+    )
+    suppressed = (
+        "from collections.abc import Mapping\nfrom typing import Final\n\n"
+        "_RATES: Final[dict[str, float]] = {'a': 1.0}  # sarj-noqa: SARJ736 -- fixture\n"
+    )
+    assert fix_source(_FIX_PATH, suppressed, rule_ids=[_RULE]) == suppressed
+    assert fix_source(_FIX_PATH, source, rule_ids=[]) == source
+
+
+def test_autofix_mixed_fixable_and_bailout_in_same_file() -> None:
+    source = (
+        "from collections.abc import Mapping\nfrom typing import Dict, Final\n\n"
+        "_INFERRED: Final = {'a': 1}\n"
+        "_SINGLE_DICT: Final[Dict[str, int]] = {'b': 2}\n"
+        "_BUILTIN: Final[dict[str, int]] = {'c': 3}\n"
+    )
+    expected = (
+        "from collections.abc import Mapping\nfrom typing import Dict, Final\n\n"
+        "_INFERRED: Final = {'a': 1}\n"
+        "_SINGLE_DICT: Final[Dict[str, int]] = {'b': 2}\n"
+        "_BUILTIN: Final[Mapping[str, int]] = {'c': 3}\n"
+    )
+    fixed = fix_source(_FIX_PATH, source, rule_ids=[_RULE])
+    assert fixed == expected
+    assert fix_source(_FIX_PATH, fixed, rule_ids=[_RULE]) == fixed
