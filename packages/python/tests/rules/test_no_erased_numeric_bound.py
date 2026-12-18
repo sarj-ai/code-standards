@@ -776,3 +776,92 @@ def test_reports_bare_projection_of_bounded_column(tmp_path: Path, parts: tuple[
 )
 def test_ignores_unproven_projections(tmp_path: Path, parts: tuple[str, ...]) -> None:
     assert _messages(tmp_path, {"app/editions.py": "".join(parts)}) == []
+
+
+_ACTIVITY = (
+    "class Activity(BaseModel):\n"
+    "    phone: str\n"
+    "    inbound: int\n"
+    "    total: int | None\n"
+    "    reviewed: NonNegativeInt\n"
+)
+
+
+def _source(*parts: str) -> str:
+    return "".join(parts)
+
+
+_SUMMARY_SQL = 'Q = "SELECT COUNT(*) AS total FROM calls"\n'
+_ACTIVITY_SQL = '''ACTIVITY = """
+SELECT phone,
+       countIf(direction = 'inbound') AS inbound,
+       COUNT(*)::bigint AS total,
+       COUNT(*) FILTER (WHERE reviewed) AS reviewed
+FROM calls GROUP BY phone
+"""
+'''
+
+
+@pytest.mark.parametrize(
+    ("parts", "expected"),
+    [
+        pytest.param((_IMPORTS, _ACTIVITY, _ACTIVITY_SQL), ["Activity.inbound", "Activity.total"], id="count-cast"),
+        pytest.param(
+            (
+                _IMPORTS,
+                "@dataclass(frozen=True)\nclass Tally:\n    seen: int\n",
+                'TALLY = "SELECT DISTINCT uniqExact(caller) AS seen FROM calls"\n',
+            ),
+            ["Tally.seen"],
+            id="distinct-uniq-dataclass",
+        ),
+    ],
+)
+def test_warns_on_bare_count_projection(tmp_path: Path, parts: tuple[str, ...], expected: list[str]) -> None:
+    messages = _messages(tmp_path, {"app/activity.py": "".join(parts)})
+    assert sorted(message.split("`")[1] for message in messages) == sorted(expected)
+    assert all("`NonNegativeInt`" in message for message in messages)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        pytest.param('Q = "SELECT COUNT(*) - 1 AS total FROM calls"\n', id="arithmetic-after"),
+        pytest.param('Q = "SELECT seats - COUNT(*) AS total FROM calls"\n', id="arithmetic-before"),
+        pytest.param('Q = "SELECT GREATEST(0, COUNT(*)) AS total FROM calls"\n', id="wrapped"),
+        pytest.param('Q = "SELECT COUNT(*) OVER (PARTITION BY phone) AS total FROM calls"\n', id="window"),
+        pytest.param(
+            'Q = "SELECT COUNT(*) AS total FROM calls"\nR = "SELECT SUM(delta) AS total FROM moves"\n',
+            id="alias-also-from-other-expression",
+        ),
+        pytest.param('Q = "Show COUNT(*) AS total in the header"\n', id="not-a-query"),
+        pytest.param('Q = "SELECT (SELECT COUNT(*) FROM calls) AS total"\n', id="scalar-subquery"),
+    ],
+)
+def test_ignores_unproven_count_projection(tmp_path: Path, sql: str) -> None:
+    source = _source(_IMPORTS, "class Summary(BaseModel):\n    total: int\n    ratio: float\n", sql)
+    assert _messages(tmp_path, {"app/summary.py": source}) == []
+
+
+def test_ignores_count_projection_into_bounded_float_or_plain_class(tmp_path: Path) -> None:
+    source = _source(
+        _IMPORTS,
+        "class Summary(BaseModel):\n    total: PositiveInt\n    share: float\n",
+        "class Row:\n    rows: int\n",
+        'Q = "SELECT COUNT(*) AS total, COUNT(*) AS share, COUNT(*) AS rows FROM calls"\n',
+    )
+    assert _messages(tmp_path, {"app/summary.py": source}) == []
+
+
+def test_count_projection_respects_suppressions(tmp_path: Path) -> None:
+    source = _source(
+        _IMPORTS,
+        "class Summary(BaseModel):\n    total: int  # sarj-noqa: SARJ604 -- reconciled elsewhere\n",
+        _SUMMARY_SQL,
+    )
+    assert _messages(tmp_path, {"app/summary.py": source}) == []
+
+
+def test_count_projection_ignores_tests(tmp_path: Path) -> None:
+    source = _source(_IMPORTS, "class Summary(BaseModel):\n    total: int\n", _SUMMARY_SQL)
+    assert _messages(tmp_path, {"tests/test_summary.py": source}) == []
