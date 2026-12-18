@@ -13,15 +13,13 @@ fi
 stamped=$(git diff --unified=0 -- 'packages/*/pyproject.toml' 'packages/*/package.json' | sed -n 's/^+version = "\(.*\)"$/\1/p; s/^+  "version": "\(.*\)",$/\1/p' | paste -sd, -)
 body="Changes merged since the last release tags need new versions (${stamped:-see run}), but the release-stamp workflow could not mint its GitHub App token for this repository: $RUN_URL
 
-Until the App is installed here, stamp from a current main checkout:
+Until the App is installed here, run this from any checkout with \`gh\` signed in. It stamps current main in a temporary worktree, opens the \`release/stamp\` pull request and merges it once the required checks pass:
 
 \`\`\`
-git switch -c release/stamp origin/main
-bash .github/scripts/release-stamp.sh
-git commit -am 'chore(release): stamp versions'
+bash .github/scripts/release-stamp-local.sh
 \`\`\`
 
-Push \`release/stamp\`, open a pull request and merge it once its complete CI passes. Release publishes the stamped versions."
+Release publishes the stamped versions."
 if [[ -n "$issue" ]]; then
   gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
 else
