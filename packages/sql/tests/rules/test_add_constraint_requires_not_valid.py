@@ -23,7 +23,7 @@ _PUBLIC_EXAMPLES = AddConstraintRequiresNotValid.public_examples()
 
 
 @pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
-def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
+def test_public_documentation_examples_are_executable_probe(example: RuleExample) -> None:
     assert (
         len(AddConstraintRequiresNotValid().check(Path(example.focus_path), example.focus_source))
         == example.expected_count
