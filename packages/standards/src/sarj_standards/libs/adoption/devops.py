@@ -30,7 +30,7 @@ def required_tools(
     selected = frozenset(capabilities)
     names: set[str] = set()
     for path in files:
-        names.update(_file_tools(path, path.relative_to(root).as_posix(), selected))
+        names.update(_file_tools(path, path.relative_to(root).as_posix(), selected, probe_shell="shfmt" not in names))
     if "compose" in selected:
         adopted = manifest.load_for_setup(root)
         if adopted is not None and adopted.compose_projects:
@@ -41,7 +41,7 @@ def required_tools(
     return tuple(sorted(names))
 
 
-def _file_tools(path: Path, relative: str, selected: frozenset[str]) -> set[str]:
+def _file_tools(path: Path, relative: str, selected: frozenset[str], *, probe_shell: bool) -> set[str]:
     names: set[str] = set()
     if path.suffix in {".yaml", ".yml"} and ".github/workflows/" in relative:
         names.update(selected & {"actionlint"})
@@ -63,7 +63,11 @@ def _file_tools(path: Path, relative: str, selected: frozenset[str]) -> set[str]
         and "compose" in selected
     ):
         names.add("docker")
-    if not selected.isdisjoint({"shellcheck", *manifest.DEVOPS_ANALYZERS}) and has_shell_input(path, relative):
+    if (
+        probe_shell
+        and not selected.isdisjoint({"shellcheck", *manifest.DEVOPS_ANALYZERS})
+        and has_shell_input(path, relative)
+    ):
         names.add("shfmt")
     return names
 
