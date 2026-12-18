@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e41b13dbe8f0f7e06613f23f718220c6dfac6c0dfff3091743c12f797057cc6b",
+  "catalogSha256": "667d2e81ada1b0fa399bb3acfe152a1208b4cd7251f5567dc581c66f7f0c1fbe",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -13650,10 +13650,15 @@
           "files": [
             {
               "path": "headings.ts",
-              "source": "function headings(text: string) {\n  const names: string[] = [];\n  for (const match of text.matchAll(HEADING)) {\n    names.push(match[0]);\n  }\n  return names;\n}\n"
+              "source": "function headings(text: string) {\n  const names = [];\n  for (const match of text.matchAll(HEADING)) {\n    names.push(match[0]);\n  }\n  return names;\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "headings.ts",
+              "source": "function headings(text: string) {\n  return Array.from(text.matchAll(HEADING), (match) => match[0]);\n}\n"
+            }
+          ],
           "focusPath": "headings.ts",
           "id": "push-projection",
           "outcome": "reject",
