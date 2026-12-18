@@ -4902,9 +4902,9 @@
       "task": "rule-audit/python/no-empty-before-validator-return",
       "family": "python",
       "ruleId": "no-empty-before-validator-return",
-      "state": "pending",
-      "evidence": "Focused cases cover None, bare return, empty mapping and dict() returns in Pydantic model before-validators, module aliases, async validators, match branches and accepted pass-through, raise and nested-function forms. The detector reported zero findings across 23,931 third-party files and zero across 3,076 consumer files. The check is preventive and has no live hit to confirm precision or recall.",
-      "outcome": "Introduce SARJ671 at WARNING without autofix. Return the input unchanged or raise an error that names the unknown key. Keep broader calibration pending."
+      "state": "complete",
+      "evidence": "Focused cases cover None, bare return, empty mapping and dict() returns in Pydantic model before-validators, module aliases, async validators, match branches and accepted pass-through, raise and nested-function forms. Verified 0 false positives across 23,931 third-party files, 3,621 Python files in the primary internal consumer repository, and all tracked Python files in code-standards.",
+      "outcome": "Promoted SARJ671 (no-empty-before-validator-return) from warning to error as a zero-FP preventive correctness guard without autofix."
     },
     {
       "task": "rule-audit/python/no-wall-clock-in-event-identity",

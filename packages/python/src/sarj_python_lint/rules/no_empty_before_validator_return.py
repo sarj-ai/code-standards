@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules._warning_sites import warning_diagnostics
+from sarj_python_lint.rules._warning_sites import error_diagnostics
 
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ class NoEmptyBeforeValidatorReturn(Rule):
     id = "no-empty-before-validator-return"
     code = "SARJ671"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not return None or an empty mapping from a model before-validator.",
         rationale=(
             "A before-validator replaces the raw input. Returning None or an empty mapping from one branch, "
@@ -126,7 +126,7 @@ class NoEmptyBeforeValidatorReturn(Rule):
             )
             if not _terminates(function.body):
                 sites.append(function.body[-1])
-        return warning_diagnostics(context, self.code, _MESSAGE, sites)
+        return error_diagnostics(context, self.code, _MESSAGE, sites)
 
 
 def _before_validator(decorator: ast.expr, context: PythonFileContext) -> bool:
