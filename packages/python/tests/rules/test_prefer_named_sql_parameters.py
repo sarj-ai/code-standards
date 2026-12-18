@@ -119,3 +119,75 @@ def test_executemany_ignores_the_number_of_parameter_rows() -> None:
     source = _HEADER + f'    cursor.executemany("SELECT %s", [{rows}])\n'
 
     assert PreferNamedSqlParameters().check(_PATH, source) == []
+
+
+_COMPOSED_HEADER = """from psycopg import Cursor
+from psycopg.sql import SQL, Identifier
+
+part = SQL("v = %s")
+
+def read(cursor: Cursor, item, rows):
+    cursor.execute(SQL("SELECT 1 WHERE {p}").format(p=part), (item.version,))
+"""
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        'cursor.execute(SQL("SELECT %s::text IS NOT NULL AND {p}").format(p=part), (item.version, item.version))',
+        'cursor.execute(SQL("SELECT {p} OR {p}").format(p=part), (item.version, item.version))',
+        'cursor.execute(SQL("SELECT %s AND {p}").format(p=part, unused=part), (item.version, item.version))',
+        "cursor.execute(SQL(\"SELECT '{{}}', %s, {1}, {0}\").format(SQL('1'), part), (item.version, item.version))",
+        'cursor.execute(SQL("SELECT %s, {}").format(SQL("%% = %s")), (item.version, item.version))',
+    ],
+)
+def test_counts_placeholders_in_literal_sql_fragments(statement: str) -> None:
+    (finding,) = PreferNamedSqlParameters().check(_PATH, _COMPOSED_HEADER + f"    {statement}\n")
+
+    assert "repeat `item.version`" in finding.message
+
+
+@pytest.mark.parametrize("width", [14, 15])
+def test_width_threshold_counts_fragment_placeholders(width: int) -> None:
+    placeholders = ", ".join(["%s"] * (width - 1))
+    values = ", ".join(str(index) for index in range(width))
+    statement = f'cursor.execute(SQL("SELECT {placeholders}, {{p}}").format(p=part), [{values}])'
+    findings = PreferNamedSqlParameters().check(_PATH, _COMPOSED_HEADER + f"    {statement}\n")
+
+    assert len(findings) == (width == 15)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        'cursor.execute(SQL("SELECT %s, {p} FROM {t}").format(p=part, t=Identifier("t")), (item.id, item.id))',
+        'cursor.execute(SQL("SELECT %s, {p}").format(p=SQL(rows)), (item.id, item.id))',
+        'cursor.execute(SQL("SELECT %s, {}").format(*rows), (item.id, item.id))',
+        'cursor.execute(SQL("SELECT %s, {p}").format(p=SQL("%(id)s")), (item.id, item.id))',
+        'cursor.execute(SQL("SELECT %s, {p}").format(p=SQL("%b")), (item.id, item.id))',
+        'cursor.execute(SQL("SELECT %s, {p}").format(p=part, q=rows), (item.id, item.id))',
+        'cursor.execute(SQL("SELECT %s, {p}").format(p=part, **rows), (item.id, item.id))',
+        'cursor.execute(SQL("SELECT %s, {p}").format(q=part), (item.id, item.id))',
+        'cursor.execute(SQL("SELECT %s, {p!r}").format(p=part), (item.id, item.id))',
+    ],
+)
+def test_abstains_on_unresolved_or_unsupported_fragments(statement: str) -> None:
+    assert PreferNamedSqlParameters().check(_PATH, _COMPOSED_HEADER + f"    {statement}\n") == []
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        'part = SQL("v = %s")\nif rows:\n    part = SQL("TRUE")\n',
+        'from other import SQL as Fragment\npart = Fragment("v = %s")\n',
+    ],
+)
+def test_abstains_on_an_ambiguous_or_unknown_fragment(fragment: str) -> None:
+    source = (
+        "from psycopg import Cursor\nfrom psycopg.sql import SQL\n"
+        + fragment
+        + "\ndef read(cursor: Cursor, item, rows):\n"
+        + '    cursor.execute(SQL("SELECT %s AND {p}").format(p=part), (item.id, item.id))\n'
+    )
+
+    assert PreferNamedSqlParameters().check(_PATH, source) == []
