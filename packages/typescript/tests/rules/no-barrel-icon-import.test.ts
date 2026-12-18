@@ -14,7 +14,7 @@ const PUBLIC_MATCH = NO_BARREL_ICON_IMPORT_DOCUMENTATION.examples[1];
 
 ruleTester({ lang: "tsx" }).run("no-barrel-icon-import", rule, {
   valid: [
-    { name: "named lucide-react import", code: "import { Search, User } from 'lucide-react';" },
+    { name: "probe: named lucide-react import", code: "import { Search, User } from 'lucide-react';" },
     { name: "named hugeicons import", code: "import { Search01Icon } from '@hugeicons/core-free-icons';" },
     { name: "type-only namespace import", code: "import type * as Icons from 'lucide-react';" },
     { name: "namespace import from non-icon library", code: "import * as React from 'react';" },
