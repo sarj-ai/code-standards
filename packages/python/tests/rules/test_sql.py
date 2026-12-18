@@ -202,3 +202,48 @@ def read(handle: Cursor):
     [query] = store_queries(PythonFileContext(Path("app/reader.py"), source))
     assert query.node.lineno == 2
     assert query.sql == "SELECT id FROM item WHERE id=%s"
+
+
+@pytest.mark.parametrize(
+    "operator",
+    [
+        pytest.param("#>", id="path"),
+        pytest.param("#>>", id="path-text"),
+        pytest.param("#-", id="delete-path"),
+        pytest.param("#=", id="hstore-populate"),
+        pytest.param("##", id="geometric-closest-point"),
+    ],
+)
+def test_hash_operators_are_not_comment_markers(operator: str) -> None:
+    source = "SELECT payload OPERATOR '{a,b}' AS value FROM item WHERE id = %s LIMIT 1".replace("OPERATOR", operator)
+    stripped = strip_sql_noise(source)
+    assert "FROM item WHERE id = %s LIMIT 1" in stripped
+    assert operator in stripped
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param("SELECT 1 # trailing note\nFROM item", id="after-code"),
+        pytest.param("# leading note\nSELECT 1 FROM item", id="at-start"),
+    ],
+)
+def test_a_hash_followed_by_text_still_starts_a_line_comment(source: str) -> None:
+    assert "note" not in strip_sql_noise(source)
+    assert "FROM item" in strip_sql_noise(source)
+
+
+def test_a_hash_operator_at_the_start_of_the_text_is_not_a_comment() -> None:
+    assert "FROM item" in strip_sql_noise("#>> '{a}' FROM item")
+
+
+def test_a_hash_operator_and_a_real_comment_on_one_line_are_told_apart() -> None:
+    stripped = strip_sql_noise("SELECT payload #> '{a}' FROM item # note\nWHERE id = %s")
+    assert "FROM item" in stripped
+    assert "note" not in stripped
+    assert "WHERE id = %s" in stripped
+
+
+def test_hash_operators_stay_visible_in_projection_mode() -> None:
+    stripped = strip_sql_noise("SELECT payload #>> '{a}' AS v FROM item WHERE id = %s", preserve_quoted_tokens=True)
+    assert stripped == "SELECT payload #>> ?     AS v FROM item WHERE id = %s"
