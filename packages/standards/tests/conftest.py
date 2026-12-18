@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 from typing import TYPE_CHECKING
 
@@ -80,3 +81,23 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     ):
         return
     config.pluginmanager.register(_FirstFailurePreview(terminal), "sarj-first-failure-preview")
+
+
+_WHEEL_SHARD = os.environ.get("STANDARDS_WHEEL_SHARD", "1/1")  # ruff: ignore[banned-api] -- CI selects the runner shard.
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    index, count = map(int, _WHEEL_SHARD.split("/"))
+    kept: list[pytest.Item] = []
+    dropped: list[pytest.Item] = []
+    for item in items:
+        bucket = int(hashlib.sha256(item.nodeid.encode()).hexdigest(), 16) % count
+        (kept if bucket == index - 1 else dropped).append(item)
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = kept
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    if exitstatus == pytest.ExitCode.NO_TESTS_COLLECTED and _WHEEL_SHARD != "1/1":
+        session.exitstatus = pytest.ExitCode.OK
