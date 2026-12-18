@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "289bfd239ab34862fc98df29680b9b3d428bf67f6b38f6fc687f626fd8faec9e",
+  "catalogSha256": "ba3a284c9a806b5d8c0d24a455e760855f12e00a2f2d4db14b09080ffd05b0b4",
   "cliSha256": "84f7bc2141e55fc8286bcbecd38738a3acdfbda2a91e52dc2d5ad71849380503",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -10310,7 +10310,12 @@
               "source": "export default function serializesState(state: string): string {\n  return state;\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/main.ts",
+              "source": "import serializesState from \"./serialize\";\nexport const text = serializesState(\"ready\");\n"
+            }
+          ],
           "focusPath": "src/main.ts",
           "id": "renamed-default",
           "outcome": "reject",
