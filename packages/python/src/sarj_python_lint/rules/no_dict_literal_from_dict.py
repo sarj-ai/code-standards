@@ -39,7 +39,7 @@ class NoDictLiteralFromDict(ProjectRule):
         limitations=(
             "The rule matches call syntax and leaves the receiver class unresolved.",
             "It skips from_dict of a variable, of a call result, or of a dict containing a spread.",
-            "model_validate is checked only for source-proven Pydantic BaseModel subclasses with an explicit native strict=True configuration, known field-name keys and no call options. Coercing or unresolved models, alias-key boundaries, input-transforming validators (including imported Annotated aliases), spread literals and context/strict overrides are excluded. This preserves intentional wire-data validation that motivated the original model_validate exclusion.",
+            "model_validate is checked only for source-proven Pydantic BaseModel subclasses with an explicit or inherited native strict=True configuration (including annotated ClassVar model_config), known field-name keys and no call options. Coercing or unresolved models, alias-key boundaries, input-transforming validators or Json fields (including imported Annotated aliases), explicit try/except ValidationError boundaries, dynamic mapping .get() lookups, spread literals and context/strict overrides are excluded. This preserves intentional wire-data validation that motivated the original model_validate exclusion.",
             "When every value is an attribute of one object, consider model_validate(obj, from_attributes=True), retaining validation aliases for renamed fields. This is manual advice: constructor typing may require narrowing, and attribute validation can read defaults or trigger validators differently. No automatic fix is offered.",
             "**{...} and validate_python literals remain excluded.",
             "Test and test-support paths are skipped.",
@@ -112,7 +112,7 @@ class NoDictLiteralFromDict(ProjectRule):
         for call in context.nodes(ast.Call):
             if context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
-            message = _construction_message(call, contracts)
+            message = _construction_message(call, contracts, context)
             if message is not None:
                 findings.append(
                     Diagnostic(
@@ -122,10 +122,10 @@ class NoDictLiteralFromDict(ProjectRule):
         return findings
 
 
-def _construction_message(call: ast.Call, contracts: DeclaredContracts) -> str | None:
+def _construction_message(call: ast.Call, contracts: DeclaredContracts, context: PythonFileContext) -> str | None:
     match call:
         case ast.Call(func=ast.Attribute(attr="model_validate")):
-            return _model_message(call, contracts)
+            return _model_message(call, contracts, context)
         case ast.Call(func=ast.Attribute(attr="from_dict"), args=[ast.Dict(keys=[_, *_] as keys)], keywords=[]) if all(
             isinstance(key, ast.Constant) and isinstance(key.value, str) for key in keys
         ):
@@ -134,8 +134,13 @@ def _construction_message(call: ast.Call, contracts: DeclaredContracts) -> str |
             return None
 
 
-def _model_message(call: ast.Call, contracts: DeclaredContracts) -> str | None:
-    if not isinstance(call.func, ast.Attribute) or call.keywords or len(call.args) != 1:
+def _model_message(call: ast.Call, contracts: DeclaredContracts, context: PythonFileContext) -> str | None:
+    if (
+        not isinstance(call.func, ast.Attribute)
+        or call.keywords
+        or len(call.args) != 1
+        or _inside_validation_error_try(call, context)
+    ):
         return None
     literal = call.args[0]
     if (
@@ -144,6 +149,10 @@ def _model_message(call: ast.Call, contracts: DeclaredContracts) -> str | None:
         or not all(
             isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value.isidentifier()
             for key in literal.keys
+        )
+        or any(
+            isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "get"
+            for value in literal.values
         )
     ):
         return None
@@ -166,42 +175,67 @@ def _model_message(call: ast.Call, contracts: DeclaredContracts) -> str | None:
 
 
 def _strict_model(model: DeclaredClass, contracts: DeclaredContracts) -> bool:
+    return _resolved_strictness(model, contracts, frozenset()) is True
+
+
+def _resolved_strictness(
+    model: DeclaredClass, contracts: DeclaredContracts, seen: frozenset[ast.ClassDef]
+) -> bool | None:
+    if model.declaration in seen or len(seen) >= _MAX_DEPTH:
+        return False
     if any(
         isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef) and statement.name == "model_validate"
         for statement in model.declaration.body
     ):
         return False
+    if (own_strict := _own_model_strictness(model, contracts)) is not None:
+        return own_strict
+    next_seen = seen | {model.declaration}
+    for base in model.declaration.bases:
+        if (parent := contracts.class_type(base, model.unit)) is None:
+            continue
+        if (parent_strict := _resolved_strictness(parent, contracts, next_seen)) is not None:
+            return parent_strict
+    return None
+
+
+def _own_model_strictness(model: DeclaredClass, contracts: DeclaredContracts) -> bool | None:
+    configs: list[ast.expr] = []
     for statement in model.declaration.body:
         match statement:
             case ast.Assign(targets=[ast.Name(id="model_config")], value=config):
-                return _strict_config(config, model, contracts)
+                configs.append(config)
+            case ast.AnnAssign(target=ast.Name(id="model_config"), value=config) if config is not None:
+                configs.append(config)
             case _:
                 continue
-    return False
+    if not configs:
+        return None
+    return _strict_config(configs[-1], model, contracts)
 
 
-def _strict_config(config: ast.expr, model: DeclaredClass, contracts: DeclaredContracts) -> bool:
+def _strict_config(config: ast.expr, model: DeclaredClass, contracts: DeclaredContracts) -> bool | None:
     match config:
         case ast.Call() if contracts.imports_for(model.unit).resolves(
             config.func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
         ):
             if config.args or any(keyword.arg is None for keyword in config.keywords):
                 return False
-            return any(
-                keyword.arg == "strict" and isinstance(keyword.value, ast.Constant) and keyword.value.value is True
-                for keyword in config.keywords
-            )
+            for keyword in reversed(config.keywords):
+                if keyword.arg == "strict":
+                    return isinstance(keyword.value, ast.Constant) and keyword.value.value is True
+            return None
         case ast.Dict() if all(isinstance(key, ast.Constant) and isinstance(key.value, str) for key in config.keys):
             return _dict_strictness(config)
         case _:
             return False
 
 
-def _dict_strictness(config: ast.Dict) -> bool:
+def _dict_strictness(config: ast.Dict) -> bool | None:
     for key, value in zip(reversed(config.keys), reversed(config.values), strict=True):
         if isinstance(key, ast.Constant) and key.value == "strict":
             return isinstance(value, ast.Constant) and value.value is True
-    return False
+    return None
 
 
 def _method_transforms_input(
@@ -240,11 +274,44 @@ def _input_boundary(
     )
 
 
+def _inside_validation_error_try(call: ast.Call, context: PythonFileContext) -> bool:
+    node: ast.AST = call
+    while (parent := context.parents.get(node)) is not None:
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+            return False
+        if (
+            isinstance(parent, ast.Try | ast.TryStar)
+            and any(node is stmt for stmt in parent.body)
+            and any(_handles_validation_error(handler.type, context) for handler in parent.handlers)
+        ):
+            return True
+        node = parent
+    return False
+
+
+def _handles_validation_error(handled: ast.expr | None, context: PythonFileContext) -> bool:
+    if handled is None:
+        return False
+    types = handled.elts if isinstance(handled, ast.Tuple) else [handled]
+    return any(
+        context.imports.resolves(
+            item,
+            sources=frozenset({"pydantic", "pydantic_core", "pydantic.errors"}),
+            symbol="ValidationError",
+        )
+        for item in types
+    )
+
+
 def _input_transform(annotation: ast.expr, unit: SourceUnit, contracts: DeclaredContracts, depth: int = 0) -> bool:
     if depth >= _MAX_DEPTH:
         return True
     imports = contracts.imports_for(unit)
     for node in ast.walk(annotation):
+        if isinstance(node, ast.Subscript) and imports.resolves(
+            node.value, sources=frozenset({"pydantic", "pydantic.types"}), symbol="Json"
+        ):
+            return True
         if isinstance(node, ast.Call):
             name = imports.resolved_symbol(
                 node.func, sources=frozenset({"pydantic", "pydantic.functional_validators", "pydantic.fields"})

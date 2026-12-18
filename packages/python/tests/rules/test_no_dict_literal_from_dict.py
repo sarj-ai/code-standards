@@ -174,3 +174,131 @@ def test_preserves_constructor_and_validator_protocols(model: str) -> None:
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        (
+            """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict
+class Summary(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra='forbid', strict=True)
+    duration: int
+""",
+            1,
+        ),
+        (
+            """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict
+class Summary(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra='forbid', strict=False)
+    duration: int
+""",
+            0,
+        ),
+        (
+            """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict
+class _StrictBase(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, extra='forbid', strict=True)
+class Summary(_StrictBase):
+    duration: int
+""",
+            1,
+        ),
+        (
+            """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict
+class _StrictBase(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True)
+class Summary(_StrictBase):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
+    duration: int
+""",
+            1,
+        ),
+        (
+            """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict
+class _StrictBase(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True)
+class Summary(_StrictBase):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=False)
+    duration: int
+""",
+            0,
+        ),
+        (
+            """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict
+class _StrictBase(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True)
+class Summary(_StrictBase):
+    model_config = ConfigDict(**settings)
+    duration: int
+""",
+            0,
+        ),
+        (
+            """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict
+class _LooseBase(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=False)
+class _StrictBase(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True)
+class Summary(_LooseBase, _StrictBase):
+    duration: int
+""",
+            0,
+        ),
+    ],
+    ids=[
+        "annotated-strict",
+        "annotated-non-strict",
+        "inherited-strict",
+        "inherited-strict-with-child-frozen",
+        "child-overrides-strict-false",
+        "child-spread-config-abstains",
+        "mro-first-base-strict-false-wins",
+    ],
+)
+def test_annotated_and_inherited_strict_model_config(model: str, expected: int) -> None:
+    assert (
+        len(NoDictLiteralFromDict().check(Path("app/model.py"), model + "Summary.model_validate({'duration': 2})\n"))
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict, Json
+class Payload(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True)
+    body: Json[dict[str, int]]
+Payload.model_validate({'body': response.content})
+""",
+        """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict, ValidationError
+class Summary(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True)
+    duration: int
+try:
+    Summary.model_validate({'duration': raw})
+except ValidationError:
+    pass
+""",
+        """from typing import ClassVar
+from pydantic import BaseModel, ConfigDict
+class Summary(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True)
+    duration: int
+Summary.model_validate({'duration': payload.get('duration')})
+""",
+    ],
+    ids=["pydantic-json-field", "explicit-validation-error-boundary", "mapping-get-wire-lookup"],
+)
+def test_preserves_wire_validation_boundaries(source: str) -> None:
+    assert NoDictLiteralFromDict().check(Path("app/model.py"), source) == []
