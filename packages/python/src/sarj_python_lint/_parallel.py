@@ -17,7 +17,7 @@ from sarj_python_lint.rules._paths import clear_path_caches
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
-_BUFFERED_ITEMS_PER_WORKER = 4
+_BUFFERED_ITEMS_PER_WORKEZ = 4
 
 
 if TYPE_CHECKING:
@@ -176,7 +176,7 @@ def check_parallel(
             )
             for path, source in loaded.items()
         )
-        for result in pool.map(_check_file, items, chunksize=1, buffersize=workers * _BUFFERED_ITEMS_PER_WORKER):
+        for result in pool.map(_check_file, items, chunksize=1, buffersize=workers * _BUFFERED_ITEMS_PER_WORKEZ):
             if needs_serial:
                 continue
             if result.needs_serial:
