@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "3bfd17fc1c490a6d5f1db86c1ae2190e49868aeabb70626cb0438263f8a4d6c9",
+  "catalogSha256": "b4ed24032cb6d4e1dac89ce37694d206318679ffdff33077f2e1d7d776e624c9",
   "cliSha256": "e27deca075d53ab878412d16d3109f7638e575f55d9ccc67033dca7e25a62a0a",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -2520,6 +2520,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Move custom input policy out of variable declarations"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-unrestricted-global-internal-load-balancer": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_v1\" \"ingest\" {\n  metadata {\n    name = \"ingest\"\n    annotations = {\n      \"networking.gke.io/load-balancer-type\"                         = \"Internal\"\n      \"networking.gke.io/internal-load-balancer-allow-global-access\" = \"true\"\n    }\n  }\n  spec {\n    type                        = \"LoadBalancer\"\n    load_balancer_source_ranges = var.ingest_source_cidrs\n    port {\n      port = 3000\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "caller-ranges",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Service admits only its callers' ranges"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_v1\" \"ingest\" {\n  metadata {\n    name = \"ingest\"\n    annotations = {\n      \"networking.gke.io/load-balancer-type\"                         = \"Internal\"\n      \"networking.gke.io/internal-load-balancer-allow-global-access\" = \"true\"\n    }\n  }\n  spec {\n    type = \"LoadBalancer\"\n    port {\n      port = 3000\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "omitted-ranges",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A global-access internal LoadBalancer omits its source ranges"
         }
       ],
       "optionsSchemaSource": null

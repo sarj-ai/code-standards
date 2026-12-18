@@ -39,6 +39,7 @@ from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentin
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondition
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
+from sarj_iac_lint.rules.no_unrestricted_global_internal_load_balancer import NoUnrestrictedGlobalInternalLoadBalancer
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
@@ -67,6 +68,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoUnrestrictedGlobalInternalLoadBalancer.id: NoUnrestrictedGlobalInternalLoadBalancer,
         RequireNamespaceReference.id: RequireNamespaceReference,
         NoNullableBooleanVariable.id: NoNullableBooleanVariable,
         NoCoupledBoolPayloadVariables.id: NoCoupledBoolPayloadVariables,
