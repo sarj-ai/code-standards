@@ -892,6 +892,24 @@ def test_function_numeric_domains_preserve_explicit_contracts(source: str, expec
     assert len(PreferTypedSettingsField().check(Path("app/service.py"), source)) == expected
 
 
+@pytest.mark.parametrize(
+    ("source", "advice"),
+    [
+        ("def wait(timeout_seconds: int) -> None:\n    pass\n", "timedelta for a duration"),
+        (
+            "def trailer(message: str, key: str, length: int) -> str:\n    return message\n",
+            "PositiveInt when zero is invalid",
+        ),
+        ("def page(limit: int) -> None:\n    pass\n", "PositiveInt when zero is invalid"),
+        ("def shift(offset: int) -> None:\n    pass\n", "retain an explicit signed domain"),
+    ],
+)
+def test_function_numeric_advice_matches_the_name_domain(source: str, advice: str) -> None:
+    (finding,) = PreferTypedSettingsField().check(Path("app/service.py"), source)
+    assert advice in finding.message
+    assert ("timedelta" in finding.message) == ("duration" in advice)
+
+
 def test_invalid_domain_pytest_parameters_remain_expressible() -> None:
     source = "import pytest\n@pytest.mark.parametrize('timeout_seconds', [-1, 0])\ndef test_invalid_timeout(timeout_seconds: int) -> None:\n    pass\n"
     assert PreferTypedSettingsField().check(Path("tests/test_timeout.py"), source) == []

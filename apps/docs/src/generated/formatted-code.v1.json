@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "297397047549bab9dc85a00eeb7cce75dea249e7e2e3bdbe549d73e78ec3bf14",
+  "catalogSha256": "d32a0a7398cffb7e568a3eba5b915b3429b3ae3ef7214eeb24fa057ec42bd339",
   "cliSha256": "e27deca075d53ab878412d16d3109f7638e575f55d9ccc67033dca7e25a62a0a",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -5770,6 +5770,48 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Decode the field with the domain's schema"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/rule.ts",
+              "source": "import { z } from \"zod\";\ntype Locale = \"en\" | \"fr\";\nconst LocaleSchema = z.enum([\"en\", \"fr\"]);\ndeclare const client: { getRule(): Promise<{ id: string; locale: Locale }> };\nconst OpenLocaleSchema = z.union([LocaleSchema, z.string().brand<\"UnknownLocale\">()]);\nconst RuleSchema = z.object({ id: z.string(), locale: OpenLocaleSchema });\nexport async function load() {\n  return RuleSchema.parse(await client.getRule());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rule.ts",
+          "id": "open-domain",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "accept",
+          "scenarioId": "open-domain",
+          "title": "Keep values a newer producer may add as a branded string"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/rule.ts",
+              "source": "import { z } from \"zod\";\ntype Locale = \"en\" | \"fr\";\nconst LocaleSchema = z.enum([\"en\", \"fr\"]);\ndeclare const client: { getRule(): Promise<{ id: string; locale: Locale }> };\nconst OpenLocaleSchema = z.union([LocaleSchema, z.string()]);\nconst RuleSchema = z.object({ id: z.string(), locale: OpenLocaleSchema });\nexport async function load() {\n  return RuleSchema.parse(await client.getRule());\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/rule.ts",
+          "id": "open-domain-plain-string",
+          "installedDependencies": [
+            {
+              "module": "zod",
+              "version": "4.6.7"
+            }
+          ],
+          "outcome": "reject",
+          "scenarioId": "open-domain",
+          "title": "A union with a plain string still decodes to string"
         }
       ],
       "optionsSchemaSource": null
