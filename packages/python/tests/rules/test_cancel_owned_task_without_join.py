@@ -183,7 +183,7 @@ CASES = (
 
 
 @pytest.mark.parametrize("case", CASES, ids=tuple(case.case_id for case in CASES))
-def test_labeled_cases(case: EvaluationCase) -> None:
+def test_labeled_cases_probe(case: EvaluationCase) -> None:
     findings = CancelOwnedTaskWithoutJoin().check(Path("app/lifecycle.py"), case.source)
     assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
     assert all(finding.severity is Severity.ERROR and not finding.fixes for finding in findings)
