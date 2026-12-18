@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "4cf1098849348893d466fc876b9ffe9b406bb7ed40f037f7dc5425b54c67eb3a",
+  "catalogSha256": "1bfe7698e03808af0d26f28d3f21d80eb204b999ef2cc446e0cb0200d134c6be",
   "cliSha256": "84f7bc2141e55fc8286bcbecd38738a3acdfbda2a91e52dc2d5ad71849380503",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -399,7 +399,12 @@
               "source": "resource \"google_compute_security_policy\" \"edge\" {\n  name = \"edge\"\n\n  rule {\n    action   = \"deny(403)\"\n    priority = 1000\n\n    match {\n      expr {\n        expression = \"request.path.matches('^/api/(traces|observations)/')\"\n      }\n    }\n  }\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_compute_security_policy\" \"edge\" {\n  name = \"edge\"\n\n  rule {\n    action   = \"deny(403)\"\n    priority = 1000\n\n    match {\n      expr {\n        expression = \"request.path.matches('^/api/(?:traces|observations)/')\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
           "focusPath": "main.tf",
           "id": "capturing-group",
           "outcome": "reject",
