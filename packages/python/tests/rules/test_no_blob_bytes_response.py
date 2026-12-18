@@ -54,7 +54,7 @@ def _check(body: str, path: Path = _PATH, header: str = _HEADER) -> list[int]:
         pytest.param(["return FileResponse(path, media_type='text/plain')"], id="file-response-text"),
     ],
 )
-def test_reports_stored_bytes(lines: list[str]) -> None:
+def test_p_reports_stored_bytes(lines: list[str]) -> None:
     body = "@router.get('/files/{key}')\nasync def f(key: str):\n" + "".join(f"    {line}\n" for line in lines)
 
     assert len(_check(body)) == 1
