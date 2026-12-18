@@ -1639,6 +1639,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "config-comment-wall",
         "exact-config-comment-restatement",
         "hidden-markdown-heading",
+        "no-collapsed-secrets-baseline",
     }
     assert set(textlint.REGISTRY) == {
         "agent-instruction-budget",
@@ -2797,6 +2798,7 @@ def test_changelog_issue_heading_is_durable(tmp_path: Path) -> None:
         "workflow.yaml.tftpl",
         "settings.ini",
         ".env.example",
+        ".gitattributes",
         "Justfile",
         "tsconfig.json",
         "tsconfig.app.json",
@@ -3107,6 +3109,7 @@ def test_text_routing_with_known_dialect_never_reprobes(
     ("filename", "expected"),
     [
         ("notes.md", True),
+        (".gitattributes", True),
         ("Dockerfile", True),
         (".env.example.py", True),
         ("tsconfig.json", True),
