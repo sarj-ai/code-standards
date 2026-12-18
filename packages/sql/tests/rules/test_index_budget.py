@@ -24,7 +24,7 @@ def _check(source: str, path: Path = MIGRATION) -> list[Diagnostic]:
     tuple(IndexBudget.public_examples().values()),
     ids=tuple(IndexBudget.public_examples()),
 )
-def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
+def test_public_documentation_examples_are_executable_probe(example: RuleExample) -> None:
     assert len(_check(example.focus_source, Path(example.focus_path))) == example.expected_count
 
 
