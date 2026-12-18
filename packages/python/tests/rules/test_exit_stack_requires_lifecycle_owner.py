@@ -137,7 +137,7 @@ def _analyze(tmp_path: Path, source: str, name: str = "app/service.py") -> list[
     return analyze([_RULE], [path], root=tmp_path)
 
 
-def test_documented_examples() -> None:
+def test_documented_examples_probe() -> None:
     verify_native_rule(ExitStackRequiresLifecycleOwner, analyze)
 
 
