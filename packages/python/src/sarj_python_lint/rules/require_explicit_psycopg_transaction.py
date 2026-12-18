@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass, field
+from functools import reduce
 from typing import TYPE_CHECKING, ClassVar, Literal, final, override
 
 import sqlglot
@@ -56,7 +57,7 @@ class RequireExplicitPsycopgTransaction(Rule):
             "A locking SELECT followed by a write on the same connection outside transaction() is reported; a single statement containing a mutation is treated as atomic. Multiple writes on a reachable local path are a warning because independent writes can be intentional.",
             "Advisory locking reads are limited to a bare SELECT with one direct blocking transaction-lock call as its projection. Unqualified calls are assumed to resolve to PostgreSQL built-ins. Try-lock results and argument values are not analyzed.",
             "A later commit() on the same connection is taken as proof of an implicit non-autocommit transaction and exempts the preceding statements; a write after a commit that followed an earlier write or lock is reported. Autocommit configured elsewhere cannot be seen, so a needless commit() on an autocommit connection is missed.",
-            "Loops, exception handlers, match statements, comprehensions, and nested closures are not analyzed as execution paths. Manual BEGIN statements are not inferred. Tests, support fixtures, and generated files are excluded.",
+            "Loops, match statements, comprehensions, and nested closures are not analyzed as execution paths. A try statement is followed through its body, else and finally blocks; each exception handler starts from the state before the try merged with the state at each raise statement in the body, so a lock or write inside the body is paired with a handler statement only through an explicit raise. Manual BEGIN statements are not inferred. Tests, support fixtures, and generated files are excluded.",
             "The rule cannot prove isolation level, database constraints, or application-level atomicity; fault-injection integration tests remain necessary.",
         ),
         examples={
@@ -261,6 +262,7 @@ class _Analysis:
     imports: ImportIndex
     constants: dict[str, ast.expr]
     findings: dict[int, ast.Call]
+    raised: list[_State] | None = None
 
     def block(self, statements: Sequence[ast.stmt], state: _State) -> _State | None:
         for statement in statements:
@@ -269,6 +271,12 @@ class _Analysis:
                     result = self.with_block(statement, state)
                 case ast.If():
                     result = self.branches(statement, state)
+                case ast.Try() | ast.TryStar():
+                    result = self.try_block(statement, state)
+                case ast.Raise() if self.raised is not None:
+                    self.executions(statement, state)
+                    self.raised.append(state.copy())
+                    return None
                 case ast.Return() | ast.Raise():
                     self.executions(statement, state)
                     self.flush(state)
@@ -304,21 +312,29 @@ class _Analysis:
     def branches(self, statement: ast.If, state: _State) -> _State | None:
         if isinstance(statement.test, ast.Constant):
             return self.block(statement.body if statement.test.value else statement.orelse, state)
-        left = self.block(statement.body, state.copy())
-        right = self.block(statement.orelse, state.copy())
-        if left is None:
-            return right
-        if right is None:
-            return left
-        return _State(
-            bindings={key: value for key, value in left.bindings.items() if right.bindings.get(key) == value},
-            writes=left.writes | right.writes,
-            locks=left.locks | right.locks,
-            transactions=left.transactions & right.transactions,
-            constants={key: value for key, value in left.constants.items() if right.constants.get(key) is value},
-            pending=left.pending | right.pending,
-            committed=left.committed | right.committed,
-        )
+        return _merge(self.block(statement.body, state.copy()), self.block(statement.orelse, state.copy()))
+
+    def try_block(self, statement: ast.Try | ast.TryStar, state: _State) -> _State | None:
+        rebound = {
+            _load_key(node)
+            for child in statement.body
+            for node in ast.walk(child)
+            if isinstance(node, ast.Name | ast.Attribute) and not isinstance(node.ctx, ast.Load)
+        }
+        entry = state.copy()
+        entry.bindings = {key: value for key, value in entry.bindings.items() if key not in rebound}
+        entry.constants = {
+            name: value for name, value in entry.constants.items() if _load_key(ast.Name(id=name)) not in rebound
+        }
+        caught: list[_State] = []
+        outer, self.raised = self.raised, caught if statement.handlers else self.raised
+        normal = self.block(statement.body, state)
+        self.raised = outer
+        entry = reduce(_join, caught, entry)
+        if normal is not None:
+            normal = self.block(statement.orelse, normal)
+        normal = _merge(normal, *(self.block(handler.body, entry.copy()) for handler in statement.handlers))
+        return self.block(statement.finalbody, normal) if normal is not None else None
 
     def simple(self, statement: ast.stmt, state: _State) -> None:
         self.executions(statement, state)
@@ -408,6 +424,23 @@ class _Analysis:
             case _:
                 pass
         return sql_string_value(node)
+
+
+def _merge(*states: _State | None) -> _State | None:
+    reached = [state for state in states if state is not None]
+    return reduce(_join, reached) if reached else None
+
+
+def _join(left: _State, right: _State) -> _State:
+    return _State(
+        bindings={key: value for key, value in left.bindings.items() if right.bindings.get(key) == value},
+        writes=left.writes | right.writes,
+        locks=left.locks | right.locks,
+        transactions=left.transactions & right.transactions,
+        constants={key: value for key, value in left.constants.items() if right.constants.get(key) is value},
+        pending=left.pending | right.pending,
+        committed=left.committed | right.committed,
+    )
 
 
 def _eager_nodes(node: ast.AST) -> Iterator[ast.AST]:

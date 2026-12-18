@@ -345,3 +345,132 @@ async def clear(pool: AsyncConnectionPool):
         await conn.commit()
 """
     assert not RequireExplicitPsycopgTransaction().check(Path("repository.py"), source)
+
+
+def _try(body: str, clauses: dict[str, str]) -> str:
+    return (
+        "try:\n"
+        + indent(body, "    ")
+        + "".join(f"\n{head}:\n" + indent(block, "    ") for head, block in clauses.items())
+    )
+
+
+_HANDLED = {"except ValueError": "pass"}
+
+
+@pytest.mark.parametrize(
+    ("body", "line"),
+    [
+        pytest.param(
+            _try(f"{_ADVISORY}\nreturn", {"except ValueError": "await conn.rollback()"}), 5, id="lock-and-write"
+        ),
+        pytest.param(_try(_WRITES, _HANDLED), 6, id="multiple-writes"),
+        pytest.param(_try(_ADVISORY, {"except* ValueError": "pass"}), 5, id="try-star"),
+        pytest.param(_try(_ADVISORY_READ, {"except ValueError": "raise", "else": _WRITE}), 5, id="write-in-else"),
+        pytest.param(f"{_ADVISORY_READ}\n" + _try("pass", {"except ValueError": _WRITE}), 4, id="lock-before-try"),
+        pytest.param(_try(f"{_ADVISORY}\nraise ValueError", _HANDLED), 5, id="caught-raise"),
+        pytest.param(_try(f"{_ADVISORY}\nraise ValueError", {"finally": "pass"}), 5, id="uncaught-raise"),
+        pytest.param(
+            _try("async with conn.transaction():\n" + indent(_ADVISORY, "    "), _HANDLED), None, id="protected"
+        ),
+        pytest.param(_try(_ADVISORY_READ, {"except ValueError": _WRITE}), None, id="handler-only-write"),
+        pytest.param(
+            _try(
+                'await conn.execute("SELECT 1")',
+                {"except ValueError": _WRITE, "except KeyError": 'await cur.execute("UPDATE totals SET n = 1")'},
+            ),
+            None,
+            id="exclusive-handlers",
+        ),
+        pytest.param(
+            f"{_ADVISORY_READ}\n" + _try("cur = unrelated", {"except ValueError": _WRITE}), None, id="rebound-in-body"
+        ),
+        pytest.param(_try(f"{_ADVISORY_READ}\nreturn", _HANDLED) + f"\n{_WRITE}", None, id="early-return"),
+        pytest.param(_try(_ADVISORY, _HANDLED) + "\nawait conn.commit()", None, id="commit-after-try"),
+        pytest.param(_try(_ADVISORY, {"finally": "await conn.commit()"}), None, id="commit-in-finally"),
+        pytest.param(
+            _try(f"{_ADVISORY}\nif skipped:\n    raise ValueError", _HANDLED) + "\nawait conn.commit()",
+            None,
+            id="commit-after-caught-raise",
+        ),
+        pytest.param(
+            _try(
+                f"{_ADVISORY_READ}\nasync with pool.connection() as other, other.cursor() as cur:\n    {_WRITE}",
+                _HANDLED,
+            ),
+            None,
+            id="different-connections",
+        ),
+        pytest.param(
+            _try(
+                'await cur.execute("WITH held AS (SELECT pg_advisory_xact_lock(1)) INSERT INTO items SELECT 1 FROM held")',
+                _HANDLED,
+            ),
+            None,
+            id="atomic-cte",
+        ),
+        *(
+            pytest.param(_try(f'await conn.execute("{query}")\n{_WRITE}', _HANDLED), None, id=case_id)
+            for case_id, query in (
+                ("try-lock", "SELECT pg_try_advisory_xact_lock(1)"),
+                ("session-lock", "SELECT pg_advisory_lock(1)"),
+                ("commented-lock", "SELECT 1 -- pg_advisory_xact_lock(1)"),
+                ("malformed-sql", "SELECT pg_advisory_xact_lock("),
+            )
+        ),
+    ],
+)
+def test_try_statement_paths(body: str, line: int | None) -> None:
+    diagnostics = RequireExplicitPsycopgTransaction().check(Path("repository.py"), _source(body))
+    assert [item.line for item in diagnostics] == ([] if line is None else [line])
+
+
+_STORE = """from typing import TYPE_CHECKING
+from psycopg import errors
+from psycopg.rows import class_row
+from psycopg.sql import SQL
+if TYPE_CHECKING:
+    from psycopg import AsyncConnection
+    from psycopg_pool import AsyncConnectionPool
+_FIELDS = SQL("id, name")
+_SERIALIZE = SQL("SELECT pg_advisory_xact_lock(HASHTEXTEXTENDED('window_default:' || %s, 0))")
+class Store:
+    def __init__(self, pool: AsyncConnectionPool[AsyncConnection]) -> None:
+        self.pool = pool
+    async def ensure(self, organization_id: str) -> object:
+        if (existing := await self.find(organization_id)) is not None:
+            return existing
+        try:
+            async with self.pool.connection() as conn, conn.cursor(row_factory=class_row(dict)) as cur:
+                await cur.execute(_SERIALIZE, (organization_id,))
+                await cur.execute(
+                    SQL(\"\"\"
+                    WITH promoted AS (
+                        UPDATE window SET is_default = TRUE WHERE organization_id = %(organization_id)s RETURNING *
+                    ), inserted AS (
+                        INSERT INTO window (organization_id, is_default) SELECT %(organization_id)s, TRUE
+                        WHERE NOT EXISTS (SELECT 1 FROM promoted) ON CONFLICT DO NOTHING RETURNING *
+                    )
+                    SELECT {fields} FROM promoted UNION ALL SELECT {fields} FROM inserted
+                    \"\"\").format(fields=_FIELDS),
+                    {"organization_id": organization_id},
+                )
+                if (created := await cur.fetchone()) is not None:
+                    return created
+        except errors.UniqueViolation:
+            await conn.rollback()
+        except errors.ForeignKeyViolation as error:
+            raise LookupError(organization_id) from error
+        return await self.find(organization_id)
+"""
+
+
+@pytest.mark.parametrize(
+    ("transaction", "lines"),
+    [("", [18]), (" conn.transaction(),", [])],
+    ids=["autocommit-releases-lock", "explicit-transaction"],
+)
+def test_injected_store_lock_and_cte_inside_try(transaction: str, lines: list[int]) -> None:
+    source = _STORE.replace(" conn.cursor(row_factory", f"{transaction} conn.cursor(row_factory")
+    diagnostics = RequireExplicitPsycopgTransaction().check(Path("repository.py"), source)
+    assert [item.line for item in diagnostics] == lines
