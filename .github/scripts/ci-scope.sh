@@ -149,7 +149,10 @@ else
         plugins/sarj-skills/skills/*/references/*.md)
         select_scopes docs
         ;;
-      README.md | AGENTS.md | LICENSE | plugins/*)
+      README.md | AGENTS.md | LICENSE)
+        select_scopes docs
+        ;;
+      plugins/*)
         select_scopes docs standards
         ;;
       *)

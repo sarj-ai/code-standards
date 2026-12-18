@@ -1002,6 +1002,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Decide whether the documentation site needs a build
+        id: site
+        if: needs.changes.outputs.reviewed-docs != 'true'
+        working-directory: .
+        env:
+          DOCS_SITE_EVENT: ${{ github.event_name }}
+          DOCS_SITE_BASE: ${{ github.event.pull_request.base.sha }}
+          DOCS_SITE_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/ci-docs-site-scope.sh
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -1016,34 +1025,29 @@ jobs:
           enable-cache: true
           cache-dependency-glob: 'packages/**/uv.lock'
       - name: Install pinned Terraform CLI
-        if: needs.changes.outputs.reviewed-docs != 'true'
+        if: needs.changes.outputs.reviewed-docs != 'true' && steps.site.outputs.artifacts != 'false'
         env:
           TERRAFORM_SHA256: c020da3e2b9e6ab1484119034bfe4233aa2b1669fc10e2455edded020ccd0510
           TERRAFORM_VERSION: '1.17.3'
         run: bash ../../.github/scripts/ci-install-terraform.sh
       - name: Install locked documentation toolchains
-        if: needs.changes.outputs.reviewed-docs != 'true'
+        if: needs.changes.outputs.reviewed-docs != 'true' && steps.site.outputs.artifacts != 'false'
         working-directory: .
         run: bash .github/scripts/ci-docs-toolchains.sh
       - name: Check skill plugin source
-        if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.standards == 'false'
+        if: needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.standards == 'false' && steps.site.outputs.artifacts != 'false'
         working-directory: .
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           git fetch --no-tags origin "$BASE_SHA"
           uv run --project packages/standards --frozen --no-dev code-standards --root . check plugins/sarj-skills
-      - name: Decide whether the documentation site needs a build
-        id: site
-        if: needs.changes.outputs.reviewed-docs != 'true'
+      - name: Check repository document links and the generated README
+        if: needs.changes.outputs.reviewed-docs != 'true' && steps.site.outputs.artifacts == 'false'
         working-directory: .
-        env:
-          DOCS_SITE_EVENT: ${{ github.event_name }}
-          DOCS_SITE_BASE: ${{ github.event.pull_request.base.sha }}
-          DOCS_SITE_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: bash .github/scripts/ci-docs-site-scope.sh
+        run: uv run --project packages/standards --frozen --no-dev code-standards --root . maintain docs check
       - name: Verify source artifacts and build site
-        if: needs.changes.outputs.reviewed-docs != 'true'
+        if: needs.changes.outputs.reviewed-docs != 'true' && steps.site.outputs.artifacts != 'false'
         working-directory: .
         env:
           WORKERS_CI_COMMIT_SHA: ${{ github.sha }}
