@@ -17,6 +17,7 @@ from sarj_sql_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     mask_sql_literals_and_comments,
+    normalize_sql_identifier,
     source_location,
     sql_comments,
     sql_relation_key,
@@ -170,12 +171,12 @@ def _normalize_btree_order(index: IndexDefinition) -> IndexDefinition:
 
 
 def _normalize_btree_key(key: str) -> str:
-    if not key.endswith(("asc", "desc", " first", " last")):
+    if '"' not in key and not key.endswith(("asc", "desc", " first", " last")):
         return key
     match = _BTREE_COLUMN_ORDER.fullmatch(key)
     if match is None:
         return key
-    column = match["column"]
+    column = normalize_sql_identifier(match["column"])
     descending = match["direction"] == "desc"
     nulls = match["nulls"]
     default_nulls = "first" if descending else "last"
