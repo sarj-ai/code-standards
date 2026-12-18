@@ -71,7 +71,7 @@ class PreserveJsonMergePatchNulls(Rule):
     id = "preserve-json-merge-patch-nulls"
     code = "SARJ631"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Preserve explicit nulls when applying a Pydantic JSON Merge Patch.",
         rationale=(
             "JSON Merge Patch leaves omitted members untouched and clears members sent as null. "
@@ -140,7 +140,7 @@ class PreserveJsonMergePatchNulls(Rule):
                         self.code,
                         "JSON Merge Patch uses explicit null to clear a field. "
                         "Use `exclude_unset=True` without `exclude_none=True` for this update.",
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return findings

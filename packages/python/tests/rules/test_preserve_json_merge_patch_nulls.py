@@ -55,7 +55,7 @@ def test_persisted_copy_warns_once_at_the_dump(tmp_path: Path) -> None:
     (finding,) = _findings(tmp_path, _ROUTE)
     line = _ROUTE.splitlines()[finding.line - 1]
     assert line[finding.col - 1 :].startswith("patch.model_dump(")
-    assert (finding.code, finding.severity) == ("SARJ631", Severity.WARNING)
+    assert (finding.code, finding.severity) == ("SARJ631", Severity.ERROR)
 
 
 def test_import_alias_and_nullable_union_syntax(tmp_path: Path) -> None:
