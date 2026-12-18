@@ -534,7 +534,7 @@ CASES = (
 
 
 @pytest.mark.parametrize("case", CASES, ids=tuple(case.case_id for case in CASES))
-def test_labeled_cases(case: EvaluationCase) -> None:
+def test_labeled_cases_probe(case: EvaluationCase) -> None:
     findings = NoAsyncClientInConstructor().check(Path("app/service.py"), case.source)
     assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
 
