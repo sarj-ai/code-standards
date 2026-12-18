@@ -127,7 +127,7 @@ def _json(url: str) -> dict[str, JsonValue]:
         url, headers={"Accept": "application/json", "Cache-Control": "no-cache"}
     )
     try:
-        return _RegistryDocument.model_validate(json.loads(_response_bytes(request))).root
+        return _RegistryDocument.model_validate_json(_response_bytes(request)).root
     except ValidationError:
         _fail(f"registry returned a non-object document: {url}")
 
