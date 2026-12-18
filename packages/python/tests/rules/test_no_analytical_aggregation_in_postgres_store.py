@@ -1134,3 +1134,110 @@ def test_accepts_non_pattern_sql(source: str) -> None:
 def test_reports_one_finding_when_aggregate_and_pattern_share_a_query() -> None:
     source = 'import psycopg\n\nQUERY = "SELECT COUNT(*) FROM agent WHERE name ILIKE %s"\n'
     assert [item.message.split(" ", 1)[0] for item in _check(source)] == ["COUNT"]
+
+
+_FORWARDED_AGGREGATE = (
+    "s.id, jsonb_build_object('tags', (SELECT jsonb_agg(jsonb_build_object('tag', e->'tag') "
+    "ORDER BY position) FROM jsonb_array_elements(s.payload->'entries') WITH ORDINALITY AS t(e, position))) AS summary"
+)
+_FORWARDED_TEMPLATE = "SELECT {fields} FROM item s WHERE {where} ORDER BY {order} LIMIT %s"
+
+
+def _forwarded_store(
+    *,
+    fields: str = _FORWARDED_AGGREGATE,
+    template: str = _FORWARDED_TEMPLATE,
+    call: str = "self._select_page(where, self.FIELDS)",
+    helper: str = "def _select_page(self, where, fields):",
+    extra: str = "",
+) -> str:
+    return (
+        "from psycopg.sql import SQL\n"
+        "class Store(Base):\n"
+        f"    FIELDS = {fields!r}\n"
+        "    def list_summaries(self, where):\n"
+        f"        return {call}\n"
+        f"    {helper}\n"
+        f"{extra}"
+        f"        self.cursor.execute(SQL({template!r}).format(fields=SQL(fields), where=where, order=SQL('s.id')), [1])\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("call", "helper"),
+    [
+        ("self._select_page(where, self.FIELDS)", "def _select_page(self, where, fields):"),
+        ("self._select_page(where, fields=self.FIELDS)", "def _select_page(self, where, fields):"),
+        ("self._select_page(where, fields=self.FIELDS)", "def _select_page(self, where, *, fields):"),
+    ],
+)
+def test_reports_aggregate_projection_forwarded_into_psycopg_template(call: str, helper: str) -> None:
+    findings = _check(_forwarded_store(call=call, helper=helper))
+    assert [(finding.line, finding.col) for finding in findings] == [(3, 14)]
+    assert findings[0].message.startswith("JSONB_AGG aggregate")
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        pytest.param({"fields": "s.id, s.payload->'entries' AS summary"}, id="scalar-projection"),
+        pytest.param({"fields": "s.id, 'jsonb_agg(x)' AS label /* COUNT(*) */"}, id="quoted-and-commented-aggregate"),
+        pytest.param({"call": "other._select_page(where, self.FIELDS)"}, id="foreign-receiver"),
+        pytest.param({"call": "self._select_page(*where, self.FIELDS)"}, id="starred-arguments"),
+        pytest.param({"call": "self._select_page(where, **self.FIELDS)"}, id="unpacked-keywords"),
+        pytest.param({"call": "self._select_page(where, FIELDS)"}, id="bare-name"),
+        pytest.param({"call": "self._select_page(where, self.OTHER)"}, id="unbound-attribute"),
+        pytest.param(
+            {"helper": "@rewrites_arguments\n    def _select_page(self, where, fields):"}, id="decorated-helper"
+        ),
+        pytest.param({"helper": "def _select_page(self, where, fields, *rest):"}, id="variadic-helper"),
+        pytest.param({"extra": "        fields = where\n"}, id="rebound-parameter"),
+        pytest.param({"extra": "        self.FIELDS = where\n"}, id="written-attribute"),
+        pytest.param({"extra": "        setattr(self, 'name', where)\n"}, id="dynamic-attribute"),
+        pytest.param(
+            {"template": "SELECT {fields}, '{{literal}}' FROM item s WHERE {where} ORDER BY {order} LIMIT %s"},
+            id="escaped-braces",
+        ),
+        pytest.param(
+            {"call": "self._select_page(where, self.FIELDS)\n    FIELDS = 's.id'"}, id="reassigned-class-attribute"
+        ),
+        pytest.param(
+            {"call": "self._select_page(where, self.FIELDS)\n    def _select_page(self, where, fields): ..."},
+            id="redefined-helper",
+        ),
+    ],
+)
+def test_forwarded_projection_abstains_without_proven_binding(variant: dict[str, str]) -> None:
+    assert _check(_forwarded_store(**variant)) == []
+
+
+def test_forwarded_projection_resolves_module_aliased_psycopg_sql() -> None:
+    source = _forwarded_store().replace("from psycopg.sql import SQL", "from psycopg import sql as composition")
+    findings = _check(source.replace("SQL(", "composition.SQL("))
+    assert [(finding.line, finding.col) for finding in findings] == [(3, 14)]
+
+
+def test_forwarded_projection_reports_each_literal_once_and_defers_to_template_findings() -> None:
+    repeated = (
+        "SELECT {fields} FROM item s WHERE {where} UNION ALL SELECT {fields} FROM item_archive s ORDER BY {order}"
+    )
+    extra = "    def list_again(self, where):\n        return self._select_page(where, self.FIELDS)\n"
+    source = _forwarded_store(template=repeated).replace("    def _select_page", extra + "    def _select_page")
+    assert [(finding.line, finding.col) for finding in _check(source)] == [(3, 14)]
+    distinct = "SELECT DISTINCT {fields} FROM item s WHERE {where} ORDER BY {order} LIMIT %s"
+    assert [finding.line for finding in _check(_forwarded_store(template=distinct))] == [7]
+
+
+@pytest.mark.parametrize(("tail", "exit_code"), [("", 1), ("  # sarj-noqa: SARJ020 -- reviewed invariant", 0)])
+def test_native_cli_applies_exact_exceptions_to_forwarded_projections(
+    tmp_path: Path, tail: str, exit_code: int
+) -> None:
+    path = tmp_path / "store.py"
+    fields = f"FIELDS = {_FORWARDED_AGGREGATE!r}"
+    path.write_text(_forwarded_store().replace(fields, fields + tail))
+    assert main(["check", "--rule", NoAnalyticalAggregationInPostgresStore.id, str(path)]) == exit_code
+
+
+def test_forwarded_projection_respects_test_paths_and_ambiguous_backends() -> None:
+    assert _check(_forwarded_store(), filename="tests/test_store.py") == []
+    assert _check("import duckdb\n" + _forwarded_store()) == []

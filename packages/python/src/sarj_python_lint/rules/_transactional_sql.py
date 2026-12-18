@@ -3,8 +3,9 @@ from __future__ import annotations
 import ast
 from collections.abc import Collection
 from dataclasses import dataclass
+from functools import cached_property
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, final
 
 from sarj_sql_lint.postgres_policy import aggregate_name, normalize_group_comments, parse_postgres
 
@@ -13,13 +14,14 @@ from sarj_python_lint.rules._sql import sql_string_value
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
 
     from sqlglot import exp
     from sqlglot.tokenizer_core import Token, TokenType
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._nominal_project import NominalSource
+    from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
 _DRIVERS = (
@@ -254,13 +256,13 @@ def transactional_queries(context: PythonFileContext) -> Iterator[TransactionalQ
             yield TransactionalQuery(candidate.node, sql, dialect)
 
 
-def _psycopg_order_directions(node: ast.expr, sql: str, context: PythonFileContext) -> str:
+def _psycopg_format_call(node: ast.expr, context: PythonFileContext) -> ast.Call | None:
     constructor = context.parents.get(node)
     if not isinstance(constructor, ast.Call) or constructor.args != [node] or constructor.keywords:
-        return sql
+        return None
     method = context.parents.get(constructor)
     if not isinstance(method, ast.Attribute) or method.attr != "format":
-        return sql
+        return None
     call = context.parents.get(method)
     if (
         not isinstance(call, ast.Call)
@@ -268,6 +270,156 @@ def _psycopg_order_directions(node: ast.expr, sql: str, context: PythonFileConte
         or any(item.arg is None for item in call.keywords)
         or context.static_resource_provenance.runtime_import_name(constructor.func) != "psycopg.sql.SQL"
     ):
+        return None
+    return call
+
+
+def forwarded_postgres_queries(
+    queries: Iterable[TransactionalQuery], context: PythonFileContext
+) -> Iterator[_RecoveredQuery]:
+    forwarding = _Forwarding(context)
+    for query in queries:
+        sql = query.sql
+        if (
+            query.dialect != "postgres"
+            or "{" not in sql
+            or "{{" in sql
+            or "}}" in sql
+            or (call := _psycopg_format_call(query.node, context)) is None
+        ):
+            continue
+        for item in call.keywords:
+            hole = f"{{{item.arg}}}"
+            if hole not in sql or (parameter := _sql_parameter(item.value, context)) is None:
+                continue
+            for literal in forwarding.literals(parameter):
+                yield _RecoveredQuery(literal, sql.replace(hole, str(literal.value)))
+
+
+def _sql_parameter(expression: ast.expr, context: PythonFileContext) -> ast.arg | None:
+    match expression:
+        case ast.Call(func=function, args=[ast.Name() as name], keywords=[]):
+            provenance = context.static_resource_provenance
+            if provenance.runtime_import_name(function) != "psycopg.sql.SQL" or name.id in provenance.mutated:
+                return None
+            binding = provenance.runtime_binding(name.id, name)
+            return binding if isinstance(binding, ast.arg) else None
+        case _:
+            return None
+
+
+@final
+class _Forwarding:
+    def __init__(self, context: PythonFileContext) -> None:
+        self.context = context
+        self.class_calls: dict[ast.ClassDef, dict[str, list[ast.Call]]] = {}
+
+    @cached_property
+    def provenance(self) -> ResourceProvenance:
+        return self.context.static_resource_provenance
+
+    @cached_property
+    def written_attributes(self) -> frozenset[str] | None:
+        if any(
+            (isinstance(node.func, ast.Name) and node.func.id in {"setattr", "delattr"})
+            or (isinstance(node.func, ast.Attribute) and node.func.attr in {"__setattr__", "__delattr__"})
+            for node in self.context.nodes(ast.Call)
+        ):
+            return None
+        return frozenset(
+            node.attr for node in self.context.nodes(ast.Attribute) if isinstance(node.ctx, ast.Store | ast.Del)
+        )
+
+    def literals(self, parameter: ast.arg) -> Iterator[ast.Constant]:
+        arguments = self.context.parents.get(parameter)
+        function = self.context.parents.get(arguments) if arguments is not None else None
+        owner = self.context.parents.get(function) if function is not None else None
+        if (
+            not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef)
+            or not isinstance(owner, ast.ClassDef)
+            or function.decorator_list
+            or function.args.vararg is not None
+            or function.args.kwarg is not None
+        ):
+            return
+        positional = (*function.args.posonlyargs, *function.args.args)
+        if (
+            not positional
+            or parameter is positional[0]
+            or len(self.provenance.bindings.get(owner, {}).get(function.name, ())) != 1
+        ):
+            return
+        index = positional.index(parameter) - 1 if parameter in positional else None
+        keyword = parameter.arg if parameter not in function.args.posonlyargs else None
+        for call in self._calls(owner).get(function.name, ()):
+            argument = _bound_argument(call, index, keyword)
+            if argument is not None and (literal := self._class_literal(argument, call, owner)) is not None:
+                yield literal
+
+    def _calls(self, owner: ast.ClassDef) -> dict[str, list[ast.Call]]:
+        if (calls := self.class_calls.get(owner)) is not None:
+            return calls
+        calls = self.class_calls[owner] = {}
+        for method in owner.body:
+            if (receiver := _method_receiver(method)) is None:
+                continue
+            for call in walk(method):
+                if (
+                    isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Attribute)
+                    and self._is_receiver(call.func.value, receiver)
+                ):
+                    calls.setdefault(call.func.attr, []).append(call)
+        return calls
+
+    def _is_receiver(self, expression: ast.expr, receiver: ast.AST | None) -> bool:
+        return (
+            isinstance(expression, ast.Name)
+            and receiver is not None
+            and self.provenance.runtime_binding(expression.id, expression) is receiver
+        )
+
+    def _class_literal(self, argument: ast.expr, call: ast.Call, owner: ast.ClassDef) -> ast.Constant | None:
+        if (
+            not isinstance(argument, ast.Attribute)
+            or not isinstance(caller := call.func, ast.Attribute)
+            or not isinstance(receiver := caller.value, ast.Name)
+            or not self._is_receiver(argument.value, self.provenance.runtime_binding(receiver.id, receiver))
+            or not self._unwritten(argument.attr)
+        ):
+            return None
+        bindings = self.provenance.bindings.get(owner, {}).get(argument.attr, ())
+        statement = self.context.parents.get(bindings[0]) if len(bindings) == 1 else None
+        if (
+            not isinstance(statement, ast.Assign | ast.AnnAssign)
+            or self.context.parents.get(statement) is not owner
+            or (isinstance(statement, ast.Assign) and len(statement.targets) != 1)
+        ):
+            return None
+        value = statement.value
+        return value if isinstance(value, ast.Constant) and isinstance(value.value, str) else None
+
+    def _unwritten(self, name: str) -> bool:
+        return (written := self.written_attributes) is not None and name not in written
+
+
+def _method_receiver(node: ast.stmt) -> ast.arg | None:
+    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or node.decorator_list:
+        return None
+    positional = (*node.args.posonlyargs, *node.args.args)
+    return positional[0] if positional else None
+
+
+def _bound_argument(call: ast.Call, index: int | None, keyword: str | None) -> ast.expr | None:
+    if any(isinstance(item, ast.Starred) for item in call.args) or any(item.arg is None for item in call.keywords):
+        return None
+    if index is not None and index < len(call.args):
+        return call.args[index]
+    return next((item.value for item in call.keywords if item.arg == keyword), None)
+
+
+def _psycopg_order_directions(node: ast.expr, sql: str, context: PythonFileContext) -> str:
+    if (call := _psycopg_format_call(node, context)) is None:
         return sql
     directions = {
         item.arg: direction
