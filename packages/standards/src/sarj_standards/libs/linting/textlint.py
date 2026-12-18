@@ -39,6 +39,7 @@ from sarj_standards.libs.linting.devops_programs import (
 from sarj_standards.libs.linting.shell_ast import make_shell_parser
 from sarj_standards.libs.linting.text_rule_base import Finding as Finding, RuleMeta as RuleMeta
 from sarj_standards.libs.linting.text_rules._registry import REGISTRY as AUTHORED_RULES
+from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import fix_collapsed_secrets_baseline
 from sarj_standards.libs.linting.toml_literals import TOML_STRING_OR_COMMENT_RE as _TOML_STRING_OR_COMMENT_RE
 from sarj_standards.libs.rules.contracts import (
     AutofixPolicy,
@@ -181,7 +182,7 @@ _TEXT_SUFFIXES: Final = frozenset(
         ".zsh",
     }
 )
-_TEXT_NAMES: Final = frozenset({"dockerfile", "gnumakefile", "justfile", "makefile"})
+_TEXT_NAMES: Final = frozenset({".gitattributes", "dockerfile", "gnumakefile", "justfile", "makefile"})
 _TEXT_ENCODINGS: Final[Mapping[str, str]] = dict.fromkeys(
     (".md", ".markdown", ".json", ".jsonc", ".yaml", ".yml"), "utf-8-sig"
 )
@@ -1329,7 +1330,11 @@ def fix_source(
                 return source
         except ValueError, TypeError, yaml.YAMLError:
             return source
-    return fix_cloudbuild_sentinels(path, fixed) if "cloudbuild-contract" in selected else fixed
+    if "cloudbuild-contract" in selected:
+        fixed = fix_cloudbuild_sentinels(path, fixed)
+    if "no-collapsed-secrets-baseline" in selected:
+        fixed = fix_collapsed_secrets_baseline(path, fixed)
+    return fixed
 
 
 def _text_source_lines(path: Path, source: str, *, keepends: bool = False) -> list[str]:
