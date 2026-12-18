@@ -7,6 +7,11 @@ import pytest
 from sarj_iac_lint.rules.no_project_basic_privilege import NoProjectBasicPrivilege
 
 
+_PROJECTED_ROLES = (
+    'merge([for sa, roles in local.grants : { for role in roles : "${sa}/${role}" => { role = role } }]...)'
+)
+
+
 @pytest.mark.parametrize(
     ("role", "count"),
     [
@@ -114,6 +119,8 @@ def test_findings_are_deterministic() -> None:
         ('locals { grants = concat(["roles/editor"], var.roles) }', "toset(local.grants)", "each.value", 0),
         ('locals { grants = ["roles/editor"] }', "toset(local.grants)", "var.role", 0),
         ('locals { grants = ["roles/editor"] }', "toset(local.grants)", "each.value.role", 0),
+        ('locals { grants = { app = ["roles/editor"] } }', _PROJECTED_ROLES, "each.value.role", 1),
+        ('locals { grants = { app = ["roles/viewer"] } }', _PROJECTED_ROLES, "each.value.role", 0),
         (
             'locals { grants = ["roles/editor"] }\nlocals { grants = ["roles/viewer"] }',
             "toset(local.grants)",
