@@ -48,6 +48,7 @@ def test_first_failure_preview(tmp_path: Path, success: bool, options: tuple[str
     (tmp_path / "test_private.py").write_text(_TEST_SOURCE.replace("__SUCCESS__", repr(success)))
     environment = credential_free_environment()
     environment.pop("PYTEST_ADDOPTS", None)
+    environment.pop("STANDARDS_WHEEL_SHARD", None)
     arguments = [
         sys.executable,
         "-m",

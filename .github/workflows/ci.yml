@@ -694,9 +694,15 @@ jobs:
   package-tests:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.standards != 'false')
-    name: standards wheel and integration
+    # Shard 1 keeps the job name that release and reviewed-tree reuse look up,
+    # and owns the uploads; every shard builds the same reproducible bytes.
+    name: standards wheel and integration${{ matrix.shard > 1 && format(' (shard {0})', matrix.shard) || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: packages/standards
@@ -791,6 +797,7 @@ jobs:
           BASE_SHA: ${{ needs.changes.outputs.comparison-base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT_NAME: ${{ needs.changes.outputs.test-event }}
+          STANDARDS_WHEEL_SHARD: ${{ matrix.shard }}/3
         run: >-
           uv run --no-project python -m sarj_standards.libs.release.test_selection
           --root ../.. --base "$BASE_SHA" --head "$HEAD_SHA" --event "$EVENT_NAME"
@@ -813,10 +820,10 @@ jobs:
         if: steps.plan.outputs.skip != 'true'
         run: bash ../../.github/scripts/ci-bind-distributions.sh
       - name: Record the successfully tested PR wheel bytes
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
         run: bash ../../.github/scripts/ci-record-analysis.sh wheels dist
       - name: Keep immutable reviewed distributions
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reviewed-wheels-${{ github.run_attempt }}
@@ -824,7 +831,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Upload tested distributions for exact-main publication reuse
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: matrix.shard == 1 && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-standards-${{ github.run_attempt }}
