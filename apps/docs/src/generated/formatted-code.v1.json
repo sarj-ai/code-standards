@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "1bfe7698e03808af0d26f28d3f21d80eb204b999ef2cc446e0cb0200d134c6be",
+  "catalogSha256": "46959ff21c373c4b269432fc076c2ff0c59c574ec23c554329108778359d05b9",
   "cliSha256": "84f7bc2141e55fc8286bcbecd38738a3acdfbda2a91e52dc2d5ad71849380503",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -8209,10 +8209,15 @@
           "files": [
             {
               "path": "src/cache.ts",
-              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  if (cache.has(key)) {\n    return cache.get(key) ?? null;\n  }\n  return null;\n}\n"
+              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  if (cache.has(key)) {\n    return cache.get(key)!;\n  }\n  return null;\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/cache.ts",
+              "source": "export function lookup(cache: ReadonlyMap<string, number>, key: string): number | null {\n  return cache.get(key) ?? null;\n}\n"
+            }
+          ],
           "focusPath": "src/cache.ts",
           "id": "has-then-get-double-lookup",
           "outcome": "reject",

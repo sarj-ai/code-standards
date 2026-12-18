@@ -230,6 +230,7 @@ ruleTester().run(
             return null;
           }
         `,
+        output: null,
         errors: [{ messageId: "noMapHasThenGet" }],
       },
       {
@@ -238,6 +239,11 @@ ruleTester().run(
           export function read(map: ReadonlyMap<string, string>, key: string): string {
             if (!map.has(key)) return "";
             return map.get(key)!;
+          }
+        `,
+        output: `
+          export function read(map: ReadonlyMap<string, string>, key: string): string {
+            return map.get(key) ?? "";
           }
         `,
         errors: [{ messageId: "noMapHasThenGet" }],
@@ -393,12 +399,699 @@ ruleTester().run(
             }
           }
         `,
+        output: null,
         errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-ternary-positive-map.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            return map.has(key) ? map.get(key)! : 0;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number>, key: string): number {
+            return map.get(key) ?? 0;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-ternary-negated-map.ts",
+        code: `
+          export function read(map: ReadonlyMap<string, string>, key: string, fallback: string): string {
+            return !map.has(key) ? fallback : map.get(key)!;
+          }
+        `,
+        output: `
+          export function read(map: ReadonlyMap<string, string>, key: string, fallback: string): string {
+            return map.get(key) ?? fallback;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-ternary-weakmap.ts",
+        code: `
+          export function read(cache: WeakMap<object, number>, key: object): number {
+            return cache.has(key) ? cache.get(key)! : -1;
+          }
+        `,
+        output: `
+          export function read(cache: WeakMap<object, number>, key: object): number {
+            return cache.get(key) ?? -1;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-ternary-headers.ts",
+        code: `
+          export function read(headers: Headers, key: string): string {
+            return headers.has(key) ? headers.get(key)! : "none";
+          }
+        `,
+        output: `
+          export function read(headers: Headers, key: string): string {
+            return headers.get(key) ?? "none";
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-ternary-url-search-params.ts",
+        code: `
+          export function read(params: URLSearchParams, key: string): string {
+            return !params.has(key) ? "default" : params.get(key)!;
+          }
+        `,
+        output: `
+          export function read(params: URLSearchParams, key: string): string {
+            return params.get(key) ?? "default";
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-if-form-data.ts",
+        code: `
+          export function read(form: FormData): FormDataEntryValue {
+            if (form.has("email")) return form.get("email")!;
+            return "";
+          }
+        `,
+        output: `
+          export function read(form: FormData): FormDataEntryValue {
+            return form.get("email") ?? "";
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-optional-chain-ternary-insert.ts",
+        code: `
+          export function read(map: Map<string, number> | undefined, key: string): number {
+            return map?.has(key) ? map.get(key)! : 0;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number> | undefined, key: string): number {
+            return map?.get(key) ?? 0;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-optional-chain-ternary-preserve.ts",
+        code: `
+          export function read(map: Map<string, number> | undefined, key: string): number {
+            return !map?.has(key) ? 0 : map?.get(key)!;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number> | undefined, key: string): number {
+            return map?.get(key) ?? 0;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-optional-chain-computed-get.ts",
+        code: `
+          export function peek(map: Map<string, number>, key: string): number | undefined {
+            return map.get(key);
+          }
+          export function read(map: Map<string, number> | undefined, key: string): number {
+            return map?.has(key) ? map["get"](key)! : 0;
+          }
+        `,
+        output: `
+          export function peek(map: Map<string, number>, key: string): number | undefined {
+            return map.get(key);
+          }
+          export function read(map: Map<string, number> | undefined, key: string): number {
+            return map?.["get"](key) ?? 0;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-nested-optional-chain.ts",
+        code: `
+          export function read(holder: { cache: Map<string, number> } | undefined, key: string): number {
+            return holder?.cache?.has(key) ? holder?.cache.get(key)! : 0;
+          }
+        `,
+        output: `
+          export function read(holder: { cache: Map<string, number> } | undefined, key: string): number {
+            return holder?.cache?.get(key) ?? 0;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-optional-chain-if-return.ts",
+        code: `
+          export function read(map: Map<string, number> | undefined, key: string): number {
+            if (map?.has(key)) {
+              return map.get(key)!;
+            }
+            return 0;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number> | undefined, key: string): number {
+            return map?.get(key) ?? 0;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-if-block-positive.ts",
+        code: `
+          export function read(map: ReadonlyMap<string, number>, key: string): number | null {
+            if (map.has(key)) {
+              return map.get(key)!;
+            }
+            return null;
+          }
+        `,
+        output: `
+          export function read(map: ReadonlyMap<string, number>, key: string): number | null {
+            return map.get(key) ?? null;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-if-block-negated.ts",
+        code: `
+          export function read(map: ReadonlyMap<string, number>, key: string): number {
+            if (!map.has(key)) {
+              return 42;
+            }
+            return map.get(key)!;
+          }
+        `,
+        output: `
+          export function read(map: ReadonlyMap<string, number>, key: string): number {
+            return map.get(key) ?? 42;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-if-else-return.ts",
+        code: `
+          export function read(map: Map<string, string>, key: string): string {
+            if (map.has(key)) {
+              return map.get(key)!;
+            } else {
+              return "fallback";
+            }
+          }
+        `,
+        output: `
+          export function read(map: Map<string, string>, key: string): string {
+            return map.get(key) ?? "fallback";
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-if-else-negated-return.ts",
+        code: `
+          export function read(map: Map<string, string>, key: string): string {
+            if (!map.has(key)) {
+              return "fallback";
+            } else {
+              return map.get(key)!;
+            }
+          }
+        `,
+        output: `
+          export function read(map: Map<string, string>, key: string): string {
+            return map.get(key) ?? "fallback";
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-generic-non-nullable-constraint.ts",
+        code: `
+          export function read<V extends object>(map: Map<string, V>, key: string, fallback: V): V {
+            if (map.has(key)) return map.get(key)!;
+            return fallback;
+          }
+        `,
+        output: `
+          export function read<V extends object>(map: Map<string, V>, key: string, fallback: V): V {
+            return map.get(key) ?? fallback;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-parens-fallback-logical-or.ts",
+        code: `
+          export function read(map: Map<string, string>, key: string, a: string, b: string): string {
+            return map.has(key) ? map.get(key)! : a || b;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, string>, key: string, a: string, b: string): string {
+            return map.get(key) ?? (a || b);
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-parens-fallback-logical-and.ts",
+        code: `
+          export function read(map: Map<string, boolean>, key: string, a: boolean, b: boolean): boolean {
+            if (!map.has(key)) return a && b;
+            return map.get(key)!;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, boolean>, key: string, a: boolean, b: boolean): boolean {
+            return map.get(key) ?? (a && b);
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-parens-fallback-conditional.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string, flag: boolean): number {
+            return map.has(key) ? map.get(key)! : flag ? 1 : 2;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number>, key: string, flag: boolean): number {
+            return map.get(key) ?? (flag ? 1 : 2);
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-parens-fallback-assignment.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            let last = 0;
+            return map.has(key) ? map.get(key)! : (last = 1);
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number>, key: string): number {
+            let last = 0;
+            return map.get(key) ?? (last = 1);
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-parens-fallback-yield.ts",
+        code: `
+          export function* read(map: Map<string, number>, key: string): Generator<number, number, number> {
+            if (!map.has(key)) return yield 1;
+            return map.get(key)!;
+          }
+        `,
+        output: `
+          export function* read(map: Map<string, number>, key: string): Generator<number, number, number> {
+            return map.get(key) ?? (yield 1);
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-parens-fallback-sequence.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string, touch: () => void): number {
+            if (!map.has(key)) return (touch(), 0);
+            return map.get(key)!;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number>, key: string, touch: () => void): number {
+            return map.get(key) ?? (touch(), 0);
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-parens-fallback-arrow.ts",
+        code: `
+          export function read(map: Map<string, () => number>, key: string): () => number {
+            return map.has(key) ? map.get(key)! : () => 0;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, () => number>, key: string): () => number {
+            return map.get(key) ?? (() => 0);
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-parens-outer-embedded.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            const sum = (map.has(key) ? map.get(key)! : 0) + 1;
+            return sum;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number>, key: string): number {
+            const sum = (map.get(key) ?? 0) + 1;
+            return sum;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-parens-outer-logical.ts",
+        code: `
+          export function read(map: Map<string, string>, key: string, backup: string): string {
+            return (map.has(key) ? map.get(key)! : "") || backup;
+          }
+        `,
+        output: `
+          export function read(map: Map<string, string>, key: string, backup: string): string {
+            return (map.get(key) ?? "") || backup;
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-crlf-and-unicode-separators.ts",
+        code:
+          "export function read(map: ReadonlyMap<string, string>, key: string): string {\r\n" +
+          "  const sep = \"\u2028\u2029\";\r\n" +
+          "  if (map.has(key)) {\r\n" +
+          "    return map.get(key)!;\r\n" +
+          "  }\r\n" +
+          "  return sep;\r\n" +
+          "}\r\n",
+        output:
+          "export function read(map: ReadonlyMap<string, string>, key: string): string {\r\n" +
+          "  const sep = \"\u2028\u2029\";\r\n" +
+          "  return map.get(key) ?? sep;\r\n" +
+          "}\r\n",
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-multiline-fallback.ts",
+        code: `
+          export function read(map: ReadonlyMap<string, { id: string }>, key: string): { id: string } {
+            if (map.has(key)) {
+              return map.get(key)!;
+            }
+            return {
+              id: key,
+            };
+          }
+        `,
+        output: `
+          export function read(map: ReadonlyMap<string, { id: string }>, key: string): { id: string } {
+            return map.get(key) ?? {
+              id: key,
+            };
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-multiple-findings.ts",
+        code: `
+          export function first(a: Map<string, number>, k: string): number {
+            if (!a.has(k)) return 0;
+            return a.get(k)!;
+          }
+          export function second(b: Map<string, string>, k: string): string {
+            return b.has(k) ? b.get(k)! : "none";
+          }
+        `,
+        output: `
+          export function first(a: Map<string, number>, k: string): number {
+            return a.get(k) ?? 0;
+          }
+          export function second(b: Map<string, string>, k: string): string {
+            return b.get(k) ?? "none";
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }, { messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-preserves-surrounding-comments.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            // Read cached score
+            if (!map.has(key)) return 0;
+            return map.get(key)!; // score is always non-negative
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number>, key: string): number {
+            // Read cached score
+            return map.get(key) ?? 0; // score is always non-negative
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/autofix-no-semicolon.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            if (map.has(key)) return map.get(key)!
+            return 0
+          }
+        `,
+        output: `
+          export function read(map: Map<string, number>, key: string): number {
+            return map.get(key) ?? 0
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-nullable-map-ternary.ts",
+        code: `
+          export function read(map: Map<string, number | null>, key: string): number | null {
+            return map.has(key) ? map.get(key)! : 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-nullable-readonly-map-if.ts",
+        code: `
+          export function read(map: ReadonlyMap<string, string | null>, key: string): string | null {
+            if (!map.has(key)) return "fallback";
+            return map.get(key)!;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-nullable-weakmap.ts",
+        code: `
+          export function read(cache: WeakMap<object, string | null>, key: object): string | null {
+            if (cache.has(key)) return cache.get(key)!;
+            return "fallback";
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-nullable-generic-constraint.ts",
+        code: `
+          export function read<V extends string | null>(map: Map<string, V>, key: string): V | string {
+            if (map.has(key)) return map.get(key)!;
+            return "fallback";
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-missing-non-null-ternary.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number | undefined {
+            return map.has(key) ? map.get(key) : 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-missing-non-null-headers.ts",
+        code: `
+          export function read(headers: Headers, key: string): string | null {
+            return headers.has(key) ? headers.get(key) : "none";
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-compound-positive-branch-ternary.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            return map.has(key) ? map.get(key)! + 1 : 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-compound-positive-return-if.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            if (!map.has(key)) return 0;
+            return map.get(key)! + 1;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-wrapped-non-null-assertion.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            return map.has(key) ? (map.get(key) as number)! : 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-comment-inside-ternary.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            return map.has(key) /* cached */ ? map.get(key)! : 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-comment-between-if-and-return.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            if (!map.has(key)) return 0;
+            // Presence was checked above
+            return map.get(key)!;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-comment-inside-if-block.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number {
+            if (map.has(key)) {
+              /* cache hit */
+              return map.get(key)!;
+            }
+            return 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-multi-statement-if-block.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string, onMiss: () => void): number {
+            if (!map.has(key)) {
+              onMiss();
+              return 0;
+            }
+            return map.get(key)!;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-non-adjacent-return.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string, onMiss: () => void): number {
+            if (map.has(key)) return map.get(key)!;
+            onMiss();
+            return 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-bare-return.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string): number | undefined {
+            if (!map.has(key)) return;
+            return map.get(key)!;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-else-if-chain.ts",
+        code: `
+          export function read(map: Map<string, number>, key: string, force: boolean): number {
+            if (force) {
+              return -1;
+            } else if (map.has(key)) {
+              return map.get(key)!;
+            } else {
+              return 0;
+            }
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        filename: "src/bailout-optional-chain-mismatch.ts",
+        code: `
+          export function read(map: Map<string, number> | undefined, key: string): number {
+            if (map?.has(key)) return map!.get(key)!;
+            return 0;
+          }
+        `,
+        output: null,
+        errors: [{ messageId: "noMapHasThenGet" }],
+      },
+      {
+        name: "reports on the has() guard line so eslint-disable-next-line suppresses the diagnostic and autofix under oxlint",
+        filename: "src/inline-suppression-line.ts",
+        code: `
+          export function read(map: ReadonlyMap<string, string>, key: string): string {
+            // eslint-disable-next-line @sarj/no-map-has-then-get -- intentional check
+            if (!map.has(key)) return "";
+            return map.get(key)!;
+          }
+        `,
+        output: `
+          export function read(map: ReadonlyMap<string, string>, key: string): string {
+            // eslint-disable-next-line @sarj/no-map-has-then-get -- intentional check
+            return map.get(key) ?? "";
+          }
+        `,
+        errors: [{ messageId: "noMapHasThenGet", line: 4 }],
       },
     ],
   }),
 );
 
-it("executes the documented examples", async () => {
+it("declares safe autofix metadata and executes the documented examples", async () => {
+  expect(RULES["no-map-has-then-get"].documentation.autofix).toBe("safe");
   await expect(verifyRuleExamples(RULES["no-map-has-then-get"])).resolves.toBeGreaterThan(0);
 });
