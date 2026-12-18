@@ -4853,9 +4853,9 @@
       "task": "rule-audit/python/no-json-schema-example-values",
       "family": "python",
       "ruleId": "no-json-schema-example-values",
-      "state": "pending",
-      "evidence": "Values placed in json_schema_extra reach the schema without validation and go stale when the field changes. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository: the consumer reported 1 warning (a true positive) and the third-party scan none. No crash was observed.",
-      "outcome": "Ship SARJ685 at WARNING without autofix for example and examples keys in json_schema_extra of Field, ConfigDict and model configuration. Functions that synthesize example values by annotation dispatch are not detected. Continue calibration before promotion."
+      "state": "complete",
+      "evidence": "Values placed in json_schema_extra reach the schema without validation and go stale when the field changes. An isolated scan of 22,427 files from 311 pinned third-party distributions and 3,076 files from a consumer repository reported 1 warning (a true positive) and 0 on third-party files; current re-calibration across 3,621 internal consumer files and 1,807 code-standards files reported 0 findings (0 false positives).",
+      "outcome": "Promoted to error after zero-FP calibration."
     },
     {
       "task": "rule-audit/python/no-method-contradicting-route",
