@@ -27,7 +27,7 @@ UP = "-- migrate:up\nCREATE TABLE IF NOT EXISTS work (id UUID PRIMARY KEY);\n"
         'SELECT 1 AS "drop; table";',
     ],
 )
-def test_reports_proven_noop_down_sections(body: str) -> None:
+def test_reports_proven_noop_down_sections_probe(body: str) -> None:
     [finding] = NoNoopMigrationDown().check(MIGRATION, f"{UP}-- migrate:down\n{body}")
     assert finding.code == "SARJ127"
     assert finding.line == 3
