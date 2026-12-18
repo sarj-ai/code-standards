@@ -170,6 +170,8 @@ class _Source:
         return RewriteChecks(self.context)
 
     def offset(self, line: int, column: int) -> int:
+        if line == len(self.lines) + 1 and column == 0:
+            return self.starts[-1]
         prefix = self.lines[line - 1].encode("utf-8")[:column].decode("utf-8")
         return self.starts[line - 1] + len(prefix)
 
@@ -1651,6 +1653,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ709": _native_fix,
     "SARJ712": _native_fix,
     "SARJ713": _native_fix,
+    "SARJ714": _native_fix,
     "SARJ724": _native_fix,
 }
 
@@ -1678,6 +1681,8 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
 
     selected = list(REGISTRY) if rule_ids is None else list(rule_ids)
     rules = _select_fix_rules(source, selected)
+    if path.suffix.lower() not in {".py", ".pyi"}:
+        return source
     selected_codes = frozenset(rule.code for rule in rules)
     judge_rules: tuple[Rule, ...] | None = None
     seen: set[bytes] = set()
