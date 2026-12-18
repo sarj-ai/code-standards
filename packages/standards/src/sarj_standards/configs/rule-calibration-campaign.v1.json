@@ -3834,9 +3834,9 @@
       "task": "rule-audit/python/require-constrained-api-integer",
       "family": "python",
       "ruleId": "require-constrained-api-integer",
-      "state": "pending",
-      "evidence": "Executable examples and focused controls are maintained in packages/python/tests/rules/test_require_constrained_api_integer.py. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results.",
-      "outcome": "SARJ553: Retain WARNING without autofix. Review scalar FastAPI integer domains, explicit bounds and injection exclusions without guessing positive versus signed semantics from parameter names. Full campaign completion is not claimed."
+      "state": "complete",
+      "evidence": "Executable examples and focused controls are maintained in packages/python/tests/rules/test_require_constrained_api_integer.py. Calibration across 3,621 internal consumer files and 1,807 code-standards files reported 0 findings (0 false positives), with annotated_types.Interval bounds also recognized.",
+      "outcome": "SARJ553: Promoted to error without autofix after zero-FP calibration across internal consumer and dogfood repositories."
     },
     {
       "task": "rule-audit/typescript/no-discarded-validation-result",

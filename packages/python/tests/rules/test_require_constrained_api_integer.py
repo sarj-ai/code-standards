@@ -5,10 +5,11 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.require_constrained_api_integer import RequireConstrainedApiInteger
 
 
-_HEADER = "from fastapi import APIRouter, Query, Path, Depends, Body, Header, Cookie, Form, File\nfrom typing import Annotated, Optional\nfrom pydantic import PositiveInt, Field\nfrom annotated_types import Gt\nrouter = APIRouter()\n@router.get('/versions')\n"
+_HEADER = "from fastapi import APIRouter, Query, Path, Depends, Body, Header, Cookie, Form, File\nfrom typing import Annotated, Optional\nfrom pydantic import PositiveInt, Field\nfrom annotated_types import Gt, Interval\nrouter = APIRouter()\n@router.get('/versions')\n"
 
 
 if TYPE_CHECKING:
@@ -32,12 +33,15 @@ def test_documented_examples() -> None:
         "limit: int | None = None",
         "limit: Optional[int] = None",
         "limit: Annotated[int, Query()] = 25",
+        "limit: Annotated[int, Interval()] = 25",
         "*, limit: int = 25",
     ],
 )
 def test_unbounded_integer_request_parameter(rule: Rule, parameter: str) -> None:
     source = _HEADER + f"def versions({parameter}):\n    return 1\n"
-    assert len(rule.check(Path("api.py"), source)) == 1
+    found = rule.check(Path("api.py"), source)
+    assert len(found) == 1
+    assert found[0].severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(
@@ -48,6 +52,7 @@ def test_unbounded_integer_request_parameter(rule: Rule, parameter: str) -> None
         "version: Annotated[int, Path(ge=1)]",
         "limit: Annotated[int, Field(le=100)] = 25",
         "limit: Annotated[int, Gt(0)] = 25",
+        "limit: Annotated[int, Interval(ge=1, le=100)] = 25",
         "limit: int = Depends(get_limit)",
         "limit: Annotated[int, Body()]",
         "limit: int = Header()",
