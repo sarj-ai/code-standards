@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.require_deletion_protection import PROTECTED_TYPES, RequireDeletionProtection
 
 
@@ -401,6 +402,107 @@ resource "google_sql_database_instance" "main" {
 }
 """
     assert _check(src) == []
+
+
+def _dynamic_settings_instance(for_each: str, guard: str = "true") -> str:
+    return f"""
+resource "google_sql_database_instance" "main" {{
+  deletion_protection = false
+  settings {{
+    tier                        = "db-custom-1-3840"
+    deletion_protection_enabled = false
+  }}
+  dynamic "settings" {{
+    for_each = {for_each}
+    content {{
+      tier                        = "db-custom-1-3840"
+      deletion_protection_enabled = {guard}
+    }}
+  }}
+}}
+"""
+
+
+@pytest.mark.parametrize("for_each", ["[]", "{}", "( [ ] )", "var.on ? [] : {}"])
+def test_api_flag_in_an_empty_dynamic_settings_does_not_protect(for_each: str):
+    [diag] = _check(_dynamic_settings_instance(for_each))
+    assert "deletion_protection = false" in diag.message
+    assert diag.severity is DefaultLevel.ERROR
+
+
+@pytest.mark.parametrize("for_each", ["[1]", '{ main = "db" }', "var.on ? [true] : [1]"])
+def test_api_flag_in_an_emitted_dynamic_settings_protects(for_each: str):
+    assert _check(_dynamic_settings_instance(for_each).replace("deletion_protection_enabled = false", "")) == []
+
+
+@pytest.mark.parametrize(
+    ("for_each", "guard"),
+    [
+        ("var.on ? [1] : []", "true"),
+        ("var.settings", "true"),
+        ("[for s in var.settings : s]", "true"),
+        ("[1] + [2]", "true"),
+        ("[1]", "var.protected"),
+    ],
+)
+def test_possible_dynamic_api_flag_is_advisory(for_each: str, guard: str):
+    [diag] = _check(_dynamic_settings_instance(for_each, guard))
+    assert diag.severity is DefaultLevel.WARNING
+
+
+def test_opposing_dynamic_settings_branches_are_advisory():
+    src = """
+resource "google_sql_database_instance" "main" {
+  deletion_protection = false
+  dynamic "settings" {
+    for_each = var.protect ? [1] : []
+    content {
+      deletion_protection_enabled = true
+    }
+  }
+  dynamic "settings" {
+    for_each = var.protect ? [] : [1]
+    content {
+      deletion_protection_enabled = false
+    }
+  }
+}
+"""
+    [diag] = _check(src)
+    assert (diag.line, diag.col, diag.severity) == (2, 1, DefaultLevel.WARNING)
+
+
+def test_static_api_flag_protects_beside_an_unknown_dynamic_settings():
+    src = """
+resource "google_sql_database_instance" "main" {
+  deletion_protection = false
+  dynamic "settings" {
+    for_each = var.settings
+    content {
+      deletion_protection_enabled = false
+    }
+  }
+  settings {
+    deletion_protection_enabled = true
+  }
+}
+"""
+    assert _check(src) == []
+
+
+def test_api_flag_outside_settings_scope_does_not_protect():
+    src = """
+resource "google_sql_database_instance" "main" {
+  deletion_protection = false
+  settings {
+    ip_configuration {
+      deletion_protection_enabled = true
+    }
+    # deletion_protection_enabled = true
+  }
+}
+"""
+    assert len(_check(src)) == 1
 
 
 def test_prevent_destroy_outside_lifecycle_does_not_protect():

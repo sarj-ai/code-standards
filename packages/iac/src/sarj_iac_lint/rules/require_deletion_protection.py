@@ -3,7 +3,14 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 
-from sarj_iac_lint._hcl import blocks, literal_string, literal_token
+from sarj_iac_lint._hcl import (
+    blocks,
+    conditional_branches,
+    literal_string,
+    literal_token,
+    strip_outer_parentheses,
+    tokens,
+)
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -113,6 +120,9 @@ _DEFAULT_PROTECTED_TYPES = frozenset(
     }
 )
 _DELETION_POLICY = "deletion_policy"
+_SQL_INSTANCE = "google_sql_database_instance"
+_OPENERS = frozenset("([{")
+_CLOSERS = frozenset(")]}")
 
 _FIXTURE_PARTS = frozenset({"fixture", "fixtures", "generated", "testdata"})
 
@@ -211,8 +221,8 @@ class RequireDeletionProtection(Rule):
                             block,
                             _RESOURCE_PROTECTION_ATTRS[rtype],
                             policy=rtype in _DELETION_POLICY_TYPES,
-                            nested=rtype == "google_sql_database_instance",
                         )
+                        or (rtype == _SQL_INSTANCE and _settings_protection(block) is None)
                         else DefaultLevel.ERROR
                     ),
                 )
@@ -233,7 +243,7 @@ def _violation(block: Block) -> str | None:
         if guard is not None and literal_token(guard.value) == "true":
             return None
     resource_type = block.labels[0]
-    if resource_type == "google_sql_database_instance" and _has_nested_literal_protection(block):
+    if resource_type == _SQL_INSTANCE and _settings_protection(block):
         return None
     policy_problem: str | None = None
     if resource_type in _DELETION_POLICY_TYPES:
@@ -275,12 +285,43 @@ def _nested_protection(block: Block) -> str | None:
     return None
 
 
-def _has_nested_literal_protection(block: Block) -> bool:
+def _settings_protection(block: Block) -> bool | None:
+    protection: bool | None = False
     for child in block.blocks:
-        attr = child.attribute("deletion_protection_enabled")
-        if (attr is not None and literal_token(attr.value) == "true") or _has_nested_literal_protection(child):
+        match child.type, child.labels:
+            case "settings", _:
+                emitted, body = True, child
+            case "dynamic", ("settings",):
+                each = child.attribute("for_each")
+                emitted = _expands(strip_outer_parentheses(tokens(each.value))) if each is not None else None
+                body = child.child("content")
+            case _:
+                continue
+        guard = body.attribute("deletion_protection_enabled") if body is not None and emitted is not False else None
+        if guard is None or (literal := literal_token(guard.value)) == "false":
+            continue
+        if emitted and literal == "true":
             return True
-    return False
+        protection = None
+    return protection
+
+
+def _expands(parts: tuple[str, ...]) -> bool | None:
+    if branches := conditional_branches(parts):
+        then, otherwise = (_expands(strip_outer_parentheses(branch)) for branch in branches)
+        return then if then == otherwise else None
+    match parts:
+        case ("[", "]") | ("{", "}"):
+            return False
+        case ("[", first, *_, "]") | ("{", first, *_, "}") if first != "for":
+            depth = 0
+            for index, part in enumerate(parts):
+                depth += (part in _OPENERS) - (part in _CLOSERS)
+                if depth == 0:
+                    return index == len(parts) - 1 or None
+            return None
+        case _:
+            return None
 
 
 def _remediation_for(resource_type: str) -> str:
