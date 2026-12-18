@@ -1,4 +1,8 @@
+import { expect, it } from "vitest";
+
+import { RULES } from "../../src/catalog.js";
 import rule from "../../src/rules/prefer-total-union-record.js";
+import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { FIXTURES, ruleTester, typed } from "./_tester.js";
 
 const TABLE = "const labels: Record<string, string> = { failed: 'red', passed: 'green' };";
@@ -34,12 +38,344 @@ ruleTester({ cwd: FIXTURES }).run("prefer-total-union-record", rule, typed({
     { name: "abstains with no compiler services", code: CLOSED_LOOKUP, settings: { sarj: { typeAware: false } } },
   ],
   invalid: [
-    { name: "retains exhaustiveness for a complete call-state table", code: `type CallState = 'failed' | 'no verdict' | 'passed' | 'running';\nconst dot: Record<string, string> = { failed: 'red', 'no verdict': 'gray', passed: 'green', running: 'gray' };\nexport const color = (call: { state: CallState }) => dot[call.state];`, output: null, errors: [{ messageId: "total", line: 2, column: 10, data: { domain: "CallState", missing: "" } }] },
-    { name: "lists missing keys across computed and static reads", code: "const states = ['failed', 'passed', 'running'] as const; type State = typeof states[number]; const labels: { [key: string]: string } = { failed: 'red' }; export const label = (state: State) => labels[state] ?? labels.unknown;", output: null, errors: [{ messageId: "total", data: { domain: "the finite key union", missing: ' Add entries for "passed", "running", "unknown".' } }] },
-    { name: "combines different finite domains on the same table", code: `${CLOSED_LOOKUP} export const extra = (state: 'running' | 'queued') => labels[state];`, output: null, errors: [{ messageId: "total", data: { domain: "the finite key union", missing: ' Add entries for "queued", "running".' } }] },
-    { name: "catches directly exported string-indexed tables", code: `${DOMAIN} export ${TABLE} ${LOOKUP}`, output: null, errors: [{ messageId: "total", data: { domain: "State", missing: "" } }] },
-    { name: "flags module-level Partial<Record<Union, V>> lookup tables", code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red' }; export const run = (state: State) => labels[state];`, output: null, errors: [{ messageId: "partial", data: { domain: "State", missing: ' Add explicit entries (such as `undefined` or `null`) for "passed".' } }] },
-    { name: "flags exported Partial<Record<Union, V>> lookup tables even without local reads", code: `${DOMAIN} export const labels: Partial<Record<State, string>> = { failed: 'red' };`, output: null, errors: [{ messageId: "partial", data: { domain: "State", missing: ' Add explicit entries (such as `undefined` or `null`) for "passed".' } }] },
-    { name: "flags Readonly<Partial<Record<Union, V>>> lookup tables", code: `${DOMAIN} export const labels: Readonly<Partial<Record<State, string>>> = { failed: 'red', passed: 'green' };`, output: null, errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }] },
+    {
+      name: "reports on the declaration line so eslint-disable-next-line suppresses the diagnostic and autofix under oxlint",
+      code: [
+        DOMAIN,
+        "// eslint-disable-next-line @sarj/prefer-total-union-record -- intentional",
+        TABLE,
+        LOOKUP,
+      ].join("\n"),
+      output: [
+        DOMAIN,
+        "// eslint-disable-next-line @sarj/prefer-total-union-record -- intentional",
+        "const labels: Record<State, string> = { failed: 'red', passed: 'green' };",
+        LOOKUP,
+      ].join("\n"),
+      errors: [{ messageId: "total", line: 3, data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "retains exhaustiveness for a complete call-state table",
+      code: `type CallState = 'failed' | 'no verdict' | 'passed' | 'running';\nconst dot: Record<string, string> = { failed: 'red', 'no verdict': 'gray', passed: 'green', running: 'gray' };\nexport const color = (call: { state: CallState }) => dot[call.state];`,
+      output: `type CallState = 'failed' | 'no verdict' | 'passed' | 'running';\nconst dot: Record<CallState, string> = { failed: 'red', 'no verdict': 'gray', passed: 'green', running: 'gray' };\nexport const color = (call: { state: CallState }) => dot[call.state];`,
+      errors: [{ messageId: "total", line: 2, column: 10, data: { domain: "CallState", missing: "" } }],
+    },
+    {
+      name: "autofixes complete string index signature to Record<Alias, V>",
+      code: `${DOMAIN}\nconst labels: { [k: string]: string } = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Record<State, string> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes complete readonly string index signature to Readonly<Record<Alias, V>>",
+      code: `${DOMAIN}\nconst labels: { readonly [k: string]: string } = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Readonly<Record<State, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes complete non-exported Partial<Record<K, V>>",
+      code: `${DOMAIN}\nconst labels: Partial<Record<State, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Record<State, string> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes complete non-exported Readonly<Partial<Record<K, V>>>",
+      code: `${DOMAIN}\nconst labels: Readonly<Partial<Record<State, string>>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Readonly<Record<State, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes complete non-exported Partial<Readonly<Record<K, V>>>",
+      code: `${DOMAIN}\nconst labels: Partial<Readonly<Record<State, string>>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Readonly<Record<State, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes Partial<Record<K, V | undefined>> when V already permits undefined",
+      code: `${DOMAIN}\nconst labels: Partial<Record<State, string | undefined>> = { failed: 'red', passed: undefined };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Record<State, string | undefined> = { failed: 'red', passed: undefined };\n${LOOKUP}`,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes Partial<Record<K, V>> with method shorthand and property shorthand",
+      code: [
+        DOMAIN,
+        "const failed = 'red';",
+        "const passed = 'green';",
+        "const labels: Partial<Record<State, string>> = { failed, passed };",
+        "const handlers: Partial<Record<State, () => string>> = { failed() { return 'red'; }, passed() { return 'green'; } };",
+        "export const run = (state: State) => labels[state] ?? handlers[state]?.();",
+      ].join("\n"),
+      output: [
+        DOMAIN,
+        "const failed = 'red';",
+        "const passed = 'green';",
+        "const labels: Record<State, string> = { failed, passed };",
+        "const handlers: Record<State, () => string> = { failed() { return 'red'; }, passed() { return 'green'; } };",
+        "export const run = (state: State) => labels[state] ?? handlers[state]?.();",
+      ].join("\n"),
+      errors: [
+        { messageId: "partial", data: { domain: "State", missing: "" } },
+        { messageId: "partial", data: { domain: "State", missing: "" } },
+      ],
+    },
+    {
+      name: "autofixes Partial<Record<inline union, V>> without a named alias",
+      code: "const labels: Partial<Record<'failed' | 'passed', string>> = { failed: 'red', passed: 'green' };\nexport const run = (state: 'failed' | 'passed') => labels[state];",
+      output: "const labels: Record<'failed' | 'passed', string> = { failed: 'red', passed: 'green' };\nexport const run = (state: 'failed' | 'passed') => labels[state];",
+      errors: [{ messageId: "partial", data: { domain: "the finite key union", missing: "" } }],
+    },
+    {
+      name: "preserves multiline layout and CRLF line endings during autofix",
+      code: [
+        DOMAIN,
+        "const labels: Record<",
+        "  string,",
+        "  string",
+        "> = { failed: 'red', passed: 'green' };",
+        "const notes: Readonly<",
+        "  Partial<",
+        "    Record<State, string>",
+        "  >",
+        "> = { failed: 'retry', passed: 'ok' };",
+        "export const run = (state: State) => labels[state] + (notes[state] ?? '');",
+      ].join("\r\n"),
+      output: [
+        DOMAIN,
+        "const labels: Record<",
+        "  State,",
+        "  string",
+        "> = { failed: 'red', passed: 'green' };",
+        "const notes: Readonly<",
+        "  Record<State, string>",
+        "> = { failed: 'retry', passed: 'ok' };",
+        "export const run = (state: State) => labels[state] + (notes[state] ?? '');",
+      ].join("\r\n"),
+      errors: [
+        { messageId: "total", data: { domain: "State", missing: "" } },
+        { messageId: "partial", data: { domain: "State", missing: "" } },
+      ],
+    },
+    {
+      name: "preserves Unicode line separators inside string literals",
+      code: `${DOMAIN}\nconst labels: Record<string, string> = { failed: 'line1\u2028line2', passed: 'para1\u2029para2' };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Record<State, string> = { failed: 'line1\u2028line2', passed: 'para1\u2029para2' };\n${LOOKUP}`,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes safe tables while leaving unsafe tables unchanged in the same file",
+      code: [
+        DOMAIN,
+        "const labels: Record<string, string> = { failed: 'red', passed: 'green' };",
+        "export const exportedPartial: Partial<Record<State, string>> = { failed: 'red', passed: 'green' };",
+        "const localPartial: Partial<Record<State, string>> = { failed: 'red', passed: 'green' };",
+        "export const run = (state: State) => labels[state] + (localPartial[state] ?? '');",
+      ].join("\n"),
+      output: [
+        DOMAIN,
+        "const labels: Record<State, string> = { failed: 'red', passed: 'green' };",
+        "export const exportedPartial: Partial<Record<State, string>> = { failed: 'red', passed: 'green' };",
+        "const localPartial: Record<State, string> = { failed: 'red', passed: 'green' };",
+        "export const run = (state: State) => labels[state] + (localPartial[state] ?? '');",
+      ].join("\n"),
+      errors: [
+        { messageId: "total", data: { domain: "State", missing: "" } },
+        { messageId: "partial", data: { domain: "State", missing: "" } },
+        { messageId: "partial", data: { domain: "State", missing: "" } },
+      ],
+    },
+    {
+      name: "lists missing keys across computed and static reads",
+      code: "const states = ['failed', 'passed', 'running'] as const; type State = typeof states[number]; const labels: { [key: string]: string } = { failed: 'red' }; export const label = (state: State) => labels[state] ?? labels.unknown;",
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "the finite key union", missing: ' Add entries for "passed", "running", "unknown".' } }],
+    },
+    {
+      name: "combines different finite domains on the same table",
+      code: `${CLOSED_LOOKUP} export const extra = (state: 'running' | 'queued') => labels[state];`,
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "the finite key union", missing: ' Add entries for "queued", "running".' } }],
+    },
+    {
+      name: "bails out on stringIndex when initializer contains extra keys beyond the union",
+      code: `${DOMAIN} const labels: Record<string, string> = { failed: 'red', passed: 'green', extra: 'blue' }; ${LOOKUP}`,
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "catches directly exported string-indexed tables without fixing",
+      code: `${DOMAIN} export ${TABLE} ${LOOKUP}`,
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on stringIndex when key union is inline without an alias",
+      code: `${TABLE} export const label = (state: 'failed' | 'passed') => labels[state];`,
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "the finite key union", missing: "" } }],
+    },
+    {
+      name: "bails out on stringIndex when key alias is block-scoped and not in scope at annotation",
+      code: [
+        TABLE,
+        "export function make() {",
+        "  type State = 'failed' | 'passed';",
+        "  return (state: State) => labels[state];",
+        "}",
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on stringIndex when module-level type alias is shadowed by a different inner alias",
+      code: [
+        "type State = 'other' | 'another';",
+        TABLE,
+        "export function make() {",
+        "  type State = 'failed' | 'passed';",
+        "  return (state: State) => labels[state];",
+        "}",
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on stringIndex when key alias is generic",
+      code: [
+        "type WithFallback<K extends string> = K | 'passed';",
+        TABLE,
+        "export const label = (state: WithFallback<'failed'>) => labels[state];",
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "WithFallback", missing: "" } }],
+    },
+    {
+      name: "bails out on string index signature when Record is shadowed",
+      code: [
+        "type Record<K, V> = { [key: string]: V };",
+        DOMAIN,
+        "const labels: { [key: string]: string } = { failed: 'red', passed: 'green' };",
+        LOOKUP,
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on readonly string index signature when Readonly is shadowed",
+      code: [
+        "type Readonly<T> = { custom: T };",
+        DOMAIN,
+        "const labels: { readonly [key: string]: string } = { failed: 'red', passed: 'green' };",
+        LOOKUP,
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on string index signature with a custom key type alias",
+      code: [
+        "type Key = string;",
+        DOMAIN,
+        "const labels: { [key: Key]: string } = { failed: 'red', passed: 'green' };",
+        LOOKUP,
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on stringIndex when comments exist inside the type annotation",
+      code: `${DOMAIN} const labels: Record</* key */ string, string> = { failed: 'red', passed: 'green' }; ${LOOKUP}`,
+      output: null,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "flags module-level Partial<Record<Union, V>> lookup tables with missing keys without fixing",
+      code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red' }; export const run = (state: State) => labels[state];`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: ' Add explicit entries (such as `undefined` or `null`) for "passed".' } }],
+    },
+    {
+      name: "flags exported Partial<Record<Union, V>> lookup tables even without local reads",
+      code: `${DOMAIN} export const labels: Partial<Record<State, string>> = { failed: 'red' };`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: ' Add explicit entries (such as `undefined` or `null`) for "passed".' } }],
+    },
+    {
+      name: "flags Readonly<Partial<Record<Union, V>>> lookup tables without fixing when exported",
+      code: `${DOMAIN} export const labels: Readonly<Partial<Record<State, string>>> = { failed: 'red', passed: 'green' };`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on re-exported Partial<Record<Union, V>>",
+      code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red', passed: 'green' }; export { labels };`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on default-exported Partial<Record<Union, V>>",
+      code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red', passed: 'green' }; export default labels;`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on Partial<Record<Union, V>> when an initializer property is undefined",
+      code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red', passed: undefined }; ${LOOKUP}`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on Partial<Record<Union, V>> when an initializer value type permits undefined",
+      code: `${DOMAIN} declare const maybe: string | undefined; const labels: Partial<Record<State, string>> = { failed: 'red', passed: maybe }; ${LOOKUP}`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on Partial<Record<Union, V>> when typeof TABLE is referenced",
+      code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red', passed: 'green' }; export type Labels = typeof labels;`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on Partial<Record<Union, V>> when typeof TABLE member is referenced",
+      code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red', passed: 'green' }; export type FailedLabel = typeof labels.failed;`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on Partial<Record<Union, V>> when a local alias mutates or deletes a key",
+      code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red', passed: 'green' }; const alias = labels; export function drop() { delete alias.failed; }`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on Partial<Record<Union, V>> when a local alias is reassigned",
+      code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red', passed: 'green' }; let current = labels; export function reset() { current = { failed: 'orange' }; return current; }`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on Partial<Record<Union, V>> when an unannotated local alias is exported",
+      code: `${DOMAIN} const labels: Partial<Record<State, string>> = { failed: 'red', passed: 'green' }; export const alias = labels;`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on Readonly<Partial<Record<Union, V>>> when Readonly is shadowed",
+      code: `type Readonly<T> = { [K in keyof T]?: T[K] }; ${DOMAIN} const labels: Readonly<Partial<Record<State, string>>> = { failed: 'red', passed: 'green' }; ${LOOKUP}`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "bails out on Partial<Record<Union, V>> when comments exist inside the type annotation",
+      code: `${DOMAIN} const labels: Partial</* keep */ Record<State, string>> = { failed: 'red', passed: 'green' }; ${LOOKUP}`,
+      output: null,
+      errors: [{ messageId: "partial", data: { domain: "State", missing: "" } }],
+    },
   ],
 }));
+
+it("declares safe autofix metadata and executes the documented examples", async () => {
+  expect(RULES["prefer-total-union-record"].documentation.autofix).toBe("safe");
+  await expect(verifyRuleExamples(RULES["prefer-total-union-record"])).resolves.toBeGreaterThan(0);
+});
