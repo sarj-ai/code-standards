@@ -713,15 +713,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: 'packages/**/uv.lock'
       - if: needs.changes.outputs.reviewed-wheels != 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: 'npm'
-          cache-dependency-path: packages/typescript/package-lock.json
-      - name: Remove group and other write access from the preinstalled Node
-        if: needs.changes.outputs.reviewed-wheels != 'true'
-        run: bash ../../.github/scripts/ci-restrict-node.sh
-      - if: needs.changes.outputs.reviewed-wheels != 'true'
         run: uv python install 3.14 3.15
       - if: needs.changes.outputs.reviewed-wheels != 'true'
         run: uv sync --locked --dev
@@ -735,6 +726,15 @@ jobs:
           WHEEL_PLAN_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           WHEEL_PLAN_EVENT: ${{ needs.changes.outputs.test-event }}
         run: bash ../../.github/scripts/ci-wheel-plan.sh
+      - if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: 'npm'
+          cache-dependency-path: packages/typescript/package-lock.json
+      - name: Remove group and other write access from the preinstalled Node
+        if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
+        run: bash ../../.github/scripts/ci-restrict-node.sh
       - if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
         run: npm --prefix ../typescript ci --ignore-scripts --no-audit --no-fund
       - name: Build the plugin for native Oxlint integration tests
