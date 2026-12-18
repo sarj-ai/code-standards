@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ba3a284c9a806b5d8c0d24a455e760855f12e00a2f2d4db14b09080ffd05b0b4",
+  "catalogSha256": "1d586ff9f28492c7a92e2d6c9533aec41b48b8d0a917972fd13dfd88a1181518",
   "cliSha256": "84f7bc2141e55fc8286bcbecd38738a3acdfbda2a91e52dc2d5ad71849380503",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -23904,7 +23904,12 @@
               "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/greet.py",
+              "source": "def greet(name: str) -> str:\n    return f\"Hello, {name}\"\n"
+            }
+          ],
           "focusPath": "app/greet.py",
           "id": "future-annotations-in-py314-project",
           "outcome": "reject",

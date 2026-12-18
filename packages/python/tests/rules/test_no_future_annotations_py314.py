@@ -4,6 +4,8 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_future_annotations_py314 import NoFutureAnnotationsPy314
 
@@ -13,7 +15,16 @@ if TYPE_CHECKING:
 
 
 _RULE = NoFutureAnnotationsPy314.id
+_PYPROJECT_314 = '[project]\nname = "demo"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
 _SOURCE = "from __future__ import annotations\n\ndef add(a: int, b: int) -> int:\n    return a + b\n"
+
+
+@pytest.fixture
+def py314_module(tmp_path: Path) -> Path:
+    (tmp_path / "pyproject.toml").write_text(_PYPROJECT_314, encoding="utf-8")
+    target = tmp_path / "pkg" / "mod.py"
+    target.parent.mkdir(parents=True)
+    return target
 
 
 def test_documented_examples() -> None:
@@ -71,10 +82,7 @@ def test_skips_when_no_pyproject_or_suppressed_or_generated(tmp_path: Path) -> N
     standalone.write_text(_SOURCE, encoding="utf-8")
     assert analyze([_RULE], [standalone]) == []
 
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "demo"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
+    (tmp_path / "pyproject.toml").write_text(_PYPROJECT_314, encoding="utf-8")
     suppressed = tmp_path / "suppressed.py"
     suppressed.write_text(
         "from __future__ import annotations  # sarj-noqa: SARJ714 -- intentional stringified annotations\n",
@@ -89,3 +97,265 @@ def test_skips_when_no_pyproject_or_suppressed_or_generated(tmp_path: Path) -> N
     clean = tmp_path / "clean.py"
     clean.write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
     assert analyze([_RULE], [clean]) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "from __future__ import annotations\n\n\ndef greet(name: str) -> str:\n    return f'Hello, {name}'\n",
+            "\n\ndef greet(name: str) -> str:\n    return f'Hello, {name}'\n",
+            id="public-example-builtins",
+        ),
+        pytest.param(
+            (
+                "from __future__ import annotations\n\nfrom pathlib import Path\n\n"
+                "def read_name(path: Path) -> str:\n    return path.name\n"
+            ),
+            "\nfrom pathlib import Path\n\ndef read_name(path: Path) -> str:\n    return path.name\n",
+            id="earlier-top-level-import",
+        ),
+        pytest.param(
+            (
+                "from __future__ import annotations\n\nclass Record:\n    value: int\n\n"
+                "type Pair = tuple[Record, str]\n\n"
+                "def inspect_pair(pair: Pair) -> Record:\n    return pair[0]\n"
+            ),
+            (
+                "\nclass Record:\n    value: int\n\n"
+                "type Pair = tuple[Record, str]\n\n"
+                "def inspect_pair(pair: Pair) -> Record:\n    return pair[0]\n"
+            ),
+            id="earlier-class-and-type-alias",
+        ),
+        pytest.param(
+            (
+                '"""Module docstring."""\nfrom __future__ import annotations\n'
+                '"trailing string expression"\n\nCOUNT: int = 1\n'
+            ),
+            '"""Module docstring."""\n"trailing string expression"\n\nCOUNT: int = 1\n',
+            id="existing-module-docstring-preserved",
+        ),
+        pytest.param(
+            (
+                "#!/usr/bin/env python3\n# Header note.\nfrom __future__ import annotations\n\n"
+                "def add(a: int, b: int) -> int:\n    return a + b\n"
+            ),
+            "#!/usr/bin/env python3\n# Header note.\n\ndef add(a: int, b: int) -> int:\n    return a + b\n",
+            id="leading-shebang-and-comment",
+        ),
+        pytest.param(
+            "from __future__ import annotations\r\n\r\ndef add(a: int, b: int) -> int:\r\n    return a + b\r\n",
+            "\r\ndef add(a: int, b: int) -> int:\r\n    return a + b\r\n",
+            id="crlf-preserved",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nfrom __future__ import annotations\n\nVALUE: int = 1\n",
+            "\nVALUE: int = 1\n",
+            id="multiple-future-imports",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n",
+            "",
+            id="single-line-file-with-newline",
+        ),
+        pytest.param(
+            "from __future__ import annotations",
+            "",
+            id="single-line-file-without-newline",
+        ),
+    ],
+)
+def test_autofix_deletes_safe_future_annotations(py314_module: Path, source: str, expected: str) -> None:
+    py314_module.write_text(source, encoding="utf-8", newline="")
+    findings = analyze([_RULE], [py314_module])
+    assert len(findings) == 1
+    assert findings[0].code == "SARJ714"
+    fixed = fix_source(py314_module, source, rule_ids=[_RULE])
+    assert fixed == expected
+    assert fix_source(py314_module, fixed, rule_ids=[_RULE]) == fixed
+    assert fix_source(py314_module, source, rule_ids=[]) == source
+    py314_module.write_text(fixed, encoding="utf-8", newline="")
+    assert analyze([_RULE], [py314_module]) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "from __future__ import (\n    annotations,\n)\n\nx: int = 1\n",
+            id="multiline-parenthesized",
+        ),
+        pytest.param(
+            "from __future__ import \\\n    annotations\n\nx: int = 1\n",
+            id="multiline-backslash",
+        ),
+        pytest.param(
+            "from __future__ import generator_stop, annotations\n\nx: int = 1\n",
+            id="multiple-aliases",
+        ),
+        pytest.param(
+            "from __future__ import annotations as annot\n\nx: int = 1\n",
+            id="aliased-future-import",
+        ),
+        pytest.param(
+            "from __future__ import annotations; x: int = 1\n",
+            id="semicolon-neighbor-after",
+        ),
+        pytest.param(
+            '"""doc"""; from __future__ import annotations\n\nx: int = 1\n',
+            id="semicolon-neighbor-before",
+        ),
+        pytest.param(
+            "from __future__ import annotations;\n\nx: int = 1\n",
+            id="trailing-semicolon",
+        ),
+        pytest.param(
+            "from __future__ import annotations  # keep this comment\n\nx: int = 1\n",
+            id="comment-on-same-line",
+        ),
+        pytest.param(
+            (
+                "from __future__ import annotations\nfrom typing import TYPE_CHECKING\n\n"
+                "if TYPE_CHECKING:\n    from pathlib import Path\n\nx: int = 1\n"
+            ),
+            id="if-type-checking-direct",
+        ),
+        pytest.param(
+            (
+                "from __future__ import annotations\nimport typing\n\n"
+                "if typing.TYPE_CHECKING:\n    from pathlib import Path\n\nx: int = 1\n"
+            ),
+            id="if-typing-attribute-type-checking",
+        ),
+        pytest.param(
+            (
+                "from __future__ import annotations\nfrom typing import TYPE_CHECKING as TC\n\n"
+                "if TC:\n    from pathlib import Path\n\nx: int = 1\n"
+            ),
+            id="if-aliased-type-checking",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\nFLAG = annotations\n",
+            id="annotations-referenced-as-name",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\ndef f(x: int) -> int:\n    return x\n\nMETA = f.__annotations__\n",
+            id="dunder-annotations-attribute",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\ndef f(x: int) -> int:\n    return x\n\n"
+            'META = getattr(f, "__annotations__")\n',
+            id="dunder-annotations-string",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nfrom typing import get_type_hints\n\n"
+            "def f(x: int) -> int:\n    return x\n\nHINTS = get_type_hints(f)\n",
+            id="get-type-hints",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nimport inspect\n\n"
+            "def f(x: int) -> int:\n    return x\n\nANN = inspect.get_annotations(f)\n",
+            id="get-annotations",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nimport annotationlib\n\nx: int = 1\n",
+            id="annotationlib-import",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nfrom annotationlib import Format\n\nx: int = 1\n",
+            id="annotationlib-from-import",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\ndef use(item: Widget) -> None:\n    pass\n\nclass Widget:\n    pass\n",
+            id="forward-ref-in-arg",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\ndef make() -> Widget:\n    return Widget()\n\nclass Widget:\n    pass\n",
+            id="forward-ref-in-return",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\nCURRENT: Widget\n\nclass Widget:\n    pass\n",
+            id="forward-ref-in-annassign",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\nclass Node:\n    parent: Node | None = None\n",
+            id="self-referential-class-attr",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\nclass Node:\n    def self_ref(self) -> Node:\n        return self\n",
+            id="self-referential-class-method",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\nclass Box:\n    int = 1\n    value: int\n",
+            id="class-body-shadows-builtin",
+        ),
+        pytest.param(
+            (
+                "from __future__ import annotations\nfrom datetime import date\n\n"
+                "class Event:\n    date: date | None = None\n    other: date | None = None\n"
+            ),
+            id="class-body-shadows-top-level-import",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\nFLAG = True\nif FLAG:\n    from pathlib import Path\n\n"
+            "def read(path: Path) -> str:\n    return path.name\n",
+            id="conditionally-bound-type",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\nAlias: type\n\ndef use(x: Alias) -> None:\n    pass\n",
+            id="unassigned-annassign-not-bound",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nfrom pathlib import Path\ndel Path\n\n"
+            "def read(path: Path) -> str:\n    return path.name\n",
+            id="deleted-top-level-binding",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nfrom helpers import *\n\ndef add(a: int) -> int:\n    return a\n",
+            id="wildcard-import-may-shadow-builtin",
+        ),
+        pytest.param(
+            'from __future__ import annotations\n"not a module docstring"\n\nx: int = 1\n',
+            id="docstring-promotion-guard",
+        ),
+    ],
+)
+def test_autofix_bails_out_while_keeping_diagnostic(py314_module: Path, source: str) -> None:
+    py314_module.write_text(source, encoding="utf-8", newline="")
+    findings = analyze([_RULE], [py314_module])
+    assert len(findings) == 1
+    assert findings[0].code == "SARJ714"
+    assert findings[0].fixes == ()
+    assert fix_source(py314_module, source, rule_ids=[_RULE]) == source
+
+
+def test_suppressed_finding_is_not_rewritten(py314_module: Path) -> None:
+    source = (
+        "from __future__ import annotations  # sarj-noqa: SARJ714 -- keep stringified\n\n"
+        "def add(a: int, b: int) -> int:\n    return a + b\n"
+    )
+    py314_module.write_text(source, encoding="utf-8")
+    assert analyze([_RULE], [py314_module]) == []
+    assert fix_source(py314_module, source, rule_ids=[_RULE]) == source
+
+
+@pytest.mark.parametrize("separator", ["\v", "\f", "\u2028", "\u2029"])
+def test_native_fix_preserves_unicode_physical_line_separators(py314_module: Path, separator: str) -> None:
+    source = (
+        "from __future__ import annotations\n"
+        f"SENTINEL = 'a{separator}b'\n"
+        "def add(a: int, b: int) -> int:\n    return a + b\n"
+    )
+    expected = f"SENTINEL = 'a{separator}b'\ndef add(a: int, b: int) -> int:\n    return a + b\n"
+    py314_module.write_text(source, encoding="utf-8", newline="")
+    (finding,) = NoFutureAnnotationsPy314().check(py314_module, source)
+    assert apply_fixes(source, finding.fixes) == expected
+    assert fix_source(py314_module, source, rule_ids=[_RULE]) == source
+
+
+def test_native_fix_preserves_bare_cr_line_ending(py314_module: Path) -> None:
+    source = "from __future__ import annotations\rdef add(a: int, b: int) -> int:\r    return a + b\r"
+    expected = "def add(a: int, b: int) -> int:\r    return a + b\r"
+    (finding,) = NoFutureAnnotationsPy314().check(py314_module, source)
+    assert apply_fixes(source, finding.fixes) == expected
