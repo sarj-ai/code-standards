@@ -9,6 +9,13 @@ run_check() {
   printf '%s: %ss (exit %s)\n' "$label" "$((SECONDS - started))" "$result" >>"$GITHUB_STEP_SUMMARY"
   return "$result"
 }
+if [[ "${STATIC_EVENT:-}" == pull_request && "${STATIC_BASE:-}" =~ ^[0-9a-f]{40}$ ]]; then
+  changed=$(git diff --no-renames --name-only "$STATIC_BASE" HEAD --)
+  if [[ -n "$changed" ]] && ! grep -qvE '^packages/(python|sql|iac|typescript)/(src|tests)/.+\.(py|ts|json|md)$' <<<"$changed"; then
+    echo 'Standards lint, type and shell checks: skipped; only rule package sources changed, and their package jobs check them' >>"$GITHUB_STEP_SUMMARY"
+    exit 0
+  fi
+fi
 run_check Ruff uv run ruff check src/ tests/ &
 ruff_pid=$!
 run_check 'Ruff release helpers' uv run ruff check ../../.github/scripts/*.py &

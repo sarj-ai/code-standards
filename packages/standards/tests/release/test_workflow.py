@@ -365,7 +365,9 @@ def test_maintenance_publication_keeps_fresh_build_and_prevents_sibling_publicat
 def test_python_release_runs_the_complete_ci_suite_before_building() -> None:
     release_test = _run("release.yml", "build-python", "Test the complete Python linter suite")
     ci_commands = [step.get("run") for step in _steps("ci.yml", "python")]
-    assert 'bash ../../.github/scripts/ci-python-tests.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"' in ci_commands
+    assert 'bash ../../.github/scripts/ci-python-checks.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"' in ci_commands
+    checks = (REPO_ROOT / ".github/scripts/ci-python-checks.sh").read_text(encoding="utf-8").splitlines()
+    assert 'bash ../../.github/scripts/ci-python-tests.sh "$@" || status=$?' in checks
     selector = (REPO_ROOT / ".github/scripts/ci-python-tests.sh").read_text(encoding="utf-8").splitlines()
     assert f"  exec {release_test}" in selector
     release_commands = [step.get("run") for step in _steps("release.yml", "build-python")]
