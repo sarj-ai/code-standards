@@ -4,12 +4,15 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import partial
+import multiprocessing
 import os
 from pathlib import Path
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- latest updates execute a fixed uvx argv.
 from types import MappingProxyType
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING, Self, TypeGuard
+import weakref
 
 from ._meta import __version__ as __version__
 from .libs.adoption import launcher
@@ -78,6 +81,9 @@ from .libs.typed_containers import is_object_list, is_object_mapping
 
 
 if TYPE_CHECKING:
+    from multiprocessing.connection import Connection
+    from multiprocessing.process import BaseProcess
+
     from .libs.adoption.manifest import Manifest, Profile
     from .libs.linting.embedded_sql import EmbeddedSQLPass
     from .libs.linting.runner import GroupedPaths
@@ -399,7 +405,6 @@ class Standards:
             selected_groups = group_paths(active_selected, policy=selection_policy)
         except (OSError, TypeError, ValueError) as exc:
             return _failed_analysis(self.root, "invalid-input", str(exc))
-        react_doctor_full_scan = _react_doctor_full_scan(adopted, paths, staged=staged)
 
         def native_analysis() -> tuple[ToolReport, ...]:
             native = analyze_paths(
@@ -422,19 +427,21 @@ class Standards:
             prepared = _prepared_reports(self.root, adopted, prepared_devops, prepared_targets, trust=normalized_trust)
             return (*native.tools, *prepared)
 
-        def base_analysis(files: frozenset[str]) -> AnalysisReport | None:
-            blobs = diagnostic_baseline.base_sources(self.root, sorted(files), staged=staged)
-            if not blobs:
-                return None
-            return analyze_paths(
-                sorted(blobs),
+        base_analysis = _BaseAnalysis.start(
+            self.root,
+            partial(
+                analyze_paths,
                 root=self.root,
                 policy=selection_policy,
                 rule_selection=rule_selection,
                 use_guard_contracts=normalized_mode in _POLICY_OR_OBSERVE_MODES,
                 module_summaries=adopted is not None and adopted.terraform_module_summaries,
-                revision={(self.root / path).resolve(): raw for path, raw in blobs.items()},
-            )
+            ),
+            selected_groups.python,
+            staged=staged,
+            parallel=jobs > 1,
+            baselined=bool(baseline_budget.counts),
+        ).report
 
         coverage = _selection_coverage(
             self.root, selected, active_selected, selected_groups, rule_selection, upstream_rules=upstream_rules
@@ -485,7 +492,7 @@ class Standards:
                 include_react_doctor=include_react_doctor,
                 react_doctor_triggered=react_doctor_triggered,
                 staged=staged,
-                react_doctor_full_scan=react_doctor_full_scan,
+                react_doctor_full_scan=_react_doctor_full_scan(adopted, paths, staged=staged),
                 pass_on_unpruned_suppressions=pass_on_unpruned_suppressions,
                 python_type_check=python_type_check,
                 typescript=typescript,
@@ -922,6 +929,78 @@ def _with_shell_format_severity(
         for tool in report.tools
     )
     return report_from_tools(report.root, tools, coverage=report.coverage)
+
+
+def _revision_report(
+    analysis: Callable[..., AnalysisReport], root: Path, blobs: Mapping[str, bytes]
+) -> AnalysisReport:
+    return analysis(sorted(blobs), revision={(root / path).resolve(): raw for path, raw in blobs.items()})
+
+
+def _send_revision_report(
+    sender: Connection, analysis: Callable[..., AnalysisReport], root: Path, blobs: Mapping[str, bytes]
+) -> None:
+    sender.send(_revision_report(analysis, root, blobs))
+
+
+@dataclass(frozen=True, slots=True, weakref_slot=True)
+class _Speculation:
+    blobs: Mapping[str, bytes]
+    process: BaseProcess
+    receive: Callable[[], object]
+
+    @classmethod
+    def start(
+        cls, root: Path, analysis: Callable[..., AnalysisReport], blobs: Mapping[str, bytes]
+    ) -> Self:
+        context = multiprocessing.get_context("spawn")
+        receiver, sender = context.Pipe(duplex=False)
+        process = context.Process(target=_send_revision_report, args=(sender, analysis, root, blobs), daemon=True)
+        process.start()
+        sender.close()
+        speculation = cls(blobs, process, receiver.recv)
+        weakref.finalize(speculation, process.terminate)
+        return speculation
+
+    def take(self, blobs: Mapping[str, bytes]) -> AnalysisReport | None:
+        try:
+            report = self.receive() if blobs == self.blobs else None
+        except EOFError:
+            return None
+        finally:
+            self.process.terminate()
+        return report if isinstance(report, AnalysisReport) else None
+
+
+@dataclass(frozen=True, slots=True)
+class _BaseAnalysis:
+    root: Path
+    analysis: Callable[..., AnalysisReport]
+    staged: bool
+    speculation: _Speculation | None
+
+    @classmethod
+    def start(
+        cls,
+        root: Path,
+        analysis: Callable[..., AnalysisReport],
+        python_files: Sequence[str],
+        *,
+        staged: bool,
+        parallel: bool,
+        baselined: bool,
+    ) -> Self:
+        relative = (Path(path).relative_to(root) for path in python_files)
+        sources = sorted(path.as_posix() for path in relative if "tests" not in path.parts)
+        blobs = diagnostic_baseline.base_sources(root, sources, staged=staged) if parallel and baselined else {}
+        return cls(root, analysis, staged, _Speculation.start(root, analysis, blobs) if blobs else None)
+
+    def report(self, files: frozenset[str]) -> AnalysisReport | None:
+        blobs = diagnostic_baseline.base_sources(self.root, sorted(files), staged=self.staged)
+        if not blobs:
+            return None
+        speculated = self.speculation.take(blobs) if self.speculation is not None else None
+        return speculated if speculated is not None else _revision_report(self.analysis, self.root, blobs)
 
 
 def _without_baselined_diagnostics(
