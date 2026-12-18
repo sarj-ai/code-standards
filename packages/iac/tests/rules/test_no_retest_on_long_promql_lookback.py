@@ -58,3 +58,75 @@ def test_reports_a_fast_evaluation_interval() -> None:
 )
 def test_accepts_conditions_cloud_monitoring_allows(query: str, settings: str) -> None:
     assert _lines(_policy(query, settings)) == []
+
+
+def _alert_map(forecast: str, *, interval: str = '"60s"') -> str:
+    return (
+        'locals {\n  volume = "disk_utilization{pvc=\\"data\\"}"\n  disk_alerts = {\n'
+        '    Floor = {\n      query    = "min_over_time(${local.volume}[1h]) > 0.75"\n      duration = "600s"\n    }\n'
+        f"    Forecast = {{\n{forecast}    }}\n  }}\n}}\n"
+    ) + _policy(
+        "each.value.query",
+        f"      duration            = each.value.duration\n      evaluation_interval = {interval}\n",
+        header="  for_each = local.disk_alerts\n",
+    )
+
+
+_FORECAST = '      query    = "predict_linear(${local.volume}[7d], 14 * 86400) > 0.9"\n'
+
+
+@pytest.mark.parametrize(
+    ("forecast", "interval"),
+    [
+        pytest.param(f'{_FORECAST}      duration = "3600s"\n', '"60s"', id="retest-and-fast-interval"),
+        pytest.param(f"{_FORECAST}      duration = null\n", '"60s"', id="fast-interval"),
+        pytest.param(f'{_FORECAST}      duration = "1h"\n', '"300s"', id="retest"),
+        pytest.param(
+            f'      duration = "3600s"\n{_FORECAST}',
+            'strcontains(each.value.query, "[7d]") ? "300s" : "60s"',
+            id="unknown-interval-keeps-retest",
+        ),
+        pytest.param(
+            '      query    = "predict_linear(${local.volume}[1w], 1) > 0.9"\n      duration = null\n',
+            '"60s"',
+            id="week-unit",
+        ),
+    ],
+)
+def test_reports_the_member_that_a_for_each_condition_reads(forecast: str, interval: str) -> None:
+    source = _alert_map(forecast, interval=interval)
+    assert _lines(source) == [source.count("\n", 0, source.index("condition_prometheus")) + 1]
+
+
+@pytest.mark.parametrize(
+    ("forecast", "interval"),
+    [
+        pytest.param(f"{_FORECAST}      duration = null\n", '"300s"', id="null-retest"),
+        pytest.param(f'{_FORECAST}      duration = "0s"\n', '"600s"', id="zero-retest"),
+        pytest.param(
+            f"{_FORECAST}      duration = null\n",
+            'strcontains(each.value.query, "[7d]") ? "300s" : "60s"',
+            id="unknown-interval",
+        ),
+        pytest.param(
+            '      query    = "predict_linear(${local.volume}[25h], 1) > 0.9"\n      duration = "3600s"\n',
+            '"60s"',
+            id="exactly-25-hours",
+        ),
+        pytest.param(
+            '      query    = "max(${local.volume}) > 0.9"\n      note     = "[7d]"\n      duration = "3600s"\n',
+            '"60s"',
+            id="range-in-unrelated-field",
+        ),
+        pytest.param(f"{_FORECAST}      duration = var.retest\n", '"300s"', id="unresolved-retest"),
+    ],
+)
+def test_accepts_for_each_members_cloud_monitoring_allows(forecast: str, interval: str) -> None:
+    assert _lines(_alert_map(forecast, interval=interval)) == []
+
+
+def test_does_not_bind_members_of_an_unresolved_collection() -> None:
+    source = _alert_map(f'{_FORECAST}      duration = "3600s"\n').replace(
+        "for_each = local.disk_alerts", "for_each = merge(local.disk_alerts, var.extra)"
+    )
+    assert _lines(source) == []
