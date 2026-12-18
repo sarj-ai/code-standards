@@ -22,6 +22,9 @@ TESTER.run("no-erased-zod-literal-union", rule, typed({
     { name: "root primitive parse is a boundary check", code: LOCALE + "declare const locale: Locale; z.string().parse(locale);" },
     { name: "tests may parse fixtures loosely", filename: "rule.test.ts", code: ERASED_EXAMPLE },
     { name: "generated code is owned by its generator", code: "// @generated\n" + ERASED_EXAMPLE },
+    { name: "open domain keeps known literals beside a branded string", code: CLIENT + 'const Open = z.union([LocaleSchema, z.string().brand<"UnknownLocale">()]); const Schema = z.object({ id: z.string(), locale: Open.optional(), module: z.string() }); export async function load() { return Schema.parse(await client.getRule()); }' },
+    { name: "open domain in arrays and nullable fields", code: LOCALE + 'const Open = z.union([LocaleSchema, z.string().brand<"UnknownLocale">()]); const Schema = z.object({ locales: z.array(Open), primary: Open.nullish() }); declare const row: { locales: Locale[]; primary?: Locale | null }; Schema.parse(row);' },
+    { name: "unknown value replaced by a fallback", code: LOCALE + 'const Schema = z.object({ locale: LocaleSchema.nullable().catch(null) }); declare const row: { locale: Locale | null }; Schema.parse(row);' },
     { name: "non-zod parse API", code: LOCALE + 'const Parser = { parse(row: { locale: Locale }) { return { locale: String(row.locale) }; } }; declare const row: { locale: Locale }; Parser.parse(row);' },
   ],
   invalid: [
@@ -31,6 +34,7 @@ TESTER.run("no-erased-zod-literal-union", rule, typed({
     { name: "array of records", code: LOCALE + "const Schema = z.array(z.object({ locale: z.string() })); declare const rows: { locale: Locale }[]; Schema.parse(rows);", output: null, errors: [error("[].locale")] },
     { name: "nested record", code: LOCALE + "const Schema = z.object({ settings: z.object({ locale: z.string() }) }); declare const row: { settings: { locale: Locale } }; Schema.parse(row);", output: null, errors: [error("settings.locale")] },
     { name: "loose object with catchall", code: LOCALE + "const Schema = z.object({ locale: z.string() }).catchall(z.unknown()); declare const row: { locale: Locale }; Schema.parse(row);", output: null, errors: [error("locale")] },
+    { name: "union with a plain string still decodes to string", code: LOCALE + "const Schema = z.object({ locale: z.union([LocaleSchema, z.string()]) }); declare const row: { locale: Locale }; Schema.parse(row);", output: null, errors: [error("locale")] },
     { name: "one report per schema field in a file", code: CLIENT + "const RuleSchema = z.object({ locale: z.string() }); export async function a() { return RuleSchema.parse(await client.getRule()); } export async function b() { return RuleSchema.parse(await client.getRule()); }", output: null, errors: [error("locale")] },
   ],
 }));

@@ -88,7 +88,7 @@ _FUNCTION_BOUND_PROVIDERS = frozenset(
     for module in ("fastapi", "fastapi.param_functions", "fastapi.params")
     for name in ("Query", "Path", "Body", "Header", "Cookie", "Form", "File")
 )
-_FUNCTION_DOMAIN_TOKENS = frozenset(
+_FUNCTION_DURATION_TOKENS = frozenset(
     {
         "seconds",
         "secs",
@@ -107,15 +107,9 @@ _FUNCTION_DOMAIN_TOKENS = frozenset(
         "expiration",
         "age",
         "delay",
-        "retries",
-        "attempts",
-        "count",
-        "limit",
-        "size",
-        "length",
-        "offset",
     }
 )
+_FUNCTION_COUNT_TOKENS = frozenset({"retries", "attempts", "count", "limit", "size", "length", "offset"})
 _INSTANT_TOKENS = frozenset(
     {
         "created",
@@ -243,7 +237,7 @@ class PreferTypedSettingsField(ProjectRule):
             "An unbounded float on a dataclass, NamedTuple or TypedDict receives a warning for an unambiguous magnitude suffix such as ms or seconds. Names identifying an instant, a duration role or a signed value keep their existing treatment.",
             "Safe rewrites require a reachable standard Pydantic type and a matching gt=0 or ge=0 bound. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
             "Outside Pydantic a NonNegativeInt annotation is not enforced at run time: on a dataclass, NamedTuple or TypedDict it documents the domain and lets a later Pydantic boundary reuse it. Converting those records to Pydantic dataclasses is not suggested.",
-            "Bare integer function parameters and returns receive warning-only domain advice when name parts denote a duration, lifetime, expiry, timeout, retry count or size. Existing bounds (including native FastAPI parameter bounds), nominal types, protocol literals and negative parameter defaults are retained. Collected pytest test functions retain primitive annotations so invalid-value parametrizations remain expressible. Function annotations document the domain without adding runtime validation; no automatic fix selects a sign or unit.",
+            "Bare integer function parameters and returns receive warning-only domain advice when name parts denote a duration, lifetime, expiry, timeout, retry count or size. Duration names are offered timedelta; count, size and offset names such as length are offered only an integer domain, not timedelta. Existing bounds (including native FastAPI parameter bounds), nominal types, protocol literals and negative parameter defaults are retained. Collected pytest test functions retain primitive annotations so invalid-value parametrizations remain expressible. Function annotations document the domain without adding runtime validation; no automatic fix selects a sign or unit.",
             "Source-proven BaseSettings and BaseModel fields are checked, including source-visible local inheritance and standard import aliases. Existing constrained types, explicit signed bounds, named aliases whose Annotated metadata declares a bound (Field gt/ge/lt/le or annotated_types bounds, resolved through local, imported, type-statement and plain-assignment aliases under Optional and unions), private attributes, model_config and ClassVar/Final metadata remain valid. Integer fields named as identifiers (an id token) receive no numeric-domain advice.",
             "Raw numeric fields request an explicit valid domain. Exact zero bounds prefer the matching standard constrained type; a stronger positive lower bound already declares the domain and is not reported. Count/length/size/attempt/page/limit name tokens together with an exact zero default suggest a nonnegative domain; a positive default alone never proves a strictly positive minimum. An unchanged guard-and-return synchronous after-validator with proven classmethod binding can refine that guidance only on a direct native model with no other field/model validators or class-construction/schema override; inherited or transformed contracts retain generic advice. This heuristic is warning-only and a signed domain remains a deliberate option.",
             "Source-proven stdlib dataclasses and NamedTuple classes also receive the token-default warning on fields with a choice-like final name segment.",
@@ -515,8 +509,10 @@ def _function_domain(
     facts: AnnotationOrigins,
     code: str,
 ) -> Iterator[Diagnostic]:
+    tokens = name.lower().split("_")
+    duration = not _FUNCTION_DURATION_TOKENS.isdisjoint(tokens)
     if (
-        _FUNCTION_DOMAIN_TOKENS.isdisjoint(name.lower().split("_"))
+        (not duration and _FUNCTION_COUNT_TOKENS.isdisjoint(tokens))
         or _identifier_name(name)
         or facts.context.suppressions.is_suppressed(owner.lineno, code)
     ):
@@ -535,7 +531,9 @@ def _function_domain(
         owner.lineno,
         owner.col_offset + 1,
         code,
-        f"Declare `{name}` with PositiveInt, NonNegativeInt or timedelta for a duration; retain an explicit signed domain when negatives are valid. Function annotations do not add runtime validation.",
+        f"Declare `{name}` with PositiveInt, NonNegativeInt or timedelta for a duration; retain an explicit signed domain when negatives are valid. Function annotations do not add runtime validation."
+        if duration
+        else f"Declare `{name}` with NonNegativeInt, or PositiveInt when zero is invalid; retain an explicit signed domain when negatives are valid. Function annotations do not add runtime validation.",
         severity=Severity.WARNING,
     )
 

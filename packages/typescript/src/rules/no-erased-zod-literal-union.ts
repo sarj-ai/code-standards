@@ -4,6 +4,8 @@
  * Typed: a parse call's argument type is compared with the schema's output type, property by
  * property through objects and arrays. A plain `string` output where the argument already holds
  * a union of string literals erases a domain the producer declared (usually a generated client).
+ * An open domain (`z.union([Known, z.string().brand<"UnknownValue">()])`) decodes to the known literals plus a
+ * branded string, so its output is a union rather than plain `string` and is not reported.
  */
 
 import type { Symbol as TsSymbol, Type } from "tsrs/sync";
@@ -113,7 +115,7 @@ export default defineRule({
     schema: [],
     messages: {
       erased:
-        "`{{path}}` is decoded as a plain string, but the parsed value already declares the closed domain {{domain}}. Use the matching enum or literal schema so the decoded type keeps that domain.",
+        "`{{path}}` is decoded as a plain string, but the parsed value already declares the closed domain {{domain}}. Use the matching enum or literal schema so the decoded type keeps that domain; for a deliberately open domain, union that schema with a branded string.",
     },
   },
   createOnce(context) {
