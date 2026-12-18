@@ -19,7 +19,7 @@ the focused tests for the change before review; CI owns the full suites:
 `make test-rule RULE=SARJ789` (code or name) runs one rule's tests in seconds (`CONTRACTS=1`
 adds the cross-cutting contracts), and `make calibrate-rule RULE=SARJ789 PLATFORM=../platform`
 compares findings with cached results from `BASE`. `make verify`
-and `Native make verify` are optional diagnostics, not merge gates.
+and `Native make verify` are optional diagnostics and not merge gates.
 
 Do not edit release versions, sibling pins, the bundle, baseline provenance or
 other version-derived files in a feature PR. The `release-stamp` workflow assigns
