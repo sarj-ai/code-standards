@@ -4,6 +4,8 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_read_only_container_parameter import PreferReadOnlyContainerParameter
 
@@ -486,3 +488,251 @@ def test_reports_a_container_passed_to_a_set_field_of_an_imported_class(tmp_path
         encoding="utf-8",
     )
     assert [(finding.path, finding.line) for finding in analyze([_RULE], [judge, words])] == [(judge, 4)]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef first(turns: list[str] | None) -> str | None:\n    return turns[0] if turns else None\n",
+            "from collections.abc import Sequence\n\n\ndef first(turns: Sequence[str] | None) -> str | None:\n    return turns[0] if turns else None\n",
+            id="list-union-none",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\n\n\ndef lookup(key: str, labels: None | dict[str, int]) -> int | None:\n    return labels.get(key) if labels is not None else None\n",
+            "from collections.abc import Mapping\n\n\ndef lookup(key: str, labels: None | Mapping[str, int]) -> int | None:\n    return labels.get(key) if labels is not None else None\n",
+            id="dict-none-left",
+        ),
+        pytest.param(
+            "from collections.abc import Collection\nfrom typing import Optional\n\n\ndef known(name: str, names: Optional[set[str]]) -> bool:\n    return names is not None and name in names\n",
+            "from collections.abc import Collection\nfrom typing import Optional\n\n\ndef known(name: str, names: Optional[Collection[str]]) -> bool:\n    return names is not None and name in names\n",
+            id="set-optional",
+        ),
+        pytest.param(
+            "from typing import Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from typing import Sequence\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="typing-abc-import",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nfrom typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from collections.abc import Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from __future__ import annotations\nfrom typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from collections.abc import Sequence\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="type-checking-with-future-annotations",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nfrom typing import List\n\n\ndef count(items: List[str]) -> int:\n    return len(items)\n\n\ndef append_one(items: List[str]) -> None:\n    items.append('x')\n",
+            "from collections.abc import Sequence\nfrom typing import List\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n\n\ndef append_one(items: List[str]) -> None:\n    items.append('x')\n",
+            id="typing-list-with-retained-import",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nimport typing\n\n\ndef lookup(key: str, labels: typing.Dict[str, str], fallback: typing.Optional[str]) -> str | None:\n    return labels.get(key) or fallback\n",
+            "from collections.abc import Mapping\nimport typing\n\n\ndef lookup(key: str, labels: Mapping[str, str], fallback: typing.Optional[str]) -> str | None:\n    return labels.get(key) or fallback\n",
+            id="qualified-typing-dict-with-retained-module",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\nclass PublicBox:\n    @staticmethod\n    def count(items: list[str]) -> int:\n        return len(items)\n\n    def _count_private(self, items: list[str]) -> int:\n        return len(items)\n",
+            "from collections.abc import Sequence\n\n\nclass PublicBox:\n    @staticmethod\n    def count(items: Sequence[str]) -> int:\n        return len(items)\n\n    def _count_private(self, items: Sequence[str]) -> int:\n        return len(items)\n",
+            id="staticmethod-and-private-method",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nfrom typing import final\n\n\n@final\nclass FinalBox:\n    def count(self, items: list[str]) -> int:\n        return len(items)\n\n\nclass _PrivateBox:\n    def count(self, items: list[str]) -> int:\n        return len(items)\n",
+            "from collections.abc import Sequence\nfrom typing import final\n\n\n@final\nclass FinalBox:\n    def count(self, items: Sequence[str]) -> int:\n        return len(items)\n\n\nclass _PrivateBox:\n    def count(self, items: Sequence[str]) -> int:\n        return len(items)\n",
+            id="final-and-private-class-methods",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\n\n\ndef lookup(\n    key: str,\n    labels: dict[\n        str,  # key\n        int,  # value\n    ],  # trailing\n) -> int | None:\n    return labels.get(key)\n",
+            "from collections.abc import Mapping\n\n\ndef lookup(\n    key: str,\n    labels: Mapping[\n        str,  # key\n        int,  # value\n    ],  # trailing\n) -> int | None:\n    return labels.get(key)\n",
+            id="multiline-annotation-with-outer-comments",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef greet(π: int, items: list[str]) -> int:\n    return π + len(items)\n",
+            "from collections.abc import Sequence\n\n\ndef greet(π: int, items: Sequence[str]) -> int:\n    return π + len(items)\n",
+            id="unicode-prefix-utf8-byte-columns",
+        ),
+        pytest.param(
+            "from collections.abc import Collection, Mapping, Sequence\n\n\ndef summary(items: list[str], labels: dict[str, int], keys: set[str]) -> int:\n    return len(items) + len(labels) + len(keys)\n",
+            "from collections.abc import Collection, Mapping, Sequence\n\n\ndef summary(items: Sequence[str], labels: Mapping[str, int], keys: Collection[str]) -> int:\n    return len(items) + len(labels) + len(keys)\n",
+            id="multiple-findings-in-one-function",
+        ),
+    ],
+)
+def test_autofix_rewrites_safe_container_heads(tmp_path: Path, source: str, expected: str) -> None:
+    path = tmp_path / "app" / "service.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    fixed = fix_source(path, source, rule_ids=[_RULE])
+    assert fixed == expected
+    assert fix_source(path, fixed, rule_ids=[_RULE]) == fixed
+    assert fix_source(path, source, rule_ids=[]) == source
+    path.write_text(fixed, encoding="utf-8")
+    assert analyze([_RULE], [path]) == []
+
+
+def test_autofix_preserves_crlf_and_partial_fixes(tmp_path: Path) -> None:
+    source = (
+        "from collections.abc import Sequence\r\n\r\n\r\n"
+        "def summary(items: list[str], labels: dict[str, int]) -> int:\r\n"
+        "    return len(items) + len(labels)\r\n"
+    )
+    expected = (
+        "from collections.abc import Sequence\r\n\r\n\r\n"
+        "def summary(items: Sequence[str], labels: dict[str, int]) -> int:\r\n"
+        "    return len(items) + len(labels)\r\n"
+    )
+    path = tmp_path / "app" / "crlf.py"
+    fixed = fix_source(path, source, rule_ids=[_RULE])
+    assert fixed == expected
+    assert fix_source(path, fixed, rule_ids=[_RULE]) == fixed
+
+
+def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> None:
+    suppressed = (
+        "from collections.abc import Sequence\n\n\n"
+        "def count(items: list[str]) -> int:  # sarj-noqa: SARJ738\n"
+        "    return len(items)\n"
+    )
+    separated = (
+        "from collections.abc import Sequence\n\n"
+        "SENTINEL = 'a\u2028b'\n\n\n"
+        "def count(items: list[str]) -> int:\n"
+        "    return len(items)\n"
+    )
+    path = tmp_path / "app" / "guarded.py"
+    assert fix_source(path, suppressed, rule_ids=[_RULE]) == suppressed
+    assert fix_source(path, separated, rule_ids=[_RULE]) == separated
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "def count(items: list[str]) -> int:\n    return len(items)\n",
+            id="missing-abc-import",
+        ),
+        pytest.param(
+            "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from collections.abc import Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            id="type-checking-without-future-annotations",
+        ),
+        pytest.param(
+            "def count(items: list[str]) -> int:\n    return len(items)\n\nfrom collections.abc import Sequence\n",
+            id="runtime-import-after-function",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence as Seq\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            id="aliased-abc-import",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nSequence = object\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            id="module-shadowed-abc",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef count(Sequence: int, items: list[str]) -> int:\n    return Sequence + len(items)\n",
+            id="parameter-shadowed-abc",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef count(items: list[str]) -> int:\n    Sequence = len(items)\n    return Sequence\n",
+            id="local-shadowed-abc",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\nclass _Box:\n    Sequence = int\n\n    def count(self, items: list[str]) -> int:\n        return len(items)\n",
+            id="class-scope-shadowed-abc",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef count[Sequence](items: list[str]) -> int:\n    return len(items)\n",
+            id="pep695-function-type-param-shadowed-abc",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\nclass _Box[Sequence]:\n    def count(self, items: list[str]) -> int:\n        return len(items)\n",
+            id="pep695-class-type-param-shadowed-abc",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\nclass PublicBox:\n    def count(self, items: list[str]) -> int:\n        return len(items)\n",
+            id="public-class-method-single-file",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\nclass PublicBox:\n    def __call__(self, items: list[str]) -> int:\n        return len(items)\n",
+            id="dunder-method-on-public-class",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\nclass _Base:\n    def count(self, items: list[str]) -> int:\n        return len(items)\n\n\nclass _Child(_Base):\n    pass\n",
+            id="locally-subclassed-private-class",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef outer() -> int:\n    def inner(items: list[str]) -> int:\n        return len(items)\n    return inner(['a'])\n",
+            id="nested-function",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nfrom typing import List\n\n\ndef count(items: List[str]) -> int:\n    return len(items)\n",
+            id="unused-typing-list-import",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nimport typing\n\n\ndef count(items: typing.List[str]) -> int:\n    return len(items)\n",
+            id="unused-typing-module-import",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nfrom typing import List\n\n\ndef count(first: List[str], second: List[int]) -> int:\n    return len(first) + len(second)\n",
+            id="unused-typing-list-across-multiple-candidates",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nItems = list\n\n\ndef count(items: Items[str]) -> int:\n    return len(items)\n",
+            id="local-container-alias",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items) + len(count.__annotations__)\n",
+            id="dunder-annotations-attribute",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items) + len(getattr(count, '__annotations__'))\n",
+            id="dunder-annotations-getattr",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nfrom typing import get_type_hints\n\n\ndef count(items: list[str]) -> int:\n    return len(items) + len(get_type_hints(count))\n",
+            id="get-type-hints-reference",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nfrom inspect import get_annotations\n\n\ndef count(items: list[str]) -> int:\n    return len(items) + len(get_annotations(count))\n",
+            id="get-annotations-reference",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\nimport inspect\n\n\ndef count(items: list[str]) -> int:\n    return len(items) + len(inspect.signature(count).parameters)\n",
+            id="inspect-signature-reference",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\nimport typing\n\n\ndef lookup(\n    key: str,\n    labels: typing  # keep\n    .Dict[str, str],\n    fallback: typing.Optional[str],\n) -> str | None:\n    return labels.get(key) or fallback\n",
+            id="comment-inside-container-head",
+        ),
+    ],
+)
+def test_autofix_bails_out_while_keeping_diagnostic(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "app" / "bailout.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    findings = analyze([_RULE], [path])
+    assert findings
+    assert all(finding.fixes == () for finding in findings)
+    assert fix_source(path, source, rule_ids=[_RULE]) == source
+
+
+def test_project_analysis_fixes_non_subclassed_public_class_and_skips_subclassed(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")
+    (tmp_path / "app").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
+    base_source = (
+        "from collections.abc import Sequence\n\n\n"
+        "class Subclassed:\n"
+        "    def count(self, items: list[str]) -> int:\n"
+        "        return len(items)\n\n\n"
+        "class Leaf:\n"
+        "    def count(self, items: list[str]) -> int:\n"
+        "        return len(items)\n"
+    )
+    base_path = tmp_path / "app" / "base.py"
+    child_path = tmp_path / "app" / "child.py"
+    base_path.write_text(base_source, encoding="utf-8")
+    child_path.write_text("from app.base import Subclassed\n\n\nclass Child(Subclassed):\n    pass\n", encoding="utf-8")
+    findings = analyze([_RULE], [base_path, child_path])
+    assert len(findings) == 2
+    assert findings[0].fixes == ()
+    assert len(findings[1].fixes) == 1
+    assert "class Leaf:\n    def count(self, items: Sequence[str]) -> int:" in apply_fixes(
+        base_source, findings[1].fixes
+    )

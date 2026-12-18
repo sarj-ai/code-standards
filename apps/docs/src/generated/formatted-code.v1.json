@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "70b7403bce40a626491682847803db6f07f19a1ffa167a3c090fb12f9cc2009b",
+  "catalogSha256": "d9b631a07562da87d9cbc5c981a4d97c6b3148370d389ac35b30573265d03d51",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -34469,6 +34469,41 @@
     },
     "python:prefer-read-only-container-parameter": {
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "turns.py",
+              "source": "from collections.abc import Sequence\n\n\ndef first_caller_turn(turns: Sequence[str] | None) -> str | None:\n    return turns[0] if turns else None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "turns.py",
+          "id": "bound-sequence-fixed",
+          "outcome": "accept",
+          "scenarioId": "bound-sequence-import",
+          "title": "The parameter uses the already-imported Sequence"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "turns.py",
+              "source": "from collections.abc import Sequence\n\n\ndef first_caller_turn(turns: list[str] | None) -> str | None:\n    return turns[0] if turns else None\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "turns.py",
+              "source": "from collections.abc import Sequence\n\n\ndef first_caller_turn(turns: Sequence[str] | None) -> str | None:\n    return turns[0] if turns else None\n"
+            }
+          ],
+          "focusPath": "turns.py",
+          "id": "bound-sequence-import",
+          "outcome": "reject",
+          "scenarioId": "bound-sequence-import",
+          "title": "A list parameter is only read while Sequence is already imported"
+        },
         {
           "expectedCount": 1,
           "files": [
