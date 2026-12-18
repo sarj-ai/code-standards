@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "415a2a3d004740914137204f8fa6b80daa166e4926e3b95532bf04ac35737c56",
+  "catalogSha256": "758493b8646ecc06fbab42fd6aef9138c5628b3e4c6787f002e8053b742e16fa",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -34444,7 +34444,7 @@
           "files": [
             {
               "path": "router.py",
-              "source": "from collections.abc import Mapping\n\n\nclass Router:\n    def __init__(self, routes: list[tuple[str, str]]) -> None:\n        self._routes: Mapping[str, str] = dict(routes)\n\n    def target(self, path: str) -> str | None:\n        return self._routes.get(path)\n"
+              "source": "from collections.abc import Mapping\n\n\nclass Router:\n    def __init__(self, routes: Mapping[str, str]) -> None:\n        self._routes: Mapping[str, str] = dict(routes)\n\n    def target(self, path: str) -> str | None:\n        return self._routes.get(path)\n"
             }
           ],
           "fixedFiles": [],
@@ -34459,10 +34459,15 @@
           "files": [
             {
               "path": "router.py",
-              "source": "class Router:\n    def __init__(self, routes: list[tuple[str, str]]) -> None:\n        self._routes: dict[str, str] = dict(routes)\n\n    def target(self, path: str) -> str | None:\n        return self._routes.get(path)\n"
+              "source": "from collections.abc import Mapping\n\n\nclass Router:\n    def __init__(self, routes: Mapping[str, str]) -> None:\n        self._routes: dict[str, str] = dict(routes)\n\n    def target(self, path: str) -> str | None:\n        return self._routes.get(path)\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "router.py",
+              "source": "from collections.abc import Mapping\n\n\nclass Router:\n    def __init__(self, routes: Mapping[str, str]) -> None:\n        self._routes: Mapping[str, str] = dict(routes)\n\n    def target(self, path: str) -> str | None:\n        return self._routes.get(path)\n"
+            }
+          ],
           "focusPath": "router.py",
           "id": "read-only-route-table",
           "outcome": "reject",

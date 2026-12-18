@@ -5,6 +5,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_read_only_container_attribute import PreferReadOnlyContainerAttribute
 
@@ -286,3 +287,483 @@ def test_relative_paths_find_the_declaring_module(project: Path, monkeypatch: py
     _write(project, "app/catalog.py", body)
     monkeypatch.chdir(project)
     assert len(analyze([_RULE], [Path("app/catalog.py")])) == 1
+
+
+def _fix(source: str) -> str:
+    return fix_source(Path("app/catalog.py"), source, rule_ids=[_RULE])
+
+
+_AUTOFIX_CASES = [
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        (
+            "from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: Mapping[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="init-dict-to-mapping",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Sequence\n\n\n"
+            "class Catalog:\n"
+            "    def __init__(self, names: Sequence[str]) -> None:\n"
+            "        self._names: list[str] = list(names)\n\n"
+            "    def first(self) -> str:\n"
+            "        return self._names[0]\n"
+        ),
+        (
+            "from collections.abc import Sequence\n\n\n"
+            "class Catalog:\n"
+            "    def __init__(self, names: Sequence[str]) -> None:\n"
+            "        self._names: Sequence[str] = list(names)\n\n"
+            "    def first(self) -> str:\n"
+            "        return self._names[0]\n"
+        ),
+        id="init-list-to-sequence",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Set as AbstractSet\n\n\n"
+            "class Flags:\n"
+            "    def __init__(self, tags: AbstractSet[str]) -> None:\n"
+            "        self._tags: set[str] = set(tags)\n\n"
+            "    def has(self, tag: str) -> bool:\n"
+            "        return tag in self._tags\n"
+        ),
+        (
+            "from collections.abc import Set as AbstractSet\n\n\n"
+            "class Flags:\n"
+            "    def __init__(self, tags: AbstractSet[str]) -> None:\n"
+            "        self._tags: AbstractSet[str] = set(tags)\n\n"
+            "    def has(self, tag: str) -> bool:\n"
+            "        return tag in self._tags\n"
+        ),
+        id="init-set-to-abc-set-alias",
+    ),
+    pytest.param(
+        (
+            "from typing import AbstractSet\n\n\n"
+            "class Flags:\n"
+            "    def __init__(self, tags: AbstractSet[str]) -> None:\n"
+            "        self._tags: set[str] = set(tags)\n\n"
+            "    def has(self, tag: str) -> bool:\n"
+            "        return tag in self._tags\n"
+        ),
+        (
+            "from typing import AbstractSet\n\n\n"
+            "class Flags:\n"
+            "    def __init__(self, tags: AbstractSet[str]) -> None:\n"
+            "        self._tags: AbstractSet[str] = set(tags)\n\n"
+            "    def has(self, tag: str) -> bool:\n"
+            "        return tag in self._tags\n"
+        ),
+        id="init-set-to-typing-abstract-set",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n"
+            "from typing import final\n\n\n"
+            "@final\n"
+            "class Store(object):\n"
+            "    _settings: dict[str, int]\n\n"
+            "    def __init__(self) -> None:\n"
+            "        self._settings = {'timeout': 2}\n\n"
+            "    def options(self) -> Mapping[str, int]:\n"
+            "        return self._settings\n"
+        ),
+        (
+            "from collections.abc import Mapping\n"
+            "from typing import final\n\n\n"
+            "@final\n"
+            "class Store(object):\n"
+            "    _settings: Mapping[str, int]\n\n"
+            "    def __init__(self) -> None:\n"
+            "        self._settings = {'timeout': 2}\n\n"
+            "    def options(self) -> Mapping[str, int]:\n"
+            "        return self._settings\n"
+        ),
+        id="class-body-plain-final-object-base",
+    ),
+    pytest.param(
+        (
+            "from __future__ import annotations\n"
+            "from typing import TYPE_CHECKING\n\n"
+            "if TYPE_CHECKING:\n"
+            "    from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        (
+            "from __future__ import annotations\n"
+            "from typing import TYPE_CHECKING\n\n"
+            "if TYPE_CHECKING:\n"
+            "    from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: Mapping[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="type-checking-with-future-annotations",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n"
+            "from typing import Dict, Final\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Dict[str, str]) -> None:\n"
+            "        self._routes: Final[Dict[str, str]] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        (
+            "from collections.abc import Mapping\n"
+            "from typing import Dict, Final\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Dict[str, str]) -> None:\n"
+            "        self._routes: Final[Mapping[str, str]] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="typing-dict-with-retained-use-and-final",
+    ),
+    pytest.param(
+        (
+            "import typing\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: list[tuple[str, str]]) -> None:\n"
+            "        self._routes: typing.Dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        (
+            "import typing\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: list[tuple[str, str]]) -> None:\n"
+            "        self._routes: typing.Mapping[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="qualified-typing-dict-retains-module-import",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping, Sequence\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str], names: Sequence[str]) -> None:\n"
+            "        self._routes: dict[\n"
+            "            str,  # key\n"
+            "            str,\n"
+            "        ] = dict(routes)  # keep table\n"
+            "        self._names: list[str] = list(names)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n\n"
+            "    def matches(self, other: Sequence[str]) -> bool:\n"
+            "        return self._names == other\n"
+        ),
+        (
+            "from collections.abc import Mapping, Sequence\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str], names: Sequence[str]) -> None:\n"
+            "        self._routes: Mapping[\n"
+            "            str,  # key\n"
+            "            str,\n"
+            "        ] = dict(routes)  # keep table\n"
+            "        self._names: Sequence[str] = list(names)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n\n"
+            "    def matches(self, other: Sequence[str]) -> bool:\n"
+            "        return self._names == other\n"
+        ),
+        id="multiline-trailing-comments-multiple-findings",
+    ),
+]
+
+
+@pytest.mark.parametrize(("source", "expected"), _AUTOFIX_CASES)
+def test_autofix_rewrites_safe_annotations(project: Path, source: str, expected: str) -> None:
+    assert len(_check(project, source)) >= 1
+    fixed = _fix(source)
+    assert fixed == expected
+    assert _fix(fixed) == fixed
+    assert _check(project, fixed) == []
+    assert fix_source(Path("app/catalog.py"), source, rule_ids=[]) == source
+
+
+def test_autofix_preserves_crlf_line_endings(project: Path) -> None:
+    source = (
+        "from collections.abc import Mapping\r\n\r\n\r\n"
+        "class Router:\r\n"
+        "    def __init__(self, routes: Mapping[str, str]) -> None:\r\n"
+        "        self._routes: dict[str, str] = dict(routes)\r\n\r\n"
+        "    def target(self, path: str) -> str | None:\r\n"
+        "        return self._routes.get(path)\r\n"
+    )
+    expected = source.replace("dict[str, str]", "Mapping[str, str]")
+    fixed = _fix(source)
+    assert fixed == expected
+    assert _fix(fixed) == fixed
+    assert _check(project, fixed) == []
+
+
+def test_autofix_skips_suppressed_finding() -> None:
+    source = (
+        "from collections.abc import Mapping\n\n\n"
+        "class Router:\n"
+        "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+        "        self._routes: dict[str, str] = dict(routes)  # sarj-noqa: SARJ746 -- fixture\n\n"
+        "    def target(self, path: str) -> str | None:\n"
+        "        return self._routes.get(path)\n"
+    )
+    assert _fix(source) == source
+
+
+_BAILOUT_CASES = [
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="unannotated-assign",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n\n\n"
+            "class Base:\n"
+            "    pass\n\n\n"
+            "class Store(Base):\n"
+            "    _settings: dict[str, int]\n\n"
+            "    def __init__(self) -> None:\n"
+            "        self._settings = {'timeout': 2}\n\n"
+            "    def options(self) -> Mapping[str, int]:\n"
+            "        return self._settings\n"
+        ),
+        id="class-body-with-base",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n"
+            "from dataclasses import dataclass\n\n\n"
+            "@dataclass\n"
+            "class Store:\n"
+            "    _settings: dict[str, int]\n\n"
+            "    def __init__(self) -> None:\n"
+            "        self._settings = {'timeout': 2}\n\n"
+            "    def options(self) -> Mapping[str, int]:\n"
+            "        return self._settings\n"
+        ),
+        id="class-body-with-decorator",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n\n\n"
+            "class Meta(type):\n"
+            "    pass\n\n\n"
+            "class Store(metaclass=Meta):\n"
+            "    _settings: dict[str, int]\n\n"
+            "    def __init__(self) -> None:\n"
+            "        self._settings = {'timeout': 2}\n\n"
+            "    def options(self) -> Mapping[str, int]:\n"
+            "        return self._settings\n"
+        ),
+        id="class-body-with-metaclass",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n\n\n"
+            "class ChildRouter(Router):\n"
+            "    pass\n"
+        ),
+        id="locally-subclassed",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Sequence\n\n\n"
+            "class Catalog:\n"
+            "    def __init__(self, names: Sequence[str]) -> None:\n"
+            "        self._names: list[str] = list(names)\n\n"
+            "    def before(self, other: list[str]) -> bool:\n"
+            "        return self._names < other\n"
+        ),
+        id="list-ordering-lt",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Sequence\n\n\n"
+            "class Catalog:\n"
+            "    def __init__(self, names: Sequence[str]) -> None:\n"
+            "        self._names: list[str] = list(names)\n\n"
+            "    def at_least(self, other: list[str]) -> bool:\n"
+            "        return self._names >= other\n"
+        ),
+        id="list-ordering-gte",
+    ),
+    pytest.param(
+        (
+            "class Router:\n"
+            "    def __init__(self, routes: list[tuple[str, str]]) -> None:\n"
+            "        self._routes: dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="abc-not-imported",
+    ),
+    pytest.param(
+        (
+            "from typing import TYPE_CHECKING\n\n"
+            "if TYPE_CHECKING:\n"
+            "    from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: list[tuple[str, str]]) -> None:\n"
+            "        self._routes: dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="type-checking-without-future-annotations",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, Mapping: list[tuple[str, str]]) -> None:\n"
+            "        self._routes: dict[str, str] = dict(Mapping)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="target-abc-shadowed-by-param",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n\n\n"
+            "class Router[Mapping]:\n"
+            "    def __init__(self, routes: list[tuple[str, str]]) -> None:\n"
+            "        self._routes: dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="target-abc-shadowed-by-type-param",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Set\n\n\n"
+            "class Flags:\n"
+            "    def __init__(self, tags: list[str]) -> None:\n"
+            "        self._tags: set[str] = set(tags)\n\n"
+            "    def has(self, tag: str) -> bool:\n"
+            "        return tag in self._tags\n"
+        ),
+        id="unaliased-abc-set",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n"
+            "from typing import Dict\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: Dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n"
+        ),
+        id="typing-dict-no-retained-use",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n"
+            "from typing import Dict\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: Dict[str, str] = dict(routes)\n"
+            "        self._fallback: Dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path) or self._fallback.get(path)\n"
+        ),
+        id="typing-dict-two-attrs-no-retained-use",
+    ),
+    pytest.param(
+        (
+            "import typing\n"
+            "from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: (\n"
+            "            typing  # keep module comment\n"
+            "            .Dict\n"
+            "        )[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n\n"
+            "    def marker(self) -> typing.Any:\n"
+            "        return None\n"
+        ),
+        id="comment-inside-replaced-head",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n\n\n"
+            "HINTS = Router.__annotations__\n"
+        ),
+        id="dunder-annotations-inspection",
+    ),
+    pytest.param(
+        (
+            "from collections.abc import Mapping\n"
+            "from typing import get_type_hints\n\n\n"
+            "class Router:\n"
+            "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+            "        self._routes: dict[str, str] = dict(routes)\n\n"
+            "    def target(self, path: str) -> str | None:\n"
+            "        return self._routes.get(path)\n\n\n"
+            "HINTS = get_type_hints(Router)\n"
+        ),
+        id="get-type-hints-inspection",
+    ),
+]
+
+
+@pytest.mark.parametrize("source", _BAILOUT_CASES)
+def test_autofix_bails_out_preserving_diagnostic(project: Path, source: str) -> None:
+    assert len(_check(project, source)) >= 1
+    assert _fix(source) == source
+
+
+def test_autofix_bails_out_when_subclassed_in_project(project: Path) -> None:
+    router = (
+        "from collections.abc import Mapping\n\n\n"
+        "class Router:\n"
+        "    def __init__(self, routes: Mapping[str, str]) -> None:\n"
+        "        self._routes: dict[str, str] = dict(routes)\n\n"
+        "    def target(self, path: str) -> str | None:\n"
+        "        return self._routes.get(path)\n"
+    )
+    child = "from app.catalog import Router\n\n\nclass ChildRouter(Router):\n    pass\n"
+    paths = [_write(project, "app/catalog.py", router), _write(project, "app/child.py", child)]
+    findings = [finding for finding in analyze([_RULE], paths) if finding.path == paths[0]]
+    assert len(findings) == 1
+    assert findings[0].fixes == ()
