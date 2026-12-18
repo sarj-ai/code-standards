@@ -51,7 +51,7 @@ def _check(source: str, path: Path = P) -> list[Diagnostic]:
     return CombineAlterTable().check(path, source)
 
 
-def test_documented_examples() -> None:
+def test_documented_examples_probe() -> None:
     verify_native_rule(CombineAlterTable, analyze)
 
 
