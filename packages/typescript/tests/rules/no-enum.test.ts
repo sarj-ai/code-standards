@@ -6,7 +6,7 @@ const RULE_TESTER = ruleTester();
 
 RULE_TESTER.run("no-enum", rule, {
   valid: [
-    { name: "preserves implicit declaration-file exports", filename: "src/contracts.d.ts", code: "import type { Imported } from './other'; declare enum Status { Active = 'active' }" },
+    { name: "probe: preserves implicit declaration-file exports", filename: "src/contracts.d.ts", code: "import type { Imported } from './other'; declare enum Status { Active = 'active' }" },
     {
       name: "accepts a string-literal union",
       code: 'type Status = "active" | "inactive";',
