@@ -12,7 +12,7 @@ name: release
 #   this workflow runs DIRECTLY on the push (not via workflow_call), PyPI
 #   Trusted Publishing (OIDC) works — reusable workflows are unsupported by PyPI.
 # - If an invalid publishable change reaches main and makes that revision's
-#   release-ready check fail, first repair the missing version bump, then merge a
+#   release-ready check fail, first repair the version with a release stamp, then merge a
 #   clean non-publishable change. That push is the recovery barrier: its exact
 #   revision checks can succeed and reconciliation publishes the current versions
 #   without weakening provenance or rewriting an immutable tag. This applies
@@ -21,7 +21,7 @@ name: release
 #   administrator bypass because causality correctly
 #   refuses to supersede the published version on the already-invalid base commit.
 #   The following non-publishable barrier must pass the normal protected checks
-#   and must not change a publishable artifact or bump another version; causality
+#   and must not change a publishable artifact or another version; causality
 #   then has no new supersession edge while `detect` still reconciles every current
 #   manifest that is missing publication or a verification tag.
 #   The barrier is complete only after its exact push revision passes CI; PR checks
