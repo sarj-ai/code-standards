@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from sarj_python_lint.rule_base import DiagnosticSeverity
 
 _MODEL_FIELDS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
-_MODEL_CONFIGS = frozenset({"pydantic.ConfigDict", "pydantic.config.ConfigDict"})
+_MODEL_CONFIGZ = frozenset({"pydantic.ConfigDict", "pydantic.config.ConfigDict"})
 _MODEL_BASES = frozenset(f"{module}.BaseModel" for module in MODEL_SOURCES)
 _PASSIVE_CONFIG = frozenset({"frozen", "strict", "extra", "hide_input_in_errors"})
 _PASSIVE_FIELDS = frozenset({"default", "description", "title", "examples", "repr"})
@@ -421,7 +421,7 @@ def _passive_member(member: ast.stmt, facts: AnnotationOrigins, *, pydantic: boo
             ast.AnnAssign(target=ast.Name(id="model_config"), value=ast.Call() as value)
             | ast.Assign(targets=[ast.Name(id="model_config")], value=ast.Call() as value)
         ) if pydantic:
-            return _plain_options(value, facts, _MODEL_CONFIGS, _PASSIVE_CONFIG)
+            return _plain_options(value, facts, _MODEL_CONFIGZ, _PASSIVE_CONFIG)
         case ast.AnnAssign(target=ast.Name(), value=ast.Call() as value):
             return (
                 _plain_options(value, facts, _MODEL_FIELDS, _PASSIVE_FIELDS, positional=True)
