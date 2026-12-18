@@ -10,12 +10,15 @@ export const NO_BARREL_ICON_IMPORT_DOCUMENTATION = {
   remediation:
     "Replace the namespace import with named imports for the specific icons rendered by the module. When a client component must enumerate the whole library, guard the dynamic import with `typeof window === \"undefined\"` so the server build drops it.",
   category: "performance",
+  autofix: "safe",
   requiresTypeInformation: false,
   limitations: [
     "Checks runtime namespace imports (`import * as ...`) from `lucide-react`, `@hugeicons/*`, `@heroicons/*`, `@tabler/icons-react`, `@radix-ui/react-icons`, `react-icons`, `phosphor-react`, `@phosphor-icons/react`, and `@fortawesome/*`.",
     "Type-only namespace imports (`import type * as ...`) and named imports are allowed.",
     "Dynamic imports are checked only in modules whose directive prologue contains `\"use client\"` without `\"use server\"`, and only when `Object.entries` receives the awaited import directly or through one `const` binding.",
     "An import gated by any condition or earlier exit other than an unshadowed `typeof window` comparison with `\"undefined\"` is treated as uncertain and skipped.",
+    "Autofix rewrites static single-specifier namespace imports (`import * as Icons from \"...\"`) without import attributes or import phases into alphabetically sorted named imports (`import { A, B } from \"...\"`) and replaces every direct member (`Icons.Foo`) and JSX element (`<Icons.Foo>` / `</Icons.Foo>`) reference.",
+    "Autofix abstains on dynamic `await import(...)` enumerations, unused namespace imports, bare/computed/optional/type/write/delete references, direct calls or tagged templates (`Icons.Foo()`, ``Icons.Foo`...` ``) that preserve namespace `this` binding, lowercase JSX member names, reserved or special member names (`default`, `__esModule`), name collisions or shadowing (including free global references), files containing `eval` or `with`, and comments inside rewritten spans.",
   ],
   examples: [
     {
@@ -37,6 +40,10 @@ export const NO_BARREL_ICON_IMPORT_DOCUMENTATION = {
       files: [{
         path: "src/toolbar.tsx",
         source: "import * as Icons from \"lucide-react\";\n\nexport function Toolbar() {\n  return <Icons.Search />;\n}\n",
+      }],
+      fixedFiles: [{
+        path: "src/toolbar.tsx",
+        source: "import { Search } from \"lucide-react\";\n\nexport function Toolbar() {\n  return <Search />;\n}\n",
       }],
       focusPath: "src/toolbar.tsx",
       expectedCount: 1,
