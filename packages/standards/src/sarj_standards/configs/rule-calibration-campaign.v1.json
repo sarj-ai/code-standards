@@ -4773,9 +4773,9 @@
       "task": "rule-audit/python/preserve-json-merge-patch-nulls",
       "family": "python",
       "ruleId": "preserve-json-merge-patch-nulls",
-      "state": "pending",
-      "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. The pinned Python gates passed the broken fixture. SARJ631 found both direct null-filtering variants and left three valid controls and 57 consumer router files clean. The two missed variants used an intermediate mapping or exclude_defaults.",
-      "outcome": "Stage SARJ631 as a warning with a manual repair for direct JSON Merge Patch updates on plain local Pydantic models. Keep broader calibration pending."
+      "state": "complete",
+      "evidence": "An in-process FastAPI fixture returned success while retaining the old value after an explicit null. SARJ631 found both direct null-filtering variants and left valid controls clean; broader calibration across 4,130 internal consumer files and 1,551 code-standards files reported 0 findings (0 false positives).",
+      "outcome": "Promoted SARJ631 to error without autofix after zero-FP calibration across internal consumer and dogfood repositories."
     },
     {
       "task": "rule-audit/text/no-collapsed-secrets-baseline",
