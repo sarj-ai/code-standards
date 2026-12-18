@@ -18,7 +18,6 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._sql import sql_string_value
 from sarj_python_lint.rules._transactional_sql import (
-    forwarded_postgres_queries,
     pattern_match_signal,
     query_signal,
     transactional_queries,
@@ -31,7 +30,6 @@ if TYPE_CHECKING:
     from sqlglot import exp
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._transactional_sql import TransactionalQuery
 
 
 _TIME_BUCKET = re.compile(r"\b(?:DATE_TRUNC|TIME_BUCKET)\s*\(", re.IGNORECASE)
@@ -243,17 +241,11 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
         if context.tree is None or is_test_path(path) or context.generated:
             return []
         findings: dict[tuple[int, int], str] = {}
-        operational: list[TransactionalQuery] = []
         for candidate in transactional_queries(context):
             if (signal := query_signal(candidate.sql, dialect=candidate.dialect)) is not None:
                 findings[candidate.node.lineno, candidate.node.col_offset] = _aggregate_message(signal)
-                continue
-            operational.append(candidate)
-            if candidate.dialect == "postgres" and (operator := pattern_match_signal(candidate.sql)) is not None:
+            elif candidate.dialect == "postgres" and (operator := pattern_match_signal(candidate.sql)) is not None:
                 findings[candidate.node.lineno, candidate.node.col_offset] = _pattern_message(operator)
-        for forwarded in forwarded_postgres_queries(operational, context):
-            if (signal := query_signal(forwarded.sql)) is not None:
-                findings.setdefault((forwarded.node.lineno, forwarded.node.col_offset), _aggregate_message(signal))
         for fragment in _psycopg_sql_fragments(context):
             if (operator := pattern_match_signal(fragment.value)) is not None:
                 findings.setdefault((fragment.node.lineno, fragment.node.col_offset), _pattern_message(operator))
