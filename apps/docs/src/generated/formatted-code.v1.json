@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "49347e13a35fbdc9064c9e375e155bbad78927a69f67e173a3fcb626fab5bb8d",
+  "catalogSha256": "0393a0c83e0e5b01bf3169ec64d0f1ef710052068855b7d3d5c85b3492197511",
   "cliSha256": "aaa382afdf452981bdcb366ac771e7fd31a799af84bb4b0a9e6b5becbfddbc29",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -39868,7 +39868,12 @@
               "source": "CREATE TABLE invite (id UUID, email TEXT);\n\nALTER TABLE invite\nADD CONSTRAINT invite_pkey PRIMARY KEY (id);\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "supabase/migrations/001_invite.sql",
+              "source": "CREATE TABLE invite (\n  id UUID,\n  email TEXT,\n  CONSTRAINT invite_pkey PRIMARY KEY (id)\n);\n"
+            }
+          ],
           "focusPath": "supabase/migrations/001_invite.sql",
           "id": "separate-new-table-primary-key",
           "outcome": "reject",

@@ -31,6 +31,7 @@ from sarj_sql_lint.rules._copy_input import sql_before_copy_input
 from sarj_sql_lint.rules._migration_narration import migration_narration
 from sarj_sql_lint.rules.combine_alter_table import combine_alter_table
 from sarj_sql_lint.rules.idempotent_ddl import ddl_checks
+from sarj_sql_lint.rules.new_table_inline_constraints import inline_new_table_constraints
 from sarj_sql_lint.rules.no_comment_cruft import (
     COMMENT_DIRECTIVE_RE,
     COMMENT_REFERENCE_RE,
@@ -68,6 +69,8 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
         return source
     if "invalid-postgres-ddl" in selected:
         source = repair_index_name(path, source)
+    if "new-table-inline-constraints" in selected:
+        source = inline_new_table_constraints(path, source, is_parseable=_parseable)
     if _parseable(source):
         edits = _selected_edits(path, source, selected)
         if edits:
