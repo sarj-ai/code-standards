@@ -16,7 +16,6 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
-from sarj_python_lint.sql_literals import format_sql_template
 
 
 if TYPE_CHECKING:
@@ -68,9 +67,7 @@ class PreferNamedSqlParameters(Rule):
             (
                 "Checks import-proven Psycopg execution in production and tests. The SQL must be a string literal "
                 "or a psycopg.sql.SQL literal template, optionally followed by .format(). A directly bound local "
-                "or module query is supported when its assignment is unambiguous. When every .format() argument is "
-                "such a literal SQL fragment, its placeholders count at each field that uses it; otherwise only the "
-                "template's placeholders count."
+                "or module query is supported when its assignment is unambiguous."
             ),
             (
                 "The visible %s placeholders must match the width of the positional tuple or list. "
@@ -146,28 +143,9 @@ def _query_literal(query: ast.expr, context: PythonFileContext) -> str | None:
     query = _bound_query(query, context)
     if isinstance(query, ast.Constant) and isinstance(query.value, str):
         return query.value
-    if not (isinstance(query, ast.Call) and isinstance(query.func, ast.Attribute) and query.func.attr == "format"):
-        return _sql_text(query, context)
-    if (template := _sql_text(query.func.value, context)) is None:
-        return None
-    composed = _composed_text(template, query, context)
-    return template if composed is None else composed
-
-
-def _composed_text(template: str, call: ast.Call, context: PythonFileContext) -> str | None:
-    arguments = [text for argument in call.args if (text := _sql_text(argument, context)) is not None]
-    keywords = {
-        keyword.arg: text
-        for keyword in call.keywords
-        if keyword.arg is not None and (text := _sql_text(keyword.value, context)) is not None
-    }
-    if len(arguments) != len(call.args) or len(keywords) != len(call.keywords):
-        return None
-    return format_sql_template(template, arguments, keywords)
-
-
-def _sql_text(expression: ast.expr, context: PythonFileContext) -> str | None:
-    match _bound_query(expression, context):
+    if isinstance(query, ast.Call) and isinstance(query.func, ast.Attribute) and query.func.attr == "format":
+        query = _bound_query(query.func.value, context)
+    match query:
         case ast.Call(func=constructor, args=[ast.Constant(value=str() as text)], keywords=[]) if _is_sql_constructor(
             constructor, context
         ):
