@@ -343,7 +343,7 @@ _PROVENANCE_CASES = (
 @pytest.mark.parametrize(
     ("case", "helper"), _PROVENANCE_CASES, ids=tuple(case.case_id for case, _helper in _PROVENANCE_CASES)
 )
-def test_helper_requires_runtime_binding_provenance(
+def test_p_helper_requires_runtime_binding_provenance(
     case: EvaluationCase, helper: str, project: Callable[[str, Mapping[str, str]], Path]
 ) -> None:
     path = project(case.path.as_posix(), {**_FILES, "tests/conftest.py": helper, "tests/test_service.py": case.source})
