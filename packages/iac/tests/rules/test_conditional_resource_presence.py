@@ -30,7 +30,7 @@ from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourc
         ("for_each", 'var.mode != "shared" ? { primary = true } : {}'),
     ],
 )
-def test_warns_on_conditional_presence(attribute: str, expression: str) -> None:
+def test_warns_on_conditional_presence_probe(attribute: str, expression: str) -> None:
     source = f'resource "example_service" "this" {{\n  {attribute} = {expression}\n}}\n'
     findings = ConditionalResourcePresence().check(Path("main.tf"), source)
 
