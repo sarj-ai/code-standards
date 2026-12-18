@@ -6223,7 +6223,9 @@
       "task": "rule-audit/python/require-finite-timedelta-input",
       "family": "python",
       "ruleId": "require-finite-timedelta-input",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Scanned 3,621 internal consumer Python files and 1,807 code-standards Python files: 0 findings (0 false positives). Unit tests cover signed Pydantic float bounds, Field(allow_inf_nan=False), nested settings factories, aliases, and guarded conversions.",
+      "outcome": "Promoted to error after zero-FP calibration."
     },
     {
       "task": "rule-audit/iac/no-unrestricted-global-internal-load-balancer",
