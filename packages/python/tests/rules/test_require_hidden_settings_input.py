@@ -7,10 +7,12 @@ from sarj_rule_contracts import Severity
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
 
 
+_RULE = RequireHiddenSettingsInput.id
 _PATH = Path("app/settings.py")
 _HEADER = (
     "from pathlib import Path\n"
@@ -306,3 +308,193 @@ def test_abstains_for_a_shadowed_imported_settings_base(tmp_path: Path) -> None:
     )
     source = "from base import Shared\nclass Settings(Shared):\n    api_key: str\n"
     assert _project_findings(tmp_path, base_source, source) == 0
+
+
+@pytest.mark.parametrize(
+    ("body", "expected_body"),
+    [
+        (
+            "class Settings(BaseSettings):\n    api_token: SecretStr\n    region: str\n",
+            "class Settings(BaseSettings):\n" + _HIDDEN + "    api_token: SecretStr\n    region: str\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    '''App settings.'''\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n    '''App settings.'''\n" + _HIDDEN + "    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    '''App settings.\n\n    Loaded from env.\n    '''\n\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n    '''App settings.\n\n    Loaded from env.\n    '''\n\n"
+            + _HIDDEN
+            + "    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(\n    BaseSettings,\n):\n    api_token: SecretStr\n",
+            "class Settings(\n    BaseSettings,\n):\n" + _HIDDEN + "    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    @property\n    def label(self) -> str:\n        return 'x'\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n"
+            + _HIDDEN
+            + "    @property\n    def label(self) -> str:\n        return 'x'\n    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    model_config = SettingsConfigDict()\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n" + _HIDDEN + "    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='APP_')\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='APP_', hide_input_in_errors=True)\n    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='APP_',)\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='APP_', hide_input_in_errors=True)\n    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='APP_', )\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='APP_', hide_input_in_errors=True)\n    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    model_config = ConfigDict(frozen=True)\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)\n    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    model_config: ClassVar[SettingsConfigDict] = SettingsConfigDict(env_prefix='APP_')\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n    model_config: ClassVar[SettingsConfigDict] = SettingsConfigDict(env_prefix='APP_', hide_input_in_errors=True)\n    api_token: SecretStr\n",
+        ),
+        (
+            "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='αβγ_')  # keep\n    api_token: SecretStr\n",
+            "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='αβγ_', hide_input_in_errors=True)  # keep\n    api_token: SecretStr\n",
+        ),
+    ],
+)
+def test_autofix_rewrites_safe_direct_settings_classes(body: str, expected_body: str) -> None:
+    source = _HEADER + body
+    expected = _HEADER + expected_body
+    fixed = fix_source(_PATH, source, rule_ids=[_RULE])
+    assert fixed == expected
+    assert RequireHiddenSettingsInput().check(_PATH, fixed) == []
+    assert fix_source(_PATH, fixed, rule_ids=[_RULE]) == fixed
+    assert fix_source(_PATH, source, rule_ids=[]) == source
+
+
+def test_autofix_supports_neutral_bases() -> None:
+    source = (
+        "from abc import ABC\n"
+        "from pydantic import SecretStr\n"
+        "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+        "class Settings(BaseSettings, ABC):\n"
+        "    api_token: SecretStr\n"
+    )
+    fixed = fix_source(_PATH, source, rule_ids=[_RULE])
+    assert _HIDDEN in fixed
+    assert RequireHiddenSettingsInput().check(_PATH, fixed) == []
+
+
+def test_autofix_preserves_crlf_line_endings() -> None:
+    source = (
+        _HEADER + "class First(BaseSettings):\n    api_token: SecretStr\n"
+        "class Second(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='S_')\n    client_secret: str\n"
+    ).replace("\n", "\r\n")
+    fixed = fix_source(_PATH, source, rule_ids=[_RULE])
+    assert "\n" not in fixed.replace("\r\n", "")
+    assert "    model_config = SettingsConfigDict(hide_input_in_errors=True)\r\n" in fixed
+    assert "SettingsConfigDict(env_prefix='S_', hide_input_in_errors=True)\r\n" in fixed
+    assert RequireHiddenSettingsInput().check(_PATH, fixed) == []
+
+
+def test_autofix_handles_multiple_findings_in_one_file() -> None:
+    source = (
+        _HEADER
+        + "class First(BaseSettings):\n    api_token: SecretStr\n"
+        + "class Second(BaseSettings):\n    model_config = ConfigDict(frozen=True)\n    client_secret: str\n"
+    )
+    fixed = fix_source(_PATH, source, rule_ids=[_RULE])
+    assert RequireHiddenSettingsInput().check(_PATH, fixed) == []
+    assert fix_source(_PATH, fixed, rule_ids=[_RULE]) == fixed
+
+
+def test_autofix_leaves_unicode_line_separator_source_unchanged() -> None:
+    source = _HEADER + "MARKER = 'a\u2028b'\nclass Settings(BaseSettings):\n    api_token: SecretStr\n"
+    fixed = fix_source(_PATH, source, rule_ids=[_RULE])
+    assert fixed == source
+
+
+def test_autofix_respects_suppression_as_noop() -> None:
+    source = (
+        _HEADER
+        + "class Settings(BaseSettings):  # sarj-noqa: SARJ575 -- Fixture uses dummy token.\n    api_token: SecretStr\n"
+    )
+    assert fix_source(_PATH, source, rule_ids=[_RULE]) == source
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(hide_input_in_errors=False)\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings, hide_input_in_errors=False):\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings, frozen=True):\n    api_token: SecretStr\n",
+        "class Base(BaseSettings):\n    region: str = 'us'\nclass Settings(Base):\n    api_token: SecretStr\n",
+        "class Credentials(BaseModel):\n    api_token: str\nclass Settings(Credentials, BaseSettings):\n    region: str\n",
+        "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='A_')\n    model_config = SettingsConfigDict(env_prefix='B_')\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings):\n    model_config = {'env_prefix': 'APP_'}\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings):\n    model_config = {**SettingsConfigDict(env_prefix='APP_'), 'hide_input_in_errors': False}\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings):\n    model_config = dict(env_prefix='APP_')\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(\n        env_prefix='APP_',\n    )\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(\n        env_prefix='APP_',  # keep prefix\n    )\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings):\n    # Secret loaded from env\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings):\n    '''Doc.'''\n    # Secret loaded from env\n    api_token: SecretStr\n",
+        "class Settings(BaseSettings): api_token: SecretStr\n",
+        "class Settings(BaseSettings): model_config = SettingsConfigDict(); api_token: SecretStr\n",
+    ],
+)
+def test_autofix_bails_out_on_unsafe_shapes_while_keeping_diagnostic(body: str) -> None:
+    source = _HEADER + body
+    findings = RequireHiddenSettingsInput().check(_PATH, source)
+    assert len(findings) == 1
+    assert findings[0].fixes == ()
+    assert fix_source(_PATH, source, rule_ids=[_RULE]) == source
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param(Path("tests/test_settings.py"), id="test-file"),
+        pytest.param(Path("tests/conftest.py"), id="conftest"),
+    ],
+)
+def test_autofix_bails_out_on_test_and_test_support_paths(path: Path) -> None:
+    source = _HEADER + "class Settings(BaseSettings):\n    api_token: SecretStr\n"
+    findings = RequireHiddenSettingsInput().check(path, source)
+    assert len(findings) == 1
+    assert findings[0].fixes == ()
+    assert fix_source(path, source, rule_ids=[_RULE]) == source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from pydantic import SecretStr\nfrom pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n    api_token: SecretStr\n",
+        "from pydantic import SecretStr\nimport pydantic_settings\nclass Settings(pydantic_settings.BaseSettings):\n    api_token: SecretStr\n",
+        "from pydantic import SecretStr\nfrom pydantic_settings import BaseSettings, SettingsConfigDict as AppConfig\nclass Settings(BaseSettings):\n    api_token: SecretStr\n",
+        "from pydantic import SecretStr\nfrom pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n    api_token: SecretStr\nfrom pydantic_settings import SettingsConfigDict\n",
+    ],
+)
+def test_autofix_bails_out_when_settings_config_dict_is_unavailable_at_runtime(source: str) -> None:
+    findings = RequireHiddenSettingsInput().check(_PATH, source)
+    assert len(findings) == 1
+    assert findings[0].fixes == ()
+    assert fix_source(_PATH, source, rule_ids=[_RULE]) == source
+
+
+def test_autofix_is_noop_when_settings_config_dict_is_type_checking_only() -> None:
+    source = (
+        "from __future__ import annotations\n"
+        "from typing import TYPE_CHECKING\n"
+        "from pydantic import SecretStr\n"
+        "from pydantic_settings import BaseSettings\n"
+        "if TYPE_CHECKING:\n"
+        "    from pydantic_settings import SettingsConfigDict\n"
+        "class Settings(BaseSettings):\n"
+        "    api_token: SecretStr\n"
+    )
+    assert fix_source(_PATH, source, rule_ids=[_RULE]) == source
