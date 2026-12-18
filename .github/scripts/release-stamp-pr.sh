@@ -4,7 +4,7 @@ set -euo pipefail
 branch=release/stamp
 pending=$(git status --porcelain --untracked-files=no)
 if [[ -z "$pending" ]]; then
-  echo "Every release target is stamped; nothing to merge."
+  echo "Every release target is already stamped; nothing to merge."
   exit 0
 fi
 targets=$(git diff --name-only | sed -n 's|^packages/\([^/]*\)/[^/]*$|\1|p' | sort -u | paste -sd, -)
