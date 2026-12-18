@@ -600,6 +600,15 @@ def test_incremental_checks_require_successful_exact_main_baseline(tmp_path: Pat
     assert not result.stdout
 
 
+def test_ci_completion_runs_beside_package_qualification_and_covers_its_jobs() -> None:
+    jobs = workflow("ci.yml").jobs
+    terminal, packages = jobs["complete"].needs, jobs["packages-complete"].needs
+    assert isinstance(terminal, list)
+    assert isinstance(packages, list)
+    assert {*packages, "standards"} <= set(terminal)
+    assert "packages-complete" not in terminal
+
+
 @pytest.mark.parametrize(
     ("result", "accepted"), [("success", True), ("skipped", True), ("failure", False), ("cancelled", False)]
 )
@@ -608,7 +617,7 @@ def test_ci_completion_covers_every_job_and_rejects_failures(result: str, accept
     terminal = jobs["complete"]
     assert terminal.name == "CI complete"
     assert isinstance(terminal.needs, list)
-    assert set(terminal.needs) == set(jobs) - {"complete", "audit-report"}
+    assert set(terminal.needs) == set(jobs) - {"complete", "audit-report", "packages-complete"}
     assert jobs["audit-report"].needs == "complete"
     assert terminal.condition == "always()"
     [step] = [step for step in terminal.steps if step.run and step.name == "Require all selected checks to succeed"]
