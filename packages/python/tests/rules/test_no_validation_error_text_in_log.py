@@ -249,6 +249,127 @@ def test_near_misses(source: str) -> None:
     assert not NoValidationErrorTextInLog().check(_PATH, source)
 
 
+def _unbound(body: str, *, caught: str = "ValidationError", attempt: str = "Event.model_validate(payload)") -> str:
+    return f"def parse(payload):\n    try:\n        {attempt}\n    except {caught}:\n{body}"
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        pytest.param(_LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n"), [7], id="unbound-handler"),
+        pytest.param(
+            _LOGURU_IMPORTS
+            + _handler("        logger.exception('bad', count=exc.error_count())\n        return None\n"),
+            [7],
+            id="bound-handler-with-projected-metadata",
+        ),
+        pytest.param(
+            "from loguru import logger as log\nfrom pydantic import ValidationError\n"
+            + _unbound("        log.exception('bad')\n"),
+            [7],
+            id="aliased-logger",
+        ),
+        pytest.param(
+            "import loguru\nimport pydantic\n"
+            + _unbound("        loguru.logger.exception('bad')\n", caught="pydantic.ValidationError"),
+            [7],
+            id="module-attributes",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS
+            + _unbound(
+                "        try:\n            cleanup()\n        except OSError:\n            pass\n"
+                "        logger.exception('bad')\n"
+            ),
+            [11],
+            id="after-nested-handler",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _handler("        logger.exception('bad', errors=exc.errors())\n"),
+            [7],
+            id="explicit-rendering-reported-once",
+        ),
+    ],
+)
+def test_traceback_attachments(source: str, lines: list[int]) -> None:
+    diagnostics = NoValidationErrorTextInLog().check(_PATH, source)
+
+    assert [diagnostic.line for diagnostic in diagnostics] == lines
+
+
+def test_traceback_attachment_warns() -> None:
+    [diagnostic] = NoValidationErrorTextInLog().check(
+        _PATH, _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n")
+    )
+
+    assert diagnostic.severity is Severity.WARNING
+    assert "traceback" in diagnostic.message
+    assert diagnostic.fixes == ()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _LOGURU_IMPORTS + "# hide_input_in_errors=True\n" + _unbound("        logger.exception('bad')\n"),
+            id="hidden-input",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS
+            + _unbound(
+                "        try:\n            cleanup()\n        except OSError:\n            logger.exception('bad')\n"
+            ),
+            id="nested-handler",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS
+            + _unbound(
+                "        def later():\n            logger.exception('bad')\n"
+                "        report = lambda: logger.exception('bad')\n"
+                "        pending = (logger.exception(item) for item in ('bad',))\n"
+            ),
+            id="deferred-scopes",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n", caught="(ValidationError, ValueError)"),
+            id="mixed-catch",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n").replace("except", "except*"),
+            id="exception-group",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS
+            + _unbound("        logger.exception('bad')\n").replace("parse(payload)", "parse(payload, logger)"),
+            id="shadowed-logger",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n", attempt="handle(payload)"),
+            id="no-visible-validation",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _unbound("        logger.exception('bad', payload=payload)\n"),
+            id="input-logged-deliberately",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n", caught="ValueError"),
+            id="other-exception",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _unbound("        logger.warning('bad')\n        logger.log('ERROR', 'bad')\n"),
+            id="no-traceback",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS
+            + _unbound(f"        logger.exception('bad')  # sarj-noqa: {NoValidationErrorTextInLog.code} -- vetted\n"),
+            id="suppressed",
+        ),
+    ],
+)
+def test_traceback_near_misses(source: str) -> None:
+    assert not NoValidationErrorTextInLog().check(_PATH, source)
+
+
 @pytest.mark.parametrize(("path", "prefix"), [("tests/test_handlers.py", ""), ("app/handlers.py", "# @generated\n")])
 def test_file_exclusions(path: str, prefix: str) -> None:
     source = prefix + _IMPORTS + _handler("        logger.warning('bad', error=str(exc))\n")

@@ -43,6 +43,11 @@ _MESSAGE = (
     "This log call renders the Pydantic validation error `{name}`, whose text or error list repeats the rejected "
     "input values. Log `{name}.error_count()` or selected fields such as each error's `loc` and `type` instead."
 )
+_TRACEBACK_MESSAGE = (
+    "This `logger.exception` call attaches the active Pydantic validation error, whose traceback text repeats the "
+    "rejected input values. Log without the traceback, recording `error_count()` or each error's `loc` and `type`."
+)
+_DEFERRED: Final = (*_SCOPES, ast.GeneratorExp, ast.Try, ast.TryStar)
 _WEBHOOK_PATH = "app/cart_webhook.py"
 _WEBHOOK_EXAMPLE = """\
 from loguru import logger
@@ -102,11 +107,16 @@ class NoValidationErrorTextInLog(Rule):
                 "containing direct str/repr or an errors() list with input enabled. Other detected forms warn."
             ),
             (
+                "A direct `exception()` call on the imported Loguru logger also warns in an ordinary handler for "
+                "ValidationError alone, bound or not, after visible validation, because the attached traceback repeats "
+                "the error text. Calls inside a nested `try` statement, function, lambda or generator are not reported."
+            ),
+            (
                 "A log call that also passes the whole input of a native validation method is accepted as deliberate "
                 "input logging. In files that mention `hide_input_in_errors`, only `errors()` is reported, because "
-                "that setting hides the input from the error text alone. `exc_info` tracebacks, raised exceptions, "
-                "HTTP responses and interprocedural flows are not checked. Pydantic v1 errors do not render input. Tests and generated "
-                "files are excluded."
+                "that setting hides the input from the error text alone. Other tracebacks such as `exc_info` or "
+                "`opt(exception=...)`, raised exceptions, HTTP responses and interprocedural flows are not checked. "
+                "Pydantic v1 errors do not render input. Tests and generated files are excluded."
             ),
         ),
         examples={
@@ -178,17 +188,14 @@ class NoValidationErrorTextInLog(Rule):
         hides_text = "hide_input_in_errors" in context.source
         findings: list[Diagnostic] = []
         for handler in context.nodes(ast.ExceptHandler):
-            name = handler.name
-            if name is None or not _catches_validation_error(handler.type, imports):
+            if not _catches_validation_error(handler.type, imports):
                 continue
             attempt = context.parents.get(handler)
             if not isinstance(attempt, (ast.Try, ast.TryStar)):
                 continue
             findings.extend(
                 diagnostic
-                for diagnostic in _handler_diagnostics(
-                    context, attempt, handler, name, self.code, hides_text=hides_text
-                )
+                for diagnostic in _handler_diagnostics(context, attempt, handler, self.code, hides_text=hides_text)
                 if not context.suppressions.is_suppressed(diagnostic.line, self.code)
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
@@ -198,24 +205,62 @@ def _handler_diagnostics(
     context: PythonFileContext,
     attempt: ast.Try | ast.TryStar,
     handler: ast.ExceptHandler,
-    name: str,
     code: str,
     *,
     hides_text: bool,
 ) -> Iterator[Diagnostic]:
-    message = _MESSAGE.format(name=name)
     inputs = _validated_inputs(attempt.body)
+    reported: set[ast.Call] = set()
+    name = handler.name
     if inputs is not None:
-        for call in _leaking_log_calls(handler, name, inputs, context.imports, hides_text=hides_text):
-            severity = _log_call_severity(context, handler, call, name, hides_text=hides_text)
-            yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=severity)
-    elif (
+        if name is not None:
+            message = _MESSAGE.format(name=name)
+            for call in _leaking_log_calls(handler, name, inputs, context.imports, hides_text=hides_text):
+                reported.add(call)
+                severity = _log_call_severity(context, handler, call, name, hides_text=hides_text)
+                yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=severity)
+        if not hides_text and isinstance(attempt, ast.Try) and isinstance(handler.type, ast.Name | ast.Attribute):
+            for call in _traceback_logs(handler, inputs, context.imports):
+                if call not in reported:
+                    yield Diagnostic(
+                        context.path,
+                        call.lineno,
+                        call.col_offset + 1,
+                        code,
+                        _TRACEBACK_MESSAGE,
+                        severity=Severity.WARNING,
+                    )
+    elif name is not None and (
         isinstance(attempt, ast.Try)
         and isinstance(handler.type, ast.Name | ast.Attribute)
         and "errors" in context.symbol_source
     ):
         for call in _delegated_error_list_logs(context, handler, name):
-            yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=Severity.WARNING)
+            yield Diagnostic(
+                context.path,
+                call.lineno,
+                call.col_offset + 1,
+                code,
+                _MESSAGE.format(name=name),
+                severity=Severity.WARNING,
+            )
+
+
+def _traceback_logs(handler: ast.ExceptHandler, inputs: frozenset[str], imports: ImportIndex) -> Iterator[ast.Call]:
+    pending: list[ast.AST] = [handler]
+    while pending:
+        node = pending.pop()
+        match node:
+            case ast.Call(func=ast.Attribute(value=receiver, attr="exception"), args=arguments, keywords=keywords) if (
+                imports.resolved_qualified_name(receiver) == "loguru.logger"
+                and not any(
+                    ast.dump(argument) in inputs for argument in [*arguments, *(field.value for field in keywords)]
+                )
+            ):
+                yield node
+            case _:
+                pass
+        pending.extend(reversed([child for child in ast.iter_child_nodes(node) if not isinstance(child, _DEFERRED)]))
 
 
 def _log_call_severity(
