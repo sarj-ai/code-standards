@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 
@@ -27,13 +28,11 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, S
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
-    from multiprocessing.context import BaseContext
+    from collections.abc import Sequence
 
     from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint._prepared_sources import PreparedSourceInputs, PreparedSourceSnapshot
-    from sarj_python_lint.rules._project_index import ProjectSourceSnapshot
+    from sarj_python_lint._prepared_sources import PreparedSourceInputs
 
 
 @final
@@ -149,6 +148,41 @@ def test_worker_initialization_failure_is_not_serial_success(tmp_path: Path) -> 
             [_BrokenInitializer], {tmp_path / "first.py": "", tmp_path / "last.py": ""}, None, jobs=2
         )
     assert {child.pid for child in multiprocessing.active_children()} == before
+
+
+@final
+class _HeadOfLine(Rule):
+    id = "parallel-head-of-line-fixture"
+    code = "TEST006"
+    description = "Hold the first file until a worker has checked the last file."
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        marker = context.path.with_name("last.done")
+        if context.path.name == "last.py":
+            marker.touch()
+        if context.path.name != "first.py":
+            return []
+        for _ in range(_HEAD_OF_LINE_POLLS):
+            if marker.exists():
+                return [Diagnostic(context.path, 1, 1, self.code, "released")]
+            time.sleep(0.05)
+        return [Diagnostic(context.path, 1, 1, self.code, "stalled")]
+
+
+_HEAD_OF_LINE_POLLS = 400
+
+
+def test_slow_first_file_does_not_hold_back_later_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the real registry must dispatch this rule in spawned workers.
+        engine, "REGISTRY", {**REGISTRY, _HeadOfLine.id: _HeadOfLine}
+    )
+    names = ["first.py", *(f"file_{index}.py" for index in range(18)), "last.py"]
+    paths = [tmp_path / name for name in names]
+    for path in paths:
+        path.write_text("value = 1\n")
+    diagnostics = analyze([_HeadOfLine.id], paths, jobs=2)
+    assert [(diagnostic.path.name, diagnostic.message) for diagnostic in diagnostics] == [("first.py", "released")]
 
 
 @pytest.mark.parametrize("failure_index", [0, 8])
@@ -327,10 +361,10 @@ def test_complete_project_snapshot_preserves_unselected_sources_and_module_ident
 
 @pytest.mark.parametrize("count", [512, 513])
 @pytest.mark.parametrize("captured", [False, True])
-def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors_without_workers(
+def test_large_analysis_hands_off_after_warmup_with_serial_order_and_late_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, captured: bool
 ) -> None:
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise the public registry lifecycle with native quota and failure rules.
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise the public registry lifecycle with native resolution and failure rules.
         engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts, _FileFailure.id: _FileFailure}
     )
     (tmp_path / "pyproject.toml").write_text('[project]\nname="large-analysis"\nversion="0.1.0"\n')
@@ -349,24 +383,10 @@ def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors_wit
 
     expected = analyze([_RequestFacts.id], paths, sources=sources)
     assert [diagnostic.path for diagnostic in expected] == paths
-
-    def unexpected_pool(
-        *,
-        max_workers: int,
-        mp_context: BaseContext,
-        initializer: Callable[[list[type[Rule]], ProjectSourceSnapshot | None, PreparedSourceSnapshot | None], None],
-        initargs: tuple[list[type[Rule]], ProjectSourceSnapshot | None, PreparedSourceSnapshot | None],
-    ) -> None:
-        pytest.fail(
-            f"large analysis attempted {max_workers} {mp_context.get_start_method()} workers "
-            f"with initializer {initializer!r} for {len(initargs[0])} rules before serial selection"
-        )
-
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe only the resource boundary; public analysis and real rules still execute unchanged.
-        parallel_engine, "ProcessPoolExecutor", unexpected_pool
-    )
+    handoffs = _observe_frozen_handoffs(monkeypatch)
     before = {child.pid for child in multiprocessing.active_children()}
     assert analyze([_RequestFacts.id], paths, jobs=2, sources=sources) == expected
+    assert handoffs == [True]
     for jobs in (1, 2):
         with pytest.raises(RuntimeError, match="fixture file failed"):
             analyze([_RequestFacts.id, _FileFailure.id], paths, jobs=jobs, sources=sources)

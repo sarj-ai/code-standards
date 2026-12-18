@@ -84,6 +84,7 @@ SKIP_DIR_NAMES = frozenset(
 
 _MAX_FILE_BYTES = 500_000
 FROZEN_HANDOFF_MIN_FILES = 64
+FROZEN_WARMUP_FILES = 64
 
 
 def _checked_size(path: Path, size: int) -> Path:
@@ -230,7 +231,7 @@ def _check_loaded_serial(
         diags.extend(check_source(rules, p, source, session=session))
         if not handoff or len(pending) - index - 1 < FROZEN_HANDOFF_MIN_FILES:
             continue
-        resolutions = session.local_source.saturated_resolutions()
+        resolutions = session.local_source.frozen_resolutions(warmed=index + 1 >= FROZEN_WARMUP_FILES)
         if resolutions is None:
             continue
         handoff = False
