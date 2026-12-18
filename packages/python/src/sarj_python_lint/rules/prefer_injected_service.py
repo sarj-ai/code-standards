@@ -18,7 +18,11 @@ from sarj_python_lint.rules._ast_names import self_field as _self_field
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules.require_explicit_service_contract import operations_for_fields
+from sarj_python_lint.rules.require_explicit_service_contract import (
+    is_service_role,
+    operations_for_fields,
+    psycopg_handle_fields,
+)
 from sarj_python_lint.rules.require_port_for_service import class_methods, is_data_type, self_stored_parameters
 
 
@@ -35,6 +39,7 @@ _GOOD = (
     _WORKER
     + "class Consumer:\n    def __init__(self, worker):\n        self.worker = worker\n    def run(self):\n        return self.worker.run()\n\ndef compose(store):\n    return Consumer(Worker(store))\n"
 )
+_IO_SUFFIXES = ("Store", "Service", "Repository")
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
@@ -53,6 +58,7 @@ class PreferInjectedService(ProjectRule):
             "Warning-stage Python policy, based on resolved first-party class behavior rather than service names. A collaborator must directly retain constructor arguments and invoke them through a public operation.",
             "Covers construction retained by the consumer's constructor or immediately followed by a service operation. All arguments must be constructor parameters or directly retained consumer dependencies. Runtime arguments, returned factories, composition containers, tests and generated files are excluded.",
             "Inherited implementations, decorated methods, class-level state or descriptors, resource lifecycles, generators, instance-field reassignment, expanded arguments, reexports, unknown constructors and ambiguous bindings abstain. Local construction followed by later local-variable use is not inferred.",
+            "Inside a method of a store or service class (a service role or a class retaining a psycopg handle), constructing a first-party class that retains a psycopg connection, cursor or pool, or whose name ends in Store, Service or Repository, is reported whatever its arguments. A directly returned construction is treated as a factory and excluded.",
             "Source inspection cannot establish every ownership or lifetime requirement. Review warning findings before changing composition; no automatic rewrite is offered.",
         ),
         examples={
@@ -95,15 +101,13 @@ class PreferInjectedService(ProjectRule):
             owner = context.parents.get(method) if method is not None else None
             if method is None or not isinstance(owner, ast.ClassDef):
                 continue
-            if not _stable_arguments(call, method, owner, context, changed_fields):
-                continue
             if contracts is None:
                 contracts = DeclaredContracts(context)
-            collaborator = contracts.class_type(call.func, at=call)
-            if collaborator is None:
-                continue
-            operations = _service_operations(collaborator.declaration)
-            if not operations or not _used_as_service(call, owner, operations, context):
+            if (name := _composed_service(call, method, owner, contracts, changed_fields)) is not None:
+                message = f"Inject {name} instead of constructing it from the consumer's dependencies; compose it with the appropriate lifetime at the application boundary."
+            elif (name := _io_collaborator(call, owner, contracts)) is not None:
+                message = f"Inject {name} through the constructor instead of constructing this I/O collaborator inside a store or service method; compose it once at the application boundary."
+            else:
                 continue
             diagnostics.append(
                 Diagnostic(
@@ -112,10 +116,52 @@ class PreferInjectedService(ProjectRule):
                     col=call.col_offset + 1,
                     code=self.code,
                     severity=Severity.WARNING,
-                    message=f"Inject {collaborator.declaration.name} instead of constructing it from the consumer's dependencies; compose it with the appropriate lifetime at the application boundary.",
+                    message=message,
                 )
             )
         return diagnostics
+
+
+def _composed_service(
+    call: ast.Call,
+    method: ast.FunctionDef | ast.AsyncFunctionDef,
+    owner: ast.ClassDef,
+    contracts: DeclaredContracts,
+    changed_fields: dict[ast.ClassDef, frozenset[str]],
+) -> str | None:
+    if (
+        not _stable_arguments(call, method, owner, contracts.context, changed_fields)
+        or (collaborator := contracts.class_type(call.func, at=call)) is None
+    ):
+        return None
+    operations = _service_operations(collaborator.declaration)
+    if not operations or not _used_as_service(call, owner, operations, contracts.context):
+        return None
+    return collaborator.declaration.name
+
+
+def _io_collaborator(call: ast.Call, owner: ast.ClassDef, contracts: DeclaredContracts) -> str | None:
+    context = contracts.context
+    if (
+        contracts.unit is None
+        or isinstance(context.parents.get(call), ast.Return)
+        or not (is_service_role(owner, context) or psycopg_handle_fields(owner, context.imports))
+    ):
+        return None
+    summary = contracts.project.class_for(contracts.unit, call.func)
+    unit = contracts.project.source_unit(summary.symbol.module) if summary is not None else None
+    if summary is None or unit is None or unit.tree is None:
+        return None
+    declaration = next(
+        (item for item in unit.tree.body if isinstance(item, ast.ClassDef) and item.name == summary.symbol.name), None
+    )
+    if declaration is None or declaration is owner:
+        return None
+    if psycopg_handle_fields(declaration, contracts.imports_for(unit)) or (
+        declaration.name.endswith(_IO_SUFFIXES) and not is_data_type(declaration)
+    ):
+        return declaration.name
+    return None
 
 
 def _enclosing_method(call: ast.Call, context: PythonFileContext) -> ast.FunctionDef | ast.AsyncFunctionDef | None:

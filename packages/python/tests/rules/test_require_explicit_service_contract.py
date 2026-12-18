@@ -1121,3 +1121,54 @@ def test_retained_first_party_boundary_establishes_a_service_role(
         )
     )
     assert [finding.code for finding in analyze(["require-explicit-service-contract"], [cache])] == expected
+
+
+_COUNTS = """\
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+from psycopg import AsyncConnection
+
+
+class Counter(ABC):
+    @abstractmethod
+    async def created(self, organization_id: str) -> None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class EntityCounts:
+    connection: AsyncConnection
+
+    async def created(self, organization_id: str) -> None:
+        await self.connection.execute("SELECT 1", (organization_id,))
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "path", "expected"),
+    [
+        pytest.param(_COUNTS, "app/counts.py", ["SARJ465 warning"], id="dataclass-connection"),
+        pytest.param(
+            _COUNTS.replace("class EntityCounts:", "class EntityCounts(Counter):"), "app/counts.py", [], id="abc"
+        ),
+        pytest.param(
+            _COUNTS.replace("AsyncConnection", "str").replace("self.connection.execute", "print"),
+            "app/counts.py",
+            [],
+            id="no-postgres",
+        ),
+        pytest.param(_COUNTS, "app/routers/counts.py", [], id="router"),
+        pytest.param(
+            _COUNTS.replace("@dataclass(frozen=True, slots=True)\n", "").replace(
+                "    connection: AsyncConnection\n",
+                "    def __init__(self, connection: AsyncConnection) -> None:\n        self.connection = connection\n",
+            ),
+            "app/counts.py",
+            ["SARJ465 warning"],
+            id="constructor-connection",
+        ),
+    ],
+)
+def test_postgres_io_requires_an_interface(source: str, path: str, expected: list[str]) -> None:
+    findings = RequireExplicitServiceContract().check(Path(path), source)
+    assert [f"{finding.code} {finding.severity.value}" for finding in findings] == expected

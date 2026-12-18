@@ -20,6 +20,7 @@ type RejectionBranch = Callable[[list[ast.stmt], ast.Raise, PythonFileContext], 
 CODE = "SARJ542"
 _CONSTRUCTORS = frozenset({"__init__", "__post_init__"})
 _REJECTIONS = ("ValueError", "TypeError")
+_UNEXPECTED_FAILURES = frozenset({"RuntimeError", "AssertionError", "SystemError", "NotImplementedError"})
 _PURE_BUILTINS = frozenset({"len", "set", "frozenset", "tuple", "list", "sorted", "any", "all", "sum", "min", "max"})
 _HTTP_EXCEPTIONS = frozenset(
     {"fastapi.HTTPException", "fastapi.exceptions.HTTPException", "starlette.exceptions.HTTPException"}
@@ -77,6 +78,41 @@ def unhandled_exception_classes(context: PythonFileContext, reported: set[int]) 
                 Diagnostic(context.path, node.lineno, node.col_offset + 1, CODE, message, severity=Severity.ERROR)
             )
     return findings
+
+
+def framework_mapped_outcomes(context: PythonFileContext, reported: AbstractSet[int]) -> list[Diagnostic]:
+    if context.tree is None or context.session.project is None:
+        return []
+    facts = exception_class_facts(context)
+    return [
+        Diagnostic(
+            context.path,
+            node.lineno,
+            node.col_offset + 1,
+            CODE,
+            f"`{node.name}` is raised by a guard and a framework exception handler turns it into a response, so it "
+            "is an expected outcome. Return it as the failure variant of a `Result[T, E]` (`Success | Failure`) and "
+            "map that variant to the response at the route instead of raising it.",
+            severity=Severity.WARNING,
+        )
+        for node in context.tree.body
+        if isinstance(node, ast.ClassDef)
+        and node.name in facts.framework_mapped & facts.guard_raised
+        and (known := facts.exception_class(node.name)) is not None
+        and known.node is node
+        and node.lineno not in reported
+        and not _unexpected_failure(node.name, facts)
+        and not context.suppressions.is_suppressed(node.lineno, CODE)
+    ]
+
+
+def _unexpected_failure(name: str, facts: ExceptionClassFacts) -> bool:
+    return any(
+        base in _UNEXPECTED_FAILURES
+        for owner in (name, *facts.ancestors(name))
+        for known in facts.classes.get(owner, ())
+        for base in known.bases
+    )
 
 
 def translated_outcome_classes(context: PythonFileContext, reported: AbstractSet[int]) -> list[Diagnostic]:

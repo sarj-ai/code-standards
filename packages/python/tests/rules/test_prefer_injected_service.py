@@ -262,3 +262,62 @@ def test_suppression_uses_normal_analysis_policy(tmp_path: Path) -> None:
     )
     path.write_text(source)
     assert analyze(["prefer-injected-service"], [path]) == []
+
+
+_PER_CALL = """\
+from dataclasses import dataclass
+
+from psycopg import AsyncConnection
+from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel
+
+
+@dataclass(frozen=True, slots=True)
+class EntityCounts:
+    connection: AsyncConnection
+
+    async def created(self, organization_id: str) -> None:
+        await self.connection.execute("SELECT 1", (organization_id,))
+
+
+class Webhook(BaseModel):
+    organization_id: str
+
+
+class PsqlWebhookStore:
+    def __init__(self, pool: AsyncConnectionPool) -> None:
+        self.pool = pool
+
+    async def create(self, organization_id: str) -> Webhook:
+        async with self.pool.connection() as conn:
+            await EntityCounts(conn).created(organization_id)
+        return Webhook(organization_id=organization_id)
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(_PER_CALL, ["EntityCounts"], id="store-method"),
+        pytest.param(
+            _PER_CALL.replace("class PsqlWebhookStore:", "class WebhookView:").replace(
+                "AsyncConnectionPool)", "object)"
+            ),
+            [],
+            id="plain-consumer",
+        ),
+        pytest.param(_PER_CALL.replace("connection: AsyncConnection", "connection: str"), [], id="value-collaborator"),
+        pytest.param(
+            _PER_CALL.replace(
+                "    async def create",
+                "    def counts(self, conn: AsyncConnection) -> EntityCounts:\n        return EntityCounts(conn)\n\n    async def create",
+            ),
+            ["EntityCounts"],
+            id="returned-factory",
+        ),
+    ],
+)
+def test_io_collaborator_constructed_per_call(source: str, expected: list[str]) -> None:
+    findings = _check(source, "app/webhooks.py")
+    assert [finding.message.split()[1] for finding in findings] == expected
+    assert all(finding.severity is Severity.WARNING for finding in findings)

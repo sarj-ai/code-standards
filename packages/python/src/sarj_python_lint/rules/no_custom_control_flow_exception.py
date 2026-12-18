@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import has_own_yield
 from sarj_python_lint.rules._imperative_validation import (
     constructor_argument_rejections,
+    framework_mapped_outcomes,
     translated_outcome_classes,
     unhandled_exception_classes,
 )
@@ -131,6 +132,7 @@ class NoCustomControlFlowException(ProjectRule):
             "Raising a ValueError-derived marker from an import-proven Pydantic field/model validator or legacy validator preserves that rejection protocol. Direct synchronous module callbacks used only as Annotated validator metadata on plain direct BaseModel fields, and stable nonescaping direct nested helpers, also preserve rejection; lexical helper ownership is bounded to 32 levels. Unknown external bases and visible mutations or escapes of the class or a local base to registrations, callbacks or other value consumers abstain; HTTPException and other framework-required exception types remain valid.",
             "Distinct locally raised first-party RuntimeError markers translated by sibling handlers into distinct fixed FastAPI or Starlette error statuses expose an outcome contract. A single operational error, dynamic translations and handlers with cleanup abstain.",
             "Expectedness is not inferred from a name, message or prefix. Genuine exceptional markers may also match and require review rather than conversion. Cross-module callers and registrations, indirect raises, dynamically mutated namespaces and class aliases are not inferred. Only simple stable module assignment aliases and nongeneric annotation aliases consumed directly by model fields are followed. Explicit string annotations, custom model hooks, async/generator callbacks, escaped helpers and broader call graphs are not followed. Generic lexical resolution can miss a module marker shadowed only in a method's class namespace.",
+            "Framework-mapped outcomes: a first-party exception class registered with a framework exception handler (`exception_handler`/`add_exception_handler`) and raised without a cause directly in an `if` branch is reported at warning even when other code names it. RuntimeError, AssertionError, SystemError and NotImplementedError ancestry, and raises with `from`, abstain; the handler's response status is not inspected.",
             "Tests, generated and vendor code are excluded. Resolve the blocking review with a typed outcome or an exact-code suppression explaining the required exception protocol. No automatic rewrite is safe: a result return must preserve failure handling and transaction/resource unwinding.",
             "The examples illustrate an existing project Result abstraction; do not introduce another Result library or require these class/tag names. SARJ510 owns explicit data discriminators and SARJ548 reviews discarded tagged outcomes; the native type checker owns exhaustive handling. A tag alone cannot guarantee JSON support for arbitrary T/E: qualify the concrete payloads with their codec. Keep established wire discriminators, legitimate absence and independent outcomes. This policy does not mechanically ban scalar unions or require every function to return Result.",
         ),
@@ -535,13 +537,15 @@ class NoCustomControlFlowException(ProjectRule):
                 )
             )
         http = _http_rejections(context, contexts)
+        unhandled = unhandled_exception_classes(context, {finding.line for finding in findings})
         return [
             *findings,
             *_builtin_domain_rejections(context),
             *http,
             *translated_outcome_classes(context, {finding.line for finding in http}),
             *constructor_argument_rejections(context, partial(_rejection_branch, comprehensions=True)),
-            *unhandled_exception_classes(context, {finding.line for finding in findings}),
+            *unhandled,
+            *framework_mapped_outcomes(context, {finding.line for finding in (*findings, *unhandled)}),
         ]
 
 

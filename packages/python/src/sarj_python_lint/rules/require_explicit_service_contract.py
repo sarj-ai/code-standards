@@ -4,7 +4,7 @@ import ast
 from collections import defaultdict, deque
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -68,6 +68,7 @@ class RequireExplicitServiceContract(ProjectRule):
             "Executor dispatch requires a directly acquired or uniquely assigned asyncio event loop, or asyncio.to_thread, and an explicit callback argument. Wrapper dispatchers and ambiguous starred arguments are not inferred.",
             "HTTP client construction and request calls require stable native imports and an unescaped local client binding. An awaited typed callback invoked with a locally constructed first-party wrapper also qualifies when its active constructor or entered lifecycle reaches a source-proven native HTTP client factory. This establishes a resource dispatch boundary; the callback's network behavior is not inferred.",
             "First-party wrapper source may be generated, but must belong to the owning distribution or a declared workspace dependency. Unknown third-party wrappers, conditional or decorated lifecycle/helper dispatch, mere construction or cleanup without callback dispatch, mutated or escaped clients, and non-HTTP values abstain.",
+            "A class retaining a psycopg connection, cursor or pool (dataclass field or stored constructor parameter) and calling it from a public operation is a PostgreSQL I/O boundary whatever its name, directory or dataclass decorator; it is reported at warning unless an inherited ABC or Protocol covers those operations. Router, middleware and script modules are excluded.",
             "Method signatures are checked by the type checker. This explicit-contract policy has no automatic rewrite; preserve required framework boundaries with a reasoned exact-code exception.",
         ),
         examples={
@@ -215,15 +216,10 @@ class RequireExplicitServiceContract(ProjectRule):
         classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
         diagnostics: list[Diagnostic] = []
         for node in classes.values():
-            if (
-                node.name.startswith("_")
-                or is_data_type(node)
-                or not _is_service_role(node, context)
-                or not _known_decorators(node.decorator_list, context.imports)
-                or _declares_abstract_operations(node, context.imports)
-            ):
+            if node.name.startswith("_") or _declares_abstract_operations(node, context.imports):
                 continue
-            operations = _collaborator_operations(node, context)
+            legacy = _legacy_operations(node, context)
+            operations = legacy or _psycopg_operations(node, context)
             if not operations:
                 continue
             if _contract_status(node, operations, classes, context) is not False:
@@ -231,20 +227,86 @@ class RequireExplicitServiceContract(ProjectRule):
             start = min((decorator.lineno for decorator in node.decorator_list), default=node.lineno)
             if any(context.suppressions.is_suppressed(line, self.code) for line in range(start, node.lineno + 1)):
                 continue
-            diagnostics.append(
-                Diagnostic(
-                    path=context.path,
-                    line=node.lineno,
-                    col=node.col_offset + 1,
-                    code=self.code,
-                    severity=Severity.ERROR,
-                    message=(
-                        f"`{node.name}` invokes a retained collaborator from "
-                        f"{', '.join(sorted(operations))} without a declared ABC or Protocol covering its service operations."
-                    ),
-                )
-            )
+            diagnostics.append(_diagnostic(node, operations, context, legacy=bool(legacy)))
         return diagnostics
+
+
+def _diagnostic(
+    node: ast.ClassDef, operations: frozenset[str], context: PythonFileContext, *, legacy: bool
+) -> Diagnostic:
+    listed = ", ".join(sorted(operations))
+    return Diagnostic(
+        path=context.path,
+        line=node.lineno,
+        col=node.col_offset + 1,
+        code=RequireExplicitServiceContract.code,
+        severity=Severity.ERROR if legacy else Severity.WARNING,
+        message=(
+            f"`{node.name}` invokes a retained collaborator from {listed} without a declared ABC or "
+            "Protocol covering its service operations."
+            if legacy
+            else f"`{node.name}` runs PostgreSQL I/O from {listed} without an interface: declare an "
+            "`abc.ABC` with these abstract operations and implement it (`class PsqlXStore(XStore)`)."
+        ),
+    )
+
+
+def _legacy_operations(node: ast.ClassDef, context: PythonFileContext) -> frozenset[str]:
+    if (
+        is_data_type(node)
+        or not is_service_role(node, context)
+        or not _known_decorators(node.decorator_list, context.imports)
+    ):
+        return frozenset()
+    return _collaborator_operations(node, context)
+
+
+def _psycopg_operations(node: ast.ClassDef, context: PythonFileContext) -> frozenset[str]:
+    handles = psycopg_handle_fields(node, context.imports)
+    if (
+        not handles
+        or not _NON_SERVICE_DIRECTORIES.isdisjoint(context.path.parts)
+        or node.name.endswith(_NON_SERVICE_SUFFIXES)
+        or not all(
+            _known_decorators([decorator], context.imports) or _dataclass_decorator(decorator, context.imports)
+            for decorator in node.decorator_list
+        )
+    ):
+        return frozenset()
+    return operations_for_fields(node, handles, context.imports, context=context)
+
+
+def psycopg_handle_fields(node: ast.ClassDef, imports: ImportIndex) -> frozenset[str]:
+    fields = {
+        item.target.id
+        for item in node.body
+        if isinstance(item, ast.AnnAssign)
+        and isinstance(item.target, ast.Name)
+        and _psycopg_handle(item.annotation, imports)
+    }
+    constructor = next((method for method in class_methods(node) if method.name == "__init__"), None)
+    if constructor is not None:
+        stored = self_stored_parameters(constructor, imports).fields_by_parameter
+        fields.update(
+            field
+            for parameter in (*constructor.args.posonlyargs, *constructor.args.args, *constructor.args.kwonlyargs)
+            if _psycopg_handle(parameter.annotation, imports)
+            for field in stored.get(parameter.arg, ())
+        )
+    return frozenset(fields)
+
+
+def _psycopg_handle(annotation: ast.expr | None, imports: ImportIndex) -> bool:
+    reference = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    if reference is None:
+        return False
+    module, _, name = (imports.resolved_qualified_name(reference) or "").rpartition(".")
+    return name in _PSYCOPG_HANDLES.get(module, ())
+
+
+def _dataclass_decorator(decorator: ast.expr, imports: ImportIndex) -> bool:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    return imports.resolves(target, sources=frozenset({"dataclasses"}), symbol="dataclass")
 
 
 BOUNDARY_SUFFIXES = (
@@ -269,6 +331,10 @@ BOUNDARY_SUFFIXES = (
     "DAO",
 )
 _NON_SERVICE_SUFFIXES = ("Router", "Middleware", "Builder", "Factory")
+_PSYCOPG_HANDLES: Final[Mapping[str, frozenset[str]]] = {
+    "psycopg": frozenset({"AsyncConnection", "Connection", "AsyncCursor", "Cursor", "AsyncServerCursor", "ServerCursor"}),
+    "psycopg_pool": frozenset({"AsyncConnectionPool", "ConnectionPool", "AsyncNullConnectionPool", "NullConnectionPool"}),
+}
 BOUNDARY_DIRECTORIES = frozenset({"services", "stores", "providers", "repositories"})
 _NON_SERVICE_DIRECTORIES = frozenset({"routers", "middleware", "scripts"})
 _BUILTIN_VALUES = frozenset(
@@ -338,7 +404,7 @@ _IMPORTED_VALUES = frozenset(
 )
 
 
-def _is_service_role(node: ast.ClassDef, context: PythonFileContext) -> bool:
+def is_service_role(node: ast.ClassDef, context: PythonFileContext) -> bool:
     parts = frozenset(context.path.parts)
     if not _NON_SERVICE_DIRECTORIES.isdisjoint(parts) or node.name.endswith(_NON_SERVICE_SUFFIXES):
         return False

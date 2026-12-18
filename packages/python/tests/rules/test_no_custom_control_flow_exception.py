@@ -1500,6 +1500,41 @@ def test_a_handler_mapping_or_subclass_anywhere_names_the_class(tmp_path: Path, 
     assert [finding for finding in findings if finding.path.name == "flags.py"] == []
 
 
+_LIMIT = (
+    "class LimitReachedError(Exception):\n    def __init__(self, entity: str) -> None:\n"
+    "        super().__init__(f'limit of {entity.upper()}')\n"
+    "def created(count: int, entity: str) -> None:\n    if count > 100:\n        raise LimitReachedError(entity)\n"
+)
+_HANDLERS = (
+    "from fastapi import FastAPI\nfrom app.limits import LimitReachedError\n"
+    "def install(app: FastAPI) -> None:\n    app.add_exception_handler(LimitReachedError, print)\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "handlers", "expected"),
+    [
+        pytest.param("", "", _HANDLERS, 1, id="handler-mapped-guard"),
+        pytest.param("", "", "", 0, id="no-handler"),
+        pytest.param("(Exception)", "(RuntimeError)", _HANDLERS, 0, id="runtime-error"),
+        pytest.param(
+            "    if count > 100:\n        raise LimitReachedError(entity)\n",
+            "    raise LimitReachedError(entity) from None\n",
+            _HANDLERS,
+            0,
+            id="re-raise-with-cause",
+        ),
+    ],
+)
+def test_a_guard_raise_turned_into_a_response_is_an_expected_outcome(
+    tmp_path: Path, old: str, new: str, handlers: str, expected: int
+) -> None:
+    findings = _project(tmp_path, {"limits.py": _LIMIT.replace(old, new), "handlers.py": handlers})
+    assert ["Result[T, E]" in finding.message for finding in findings if finding.severity is Severity.WARNING] == [
+        True
+    ] * expected
+
+
 def test_a_handler_only_in_tests_does_not_name_the_class(tmp_path: Path) -> None:
     tests = tmp_path / "tests"
     tests.mkdir()
