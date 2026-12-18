@@ -1,157 +1,309 @@
 /** @fileoverview prefer-collection-projection — Build returned collections and simple searches with direct functional operations. */
 
-import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import type { Comment, Fixer } from "@oxlint/plugins";
+
+import { defineRule, type ESTree, type Identifier, type Node, type Scope, type SourceCode, tsReference } from "../types.js";
+import { forEachAstChild, forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { stableConstInitializer } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { stableConstInitializer, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { type TsrsFile, tsrsServices, type TsrsServices } from "../utils/tsrs-services.js";
+import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
 const NAME = "prefer-collection-projection";
 const SUMMARY = "Build returned collections and simple searches with direct functional operations.";
 const ITERATOR_METHODS: ReadonlySet<string> = new Set(["entries", "keys", "matchAll", "values"]);
+const ASI_HAZARD_STARTS: ReadonlySet<string> = new Set(["(", "[", "`", "/", "+", "-"]);
+const GLOBAL_OBJECTS: ReadonlySet<string> = new Set(["globalThis", "global", "window", "self"]);
+const SAFE_ARRAY_METHODS: ReadonlySet<string> = new Set(["from", "isArray", "of"]);
+const FILE_HAS_WITH = new WeakMap<Node, boolean>();
+const FILE_ARRAY_MUTATED = new WeakMap<ESTree.Program, boolean>();
 
-function transfersControl(node: Node, source: Readonly<SourceCode>): boolean {
-  return (
-    node.type === "AwaitExpression" ||
-    node.type === "YieldExpression" ||
-    forEachAstChild(node, source.visitorKeys, (child) => transfersControl(child, source))
-  );
+interface ProjectionFixParts {
+  readonly loopParam: ESTree.VariableDeclarator["id"];
+  readonly pushed: ESTree.Expression;
 }
 
-function unwrapStatements(body: ESTree.Statement): readonly ESTree.Statement[] {
-  return body.type === "BlockStatement" ? body.body : [body];
+export default defineRule({
+  meta: {
+    type: "suggestion",
+    fixable: "code",
+    docs: { description: SUMMARY, url: docsUrl(NAME) },
+    schema: [],
+    messages: {
+      useProjection: "Build the array from this iterable with a direct projection. Preserve the order and filter.",
+      useFromEntries: "Build this object from entries with `Object.fromEntries(...)` instead of mutating an empty object in a loop.",
+      useMapConstructor: "Build this Map directly with `new Map(...)` instead of calling `.set()` in a loop.",
+      useFind: "Replace this single-purpose first-match search loop with `.find(...)`.",
+      useSome: "Replace this single-purpose boolean search loop with `.some(...)`.",
+    },
+  },
+  createOnce(context) {
+    let tsrs: TsrsServices | null = null;
+    let comments: readonly Comment[] | null = null;
+    let searchCandidates: { readonly node: ESTree.ForOfStatement; readonly messageId: "useFind" | "useSome" }[] = [];
+
+    return {
+      before() {
+        tsrs = null;
+        comments = null;
+        searchCandidates = [];
+        const path = { filename: context.filename, cwd: context.cwd };
+        if (isTestFile(path) || isGeneratedFile(path, context.sourceCode.text)) return false;
+        tsrs = tsrsServices(context);
+        return undefined;
+      },
+      ForOfStatement(node) {
+        const owner = parentOf(node);
+        if (owner?.type !== "BlockStatement") return;
+        const index = owner.body.indexOf(node);
+        const before = owner.body[index - 1];
+        const after = owner.body[index + 1];
+        const source = context.sourceCode;
+
+        const builderKind = checkBuilderLoop(node, before, after, source);
+        if (builderKind !== null) {
+          comments ??= source.getAllComments();
+          const fix =
+            builderKind === "useProjection" && before !== undefined && after !== undefined
+              ? buildProjectionFix(node, before, after, source, comments)
+              : null;
+          context.report({ node, messageId: builderKind, ...(fix !== null && { fix }) });
+          return;
+        }
+        if (checkFirstMatchLoop(node, after, source)) {
+          if (tsrs === null) context.report({ node, messageId: "useFind" });
+          else searchCandidates.push({ node, messageId: "useFind" });
+          return;
+        }
+        if (checkBooleanSearchLoop(node, before, source)) {
+          if (tsrs === null) context.report({ node, messageId: "useSome" });
+          else searchCandidates.push({ node, messageId: "useSome" });
+        }
+      },
+      "Program:exit"() {
+        if (tsrs === null || searchCandidates.length === 0) return;
+        const arrays = tsrs.run((file) => areArrays(file, searchCandidates.map((candidate) => candidate.node.right)));
+        if (arrays === null) return;
+        for (const [index, candidate] of searchCandidates.entries()) {
+          if (arrays[index] === true) context.report({ node: candidate.node, messageId: candidate.messageId });
+        }
+      },
+    };
+  },
+});
+
+function buildProjectionFix(
+  node: ESTree.ForOfStatement,
+  before: ESTree.Statement,
+  after: ESTree.Statement,
+  source: SourceCode,
+  comments: readonly Comment[],
+): ((fixer: Fixer) => ReturnType<Fixer["replaceTextRange"]>) | null {
+  const parts = extractProjectionFixParts(node, before, source);
+  if (
+    parts === null ||
+    hasCommentInSpan(comments, before.range[0], after.range[1]) ||
+    hasIdentifierNamed(source, "eval") ||
+    hasWithStatement(source) ||
+    isArrayShadowed(source, before) ||
+    isArrayRuntimeMutated(source)
+  ) {
+    return null;
+  }
+  const iterText = source.getText(node.right);
+  const formattedIter = node.right.type === "SequenceExpression" ? `(${iterText})` : iterText;
+  const paramText = source.getText(parts.loopParam);
+  const rawBody = source.getText(parts.pushed);
+  const formattedBody = needsArrowBodyParens(parts.pushed, rawBody) ? `(${rawBody})` : rawBody;
+  const semicolon = needsSemicolon(after, source) ? ";" : "";
+  const replacement = `return Array.from(${formattedIter}, (${paramText}) => ${formattedBody})${semicolon}`;
+  return (fixer: Fixer) => fixer.replaceTextRange([before.range[0], after.range[1]], replacement);
 }
 
-function isNonArrayIterable(node: Node, source: Readonly<SourceCode>): boolean {
-  const value = unwrapExpression(node);
-  if (value.type === "CallExpression") {
-    const callee = unwrapExpression(value.callee);
-    if (callee.type === "MemberExpression") {
-      const method = getPropertyName(callee);
-      if (method !== null && ITERATOR_METHODS.has(method)) return true;
+function extractProjectionFixParts(
+  node: ESTree.ForOfStatement,
+  before: ESTree.Statement,
+  source: Readonly<SourceCode>,
+): ProjectionFixParts | null {
+  if (before.type !== "VariableDeclaration") return null;
+  const [declaration, extraDecl] = before.declarations;
+  if (extraDecl !== undefined || declaration?.id.type !== "Identifier" || declaration.id.typeAnnotation != null) {
+    return null;
+  }
+  const [only, extraBody] = unwrapStatements(node.body);
+  if (extraBody !== undefined || only?.type !== "ExpressionStatement" || only.expression.type !== "CallExpression") {
+    return null;
+  }
+  const [pushed] = only.expression.arguments;
+  if (pushed === undefined || pushed.type === "SpreadElement" || node.left.type !== "VariableDeclaration") {
+    return null;
+  }
+  const [loopDecl, extraLoopDecl] = node.left.declarations;
+  if (
+    extraLoopDecl !== undefined ||
+    loopDecl === undefined ||
+    loopDecl.init !== null ||
+    loopDecl.id.typeAnnotation != null ||
+    transfersControl(node.left, source)
+  ) {
+    return null;
+  }
+  return { loopParam: loopDecl.id, pushed };
+}
+
+function hasCommentInSpan(comments: readonly Comment[], start: number, end: number): boolean {
+  return comments.some((comment) => comment.range[0] < end && comment.range[1] > start);
+}
+
+function hasWithStatement(source: Readonly<SourceCode>): boolean {
+  if (!source.text.includes("with")) return false;
+  const root = source.ast;
+  const cached = FILE_HAS_WITH.get(root);
+  if (cached !== undefined) return cached;
+  let found = false;
+  const pending: Node[] = [root];
+  const seen = new WeakSet<Node>();
+  while (pending.length > 0 && !found) {
+    const current = pending.pop();
+    if (current === undefined || seen.has(current)) continue;
+    seen.add(current);
+    if (current.type === "WithStatement") {
+      found = true;
+      break;
     }
+    forEachOwnAstChild(current, (child) => { pending.push(child); }, (key) => key !== "tokens" && key !== "comments");
   }
-  if (value.type === "NewExpression") {
-    const callee = unwrapExpression(value.callee);
-    if (callee.type === "Identifier" && (callee.name === "Set" || callee.name === "Map")) return true;
-  }
-  if (value.type === "Identifier") {
-    const local = stableConstInitializer(source, value);
-    if (local !== null) return isNonArrayIterable(local.value, source);
+  FILE_HAS_WITH.set(root, found);
+  return found;
+}
+
+function isArrayShadowed(source: Readonly<SourceCode>, anchor: Node): boolean {
+  let scope: Scope | null = source.getScope(anchor);
+  while (scope !== null) {
+    const variable = scope.set.get("Array");
+    if (
+      variable?.defs.some(
+        (definition) =>
+          (definition.type as string) !== "Type" &&
+          ((definition.type as string) !== "TSModuleName" ||
+            !isTypeOnlyNamespace(definition.node as ESTree.TSModuleDeclaration)),
+      ) === true
+    ) {
+      return true;
+    }
+    scope = scope.upper;
   }
   return false;
 }
 
-function areArrays(file: TsrsFile, nodes: readonly Node[]): boolean[] {
-  const types = file.typesOf(nodes);
-  const present = types.filter((type) => type !== undefined);
-  const arrays = file.batch(present.map((type) => file.checker.isArrayType.gen(type)));
-  let next = 0;
-  return types.map((type) => type !== undefined && arrays[next++] === true);
+function isTypeOnlyNamespace(declaration: ESTree.TSModuleDeclaration): boolean {
+  const pending = [declaration];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current?.body === undefined || current.body === null) return false;
+    for (const statement of current.body.body) {
+      const inner = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+      if (inner === null || inner === undefined) return false;
+      if (inner.type === "TSInterfaceDeclaration" || inner.type === "TSTypeAliasDeclaration") continue;
+      if (inner.type !== "TSModuleDeclaration") return false;
+      pending.push(inner as ESTree.TSModuleDeclaration);
+    }
+  }
+  return true;
 }
 
-function checkFirstMatchLoop(
-  node: ESTree.ForOfStatement,
-  after: ESTree.Statement | undefined,
+function isArrayRuntimeMutated(source: Readonly<SourceCode>): boolean {
+  const cached = FILE_ARRAY_MUTATED.get(source.ast);
+  if (cached !== undefined) return cached;
+  const mutated =
+    hasConstructorAccess(source) ||
+    source.scopeManager.scopes.some((scope) =>
+      scope.references.some((raw) => {
+        const reference = tsReference(raw);
+        if (reference.isValueReference === false || typeOnlyReference(reference)) return false;
+        return isUnsafeGlobalReference(reference.identifier, source);
+      }),
+    );
+  FILE_ARRAY_MUTATED.set(source.ast, mutated);
+  return mutated;
+}
+
+function hasConstructorAccess(source: Readonly<SourceCode>): boolean {
+  let found = false;
+  const pending: Node[] = [source.ast];
+  const seen = new WeakSet<Node>();
+  while (pending.length > 0 && !found) {
+    const current = pending.pop();
+    if (current === undefined || seen.has(current)) continue;
+    seen.add(current);
+    if (
+      (current.type === "MemberExpression" && staticPropertyName(current, source) === "constructor") ||
+      (current.type === "Property" &&
+        parentOf(current)?.type === "ObjectPattern" &&
+        staticPropertyName(current as ESTree.ObjectProperty, source) === "constructor")
+    ) {
+      found = true;
+      break;
+    }
+    forEachOwnAstChild(current, (child) => { pending.push(child); }, (key) => key !== "tokens" && key !== "comments");
+  }
+  return found;
+}
+
+function isUnsafeGlobalReference(
+  identifier: Node & { readonly name: string },
   source: Readonly<SourceCode>,
 ): boolean {
-  if (
-    node.await ||
-    node.left.type !== "VariableDeclaration" ||
-    node.left.kind !== "const" ||
-    node.left.declarations.length !== 1 ||
-    node.left.declarations[0]?.id.type !== "Identifier" ||
-    isNonArrayIterable(node.right, source) ||
-    !isNullishReturn(after, source)
-  ) {
-    return false;
+  const variable = findVariable(source.getScope(identifier), identifier.name);
+  if (variable !== null && variable.defs.length > 0) return false;
+  if (identifier.name === "eval" || identifier.name === "Function") return true;
+  if (identifier.name === "Array") return !isSafeArrayRead(identifier);
+  if (!GLOBAL_OBJECTS.has(identifier.name)) return false;
+  const value = outerExpression(identifier);
+  const parent = parentOf(value);
+  if (parent?.type === "UnaryExpression" && parent.operator === "typeof") return false;
+  if (parent?.type !== "MemberExpression" || parent.object !== value) return true;
+  const key = staticPropertyName(parent, source);
+  if (key === null || key === "eval" || key === "Function" || key === "constructor" || GLOBAL_OBJECTS.has(key)) {
+    return true;
   }
-  const statements = unwrapStatements(node.body);
-  if (statements.length !== 1 || statements[0]?.type !== "IfStatement" || statements[0].alternate !== null) return false;
-  const consequent = unwrapStatements(statements[0].consequent);
-  if (consequent.length !== 1 || consequent[0]?.type !== "ReturnStatement" || consequent[0].argument?.type !== "Identifier") {
-    return false;
-  }
-  const loopVar = node.left.declarations[0].id;
-  const returned = consequent[0].argument;
-  const loopBinding = findVariable(source.getScope(loopVar), loopVar.name);
-  return (
-    loopBinding !== null &&
-    findVariable(source.getScope(returned), returned.name) === loopBinding &&
-    !transfersControl(node.body, source)
-  );
+  return key === "Array" && !isSafeArrayRead(parent);
 }
 
-function isNullishReturn(statement: ESTree.Statement | undefined, source: Readonly<SourceCode>): boolean {
-  if (statement?.type !== "ReturnStatement") return false;
-  if (statement.argument === null) return true;
-  const value = unwrapExpression(statement.argument);
-  if (value.type === "Literal" && value.value === null) return true;
-  return (
-    value.type === "Identifier" &&
-    value.name === "undefined" &&
-    (findVariable(source.getScope(value), "undefined")?.defs.length ?? 0) === 0
-  );
+function isSafeArrayRead(node: Node): boolean {
+  const value = outerExpression(node);
+  const parent = parentOf(value);
+  if (parent === null) return false;
+  if (
+    (parent.type === "UnaryExpression" && parent.operator === "typeof") ||
+    (parent.type === "BinaryExpression" && parent.operator === "instanceof" && parent.right === value) ||
+    ((parent.type === "NewExpression" || parent.type === "CallExpression") && parent.callee === value)
+  ) {
+    return true;
+  }
+  if (parent.type !== "MemberExpression" || parent.object !== value || parent.optional) return false;
+  const property = getPropertyName(parent);
+  if (property === null || !SAFE_ARRAY_METHODS.has(property)) return false;
+  const method = outerExpression(parent);
+  const call = parentOf(method);
+  return call?.type === "CallExpression" && !call.optional && call.callee === method;
 }
 
-function checkBooleanSearchLoop(
-  node: ESTree.ForOfStatement,
-  before: ESTree.Statement | undefined,
-  source: Readonly<SourceCode>,
-): boolean {
-  if (
-    node.await ||
-    node.left.type !== "VariableDeclaration" ||
-    node.left.kind !== "const" ||
-    isNonArrayIterable(node.right, source) ||
-    before?.type !== "VariableDeclaration" ||
-    before.kind !== "let" ||
-    before.declarations.length !== 1
-  ) {
-    return false;
-  }
-  const declaration = before.declarations[0];
-  if (
-    declaration?.id.type !== "Identifier" ||
-    declaration.init?.type !== "Literal" ||
-    declaration.init.value !== false
-  ) {
-    return false;
-  }
-  const statements = unwrapStatements(node.body);
-  if (statements.length !== 1 || statements[0]?.type !== "IfStatement" || statements[0].alternate !== null) return false;
-  const consequent = unwrapStatements(statements[0].consequent);
-  if (consequent.length !== 2) return false;
-  const [assignStmt, breakStmt] = consequent;
-  if (
-    assignStmt?.type !== "ExpressionStatement" ||
-    assignStmt.expression.type !== "AssignmentExpression" ||
-    assignStmt.expression.operator !== "=" ||
-    assignStmt.expression.left.type !== "Identifier" ||
-    assignStmt.expression.right.type !== "Literal" ||
-    assignStmt.expression.right.value !== true ||
-    breakStmt?.type !== "BreakStatement" ||
-    breakStmt.label !== null
-  ) {
-    return false;
-  }
-  const target = assignStmt.expression.left;
-  const binding = findVariable(source.getScope(declaration.id), declaration.id.name);
-  if (
-    binding?.defs.length !== 1 ||
-    binding.defs[0]?.node !== declaration ||
-    findVariable(source.getScope(target), target.name) !== binding
-  ) {
-    return false;
-  }
-  const cleanRefs = binding.references.every((reference) => {
-    if (reference.init === true || reference.identifier === target) return true;
-    if (reference.isWrite()) return false;
-    return reference.identifier.range[0] >= node.range[1];
-  });
-  return cleanRefs && !transfersControl(node.body, source);
+function needsArrowBodyParens(expr: ESTree.Expression, text: string): boolean {
+  return expr.type === "ObjectExpression" || expr.type === "SequenceExpression" || text.startsWith("{");
+}
+
+function needsSemicolon(after: ESTree.Statement, source: Readonly<SourceCode>): boolean {
+  if (source.getText(after).endsWith(";")) return true;
+  const nextToken = source.getTokenAfter(after);
+  if (nextToken === null || nextToken.value === "}" || nextToken.value === ";") return false;
+  const firstChar = nextToken.value[0];
+  return (
+    nextToken.loc.start.line === after.loc.end.line ||
+    (firstChar !== undefined && ASI_HAZARD_STARTS.has(firstChar))
+  );
 }
 
 function checkBuilderLoop(
@@ -286,62 +438,144 @@ function hasOnlyThreeReferences(
   );
 }
 
-export default defineRule({
-  meta: {
-    type: "suggestion",
-    docs: { description: SUMMARY, url: docsUrl(NAME) },
-    schema: [],
-    messages: {
-      useProjection: "Build the array from this iterable with a direct projection. Preserve the order and filter.",
-      useFromEntries: "Build this object from entries with `Object.fromEntries(...)` instead of mutating an empty object in a loop.",
-      useMapConstructor: "Build this Map directly with `new Map(...)` instead of calling `.set()` in a loop.",
-      useFind: "Replace this single-purpose first-match search loop with `.find(...)`.",
-      useSome: "Replace this single-purpose boolean search loop with `.some(...)`.",
-    },
-  },
-  createOnce(context) {
-    let tsrs: TsrsServices | null = null;
-    let searchCandidates: { readonly node: ESTree.ForOfStatement; readonly messageId: "useFind" | "useSome" }[] = [];
+function checkFirstMatchLoop(
+  node: ESTree.ForOfStatement,
+  after: ESTree.Statement | undefined,
+  source: Readonly<SourceCode>,
+): boolean {
+  if (
+    node.await ||
+    node.left.type !== "VariableDeclaration" ||
+    node.left.kind !== "const" ||
+    node.left.declarations.length !== 1 ||
+    node.left.declarations[0]?.id.type !== "Identifier" ||
+    isNonArrayIterable(node.right, source) ||
+    !isNullishReturn(after, source)
+  ) {
+    return false;
+  }
+  const statements = unwrapStatements(node.body);
+  if (statements.length !== 1 || statements[0]?.type !== "IfStatement" || statements[0].alternate !== null) return false;
+  const consequent = unwrapStatements(statements[0].consequent);
+  if (consequent.length !== 1 || consequent[0]?.type !== "ReturnStatement" || consequent[0].argument?.type !== "Identifier") {
+    return false;
+  }
+  const loopVar = node.left.declarations[0].id;
+  const returned = consequent[0].argument;
+  const loopBinding = findVariable(source.getScope(loopVar), loopVar.name);
+  return (
+    loopBinding !== null &&
+    findVariable(source.getScope(returned), returned.name) === loopBinding &&
+    !transfersControl(node.body, source)
+  );
+}
 
-    return {
-      before() {
-        searchCandidates = [];
-        const path = { filename: context.filename, cwd: context.cwd };
-        if (isTestFile(path) || isGeneratedFile(path, context.sourceCode.text)) return false;
-        tsrs = tsrsServices(context);
-        return undefined;
-      },
-      ForOfStatement(node) {
-        const owner = parentOf(node);
-        if (owner?.type !== "BlockStatement") return;
-        const index = owner.body.indexOf(node);
-        const before = owner.body[index - 1];
-        const after = owner.body[index + 1];
-        const source = context.sourceCode;
+function isNullishReturn(statement: ESTree.Statement | undefined, source: Readonly<SourceCode>): boolean {
+  if (statement?.type !== "ReturnStatement") return false;
+  if (statement.argument === null) return true;
+  const value = unwrapExpression(statement.argument);
+  if (value.type === "Literal" && value.value === null) return true;
+  return (
+    value.type === "Identifier" &&
+    value.name === "undefined" &&
+    (findVariable(source.getScope(value), "undefined")?.defs.length ?? 0) === 0
+  );
+}
 
-        const builderKind = checkBuilderLoop(node, before, after, source);
-        if (builderKind !== null) {
-          context.report({ node, messageId: builderKind });
-          return;
-        }
-        if (checkFirstMatchLoop(node, after, source)) {
-          if (tsrs === null) context.report({ node, messageId: "useFind" });
-          else searchCandidates.push({ node, messageId: "useFind" });
-          return;
-        }
-        if (checkBooleanSearchLoop(node, before, source)) {
-          if (tsrs === null) context.report({ node, messageId: "useSome" });
-          else searchCandidates.push({ node, messageId: "useSome" });
-        }
-      },
-      "Program:exit"() {
-        if (tsrs === null || searchCandidates.length === 0) return;
-        const arrays = tsrs.run((file) => areArrays(file, searchCandidates.map((candidate) => candidate.node.right)));
-        if (arrays === null) return;
-        for (const [index, candidate] of searchCandidates.entries()) {
-          if (arrays[index] === true) context.report({ node: candidate.node, messageId: candidate.messageId });
-        }
-      },
-    };
-  },
-});
+function checkBooleanSearchLoop(
+  node: ESTree.ForOfStatement,
+  before: ESTree.Statement | undefined,
+  source: Readonly<SourceCode>,
+): boolean {
+  if (
+    node.await ||
+    node.left.type !== "VariableDeclaration" ||
+    node.left.kind !== "const" ||
+    isNonArrayIterable(node.right, source) ||
+    before?.type !== "VariableDeclaration" ||
+    before.kind !== "let" ||
+    before.declarations.length !== 1
+  ) {
+    return false;
+  }
+  const declaration = before.declarations[0];
+  if (
+    declaration?.id.type !== "Identifier" ||
+    declaration.init?.type !== "Literal" ||
+    declaration.init.value !== false
+  ) {
+    return false;
+  }
+  const statements = unwrapStatements(node.body);
+  if (statements.length !== 1 || statements[0]?.type !== "IfStatement" || statements[0].alternate !== null) return false;
+  const consequent = unwrapStatements(statements[0].consequent);
+  if (consequent.length !== 2) return false;
+  const [assignStmt, breakStmt] = consequent;
+  if (
+    assignStmt?.type !== "ExpressionStatement" ||
+    assignStmt.expression.type !== "AssignmentExpression" ||
+    assignStmt.expression.operator !== "=" ||
+    assignStmt.expression.left.type !== "Identifier" ||
+    assignStmt.expression.right.type !== "Literal" ||
+    assignStmt.expression.right.value !== true ||
+    breakStmt?.type !== "BreakStatement" ||
+    breakStmt.label !== null
+  ) {
+    return false;
+  }
+  const target = assignStmt.expression.left;
+  const binding = findVariable(source.getScope(declaration.id), declaration.id.name);
+  if (
+    binding?.defs.length !== 1 ||
+    binding.defs[0]?.node !== declaration ||
+    findVariable(source.getScope(target), target.name) !== binding
+  ) {
+    return false;
+  }
+  const cleanRefs = binding.references.every((reference) => {
+    if (reference.init === true || reference.identifier === target) return true;
+    if (reference.isWrite()) return false;
+    return reference.identifier.range[0] >= node.range[1];
+  });
+  return cleanRefs && !transfersControl(node.body, source);
+}
+
+function areArrays(file: TsrsFile, nodes: readonly Node[]): boolean[] {
+  const types = file.typesOf(nodes);
+  const present = types.filter((type) => type !== undefined);
+  const arrays = file.batch(present.map((type) => file.checker.isArrayType.gen(type)));
+  let next = 0;
+  return types.map((type) => type !== undefined && arrays[next++] === true);
+}
+
+function isNonArrayIterable(node: Node, source: Readonly<SourceCode>): boolean {
+  const value = unwrapExpression(node);
+  if (value.type === "CallExpression") {
+    const callee = unwrapExpression(value.callee);
+    if (callee.type === "MemberExpression") {
+      const method = getPropertyName(callee);
+      if (method !== null && ITERATOR_METHODS.has(method)) return true;
+    }
+  }
+  if (value.type === "NewExpression") {
+    const callee = unwrapExpression(value.callee);
+    if (callee.type === "Identifier" && (callee.name === "Set" || callee.name === "Map")) return true;
+  }
+  if (value.type === "Identifier") {
+    const local = stableConstInitializer(source, value);
+    if (local !== null) return isNonArrayIterable(local.value, source);
+  }
+  return false;
+}
+
+function unwrapStatements(body: ESTree.Statement): readonly ESTree.Statement[] {
+  return body.type === "BlockStatement" ? body.body : [body];
+}
+
+function transfersControl(node: Node, source: Readonly<SourceCode>): boolean {
+  return (
+    node.type === "AwaitExpression" ||
+    node.type === "YieldExpression" ||
+    forEachAstChild(node, source.visitorKeys, (child) => transfersControl(child, source))
+  );
+}
