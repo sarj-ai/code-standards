@@ -946,6 +946,10 @@ def test_pull_request_compares_from_its_merge_base_even_when_main_is_uncertified
         pytest.param("pull_request", "apps/docs/src/generated/formatted-code.v1.json", "false", "true", id="generated"),
         pytest.param("pull_request", "apps/docs/src/content/guide.mdx", "true", "true", id="site-source"),
         pytest.param("pull_request", ".github/workflows/ci.yml", "true", "true", id="workflow"),
+        pytest.param("pull_request", ".github/scripts/verify-docs.sh", "true", "true", id="docs-script"),
+        pytest.param(
+            "pull_request", ".github/scripts/release-stamp-report.sh", "false", "true", id="script-docs-never-run"
+        ),
         pytest.param("pull_request", "AGENTS.md", "false", "false", id="root-document"),
         pytest.param("push", "packages/python/src/sarj_python_lint/rules/rule.py", "true", "true", id="main-push"),
         pytest.param("push", "AGENTS.md", "true", "true", id="main-push-root-document"),
@@ -954,6 +958,11 @@ def test_pull_request_compares_from_its_merge_base_even_when_main_is_uncertified
 def test_documentation_site_builds_when_a_pull_request_changes_site_sources(
     repository: Path, event: str, path: str, build: str, artifacts: str
 ) -> None:
+    for entrypoint in (".github/workflows/ci.yml", "Makefile", "apps/docs/package.json"):
+        (repository / entrypoint).parent.mkdir(parents=True, exist_ok=True)
+        (repository / entrypoint).write_bytes((SCRIPT.parents[2] / entrypoint).read_bytes())
+        git(repository, "add", entrypoint)
+    git(repository, "commit", "-qm", "documentation entrypoints")
     base = git(repository, "rev-parse", "HEAD")
     (repository / path).parent.mkdir(parents=True, exist_ok=True)
     (repository / path).write_text("changed\n")
