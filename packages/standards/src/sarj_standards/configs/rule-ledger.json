@@ -689,6 +689,7 @@
       "no-unlocalized-toast",
       "no-unnecessary-div-wrapper",
       "no-unnecessary-use-client",
+      "no-unreleased-object-url-state",
       "no-unsafe-mock-casting",
       "no-unsafe-omit",
       "no-unsafe-test-double-cast",

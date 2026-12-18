@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "973c42b9dc6e49440f2e1e304cf087d7c16f48e9243bd4bf8549b1aba01ee6f4",
+  "catalogSha256": "3bfd17fc1c490a6d5f1db86c1ae2190e49868aeabb70626cb0438263f8a4d6c9",
   "cliSha256": "4b57a6882ade79df99ee3cd90a59d926d231b2abf41ff5d16f1331a8625e4ca3",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -12404,6 +12404,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Remove the directive from static components"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-unreleased-object-url-state": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "take-preview.tsx",
+              "source": "import { useEffect, useState } from \"react\";\n\nexport function TakePreview({ record }: { record: () => Promise<Blob> }) {\n  const [take, setTake] = useState<Blob | null>(null);\n  const [url, setUrl] = useState<string | null>(null);\n  useEffect(() => {\n    if (take === null) return;\n    const next = URL.createObjectURL(take);\n    setUrl(next);\n    return () => URL.revokeObjectURL(next);\n  }, [take]);\n  return (\n    <>\n      <button onClick={async () => setTake(await record())}>Record</button>\n      {url ? <audio controls src={url} /> : null}\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "take-preview.tsx",
+          "id": "accepts-effect-owned-url",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Store the Blob and own the URL in an effect"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "take-preview.tsx",
+              "source": "import { useState } from \"react\";\n\nexport function TakePreview({\n  record,\n  save,\n}: {\n  record: () => Promise<Blob>;\n  save: (take: Blob) => Promise<void>;\n}) {\n  const [take, setTake] = useState<{ blob: Blob; url: string } | null>(null);\n  async function stop() {\n    const blob = await record();\n    setTake({ blob, url: URL.createObjectURL(blob) });\n  }\n  async function submit() {\n    if (take === null) return;\n    await save(take.blob);\n    URL.revokeObjectURL(take.url);\n  }\n  return (\n    <>\n      <button onClick={stop}>Record</button>\n      {take ? <audio controls src={take.url} /> : null}\n      <button onClick={submit}>Save</button>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "take-preview.tsx",
+          "id": "rejects-url-in-state",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Store the URL in state and revoke it only after a save"
         }
       ],
       "optionsSchemaSource": null

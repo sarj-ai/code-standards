@@ -93,6 +93,12 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/typescript/no-unreleased-object-url-state",
+      "family": "typescript",
+      "ruleId": "no-unreleased-object-url-state",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-test-method-grafting",
       "family": "typescript",
       "ruleId": "no-test-method-grafting",
