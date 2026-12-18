@@ -8,6 +8,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("require-bounded-fetchall"),
+        module="sarj_python_lint.rules.require_bounded_fetchall",
+        class_name="RequireBoundedFetchall",
+        code="SARJ800",
+        description="A fetchall() over a SELECT with no LIMIT and no key equality should bound its result.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("require-finite-timedelta-input"),
         module="sarj_python_lint.rules.require_finite_timedelta_input",
         class_name="RequireFiniteTimedeltaInput",
