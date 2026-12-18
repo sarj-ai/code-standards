@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 from functools import lru_cache
 import re
 from types import MappingProxyType
@@ -10,8 +11,10 @@ from sarj_iac_lint._hcl import (
     Block,
     balanced_structure,
     blocks,
+    call_arguments,
     comma_parts,
     literal_string,
+    object_members,
     strip_outer_parentheses,
     tokens,
 )
@@ -23,6 +26,9 @@ if TYPE_CHECKING:
 _JOIN_ARGUMENT_COUNT = 2
 _MAX_LOCAL_ALIAS_DEPTH = 16
 _MAX_STATIC_EXPRESSION_DEPTH = 32
+_EACH_VALUE_FIELD = "each.value."
+_KEY_INTERPOLATION = re.compile(r"\$\{\s*([A-Za-z_]\w*)\s*\}")
+_UNSAFE_KEY_TEXT = re.compile(r'[\\$%"]')
 
 DEPLOYMENT_SCOPE_ATTRIBUTES = MappingProxyType(
     {
@@ -108,7 +114,10 @@ def grant_roles(block: Block, collections: Mapping[str, str] | None = None) -> f
     literal = None if value.endswith(",") else static_string(tokens(value), collections or {})
     if literal is not None:
         return frozenset({literal})
-    if attr.value.strip() not in {"each.value", "each.key"} or (each := block.attribute("for_each")) is None:
+    field = value.removeprefix(_EACH_VALUE_FIELD)
+    if value.startswith(_EACH_VALUE_FIELD) and field.isidentifier() and (each := block.attribute("for_each")):
+        return _projected_roles(each.value, field, collections or {})
+    if value not in {"each.value", "each.key"} or (each := block.attribute("for_each")) is None:
         return frozenset()
     parts = _role_set_items(each.value, collections)
     values = [literal_string(part) for part in parts if part != ","]
@@ -168,3 +177,109 @@ def _role_set_items(expression: str, collections: Mapping[str, str] | None) -> t
     if parts[:1] != ("[",) or parts[-1:] != ("]",):
         return ()
     return parts[1:-1]
+
+
+def _projected_roles(expression: str, field: str, local_values: Mapping[str, str]) -> frozenset[str]:
+    parts = strip_outer_parentheses(tokens(expression))
+    match parts[:1], call_arguments(parts):
+        case ("merge",), ((*listed, ".", ".", "."),):
+            outer = _comprehension(_group_body(tuple(listed), "[", "]"))
+        case _:
+            return frozenset()
+    inner = _comprehension(_group_body(outer.result, "{", "}")) if outer is not None else None
+    match outer, inner:
+        case _ForExpression((account, roles), collection), _ForExpression(
+            (role,), (iterated,), (key, "=", ">", *projection)
+        ) if iterated == roles and len({account, roles, role}) == len((account, roles, role)):
+            value = tuple(projection)
+        case _:
+            return frozenset()
+    members = object_members(value)
+    sources = _literal_tuple_map(collection, local_values)
+    if (
+        members is None
+        or _group_body(value, "{", "}") is None
+        or strip_outer_parentheses(members.get(field, ())) != (role,)
+        or sources is None
+    ):
+        return frozenset()
+    keys = [_render_key(key, {account: name, role: item}) for name, items in sources.items() for item in items]
+    if None in keys or len(set(keys)) != len(keys):
+        return frozenset()
+    return frozenset(item for items in sources.values() for item in items)
+
+
+def _group_body(parts: tuple[str, ...] | None, opener: str, closer: str) -> tuple[str, ...] | None:
+    if parts is None or parts[:1] != (opener,) or parts[-1:] != (closer,):
+        return None
+    depth = 0
+    for index, part in enumerate(parts):
+        depth += (part in {"(", "[", "{"}) - (part in {")", "]", "}"})
+        if depth == 0:
+            return parts[1:-1] if index == len(parts) - 1 else None
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class _ForExpression:
+    iterators: tuple[str, ...]
+    collection: tuple[str, ...]
+    result: tuple[str, ...]
+
+
+def _comprehension(parts: tuple[str, ...] | None) -> _ForExpression | None:
+    if parts is None or parts[:1] != ("for",) or "in" not in parts:
+        return None
+    split = parts.index("in")
+    names = parts[1:split]
+    colon = _top_level_index(parts, ":", split + 1)
+    if colon is None or len(names) % 2 == 0 or names[1::2] != (",",) * (len(names) // 2):
+        return None
+    iterators = names[::2]
+    if not all(name.isidentifier() for name in iterators):
+        return None
+    return _ForExpression(iterators, parts[split + 1 : colon], parts[colon + 1 :])
+
+
+def _top_level_index(parts: tuple[str, ...], target: str, start: int) -> int | None:
+    depth = 0
+    for index in range(start, len(parts)):
+        part = parts[index]
+        if depth == 0 and part == target:
+            return index
+        depth += (part in {"(", "[", "{"}) - (part in {")", "]", "}"})
+    return None
+
+
+def _literal_tuple_map(parts: tuple[str, ...], local_values: Mapping[str, str]) -> dict[str, tuple[str, ...]] | None:
+    resolved = resolve_local_tokens(parts, local_values)
+    members = object_members(resolved) if resolved is not None else None
+    if members is None or any(key.startswith(('"', "(")) or "." in key for key in members):
+        return None
+    result: dict[str, tuple[str, ...]] = {}
+    for key, value in members.items():
+        if (elements := _literal_tuple(resolve_local_tokens(value, local_values))) is None:
+            return None
+        result[key] = elements
+    return result
+
+
+def _literal_tuple(parts: tuple[str, ...] | None) -> tuple[str, ...] | None:
+    elements = comma_parts(body) if (body := _group_body(parts, "[", "]")) is not None else None
+    if elements is None:
+        return None
+    strings = tuple(
+        text for element in elements if len(element) == 1 and (text := literal_string(element[0])) is not None
+    )
+    return strings if len(strings) == len(elements) else None
+
+
+def _render_key(token: str, bindings: Mapping[str, str]) -> str | None:
+    if (bound := bindings.get(token)) is not None:
+        return bound
+    if (literal := literal_string(token)) is not None or not token.startswith('"') or not token.endswith('"'):
+        return literal
+    pieces = _KEY_INTERPOLATION.split(token[1:-1])
+    if any(_UNSAFE_KEY_TEXT.search(text) for text in pieces[::2]) or any(name not in bindings for name in pieces[1::2]):
+        return None
+    return "".join(bindings[piece] if index % 2 else piece for index, piece in enumerate(pieces))

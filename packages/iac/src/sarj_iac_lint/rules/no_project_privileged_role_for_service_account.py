@@ -46,6 +46,7 @@ class NoProjectPrivilegedRoleForServiceAccount(Rule):
         limitations=(
             "Only google_project_iam_member and google_project_iam_binding resources in .tf files are checked.",
             "Roles must resolve to static strings or literal for_each role sets through same-file locals; members must directly declare `serviceAccount:` strings or templates.",
+            "A role projected from `merge([for k, roles in <literal map> : { for role in roles : <key> => { role = role } }]...)` is resolved only when the map holds literal string tuples, the comprehensions have no filters or grouping, and every rendered key is unique.",
             "For dynamic conditions comparing a literal role against the grant's role-set iterator, literal empty or singleton tuple branches determine which roles receive a condition. IAM condition expressions are outside the scope of this check.",
             "Human users and groups are not reported.",
         ),

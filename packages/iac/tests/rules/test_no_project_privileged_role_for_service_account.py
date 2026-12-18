@@ -148,3 +148,131 @@ def test_literal_role_does_not_determine_the_iterator_condition() -> None:
         '  for_each = toset(["worker"])\n  role = "roles/storage.objectAdmin"',
     )
     assert _count(source) == 0
+
+
+_BUILDER_ROLES = '["roles/logging.logWriter", "roles/storage.objectAdmin"]'
+_DEPLOYER_ROLES = '["roles/clouddeploy.jobRunner", "roles/logging.logWriter"]'
+_PROJECTION = '    for role in roles : "${account}/${role}" => { account = account, role = role }\n'
+_ROLE_LINE = "  role   = each.value.role\n"
+_PROJECTED_GRANT = (
+    f"locals {{\n  stack_roles = {{\n    builder  = {_BUILDER_ROLES}\n    deployer = {_DEPLOYER_ROLES}\n  }}\n}}\n"
+    'resource "google_project_iam_member" "stack" {\n'
+    "  for_each = merge([for account, roles in local.stack_roles : {\n"
+    f"{_PROJECTION}"
+    "  }]...)\n"
+    f"{_ROLE_LINE}"
+    '  member = "serviceAccount:${google_service_account.stack[each.value.account].email}"\n'
+    "}\n"
+)
+_CONDITION = '  condition {\n    title = "c"\n    expression = local.c\n  }\n'
+_DYNAMIC_CONDITION = '  dynamic "condition" {\n    for_each = [1]\n    content {\n      title = "c"\n      expression = local.c\n    }\n  }\n'
+
+
+def _projected(replacements: dict[str, str]) -> str:
+    source = _PROJECTED_GRANT
+    for old, new in replacements.items():
+        assert old in source
+        source = source.replace(old, new)
+    return source
+
+
+@pytest.mark.parametrize(
+    ("replacements", "roles"),
+    [
+        pytest.param({}, "roles/storage.objectAdmin", id="mixed-safe-roles"),
+        pytest.param(
+            {"roles/storage.objectAdmin": "roles/iam.serviceAccountTokenCreator"},
+            "roles/iam.serviceAccountTokenCreator",
+            id="token-creator",
+        ),
+        pytest.param(
+            {'"roles/clouddeploy.jobRunner"': '"roles/storage.objectAdmin", "roles/iam.serviceAccountTokenCreator"'},
+            "roles/iam.serviceAccountTokenCreator, roles/storage.objectAdmin",
+            id="repeated-across-accounts-and-both-roles",
+        ),
+        pytest.param(
+            {
+                "for account, roles in": "for sa, granted in",
+                _PROJECTION: '    for r in granted : "${sa}-${r}" => { role = (r), account = sa }\n',
+            },
+            "roles/storage.objectAdmin",
+            id="renamed-bindings",
+        ),
+        pytest.param(
+            {
+                "builder  =": '"builder" =',
+                "local.stack_roles :": "local.alias :",
+                "  }\n}\n": "  }\n  alias = local.stack_roles\n}\n",
+            },
+            "roles/storage.objectAdmin",
+            id="quoted-keys-through-local-alias",
+        ),
+        pytest.param(
+            {
+                _BUILDER_ROLES: "local.builder_roles",
+                "  }\n}\n": f"  }}\n  builder_roles = {_BUILDER_ROLES[:-1]},]\n}}\n",
+            },
+            "roles/storage.objectAdmin",
+            id="tuple-from-local-with-trailing-comma",
+        ),
+        pytest.param({_DEPLOYER_ROLES: "[]"}, "roles/storage.objectAdmin", id="empty-account-tuple"),
+    ],
+)
+def test_reports_roles_projected_from_nested_comprehensions(replacements: dict[str, str], roles: str) -> None:
+    source = _projected(replacements)
+    line = source.splitlines().index('resource "google_project_iam_member" "stack" {') + 1
+    findings = NoProjectPrivilegedRoleForServiceAccount().check(Path("main.tf"), source)
+    assert [(finding.line, finding.message.split(" grants ")[1].split(" to ")[0]) for finding in findings] == [
+        (line, roles)
+    ]
+
+
+@pytest.mark.parametrize(
+    "replacements",
+    [
+        pytest.param({"roles/storage.objectAdmin": "roles/compute.viewer"}, id="safe-roles"),
+        pytest.param({"google_project_iam_member": "google_storage_bucket_iam_member"}, id="bucket-scope"),
+        pytest.param({'"serviceAccount:${': '"group:eng@example.com${'}, id="human-principal"),
+        pytest.param({_ROLE_LINE: _ROLE_LINE + _CONDITION}, id="static-condition"),
+        pytest.param({_ROLE_LINE: _ROLE_LINE + _DYNAMIC_CONDITION}, id="dynamic-condition"),
+        pytest.param(
+            {
+                "roles/storage.objectAdmin": "roles/compute.viewer",
+                "role = role }": 'role = role, note = "roles/storage.objectAdmin" }',
+            },
+            id="decoy-metadata",
+        ),
+        pytest.param({"each.value.role": "each.value.account"}, id="different-projected-field"),
+        pytest.param({"account = account, role = role": "account = role, role = account"}, id="swapped-fields"),
+        pytest.param({'"${account}/${role}"': "account"}, id="duplicate-inner-keys"),
+        pytest.param(
+            {'"${account}/${role}"': "role", "roles/clouddeploy.jobRunner": "roles/storage.objectAdmin"},
+            id="merge-overwrite",
+        ),
+        pytest.param({'"${account}/${role}"': '"${account}/${var.suffix}"'}, id="dynamic-key"),
+        pytest.param({'"${account}/${role}"': '"${account}\\\\${role}"'}, id="escaped-key"),
+        pytest.param({"local.stack_roles :": "var.stack_roles :"}, id="unknown-collection"),
+        pytest.param({_BUILDER_ROLES: '["roles/storage.objectAdmin", var.role]'}, id="unknown-element"),
+        pytest.param({"role = role }": "role = role } if role != var.skip"}, id="inner-filter"),
+        pytest.param({"  }]...)": '  } if account != "builder"]...)'}, id="outer-filter"),
+        pytest.param({"role = role }": "role = role }..."}, id="grouping"),
+        pytest.param({"for role in roles": "for role in local.other"}, id="other-inner-collection"),
+        pytest.param(
+            {"for role in roles": "for roles in roles", "role = role": "role = roles"}, id="shadowed-iterator"
+        ),
+        pytest.param({"for account, roles": "for account, roles, extra"}, id="malformed-iterators"),
+        pytest.param({"  }]...)": "  }])"}, id="missing-spread"),
+        pytest.param({"merge([": "flatten(["}, id="other-function"),
+        pytest.param(
+            {f"    builder  = {_BUILDER_ROLES}\n    deployer = {_DEPLOYER_ROLES}\n": ""}, id="empty-collection"
+        ),
+    ],
+)
+def test_declines_unproven_or_scoped_projections(replacements: dict[str, str]) -> None:
+    assert _count(_projected(replacements)) == 0
+
+
+def test_projected_secret_access_reuses_the_shared_grant_resolver() -> None:
+    source = _projected({"roles/storage.objectAdmin": "roles/secretmanager.secretAccessor"})
+    assert _count(source) == 0
+    assert len(NoProjectSecretAccessForServiceAccount().check(Path("main.tf"), source)) == 1
