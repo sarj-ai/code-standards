@@ -87,15 +87,14 @@ def test_shared_or_unknown_changes_fall_back_to_every_test(repository: Path, pat
     assert len(plan.tests) == plan.total_files
 
 
-def test_github_change_selects_tests_that_reach_it_through_scripts(repository: Path) -> None:
+def test_github_change_selects_tests_that_name_it_or_a_script_that_calls_it(repository: Path) -> None:
     _write(repository, ".github/scripts/install.sh", "echo install\n")
     _write(repository, ".github/scripts/ci-run.sh", "bash .github/scripts/install.sh\n")
     _write(repository, "Makefile", "check:\n\tbash .github/scripts/ci-run.sh\n")
     tests = "packages/standards/tests/"
     _write(repository, f"{tests}test_install.py", 'SCRIPT = "install.sh"\n')
     _write(repository, f"{tests}test_make.py", 'TARGET = "Makefile"\n')
-    _write(repository, f"{tests}test_scripts.py", 'ROOT = Path(".github") / "scripts"\n')
-    _write(repository, f"{tests}test_workflows.py", 'WORKFLOWS = ".github/workflows"\n')
+    _write(repository, f"{tests}test_fixture_scripts.py", 'SCRIPTS = tmp_path / ".github/scripts"\n')
     _git(repository, "add", ".")
     _git(repository, "commit", "-qm", "scripts")
     _write(repository, ".github/scripts/install.sh", "echo install again\n")
@@ -103,10 +102,8 @@ def test_github_change_selects_tests_that_reach_it_through_scripts(repository: P
     plan = select_tests(repository, base="HEAD")
 
     assert not plan.full
-    assert {"tests/test_install.py", "tests/test_make.py", "tests/test_scripts.py", "tests/test_smoke.py"} <= set(
-        plan.tests
-    )
-    assert {"tests/test_workflows.py", "tests/test_mobile_tools.py"}.isdisjoint(plan.tests)
+    assert {"tests/test_install.py", "tests/test_make.py", "tests/test_smoke.py"} <= set(plan.tests)
+    assert {"tests/test_fixture_scripts.py", "tests/test_mobile_tools.py"}.isdisjoint(plan.tests)
 
 
 def test_release_change_tracks_transitive_relative_imports(repository: Path) -> None:

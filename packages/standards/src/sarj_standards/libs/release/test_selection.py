@@ -327,7 +327,6 @@ def _focused_tests(root: Path, comparison: _Comparison, tests: Sequence[Path], r
 def _referencing_tests(root: Path, changed: Sequence[str], tests: Sequence[Path]) -> set[Path]:
     paths = [Path(path) for path in changed if path.startswith(_GITHUB)]
     names = _callers(root, {path.name for path in paths} | {path.stem for path in paths if path.suffix == ".py"})
-    names |= {str(path.parent) for path in paths} | {f'"{path.parent.name}"' for path in paths}
     return {path for path in tests if any(name in _text(path) for name in names)}
 
 
