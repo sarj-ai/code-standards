@@ -40,6 +40,7 @@ from sarj_standards.libs.linting.shell_ast import make_shell_parser
 from sarj_standards.libs.linting.text_rule_base import Finding as Finding, RuleMeta as RuleMeta
 from sarj_standards.libs.linting.text_rules._registry import REGISTRY as AUTHORED_RULES
 from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import fix_collapsed_secrets_baseline
+from sarj_standards.libs.linting.text_rules.no_shell_comments import fix_shell_comments
 from sarj_standards.libs.linting.toml_literals import TOML_STRING_OR_COMMENT_RE as _TOML_STRING_OR_COMMENT_RE
 from sarj_standards.libs.rules.contracts import (
     AutofixPolicy,
@@ -1334,6 +1335,8 @@ def fix_source(
         fixed = fix_cloudbuild_sentinels(path, fixed)
     if "no-collapsed-secrets-baseline" in selected:
         fixed = fix_collapsed_secrets_baseline(path, fixed)
+    if "no-shell-comments" in selected:
+        fixed = fix_shell_comments(path, fixed)
     return fixed
 
 
