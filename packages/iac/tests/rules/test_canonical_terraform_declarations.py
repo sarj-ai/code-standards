@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_documented_examples() -> None:
+def test_documented_examples_probe() -> None:
     verify_native_rule(CanonicalTerraformDeclarations, analyze, fix=_project_fix)
 
 
