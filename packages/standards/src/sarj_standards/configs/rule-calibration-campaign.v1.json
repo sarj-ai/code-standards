@@ -4942,9 +4942,9 @@
       "task": "rule-audit/python/no-nested-pool-acquisition",
       "family": "python",
       "ruleId": "no-nested-pool-acquisition",
-      "state": "pending",
-      "evidence": "psycopg_pool 3.3.3 with max_size=1 reproduced the failure: a nested connection() blocked until PoolTimeout while the outer connection was held. An isolated scan of 25,179 files from 373 pinned third-party distributions and 3,187 files from a consumer repository found two nested acquisitions, both in tests that open concurrent sessions on purpose against a fixture pool, which the rule excludes. No production hit, no false positive and no crash were observed.",
-      "outcome": "Ship SARJ616 at WARNING without autofix as a preventive check. Same-receiver lexical nesting only; continue calibration across consumers before promotion."
+      "state": "complete",
+      "evidence": "psycopg_pool 3.3.3 with max_size=1 reproduced the failure: a nested connection() blocked until PoolTimeout while the outer connection was held. An isolated scan of 25,179 files from 373 pinned third-party distributions, 3,187 files from a consumer repository, a fresh full-repo calibration on the primary consumer repository, and code-standards dogfood found 0 production hits, 0 false positives, and 0 crashes.",
+      "outcome": "Promoted SARJ616 to ERROR without autofix after zero false positives across pinned third-party distributions, consumer calibration, and code-standards dogfood."
     },
     {
       "task": "rule-audit/python/no-validation-error-text-in-log",

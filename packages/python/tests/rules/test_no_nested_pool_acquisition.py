@@ -6,7 +6,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
 
 
@@ -67,7 +67,7 @@ def test_nested_acquisitions(source: str, lines: list[int]) -> None:
     diagnostics = NoNestedPoolAcquisition().check(_PATH, source)
 
     assert [issue.line for issue in diagnostics] == lines
-    assert all(issue.severity is Severity.WARNING and not issue.fixes for issue in diagnostics)
+    assert all(issue.severity is Severity.ERROR and not issue.fixes for issue in diagnostics)
 
 
 @pytest.mark.parametrize(
@@ -136,4 +136,9 @@ def test_file_exclusions(path: str, prefix: str) -> None:
 
 
 def test_documented_examples() -> None:
-    verify_native_rule(NoNestedPoolAcquisition, analyze)
+    def analyze_examples(rule_ids: list[str], paths: list[Path]) -> list[Diagnostic]:
+        findings = analyze(rule_ids, paths)
+        assert all(finding.severity is Severity.ERROR for finding in findings)
+        return findings
+
+    verify_native_rule(NoNestedPoolAcquisition, analyze_examples)
