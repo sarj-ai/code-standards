@@ -60,6 +60,7 @@ _LANGUAGE_SOURCES = tuple(
     f"packages/{name}/{part}/" for name in ("python", "sql", "iac", "typescript") for part in ("src", "tests")
 )
 _PULL_REQUEST_LOCAL_KINDS = frozenset({"rules", "metadata", "docs", "artifacts", "cli-artifact"})
+_GITHUB = ".github/"
 _SMOKE = frozenset({"test_smoke.py", "test_cli_startup.py", "test_architecture.py", "test_supply_chain.py"})
 _RULE_INTEGRATION = frozenset(
     {
@@ -318,7 +319,30 @@ def _focused_tests(root: Path, comparison: _Comparison, tests: Sequence[Path], r
     selected.update(path for path in tests if _cohort_match(path, kinds))
     if "release" in kinds:
         selected.update(_release_dependents(root, comparison.changed, tests))
+    if "github" in kinds:
+        selected.update(_referencing_tests(root, comparison.changed, tests))
     return selected
+
+
+def _referencing_tests(root: Path, changed: Sequence[str], tests: Sequence[Path]) -> set[Path]:
+    paths = [Path(path) for path in changed if path.startswith(_GITHUB)]
+    names = _callers(root, {path.name for path in paths} | {path.stem for path in paths if path.suffix == ".py"})
+    names |= {str(path.parent) for path in paths} | {f'"{path.parent.name}"' for path in paths}
+    return {path for path in tests if any(name in _text(path) for name in names)}
+
+
+def _callers(root: Path, names: set[str]) -> set[str]:
+    scripts = [path for path in (*(root / _GITHUB).rglob("*"), root / "Makefile") if path.is_file()]
+    callers = [path for path in scripts if "workflows" not in path.relative_to(root).parts]
+    while additional := {
+        path.name for path in callers if path.name not in names and any(name in _text(path) for name in names)
+    }:
+        names |= additional
+    return names
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def _pull_request_local(root: Path, base: str, path: str, runner: ProcessRunner) -> bool:
@@ -392,6 +416,8 @@ def _path_kind(root: Path, base: str, path: str, runner: ProcessRunner) -> str:
         return "artifacts"
     if path.startswith("apps/docs/") or (path.endswith(".md") and not path.startswith("packages/standards/src/")):
         return "docs"
+    if path.startswith(_GITHUB):
+        return "github"
     msg = f"shared or unknown path: {path}"
     raise ValueError(msg)
 
