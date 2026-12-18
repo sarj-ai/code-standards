@@ -761,8 +761,13 @@ def test_package_qualification_preserves_non_documentation_prerequisites() -> No
         "packages-complete",
         "python-compatibility",
         "codeql",
+        "standards",
     }
     assert packages["if"] == "always()"
+    standards = str(_steps("ci.yml", "standards")[-1]["if"]).removeprefix("needs.changes.result != 'success' || ")
+    assert str(_steps("ci.yml", "packages-complete")[-1]["if"]).endswith(
+        f"(needs.changes.outputs.standards != 'false' && ({standards}))"
+    )
     assert "ci-record-analysis.sh" not in json.dumps(packages)
     assert _job("ci.yml", "docs-deploy")["needs"] == ["docs-build", "npm-audit"]
 
