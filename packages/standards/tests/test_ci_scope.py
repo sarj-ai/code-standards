@@ -94,6 +94,8 @@ def route(root: Path, base: str, head: str, *, event: str = "pull_request") -> f
             id="tsconfig-consumers",
         ),
         pytest.param("apps/docs/src/content/guide.mdx", {"docs"}, id="documentation-prose"),
+        pytest.param("AGENTS.md", {"docs"}, id="root-agent-instructions"),
+        pytest.param("README.md", {"docs"}, id="root-readme"),
         pytest.param("plugins/sarj-skills/.claude-plugin/plugin.json", {"docs"}, id="skill-plugin-metadata"),
         pytest.param("plugins/sarj-skills/commands/security.md", {"docs"}, id="skill-command"),
         pytest.param("plugins/sarj-skills/skills/audit-protocol/SKILL.md", {"docs"}, id="skill-instructions"),
@@ -523,6 +525,7 @@ def test_skill_source_check_preserves_complete_rule_introduction_history(reposit
     )
     assert (
         step.condition == "needs.changes.outputs.reviewed-docs != 'true' && needs.changes.outputs.standards == 'false'"
+        " && steps.site.outputs.artifacts != 'false'"
     )
     fetch, check = step.run.splitlines()
     subprocess.run(
@@ -937,17 +940,19 @@ def test_pull_request_compares_from_its_merge_base_even_when_main_is_uncertified
 
 
 @pytest.mark.parametrize(
-    ("event", "path", "build"),
+    ("event", "path", "build", "artifacts"),
     [
-        pytest.param("pull_request", "packages/python/src/sarj_python_lint/rules/rule.py", "false", id="rule"),
-        pytest.param("pull_request", "apps/docs/src/generated/formatted-code.v1.json", "false", id="generated"),
-        pytest.param("pull_request", "apps/docs/src/content/guide.mdx", "true", id="site-source"),
-        pytest.param("pull_request", ".github/workflows/ci.yml", "true", id="workflow"),
-        pytest.param("push", "packages/python/src/sarj_python_lint/rules/rule.py", "true", id="main-push"),
+        pytest.param("pull_request", "packages/python/src/sarj_python_lint/rules/rule.py", "false", "true", id="rule"),
+        pytest.param("pull_request", "apps/docs/src/generated/formatted-code.v1.json", "false", "true", id="generated"),
+        pytest.param("pull_request", "apps/docs/src/content/guide.mdx", "true", "true", id="site-source"),
+        pytest.param("pull_request", ".github/workflows/ci.yml", "true", "true", id="workflow"),
+        pytest.param("pull_request", "AGENTS.md", "false", "false", id="root-document"),
+        pytest.param("push", "packages/python/src/sarj_python_lint/rules/rule.py", "true", "true", id="main-push"),
+        pytest.param("push", "AGENTS.md", "true", "true", id="main-push-root-document"),
     ],
 )
 def test_documentation_site_builds_when_a_pull_request_changes_site_sources(
-    repository: Path, event: str, path: str, build: str
+    repository: Path, event: str, path: str, build: str, artifacts: str
 ) -> None:
     base = git(repository, "rev-parse", "HEAD")
     (repository / path).parent.mkdir(parents=True, exist_ok=True)
@@ -973,4 +978,4 @@ def test_documentation_site_builds_when_a_pull_request_changes_site_sources(
         text=True,
         timeout=30,
     )
-    assert output.read_text() == f"build={build}\n"
+    assert output.read_text() == f"build={build}\nartifacts={artifacts}\n"
