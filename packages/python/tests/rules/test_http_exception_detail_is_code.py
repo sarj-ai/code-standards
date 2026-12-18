@@ -40,7 +40,7 @@ def _check(source: str, path: Path = _PATH) -> list[int]:
         pytest.param("raise HTTPException(status_code=403, detail='Forbidden')\n", id="403-sentence"),
     ],
 )
-def test_reports(source: str) -> None:
+def test_p_reports(source: str) -> None:
     assert _check(source) == [2]
 
 
