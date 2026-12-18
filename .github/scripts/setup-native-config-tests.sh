@@ -32,9 +32,18 @@ Dir::Cache "$staging/apt/cache";
 Acquire::Languages "none";
 CONFIG
   export APT_CONFIG="$staging/apt/apt.conf"
-  timeout --kill-after=15s 180s apt-get \
-    -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 \
-    -o APT::Update::Error-Mode=any update
+  for attempt in 1 2 3; do
+    if timeout --kill-after=15s 180s apt-get \
+      -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 \
+      -o APT::Update::Error-Mode=any update; then
+      break
+    else
+      update_status=$?
+    fi
+    if [[ "$attempt" == 3 ]]; then
+      exit "$update_status"
+    fi
+  done
   apt-get --print-uris download "${packages[@]}" >package-uris
 fi
 archives=()
