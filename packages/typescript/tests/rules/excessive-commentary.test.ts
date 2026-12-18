@@ -108,7 +108,7 @@ RULE_TESTER.run("excessive-commentary", rule, {
   ],
   invalid: [
     {
-      name: "removes decorative volume while retaining every narrative byte",
+      name: "removes decorative volume while retaining every narrative byte for the probe",
       code: DECORATED,
       output: FIXED_DECORATION,
       errors: [{ messageId: "excessive" }],
