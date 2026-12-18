@@ -226,9 +226,8 @@ export function ruleSpec(name: string, meta: RuleMetadata, documentation: RuleDo
   examples.forEach((example) => validateExample(example, knownMessages));
   assertUnique(examples.map((example) => example.id), "rule example IDs");
   const publicExamples = examples.filter((example) => example.public === true);
-  const scenarios = new Set(publicExamples.map((example) => example.scenarioId ?? "primary"));
-  for (const scenario of scenarios) {
-    const pair = publicExamples.filter((example) => (example.scenarioId ?? "primary") === scenario);
+  const scenarios = Map.groupBy(publicExamples, (example) => example.scenarioId ?? "primary");
+  for (const [scenario, pair] of scenarios) {
     const outcomes = new Set(pair.map((example) => example.outcome));
     if (pair.length !== 2 || !outcomes.has("match") || !outcomes.has("no-match")) {
       throw new TypeError(`published example scenario ${scenario} must contain both matching and non-matching cases exactly once`);

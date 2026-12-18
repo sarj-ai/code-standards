@@ -570,6 +570,10 @@ function extractObjectPatternNames(pattern: ESTree.ObjectPattern, out: Set<strin
 
 function isParamKeyAccess(node: Node, paramNames: ReadonlySet<string>): boolean {
   let current = unwrapChain(node);
+  // `(row.key ?? "fallback")` still derives one key per element, so the scan can be pre-grouped on it.
+  if (current.type === "LogicalExpression" && current.operator === "??" && staticString(current.right) !== null) {
+    current = unwrapChain(current.left);
+  }
   if (current.type === "Identifier") return paramNames.has(current.name);
   while (current.type === "MemberExpression") {
     if (current.computed && staticString(current.property) === null) return false;
