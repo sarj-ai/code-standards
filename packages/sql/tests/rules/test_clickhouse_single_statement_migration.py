@@ -25,7 +25,7 @@ def _setup_root(tmp_path: Path) -> Path:
     return migrations
 
 
-def test_documented_examples() -> None:
+def test_documented_examples_probe() -> None:
     verify_native_rule(ClickhouseSingleStatementMigration, analyze)
 
 
