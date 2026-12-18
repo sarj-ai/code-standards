@@ -18,7 +18,7 @@ _SORTED = (
 )
 
 
-def test_documented_examples() -> None:
+def test_documented_examples_probe() -> None:
     verify_native_rule(UnstableSortedInstanceIdentity, analyze)
 
 
