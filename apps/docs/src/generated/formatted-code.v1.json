@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "46959ff21c373c4b269432fc076c2ff0c59c574ec23c554329108778359d05b9",
+  "catalogSha256": "0ff7cb6447a179c864d68a6dc2b553cf2b720352362cece93586d847de21e412",
   "cliSha256": "84f7bc2141e55fc8286bcbecd38738a3acdfbda2a91e52dc2d5ad71849380503",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -7952,7 +7952,12 @@
               "source": "export function firstLabel(items: readonly string[]): string | null {\n  if (items.length === 0) return null;\n  return items[0]!;\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/leader.ts",
+              "source": "export function firstLabel(items: readonly string[]): string | null {\n  return items.at(0) ?? null;\n}\n"
+            }
+          ],
           "focusPath": "src/leader.ts",
           "id": "length-guard-with-non-null-assertion",
           "outcome": "reject",

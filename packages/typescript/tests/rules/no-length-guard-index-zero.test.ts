@@ -1,9 +1,16 @@
-import { expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, expect, it } from "vitest";
 
 import { RULES } from "../../src/catalog.js";
+import { NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION } from "../../src/docs/no-length-guard-index-zero.js";
 import rule from "../../src/rules/no-length-guard-index-zero.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester, typed } from "./_tester.js";
+
+const PUBLIC_MATCH = NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION.examples[0];
 
 ruleTester().run(
   "no-length-guard-index-zero",
@@ -16,6 +23,18 @@ ruleTester().run(
           export function head(items: readonly string[]): string | null {
             const [first] = items;
             return first === undefined ? null : first;
+          }
+        `,
+      },
+      {
+        filename: "src/already-fixed-public-example.ts",
+        code: PUBLIC_MATCH.fixedFiles[0].source,
+      },
+      {
+        filename: "src/already-fixed-bracket.ts",
+        code: `
+          export function head(items: readonly string[]): string | null {
+            return items[0] ?? null;
           }
         `,
       },
@@ -212,6 +231,7 @@ ruleTester().run(
             return board[0]!.model;
           }
         `,
+        output: null,
         errors: [
           {
             messageId: "noLengthGuardIndexZero",
@@ -229,6 +249,7 @@ ruleTester().run(
             return null;
           }
         `,
+        output: null,
         errors: [{ messageId: "noLengthGuardIndexZero" }],
       },
       {
@@ -243,6 +264,7 @@ ruleTester().run(
             return null;
           }
         `,
+        output: null,
         errors: [{ messageId: "noSingletonLengthGuardIndexZero" }],
       },
       {
@@ -253,6 +275,7 @@ ruleTester().run(
             return entries[0]!;
           }
         `,
+        output: null,
         errors: [
           {
             message:
@@ -270,6 +293,7 @@ ruleTester().run(
             return undefined;
           }
         `,
+        output: null,
         errors: [{ messageId: "noLengthGuardIndexZero" }],
       },
       {
@@ -279,6 +303,7 @@ ruleTester().run(
             return languages.length === 1 ? (languages[0] ?? null) : null;
           }
         `,
+        output: null,
         errors: [{ messageId: "noSingletonLengthGuardIndexZero" }],
       },
       {
@@ -292,6 +317,7 @@ ruleTester().run(
             return only;
           }
         `,
+        output: null,
         errors: [{ messageId: "noSingletonLengthGuardIndexZero", line: 4 }],
       },
       {
@@ -304,6 +330,7 @@ ruleTester().run(
             return null;
           }
         `,
+        output: null,
         errors: [{ messageId: "noSingletonLengthGuardIndexZero", line: 4 }],
       },
       {
@@ -312,6 +339,26 @@ ruleTester().run(
           export function atBang(items: readonly string[]): string | null {
             if (items.length === 0) return null;
             return items.at(0)!;
+          }
+          export function atOptional(records: readonly { readonly id: string }[]): string | undefined {
+            if (records.length > 0) return records.at(0)?.id;
+            return undefined;
+          }
+          export function atInline(entries: readonly string[], fn: (value: string) => string): boolean {
+            return entries.length === 1 && fn(entries.at(0) ?? "") === "ok";
+          }
+          export function atLocal(values: readonly string[]): string | null {
+            if (values.length === 1) {
+              const first = values.at(0);
+              if (!first) return null;
+              return first;
+            }
+            return null;
+          }
+        `,
+        output: `
+          export function atBang(items: readonly string[]): string | null {
+            return items.at(0) ?? null;
           }
           export function atOptional(records: readonly { readonly id: string }[]): string | undefined {
             if (records.length > 0) return records.at(0)?.id;
@@ -348,6 +395,7 @@ ruleTester().run(
             return items[0]!;
           }
         `,
+        output: null,
         errors: [
           { messageId: "noSingletonLengthGuardIndexZero" },
           { messageId: "noLengthGuardIndexZero" },
@@ -373,6 +421,7 @@ ruleTester().run(
             return flags[0] ?? false;
           }
         `,
+        output: null,
         errors: [
           { messageId: "noSingletonLengthGuardIndexZero" },
           { messageId: "noSingletonLengthGuardIndexZero" },
@@ -386,6 +435,11 @@ ruleTester().run(
           export function head<T extends string>(items: readonly T[]): T | null {
             if (items.length === 0) return null;
             return items[0]!;
+          }
+        `,
+        output: `
+          export function head<T extends string>(items: readonly T[]): T | null {
+            return items[0] ?? null;
           }
         `,
         errors: [{ messageId: "noLengthGuardIndexZero" }],
@@ -403,6 +457,7 @@ ruleTester().run(
             return null;
           }
         `,
+        output: null,
         errors: [
           { messageId: "noLengthGuardIndexZero" },
           { messageId: "noSingletonLengthGuardIndexZero", data: { target: "matches", access: ".at(0)" } },
@@ -420,6 +475,7 @@ ruleTester().run(
             return items[0]!;
           }
         `,
+        output: null,
         errors: [{ messageId: "noLengthGuardIndexZero" }],
       },
       {
@@ -432,12 +488,481 @@ ruleTester().run(
             return items[0]!;
           }
         `,
+        output: `
+          export function suppressed(items: readonly string[]): string | null {
+            // eslint-disable-next-line @sarj/no-length-guard-index-zero -- intentional boundary
+            return items[0] ?? null;
+          }
+        `,
         errors: [{ messageId: "noLengthGuardIndexZero", line: 4 }],
+      },
+      {
+        name: "autofixes positive ternary guard forms under noUncheckedIndexedAccess",
+        filename: "src/autofix-ternary-positive.ts",
+        code: [
+          "export function variants(items: readonly string[], fallback: string): readonly string[] {",
+          "  return [",
+          "    items.length > 0 ? items[0]! : fallback,",
+          "    items.length >= 1 ? items[0]! : fallback,",
+          "    items.length !== 0 ? items[0]! : fallback,",
+          "    items.length != 0 ? items[0]! : fallback,",
+          "    items.length ? items[0]! : fallback,",
+          "    0 < items.length ? items[0]! : fallback,",
+          "    items.length > 0 ? items.at(0)! : fallback,",
+          "  ];",
+          "}",
+        ].join("\n"),
+        output: [
+          "export function variants(items: readonly string[], fallback: string): readonly string[] {",
+          "  return [",
+          "    items[0] ?? fallback,",
+          "    items[0] ?? fallback,",
+          "    items[0] ?? fallback,",
+          "    items[0] ?? fallback,",
+          "    items[0] ?? fallback,",
+          "    items[0] ?? fallback,",
+          "    items.at(0) ?? fallback,",
+          "  ];",
+          "}",
+        ].join("\n"),
+        errors: Array.from({ length: 7 }, () => ({ messageId: "noLengthGuardIndexZero" })),
+      },
+      {
+        name: "autofixes negative ternary guard forms under noUncheckedIndexedAccess",
+        filename: "src/autofix-ternary-negative.ts",
+        code: [
+          "export function variants(items: readonly string[], fallback: string): readonly string[] {",
+          "  return [",
+          "    items.length === 0 ? fallback : items[0]!,",
+          "    items.length == 0 ? fallback : items[0]!,",
+          "    items.length <= 0 ? fallback : items[0]!,",
+          "    items.length < 1 ? fallback : items[0]!,",
+          "    !items.length ? fallback : items[0]!,",
+          "    items.length === 0 ? fallback : items.at(0)!,",
+          "  ];",
+          "}",
+        ].join("\n"),
+        output: [
+          "export function variants(items: readonly string[], fallback: string): readonly string[] {",
+          "  return [",
+          "    items[0] ?? fallback,",
+          "    items[0] ?? fallback,",
+          "    items[0] ?? fallback,",
+          "    items[0] ?? fallback,",
+          "    items[0] ?? fallback,",
+          "    items.at(0) ?? fallback,",
+          "  ];",
+          "}",
+        ].join("\n"),
+        errors: Array.from({ length: 6 }, () => ({ messageId: "noLengthGuardIndexZero" })),
+      },
+      {
+        name: "autofixes adjacent and if-else early returns for both guard polarities",
+        filename: "src/autofix-early-return.ts",
+        code: [
+          "export function negInline(items: readonly string[], fallback: string): string {",
+          "  if (items.length === 0) return fallback;",
+          "  return items[0]!;",
+          "}",
+          "export function negBlock(items: readonly string[], fallback: string): string {",
+          "  if (!items.length) {",
+          "    return fallback;",
+          "  }",
+          "  return items.at(0)!;",
+          "}",
+          "export function posBlock(items: readonly string[], fallback: string): string {",
+          "  if (items.length > 0) {",
+          "    return items[0]!;",
+          "  }",
+          "  return fallback;",
+          "}",
+          "export function posInline(items: readonly string[], fallback: string): string {",
+          "  if (items.length >= 1) return items[0]!;",
+          "  return fallback;",
+          "}",
+          "export function posElse(items: readonly string[], fallback: string): string {",
+          "  if (items.length > 0) {",
+          "    return items[0]!;",
+          "  } else {",
+          "    return fallback;",
+          "  }",
+          "}",
+          "export function negElse(items: readonly string[], fallback: string): string {",
+          "  if (items.length === 0) {",
+          "    return fallback;",
+          "  } else {",
+          "    return items[0]!;",
+          "  }",
+          "}",
+        ].join("\n"),
+        output: [
+          "export function negInline(items: readonly string[], fallback: string): string {",
+          "  return items[0] ?? fallback;",
+          "}",
+          "export function negBlock(items: readonly string[], fallback: string): string {",
+          "  return items.at(0) ?? fallback;",
+          "}",
+          "export function posBlock(items: readonly string[], fallback: string): string {",
+          "  return items[0] ?? fallback;",
+          "}",
+          "export function posInline(items: readonly string[], fallback: string): string {",
+          "  return items[0] ?? fallback;",
+          "}",
+          "export function posElse(items: readonly string[], fallback: string): string {",
+          "  return items[0] ?? fallback;",
+          "}",
+          "export function negElse(items: readonly string[], fallback: string): string {",
+          "  return items[0] ?? fallback;",
+          "}",
+        ].join("\n"),
+        errors: Array.from({ length: 6 }, () => ({ messageId: "noLengthGuardIndexZero" })),
+      },
+      {
+        name: "autofixes boolean elements, member receivers, and union of arrays",
+        filename: "src/autofix-receivers-and-types.ts",
+        code: [
+          "export function firstFlag(flags: readonly boolean[]): boolean {",
+          "  return flags.length > 0 ? flags[0]! : false;",
+          "}",
+          "export function firstStateItem(state: { readonly rows: readonly string[] }): string | null {",
+          "  if (state.rows.length === 0) return null;",
+          "  return state.rows[0]!;",
+          "}",
+          "export function firstUnion(items: readonly string[] | readonly number[]): string | number | null {",
+          "  return items.length > 0 ? items[0]! : null;",
+          "}",
+        ].join("\n"),
+        output: [
+          "export function firstFlag(flags: readonly boolean[]): boolean {",
+          "  return flags[0] ?? false;",
+          "}",
+          "export function firstStateItem(state: { readonly rows: readonly string[] }): string | null {",
+          "  return state.rows[0] ?? null;",
+          "}",
+          "export function firstUnion(items: readonly string[] | readonly number[]): string | number | null {",
+          "  return items[0] ?? null;",
+          "}",
+        ].join("\n"),
+        errors: Array.from({ length: 3 }, () => ({ messageId: "noLengthGuardIndexZero" })),
+      },
+      {
+        name: "parenthesizes low-precedence and mixed-logical fallbacks on the right of ??",
+        filename: "src/autofix-parenthesization.ts",
+        code: [
+          "export function fallbacks(items: readonly string[], a: string, b: string, flag: boolean): readonly (string | (() => string))[] {",
+          "  let slot = '';",
+          "  return [",
+          "    items.length > 0 ? items[0]! : a || b,",
+          "    items.length > 0 ? items[0]! : a && b,",
+          "    items.length > 0 ? items[0]! : flag ? a : b,",
+          "    items.length > 0 ? items[0]! : () => a,",
+          "    items.length > 0 ? items[0]! : (slot = a),",
+          "    items.length > 0 ? items[0]! : a ?? b,",
+          "    items.length > 0 ? items[0]! : (a || b) ?? slot,",
+          "  ];",
+          "}",
+        ].join("\n"),
+        output: [
+          "export function fallbacks(items: readonly string[], a: string, b: string, flag: boolean): readonly (string | (() => string))[] {",
+          "  let slot = '';",
+          "  return [",
+          "    items[0] ?? (a || b),",
+          "    items[0] ?? (a && b),",
+          "    items[0] ?? (flag ? a : b),",
+          "    items[0] ?? (() => a),",
+          "    items[0] ?? (slot = a),",
+          "    items[0] ?? a ?? b,",
+          "    items[0] ?? (a || b) ?? slot,",
+          "  ];",
+          "}",
+        ].join("\n"),
+        errors: Array.from({ length: 7 }, () => ({ messageId: "noLengthGuardIndexZero" })),
+      },
+      {
+        name: "autofixes nested ternaries cleanly across passes",
+        filename: "src/autofix-nested-ternary.ts",
+        code: "export const pick = (a: readonly string[], b: readonly string[]): string => a.length > 0 ? a[0]! : b.length > 0 ? b[0]! : 'none';\n",
+        output: "export const pick = (a: readonly string[], b: readonly string[]): string => a[0] ?? (b[0] ?? 'none');\n",
+        recursive: true,
+        errors: [{ messageId: "noLengthGuardIndexZero" }, { messageId: "noLengthGuardIndexZero" }],
+      },
+      {
+        name: "preserves CRLF line endings, Unicode separators in strings, and surrounding comments",
+        filename: "src/autofix-physical-lines.ts",
+        code:
+          "export function pick(items: readonly string[]): string {\r\n" +
+          "  const sep = \"a\u2028b\u2029c\";\r\n" +
+          "  // leading\r\n" +
+          "  if (items.length === 0) return sep;\r\n" +
+          "  return items[0]!; // trailing\r\n" +
+          "}\r\n",
+        output:
+          "export function pick(items: readonly string[]): string {\r\n" +
+          "  const sep = \"a\u2028b\u2029c\";\r\n" +
+          "  // leading\r\n" +
+          "  return items[0] ?? sep; // trailing\r\n" +
+          "}\r\n",
+        errors: [{ messageId: "noLengthGuardIndexZero" }],
+      },
+      {
+        name: "preserves ASI style when return statements omit semicolons",
+        filename: "src/autofix-asi.ts",
+        code: "export function pick(items: readonly string[]): string | null {\n  if (items.length === 0) return null\n  return items[0]!\n}\n",
+        output: "export function pick(items: readonly string[]): string | null {\n  return items[0] ?? null\n}\n",
+        errors: [{ messageId: "noLengthGuardIndexZero" }],
+      },
+      {
+        name: "bails out on singleton ternary and singleton positive early-return guards",
+        filename: "src/bailout-singleton.ts",
+        code: [
+          "export function ternaryPos(items: readonly string[]): string | null {",
+          "  return items.length === 1 ? items[0]! : null;",
+          "}",
+          "export function ternaryNeg(items: readonly string[]): string | null {",
+          "  return items.length !== 1 ? null : items[0]!;",
+          "}",
+          "export function earlyPos(items: readonly string[]): string | null {",
+          "  if (items.length === 1) {",
+          "    return items[0]!;",
+          "  }",
+          "  return null;",
+          "}",
+        ].join("\n"),
+        output: null,
+        errors: [
+          { messageId: "noSingletonLengthGuardIndexZero" },
+          { messageId: "noSingletonLengthGuardIndexZero" },
+          { messageId: "noSingletonLengthGuardIndexZero" },
+        ],
+      },
+      {
+        name: "bails out on compound conditions in ternary and early-return guards",
+        filename: "src/bailout-compound-condition.ts",
+        code: [
+          "export function ternaryAnd(items: readonly string[], ready: boolean): string | null {",
+          "  return ready && items.length > 0 ? items[0]! : null;",
+          "}",
+          "export function ternaryOr(items: readonly string[], blocked: boolean): string | null {",
+          "  return blocked || items.length === 0 ? null : items[0]!;",
+          "}",
+          "export function ifAnd(items: readonly string[], ready: boolean): string | null {",
+          "  if (ready && items.length > 0) return items[0]!;",
+          "  return null;",
+          "}",
+        ].join("\n"),
+        output: null,
+        errors: [
+          { messageId: "noLengthGuardIndexZero" },
+          { messageId: "noLengthGuardIndexZero" },
+          { messageId: "noLengthGuardIndexZero" },
+        ],
+      },
+      {
+        name: "bails out on interior comments inside ternary or between adjacent statements",
+        filename: "src/bailout-comments.ts",
+        code: [
+          "export function ternaryComment(items: readonly string[]): string | null {",
+          "  return items.length > 0 /* non-empty */ ? items[0]! : null;",
+          "}",
+          "export function betweenComment(items: readonly string[]): string | null {",
+          "  if (items.length === 0) return null;",
+          "  // keep rationale",
+          "  return items[0]!;",
+          "}",
+          "export function trailingIfComment(items: readonly string[]): string | null {",
+          "  if (items.length === 0) return null; // empty",
+          "  return items[0]!;",
+          "}",
+          "export function insideBlockComment(items: readonly string[]): string | null {",
+          "  if (items.length > 0) {",
+          "    // head",
+          "    return items[0]!;",
+          "  }",
+          "  return null;",
+          "}",
+        ].join("\n"),
+        output: null,
+        errors: Array.from({ length: 4 }, () => ({ messageId: "noLengthGuardIndexZero" })),
+      },
+      {
+        name: "bails out on wrapped reads, bare return, intervening statements, and multi-statement blocks",
+        filename: "src/bailout-shapes.ts",
+        code: [
+          "export function wrappedCall(items: readonly string[], fn: (v: string) => string): string | null {",
+          "  return items.length > 0 ? fn(items[0]!) : null;",
+          "}",
+          "export function erasedReceiver(items: readonly string[]): string | null {",
+          "  return items.length > 0 ? (items as readonly string[])[0]! : null;",
+          "}",
+          "export function castPositive(items: readonly string[]): unknown {",
+          "  return items.length > 0 ? items[0]! as unknown : null;",
+          "}",
+          "export function bareReturn(items: readonly string[]): string | undefined {",
+          "  if (items.length === 0) return;",
+          "  return items[0]!;",
+          "}",
+          "export function interveningStatement(items: readonly string[], log: () => void): string | null {",
+          "  if (items.length === 0) return null;",
+          "  log();",
+          "  return items[0]!;",
+          "}",
+          "export function multiStatementBlock(items: readonly string[], log: () => void): string | null {",
+          "  if (items.length > 0) {",
+          "    log();",
+          "    return items[0]!;",
+          "  }",
+          "  return null;",
+          "}",
+        ].join("\n"),
+        output: null,
+        errors: Array.from({ length: 6 }, () => ({ messageId: "noLengthGuardIndexZero" })),
       },
     ],
   }),
 );
 
-it("executes the documented examples", async () => {
+const POLICY_ROOT = mkdtempSync(join(tmpdir(), "no-length-guard-index-zero-"));
+afterAll(() => rmSync(POLICY_ROOT, { recursive: true, force: true }));
+
+function makeProject(name: string, compilerOptions: Readonly<Record<string, unknown>>): string {
+  const directory = join(POLICY_ROOT, name);
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    join(directory, "tsconfig.json"),
+    JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [], ...compilerOptions } }),
+  );
+  return directory;
+}
+
+const ES2022_CHECKED_OFF = makeProject("es2022-unchecked-off", {
+  target: "ES2022",
+  lib: ["ES2022"],
+  noUncheckedIndexedAccess: false,
+});
+const ES2020_NO_AT = makeProject("es2020-no-at", {
+  target: "ES2020",
+  lib: ["ES2020"],
+  noUncheckedIndexedAccess: false,
+});
+const ES2020_DOM = makeProject("es2020-dom", {
+  target: "ES2020",
+  lib: ["ES2020", "DOM"],
+  noUncheckedIndexedAccess: false,
+});
+
+ruleTester().run("no-length-guard-index-zero compiler-option guards", rule, {
+  valid: [],
+  invalid: [
+    {
+      name: "emits .at(0) ?? fallback when noUncheckedIndexedAccess is false and ES2022 lib defines at",
+      filename: join(ES2022_CHECKED_OFF, "es2022.ts"),
+      cwd: ES2022_CHECKED_OFF,
+      settings: { sarj: { typeAware: true } },
+      code: [
+        "export function ternary(items: readonly string[]): string | null {",
+        "  return items.length > 0 ? items[0]! : null;",
+        "}",
+        "export function early(items: readonly string[]): string | null {",
+        "  if (items.length === 0) return null;",
+        "  return items[0]!;",
+        "}",
+        "export function alreadyAt(items: readonly string[]): string | null {",
+        "  if (items.length === 0) return null;",
+        "  return items.at(0)!;",
+        "}",
+      ].join("\n"),
+      output: [
+        "export function ternary(items: readonly string[]): string | null {",
+        "  return items.at(0) ?? null;",
+        "}",
+        "export function early(items: readonly string[]): string | null {",
+        "  return items.at(0) ?? null;",
+        "}",
+        "export function alreadyAt(items: readonly string[]): string | null {",
+        "  return items.at(0) ?? null;",
+        "}",
+      ].join("\n"),
+      errors: [
+        { messageId: "noLengthGuardIndexZero" },
+        { messageId: "noLengthGuardIndexZero" },
+        { messageId: "noLengthGuardIndexZero" },
+      ],
+    },
+    {
+      name: "bails out on heterogeneous tuple bracket access when noUncheckedIndexedAccess is false",
+      filename: join(ES2022_CHECKED_OFF, "tuple.ts"),
+      cwd: ES2022_CHECKED_OFF,
+      settings: { sarj: { typeAware: true } },
+      code: [
+        "export function firstTuple(pair: readonly [string, number]): string | null {",
+        "  if (pair.length === 0) return null;",
+        "  return pair[0]!;",
+        "}",
+      ].join("\n"),
+      output: null,
+      errors: [{ messageId: "noLengthGuardIndexZero" }],
+    },
+    {
+      name: "bails out when noUncheckedIndexedAccess is false and lib lacks Array.prototype.at",
+      filename: join(ES2020_NO_AT, "es2020.ts"),
+      cwd: ES2020_NO_AT,
+      settings: { sarj: { typeAware: true } },
+      code: [
+        "export function head(items: readonly string[]): string | null {",
+        "  if (items.length === 0) return null;",
+        "  return items[0]!;",
+        "}",
+        "export function ternaryHead(items: readonly string[]): string | null {",
+        "  return items.length > 0 ? items[0]! : null;",
+        "}",
+      ].join("\n"),
+      output: null,
+      errors: [
+        { messageId: "noLengthGuardIndexZero" },
+        { messageId: "noLengthGuardIndexZero" },
+      ],
+    },
+    {
+      name: "emits [0] ?? fallback for DOM array-likes even without noUncheckedIndexedAccess or ES2022 at",
+      filename: join(ES2020_DOM, "dom.ts"),
+      cwd: ES2020_DOM,
+      settings: { sarj: { typeAware: true } },
+      code: [
+        "export function firstFile(files: FileList): File | null {",
+        "  if (files.length === 0) return null;",
+        "  return files[0]!;",
+        "}",
+        "export function firstNode(nodes: NodeListOf<Element>): Element | null {",
+        "  return nodes.length > 0 ? nodes[0]! : null;",
+        "}",
+        "export function firstElement(elements: HTMLCollection): Element | null {",
+        "  if (elements.length > 0) {",
+        "    return elements[0]!;",
+        "  }",
+        "  return null;",
+        "}",
+      ].join("\n"),
+      output: [
+        "export function firstFile(files: FileList): File | null {",
+        "  return files[0] ?? null;",
+        "}",
+        "export function firstNode(nodes: NodeListOf<Element>): Element | null {",
+        "  return nodes[0] ?? null;",
+        "}",
+        "export function firstElement(elements: HTMLCollection): Element | null {",
+        "  return elements[0] ?? null;",
+        "}",
+      ].join("\n"),
+      errors: [
+        { messageId: "noLengthGuardIndexZero" },
+        { messageId: "noLengthGuardIndexZero" },
+        { messageId: "noLengthGuardIndexZero" },
+      ],
+    },
+  ],
+});
+
+it("declares safe autofix metadata and executes the documented examples", async () => {
+  expect(RULES["no-length-guard-index-zero"].documentation.autofix).toBe("safe");
   await expect(verifyRuleExamples(RULES["no-length-guard-index-zero"])).resolves.toBeGreaterThan(0);
 });

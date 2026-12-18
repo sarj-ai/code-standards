@@ -2,10 +2,11 @@
  * @fileoverview no-length-guard-index-zero — destructure the first array element instead of guarding length and re-checking index zero.
  */
 
+import type { Comment, Fixer } from "@oxlint/plugins";
 import type { Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, isErasedExpression, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasSideEffect } from "../utils/has-side-effect.js";
@@ -38,11 +39,40 @@ const ARRAY_SUBTYPE_LIB_TYPES: ReadonlySet<string> = new Set([
   "RegExpMatchArray",
   "RegExpExecArray",
 ]);
+const NULLISH_RHS_NEEDS_PARENS: ReadonlySet<string> = new Set([
+  "ConditionalExpression",
+  "AssignmentExpression",
+  "ArrowFunctionExpression",
+  "YieldExpression",
+  "SequenceExpression",
+]);
 
 type BlindSensitivity = "undefined-only" | "nullish" | "truthy";
 type ElementSafety = "none" | BlindSensitivity;
 type IndexZeroAccess = "[0]" | ".at(0)";
+type PreferredIndexAccess = IndexZeroAccess | null;
 type ReadContext = "statement" | "expression";
+
+interface TargetTypeVerdict {
+  readonly safety: ElementSafety;
+  readonly preferredAccessForBracket: PreferredIndexAccess;
+  readonly hasAtMethod: boolean;
+}
+
+const NONE_VERDICT: TargetTypeVerdict = {
+  safety: "none",
+  preferredAccessForBracket: null,
+  hasAtMethod: false,
+};
+
+interface RewriteTarget {
+  readonly kind: "ternary" | "return";
+  readonly range: readonly [number, number];
+  readonly positiveExpression: Node;
+  readonly fallbackExpression: Node;
+  readonly endStatement: ESTree.Statement | null;
+  readonly lastReturnStatement: ESTree.ReturnStatement | null;
+}
 
 interface BlindRead {
   readonly readNode: Node;
@@ -65,6 +95,12 @@ interface Candidate {
   readonly guard: LengthGuard;
   readonly read: BlindRead;
   readonly targetText: string;
+  readonly rewrite: RewriteTarget | null;
+}
+
+interface WinningCandidate {
+  readonly candidate: Candidate;
+  readonly verdict: TargetTypeVerdict;
 }
 
 interface StatementSlice {
@@ -82,6 +118,7 @@ const SAFETY_RANK: Readonly<Record<ElementSafety, number>> = {
 export default defineRule({
   meta: {
     type: "suggestion",
+    fixable: "code",
     docs: {
       description: "Destructure the first array element and narrow it instead of guarding length and re-checking index zero.",
       url: docsUrl(NAME),
@@ -98,15 +135,15 @@ export default defineRule({
     let tsrs: TsrsServices | null = null;
     let candidates: Candidate[] = [];
 
-    function record(guard: LengthGuard, read: BlindRead): void {
-      candidates.push({ guard, read, targetText: context.sourceCode.getText(guard.target) });
+    function record(guard: LengthGuard, read: BlindRead, rewrite: RewriteTarget | null = null): void {
+      candidates.push({ guard, read, targetText: context.sourceCode.getText(guard.target), rewrite });
     }
 
     function checkIfStatement(node: ESTree.IfStatement): void {
       const source = context.sourceCode;
       for (const guard of positiveLengthGuards(node.test, source)) {
         const verdict = scanForBlindIndexZero(node.consequent, guard.target, source, "statement");
-        if (verdict.kind === "found") record(guard, verdict.read);
+        if (verdict.kind === "found") record(guard, verdict.read, positiveIfRewrite(node, guard));
       }
       const negGuards = negativeLengthGuards(node.test, source);
       if (negGuards.length === 0) return;
@@ -124,7 +161,7 @@ export default defineRule({
         for (const emptyGuard of negGuards) {
           const altVerdict = scanForBlindIndexZero(node.alternate, emptyGuard.target, source, "statement");
           if (altVerdict.kind === "found") {
-            record(emptyGuard, altVerdict.read);
+            record(emptyGuard, altVerdict.read, negativeIfElseRewrite(node, emptyGuard));
           } else if (altVerdict.kind === "none" && following !== null) {
             const followVerdict = scanStatementsForBlindIndexZero(following, emptyGuard.target, source);
             if (followVerdict.kind === "found") record(emptyGuard, followVerdict.read);
@@ -137,7 +174,9 @@ export default defineRule({
       if (following === null) return;
       for (const emptyGuard of negGuards) {
         const verdict = scanStatementsForBlindIndexZero(following, emptyGuard.target, source);
-        if (verdict.kind === "found") record(emptyGuard, verdict.read);
+        if (verdict.kind === "found") {
+          record(emptyGuard, verdict.read, negativeIfAdjacentRewrite(node, emptyGuard, following));
+        }
       }
     }
 
@@ -180,11 +219,15 @@ export default defineRule({
       const source = context.sourceCode;
       for (const guard of positiveLengthGuards(node.test, source)) {
         const verdict = scanForBlindIndexZero(node.consequent, guard.target, source, "expression");
-        if (verdict.kind === "found") record(guard, verdict.read);
+        if (verdict.kind === "found") {
+          record(guard, verdict.read, ternaryRewrite(node, guard, node.consequent, node.alternate));
+        }
       }
       for (const emptyGuard of negativeLengthGuards(node.test, source)) {
         const verdict = scanForBlindIndexZero(node.alternate, emptyGuard.target, source, "expression");
-        if (verdict.kind === "found") record(emptyGuard, verdict.read);
+        if (verdict.kind === "found") {
+          record(emptyGuard, verdict.read, ternaryRewrite(node, emptyGuard, node.alternate, node.consequent));
+        }
       }
     }
 
@@ -213,25 +256,30 @@ export default defineRule({
       "Program:exit"() {
         try {
           if (tsrs === null || candidates.length === 0) return;
-          const safeties = tsrs.run((file) => {
+          const verdicts = tsrs.run((file) => {
             const native = nativeTypes(file);
+            const uncheckedIndexedAccess = native.program.getCompilerOptions()["noUncheckedIndexedAccess"] === true;
             const types = native.file.typesOf(candidates.map((item) => item.guard.target)) as (Type | undefined)[];
-            const typeVerdicts = new Map<Type, ElementSafety>();
+            const typeVerdicts = new Map<Type, TargetTypeVerdict>();
             return types.map((type) => {
-              if (type === undefined) return "none" as const;
+              if (type === undefined) return NONE_VERDICT;
               const cached = typeVerdicts.get(type);
               if (cached !== undefined) return cached;
-              const verdict = elementSafety(native, type);
+              const verdict = evaluateTargetType(native, type, uncheckedIndexedAccess);
               typeVerdicts.set(type, verdict);
               return verdict;
             });
           });
-          if (safeties === null) return;
-          for (const candidate of selectWinningCandidates(candidates, safeties)) {
+          if (verdicts === null) return;
+          const winners = selectWinningCandidates(candidates, verdicts);
+          const comments = winners.length > 0 ? context.sourceCode.getAllComments() : [];
+          for (const { candidate, verdict } of winners) {
+            const fix = buildSafeFix(candidate, verdict, context.sourceCode, comments);
             context.report({
               node: candidate.guard.reportNode,
               messageId: candidate.guard.singleton ? "noSingletonLengthGuardIndexZero" : "noLengthGuardIndexZero",
               data: { target: candidate.targetText, access: candidate.read.access },
+              ...(fix !== null && { fix }),
             });
           }
         } finally {
@@ -243,25 +291,276 @@ export default defineRule({
   },
 });
 
+function ternaryRewrite(
+  node: ESTree.ConditionalExpression,
+  guard: LengthGuard,
+  positiveExpression: Node,
+  fallbackExpression: Node,
+): RewriteTarget | null {
+  if (guard.singleton || node.test !== guard.reportNode) return null;
+  return {
+    kind: "ternary",
+    range: node.range,
+    positiveExpression,
+    fallbackExpression,
+    endStatement: null,
+    lastReturnStatement: null,
+  };
+}
+
+function positiveIfRewrite(
+  node: ESTree.IfStatement,
+  guard: LengthGuard,
+): RewriteTarget | null {
+  if (guard.singleton || node.test !== guard.reportNode || !isStatementListChild(node)) return null;
+  const positiveReturn = singleReturnStatement(node.consequent);
+  if (positiveReturn === null || positiveReturn.argument === null) return null;
+  if (node.alternate !== null) {
+    const fallbackReturn = singleReturnStatement(node.alternate);
+    if (fallbackReturn === null || fallbackReturn.argument === null) return null;
+    return {
+      kind: "return",
+      range: node.range,
+      positiveExpression: positiveReturn.argument,
+      fallbackExpression: fallbackReturn.argument,
+      endStatement: node,
+      lastReturnStatement: fallbackReturn,
+    };
+  }
+  const following = followingSlice(node);
+  const nextStatement = following?.list[following.startIndex];
+  if (nextStatement?.type !== "ReturnStatement" || nextStatement.argument === null) return null;
+  return {
+    kind: "return",
+    range: [node.range[0], nextStatement.range[1]],
+    positiveExpression: positiveReturn.argument,
+    fallbackExpression: nextStatement.argument,
+    endStatement: nextStatement,
+    lastReturnStatement: nextStatement,
+  };
+}
+
+function negativeIfElseRewrite(
+  node: ESTree.IfStatement,
+  guard: LengthGuard,
+): RewriteTarget | null {
+  if (guard.singleton || node.test !== guard.reportNode || !isStatementListChild(node) || node.alternate === null) {
+    return null;
+  }
+  const fallbackReturn = singleReturnStatement(node.consequent);
+  const positiveReturn = singleReturnStatement(node.alternate);
+  if (
+    fallbackReturn === null ||
+    fallbackReturn.argument === null ||
+    positiveReturn === null ||
+    positiveReturn.argument === null
+  ) {
+    return null;
+  }
+  return {
+    kind: "return",
+    range: node.range,
+    positiveExpression: positiveReturn.argument,
+    fallbackExpression: fallbackReturn.argument,
+    endStatement: node,
+    lastReturnStatement: positiveReturn,
+  };
+}
+
+function negativeIfAdjacentRewrite(
+  node: ESTree.IfStatement,
+  guard: LengthGuard,
+  following: StatementSlice,
+): RewriteTarget | null {
+  if (guard.singleton || node.test !== guard.reportNode || node.alternate !== null) return null;
+  const fallbackReturn = singleReturnStatement(node.consequent);
+  const nextStatement = following.list[following.startIndex];
+  if (
+    fallbackReturn === null ||
+    fallbackReturn.argument === null ||
+    nextStatement?.type !== "ReturnStatement" ||
+    nextStatement.argument === null
+  ) {
+    return null;
+  }
+  return {
+    kind: "return",
+    range: [node.range[0], nextStatement.range[1]],
+    positiveExpression: nextStatement.argument,
+    fallbackExpression: fallbackReturn.argument,
+    endStatement: nextStatement,
+    lastReturnStatement: nextStatement,
+  };
+}
+
+function isStatementListChild(node: ESTree.IfStatement): boolean {
+  const parent = parentOf(node);
+  return parent?.type === "BlockStatement" || parent?.type === "Program" || parent?.type === "SwitchCase";
+}
+
+function singleReturnStatement(statement: ESTree.Statement): ESTree.ReturnStatement | null {
+  if (statement.type === "ReturnStatement") return statement;
+  if (statement.type !== "BlockStatement") return null;
+  const [only, extra] = statement.body;
+  return only?.type === "ReturnStatement" && extra === undefined ? only : null;
+}
+
+function buildSafeFix(
+  candidate: Candidate,
+  verdict: TargetTypeVerdict,
+  source: SourceCode,
+  comments: readonly Comment[],
+): ((fixer: Fixer) => ReturnType<Fixer["replaceTextRange"]>) | null {
+  const rewrite = candidate.rewrite;
+  if (
+    rewrite === null ||
+    candidate.guard.singleton ||
+    (verdict.safety !== "nullish" && verdict.safety !== "truthy") ||
+    rewrite.positiveExpression.type !== "TSNonNullExpression" ||
+    rewrite.positiveExpression.expression !== candidate.read.readNode
+  ) {
+    return null;
+  }
+  const receiver = rawReadReceiver(candidate.read.readNode);
+  if (receiver === null || hasOptionalMember(receiver) || hasCommentInSpan(comments, rewrite.range[0], rewrite.range[1])) {
+    return null;
+  }
+  const accessText = safeAccessText(candidate.read, receiver, verdict, source);
+  if (accessText === null) return null;
+  const coalesced = `${accessText} ?? ${formatNullishRhs(rewrite.fallbackExpression, source)}`;
+  const replacement =
+    rewrite.kind === "ternary"
+      ? coalesced
+      : `return ${coalesced}${needsReturnSemicolon(rewrite.endStatement, rewrite.lastReturnStatement, source) ? ";" : ""}`;
+  return (fixer: Fixer) => fixer.replaceTextRange([rewrite.range[0], rewrite.range[1]], replacement);
+}
+
+function rawReadReceiver(readNode: Node): Node | null {
+  if (readNode.type === "MemberExpression") {
+    return isErasedExpression(readNode.object) ? null : readNode.object;
+  }
+  if (readNode.type === "CallExpression") {
+    if (isErasedExpression(readNode.callee) || readNode.callee.type !== "MemberExpression") return null;
+    return isErasedExpression(readNode.callee.object) ? null : readNode.callee.object;
+  }
+  return null;
+}
+
+function hasOptionalMember(node: Node): boolean {
+  let current: Node = node;
+  while (current.type === "MemberExpression") {
+    if (current.optional) return true;
+    current = current.object;
+  }
+  return current.type === "ChainExpression";
+}
+
+function hasCommentInSpan(comments: readonly Comment[], start: number, end: number): boolean {
+  return comments.some((comment) => comment.range[0] < end && comment.range[1] > start);
+}
+
+function safeAccessText(
+  read: BlindRead,
+  receiver: Node,
+  verdict: TargetTypeVerdict,
+  source: SourceCode,
+): string | null {
+  if (read.access === ".at(0)") {
+    return verdict.hasAtMethod ? source.getText(read.readNode) : null;
+  }
+  if (verdict.preferredAccessForBracket === "[0]") return source.getText(read.readNode);
+  if (verdict.preferredAccessForBracket === ".at(0)") return `${source.getText(receiver)}.at(0)`;
+  return null;
+}
+
+function formatNullishRhs(node: Node, source: SourceCode): string {
+  const text = source.getText(node);
+  const needsParens =
+    NULLISH_RHS_NEEDS_PARENS.has(node.type) ||
+    (node.type === "LogicalExpression" && node.operator !== "??");
+  return needsParens ? `(${text})` : text;
+}
+
+function needsReturnSemicolon(
+  endStatement: ESTree.Statement | null,
+  lastReturn: ESTree.ReturnStatement | null,
+  source: SourceCode,
+): boolean {
+  if (lastReturn === null || endStatement === null || source.getText(lastReturn).endsWith(";")) return true;
+  const nextToken = source.getTokenAfter(endStatement);
+  return nextToken !== null && nextToken.value !== "}" && nextToken.value !== ";";
+}
+
+function evaluateTargetType(
+  native: NativeTypes,
+  type: Type,
+  uncheckedIndexedAccess: boolean,
+): TargetTypeVerdict {
+  const safety = elementSafety(native, type);
+  if (safety !== "nullish" && safety !== "truthy") {
+    return { safety, preferredAccessForBracket: null, hasAtMethod: false };
+  }
+  const flags = native.sync.TypeFlags;
+  if (typeAllowsFlags(native, type, flags.Null | flags.Undefined)) {
+    return { safety, preferredAccessForBracket: null, hasAtMethod: false };
+  }
+  const hasAtMethod = typeHasAtMethod(type);
+  const domArrayLike = isDomArrayLikeType(native, type);
+  let preferredAccessForBracket: PreferredIndexAccess = null;
+  if (uncheckedIndexedAccess || domArrayLike) {
+    preferredAccessForBracket = "[0]";
+  } else if (hasAtMethod && !typeContainsTuple(native, type)) {
+    preferredAccessForBracket = ".at(0)";
+  }
+  return { safety, preferredAccessForBracket, hasAtMethod };
+}
+
+function typeHasAtMethod(type: Type): boolean {
+  const nonNullable = type.getNonNullableType();
+  if (nonNullable.isUnionType()) {
+    const members = unionMembers(nonNullable);
+    return members.length > 0 && members.every((member) => member.getProperty("at") !== undefined);
+  }
+  return nonNullable.getProperty("at") !== undefined;
+}
+
+function isDomArrayLikeType(native: NativeTypes, type: Type): boolean {
+  const nonNullable = type.getNonNullableType();
+  if (nonNullable.isUnionType()) {
+    const members = unionMembers(nonNullable);
+    return members.length > 0 && members.every((member) => isDomArrayLikeType(native, member));
+  }
+  const symbol = nonNullable.getSymbol();
+  return symbol !== undefined && ARRAY_LIKE_DOM_TYPES.has(symbol.name) && isDefaultLibraryDomSymbol(native, symbol);
+}
+
+function typeContainsTuple(native: NativeTypes, type: Type): boolean {
+  const nonNullable = type.getNonNullableType();
+  if (nonNullable.isUnionType()) {
+    return unionMembers(nonNullable).some((member) => typeContainsTuple(native, member));
+  }
+  return native.checker.isTupleType(nonNullable);
+}
+
 function selectWinningCandidates(
   candidates: readonly Candidate[],
-  safeties: readonly ElementSafety[],
-): Candidate[] {
-  const bestByRead = new Map<Node, Candidate>();
+  verdicts: readonly TargetTypeVerdict[],
+): WinningCandidate[] {
+  const bestByRead = new Map<Node, WinningCandidate>();
   for (const [index, candidate] of candidates.entries()) {
-    const safety = safeties[index];
-    if (safety === undefined || !safetySatisfies(safety, candidate.read.sensitivity)) continue;
+    const verdict = verdicts[index];
+    if (verdict === undefined || !safetySatisfies(verdict.safety, candidate.read.sensitivity)) continue;
     const existing = bestByRead.get(candidate.read.readNode);
-    if (existing === undefined || isBetterCandidate(candidate, existing)) {
-      bestByRead.set(candidate.read.readNode, candidate);
+    if (existing === undefined || isBetterCandidate(candidate, existing.candidate)) {
+      bestByRead.set(candidate.read.readNode, { candidate, verdict });
     }
   }
-  const winners: Candidate[] = [];
+  const winners: WinningCandidate[] = [];
   const seenGuards = new Set<Node>();
-  for (const candidate of bestByRead.values()) {
-    if (seenGuards.has(candidate.guard.reportNode)) continue;
-    seenGuards.add(candidate.guard.reportNode);
-    winners.push(candidate);
+  for (const entry of bestByRead.values()) {
+    if (seenGuards.has(entry.candidate.guard.reportNode)) continue;
+    seenGuards.add(entry.candidate.guard.reportNode);
+    winners.push(entry);
   }
   return winners;
 }
