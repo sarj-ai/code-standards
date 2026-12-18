@@ -24,7 +24,7 @@ const RETAINED_TYPE_RULE: SarjRule = {
 function retainedTypeResults(body: string): readonly boolean[] {
   const results: boolean[] = [];
   probeResults = results;
-  lintOnce(`export {}; declare const value: unknown; ${body}`, RETAINED_TYPE_RULE, { filename: "liveness.ts" });
+  lintOnce(`export {}; declare const value: unknown; ${body}`, RETAINED_TYPE_RULE, { filename: "probe: liveness.ts" });
   expect(results.length).toBeGreaterThan(0);
   return results;
 }
