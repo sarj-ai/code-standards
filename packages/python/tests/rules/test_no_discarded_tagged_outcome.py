@@ -779,3 +779,150 @@ def test_flat_layout_package_with_pyproject_and_init_resolves_method_outcome(tmp
     findings = analyze([NoDiscardedTaggedOutcome.id], [models, store, worker])
 
     assert [(item.path, item.line, item.severity) for item in findings] == [(worker, 6, Severity.ERROR)]
+
+
+_LOOP = """from typing import Literal
+from pydantic import BaseModel
+class Ok(BaseModel):
+    kind: Literal['ok'] = 'ok'
+class Err(BaseModel):
+    kind: Literal['err'] = 'err'
+type Outcome = Ok | Err
+class Probe:
+    def check(self, name: str) -> Outcome:
+        return Ok()
+def run(probes: dict[str, Probe], names: list[str]) -> None:
+    checks: list[tuple[Probe, str]] = []
+    for name in names:
+        if (probe := probes.get(name)) is not None:
+            checks.append((probe, name))
+    for probe, name in checks:
+        probe.check(name)
+"""
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        [],
+        [("        probe.check(name)", "        _ = probe.check(name)")],
+        [("tuple[Probe, str]", "tuple[str, Probe]"), ("for probe, name in", "for name, probe in")],
+        [("probe", "prober"), ("Probe", "Checker"), ("checks", "pairs")],
+        [
+            ("names: list[str])", "names: list[str], checks: list[tuple[Probe, str]])"),
+            ("    checks: list[tuple[Probe, str]] = []\n", ""),
+        ],
+        [("    for probe, name in checks:", "    for (probe, name) in checks:")],
+    ],
+    ids=("bare", "underscore", "reversed-positions", "renamed", "parameter", "parenthesized"),
+)
+def test_discarded_method_outcome_on_unpacked_loop_receiver(changes: list[tuple[str, str]]) -> None:
+    source = _LOOP
+    for old, new in changes:
+        source = source.replace(old, new)
+
+    assert [(item.line, item.col, item.severity) for item in _check(source)] == [
+        (len(source.splitlines()), 9, Severity.ERROR)
+    ]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        ("for probe, name in checks", "for probe, *name in checks"),
+        ("for probe, name in checks", "for name, probe in checks"),
+        ("tuple[Probe, str]", "tuple[Probe, str, int]"),
+        ("tuple[Probe, str]", "tuple[Probe, ...]"),
+        ("checks: list[tuple[Probe, str]] = []", "checks = []"),
+        ("checks: list[tuple[Probe, str]] = []", "checks: list[tuple[Probe, str]] = []\n    checks = list(checks)"),
+        ("def run(", "list = tuple\ndef run("),
+        ("    for probe, name in checks:\n", "    for probe, name in checks:\n        probe = Probe()\n"),
+        (
+            "    for probe, name in checks:\n",
+            "    for probe, name in checks:\n        if (probe := None) is None: pass\n",
+        ),
+        ("        probe.check(name)", "        def inner() -> None:\n            probe.check(name)"),
+        ("        probe.check(name)", "        pass\n    probe.check(name)"),
+        ("        probe.check(name)", "        outcome = probe.check(name)\n        print(outcome)"),
+        ("        probe.check(name)", "        [probe.check(name) for _ in range(1)]"),
+        ("    for probe, name in checks:", "    for probe, name in checks or []:"),
+        ("    for probe, name in checks:", "    for probe, name in checks:\n        pass\n    else:"),
+    ],
+    ids=(
+        "starred",
+        "mismatched-position",
+        "mismatched-arity",
+        "variadic-tuple",
+        "unannotated-iterable",
+        "conflicting-iterable",
+        "shadowed-builtin",
+        "rebound-in-body",
+        "walrus-in-body",
+        "nested-function",
+        "post-loop",
+        "consumed",
+        "comprehension",
+        "opaque-iterable",
+        "loop-else",
+    ),
+)
+def test_unproven_loop_receiver_abstains(change: tuple[str, str]) -> None:
+    assert _check(_LOOP.replace(*change)) == []
+
+
+def test_async_unpacked_loop_receiver_in_project_layout(tmp_path: Path) -> None:
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='outcomes'\nversion='0.0.0'\n", encoding="utf-8")
+    result = package / "result.py"
+    result.write_text(
+        "from dataclasses import dataclass\n"
+        "from typing import Literal\n"
+        "@dataclass(frozen=True)\n"
+        "class Success[T]:\n"
+        "    value: T\n"
+        "    kind: Literal['success'] = 'success'\n"
+        "@dataclass(frozen=True)\n"
+        "class Failure[E]:\n"
+        "    error: E\n"
+        "    kind: Literal['failure'] = 'failure'\n"
+        "type Result[T, E] = Success[T] | Failure[E]\n",
+        encoding="utf-8",
+    )
+    probe = package / "probe.py"
+    probe.write_text(
+        "import abc\n"
+        "from typing import TYPE_CHECKING\n"
+        "from app.result import Result\n"
+        "if TYPE_CHECKING:\n"
+        "    from app.drafts import Draft\n"
+        "class Probe(abc.ABC):\n"
+        "    @abc.abstractmethod\n"
+        "    async def check(self, draft: Draft) -> Result[None, str]: ...\n",
+        encoding="utf-8",
+    )
+    service = package / "service.py"
+    service.write_text(
+        "from app.probe import Probe\n"
+        "from app.result import Failure, Success\n"
+        "async def create_many(probes: dict[str, Probe], drafts: list[str]) -> None:\n"
+        "    checks: list[tuple[Probe, str]] = []\n"
+        "    for draft in drafts:\n"
+        "        if (probe := probes.get(draft)) is None:\n"
+        "            return\n"
+        "        checks.append((probe, draft))\n"
+        "    for probe, draft in checks:\n"
+        "        await probe.check(draft)\n"
+        "    for probe, draft in checks:\n"
+        "        match await probe.check(draft):\n"
+        "            case Failure():\n"
+        "                return\n"
+        "            case Success():\n"
+        "                pass\n",
+        encoding="utf-8",
+    )
+
+    findings = analyze([NoDiscardedTaggedOutcome.id], [result, probe, service])
+
+    assert [(item.path, item.line, item.col, item.severity) for item in findings] == [(service, 10, 9, Severity.ERROR)]
