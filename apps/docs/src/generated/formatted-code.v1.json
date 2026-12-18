@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ff5be2bb995fbcd36d9eaa959d384f8b7f9dcd1755069d3b487d74890154e5e1",
+  "catalogSha256": "4cf1098849348893d466fc876b9ffe9b406bb7ed40f037f7dc5425b54c67eb3a",
   "cliSha256": "aaa382afdf452981bdcb366ac771e7fd31a799af84bb4b0a9e6b5becbfddbc29",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -4279,7 +4279,12 @@
               "source": "import * as Icons from \"lucide-react\";\n\nexport function Toolbar() {\n  return <Icons.Search />;\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/toolbar.tsx",
+              "source": "import { Search } from \"lucide-react\";\n\nexport function Toolbar() {\n  return <Search />;\n}\n"
+            }
+          ],
           "focusPath": "src/toolbar.tsx",
           "id": "wildcard-icon-import",
           "outcome": "reject",
