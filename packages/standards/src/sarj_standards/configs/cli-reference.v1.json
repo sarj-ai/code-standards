@@ -2137,7 +2137,7 @@
                 "release",
                 "causality"
               ],
-              "summary": "require every publishable package change to bump its version",
+              "summary": "report publishable package changes awaiting the release stamp",
               "usage": "code-standards maintain release causality [-h] --before BEFORE --after AFTER"
             },
             {

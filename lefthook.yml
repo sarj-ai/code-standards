@@ -13,8 +13,8 @@ pre-commit:
       priority: 1
       run: make check-versions-synced
       fail_text: >-
-        Root pyproject.toml version is out of sync with packages/python.
-        Bump both and retry.
+        A version site disagrees with its package manifest. Feature PRs never
+        edit versions: restore them to main's values; the release stamp assigns them.
     private-refs:
       priority: 2
       run: make check-no-private-refs

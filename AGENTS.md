@@ -21,8 +21,9 @@ adds the cross-cutting contracts), and `make calibrate-rule RULE=SARJ789 PLATFOR
 compares findings with cached results from `BASE`. `make verify`
 and `Native make verify` are optional diagnostics, not merge gates.
 
-Do not edit release versions, sibling pins, the bundle, baseline provenance or
-other version-derived files in a feature PR. The `release-stamp` workflow assigns
+Do not edit release versions, sibling pins, the bundle, the baseline's `bundleVersion`
+or other version-derived files in a feature PR; `release-ready` fails one that does.
+The `release-stamp` workflow assigns
 versions on main: it bumps each target changed since its tag, opens one stamp PR,
 waits for its complete CI and merges it; `release` then publishes. To merge a
 feature PR, squash-merge with `--admin` once the required checks pass; rebase only
