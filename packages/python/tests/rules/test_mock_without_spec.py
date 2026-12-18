@@ -19,7 +19,7 @@ def _check(source: str, path: str = TEST_PATH) -> list[Diagnostic]:
 
 
 @illustrative_examples(MockWithoutSpec)
-def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
+def test_p_public_documentation_examples_are_executable(example: RuleExample) -> None:
     assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
 
 
