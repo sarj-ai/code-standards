@@ -39,8 +39,10 @@ _JSON = (
     "    return JsonObject.model_validate(proof.model_dump(mode='json'))\n"
 )
 type _Dump = Literal["model_dump", "model_dump_json"]
+type _Validate = Literal["model_validate", "model_validate_json"]
 
-_DUMPS: Final[Mapping[str, _Dump]] = {"model_validate": "model_dump", "model_validate_json": "model_dump_json"}
+_DUMPS: Final[Mapping[_Validate, _Dump]] = {"model_validate": "model_dump", "model_validate_json": "model_dump_json"}
+_PAYLOAD_KEYWORDS: Final[Mapping[_Validate, str]] = {"model_validate": "obj", "model_validate_json": "json_data"}
 _SERIALIZER_OPTIONS: Final = frozenset(
     {"by_alias", "exclude_unset", "exclude_defaults", "exclude_none", "round_trip", "context", "serialize_as_any"}
 )
@@ -119,10 +121,10 @@ class NoModelDumpRevalidate(Rule):
         findings: list[Diagnostic] = []
         for node in context.nodes(ast.Call):
             match node.func:
-                case ast.Attribute(value=receiver, attr="model_validate" | "model_validate_json" as method) if (
-                    node.args
-                ):
-                    trip = _round_trip(node.args[0], _DUMPS[method])
+                case ast.Attribute(value=receiver, attr="model_validate" | "model_validate_json" as method):
+                    if (payload := _payload_argument(node, method)) is None:
+                        continue
+                    trip = _round_trip(payload, _DUMPS[method])
                 case _:
                     continue
             if trip is None or context.suppressions.is_suppressed(node.lineno, self.code):
@@ -147,6 +149,13 @@ class NoModelDumpRevalidate(Rule):
 class _RoundTrip:
     source: ast.expr
     merged: bool
+
+
+def _payload_argument(call: ast.Call, method: _Validate) -> ast.expr | None:
+    if call.args:
+        return call.args[0]
+    expected = _PAYLOAD_KEYWORDS[method]
+    return next((keyword.value for keyword in call.keywords if keyword.arg == expected), None)
 
 
 def _production(path: Path, source: str) -> bool:
@@ -215,6 +224,14 @@ def _same_type(receiver: ast.expr, source: ast.expr, call: ast.Call, context: Py
     match receiver, source:
         case ast.Call(func=ast.Name(id="type"), args=[subject]) | ast.Attribute(value=subject, attr="__class__"), _:
             return ast.dump(subject) == ast.dump(source)
+        case ast.Name(id="cls"), ast.Name(id=name):
+            match _enclosing(call, context, ast.ClassDef):
+                case ast.ClassDef(name=owner):
+                    scope = _enclosing(call, context, ast.FunctionDef | ast.AsyncFunctionDef)
+                    producers = _Producers.of(context, owner, aliases=frozenset({owner, "Self"}))
+                    return scope is not None and any(producers.declares(node, name, call) for node in ast.walk(scope))
+                case _:
+                    return False
         case ast.Name(id=target), ast.Name(id="self"):
             match _enclosing(call, context, ast.ClassDef):
                 case ast.ClassDef(name=owner):
@@ -234,24 +251,30 @@ def _same_type(receiver: ast.expr, source: ast.expr, call: ast.Call, context: Py
 @dataclass(frozen=True, slots=True)
 class _Producers:
     target: str
+    aliases: frozenset[str]
     factories: frozenset[str]
     fields: frozenset[str]
 
     @classmethod
-    def of(cls, context: PythonFileContext, target: str) -> Self:
+    def of(cls, context: PythonFileContext, target: str, *, aliases: frozenset[str] | None = None) -> Self:
+        accepted = aliases if aliases is not None else frozenset({target})
         functions = context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
         annotations: dict[str, set[str]] = {}
         for owner in context.nodes(ast.ClassDef):
             for statement in owner.body:
                 match statement:
                     case ast.AnnAssign(target=ast.Name(id=field), annotation=annotation):
-                        annotations.setdefault(field, set()).add(ast.unparse(annotation))
+                        if (resolved := _annotation_target_name(annotation)) is not None:
+                            annotations.setdefault(field, set()).add(resolved)
                     case _:
                         pass
         return cls(
             target,
+            accepted,
             frozenset(
-                function.name for function in functions if function.returns and ast.unparse(function.returns) == target
+                function.name
+                for function in functions
+                if function.returns and _annotation_target_name(function.returns) in accepted
             ),
             frozenset(field for field, declared in annotations.items() if declared == {target}),
         )
@@ -259,10 +282,10 @@ class _Producers:
     def declares(self, node: ast.AST, name: str, call: ast.Call) -> bool:
         match node:
             case (
-                ast.arg(arg=bound, annotation=ast.Name(id=declared))
-                | ast.AnnAssign(target=ast.Name(id=bound), annotation=ast.Name(id=declared))
-            ):
-                return (bound, declared) == (name, self.target)
+                ast.arg(arg=bound, annotation=annotation)
+                | ast.AnnAssign(target=ast.Name(id=bound), annotation=annotation)
+            ) if annotation is not None and bound == name:
+                return _annotation_target_name(annotation) in self.aliases
             case ast.Assign(targets=[ast.Name(id=bound)], value=value) if value is not call and bound == name:
                 return self._makes(value)
             case _:
@@ -278,6 +301,38 @@ class _Producers:
                 return field in self.fields
             case _:
                 return False
+
+
+def _annotation_target_name(annotation: ast.expr) -> str | None:
+    match annotation:
+        case ast.Name(id=name):
+            return name
+        case ast.Constant(value=str() as name) if name.isidentifier():
+            return name
+        case ast.BinOp(op=ast.BitOr()):
+            non_none = _non_none_union_arms(annotation)
+            return _annotation_target_name(non_none[0]) if len(non_none) == 1 else None
+        case ast.Subscript(value=ast.Name(id="Optional") | ast.Attribute(attr="Optional"), slice=inner):
+            return _annotation_target_name(inner)
+        case ast.Subscript(
+            value=ast.Name(id="Annotated") | ast.Attribute(attr="Annotated"), slice=ast.Tuple(elts=[inner, *_])
+        ):
+            return _annotation_target_name(inner)
+        case ast.Subscript(value=ast.Name(id="Union") | ast.Attribute(attr="Union"), slice=ast.Tuple(elts=elts)):
+            non_none = [item for item in elts if not isinstance(item, ast.Constant) or item.value is not None]
+            return _annotation_target_name(non_none[0]) if len(non_none) == 1 else None
+        case _:
+            return None
+
+
+def _non_none_union_arms(node: ast.expr) -> list[ast.expr]:
+    match node:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return [*_non_none_union_arms(left), *_non_none_union_arms(right)]
+        case ast.Constant(value=None):
+            return []
+        case _:
+            return [node]
 
 
 def _enclosing(node: ast.AST, context: PythonFileContext, kind: type[ast.AST] | UnionType) -> ast.AST | None:

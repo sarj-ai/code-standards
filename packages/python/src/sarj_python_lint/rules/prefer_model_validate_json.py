@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, Literal, final, override
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
@@ -28,11 +28,25 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_METHOD_REPLACEMENTS: Final[Mapping[str, str]] = {
+type _ValidateMethod = Literal["model_validate", "validate_python"]
+
+
+@dataclass(frozen=True, slots=True)
+class _KeywordPair:
+    expected: str
+    replacement: str
+
+
+_METHOD_REPLACEMENTS: Final[Mapping[_ValidateMethod, str]] = {
     "model_validate": "model_validate_json",
     "validate_python": "validate_json",
 }
-_JSON_LOADS_QUALIFIED: Final = frozenset({"json.loads", "orjson.loads"})
+_OUTER_KEYWORD_REPLACEMENTS: Final[Mapping[_ValidateMethod, _KeywordPair]] = {
+    "model_validate": _KeywordPair("obj", "json_data"),
+    "validate_python": _KeywordPair("object", "data"),
+}
+_JSON_LOADS_QUALIFIED: Final = frozenset({"json.loads", "orjson.loads", "simplejson.loads", "ujson.loads"})
+_JSON_S_KEYWORD_QUALIFIED: Final = frozenset({"json.loads", "simplejson.loads"})
 _COMPATIBLE_OUTER_KWARGS: Final = frozenset({"by_alias", "by_name", "context", "extra", "strict"})
 _JSON_DECODE_ERROR_NAMES: Final = frozenset({"JSONDecodeError"})
 
@@ -64,12 +78,21 @@ def parse_event(raw: str) -> EventPayload:
 
 
 @dataclass(frozen=True, slots=True)
+class _OuterPayload:
+    replace_node: ast.expr | ast.keyword
+    payload_expr: ast.expr
+    replacement_keyword: str | None
+    other_keywords: Sequence[ast.keyword]
+
+
+@dataclass(frozen=True, slots=True)
 class _MatchTarget:
     outer_call: ast.Call
     outer_attr: ast.Attribute
-    inner_call: ast.Call
+    replace_node: ast.expr | ast.keyword
     raw_arg: ast.expr
     replacement_method: str
+    replacement_keyword: str | None = None
 
 
 @final
@@ -172,26 +195,54 @@ def _should_skip_context(context: PythonFileContext) -> bool:
 
 def _match_target(call: ast.Call, context: PythonFileContext) -> _MatchTarget | None:
     match call.func:
-        case ast.Attribute(attr=method_name) as outer_attr if method_name in _METHOD_REPLACEMENTS:
+        case ast.Attribute(attr="model_validate" | "validate_python" as method_name) as outer_attr:
             replacement = _METHOD_REPLACEMENTS[method_name]
         case _:
             return None
-    if len(call.args) != 1 or not _outer_kwargs_compatible(call.keywords):
-        return None
-    match call.args[0]:
-        case ast.Call(args=[raw_arg], keywords=[]) as inner_call if not isinstance(raw_arg, ast.Starred):
-            pass
-        case _:
-            return None
-    if context.module_imports.resolved_qualified_name(inner_call.func) not in _JSON_LOADS_QUALIFIED:
+    if (
+        (extracted := _extract_outer_payload(call, method_name)) is None
+        or not _outer_kwargs_compatible(extracted.other_keywords)
+        or (raw_arg := _extract_json_loads_arg(extracted.payload_expr, context)) is None
+    ):
         return None
     return _MatchTarget(
         outer_call=call,
         outer_attr=outer_attr,
-        inner_call=inner_call,
+        replace_node=extracted.replace_node,
         raw_arg=raw_arg,
         replacement_method=replacement,
+        replacement_keyword=extracted.replacement_keyword,
     )
+
+
+def _extract_outer_payload(call: ast.Call, method_name: _ValidateMethod) -> _OuterPayload | None:
+    if len(call.args) == 1:
+        return _OuterPayload(call.args[0], call.args[0], None, call.keywords)
+    if call.args:
+        return None
+    pair = _OUTER_KEYWORD_REPLACEMENTS[method_name]
+    matched_kw: ast.keyword | None = None
+    others: list[ast.keyword] = []
+    for kw in call.keywords:
+        if kw.arg == pair.expected and matched_kw is None:
+            matched_kw = kw
+        else:
+            others.append(kw)
+    if matched_kw is None:
+        return None
+    return _OuterPayload(matched_kw, matched_kw.value, pair.replacement, tuple(others))
+
+
+def _extract_json_loads_arg(expr: ast.expr, context: PythonFileContext) -> ast.expr | None:
+    match expr:
+        case ast.Call(args=[raw_arg], keywords=[]) as inner_call if not isinstance(raw_arg, ast.Starred):
+            qualified = context.module_imports.resolved_qualified_name(inner_call.func)
+            return raw_arg if qualified in _JSON_LOADS_QUALIFIED else None
+        case ast.Call(args=[], keywords=[ast.keyword(arg="s", value=raw_arg)]) as inner_call:
+            qualified = context.module_imports.resolved_qualified_name(inner_call.func)
+            return raw_arg if qualified in _JSON_S_KEYWORD_QUALIFIED else None
+        case _:
+            return None
 
 
 def _outer_kwargs_compatible(keywords: Sequence[ast.keyword]) -> bool:
@@ -223,32 +274,32 @@ def _handler_catches_json_decode_error(handler: ast.ExceptHandler) -> bool:
 
 def _build_fix(target: _MatchTarget, context: PythonFileContext) -> tuple[Fix, ...]:
     attr = target.outer_attr
-    inner = target.inner_call
-    arg = target.raw_arg
-    if (
-        attr.end_lineno is None
-        or attr.end_col_offset is None
-        or inner.end_lineno is None
-        or inner.end_col_offset is None
-    ):
-        return ()
-    if (raw_arg_text := ast.get_source_segment(context.source, arg)) is None or (
-        attr_start_col := attr.end_col_offset - len(attr.attr) + 1
+    replace_node = target.replace_node
+    match (attr.end_lineno, attr.end_col_offset, replace_node.end_lineno, replace_node.end_col_offset):
+        case (int() as attr_end_line, int() as attr_end_col, int() as rep_end_line, int() as rep_end_col):
+            pass
+        case _:
+            return ()
+    if (raw_arg_text := ast.get_source_segment(context.source, target.raw_arg)) is None or (
+        attr_start_col := attr_end_col - len(attr.attr) + 1
     ) < 1:
         return ()
+    replacement_text = (
+        f"{target.replacement_keyword}={raw_arg_text}" if target.replacement_keyword is not None else raw_arg_text
+    )
     method_edit = TextEdit(
-        attr.end_lineno,
+        attr_end_line,
         attr_start_col,
-        attr.end_lineno,
-        attr.end_col_offset + 1,
+        attr_end_line,
+        attr_end_col + 1,
         target.replacement_method,
     )
     inner_edit = TextEdit(
-        inner.lineno,
-        inner.col_offset + 1,
-        inner.end_lineno,
-        inner.end_col_offset + 1,
-        raw_arg_text,
+        replace_node.lineno,
+        replace_node.col_offset + 1,
+        rep_end_line,
+        rep_end_col + 1,
+        replacement_text,
     )
     return (
         Fix(

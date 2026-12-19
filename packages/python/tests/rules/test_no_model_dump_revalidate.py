@@ -70,6 +70,35 @@ _CAUGHT = "\n    except ValidationError:\n        raise\n"
         ("Report.model_validate({'nested': nested.model_dump()})\n", 0),
         ("Report.model_validate(json.loads(report.model_dump_json()))\n", 0),
         ("Report.model_validate(report.model_dump())  # sarj-noqa: SARJ771\n", 0),
+        ("Report.model_validate(obj=report.model_dump())\n", 1),
+        ("Report.model_validate_json(json_data=report.model_dump_json())\n", 1),
+        (
+            (
+                "def update(evidence: Evidence | None) -> Evidence:\n"
+                "    assert evidence is not None\n"
+                "    return Evidence.model_validate({**evidence.model_dump(), 'done': True})\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from typing import Annotated, Optional\n"
+                "def update(evidence: Optional[Annotated[Evidence, 'meta']]) -> Evidence:\n"
+                "    assert evidence is not None\n"
+                "    return Evidence.model_validate({**evidence.model_dump(), 'done': True})\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from typing import Self\n"
+                "class Evidence:\n"
+                "    @classmethod\n"
+                "    def mark(cls, item: Self) -> Self:\n"
+                "        return cls.model_validate({**item.model_dump(), 'done': True})\n"
+            ),
+            1,
+        ),
     ],
 )
 def test_revalidated_dumps(source: str, count: int) -> None:
