@@ -13,12 +13,17 @@
  * original's whole-tree `eval` scan, which only files with candidates now pay
  * for. The original checks are pure, so their order does not change the
  * reports.
+ *
+ * The `bucket` branch reports `M.set(k, [...(M.get(k) ?? []), x])` copies of a
+ * fresh local `new Map()` bucket. Owning that Map proves it is native, so it needs
+ * no type batch, but it keeps the same gates and `eval` skip.
  */
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { enclosingFunction, stableConstInitializer, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { enclosingFunction, isConstDeclaration, stableConstInitializer, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable } from "../utils/static-string.js";
 import { type TsrsFile, tsrsServices, type TsrsServices } from "../utils/tsrs-services.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
@@ -114,6 +119,43 @@ function onlyGrownHere(variable: TsVariable, { left, copied }: PrefixCopy, defin
   });
 }
 
+/** `M.set(K, [...(M.get(K') ?? []), plain...])`: the receivers, keys and copied bucket spread. */
+function bucketCopy(statement: ESTree.ExpressionStatement) {
+  const store = methodCall(statement.expression, "set");
+  const [key, stored] = store?.call.arguments ?? [];
+  if (store === null || store.call.arguments.length !== 2 || key === undefined || stored === undefined) return null;
+  const value = unwrapExpression(stored);
+  if (value.type !== "ArrayExpression" || value.elements.length < 2) return null;
+  const [prefix, ...appended] = value.elements;
+  if (prefix?.type !== "SpreadElement" || appended.some((element) => element === null || element.type === "SpreadElement")) return null;
+  const fallback = unwrapExpression(prefix.argument);
+  if (fallback.type !== "LogicalExpression" || (fallback.operator !== "??" && fallback.operator !== "||")) return null;
+  const empty = unwrapExpression(fallback.right);
+  const lookup = methodCall(unwrapExpression(fallback.left), "get");
+  if (lookup?.call.arguments.length !== 1 || empty.type !== "ArrayExpression" || empty.elements.length !== 0) return null;
+  return { store: store.receiver, lookup: lookup.receiver, key, lookupKey: lookup.call.arguments[0], prefix };
+}
+
+/** A non-optional `receiver.name(...)` call on a plain identifier. */
+function methodCall(node: Node, name: string): { readonly receiver: Identifier; readonly call: ESTree.CallExpression } | null {
+  if (node.type !== "CallExpression" || node.optional) return null;
+  const callee = node.callee;
+  return callee.type === "MemberExpression" && !callee.optional && !callee.computed &&
+    callee.object.type === "Identifier" && callee.property.type === "Identifier" && callee.property.name === name
+    ? { receiver: callee.object, call: node }
+    : null;
+}
+
+/** The local `const M = new Map()` declarator of the unshadowed global Map. */
+function freshMapDeclarator(sourceCode: SourceCode, variable: TsVariable): ESTree.VariableDeclarator | null {
+  const definition = variable.defs[0]?.node;
+  if (variable.defs.length !== 1 || definition?.type !== "VariableDeclarator" || definition.id.type !== "Identifier" ||
+    !isConstDeclaration(parentOf(definition)) || definition.init === null) return null;
+  const init = unwrapExpression(definition.init);
+  return init.type === "NewExpression" && init.arguments.length === 0 && init.callee.type === "Identifier" &&
+    init.callee.name === "Map" && !hasLocalValueBinding(sourceCode, init.callee) ? definition : null;
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -124,6 +166,7 @@ export default defineRule({
     schema: [],
     messages: {
       copy: "This loop copies the growing array prefix. Consider appending into its fresh local output; preserve retained snapshots and observations.",
+      bucket: "This loop copies the whole Map bucket on each append. Consider appending to the bucket in place; preserve retained bucket snapshots.",
     },
   },
   createOnce(context) {
@@ -131,6 +174,8 @@ export default defineRule({
     let tsrs: TsrsServices | null = null;
     /** Reports that wait for `left` and `right` to be arrays. */
     let candidates: { readonly prefix: Node; readonly left: Node; readonly right: Node }[] = [];
+    /** Bucket copies, which need no types. */
+    let buckets: Node[] = [];
 
     /** Whether each node's type is an array, in one tsrs batch. */
     function areArrays(file: TsrsFile, nodes: readonly Node[]): boolean[] {
@@ -156,6 +201,48 @@ export default defineRule({
       }
     }
 
+    /** A loop copying a fresh local Map's bucket that nothing else reads until the loop ends. */
+    function checkBucket(statement: ESTree.ExpressionStatement): void {
+      const copy = bucketCopy(statement);
+      if (copy === null || copy.lookupKey === undefined || !sameKey(copy.key, copy.lookupKey)) return;
+      const variable = findVariable(sourceCode.getScope(copy.store), copy.store.name);
+      if (variable === null || findVariable(sourceCode.getScope(copy.lookup), copy.lookup.name) !== variable) return;
+      const definition = freshMapDeclarator(sourceCode, variable);
+      const loop = nearestLoop(statement);
+      const owner = definition === null ? null : enclosingFunction(definition);
+      if (definition === null || owner === null || loop === null || definition.range[1] >= loop.range[0] ||
+        enclosingFunction(loop) !== owner || (loop.type === "ForOfStatement" && unwrapExpression(loop.right).type === "ArrayExpression")) return;
+      const onlyCopiedHere = variable.references.every((reference) =>
+        reference.init === true || typeOnlyReference(reference) ||
+        reference.identifier === copy.store || reference.identifier === copy.lookup ||
+        (reference.identifier.range[0] >= loop.range[1] && readsAfterLoop(reference.identifier, owner, loop)));
+      if (onlyCopiedHere) buckets.push(copy.prefix);
+    }
+
+    /** A later read in the owner, or in a later closure that cannot exist before the only pass of the loop ends. */
+    function readsAfterLoop(identifier: Node, owner: Node, loop: Node): boolean {
+      let outermost: Node | null = null;
+      for (let current = enclosingFunction(identifier); current !== null && current !== owner; current = enclosingFunction(current)) {
+        outermost = current;
+      }
+      return outermost === null ||
+        (outermost.type !== "FunctionDeclaration" && outermost.range[0] >= loop.range[1] && nearestLoop(loop) === null);
+    }
+
+    /** Whether two keys name the same variable, through the same plain property chain. */
+    function sameKey(left: Node, right: Node): boolean {
+      left = unwrapExpression(left);
+      right = unwrapExpression(right);
+      if (left.type === "Identifier" && right.type === "Identifier") {
+        const variable = findVariable(sourceCode.getScope(left), left.name);
+        return variable !== null && variable === findVariable(sourceCode.getScope(right), right.name);
+      }
+      return left.type === "MemberExpression" && right.type === "MemberExpression" &&
+        !left.optional && !right.optional && !left.computed && !right.computed &&
+        left.property.type === "Identifier" && right.property.type === "Identifier" &&
+        left.property.name === right.property.name && sameKey(left.object, right.object);
+    }
+
     /** The later `for...of` over an input of unknown extent with an append-only body. */
     function growthLoop(node: ESTree.AssignmentExpression, definition: Node, appended: PrefixCopy["appended"]): ESTree.ForOfStatement | null {
       const loop = nearestLoop(node);
@@ -179,15 +266,19 @@ export default defineRule({
     return {
       before(): boolean {
         candidates = [];
+        buckets = [];
         tsrs = tsrsServices(context);
         if (tsrs === null) return false;
         sourceCode = context.sourceCode;
         return !isGeneratedFile({ filename: context.filename, cwd: context.cwd }, sourceCode.text);
       },
       AssignmentExpression: check,
+      ExpressionStatement: checkBucket,
       "Program:exit"() {
         // The original skips files that mention `eval`; only files with candidates need the whole-tree scan.
-        if (tsrs === null || candidates.length === 0 || hasIdentifierNamed(sourceCode, "eval")) return;
+        if (tsrs === null || candidates.length + buckets.length === 0 || hasIdentifierNamed(sourceCode, "eval")) return;
+        for (const prefix of buckets) context.report({ node: prefix, messageId: "bucket" });
+        if (candidates.length === 0) return;
         const arrays = tsrs.run((file) => areArrays(file, candidates.flatMap((candidate) => [candidate.left, candidate.right])));
         if (arrays === null) return;
         candidates.forEach((candidate, i) => {
