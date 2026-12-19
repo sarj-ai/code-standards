@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal
 
@@ -15,6 +13,7 @@ if TYPE_CHECKING:
 
 RULES = MappingProxyType(
     {
+        "@sarj/no-literal-color-outside-token": "Use theme tokens instead of literal colors outside custom-property definitions.",
         "@sarj/no-modern-shorthand-reset": "Declare animation timelines/ranges and discrete transition behavior after resetting shorthands.",
         "@sarj/no-unsafe-outline-none": "Avoid removing focus outlines without providing a visible focus-visible indicator.",
         "@sarj/require-reduced-motion-guard": "Pair custom keyframes and infinite animations with a prefers-reduced-motion media query.",
