@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_http_exception_in_services import NoHttpExceptionInServices
 
 
@@ -24,7 +25,10 @@ def test_documented_examples() -> None:
     ],
 )
 def test_reports_http_exception_raised_in_a_service(source: str) -> None:
-    assert _lines(source) == [3]
+    findings = NoHttpExceptionInServices().check(Path("app/services/orders.py"), source)
+
+    assert [finding.line for finding in findings] == [3]
+    assert findings[0].severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(

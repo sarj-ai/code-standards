@@ -34,7 +34,7 @@ class NoHttpExceptionInServices(Rule):
     id = "no-http-exception-in-services"
     code = "SARJ610"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Raise domain exceptions in service modules; map them to HTTP at the router.",
         rationale=(
             "A service that raises `HTTPException` fixes a status code for every caller, so workers, schedulers and "
@@ -84,7 +84,7 @@ class NoHttpExceptionInServices(Rule):
             return []
         imports = context.imports
         return [
-            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING)
+            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
             for node in context.nodes(ast.Raise)
             if node.exc is not None
             and imports.resolves(
