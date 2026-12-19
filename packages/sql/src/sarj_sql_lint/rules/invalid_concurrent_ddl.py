@@ -85,7 +85,7 @@ class _TransactionContext(StrEnum):
     )
     DBMATE_BUILD_BATCH = (
         "must run alone in its dbmate `transaction:false` section. "
-        "Another concurrent index command in the same section puts the SQL batch in an implicit transaction."
+        "Another statement in the same section puts the SQL batch in an implicit transaction."
     )
 
 
@@ -116,8 +116,8 @@ class InvalidConcurrentDdl(Rule):
         summary="Keep concurrent PostgreSQL DDL in supported execution contexts.",
         rationale=(
             "PostgreSQL rejects concurrent index creation and removal inside a transaction block. "
-            "dbmate sends each section as one query, so a timeout statement or another concurrent index command "
-            "alongside a concurrent index command starts an implicit transaction even with transaction:false. "
+            "dbmate sends each section as one query, so any other statement alongside a concurrent index command "
+            "starts an implicit transaction even with transaction:false. "
             "Concurrent index removal also rejects multiple targets and CASCADE, and a concurrent "
             "materialized-view refresh cannot request WITH NO DATA."
         ),
@@ -133,7 +133,7 @@ class InvalidConcurrentDdl(Rule):
         limitations=(
             "Only authored PostgreSQL migrations are checked; tests, fixtures, dumps and recognized generator-owned migrations are excluded.",
             "Transaction proof comes from explicit BEGIN/START TRANSACTION or a valid dbmate up/down directive. COMMIT/END/ROLLBACK/ABORT, AND [NO] CHAIN and section boundaries are tracked; ROLLBACK TO a savepoint keeps the transaction active. Unknown caller transactions and other migration runners are not inferred.",
-            "For complete, unambiguous dbmate sections with transaction:false, the rule detects SET or RESET of lock_timeout or statement_timeout, or a second parseable concurrent index build or complete concurrent index drop, in the same section as a concurrent index command. Other companion statements are not inferred.",
+            "For complete, unambiguous dbmate sections with transaction:false, any other top-level statement in the same section as a parseable concurrent index build or complete concurrent index drop proves an implicit transaction; SET or RESET of lock_timeout or statement_timeout is reported as a timeout batch. Comments and empty statements are ignored.",
             "Only parseable CREATE INDEX CONCURRENTLY statements and complete DROP INDEX or REFRESH MATERIALIZED VIEW command forms are inspected. Dollar-quoted procedural and scalar bodies are ignored; SQL-standard BEGIN ATOMIC routine bodies cause file-level abstention. Dynamic SQL, REINDEX and external catalog restrictions are not inferred.",
             "A parsed COPY FROM STDIN command ends analysis, preserving earlier findings while ignoring inline native input and all later commands.",
             "One finding per command combines all demonstrated restrictions. No automatic transaction or DDL rewrite is safe.",
@@ -335,22 +335,18 @@ def _dbmate_timeout_batches(
 def _dbmate_build_batches(
     statements: tuple[_Statement, ...], directives: tuple[DbmateDirective, ...], boundaries: tuple[int, ...]
 ) -> frozenset[int]:
-    builds: defaultdict[int, list[str]] = defaultdict(list)
+    sections: defaultdict[int, list[str]] = defaultdict(list)
     for statement in statements:
         section = bisect_right(boundaries, statement.start) - 1
-        if (
-            section >= 0
-            and not directives[section].transactional
-            and (_DROP.fullmatch(statement.text) is not None or _CREATE_HEAD.match(statement.text))
-        ):
-            builds[section].append(statement.text)
+        if section >= 0 and not directives[section].transactional:
+            sections[section].append(statement.text)
     return frozenset(
-        section for section, texts in builds.items() if len(texts) > 1 and sum(map(_is_concurrent_index, texts)) > 1
+        section for section, texts in sections.items() if len(texts) > 1 and any(map(_is_concurrent_index, texts))
     )
 
 
 def _is_concurrent_index(text: str) -> bool:
-    return _DROP.fullmatch(text) is not None or _is_concurrent_create(text)
+    return _DROP.fullmatch(text) is not None or (_CREATE_HEAD.match(text) is not None and _is_concurrent_create(text))
 
 
 def _statements(source: str, *, section_starts: tuple[int, ...] = ()) -> Iterator[_Statement]:
