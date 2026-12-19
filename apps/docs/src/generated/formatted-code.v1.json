@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b638889709553dc586ffe455929286a495caebe8f48b94a5a5283dbc60bfb24f",
+  "catalogSha256": "a0c637b2b09d8db6608a08c1e34a1d13fa6e4c04c7aac18622099837186938c2",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -30921,10 +30921,15 @@
           "files": [
             {
               "path": "app/group.py",
-              "source": "def group(rows):\n    groups = {}\n    for key, value in rows:\n        groups.setdefault(key, []).append(value)\n    return dict(groups)\n"
+              "source": "from collections import defaultdict\n\n\ndef group(rows):\n    groups = {}\n    for key, value in rows:\n        groups.setdefault(key, []).append(value)\n    return dict(groups)\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/group.py",
+              "source": "from collections import defaultdict\n\n\ndef group(rows):\n    groups = defaultdict(list)\n    for key, value in rows:\n        groups[key].append(value)\n    return dict(groups)\n"
+            }
+          ],
           "focusPath": "app/group.py",
           "id": "list-grouping",
           "outcome": "reject",
