@@ -462,3 +462,98 @@ def test_base_settings_impossible_bounds(declaration: str, *, matches: bool) -> 
         f"    {declaration}\n"
     )
     assert len(NoImpossiblePydanticFieldBounds().check(Path("app/settings.py"), source)) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("value: int = Field(0, gt=5, lt=3)", True),
+        ("value: int = Field(..., gt=0, lt=1)", True),
+        ("value: int = Field(1, ge=0, lt=2)", False),
+        ("value: int = Field(*defaults, gt=5, lt=3)", False),
+        ("value: int = Field(0, default=1, gt=5, lt=3)", False),
+        ("value: StrictInt = Field(gt=0, lt=1)", True),
+        ("value: StrictFloat = Field(ge=1.0, lt=1.0)", True),
+        ("value: StrictStr = Field(min_length=4, max_length=2)", True),
+        ("value: Annotated[StrictStr, StringConstraints(min_length=4)] = Field(max_length=2)", True),
+        ("value: StrictBytes = Field(min_length=4, max_length=2)", True),
+        ("value: StrictStr = Field(min_length=1, max_length=4)", False),
+    ],
+)
+def test_positional_field_defaults_and_strict_scalars(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from pydantic import BaseModel, Field, StrictBytes, StrictFloat, StrictInt, StrictStr, StringConstraints\n"
+        f"class Model(BaseModel):\n    {declaration}\n"
+    )
+    assert len(NoImpossiblePydanticFieldBounds().check(Path("app/models.py"), source)) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("header", "declaration", "matches"),
+    [
+        (
+            "Ratio = Annotated[float, Field(ge=0.0, le=1.0)]\n",
+            "value: Ratio = Field(gt=1.0)",
+            True,
+        ),
+        (
+            "Ratio = Annotated[float, Field(ge=0.0, le=1.0)]\n",
+            "value: Annotated[Ratio, Field(lt=0.0)]",
+            True,
+        ),
+        (
+            "Ratio = Annotated[float, Field(ge=0.0, le=1.0)]\n",
+            "value: Ratio = Field(gt=0.5)",
+            False,
+        ),
+        (
+            "type Percent = Annotated[int, Ge(0), Le(100)]\n",
+            "value: Percent = Field(gt=100)",
+            True,
+        ),
+        (
+            "type Percent = Annotated[int, Ge(0), Le(100)]\n",
+            "value: Percent = Field(gt=50)",
+            False,
+        ),
+        (
+            "",
+            "value: Annotated[Annotated[int, Ge(5)], Le(3)]",
+            True,
+        ),
+        (
+            "Rebound = Annotated[int, Field(ge=5)]\nRebound = int\n",
+            "value: Rebound = Field(le=3)",
+            False,
+        ),
+    ],
+)
+def test_nested_annotated_and_module_type_aliases(header: str, declaration: str, *, matches: bool) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from annotated_types import Ge, Le\n"
+        "from pydantic import BaseModel, Field\n" + header + f"class Model(BaseModel):\n    {declaration}\n"
+    )
+    assert len(NoImpossiblePydanticFieldBounds().check(Path("app/models.py"), source)) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("config_expr", "extra_stmt", "matches"),
+    [
+        ("BASE | {'strict': True}", "", True),
+        ("ConfigDict(frozen=True) | {'extra': 'forbid'}", "", True),
+        ("BASE | {'str_max_length': 1}", "", False),
+        ("BASE | {'strict': True}", "BASE['extra'] = 'ignore'\n", False),
+    ],
+)
+def test_dict_union_and_mutated_module_configs(config_expr: str, extra_stmt: str, *, matches: bool) -> None:
+    source = (
+        "from pydantic import BaseModel, ConfigDict, Field\n"
+        "BASE = ConfigDict(frozen=True)\n"
+        + extra_stmt
+        + "class Model(BaseModel):\n"
+        + f"    model_config = {config_expr}\n"
+        + "    value: int = Field(gt=0, lt=1)\n"
+    )
+    assert len(NoImpossiblePydanticFieldBounds().check(Path("app/models.py"), source)) == int(matches)

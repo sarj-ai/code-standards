@@ -17,7 +17,6 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._model_scope import module_config_constants
 from sarj_python_lint.rules._pydantic_field_contract import (
     ANNOTATED_TYPES_SOURCES,
     ANNOTATED_TYPES_SYMBOLS,
@@ -27,6 +26,7 @@ from sarj_python_lint.rules._pydantic_field_contract import (
     AnnotatedBound,
     direct_models,
     extract_annotated_type_bounds,
+    immutable_module_configs,
     unique_members,
 )
 
@@ -67,8 +67,13 @@ _CONSTRAINED_SCALARS: Final[Mapping[str, tuple[str, tuple[tuple[str, int | float
         "NegativeFloat": ("float", (("lt", 0.0),)),
         "NonPositiveFloat": ("float", (("le", 0.0),)),
         "FiniteFloat": ("float", ()),
+        "StrictInt": ("int", ()),
+        "StrictFloat": ("float", ()),
+        "StrictStr": ("length", ()),
+        "StrictBytes": ("length", ()),
     }
 )
+_MAX_ALIAS_DEPTH = 8
 _STRING_CONSTRAINT_PASSIVE_OPTIONS = frozenset({"strip_whitespace", "to_lower", "to_upper", "strict", "pattern"})
 _VARIADIC_TUPLE_ARGS = 2
 _PASSIVE_CONFIG_BOOLEANS = frozenset(
@@ -161,11 +166,12 @@ class NoImpossiblePydanticFieldBounds(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if "Field" not in context.symbol_source and "pydantic" not in context.symbol_source:
+        if context.tree is None or ("Field" not in context.symbol_source and "pydantic" not in context.symbol_source):
             return []
+        module_aliases = _immutable_module_type_aliases(context.tree)
         diagnostics: list[Diagnostic] = []
         for field in _candidate_fields(context):
-            contract = _field_contract(field, context)
+            contract = _field_contract(field, context, module_aliases)
             if contract is None or not _empty_interval(contract):
                 continue
             if context.suppressions.is_suppressed(field.lineno, self.code):
@@ -186,7 +192,7 @@ class NoImpossiblePydanticFieldBounds(Rule):
 def _candidate_fields(context: PythonFileContext) -> list[ast.AnnAssign]:
     if context.tree is None:
         return []
-    module_configs = module_config_constants(context.tree)
+    module_configs = immutable_module_configs(context)
     fields: list[ast.AnnAssign] = []
     for model in direct_models(context, include_settings=True):
         if not _passive_model_configuration(model, context, module_configs):
@@ -223,7 +229,7 @@ def _passive_model_configuration(
             or (name in _PASSIVE_CONFIG_STRINGS and isinstance(item.value, str))
             or (name == "extra" and isinstance(item.value, str) and item.value in _EXTRA_POLICIES)
         )
-        for name, item in options
+        for name, item in options.items()
     )
 
 
@@ -237,33 +243,108 @@ def _configuration_options(
     context: PythonFileContext,
     module_configs: Mapping[str, ast.expr],
     seen: frozenset[str],
-) -> list[tuple[str, ast.expr]] | None:
-    if isinstance(value, ast.Name) and value.id in module_configs and value.id not in seen:
-        return _configuration_options(module_configs[value.id], context, module_configs, seen | {value.id})
-    if isinstance(value, ast.Dict):
-        options: list[tuple[str, ast.expr]] = []
-        for key, item in zip(value.keys, value.values, strict=True):
-            if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-                return None
-            options.append((key.value, item))
-        return options
+) -> dict[str, ast.expr] | None:
+    match value:
+        case ast.Name(id=name) if name in module_configs and name not in seen:
+            return _configuration_options(module_configs[name], context, module_configs, seen | {name})
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            left_opts = _configuration_options(left, context, module_configs, seen)
+            right_opts = _configuration_options(right, context, module_configs, seen)
+            return None if left_opts is None or right_opts is None else {**left_opts, **right_opts}
+        case ast.Dict():
+            return _dict_configuration_options(value)
+        case ast.Call():
+            return _call_configuration_options(value, context)
+        case _:
+            return None
+
+
+def _dict_configuration_options(node: ast.Dict) -> dict[str, ast.expr] | None:
+    options: dict[str, ast.expr] = {}
+    for key, item in zip(node.keys, node.values, strict=True):
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+            return None
+        options[key.value] = item
+    return options
+
+
+def _call_configuration_options(node: ast.Call, context: PythonFileContext) -> dict[str, ast.expr] | None:
     if (
-        not isinstance(value, ast.Call)
-        or value.args
+        node.args
         or not (
             context.module_imports.resolves(
-                value.func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
+                node.func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
             )
-            or context.module_imports.resolves(value.func, sources=SETTINGS_CONFIG_SOURCES, symbol="SettingsConfigDict")
+            or context.module_imports.resolves(node.func, sources=SETTINGS_CONFIG_SOURCES, symbol="SettingsConfigDict")
         )
-        or any(keyword.arg is None for keyword in value.keywords)
+        or any(keyword.arg is None for keyword in node.keywords)
     ):
         return None
-    return [(keyword.arg, keyword.value) for keyword in value.keywords if keyword.arg is not None]
+    return {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg is not None}
 
 
-def _field_contract(field: ast.AnnAssign, context: PythonFileContext) -> _FieldContract | None:
-    if (parsed := _unwrap_annotated_field(field.annotation, context)) is None:
+def _immutable_module_type_aliases(tree: ast.Module) -> dict[str, ast.expr]:
+    candidates: dict[str, ast.expr] = {}
+    binding_counts: dict[str, int] = {}
+    for statement in tree.body:
+        match statement:
+            case ast.TypeAlias(name=ast.Name(id=name), type_params=[], value=value):
+                candidates[name] = value
+                binding_counts[name] = binding_counts.get(name, 0) + 1
+            case ast.AnnAssign(target=ast.Name(id=name), value=value) if value is not None:
+                candidates[name] = value
+                binding_counts[name] = binding_counts.get(name, 0) + 1
+            case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                candidates[name] = value
+                binding_counts[name] = binding_counts.get(name, 0) + 1
+            case _:
+                pass
+    if not candidates:
+        return {}
+    rebound = _rebound_or_shadowed_names(tree, candidates)
+    return {name: expr for name, expr in candidates.items() if binding_counts[name] == 1 and name not in rebound}
+
+
+def _rebound_or_shadowed_names(tree: ast.Module, candidates: Mapping[str, ast.expr]) -> frozenset[str]:
+    counts: dict[str, int] = {}
+    disqualified: set[str] = set()
+    for node in ast.walk(tree):
+        _record_alias_mutation(node, candidates, counts, disqualified)
+    return frozenset(disqualified | {name for name, count in counts.items() if count > 1})
+
+
+def _record_alias_mutation(
+    node: ast.AST,
+    candidates: Mapping[str, ast.expr],
+    counts: dict[str, int],
+    disqualified: set[str],
+) -> None:
+    match node:
+        case ast.Name(id=name, ctx=ast.Store()) if name in candidates:
+            counts[name] = counts.get(name, 0) + 1
+        case (
+            ast.Name(id=name, ctx=ast.Del())
+            | ast.ClassDef(name=name)
+            | ast.FunctionDef(name=name)
+            | ast.AsyncFunctionDef(name=name)
+        ) if name in candidates:
+            disqualified.add(name)
+        case ast.Subscript(value=ast.Name(id=name), ctx=ast.Store() | ast.Del()) if name in candidates:
+            disqualified.add(name)
+        case ast.Import(names=aliases) | ast.ImportFrom(names=aliases):
+            disqualified.update(
+                bound for alias in aliases if (bound := alias.asname or alias.name.split(".")[0]) in candidates
+            )
+        case _:
+            pass
+
+
+def _field_contract(
+    field: ast.AnnAssign,
+    context: PythonFileContext,
+    module_aliases: Mapping[str, ast.expr],
+) -> _FieldContract | None:
+    if (parsed := _unwrap_annotated_field(field.annotation, context, module_aliases)) is None:
         return None
     annotation, field_calls, string_constraint_calls, annotated_bounds = parsed
     domain = _resolve_field_domain(annotation, context)
@@ -278,22 +359,44 @@ def _field_contract(field: ast.AnnAssign, context: PythonFileContext) -> _FieldC
 
 
 def _unwrap_annotated_field(
-    annotation: ast.expr, context: PythonFileContext
+    annotation: ast.expr,
+    context: PythonFileContext,
+    module_aliases: Mapping[str, ast.expr],
 ) -> tuple[ast.expr, list[ast.Call], list[ast.Call], list[AnnotatedBound]] | None:
     field_calls: list[ast.Call] = []
     string_constraint_calls: list[ast.Call] = []
     annotated_bounds: list[AnnotatedBound] = []
-    if not (
-        isinstance(annotation, ast.Subscript)
-        and context.imports.resolves(annotation.value, sources=TYPING_SOURCES, symbol="Annotated")
-    ):
-        return annotation, field_calls, string_constraint_calls, annotated_bounds
-    if not isinstance(annotation.slice, ast.Tuple):
-        return None
-    inner, *metadata = annotation.slice.elts
+    seen_aliases: set[str] = set()
+    current = annotation
+    for _ in range(_MAX_ALIAS_DEPTH):
+        if isinstance(current, ast.Name) and current.id in module_aliases and current.id not in seen_aliases:
+            seen_aliases.add(current.id)
+            current = module_aliases[current.id]
+            continue
+        if not (
+            isinstance(current, ast.Subscript)
+            and context.imports.resolves(current.value, sources=TYPING_SOURCES, symbol="Annotated")
+        ):
+            return current, field_calls, string_constraint_calls, annotated_bounds
+        if not isinstance(current.slice, ast.Tuple) or not current.slice.elts:
+            return None
+        inner, *metadata = current.slice.elts
+        if not _collect_annotated_metadata(metadata, context, field_calls, string_constraint_calls, annotated_bounds):
+            return None
+        current = inner
+    return None
+
+
+def _collect_annotated_metadata(
+    metadata: Sequence[ast.expr],
+    context: PythonFileContext,
+    field_calls: list[ast.Call],
+    string_constraint_calls: list[ast.Call],
+    annotated_bounds: list[AnnotatedBound],
+) -> bool:
     for item in metadata:
         if not isinstance(item, ast.Call):
-            return None
+            return False
         if context.imports.resolves(item.func, sources=FIELD_SOURCES, symbol="Field"):
             field_calls.append(item)
         elif context.imports.resolves(item.func, sources=_PYDANTIC_TYPE_SOURCES, symbol="StringConstraints"):
@@ -302,11 +405,11 @@ def _unwrap_annotated_field(
             symbol := context.imports.resolved_symbol(item.func, sources=ANNOTATED_TYPES_SOURCES)
         ) in ANNOTATED_TYPES_SYMBOLS and symbol is not None:
             if (extracted := extract_annotated_type_bounds(item, symbol)) is None:
-                return None
+                return False
             annotated_bounds.extend(extracted)
         else:
-            return None
-    return inner, field_calls, string_constraint_calls, annotated_bounds
+            return False
+    return True
 
 
 def _resolve_field_domain(annotation: ast.expr, context: PythonFileContext) -> _FieldDomain | None:
@@ -325,7 +428,7 @@ def _resolve_scalar_domain(annotation: ast.expr, context: PythonFileContext) -> 
     symbol = context.imports.resolved_symbol(annotation, sources=_PYDANTIC_TYPE_SOURCES)
     if symbol is not None and symbol in _CONSTRAINED_SCALARS:
         kind, intrinsic = _CONSTRAINED_SCALARS[symbol]
-        return _FieldDomain(kind, intrinsic_bounds=intrinsic)
+        return _FieldDomain(kind, intrinsic_bounds=intrinsic, allow_string_constraints=symbol == "StrictStr")
     return None
 
 
@@ -360,7 +463,9 @@ def _literal_bounds(
     annotated_bounds: Sequence[AnnotatedBound],
     kind: str,
 ) -> dict[str, int | float] | None:
-    if any(call.args for call in (*field_calls, *string_constraint_calls)):
+    if any(call.args for call in string_constraint_calls) or any(
+        not _valid_field_positional_args(call) for call in field_calls
+    ):
         return None
     bounds: dict[str, int | float] = {}
     allowed = (
@@ -379,6 +484,14 @@ def _literal_bounds(
     ):
         return None
     return bounds
+
+
+def _valid_field_positional_args(call: ast.Call) -> bool:
+    if not call.args:
+        return True
+    if len(call.args) > 1 or isinstance(call.args[0], ast.Starred):
+        return False
+    return not any(keyword.arg in {"default", "default_factory"} for keyword in call.keywords)
 
 
 def _collect_annotated_bounds(

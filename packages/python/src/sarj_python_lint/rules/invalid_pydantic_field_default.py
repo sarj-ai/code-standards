@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
@@ -42,7 +42,10 @@ _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
 _COLLECTION_SOURCES = frozenset({"collections.abc", "typing", "typing_extensions"})
 _KNOWN_NON_NULL_PYDANTIC_SCALARS = frozenset(
     {
+        "AnyHttpUrl",
+        "AnyUrl",
         "FiniteFloat",
+        "HttpUrl",
         "NegativeFloat",
         "NegativeInt",
         "NonNegativeFloat",
@@ -51,6 +54,14 @@ _KNOWN_NON_NULL_PYDANTIC_SCALARS = frozenset(
         "NonPositiveInt",
         "PositiveFloat",
         "PositiveInt",
+        "PostgresDsn",
+        "SecretBytes",
+        "SecretStr",
+        "StrictBool",
+        "StrictBytes",
+        "StrictFloat",
+        "StrictInt",
+        "StrictStr",
     }
 )
 _KNOWN_NON_NULL_BUILTINS = frozenset(
@@ -455,6 +466,7 @@ def _class_default_diagnostics(
             string_constraints=contract.string_constraints,
             annotated_bounds=contract.annotated_bounds,
             imports=contract.imports,
+            default_imports=imports,
         )
         if message is None:
             continue
@@ -479,9 +491,10 @@ def _invalid_default_message(
     string_constraints: tuple[ast.Call, ...],
     annotated_bounds: tuple[_AnnotatedBoundSource, ...],
     imports: ImportIndex,
+    default_imports: ImportIndex,
 ) -> str | None:
     literal = _literal_value(default)
-    container_length = _literal_container_length(default)
+    container_length = _literal_container_length(default, default_imports)
     if literal is _MISSING and container_length is None:
         return None
     if literal is None and _provably_non_null(annotation, imports):
@@ -574,6 +587,10 @@ def _annotated_numeric_bound_violation(
     default: float, annotated_bounds: tuple[_AnnotatedBoundSource, ...]
 ) -> _BoundViolation | None:
     for item in annotated_bounds:
+        if item.name == "multiple_of":
+            if (multiple := _violates_int_multiple(default, _literal_value(item.expr))) is not None:
+                return _BoundViolation("multiple_of", multiple, item.source)
+            continue
         if item.name not in {"gt", "ge", "lt", "le"}:
             continue
         bound = _literal_value(item.expr)
@@ -664,6 +681,20 @@ def _numeric_bound_violation(default: float, bounds: Mapping[str, _LiteralValue]
             continue
         if _numeric_bound_is_violated(name, default, bound):
             return _BoundViolation(name, bound)
+    if (multiple := _violates_int_multiple(default, bounds.get("multiple_of", _MISSING))) is not None:
+        return _BoundViolation("multiple_of", multiple)
+    return None
+
+
+def _violates_int_multiple(default: float, bound: object) -> int | None:
+    if (
+        isinstance(default, int)
+        and not isinstance(default, bool)
+        and isinstance(bound, int)
+        and not isinstance(bound, bool)
+        and bound > 0
+    ):
+        return bound if default % bound != 0 else None
     return None
 
 
@@ -709,7 +740,7 @@ def _provably_non_null(node: ast.expr, imports: ImportIndex) -> bool:
     )
 
 
-def _literal_container_length(node: ast.expr) -> int | None:
+def _literal_container_length(node: ast.expr, imports: ImportIndex) -> int | None:
     match node:
         case ast.List() | ast.Tuple():
             elements = node.elts
@@ -720,8 +751,31 @@ def _literal_container_length(node: ast.expr) -> int | None:
         case ast.Dict(keys=raw_keys):
             keys = tuple(_constant_key(key) for key in raw_keys if key is not None)
             return _distinct_literal_count(keys) if len(keys) == len(raw_keys) else None
+        case ast.Call(func=ast.Name(id=name), args=args, keywords=[]) if name in {
+            "frozenset",
+            "set",
+            "list",
+            "tuple",
+            "dict",
+        } and imports.builtin_is_unshadowed(name):
+            return _builtin_container_call_length(name, args)
         case _:
             return None
+
+
+def _builtin_container_call_length(name: str, args: Sequence[ast.expr]) -> int | None:
+    if not args:
+        return 0
+    if len(args) != 1 or name == "dict":
+        return None
+    arg = args[0]
+    if name in {"frozenset", "set"} and isinstance(arg, (ast.List, ast.Tuple, ast.Set)):
+        if any(isinstance(element, ast.Starred) for element in arg.elts):
+            return None
+        return _distinct_literal_count(tuple(_constant_key(element) for element in arg.elts))
+    if name in {"list", "tuple"} and isinstance(arg, (ast.List, ast.Tuple)):
+        return None if any(isinstance(element, ast.Starred) for element in arg.elts) else len(arg.elts)
+    return None
 
 
 def _constant_key(node: ast.expr) -> _LiteralKey | None:
