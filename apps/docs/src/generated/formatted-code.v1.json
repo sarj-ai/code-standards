@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ca762d569fefb0ff952961f6b889d1144f589c639e260e15422d97a2a8bfc47d",
+  "catalogSha256": "10293f61ba41e0121e79c87088dc0555bfae27b37a82e5ab913ee10fedc32556",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",

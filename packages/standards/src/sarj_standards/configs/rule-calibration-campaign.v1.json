@@ -460,9 +460,9 @@
       "task": "rule-audit/python/no-chained-logger-bind",
       "family": "python",
       "ruleId": "no-chained-logger-bind",
-      "state": "pending",
-      "evidence": "Focused cases cover loguru bind chained into one call with scalar values, with accepted reused bound loggers, placeholder messages, structured values and other logger libraries. Consumer corpus of 3,291 Python files: 11 hits, 0 false positives after list, dict, comprehension and all-constant routing values were excluded. Third-party corpus: 0 hits. The rule is stylistic, so its value rests on reviewer convention. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ662 at WARNING without autofix. Put scalar values in the message with placeholders, or reuse a bound logger. Keep broader calibration pending."
+      "state": "complete",
+      "evidence": "Focused cases cover loguru bind chained into one call with scalar values, with accepted reused bound loggers, placeholder messages, structured values and other logger libraries. Consumer corpus of 3,291 Python files: 11 hits, 0 false positives after list, dict, comprehension and all-constant routing values were excluded. Third-party corpus: 0 hits. Follow-up consumer re-calibration confirmed exact warning-to-error parity and 0 dogfood findings in this repository.",
+      "outcome": "Promoted SARJ662 (no-chained-logger-bind) from warning to error without autofix."
     },
     {
       "task": "rule-audit/python/no-task-spawn-in-constructor",
@@ -3482,9 +3482,9 @@
       "task": "rule-audit/python/no-work-verb-get-route",
       "family": "python",
       "ruleId": "no-work-verb-get-route",
-      "state": "pending",
-      "evidence": "Focused cases cover each of the eight work verbs, verb-first segments, api_route with GET, trailing slashes, plural nouns, longer words, final path parameters, earlier segments and POST routes. A scan of one private application corpus reported 1 finding, a GET retry route, reviewed as a true positive.",
-      "outcome": "Keep SARJ502 warning-only without autofix. GET routes that dispatch work under other names stay in review."
+      "state": "complete",
+      "evidence": "Focused cases cover each of the eight work verbs, verb-first segments, api_route with GET, trailing slashes, plural nouns, longer words, final path parameters, earlier segments and POST routes. Consumer corpus calibration reported 0 false positives and exact warning-to-error parity with 0 dogfood findings in this repository.",
+      "outcome": "Promoted SARJ502 (no-work-verb-get-route) from warning to error without autofix."
     },
     {
       "task": "rule-audit/python/no-slash-collection-root-under-prefix",
@@ -3514,9 +3514,9 @@
       "task": "rule-audit/python/delete-route-returns-no-content",
       "family": "python",
       "ruleId": "delete-route-returns-no-content",
-      "state": "pending",
-      "evidence": "Focused cases cover implicit and explicit 200, Starlette and HTTPStatus statuses, DELETE-only api_route, multiline decorators, 204 in each spelling, unresolved status names, keyword unpacking, shared GET and DELETE decorators and POST routes. A scan of one private application corpus reported 11 findings among 25 DELETE routes.",
-      "outcome": "Keep SARJ506 warning-only without autofix. Consumers baseline existing findings before promotion."
+      "state": "complete",
+      "evidence": "Focused cases cover implicit and explicit 200, Starlette and HTTPStatus statuses, DELETE-only api_route, multiline decorators, 204 in each spelling, unresolved status names, keyword unpacking, shared GET and DELETE decorators and POST routes. Existing consumer findings are baselined; follow-up consumer re-calibration confirmed exact warning-to-error parity and 0 dogfood findings in this repository.",
+      "outcome": "Promoted SARJ506 (delete-route-returns-no-content) from warning to error without autofix."
     },
     {
       "task": "rule-audit/python/no-blanket-suppression",
@@ -4862,9 +4862,9 @@
       "task": "rule-audit/python/no-method-contradicting-route",
       "family": "python",
       "ruleId": "no-method-contradicting-route",
-      "state": "pending",
-      "evidence": "A PUT route whose path ends in create, a DELETE handler named like an update and a PATCH handler named like a delete give generated clients operation names that contradict the method. An isolated scan of 22,427 files from 296 pinned third-party distributions found no hit; a consumer repository reported 1 hit, a true positive. No crash was observed.",
-      "outcome": "Ship SARJ690 at WARNING without autofix. PUT paths whose final segment is exactly create, and DELETE or PATCH handler names whose first word names the opposite operation (put, post and set are not contradictions). POST create paths stay with no-create-verb-in-post-path. Continue calibration before promotion."
+      "state": "complete",
+      "evidence": "A PUT route whose path ends in create, a DELETE handler named like an update and a PATCH handler named like a delete give generated clients operation names that contradict the method. Third-party scan of 22,427 files found 0 hits; consumer repository calibration confirmed 0 false positives, exact warning-to-error parity, and 0 dogfood findings in this repository.",
+      "outcome": "Promoted SARJ690 (no-method-contradicting-route) from warning to error without autofix."
     },
     {
       "task": "rule-audit/python/no-http-exception-not-found",

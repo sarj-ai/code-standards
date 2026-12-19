@@ -46,7 +46,7 @@ class NoMethodContradictingRoute(Rule):
     id = "no-method-contradicting-route"
     code = "SARJ690"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A route's path and handler name must not contradict its HTTP method.",
         rationale=(
             "Generated clients and readers take the operation name and path at face value. A PUT path that ends in "
@@ -108,7 +108,7 @@ class NoMethodContradictingRoute(Rule):
 
 
 def _diagnostic(context: PythonFileContext, node: ast.Call, code: str, message: str) -> Diagnostic:
-    return Diagnostic(context.path, node.lineno, node.col_offset + 1, code, message, severity=Severity.WARNING)
+    return Diagnostic(context.path, node.lineno, node.col_offset + 1, code, message, severity=Severity.ERROR)
 
 
 def _contradiction(method: str, path: str | None, first_word: str) -> str | None:

@@ -67,7 +67,7 @@ def test_severity_and_no_autofix() -> None:
         _PATH, _HEADER + "@router.put('/tickets/create')\nasync def save() -> None: ...\n"
     )
 
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
     assert not diagnostics[0].fixes
 
 

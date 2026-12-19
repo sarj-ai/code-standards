@@ -32,7 +32,7 @@ class DeleteRouteReturnsNoContent(Rule):
     id = "delete-route-returns-no-content"
     code = "SARJ506"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="FastAPI DELETE routes declare status code 204 No Content.",
         rationale=(
             "Without an explicit 204, FastAPI answers a DELETE with 200 and a JSON null body. Generated clients then "
@@ -86,7 +86,7 @@ class DeleteRouteReturnsNoContent(Rule):
                 route.decorator.col_offset + 1,
                 self.code,
                 _MESSAGE,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for route in route_decorators(context)
             if route.methods == {"delete"} and _lacks_no_content(route) and not _declares_body(route, context.parents)
