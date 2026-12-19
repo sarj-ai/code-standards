@@ -6,6 +6,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { staticPropertyKey } from "../utils/tailwind.js";
 import {
   classTokens,
   collectClassFragments,
@@ -87,12 +88,77 @@ interface OutlineSuppression {
   readonly token: string;
 }
 
+const INLINE_OUTLINE_NONE_RE = /^(?:none|0(?:px|rem|em)?)$/iu;
+const INLINE_OUTLINE_ZERO_RE = /^0(?:px|rem|em)?$/iu;
+
 function mayContainOutline(text: string): boolean {
-  if (text.includes("outline-") || text.includes("[outline")) return true;
+  if (
+    text.includes("outline-") ||
+    text.includes("[outline") ||
+    (text.includes("outline") && text.includes("style"))
+  ) {
+    return true;
+  }
   return (
     (text.includes("\\u") || text.includes("\\x") || text.includes("&#")) &&
     CLASS_CONTEXT_RE.test(text)
   );
+}
+
+function collectInlineOutlineSuppressions(
+  styleAttr: ESTree.JSXAttribute | null,
+): readonly OutlineSuppression[] {
+  if (styleAttr?.value?.type !== "JSXExpressionContainer") return [];
+  const expr = unwrapExpression(styleAttr.value.expression);
+  if (expr.type !== "ObjectExpression") return [];
+  const suppressions: OutlineSuppression[] = [];
+  for (const prop of expr.properties) {
+    if (prop.type !== "Property") continue;
+    const key = staticPropertyKey(prop.key, prop.computed);
+    if (key === null) continue;
+    const raw = staticInlineOutlineValue(prop.value);
+    if (raw !== null && isInlineOutlineSuppressed(key, raw)) {
+      suppressions.push({ node: prop, token: `${key}: ${raw}` });
+    }
+  }
+  return suppressions;
+}
+
+function staticInlineOutlineValue(node: Node): string | null {
+  const value = unwrapExpression(node);
+  if (value.type === "Literal") {
+    if (value.value === 0) return "0";
+    return typeof value.value === "string" ? value.value.trim() : null;
+  }
+  if (value.type === "TemplateLiteral" && value.expressions.length === 0) {
+    return (value.quasis[0]?.value.cooked ?? "").trim();
+  }
+  return null;
+}
+
+function isInlineOutlineSuppressed(key: string, raw: string): boolean {
+  if (key === "outline") return INLINE_OUTLINE_NONE_RE.test(raw);
+  if (key === "outlineStyle") return raw.toLowerCase() === "none";
+  return key === "outlineWidth" && INLINE_OUTLINE_ZERO_RE.test(raw);
+}
+
+function collectFragmentOutlineSuppressions(
+  fragments: readonly ClassFragment[],
+  allowSelectedVariant: boolean,
+): readonly OutlineSuppression[] | null {
+  const suppressions: OutlineSuppression[] = [];
+  for (const fragment of fragments) {
+    let seen: Set<string> | undefined;
+    for (const token of classTokens(fragment.value)) {
+      if (isFocusIndicator(token, allowSelectedVariant)) return null;
+      if (!isOutlineSuppression(token)) continue;
+      if (seen === undefined) seen = new Set<string>();
+      else if (seen.has(token)) continue;
+      seen.add(token);
+      suppressions.push({ node: fragment.node, token });
+    }
+  }
+  return suppressions;
 }
 
 function splitToken(token: string): SplitToken {
@@ -273,27 +339,22 @@ export default defineRule({
     function inspectGroup(
       fragments: readonly ClassFragment[],
       openingElement: ESTree.JSXOpeningElement | null,
+      inlineSuppressions: readonly OutlineSuppression[] = [],
     ): void {
       if (
-        fragments.length === 0 ||
+        inlineSuppressions.length === 0 &&
         !fragments.some((fragment) => fragment.value.includes(OUTLINE_SUBSTRING))
       ) {
         return;
       }
       const allowSelectedVariant =
         openingElement !== null && isSelectableItemElement(openingElement);
-      const suppressions: OutlineSuppression[] = [];
-      for (const fragment of fragments) {
-        let seen: Set<string> | undefined;
-        for (const token of classTokens(fragment.value)) {
-          if (isFocusIndicator(token, allowSelectedVariant)) return;
-          if (!isOutlineSuppression(token)) continue;
-          if (seen === undefined) seen = new Set<string>();
-          else if (seen.has(token)) continue;
-          seen.add(token);
-          suppressions.push({ node: fragment.node, token });
-        }
-      }
+      const fragmentSuppressions = collectFragmentOutlineSuppressions(
+        fragments,
+        allowSelectedVariant,
+      );
+      if (fragmentSuppressions === null) return;
+      const suppressions = [...inlineSuppressions, ...fragmentSuppressions];
       if (
         suppressions.length === 0 ||
         (openingElement !== null && hasAncestorFocusWithinIndicator(openingElement))
@@ -319,9 +380,12 @@ export default defineRule({
       },
       JSXOpeningElement(node) {
         if (hasNegativeTabIndex(node) || isOverlayContainerPrimitive(node)) return;
-        const attribute = lastAttribute(node, "className");
-        if (attribute === null) return;
-        inspectGroup(collectClassFragments(attribute.value), node);
+        const classAttr = lastAttribute(node, "className");
+        const styleAttr = lastAttribute(node, "style");
+        const inlineSuppressions = collectInlineOutlineSuppressions(styleAttr);
+        if (classAttr === null && inlineSuppressions.length === 0) return;
+        const fragments = classAttr === null ? [] : collectClassFragments(classAttr.value);
+        inspectGroup(fragments, node, inlineSuppressions);
       },
       CallExpression(node: ESTree.CallExpression) {
         if (!isClassFnCall(node) || isNestedInsideClassContext(node)) return;
