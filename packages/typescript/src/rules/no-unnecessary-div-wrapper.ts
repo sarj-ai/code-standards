@@ -2,11 +2,60 @@
  * @fileoverview no-unnecessary-div-wrapper — report bare unstyled `<div>` elements wrapping a single JSX element.
  */
 
-import { defineRule, type ESTree } from "../types.js";
+import { defineRule, type ESTree, type Node } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 
 const NAME = "no-unnecessary-div-wrapper";
+
+function hasOnlyNoOpAttributes(
+  attributes: readonly (ESTree.JSXAttribute | ESTree.JSXSpreadAttribute)[],
+): boolean {
+  for (const attr of attributes) {
+    if (attr.type !== "JSXAttribute" || attr.name.type !== "JSXIdentifier") return false;
+    if (attr.name.name === "className") {
+      if (!isEmptyClassNameValue(attr.value)) return false;
+    } else if (attr.name.name === "style") {
+      if (!isEmptyStyleValue(attr.value)) return false;
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isEmptyClassNameValue(value: ESTree.JSXAttribute["value"]): boolean {
+  if (value === null) return false;
+  if (value.type === "Literal") {
+    return typeof value.value === "string" && value.value.trim().length === 0;
+  }
+  if (value.type !== "JSXExpressionContainer" || value.expression.type === "JSXEmptyExpression") {
+    return false;
+  }
+  return isEmptyStringOrUndefined(value.expression);
+}
+
+function isEmptyStringOrUndefined(node: Node): boolean {
+  const expr = unwrapExpression(node);
+  if (expr.type === "Identifier") return expr.name === "undefined";
+  if (expr.type === "Literal") {
+    return expr.value === null || (typeof expr.value === "string" && expr.value.trim().length === 0);
+  }
+  if (expr.type === "TemplateLiteral" && expr.expressions.length === 0) {
+    return (expr.quasis[0]?.value.cooked ?? "").trim().length === 0;
+  }
+  return false;
+}
+
+function isEmptyStyleValue(value: ESTree.JSXAttribute["value"]): boolean {
+  if (value?.type !== "JSXExpressionContainer" || value.expression.type === "JSXEmptyExpression") {
+    return false;
+  }
+  const expr = unwrapExpression(value.expression);
+  if (expr.type === "ObjectExpression") return expr.properties.length === 0;
+  return expr.type === "Identifier" && expr.name === "undefined";
+}
 
 function meaningfulChildren(children: readonly ESTree.JSXChild[]): readonly ESTree.JSXChild[] {
   return children.filter((child) => {
@@ -39,9 +88,9 @@ export default defineRule({
         const { openingElement } = node;
         if (
           openingElement.selfClosing ||
-          openingElement.attributes.length > 0 ||
           openingElement.name.type !== "JSXIdentifier" ||
-          openingElement.name.name !== "div"
+          openingElement.name.name !== "div" ||
+          !hasOnlyNoOpAttributes(openingElement.attributes)
         ) {
           return;
         }
