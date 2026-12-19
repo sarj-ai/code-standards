@@ -78,6 +78,7 @@ export default defineRule({
     let zodNamespaces = new Set<TsVariable>();
     let objectFactories = new Set<TsVariable>();
     let numberFactories = new Set<TsVariable>();
+    let coerceNamespaces = new Set<TsVariable>();
 
     function binding(identifier: Identifier): TsVariable | null {
       return findVariable(context.sourceCode.getScope(identifier), identifier.name);
@@ -115,7 +116,13 @@ export default defineRule({
       const calleeReceiver = unwrapExpression(callee.object);
       if (calleeReceiver.type === "Identifier") {
         const variable = binding(calleeReceiver);
+        if (method === "number" && variable !== null && coerceNamespaces.has(variable)) return true;
         return NUMERIC_FACTORIES.has(method) && variable !== null && zodNamespaces.has(variable);
+      }
+      if (method === "number" && calleeReceiver.type === "MemberExpression" && getPropertyName(calleeReceiver) === "coerce") {
+        const coerceReceiver = unwrapExpression(calleeReceiver.object);
+        const variable = coerceReceiver.type === "Identifier" ? binding(coerceReceiver) : null;
+        return variable !== null && zodNamespaces.has(variable);
       }
       return NUMERIC_REFINEMENTS.has(method) && isNumericSchema(calleeReceiver);
     }
@@ -127,6 +134,7 @@ export default defineRule({
         zodNamespaces = new Set();
         objectFactories = new Set();
         numberFactories = new Set();
+        coerceNamespaces = new Set();
         return undefined;
       },
       ImportDeclaration(node: ESTree.ImportDeclaration): void {
@@ -134,6 +142,7 @@ export default defineRule({
         for (const specifier of node.specifiers) {
           const importedName = specifier.type === "ImportSpecifier" ? importSpecifierName(specifier) : null;
           if (importedName !== null && NUMERIC_FACTORIES.has(importedName)) record(numberFactories, specifier.local);
+          if (importedName === "coerce") record(coerceNamespaces, specifier.local);
           if (
             specifier.type === "ImportNamespaceSpecifier" ||
             specifier.type === "ImportDefaultSpecifier" ||
