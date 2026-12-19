@@ -691,14 +691,30 @@ def document(source: str) -> Block:
 
 def _parsed_document(source: str, root_end: int) -> Block:
     lexical = _lexical_document(source)
+    projected = _mask_spans(source, lexical.comments)
+    parsed = _parse_body(_located_tokens(source, lexical.physical_newlines), 0, 0, projected, lexical.newlines)
+    return Block("", (), 0, 1, 1, root_end, parsed.attributes, parsed.blocks)
+
+
+def _located_tokens(source: str, newlines: Sequence[int]) -> list[_Tok]:
     toks: list[_Tok] = []
     for span in _token_spans(source):
-        offset = bisect_left(lexical.physical_newlines, span.start)
-        previous = lexical.physical_newlines[offset - 1] if offset else -1
+        offset = bisect_left(newlines, span.start)
+        previous = newlines[offset - 1] if offset else -1
         toks.append(_Tok(source[span.start : span.end], offset + 1, span.start - previous, span.start, span.end))
-    projected = _mask_spans(source, lexical.comments)
-    parsed = _parse_body(toks, 0, 0, projected, lexical.newlines)
-    return Block("", (), 0, 1, 1, root_end, parsed.attributes, parsed.blocks)
+    return toks
+
+
+@dataclass(frozen=True, slots=True)
+class Token:
+    text: str
+    line: int
+    col: int
+
+
+def located_tokens(source: str) -> tuple[Token, ...]:
+    newlines = _lexical_document(source).physical_newlines
+    return tuple(Token(token.text, token.line, token.col) for token in _located_tokens(source, newlines))
 
 
 def blocks(source: str) -> tuple[Block, ...]:
