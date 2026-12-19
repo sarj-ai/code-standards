@@ -59,12 +59,12 @@ def test_reports_starlette_status_import_and_returned_exception() -> None:
     assert _check(source) == [4]
 
 
-def test_reports_the_call_line_with_warning() -> None:
+def test_reports_the_call_line_with_error() -> None:
     source = "from fastapi import HTTPException\n\nraise HTTPException(\n    status_code=404,\n)\n"
     diagnostics = NoHttpExceptionNotFound().check(_PATH, source)
 
     assert [issue.line for issue in diagnostics] == [3]
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
     assert not diagnostics[0].fixes
 
 

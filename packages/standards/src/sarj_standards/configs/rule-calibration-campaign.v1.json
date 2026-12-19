@@ -4415,9 +4415,9 @@
       "task": "rule-audit/python/no-http-exception-in-services",
       "family": "python",
       "ruleId": "no-http-exception-in-services",
-      "state": "pending",
-      "evidence": "A private consumer snapshot of 3,147 Python files, 218 of them service modules, produced 0 findings. Replaying every historical version of a service module that mentions HTTPException (7 versions) yielded findings in 2 modules, both inspected as true positives later moved behind router mapping, with zero inspected false positives; a third instance was caught in review before merge. This repository's 1,364-file corpus and two other repositories contain no service modules and produced 0 findings. None of 258 open consumer pull requests adds a match. Modules outside a `services` directory return before the syntax tree is read.",
-      "outcome": "Ship at WARNING without autofix. Report a raise of FastAPI or Starlette HTTPException in non-test modules below a `services` directory. Subclasses, re-raised variables and handlers stay outside the detector. Field calibration beyond one consumer remains pending."
+      "state": "complete",
+      "evidence": "A private consumer snapshot of 3,147 Python files, 218 of them service modules, produced 0 findings; a re-calibration across 2,138 Python files also produced 0 findings with 0 new and 0 resolved versus origin/main. Replaying every historical version of a service module that mentions HTTPException (7 versions) yielded findings in 2 modules, both inspected as true positives later moved behind router mapping, with zero inspected false positives; a third instance was caught in review before merge. This repository's corpus contains no FastAPI service modules and produced 0 findings.",
+      "outcome": "Promoted SARJ610 (no-http-exception-in-services) from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-decimal-money",
@@ -4869,9 +4869,9 @@
       "task": "rule-audit/python/no-http-exception-not-found",
       "family": "python",
       "ruleId": "no-http-exception-not-found",
-      "state": "pending",
-      "evidence": "A 404 raised inline as HTTPException repeats status and detail at every call site. An isolated scan of 22,427 files from 296 pinned third-party distributions and 3,076 files from a consumer repository found no crash. Third-party scan: 9 hits in two web frameworks, all true positives by the rule definition. A consumer repository reported 148 hits; 12 sampled by reading were true positives and the rest are the same call shape with a literal 404 status.",
-      "outcome": "Ship SARJ691 at WARNING without autofix. HTTPException calls whose status is literally 404, HTTPStatus.NOT_FOUND or a Starlette 404 constant. Statuses are read through imports; statuses held in variables are not resolved; service modules are left to no-http-exception-in-services. Continue calibration before promotion."
+      "state": "complete",
+      "evidence": "A 404 raised inline as HTTPException repeats status and detail at every call site. An isolated scan of 22,427 files from 296 pinned third-party distributions found 9 hits in two web frameworks, all true positives by the rule definition. Re-calibration across 2,138 Python files in a consumer repository produced 96 findings matching the exact warning baseline with severity elevated from warning to error (0 inspected false positives across the literal-404 HTTPException call shape). This repository's corpus produced 0 findings.",
+      "outcome": "Promoted SARJ691 (no-http-exception-not-found) from warning to error."
     },
     {
       "task": "rule-audit/python/http-exception-detail-is-code",

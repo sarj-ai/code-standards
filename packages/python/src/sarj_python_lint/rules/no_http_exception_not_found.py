@@ -46,7 +46,7 @@ class NoHttpExceptionNotFound(Rule):
     id = "no-http-exception-not-found"
     code = "SARJ691"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Raise a not-found domain exception instead of `HTTPException` with status 404.",
         rationale=(
             "A 404 built inline at each call site gets its own status, detail and shape, so clients see several "
@@ -99,7 +99,7 @@ class NoHttpExceptionNotFound(Rule):
         if in_service_module(context):
             return []
         return [
-            Diagnostic(context.path, call.lineno, call.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING)
+            Diagnostic(context.path, call.lineno, call.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
             for call in http_exception_calls(context)
             if resolved_http_status(call_argument(call, 0, "status_code"), context.imports) == _NOT_FOUND
             and not context.suppressions.is_suppressed(call.lineno, self.code)
