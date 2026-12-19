@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "316b47aeddd9db7dde0135ef70a5c24dc9d509c53a11debd2a44e4f616d1015d",
+  "catalogSha256": "313505f087ff6784fcaa00c0a8887ef08ef35c845d2d8a3005066274ecde7aa1",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -13337,6 +13337,41 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"scope\": {\n      \"description\": \"Check async return statements or every promise-valued call.\",\n      \"enum\": [\"async-return\", \"all-promise-calls\"],\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:prefer-cn-class-composition": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/spinner.tsx",
+              "source": "import { cn } from \"./cn\";\nexport function Spinner({ busy }: { busy: boolean }) {\n  return <span className={cn(\"size-4\", busy && \"animate-spin\")} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/spinner.tsx",
+          "id": "cn-arguments",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Compose conditional classes with cn"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/spinner.tsx",
+              "source": "export function Spinner({ busy }: { busy: boolean }) {\n  return <span className={`size-4 ${busy ? \"\" : \"\"}`} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/spinner.tsx",
+          "id": "template-and-dead-ternary",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject template-literal class names and identical class branches"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:prefer-coded-error-result": {
       "examples": [

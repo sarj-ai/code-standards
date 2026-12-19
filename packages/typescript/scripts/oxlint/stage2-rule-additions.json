@@ -923,6 +923,10 @@
       "level": "error",
       "note": "Disallow Tailwind important modifiers (!utility and utility!) overriding design-system primitives."
     },
+    "@sarj/prefer-cn-class-composition": {
+      "level": "warn",
+      "note": "Compose whole-token className pieces with cn() instead of templates or concatenation; flag string ternaries whose branches yield the same classes."
+    },
     "@sarj/no-zod-empty-string-default": {
       "level": "warn"
     },
