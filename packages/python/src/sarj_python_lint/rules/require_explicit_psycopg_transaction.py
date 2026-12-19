@@ -42,7 +42,7 @@ class RequireExplicitPsycopgTransaction(Rule):
     id = "require-explicit-psycopg-transaction"
     code = "SARJ462"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Make Psycopg locking reads and related writes explicitly transactional.",
         rationale="Pool checkout does not start a transaction in autocommit mode, and a commit between statements ends the transaction. Locks can then expire before use and earlier writes can survive a later failure.",
         remediation="Enclose the complete atomic operation in the same connection's transaction() context, or use one atomic SQL statement. Document intentionally independent writes with an exact suppression.",
@@ -130,7 +130,7 @@ class RequireExplicitPsycopgTransaction(Rule):
                 line=node.lineno,
                 col=node.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message="Locking read or multiple writes without a shared explicit transaction; wrap the atomic operation in this connection's transaction() context.",
             )
             for node in sorted(findings.values(), key=lambda item: (item.lineno, item.col_offset))
