@@ -359,3 +359,31 @@ def test_native_fix_preserves_bare_cr_line_ending(py314_module: Path) -> None:
     expected = "def add(a: int, b: int) -> int:\r    return a + b\r"
     (finding,) = NoFutureAnnotationsPy314().check(py314_module, source)
     assert apply_fixes(source, finding.fixes) == expected
+
+
+@pytest.mark.parametrize(
+    ("pattern", "relative", "reported"),
+    [
+        ("scripts/legacy.py", "scripts/legacy.py", False),
+        ("scripts/sip/**", "scripts/sip/deploy/run.py", False),
+        ("scripts/*.py", "scripts/sip/run.py", False),
+        ("app/scripts/legacy.py", "scripts/legacy.py", False),
+        ("legacy.py", "scripts/legacy.py", False),
+        ("scripts/other.py", "scripts/legacy.py", True),
+    ],
+)
+def test_honors_ruff_per_file_target_versions_below_py314(
+    tmp_path: Path, pattern: str, relative: str, *, reported: bool
+) -> None:
+    (tmp_path / ".git").mkdir()
+    project = tmp_path / "app"
+    project.mkdir()
+    (project / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n'
+        f'[tool.ruff]\nper-file-target-version = {{ "{pattern}" = "py311", "modern.py" = "py314" }}\n',
+        encoding="utf-8",
+    )
+    target = project / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(_SOURCE, encoding="utf-8")
+    assert bool(analyze([_RULE], [target])) is reported

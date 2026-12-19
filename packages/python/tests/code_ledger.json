@@ -543,5 +543,6 @@
   "SARJ739": "no-guarded-flag-pair",
   "SARJ792": "require-finite-timedelta-input",
   "SARJ763": "no-base-http-middleware",
-  "SARJ764": "prefer-async-dependency-method"
+  "SARJ764": "prefer-async-dependency-method",
+  "SARJ657": "no-quadratic-lookup-in-loop"
 }
