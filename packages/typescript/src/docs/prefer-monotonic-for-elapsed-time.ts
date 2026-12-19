@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_MONOTONIC_FOR_ELAPSED_TIME_DOCUMENTATION = {
-  "defaultLevel": "warning",
+  "defaultLevel": "error",
   "summary": "Measure elapsed time with a monotonic clock rather than wall-clock timestamps.",
   "rationale": "Clock corrections can make Date.now differences jump or turn negative even when a duration is the only intended observation.",
   "remediation": "Use performance.now consistently at both ends of a duration. Keep wall-clock timestamps when they are stored, displayed or otherwise part of the contract.",

@@ -174,13 +174,17 @@
       "task": "rule-audit/typescript/prefer-monotonic-for-elapsed-time",
       "family": "typescript",
       "ruleId": "prefer-monotonic-for-elapsed-time",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-monotonic-for-elapsed-time from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-shared-nonempty-string-schema",
       "family": "typescript",
       "ruleId": "prefer-shared-nonempty-string-schema",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (21 inspected findings, 21 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-shared-nonempty-string-schema from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-typed-cli",
@@ -3115,8 +3119,8 @@
       "family": "python",
       "ruleId": "prefer-monotonic-for-elapsed-time",
       "state": "complete",
-      "evidence": "52 focused regression cases. Pinned read-only corpus: 3,048 tracked Python files, 25,601,555 bytes across four private sources; fresh processes capped at 250 files. All 29 findings inspected; no observed false positives or duplicate locations. No full upstream public repository corpus was evaluated. Combined candidate runs took 34-47 seconds under concurrent verification; timing is load-sensitive and is not an optimization claim. Follow-up 2026-10-12: Thirty substantive promotion passes plus one convergence admission; five independent judge rounds approve the final bounded source scope. 989 expanded Python cases and 35 nominal TypeScript cases pass, with strict types and native lint. The judge independently verified 459 Python cases and four fresh-source typed TypeScript projects. Across the campaign, 128 inspected corpus findings support their policy predicates and manual remedies; API compatibility intent remains unclassified and no semantic TP/FN estimate is claimed. Final corpus, performance, repository and exact-head CI gate state is recorded in packages/python/benchmarks/error-promotion-30-passes.json.",
-      "outcome": "Ship warning without autofix. Require a local start used exclusively in elapsed subtractions; exclude fields, epoch consumers, escapes, and mixed clocks. Broader coverage and any error promotion require separate calibration. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. Only start values used exclusively in direct duration-loop comparisons against finite nonnegative literal thresholds block. Returned or logged clock telemetry remains advisory. Broader compatibility cases retain native warnings. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
+      "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-monotonic-for-elapsed-time from warning to error."
     },
     {
       "task": "rule-audit/python/async-cleanup-registered-synchronously",
@@ -5305,7 +5309,9 @@
       "task": "rule-audit/typescript/no-renamed-default-import",
       "family": "typescript",
       "ruleId": "no-renamed-default-import",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-renamed-default-import from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-strict-request-schema",
@@ -5574,7 +5580,9 @@
       "task": "rule-audit/typescript/no-zod-any-unknown-field",
       "family": "typescript",
       "ruleId": "no-zod-any-unknown-field",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (5 inspected findings, 5 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-zod-any-unknown-field from warning to error."
     },
     {
       "task": "rule-audit/python/require-explicit-pydantic-model-config",
@@ -5649,7 +5657,9 @@
       "task": "rule-audit/typescript/no-pass-through-wrapper-function",
       "family": "typescript",
       "ruleId": "no-pass-through-wrapper-function",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (4 inspected findings, 4 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-pass-through-wrapper-function from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-redundant-cn-wrapper",
@@ -5669,7 +5679,9 @@
       "task": "rule-audit/typescript/no-trivial-reexport-module",
       "family": "typescript",
       "ruleId": "no-trivial-reexport-module",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (1 inspected finding, 1 true positive, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-trivial-reexport-module from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",

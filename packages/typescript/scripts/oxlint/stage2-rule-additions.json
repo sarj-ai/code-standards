@@ -80,7 +80,7 @@
       "level": "error"
     },
     "@sarj/prefer-monotonic-for-elapsed-time": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-named-literal-union": {
       "level": "error"
@@ -98,7 +98,7 @@
       "level": "warn"
     },
     "@sarj/prefer-shared-nonempty-string-schema": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-typed-cli": {
       "level": "warn"
@@ -790,7 +790,7 @@
       "level": "error"
     },
     "@sarj/no-zod-any-unknown-field": {
-      "level": "warn"
+      "level": "error"
     },
     "@tanstack/query/stable-query-client": {
       "level": "error"
@@ -846,13 +846,13 @@
       "level": "error"
     },
     "@sarj/no-pass-through-wrapper-function": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-redundant-cn-wrapper": {
       "level": "error"
     },
     "@sarj/no-trivial-reexport-module": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-unnecessary-div-wrapper": {
       "level": "error"
@@ -881,7 +881,7 @@
       "level": "error"
     },
     "@sarj/no-renamed-default-import": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-strict-request-schema": {
       "level": "error"
