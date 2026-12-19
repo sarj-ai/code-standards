@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not key a live list or a lookup map by a timestamp field alone.",
   rationale:
     "Two streamed events can share one millisecond, and a replayed or reordered event keeps its time while the row it replaces does not. A key made only from `timestamp`, `time` or `created_at` then merges, drops or remounts rows.",

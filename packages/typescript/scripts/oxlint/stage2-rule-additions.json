@@ -557,14 +557,14 @@
       "level": "error"
     },
     "@sarj/no-stale-search-params-in-timer": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-unchecked-user-media-ref": {
       "level": "warn",
       "note": "A microphone stream stored in a ref after an unchecked await stays live when stop or unmount cleanup ran while permission was pending."
     },
     "@sarj/no-time-derived-list-key": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/require-draggable-keyboard-alternative": {
       "level": "warn"
@@ -821,7 +821,7 @@
       "note": "Blob URLs kept in React state without an effect that revokes them keep each Blob alive after the state is replaced or unmounted."
     },
     "@sarj/no-mirroring-query-data-in-state": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-raw-history-search-manipulation": {
       "level": "warn"

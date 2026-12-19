@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_STALE_SEARCH_PARAMS_IN_TIMER_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not read a render's search params binding inside a timer or debounce callback, where it may be stale.",
   rationale:
     "A callback passed to `setTimeout`, `setInterval` or a debounce helper keeps the `useSearchParams()` value of the render that created it. When it fires after the URL changed, any read of that binding sees the old value, and a URL built from it silently drops the newer filters.",
