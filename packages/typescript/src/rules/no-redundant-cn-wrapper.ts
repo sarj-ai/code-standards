@@ -8,7 +8,14 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 
 const NAME = "no-redundant-cn-wrapper";
-const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set(["cn", "clsx"]);
+const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set([
+  "cn",
+  "clsx",
+  "cx",
+  "twMerge",
+  "classnames",
+  "classNames",
+]);
 const NEEDS_LOGICAL_PARENS: ReadonlySet<string> = new Set([
   "AssignmentExpression",
   "ConditionalExpression",
@@ -178,7 +185,8 @@ export default defineRule({
         if (consequent === null || alternate === null || consequent === alternate) return;
         const replacement = consequent
           ? context.sourceCode.getText(expression.test)
-          : `!${formatWithParens(expression.test, context.sourceCode, NEEDS_UNARY_PARENS)}`;
+          : (negateConditionText(expression.test, context.sourceCode) ??
+            `!${formatWithParens(expression.test, context.sourceCode, NEEDS_UNARY_PARENS)}`);
         context.report({
           node: expression,
           messageId: "redundantBooleanProp",
