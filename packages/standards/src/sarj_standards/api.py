@@ -1028,7 +1028,7 @@ class _BaseAnalysis:
 
 def _without_baselined_diagnostics(
     report: AnalysisReport,
-    counts: dict[str, int],
+    counts: Mapping[str, int],
     *,
     changed_scope: diagnostic_baseline.ChangedLineScope | None = None,
     provenance: diagnostic_baseline.Provenance | None = None,
@@ -1036,7 +1036,7 @@ def _without_baselined_diagnostics(
 ) -> AnalysisReport:
     if not counts:
         return report
-    remaining = counts.copy()
+    remaining = dict(counts)
     compatibility = ComplexityBaselineResolver(report.root, provenance) if provenance is not None else None
     existing = (
         _base_findings(report, counts, changed_scope, base_analysis)

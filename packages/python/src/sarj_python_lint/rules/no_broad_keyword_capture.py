@@ -24,6 +24,8 @@ from sarj_python_lint.rules.no_hidden_constructor_fallback import LocalBindingCo
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -214,7 +216,7 @@ def _signature_end_suppressed(
     return line is not None and context.suppressions.is_suppressed(line, code)
 
 
-def _signature_end_line(header: list[str], start_line: int) -> int | None:
+def _signature_end_line(header: Sequence[str], start_line: int) -> int | None:
     depth = 0
     line = None
     for token in tokenize.generate_tokens(StringIO("\n".join(header)).readline):
@@ -479,7 +481,7 @@ def _lexical_scope(node: ast.AST, context: PythonFileContext) -> ast.AST | None:
     return parent
 
 
-def _precise_family(family: list[ast.FunctionDef | ast.AsyncFunctionDef], semantics: AnnotationSemantics) -> bool:
+def _precise_family(family: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], semantics: AnnotationSemantics) -> bool:
     return len(family) >= _MIN_OVERLOAD_DECLARATIONS and all(
         f.args.kwarg is None or not _is_broad(f.args.kwarg.annotation, semantics) for f in family
     )

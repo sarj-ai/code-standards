@@ -49,7 +49,7 @@ _MAX_DIFF_PATH_BYTES = 64 * 1024
 class KnownChangedLines:
     failed: ClassVar[Literal[False]] = False
     paths: frozenset[str]
-    lines: dict[str, frozenset[int]]
+    lines: Mapping[str, frozenset[int]]
     identical_renames: frozenset[str] = frozenset()
 
 
@@ -82,15 +82,15 @@ class Provenance:
 
 @dataclass(frozen=True, slots=True)
 class Budget:
-    counts: dict[str, int]
+    counts: Mapping[str, int]
     provenance: Provenance | None
 
 
 @dataclass(frozen=True, slots=True)
 class _LoadedBaseline:
     text: str
-    entries: list[JsonValue]
-    fingerprints: dict[str, int]
+    entries: Sequence[JsonValue]
+    fingerprints: Mapping[str, int]
     provenance: Provenance | None
 
 
@@ -347,7 +347,7 @@ def load(
     require_v2: bool = False,
     expected_bundle_version: str | None = None,
     expected_catalog_digest: str | None = None,
-) -> dict[str, int]:
+) -> Mapping[str, int]:
     return _load_document(
         path,
         require_v2=require_v2,
@@ -482,7 +482,7 @@ def within_budget(
     *,
     alternates: Callable[[Diagnostic], Iterable[str]] | None = None,
 ) -> tuple[Diagnostic, ...]:
-    remaining = budget.counts.copy()
+    remaining = dict(budget.counts)
     retained: list[Diagnostic] = []
     for item in diagnostics:
         candidates = chain((item.fingerprint,), () if alternates is None else alternates(item))
@@ -681,7 +681,7 @@ def provenance_only_change(before: bytes, after: bytes) -> bool:
     return _without_provenance(old) == _without_provenance(new)
 
 
-def _without_provenance(document: dict[str, JsonValue]) -> str:
+def _without_provenance(document: Mapping[str, JsonValue]) -> str:
     return json.dumps({key: value for key, value in document.items() if key != "provenance"}, sort_keys=True)
 
 
