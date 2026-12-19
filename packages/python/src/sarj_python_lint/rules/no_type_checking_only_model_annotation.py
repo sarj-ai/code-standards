@@ -56,12 +56,15 @@ _MESSAGE = (
 _BAD = (
     "from typing import TYPE_CHECKING\n"
     "from pydantic import BaseModel\n"
+    "\n"
     "if TYPE_CHECKING:\n"
     "    from decimal import Decimal\n"
+    "\n"
+    "\n"
     "class Invoice(BaseModel):\n"
     "    total: Decimal\n"
 )
-_FIXED = "from pydantic import BaseModel\nfrom decimal import Decimal\nclass Invoice(BaseModel):\n    total: Decimal\n"
+_FIXED = "from pydantic import BaseModel\n\nfrom decimal import Decimal\n\n\nclass Invoice(BaseModel):\n    total: Decimal\n"
 _GOOD = "from decimal import Decimal\nfrom pydantic import BaseModel\nclass Invoice(BaseModel):\n    total: Decimal\n"
 
 
