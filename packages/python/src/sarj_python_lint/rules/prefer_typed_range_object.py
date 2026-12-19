@@ -113,7 +113,7 @@ class PreferTypedRangeObject(Rule):
     id = "prefer-typed-range-object"
     code = "SARJ723"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Group paired range bounds into a typed range value object that enforces ordering.",
         rationale=(
             "Passing loose `(start_date, end_date)` or `(min_x, max_x)` pairs through function signatures "
@@ -212,7 +212,7 @@ def _check_class(cls: ast.ClassDef, context: PythonFileContext, code: str) -> _C
                 f"Replace paired bounds `{pair.low}` and `{pair.high}` on `{cls.name}` with a typed range value "
                 f"object that enforces `{pair.low} <= {pair.high}`."
             )
-        diagnostics.append(Diagnostic(context.path, pair.lineno, pair.col, code, message, Severity.WARNING))
+        diagnostics.append(Diagnostic(context.path, pair.lineno, pair.col, code, message, Severity.ERROR))
     return _ClassCheckResult(is_dedicated_range=dedicated_validated, diagnostics=tuple(diagnostics))
 
 
@@ -238,7 +238,7 @@ def _check_function(
             f"Replace paired bounds `{pair.low}` and `{pair.high}` in `{fn.name}` with a typed range value "
             f"object that enforces `{pair.low} <= {pair.high}`."
         )
-        diagnostics.append(Diagnostic(context.path, fn.lineno, fn.col_offset + 1, code, message, Severity.WARNING))
+        diagnostics.append(Diagnostic(context.path, fn.lineno, fn.col_offset + 1, code, message, Severity.ERROR))
     return diagnostics
 
 

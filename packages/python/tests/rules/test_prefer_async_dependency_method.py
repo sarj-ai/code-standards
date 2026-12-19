@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_async_dependency_method import PreferAsyncDependencyMethod
 
 
@@ -39,6 +40,7 @@ def test_reports_sync_method_injected_into_a_route(marker: str) -> None:
     )
     [finding] = _check(body)
     assert finding.code == "SARJ764"
+    assert finding.severity is Severity.ERROR
     assert finding.line == 4
 
 
