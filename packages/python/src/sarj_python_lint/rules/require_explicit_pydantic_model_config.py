@@ -53,7 +53,7 @@ class RequireExplicitPydanticModelConfig(Rule):
     id = "require-explicit-pydantic-model-config"
     code = "SARJ715"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare explicit frozen and extra policy in model_config on Pydantic domain models.",
         rationale=(
             "Pydantic BaseModel defaults to mutable instances (`frozen=False`) and silently drops unknown keys "
@@ -141,7 +141,7 @@ class RequireExplicitPydanticModelConfig(Rule):
                     node.col_offset + 1,
                     self.code,
                     _format_message(node.name, missing),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

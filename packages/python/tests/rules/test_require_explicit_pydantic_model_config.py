@@ -70,7 +70,7 @@ def test_reports_implicit_frozen_or_extra(module: Path, source: str, expected_fr
     module.write_text(source, encoding="utf-8")
     (finding,) = analyze([_RULE], [module])
     assert finding.code == "SARJ715"
-    assert finding.severity == Severity.WARNING
+    assert finding.severity == Severity.ERROR
     assert expected_fragment in finding.message
 
 
