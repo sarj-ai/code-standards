@@ -385,3 +385,91 @@ def test_shadowed_nested_cursor_state_does_not_escape_outer_cursor() -> None:
         )
         == 1
     )
+
+
+_SUITE_WRITES = (
+    "from psycopg import AsyncConnection\n"
+    "class _Suite:\n"
+    "    def __init__(self, connection: AsyncConnection) -> None:\n"
+    "        self.connection = connection\n"
+    "    async def store(self, case) -> None:\n"
+    "        await self.connection.execute('UPDATE suite_case SET result = %s WHERE id = %s', (case.result, case.id))\n"
+    "    async def lock(self, key) -> None:\n"
+    "        await self.connection.execute('SELECT pg_advisory_xact_lock(%s)', (key,))\n"
+    "    async def store_many(self, ids) -> bool:\n"
+    "        await self.connection.execute('UPDATE suite_case SET result = NULL WHERE id = ANY(%s)', (ids,))\n"
+    "        return True\n"
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "suite = _Suite(connection)\n    for case in cases:\n        await suite.store(case)",
+        "for case in cases:\n        await _Suite(connection).store(case)",
+    ],
+    ids=["local-instance", "constructed-receiver"],
+)
+def test_helper_that_executes_awaited_per_item(body: str) -> None:
+    source = f"{_SUITE_WRITES}async def settle(connection: AsyncConnection, cases):\n    {body}\n"
+    [finding] = NoPsycopgExecutionInLoop().check(P, source)
+    assert finding.line == source.count("\n")
+    assert "`store`" in finding.message
+
+
+_SELF_AND_MODULE_HELPERS = (
+    "    async def settle(self, cases) -> None:\n"
+    "        for case in cases:\n"
+    "            await self.store(case)\n"
+    "async def write(connection: AsyncConnection, row) -> None:\n"
+    "    await connection.execute('DELETE FROM item WHERE id = %s', (row.id,))\n"
+    "async def remove(connection: AsyncConnection, rows):\n"
+    "    for row in rows:\n"
+    "        await write(connection, row)\n"
+)
+
+
+def test_helper_reached_through_self_and_module_function() -> None:
+    source = _SUITE_WRITES.replace("class _Suite:", "class Suite:") + _SELF_AND_MODULE_HELPERS
+    assert [finding.line for finding in NoPsycopgExecutionInLoop().check(P, source)] == [14, 19]
+
+
+def test_nested_item_loops_report_a_helper_call_once() -> None:
+    source = (
+        f"{_SUITE_WRITES}async def settle(connection: AsyncConnection, groups):\n"
+        "    suite = _Suite(connection)\n"
+        "    for group in groups:\n"
+        "        for case in group.cases:\n"
+        "            await suite.store((group, case))\n"
+    )
+    [finding] = NoPsycopgExecutionInLoop().check(P, source)
+    assert finding.line == source.count("\n")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "for key in keys:\n        await suite.lock(key)",
+        "for case in cases:\n        try:\n            await suite.store(case)\n        except ValueError:\n            pass",
+        "for case in cases:\n        if case.done:\n            break\n        await suite.store(case)",
+        "for case in cases:\n        await suite.store_many([case.id])",
+        "for case in (first, second):\n        await suite.store(case)",
+        "for case in cases:\n        await suite.store(first)",
+        "for case in cases:\n        await unrelated.store(case)",
+    ],
+    ids=["advisory-lock", "per-item-try", "early-exit", "one-item-fallback", "fixed-pair", "invariant", "foreign"],
+)
+def test_helper_loops_that_stay_silent(body: str) -> None:
+    source = f"{_SUITE_WRITES}async def settle(connection: AsyncConnection, cases, keys, first, second, unrelated):\n    suite = _Suite(connection)\n    {body}\n"
+    assert NoPsycopgExecutionInLoop().check(P, source) == []
+
+
+@pytest.mark.parametrize("iterable", ["range(2)", "(primary, fallback)", "[primary, fallback]"])
+def test_fixed_iteration_count_is_not_an_item_loop(iterable: str) -> None:
+    source = (
+        "from psycopg import AsyncConnection\n"
+        "async def create(connection: AsyncConnection, primary, fallback):\n"
+        "    for attempt in ITERABLE:\n"
+        "        await connection.execute('INSERT INTO item (id) VALUES (%s) ON CONFLICT DO NOTHING', (attempt,))\n"
+    ).replace("ITERABLE", iterable)
+    assert NoPsycopgExecutionInLoop().check(P, source) == []
