@@ -33,6 +33,16 @@ ruleTester().run("no-rsc-sequential-data-waterfalls", rule, {
       code: "'use client';\nexport async function helper() { const a = await getA(); const b = await getB(); return [a, b]; }",
     },
     {
+      name: "POST route handler is skipped for sequential side-effect ordering",
+      filename: "src/app/api/items/route.ts",
+      code: "export async function POST() { const a = await getA(); const b = await getB(); return Response.json({ a, b }); }",
+    },
+    {
+      name: "GET route handler using Promise.all inside try block",
+      filename: "src/app/api/items/[id]/route.ts",
+      code: "export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) { try { const [{ id }, svcs] = await Promise.all([params, Services.forRequest()]); return Response.json(await svcs.get(id)); } catch { return Response.json({}, { status: 500 }); } }",
+    },
+    {
       name: "use server file is skipped",
       filename: "src/app/calls/actions.ts",
       code: "'use server';\nexport async function loader() { const a = await getA(); const b = await getB(); return [a, b]; }",
@@ -55,6 +65,24 @@ ruleTester().run("no-rsc-sequential-data-waterfalls", rule, {
       name: "independent awaits in TanStack Router loader",
       filename: "src/routes/dashboard.ts",
       code: "export const Route = createRoute({ loader: async ({ context }) => { const a = await context.queryClient.fetchQuery(q1); const b = await context.queryClient.fetchQuery(q2); return { a, b }; } });",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+    {
+      name: "independent awaits in GET route handler inside try block",
+      filename: "src/app/api/items/[id]/route.ts",
+      code: "export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) { try { const { id } = await params; const svcs = await Services.forRequest(); return Response.json(await svcs.get(id)); } catch { return Response.json({}, { status: 500 }); } }",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+    {
+      name: "independent awaits inside try block in page.tsx",
+      filename: "src/app/dashboard/page.tsx",
+      code: "export default async function Page() { try { const a = await getA(); const b = await getB(); return <div>{a}{b}</div>; } catch { return null; } }",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+    {
+      name: "independent awaits inside if branch in page.tsx",
+      filename: "src/app/dashboard/page.tsx",
+      code: "export default async function Page({ show }: { show: boolean }) { if (show) { const a = await getA(); const b = await getB(); return <div>{a}{b}</div>; } return null; }",
       errors: [{ messageId: "sequentialWaterfall" }],
     },
     {
