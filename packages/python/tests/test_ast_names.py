@@ -47,3 +47,4 @@ def test_dotted_names_handle_deep_attribute_chains_without_recursion() -> None:
     expected = ("root",) + ("member",) * depth
     assert dotted_parts(node) == expected
     assert dotted_name(node) == ".".join(expected)
+    # Probe comment for rule-local CI verification.
