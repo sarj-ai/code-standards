@@ -4,7 +4,8 @@ import ast
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import math
-from typing import TYPE_CHECKING, final, override
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -16,6 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._model_scope import module_config_constants
 from sarj_python_lint.rules._pydantic_field_contract import FIELD_SOURCES, TYPING_SOURCES, direct_models, unique_members
 
 
@@ -25,7 +27,40 @@ if TYPE_CHECKING:
 
 _NUMERIC_BOUNDS = frozenset({"gt", "ge", "lt", "le"})
 _LENGTH_BOUNDS = frozenset({"min_length", "max_length"})
-_KINDS = frozenset({"int", "float", "str", "list"})
+_SCALAR_BUILTINS = frozenset({"int", "float", "str", "bytes"})
+_SUBSCRIPT_LENGTH_BUILTINS = frozenset({"list", "set", "frozenset", "dict"})
+_TYPING_LENGTH_CONTAINERS = frozenset(
+    {
+        "AbstractSet",
+        "Collection",
+        "Dict",
+        "FrozenSet",
+        "List",
+        "Mapping",
+        "MutableMapping",
+        "MutableSequence",
+        "MutableSet",
+        "Sequence",
+        "Set",
+    }
+)
+_COLLECTIONS_ABC_SOURCES = frozenset({"collections.abc"})
+_PYDANTIC_TYPE_SOURCES = frozenset({"pydantic", "pydantic.types"})
+_CONSTRAINED_SCALARS: Final[Mapping[str, tuple[str, tuple[tuple[str, int | float], ...]]]] = MappingProxyType(
+    {
+        "PositiveInt": ("int", (("gt", 0),)),
+        "NonNegativeInt": ("int", (("ge", 0),)),
+        "NegativeInt": ("int", (("lt", 0),)),
+        "NonPositiveInt": ("int", (("le", 0),)),
+        "PositiveFloat": ("float", (("gt", 0.0),)),
+        "NonNegativeFloat": ("float", (("ge", 0.0),)),
+        "NegativeFloat": ("float", (("lt", 0.0),)),
+        "NonPositiveFloat": ("float", (("le", 0.0),)),
+        "FiniteFloat": ("float", ()),
+    }
+)
+_STRING_CONSTRAINT_PASSIVE_OPTIONS = frozenset({"strip_whitespace", "to_lower", "to_upper", "strict", "pattern"})
+_VARIADIC_TUPLE_ARGS = 2
 _PASSIVE_CONFIG_BOOLEANS = frozenset({"strict", "frozen", "validate_default"})
 _EXTRA_POLICIES = frozenset({"allow", "forbid", "ignore"})
 _PASSIVE_OPTIONS = frozenset(
@@ -50,6 +85,20 @@ _PASSIVE_OPTIONS = frozenset(
 class _Bound:
     value: int | float
     exclusive: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _FieldDomain:
+    kind: str
+    intrinsic_bounds: tuple[tuple[str, int | float], ...] = ()
+    allow_string_constraints: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class _FieldContract:
+    kind: str
+    bounds: Mapping[str, int | float]
+    intrinsic_bounds: tuple[tuple[str, int | float], ...] = ()
 
 
 @final
@@ -104,7 +153,7 @@ class NoImpossiblePydanticFieldBounds(Rule):
         diagnostics: list[Diagnostic] = []
         for field in _candidate_fields(context):
             contract = _field_contract(field, context)
-            if contract is None or not _empty_interval(*contract):
+            if contract is None or not _empty_interval(contract):
                 continue
             if context.suppressions.is_suppressed(field.lineno, self.code):
                 continue
@@ -122,9 +171,12 @@ class NoImpossiblePydanticFieldBounds(Rule):
 
 
 def _candidate_fields(context: PythonFileContext) -> list[ast.AnnAssign]:
+    if context.tree is None:
+        return []
+    module_configs = module_config_constants(context.tree)
     fields: list[ast.AnnAssign] = []
     for model in direct_models(context):
-        if not _passive_model_configuration(model, context):
+        if not _passive_model_configuration(model, context, module_configs):
             continue
         unique = unique_members(model)
         fields.extend(
@@ -138,7 +190,11 @@ def _candidate_fields(context: PythonFileContext) -> list[ast.AnnAssign]:
     return fields
 
 
-def _passive_model_configuration(model: ast.ClassDef, context: PythonFileContext) -> bool:
+def _passive_model_configuration(
+    model: ast.ClassDef,
+    context: PythonFileContext,
+    module_configs: Mapping[str, ast.expr],
+) -> bool:
     configurations = [
         member for member in model.body if isinstance(member, (ast.Assign, ast.AnnAssign)) and _names_config(member)
     ]
@@ -146,7 +202,7 @@ def _passive_model_configuration(model: ast.ClassDef, context: PythonFileContext
         return True
     if len(configurations) != 1:
         return False
-    options = _configuration_options(configurations[0].value, context)
+    options = _configuration_options(configurations[0].value, context, module_configs, frozenset())
     return options is not None and all(
         isinstance(item, ast.Constant)
         and (
@@ -162,7 +218,14 @@ def _names_config(node: ast.Assign | ast.AnnAssign) -> bool:
     return any(isinstance(target, ast.Name) and target.id == "model_config" for target in targets)
 
 
-def _configuration_options(value: ast.expr | None, context: PythonFileContext) -> list[tuple[str, ast.expr]] | None:
+def _configuration_options(
+    value: ast.expr | None,
+    context: PythonFileContext,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> list[tuple[str, ast.expr]] | None:
+    if isinstance(value, ast.Name) and value.id in module_configs and value.id not in seen:
+        return _configuration_options(module_configs[value.id], context, module_configs, seen | {value.id})
     if isinstance(value, ast.Dict):
         options: list[tuple[str, ast.expr]] = []
         for key, item in zip(value.keys, value.values, strict=True):
@@ -182,66 +245,145 @@ def _configuration_options(value: ast.expr | None, context: PythonFileContext) -
     return [(keyword.arg, keyword.value) for keyword in value.keywords if keyword.arg is not None]
 
 
-def _field_contract(field: ast.AnnAssign, context: PythonFileContext) -> tuple[str, dict[str, int | float]] | None:
-    annotation = field.annotation
-    calls: list[ast.Call] = []
-    if isinstance(annotation, ast.Subscript) and context.imports.resolves(
-        annotation.value, sources=TYPING_SOURCES, symbol="Annotated"
-    ):
-        if not isinstance(annotation.slice, ast.Tuple):
-            return None
-        annotation, *metadata = annotation.slice.elts
-        for item in metadata:
-            if not isinstance(item, ast.Call) or not context.imports.resolves(
-                item.func, sources=FIELD_SOURCES, symbol="Field"
-            ):
-                return None
-            calls.append(item)
-    type_node = annotation.value if isinstance(annotation, ast.Subscript) else annotation
-    if (
-        not isinstance(type_node, ast.Name)
-        or type_node.id not in _KINDS
-        or not context.imports.builtin_is_unshadowed(type_node.id)
-    ):
+def _field_contract(field: ast.AnnAssign, context: PythonFileContext) -> _FieldContract | None:
+    if (parsed := _unwrap_annotated_field(field.annotation, context)) is None:
         return None
-    kind = type_node.id
-    if isinstance(annotation, ast.Subscript) != (kind == "list"):
+    annotation, field_calls, string_constraint_calls = parsed
+    domain = _resolve_field_domain(annotation, context)
+    if domain is None or (string_constraint_calls and not domain.allow_string_constraints):
         return None
     if isinstance(field.value, ast.Call):
         if not context.imports.resolves(field.value.func, sources=FIELD_SOURCES, symbol="Field"):
             return None
-        calls.append(field.value)
-    bounds = _literal_bounds(calls, kind)
-    return None if bounds is None else (kind, bounds)
+        field_calls.append(field.value)
+    bounds = _literal_bounds(field_calls, string_constraint_calls, domain.kind)
+    return None if bounds is None else _FieldContract(domain.kind, bounds, domain.intrinsic_bounds)
 
 
-def _literal_bounds(calls: Sequence[ast.Call], kind: str) -> dict[str, int | float] | None:
-    if any(call.args for call in calls):
+def _unwrap_annotated_field(
+    annotation: ast.expr, context: PythonFileContext
+) -> tuple[ast.expr, list[ast.Call], list[ast.Call]] | None:
+    field_calls: list[ast.Call] = []
+    string_constraint_calls: list[ast.Call] = []
+    if not (
+        isinstance(annotation, ast.Subscript)
+        and context.imports.resolves(annotation.value, sources=TYPING_SOURCES, symbol="Annotated")
+    ):
+        return annotation, field_calls, string_constraint_calls
+    if not isinstance(annotation.slice, ast.Tuple):
+        return None
+    inner, *metadata = annotation.slice.elts
+    for item in metadata:
+        if not isinstance(item, ast.Call):
+            return None
+        if context.imports.resolves(item.func, sources=FIELD_SOURCES, symbol="Field"):
+            field_calls.append(item)
+        elif context.imports.resolves(item.func, sources=_PYDANTIC_TYPE_SOURCES, symbol="StringConstraints"):
+            string_constraint_calls.append(item)
+        else:
+            return None
+    return inner, field_calls, string_constraint_calls
+
+
+def _resolve_field_domain(annotation: ast.expr, context: PythonFileContext) -> _FieldDomain | None:
+    if isinstance(annotation, ast.Subscript):
+        return _resolve_container_domain(annotation, context)
+    return _resolve_scalar_domain(annotation, context)
+
+
+def _resolve_scalar_domain(annotation: ast.expr, context: PythonFileContext) -> _FieldDomain | None:
+    if isinstance(annotation, ast.Name) and annotation.id in _SCALAR_BUILTINS:
+        if not context.imports.builtin_is_unshadowed(annotation.id):
+            return None
+        if annotation.id == "str":
+            return _FieldDomain("length", allow_string_constraints=True)
+        return _FieldDomain("length" if annotation.id == "bytes" else annotation.id)
+    symbol = context.imports.resolved_symbol(annotation, sources=_PYDANTIC_TYPE_SOURCES)
+    if symbol is not None and symbol in _CONSTRAINED_SCALARS:
+        kind, intrinsic = _CONSTRAINED_SCALARS[symbol]
+        return _FieldDomain(kind, intrinsic_bounds=intrinsic)
+    return None
+
+
+def _resolve_container_domain(annotation: ast.Subscript, context: PythonFileContext) -> _FieldDomain | None:
+    base = annotation.value
+    if isinstance(base, ast.Name) and context.imports.builtin_is_unshadowed(base.id):
+        if base.id in _SUBSCRIPT_LENGTH_BUILTINS or (base.id == "tuple" and _is_variadic_tuple_slice(annotation.slice)):
+            return _FieldDomain("length")
+        return None
+    typing_symbol = context.imports.resolved_symbol(base, sources=TYPING_SOURCES)
+    if (
+        typing_symbol in _TYPING_LENGTH_CONTAINERS
+        or (typing_symbol == "Tuple" and _is_variadic_tuple_slice(annotation.slice))
+        or context.imports.resolved_symbol(base, sources=_COLLECTIONS_ABC_SOURCES) in _TYPING_LENGTH_CONTAINERS
+    ):
+        return _FieldDomain("length")
+    return None
+
+
+def _is_variadic_tuple_slice(node: ast.expr) -> bool:
+    return (
+        isinstance(node, ast.Tuple)
+        and len(node.elts) == _VARIADIC_TUPLE_ARGS
+        and isinstance(node.elts[1], ast.Constant)
+        and node.elts[1].value is Ellipsis
+    )
+
+
+def _literal_bounds(
+    field_calls: Sequence[ast.Call],
+    string_constraint_calls: Sequence[ast.Call],
+    kind: str,
+) -> dict[str, int | float] | None:
+    if any(call.args for call in (*field_calls, *string_constraint_calls)):
         return None
     bounds: dict[str, int | float] = {}
     allowed = (
         _NUMERIC_BOUNDS | {"multiple_of"} if kind == "int" else _NUMERIC_BOUNDS if kind == "float" else _LENGTH_BOUNDS
     )
-    for keyword in (keyword for call in calls for keyword in call.keywords):
-        name = keyword.arg
-        if name in _PASSIVE_OPTIONS:
-            continue
-        if name is None or name not in allowed or name in bounds:
-            return None
-        value = _bound_value(keyword.value, kind)
-        if value is None or (name == "multiple_of" and value <= 0):
-            return None
-        bounds[name] = value
+    if not _collect_call_bounds(
+        field_calls, bounds, allowed=allowed, passive=_PASSIVE_OPTIONS, kind=kind
+    ) or not _collect_call_bounds(
+        string_constraint_calls,
+        bounds,
+        allowed=_LENGTH_BOUNDS,
+        passive=_STRING_CONSTRAINT_PASSIVE_OPTIONS,
+        kind=kind,
+    ):
+        return None
     return bounds
 
 
-def _bound_value(node: ast.expr, kind: str) -> int | float | None:
+def _collect_call_bounds(
+    calls: Sequence[ast.Call],
+    bounds: dict[str, int | float],
+    *,
+    allowed: frozenset[str],
+    passive: frozenset[str],
+    kind: str,
+) -> bool:
+    for keyword in (kw for call in calls for kw in call.keywords):
+        name = keyword.arg
+        if name in passive:
+            continue
+        if (
+            name is None
+            or name not in allowed
+            or name in bounds
+            or (value := _bound_value(keyword.value, kind, name=name)) is None
+        ):
+            return False
+        bounds[name] = value
+    return True
+
+
+def _bound_value(node: ast.expr, kind: str, *, name: str) -> int | float | None:
     value = _number(node)
     if value is None:
         return None
     if kind == "float":
         return value if _exact_float_bound(value) else None
-    if not isinstance(value, int) or (kind in {"str", "list"} and value < 0):
+    if not isinstance(value, int) or (kind == "length" and value < 0) or (name == "multiple_of" and value <= 0):
         return None
     return value
 
@@ -267,21 +409,22 @@ def _number(node: ast.expr) -> int | float | None:
             return None
 
 
-def _empty_interval(kind: str, bounds: Mapping[str, int | float]) -> bool:
-    lowers = [_Bound(value, name == "gt") for name, value in bounds.items() if name in {"gt", "ge", "min_length"}]
-    uppers = [_Bound(value, name == "lt") for name, value in bounds.items() if name in {"lt", "le", "max_length"}]
+def _empty_interval(contract: _FieldContract) -> bool:
+    all_bounds = (*contract.intrinsic_bounds, *contract.bounds.items())
+    lowers = [_Bound(value, name == "gt") for name, value in all_bounds if name in {"gt", "ge", "min_length"}]
+    uppers = [_Bound(value, name == "lt") for name, value in all_bounds if name in {"lt", "le", "max_length"}]
     if not lowers or not uppers:
         return False
     lower = max(lowers, key=lambda bound: (bound.value, bound.exclusive))
     upper = min(uppers, key=lambda bound: (bound.value, not bound.exclusive))
-    if kind != "float":
+    if contract.kind != "float":
         minimum = lower.value + int(lower.exclusive)
         maximum = upper.value - int(upper.exclusive)
         if minimum > maximum:
             return True
-        multiple = bounds.get("multiple_of")
+        multiple = contract.bounds.get("multiple_of")
         return (
-            kind == "int"
+            contract.kind == "int"
             and isinstance(minimum, int)
             and isinstance(maximum, int)
             and isinstance(multiple, int)

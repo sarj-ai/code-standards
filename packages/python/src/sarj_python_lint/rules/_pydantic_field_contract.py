@@ -12,10 +12,13 @@ from packaging.version import InvalidVersion, Version
 from sarj_python_lint.json_boundary import is_object_mapping
 from sarj_python_lint.rules._annotation_origins import type_parameter_shadow
 from sarj_python_lint.rules._first_party import distribution_root
+from sarj_python_lint.rules._model_scope import module_config_constants
 from sarj_python_lint.rules._native_namespace_capability import native_namespace_capability_escapes
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
@@ -28,8 +31,14 @@ TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
 _ALIAS_VERSION = Version("2.11")
 _BUILTIN_BINDINGS = frozenset({"int", "float", "str", "list", "classmethod", "staticmethod"})
 _GENERIC_BUILTINS = frozenset({"dict", "frozenset", "list", "set", "tuple", "type"})
+_COLLECTIONS_ABC_SOURCES = frozenset({"collections.abc"})
+_COLLECTIONS_ABC_GENERICS = frozenset(
+    {"Collection", "Mapping", "MutableMapping", "MutableSequence", "MutableSet", "Sequence", "Set"}
+)
 _BUILTIN_SOURCES = frozenset({"builtins"})
-_SENSITIVE_MODULES = frozenset({"pydantic", "typing", "typing_extensions", "builtins"})
+_SENSITIVE_MODULES = frozenset(
+    {"pydantic", "typing", "typing_extensions", "builtins", "collections", "collections.abc"}
+)
 
 
 def required_default_sentinel(value: ast.expr, context: PythonFileContext, *, at: ast.AST | None = None) -> bool:
@@ -74,6 +83,7 @@ def direct_models(
     if tree is None or context.generated or model_namespace_hazards(context, include_settings=include_settings):
         return ()
     provenance = context.static_resource_provenance
+    module_configs = _immutable_module_configs(context, tree)
     return tuple(
         node
         for node in tree.body
@@ -89,22 +99,57 @@ def direct_models(
         and not node.decorator_list
         and not node.keywords
         and not node.type_params
-        and all(_plain_member(member, context, provenance, methods=methods) for member in node.body)
+        and all(
+            _plain_member(member, context, provenance, methods=methods, module_configs=module_configs)
+            for member in node.body
+        )
     )
 
 
-def _plain_member(node: ast.stmt, context: PythonFileContext, provenance: ResourceProvenance, *, methods: bool) -> bool:
+def _immutable_module_configs(context: PythonFileContext, tree: ast.Module) -> dict[str, ast.expr]:
+    configs = module_config_constants(tree)
+    if not configs:
+        return {}
+    mutated: set[str] = set()
+    for node in context.nodes(ast.Subscript, ast.Call):
+        match node:
+            case ast.Subscript(value=ast.Name(id=name), ctx=ast.Store() | ast.Del()) if name in configs:
+                mutated.add(name)
+            case ast.Call(func=ast.Attribute(value=ast.Name(id=name))) if name in configs:
+                mutated.add(name)
+            case _:
+                pass
+    return {name: expr for name, expr in configs.items() if name not in mutated}
+
+
+def _plain_member(
+    node: ast.stmt,
+    context: PythonFileContext,
+    provenance: ResourceProvenance,
+    *,
+    methods: bool,
+    module_configs: Mapping[str, ast.expr],
+) -> bool:
     match node:
         case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=value):
             return (
                 not name.startswith("__")
                 and inert_annotation(annotation, context)
-                and (value is None or inert_class_value(context, value, provenance, pydantic_fields=True))
+                and (
+                    value is None
+                    or inert_class_value(context, value, provenance, pydantic_fields=True)
+                    or (
+                        name == "model_config"
+                        and _inert_config_ref(context, value, provenance, module_configs, frozenset())
+                    )
+                )
             )
         case ast.Assign(targets=targets, value=value):
-            return all(
-                isinstance(target, ast.Name) and not target.id.startswith("__") for target in targets
-            ) and inert_class_value(context, value, provenance, pydantic_fields=True)
+            is_model_config = len(targets) == 1 and isinstance(targets[0], ast.Name) and targets[0].id == "model_config"
+            return all(isinstance(target, ast.Name) and not target.id.startswith("__") for target in targets) and (
+                inert_class_value(context, value, provenance, pydantic_fields=True)
+                or (is_model_config and _inert_config_ref(context, value, provenance, module_configs, frozenset()))
+            )
         case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
             return (
                 methods and not name.startswith("__") and name != "model_post_init" and inert_signature(node, context)
@@ -113,6 +158,21 @@ def _plain_member(node: ast.stmt, context: PythonFileContext, provenance: Resour
             return True
         case _:
             return False
+
+
+def _inert_config_ref(
+    context: PythonFileContext,
+    value: ast.expr,
+    provenance: ResourceProvenance,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool:
+    if not isinstance(value, ast.Name) or value.id not in module_configs or value.id in seen:
+        return False
+    target = module_configs[value.id]
+    if isinstance(target, ast.Name):
+        return _inert_config_ref(context, target, provenance, module_configs, seen | {value.id})
+    return inert_class_value(context, target, provenance, pydantic_fields=True)
 
 
 def inert_annotation(node: ast.expr, context: PythonFileContext) -> bool:
@@ -185,6 +245,8 @@ def _inert_pydantic_call(node: ast.Call, context: PythonFileContext) -> bool:
         "pydantic.fields.Field",
         "pydantic.ConfigDict",
         "pydantic.config.ConfigDict",
+        "pydantic.StringConstraints",
+        "pydantic.types.StringConstraints",
     }:
         return False
     return not any(keyword.arg is None for keyword in node.keywords) and not any(
@@ -201,6 +263,7 @@ def _inert_subscription(node: ast.Subscript, context: PythonFileContext) -> bool
             and context.imports.builtin_is_unshadowed(node.value.id)
         )
         or context.imports.resolved_symbol(node.value, sources=_BUILTIN_SOURCES) in _GENERIC_BUILTINS
+        or context.imports.resolved_symbol(node.value, sources=_COLLECTIONS_ABC_SOURCES) in _COLLECTIONS_ABC_GENERICS
     ):
         return False
     arguments = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
