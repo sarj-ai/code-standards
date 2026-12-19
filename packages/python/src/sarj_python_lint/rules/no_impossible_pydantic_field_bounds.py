@@ -18,7 +18,17 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._model_scope import module_config_constants
-from sarj_python_lint.rules._pydantic_field_contract import FIELD_SOURCES, TYPING_SOURCES, direct_models, unique_members
+from sarj_python_lint.rules._pydantic_field_contract import (
+    ANNOTATED_TYPES_SOURCES,
+    ANNOTATED_TYPES_SYMBOLS,
+    FIELD_SOURCES,
+    SETTINGS_CONFIG_SOURCES,
+    TYPING_SOURCES,
+    AnnotatedBound,
+    direct_models,
+    extract_annotated_type_bounds,
+    unique_members,
+)
 
 
 if TYPE_CHECKING:
@@ -61,7 +71,10 @@ _CONSTRAINED_SCALARS: Final[Mapping[str, tuple[str, tuple[tuple[str, int | float
 )
 _STRING_CONSTRAINT_PASSIVE_OPTIONS = frozenset({"strip_whitespace", "to_lower", "to_upper", "strict", "pattern"})
 _VARIADIC_TUPLE_ARGS = 2
-_PASSIVE_CONFIG_BOOLEANS = frozenset({"strict", "frozen", "validate_default"})
+_PASSIVE_CONFIG_BOOLEANS = frozenset(
+    {"strict", "frozen", "validate_default", "case_sensitive", "env_ignore_empty", "hide_input_in_errors"}
+)
+_PASSIVE_CONFIG_STRINGS = frozenset({"env_prefix"})
 _EXTRA_POLICIES = frozenset({"allow", "forbid", "ignore"})
 _PASSIVE_OPTIONS = frozenset(
     {
@@ -175,7 +188,7 @@ def _candidate_fields(context: PythonFileContext) -> list[ast.AnnAssign]:
         return []
     module_configs = module_config_constants(context.tree)
     fields: list[ast.AnnAssign] = []
-    for model in direct_models(context):
+    for model in direct_models(context, include_settings=True):
         if not _passive_model_configuration(model, context, module_configs):
             continue
         unique = unique_members(model)
@@ -207,6 +220,7 @@ def _passive_model_configuration(
         isinstance(item, ast.Constant)
         and (
             (name in _PASSIVE_CONFIG_BOOLEANS and type(item.value) is bool)
+            or (name in _PASSIVE_CONFIG_STRINGS and isinstance(item.value, str))
             or (name == "extra" and isinstance(item.value, str) and item.value in _EXTRA_POLICIES)
         )
         for name, item in options
@@ -236,8 +250,11 @@ def _configuration_options(
     if (
         not isinstance(value, ast.Call)
         or value.args
-        or not context.module_imports.resolves(
-            value.func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
+        or not (
+            context.module_imports.resolves(
+                value.func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
+            )
+            or context.module_imports.resolves(value.func, sources=SETTINGS_CONFIG_SOURCES, symbol="SettingsConfigDict")
         )
         or any(keyword.arg is None for keyword in value.keywords)
     ):
@@ -248,7 +265,7 @@ def _configuration_options(
 def _field_contract(field: ast.AnnAssign, context: PythonFileContext) -> _FieldContract | None:
     if (parsed := _unwrap_annotated_field(field.annotation, context)) is None:
         return None
-    annotation, field_calls, string_constraint_calls = parsed
+    annotation, field_calls, string_constraint_calls, annotated_bounds = parsed
     domain = _resolve_field_domain(annotation, context)
     if domain is None or (string_constraint_calls and not domain.allow_string_constraints):
         return None
@@ -256,20 +273,21 @@ def _field_contract(field: ast.AnnAssign, context: PythonFileContext) -> _FieldC
         if not context.imports.resolves(field.value.func, sources=FIELD_SOURCES, symbol="Field"):
             return None
         field_calls.append(field.value)
-    bounds = _literal_bounds(field_calls, string_constraint_calls, domain.kind)
+    bounds = _literal_bounds(field_calls, string_constraint_calls, annotated_bounds, domain.kind)
     return None if bounds is None else _FieldContract(domain.kind, bounds, domain.intrinsic_bounds)
 
 
 def _unwrap_annotated_field(
     annotation: ast.expr, context: PythonFileContext
-) -> tuple[ast.expr, list[ast.Call], list[ast.Call]] | None:
+) -> tuple[ast.expr, list[ast.Call], list[ast.Call], list[AnnotatedBound]] | None:
     field_calls: list[ast.Call] = []
     string_constraint_calls: list[ast.Call] = []
+    annotated_bounds: list[AnnotatedBound] = []
     if not (
         isinstance(annotation, ast.Subscript)
         and context.imports.resolves(annotation.value, sources=TYPING_SOURCES, symbol="Annotated")
     ):
-        return annotation, field_calls, string_constraint_calls
+        return annotation, field_calls, string_constraint_calls, annotated_bounds
     if not isinstance(annotation.slice, ast.Tuple):
         return None
     inner, *metadata = annotation.slice.elts
@@ -280,9 +298,15 @@ def _unwrap_annotated_field(
             field_calls.append(item)
         elif context.imports.resolves(item.func, sources=_PYDANTIC_TYPE_SOURCES, symbol="StringConstraints"):
             string_constraint_calls.append(item)
+        elif (
+            symbol := context.imports.resolved_symbol(item.func, sources=ANNOTATED_TYPES_SOURCES)
+        ) in ANNOTATED_TYPES_SYMBOLS and symbol is not None:
+            if (extracted := extract_annotated_type_bounds(item, symbol)) is None:
+                return None
+            annotated_bounds.extend(extracted)
         else:
             return None
-    return inner, field_calls, string_constraint_calls
+    return inner, field_calls, string_constraint_calls, annotated_bounds
 
 
 def _resolve_field_domain(annotation: ast.expr, context: PythonFileContext) -> _FieldDomain | None:
@@ -333,6 +357,7 @@ def _is_variadic_tuple_slice(node: ast.expr) -> bool:
 def _literal_bounds(
     field_calls: Sequence[ast.Call],
     string_constraint_calls: Sequence[ast.Call],
+    annotated_bounds: Sequence[AnnotatedBound],
     kind: str,
 ) -> dict[str, int | float] | None:
     if any(call.args for call in (*field_calls, *string_constraint_calls)):
@@ -341,17 +366,37 @@ def _literal_bounds(
     allowed = (
         _NUMERIC_BOUNDS | {"multiple_of"} if kind == "int" else _NUMERIC_BOUNDS if kind == "float" else _LENGTH_BOUNDS
     )
-    if not _collect_call_bounds(
-        field_calls, bounds, allowed=allowed, passive=_PASSIVE_OPTIONS, kind=kind
-    ) or not _collect_call_bounds(
-        string_constraint_calls,
-        bounds,
-        allowed=_LENGTH_BOUNDS,
-        passive=_STRING_CONSTRAINT_PASSIVE_OPTIONS,
-        kind=kind,
+    if (
+        not _collect_call_bounds(field_calls, bounds, allowed=allowed, passive=_PASSIVE_OPTIONS, kind=kind)
+        or not _collect_call_bounds(
+            string_constraint_calls,
+            bounds,
+            allowed=_LENGTH_BOUNDS,
+            passive=_STRING_CONSTRAINT_PASSIVE_OPTIONS,
+            kind=kind,
+        )
+        or not _collect_annotated_bounds(annotated_bounds, bounds, allowed=allowed, kind=kind)
     ):
         return None
     return bounds
+
+
+def _collect_annotated_bounds(
+    annotated_bounds: Sequence[AnnotatedBound],
+    bounds: dict[str, int | float],
+    *,
+    allowed: frozenset[str],
+    kind: str,
+) -> bool:
+    for bound in annotated_bounds:
+        if (
+            bound.name not in allowed
+            or bound.name in bounds
+            or (value := _bound_value(bound.expr, kind, name=bound.name)) is None
+        ):
+            return False
+        bounds[bound.name] = value
+    return True
 
 
 def _collect_call_bounds(
