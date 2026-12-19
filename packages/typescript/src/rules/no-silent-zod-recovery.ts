@@ -14,7 +14,8 @@ import { getPropertyName } from "../utils/static-string.js";
 import { zodFactory, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-silent-zod-recovery";
-const CONFIG_FILE = /(?:^|[-_.])(?:env|settings|config)\.[cm]?[jt]sx?$/u;
+const CONFIG_FILE = /(?:^|[/\\-_.])(?:env|settings|config)\.[cm]?[jt]sx?$/u;
+const UNTYPED_ROW_FACTORIES: ReadonlySet<string> = new Set(["unknown", "any"]);
 
 function findNode(root: Node, predicate: (node: Node) => boolean): Node | null {
   let found: Node | null = null;
@@ -26,21 +27,31 @@ function findNode(root: Node, predicate: (node: Node) => boolean): Node | null {
   return found;
 }
 
-/** `(row) => { const p = S.safeParse(row); … return []; }` or `… ? [p.data] : []`. */
-function dropsFailedRows(callback: Node): boolean {
+/** `(row) => { const p = S.safeParse(row); … return []; }` or `… ? [p.data] : []` or `!p.success ? [] : [p.data]`. */
+function dropsFailedRows(callback: Node, source: Readonly<SourceCode>): boolean {
   if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") return false;
   const [param] = callback.params;
   const body = callback.body;
   if (param?.type !== "Identifier" || body === null) return false;
-  const parses = findNode(body, (node) => {
-    if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression" || getPropertyName(node.callee) !== "safeParse") return false;
-    const [argument] = node.arguments;
-    return argument !== undefined && argument.type === "Identifier" && argument.name === param.name;
-  }) !== null;
+  const parses = findNode(body, (node) => isRowSafeParseCall(node, param.name, source)) !== null;
   return parses && findNode(body, (node) =>
     (node.type === "ReturnStatement" && isEmptyArray(node.argument)) ||
-    (node.type === "ConditionalExpression" && isEmptyArray(node.alternate)) ||
+    (node.type === "ConditionalExpression" && (isEmptyArray(node.consequent) || isEmptyArray(node.alternate))) ||
     (node === body && isEmptyArray(node))) !== null;
+}
+
+function isRowSafeParseCall(node: Node, paramName: string, source: Readonly<SourceCode>): boolean {
+  if (node.type !== "CallExpression" || node.optional) return false;
+  const callee = unwrapExpression(node.callee);
+  if (zodFactory(callee, source) === "safeParse") {
+    const [, value] = node.arguments;
+    const unwrapped = value !== undefined && value.type !== "SpreadElement" ? unwrapExpression(value) : null;
+    return unwrapped?.type === "Identifier" && unwrapped.name === paramName;
+  }
+  if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "safeParse") return false;
+  const [argument] = node.arguments;
+  const unwrapped = argument !== undefined && argument.type !== "SpreadElement" ? unwrapExpression(argument) : null;
+  return unwrapped?.type === "Identifier" && unwrapped.name === paramName;
 }
 
 function isEmptyArray(input: Node | null | undefined): boolean {
@@ -60,9 +71,36 @@ function transformedSchema(node: Node, source: Readonly<SourceCode>): Node | nul
 }
 
 function isUnknownArray(node: Node, source: Readonly<SourceCode>): boolean {
-  if (node.type !== "CallExpression" || zodFactory(node.callee, source) !== "array") return false;
-  const [element] = node.arguments;
-  return element !== undefined && element.type === "CallExpression" && zodFactory(element.callee, source) === "unknown";
+  if (node.type !== "CallExpression" || node.optional) return false;
+  if (zodFactory(node.callee, source) === "array") {
+    const [element] = node.arguments;
+    if (element === undefined || element.type === "SpreadElement") return false;
+    const unwrapped = unwrapExpression(element);
+    const factory = unwrapped.type === "CallExpression" ? zodFactory(unwrapped.callee, source) : null;
+    return factory !== null && UNTYPED_ROW_FACTORIES.has(factory);
+  }
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "array") return false;
+  const receiver = unwrapExpression(callee.object);
+  const factory = receiver.type === "CallExpression" ? zodFactory(receiver.callee, source) : null;
+  return factory !== null && UNTYPED_ROW_FACTORIES.has(factory);
+}
+
+function isStaticFallback(argument: ESTree.Expression | ESTree.SpreadElement | undefined): boolean {
+  if (argument === undefined || argument.type === "SpreadElement") return false;
+  const fallback = unwrapExpression(argument);
+  return fallback.type !== "ArrowFunctionExpression" && fallback.type !== "FunctionExpression";
+}
+
+function isTopLevelStaticCatch(node: ESTree.CallExpression, source: Readonly<SourceCode>): boolean {
+  const [schemaArg, fallbackArg] = node.arguments;
+  return (
+    zodFactory(node.callee, source) === "catch" &&
+    schemaArg !== undefined &&
+    schemaArg.type !== "SpreadElement" &&
+    isStaticFallback(fallbackArg) &&
+    zodSchemaChain(schemaArg, source) !== null
+  );
 }
 
 function isConfigModule(filename: string, source: Readonly<SourceCode>): boolean {
@@ -89,20 +127,28 @@ export default defineRule({
         return undefined;
       },
       CallExpression(node: ESTree.CallExpression) {
+        if (configModule && isTopLevelStaticCatch(node, context.sourceCode)) {
+          context.report({ node: node.callee, messageId: "configCatch" });
+          return;
+        }
         const callee = unwrapExpression(node.callee);
         if (callee.type !== "MemberExpression") return;
         const method = getPropertyName(callee);
         const [argument] = node.arguments;
-        if (method === "flatMap" && argument !== undefined && dropsFailedRows(unwrapExpression(argument))) {
+        if (method === "flatMap" && argument !== undefined && dropsFailedRows(unwrapExpression(argument), context.sourceCode)) {
           const schema = transformedSchema(node, context.sourceCode);
           const rows = schema === null ? null : findNode(schema, (child) => isUnknownArray(child, context.sourceCode));
           if (rows !== null) context.report({ node: rows, messageId: "droppedRows" });
           return;
         }
-        if (method !== "catch" || !configModule || argument === undefined || argument.type === "SpreadElement") return;
-        const fallback = unwrapExpression(argument);
-        if (fallback.type === "ArrowFunctionExpression" || fallback.type === "FunctionExpression") return;
-        if (zodSchemaChain(callee.object, context.sourceCode) !== null) context.report({ node: callee.property, messageId: "configCatch" });
+        if (
+          method === "catch" &&
+          configModule &&
+          isStaticFallback(argument) &&
+          zodSchemaChain(callee.object, context.sourceCode) !== null
+        ) {
+          context.report({ node: callee.property, messageId: "configCatch" });
+        }
       },
     };
   },

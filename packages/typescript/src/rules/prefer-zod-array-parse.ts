@@ -111,9 +111,25 @@ export default defineRule({
       },
       CallExpression(node) {
         const member = unwrapExpression(node.callee);
+        if (node.optional || member.type !== "MemberExpression" || member.optional) return;
+        const method = getPropertyName(member);
+        if (method === "from") {
+          const receiver = unwrapExpression(member.object);
+          const [, mapper] = node.arguments;
+          if (
+            node.arguments.length === 2 &&
+            receiver.type === "Identifier" &&
+            receiver.name === "Array" &&
+            mapper !== undefined &&
+            mapper.type !== "SpreadElement" &&
+            parseCallback(mapper, context.sourceCode) !== null
+          ) {
+            context.report({ node, messageId: "batchParse" });
+          }
+          return;
+        }
         const [mapper] = node.arguments;
-        if (node.optional || node.arguments.length !== 1 || mapper === undefined || mapper.type === "SpreadElement" ||
-          member.type !== "MemberExpression" || member.optional || getPropertyName(member) !== "map") return;
+        if (node.arguments.length !== 1 || mapper === undefined || mapper.type === "SpreadElement" || method !== "map") return;
         const parsed = parseCallback(mapper, context.sourceCode);
         if (parsed === null) return;
         const text = replacement(node, member.object, parsed.schema, context.sourceCode);

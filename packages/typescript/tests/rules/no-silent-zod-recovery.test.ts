@@ -22,5 +22,18 @@ ruleTester().run("no-silent-zod-recovery", rule, {
       errors: [{ messageId: "droppedRows" }],
     },
     { filename: "src/worker.ts", code: "import { z } from 'zod'; const Mode = z.enum(['on', 'off']).catch('off'); export const mode = Mode.parse(process.env.MODE);", errors: [{ messageId: "configCatch" }] },
+    {
+      code: "import { z } from 'zod'; const Rows = z.unknown().array().transform((rows) => rows.flatMap((row) => { const p = z.safeParse(Row, row); return !p.success ? [] : [p.data]; }));",
+      errors: [{ messageId: "droppedRows" }],
+    },
+    {
+      code: "import { z } from 'zod'; const Rows = z.array(z.any()).transform((rows) => rows.flatMap((row) => { const p = Row.safeParse(row); return p.success ? [p.data] : []; }));",
+      errors: [{ messageId: "droppedRows" }],
+    },
+    {
+      filename: "src/env.ts",
+      code: "import { z } from 'zod'; export const Port = z.catch(z.int(), 8080);",
+      errors: [{ messageId: "configCatch" }],
+    },
   ],
 });
