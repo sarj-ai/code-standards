@@ -47,6 +47,8 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
         "logger.info(response_body)",
         "logger.info('order', response_body=sorted(response_body.values()))",
         "logger.info('order', response_body=list(response_body))",
+        "logger.info(request.model_dump_json())",
+        "logger.info('order', response=response.model_dump_json(mode='json'))",
     ],
 )
 def test_reports_whole_request_response_payloads(source: str) -> None:
@@ -64,6 +66,7 @@ def test_reports_whole_request_response_payloads(source: str) -> None:
         "logger.info('health', payload_summary=summarize(payload))",
         "logger.info('health', response_body=sanitize(response))",
         "logger.info('health', response_body=response.model_dump(exclude={'token'}))",
+        "logger.info('health', response_body=response.model_dump_json(include={'id'}))",
         "logger.info('health', request_id=request.id)",
         "logger.info('health', response_status=response.status_code)",
         "logger.info('health', success=response_json.get('success'))",
@@ -196,3 +199,84 @@ def test_logging_calls_in_distinct_suites_keep_their_own_aliases() -> None:
     )
 
     assert [(finding.line, finding.code) for finding in diagnostics] == [(2, "SARJ436"), (5, "SARJ436")]
+
+
+def _route(
+    parameter: str, body: str, *, imports: str = "from fastapi import APIRouter, Body, Depends, Path, Query\n"
+) -> str:
+    return (
+        "from typing import Annotated\n"
+        f"{imports}"
+        "router = APIRouter()\n"
+        "@router.post('/calls')\n"
+        f"async def create_call({parameter}):\n"
+        f"    {body}\n"
+    )
+
+
+_BODY = "call_input: Annotated[CallInput, Body()]"
+
+
+@pytest.mark.parametrize(
+    ("parameter", "body"),
+    [
+        (_BODY, "logger.info(call_input)"),
+        (_BODY, "logger.info(call_input.model_dump_json())"),
+        (_BODY, "logger.info('call', call=call_input.model_dump(mode='json'))"),
+        (_BODY, "logger.info(f'call {call_input}')"),
+        (_BODY, "logger.info('call {}'.format(call_input))"),
+        (_BODY, "logger.info('call', extra={'call': call_input})"),
+        (_BODY, "payload = call_input\n    logger.info('call', payload=payload)"),
+        ("call_input: CallInput = Body()", "logger.info(call_input.model_dump_json())"),
+        ("call_input: Annotated[CallInput, Body(embed=True)]", "logger.info(call_input.dict())"),
+    ],
+    ids=["bare", "dump-json", "dump-keyword", "f-string", "format", "extra-map", "alias", "default-marker", "embed"],
+)
+def test_reports_whole_route_body_parameters(parameter: str, body: str) -> None:
+    [diagnostic] = _check(_route(parameter, body))
+    assert (diagnostic.line, diagnostic.code) == (6, "SARJ436")
+
+
+def test_body_parameter_with_payload_name_reports_once() -> None:
+    source = _route("request_body: Annotated[CallInput, Body()]", "logger.info(request_body.model_dump_json())")
+    assert len(_check(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _route(_BODY, "logger.info('call', scenario_id=call_input.scenario.id)"),
+        _route(_BODY, "logger.info('call', language=call_input.language)"),
+        _route(_BODY, "logger.info('call', metadata_count=len(call_input.metadata))"),
+        _route(_BODY, "logger.info(call_input.model_dump_json(include={'id'}))"),
+        _route(_BODY, "logger.info(call_input.model_dump(exclude={'metadata'}))"),
+        _route(_BODY, "if redact:\n        call_input = summarize(call_input)\n    logger.info(call_input)"),
+        _route("call_input: CallInput", "logger.info(call_input.model_dump_json())"),
+        _route("call_id: Annotated[str, Path()]", "logger.info(call_id)"),
+        _route("call_input: Annotated[str, Query()]", "logger.info(call_input)"),
+        _route("call_input: Annotated[CallInput, Depends(load)]", "logger.info(call_input)"),
+        _route(_BODY, "logger.info(call_input)", imports="from fastapi import APIRouter\nBody = object\n"),
+        (
+            "from typing import Annotated\nfrom fastapi import Body\n@traced\n"
+            "def create_call(call_input: Annotated[CallInput, Body()]):\n    logger.info(call_input)\n"
+        ),
+        _route(_BODY, "def nested(call_input):\n        logger.info(call_input)"),
+    ],
+    ids=[
+        "scalar-attribute",
+        "enum-attribute",
+        "count",
+        "include",
+        "exclude",
+        "rebound",
+        "inferred-body-boundary",
+        "path",
+        "query",
+        "dependency",
+        "local-body",
+        "non-route",
+        "nested-shadow",
+    ],
+)
+def test_allows_route_body_metadata_and_non_body_parameters(source: str) -> None:
+    assert _check(source) == []

@@ -33,7 +33,7 @@ _REQUEST_RESPONSE = frozenset({"request", "requests", "response", "responses"})
 _SAFE_METADATA = frozenset(
     {"count", "id", "ids", "length", "metadata", "redact", "redacted", "sanitized", "status", "summary"}
 )
-_SERIALIZERS = frozenset({"dict", "json", "model_dump"})
+_SERIALIZERS = frozenset({"dict", "json", "model_dump", "model_dump_json"})
 _SANITIZERS = frozenset({"redact", "sanitize", "summarize"})
 _MUTATING_METHODS = frozenset(
     {"append", "clear", "extend", "insert", "pop", "popitem", "remove", "reverse", "setdefault", "sort", "update"}
@@ -83,6 +83,16 @@ def _reference_tokens(value: ast.expr) -> tuple[str, ...]:
             return ()
 
 
+def _is_body_reference(value: ast.expr, bodies: frozenset[str]) -> bool:
+    match value:
+        case ast.Name(id=name):
+            return name in bodies
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=method), args=[], keywords=keywords):
+            return name in bodies and method in _SERIALIZERS and all(keyword.arg == "mode" for keyword in keywords)
+        case _:
+            return False
+
+
 def _is_safe_transform(value: ast.expr) -> bool:
     if _is_bounded_view(value):
         return True
@@ -118,13 +128,15 @@ def _is_secret_reference(value: ast.expr) -> bool:
     return any(is_secret_name(token) for token in _reference_tokens(value))
 
 
-def _logging_payloads(node: ast.Call, facts: _SuiteFacts | None, *, statement_index: int) -> list[ast.expr]:
+def _logging_payloads(
+    node: ast.Call, facts: _SuiteFacts | None, *, statement_index: int, bodies: frozenset[str]
+) -> list[ast.expr]:
     sink_position = statement_index, node.col_offset
     values: list[ast.expr] = []
     for argument in node.args:
-        values.extend(_resolved_payloads(argument, facts, sink_position=sink_position))
+        values.extend(_resolved_payloads(argument, facts, sink_position=sink_position, bodies=bodies))
     for keyword in node.keywords:
-        values.extend(_resolved_keyword_payloads(keyword, facts, sink_position=sink_position))
+        values.extend(_resolved_keyword_payloads(keyword, facts, sink_position=sink_position, bodies=bodies))
     return list({(value.lineno, value.col_offset): value for value in values}.values())
 
 
@@ -147,7 +159,8 @@ class NoWholeRequestResponsePayloadInLog(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Detection follows direct request/response body, content, data, JSON, payload, and text references through stable same-block aliases, interpolation, and immutable literal logging mappings.",
-            "Generic request or response objects, unrelated body/payload values, explicitly sanitized summaries, mutated or branch-dependent aliases, dynamic containers, and interprocedural flows are excluded.",
+            "Inside a FastAPI route, a parameter declared with an explicit `Body()` marker is a request payload whatever its name, when logged bare, through a whole-model serializer, or by interpolation; its attributes and counts are not.",
+            "Generic request or response objects, unrelated body/payload values, explicitly sanitized summaries, mutated or branch-dependent aliases, dynamic containers, route bodies FastAPI infers without a `Body()` marker, and interprocedural flows are excluded.",
             "Slices with an upper bound and key-name listings such as `list(body.keys())` are treated as bounded summaries, even when the bound is computed; open-ended slices such as `body[-500:]` still report.",
         ),
         examples={
@@ -184,13 +197,21 @@ class NoWholeRequestResponsePayloadInLog(Rule):
         if not calls:
             return []
         facts = _analysis_facts(context, calls)
+        route_bodies: dict[int, frozenset[str]] = {}
         diagnostics: list[Diagnostic] = []
         for node in calls:
             statement = _containing_statement(node, facts.parents)
             suite_id = facts.statement_suites.get(id(statement)) if statement is not None else None
             suite = facts.suites.get(suite_id) if suite_id is not None else None
             statement_index = suite.statement_positions.get(id(statement), -1) if suite is not None else -1
-            values = _logging_payloads(node, suite, statement_index=statement_index)
+            function = _enclosing_function(node, facts.parents)
+            if function is None:
+                bodies: frozenset[str] = frozenset()
+            elif id(function) in route_bodies:
+                bodies = route_bodies[id(function)]
+            else:
+                bodies = route_bodies[id(function)] = _explicit_body_parameters(context, function)
+            values = _logging_payloads(node, suite, statement_index=statement_index, bodies=bodies)
             diagnostics.extend(_diagnostic(path, value) for value in values)
         return diagnostics
 
@@ -204,10 +225,11 @@ def _resolved_keyword_payloads(
     facts: _SuiteFacts | None,
     *,
     sink_position: _Position,
+    bodies: frozenset[str],
 ) -> tuple[ast.expr, ...]:
     if keyword.arg is None or keyword.arg == "extra":
-        return _resolved_payloads(keyword.value, facts, sink_position=sink_position, mapping_only=True)
-    return _resolved_payloads(keyword.value, facts, sink_position=sink_position, label=keyword.arg)
+        return _resolved_payloads(keyword.value, facts, sink_position=sink_position, bodies=bodies, mapping_only=True)
+    return _resolved_payloads(keyword.value, facts, sink_position=sink_position, bodies=bodies, label=keyword.arg)
 
 
 def _resolved_payloads(
@@ -215,6 +237,7 @@ def _resolved_payloads(
     facts: _SuiteFacts | None,
     *,
     sink_position: _Position,
+    bodies: frozenset[str],
     label: str | None = None,
     mapping_only: bool = False,
     resolving: frozenset[str] = frozenset(),
@@ -228,20 +251,23 @@ def _resolved_payloads(
             alias_value,
             facts,
             sink_position=sink_position,
+            bodies=bodies,
             label=label,
             mapping_only=mapping_only,
             resolving=resolving | {alias_name},
         )
-    if not mapping_only and _is_payload_reference(value, label=label):
+    if not mapping_only and (_is_body_reference(value, bodies) or _is_payload_reference(value, label=label)):
         return (value,)
     if isinstance(value, ast.Dict):
-        return _mapping_payloads(value, facts, sink_position=sink_position, resolving=resolving)
+        return _mapping_payloads(value, facts, sink_position=sink_position, bodies=bodies, resolving=resolving)
     if mapping_only:
         return ()
     return tuple(
         payload
         for candidate in _interpolation_values(value)
-        for payload in _resolved_payloads(candidate, facts, sink_position=sink_position, resolving=resolving)
+        for payload in _resolved_payloads(
+            candidate, facts, sink_position=sink_position, bodies=bodies, resolving=resolving
+        )
     )
 
 
@@ -265,6 +291,7 @@ def _mapping_payloads(
     facts: _SuiteFacts | None,
     *,
     sink_position: _Position,
+    bodies: frozenset[str],
     resolving: frozenset[str],
 ) -> tuple[ast.expr, ...]:
     payloads: list[ast.expr] = []
@@ -275,6 +302,7 @@ def _mapping_payloads(
                 item,
                 facts,
                 sink_position=sink_position,
+                bodies=bodies,
                 label=item_label,
                 resolving=resolving,
             )
@@ -403,6 +431,40 @@ def _mutated_names(statement: ast.stmt) -> frozenset[str]:
         ):
             names.add(root)
     return frozenset(names)
+
+
+def _enclosing_function(
+    node: ast.AST, parents: Mapping[ast.AST, ast.AST]
+) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    current = parents.get(node)
+    while current is not None and not isinstance(
+        current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+    ):
+        current = parents.get(current)
+    return current if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)) else None
+
+
+def _explicit_body_parameters(
+    context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef
+) -> frozenset[str]:
+    if not function.decorator_list or "fastapi" not in context.source or not context.fastapi.routes(function):
+        return frozenset()
+    fastapi = context.fastapi
+    arguments = function.args
+    positional = [*arguments.posonlyargs, *arguments.args]
+    defaults = {
+        **dict(zip(positional[len(positional) - len(arguments.defaults) :], arguments.defaults, strict=True)),
+        **dict(zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)),
+    }
+    rebound = {name for statement in function.body for name in _bound_names(statement)}
+    bodies: set[str] = set()
+    for parameter in (*positional, *arguments.kwonlyargs):
+        parts = fastapi.annotated_parts(parameter.annotation)
+        candidates = (*(parts.metadata if parts is not None else ()), defaults.get(parameter))
+        markers = [marker.name for node in candidates if node is not None and (marker := fastapi.marker(node))]
+        if markers and all(name == "Body" for name in markers) and parameter.arg not in rebound:
+            bodies.add(parameter.arg)
+    return frozenset(bodies)
 
 
 def _containing_statement(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> ast.stmt | None:
