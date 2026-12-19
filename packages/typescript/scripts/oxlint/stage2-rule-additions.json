@@ -1030,6 +1030,9 @@
     "@sarj/no-static-heavy-client-import": {
       "level": "error"
     },
+    "@sarj/no-router-refresh-after-revalidating-action": {
+      "level": "warn"
+    },
     "zod/no-duplicate-union-members": {
       "level": "error",
       "note": "Disallows duplicate members in z.union(), z.discriminatedUnion(), z.enum(), and z.literal() (safe autofix)."

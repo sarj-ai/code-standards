@@ -659,6 +659,7 @@
       "no-restated-jsdoc",
       "no-restricted-library-load",
       "no-return-disposed-resource",
+      "no-router-refresh-after-revalidating-action",
       "no-router-refresh-polling",
       "no-rsc-sequential-data-waterfalls",
       "no-runtime-typeof",

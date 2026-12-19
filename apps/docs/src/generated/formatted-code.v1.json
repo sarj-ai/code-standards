@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "1224ea6c7709e6b108bce4d196094a0aed98c62b3519db3b57c7ca4013d1bf95",
+  "catalogSha256": "ac4829402717fb0ed09b9e35e6632bdc5ff4e7a535bfc2f513dc86e83daf3c0a",
   "cliSha256": "0e41763a1d91190e0e6b384b0ef1b4d714530a77472f30a50d31bfe1198d4196",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -10666,6 +10666,49 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Return a value independent of resource lifetime"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-router-refresh-after-revalidating-action": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\nimport { revalidatePath } from \"next/cache\";\n\nexport async function deleteItem(id: string): Promise<void> {\n  await removeItem(id);\n  revalidatePath(\"/items\");\n}\n"
+            },
+            {
+              "path": "src/delete-button.tsx",
+              "source": "\"use client\";\nimport { deleteItem } from \"./actions\";\n\nexport function DeleteButton({ id }: { id: string }) {\n  const onDelete = async () => {\n    await deleteItem(id);\n    toast(\"Deleted\");\n  };\n  return <button onClick={onDelete}>Delete</button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-button.tsx",
+          "id": "action-revalidates",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let the action response update the route"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\nimport { revalidatePath } from \"next/cache\";\n\nexport async function deleteItem(id: string): Promise<void> {\n  await removeItem(id);\n  revalidatePath(\"/items\");\n}\n"
+            },
+            {
+              "path": "src/delete-button.tsx",
+              "source": "\"use client\";\nimport { useRouter } from \"next/navigation\";\nimport { deleteItem } from \"./actions\";\n\nexport function DeleteButton({ id }: { id: string }) {\n  const router = useRouter();\n  const onDelete = async () => {\n    await deleteItem(id);\n    toast(\"Deleted\");\n    router.refresh();\n  };\n  return <button onClick={onDelete}>Delete</button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-button.tsx",
+          "id": "refresh-after-revalidation",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Do not refresh after a revalidating action"
         }
       ],
       "optionsSchemaSource": null

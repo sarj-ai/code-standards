@@ -308,6 +308,7 @@ const RULES = {
   "@sarj/no-redeclared-zod-brand": "error",
   "@sarj/no-redundant-cn-wrapper": "error",
   "@sarj/no-renamed-zod-brand": "error",
+  "@sarj/no-router-refresh-after-revalidating-action": "warn",
   "@sarj/no-silent-zod-recovery": "error",
   "@sarj/no-space-between-utilities": "error",
   "@sarj/no-static-file-parser-import": "error",
