@@ -41,6 +41,36 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
     },
     {
       filename: "src/badge.tsx",
+      code: "const cls = cn('base', isHidden ? '' : 'block');",
+      output: "const cls = cn('base', !isHidden && 'block');",
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn(a || b ? null : 'block');",
+      output: "const cls = cn(!(a || b) && 'block');",
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn(status === 'idle' ? '' : 'animate-pulse');",
+      output: "const cls = cn(status !== 'idle' && 'animate-pulse');",
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn(mode !== 'dark' ? false : 'bg-card');",
+      output: "const cls = cn(mode === 'dark' && 'bg-card');",
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn(!isReady ? '' : 'opacity-100');",
+      output: null,
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
       code: "const el = <button disabled={isLoading ? true : false} />;",
       output: "const el = <button disabled={isLoading} />;",
       errors: [{ messageId: "redundantBooleanProp" }],
