@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d9e68bdaa5ad0c9fa978adba2e8c8a2b4eb31036ca22c1eefd1bd303cfd954e1",
+  "catalogSha256": "cd2b7c8d90e544e2438a8d04f6ccf7fd117af0e491cb12c5db0ce94888b7ca70",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -11527,6 +11527,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Reset inside the Action before its first await"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-static-file-parser-import": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/upload/parse-csv.ts",
+              "source": "import type { ParseError } from \"papaparse\";\n\nexport async function parseCsv(file: File): Promise<readonly ParseError[]> {\n  const { default: Papa } = await import(\"papaparse\");\n  const result = Papa.parse(await file.text(), { header: true });\n  return result.errors;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/upload/parse-csv.ts",
+          "id": "dynamic-file-parser-import",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Load CSV parser dynamically inside the async handler"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/upload/parse-csv.ts",
+              "source": "import Papa from \"papaparse\";\n\nexport async function parseCsv(file: File) {\n  return Papa.parse(await file.text(), { header: true });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/upload/parse-csv.ts",
+          "id": "static-file-parser-import",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Statically import papaparse at module top level"
         }
       ],
       "optionsSchemaSource": null

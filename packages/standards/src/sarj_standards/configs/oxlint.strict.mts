@@ -310,6 +310,7 @@ const RULES = {
   "@sarj/no-renamed-zod-brand": "error",
   "@sarj/no-silent-zod-recovery": "warn",
   "@sarj/no-space-between-utilities": "warn",
+  "@sarj/no-static-file-parser-import": "warn",
   "@sarj/no-static-inline-style": "error",
   "@sarj/no-stuck-busy-flag": "error",
   "@sarj/no-tailwind-important": "warn",
