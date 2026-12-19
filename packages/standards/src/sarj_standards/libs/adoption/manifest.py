@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field as dataclass_field
 from enum import StrEnum
 from functools import cache
-from importlib.metadata import PackageNotFoundError, version
 from itertools import starmap
 import json
 from pathlib import Path, PurePosixPath
@@ -14,7 +13,7 @@ from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Literal, assert_ne
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator
 
-from sarj_standards._meta import CONFIGS_DIR, TYPESCRIPT_PEERS, __version__
+from sarj_standards._meta import CONFIGS_DIR, TYPESCRIPT_PEERS, __version__, distribution_version
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.result import Failure, Result, Success
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -1074,10 +1073,9 @@ def _relative_file(root: Path, table: Mapping[str, object], key: str) -> str | N
 def installed_versions() -> dict[str, str]:
     found = {LINT_CONFIGS: adopted_version()}
     for name in (*SIBLING_PACKAGES, "repo-standards"):
-        try:
-            found[name] = version(name)
-        except PackageNotFoundError:
-            continue
+        installed = distribution_version(name)
+        if installed is not None:
+            found[name] = installed
     return found
 
 

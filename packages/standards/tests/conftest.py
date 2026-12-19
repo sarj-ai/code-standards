@@ -29,6 +29,7 @@ def forget_local_attestations(monkeypatch: pytest.MonkeyPatch) -> Callable[[], N
         monkeypatch.setattr(  # sarj-noqa: SARJ445 -- isolate the process-lifetime attestation memo per test.
             devops_tools, "_LOCAL_ATTESTATIONS", {}
         )
+        monkeypatch.setattr(devops_tools, "_DISK_CACHE_ENABLED", False)
 
     forget()
     return forget

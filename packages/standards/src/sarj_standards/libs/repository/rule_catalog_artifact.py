@@ -2,17 +2,29 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from functools import lru_cache
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed local build commands generate the committed catalog.
+import tempfile
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Protocol, TypeGuard
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictStr, StringConstraints, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    RootModel,
+    StrictStr,
+    StringConstraints,
+    ValidationError,
+)
 
-from sarj_standards.libs.json_boundary import parse_unique_json
+from sarj_standards.libs.json_boundary import parse_json, parse_unique_json
 from sarj_standards.libs.repository import rule_inventory_artifact
 from sarj_standards.libs.rules import (
     AutofixPolicy,
@@ -36,7 +48,7 @@ from sarj_standards.schemas import RULE_CATALOG
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from pydantic import JsonValue
 
@@ -147,8 +159,155 @@ def _catalog_rules(value: JsonValue) -> list[JsonValue]:
     raise ValueError(msg)
 
 
-def warning_selectors(path: Path = RULE_CATALOG) -> frozenset[RuleSelector]:
-    rules = _catalog_rules(load(path)["rules"])
+_CATALOG_INDEX_CACHE_NAME: Final = "rule-catalog-index-v1.json"
+_CATALOG_INDEX_CACHE_SCHEMA: Final = 1
+
+
+@dataclass(frozen=True, slots=True)
+class _CatalogStatKey:
+    path: str
+    device: int
+    inode: int
+    size: NonNegativeInt
+    modified_ns: int
+
+    def as_dict(self) -> dict[str, str | int]:
+        return {
+            "path": self.path,
+            "device": self.device,
+            "inode": self.inode,
+            "size": self.size,
+            "modifiedNs": self.modified_ns,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _CatalogDerivedCache:
+    warnings: frozenset[RuleSelector]
+    index: SelectorIndex
+
+
+def _catalog_stat_key(path: Path) -> _CatalogStatKey | None:
+    try:
+        resolved = path.resolve(strict=True)
+        status = resolved.stat()
+    except OSError:
+        return None
+    if status.st_ino == 0:
+        return None
+    return _CatalogStatKey(
+        path=str(resolved),
+        device=status.st_dev,
+        inode=status.st_ino,
+        size=status.st_size,
+        modified_ns=status.st_mtime_ns,
+    )
+
+
+def _is_shipped_catalog(stat_key: _CatalogStatKey) -> bool:
+    try:
+        return stat_key.path == str(RULE_CATALOG.resolve(strict=True))
+    except OSError:
+        return False
+
+
+def _disk_cache_path() -> Path | None:
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()  # ruff: ignore[banned-api] -- honor standard user cache location for derived read-only catalog index.
+    if xdg:
+        return Path(xdg) / "sarj-standards" / _CATALOG_INDEX_CACHE_NAME
+    try:
+        return Path.home() / ".cache" / "sarj-standards" / _CATALOG_INDEX_CACHE_NAME
+    except RuntimeError:
+        return None
+
+
+def _read_disk_cache(stat_key: _CatalogStatKey) -> _CatalogDerivedCache | None:
+    if (cache_path := _disk_cache_path()) is None:
+        return None
+    try:
+        payload = parse_json(cache_path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not _is_object(payload) or payload.get("schemaVersion") != _CATALOG_INDEX_CACHE_SCHEMA:
+        return None
+    if payload.get("stat") != stat_key.as_dict():
+        return None
+    warnings = _parse_cached_warnings(payload.get("warningSelectors"))
+    aliases = _parse_cached_aliases(payload.get("aliasesByCanonical"))
+    if warnings is None or aliases is None:
+        return None
+    return _CatalogDerivedCache(warnings=warnings, index=_build_selector_index(aliases))
+
+
+def _parse_cached_warnings(raw_warnings: object) -> frozenset[RuleSelector] | None:
+    if not _is_array(raw_warnings):
+        return None
+    parsed: list[RuleSelector] = []
+    for item in raw_warnings:
+        if not isinstance(item, str):
+            return None
+        try:
+            parsed.append(RuleSelector.parse(item))
+        except ValueError:
+            return None
+    return frozenset(parsed)
+
+
+def _parse_cached_aliases(raw_aliases: object) -> dict[str, tuple[str, ...]] | None:
+    if not _is_object(raw_aliases):
+        return None
+    aliases_by_canonical: dict[str, tuple[str, ...]] = {}
+    for key, raw_list in raw_aliases.items():
+        if not _is_array(raw_list) or not all(isinstance(entry, str) for entry in raw_list):
+            return None
+        aliases_by_canonical[key] = tuple(entry for entry in raw_list if isinstance(entry, str))
+    return aliases_by_canonical
+
+
+def _build_selector_index(aliases_by_canonical: dict[str, tuple[str, ...]]) -> SelectorIndex:
+    canonical_by_selector: dict[str, str] = {}
+    for key, historical in aliases_by_canonical.items():
+        for selector in (key, *historical):
+            canonical_by_selector[selector] = key
+    return SelectorIndex(
+        frozenset(aliases_by_canonical),
+        MappingProxyType(canonical_by_selector),
+        MappingProxyType(aliases_by_canonical),
+    )
+
+
+def _write_disk_cache(stat_key: _CatalogStatKey, derived: _CatalogDerivedCache) -> None:
+    if (cache_path := _disk_cache_path()) is None:
+        return
+    document = {
+        "schemaVersion": _CATALOG_INDEX_CACHE_SCHEMA,
+        "stat": stat_key.as_dict(),
+        "warningSelectors": sorted(str(selector) for selector in derived.warnings),
+        "aliasesByCanonical": {
+            key: list(aliases) for key, aliases in sorted(derived.index.aliases_by_canonical.items())
+        },
+    }
+    serialized = json.dumps(document, separators=(",", ":"))
+    tmp_path: Path | None = None
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            prefix=".rule-catalog-index-",
+            suffix=".tmp",
+            dir=cache_path.parent,
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(serialized)
+        tmp_path.replace(cache_path)
+    except OSError:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
+def _warnings_from_rules(rules: Sequence[JsonValue]) -> frozenset[RuleSelector]:
     return frozenset(
         RuleSelector.parse(_value_from_dict(value, "key"))
         for value in rules
@@ -156,8 +315,7 @@ def warning_selectors(path: Path = RULE_CATALOG) -> frozenset[RuleSelector]:
     )
 
 
-def selector_index(path: Path = RULE_CATALOG) -> SelectorIndex:
-    rules = _catalog_rules(load(path).get("rules"))
+def _selector_index_from_rules(rules: Sequence[JsonValue]) -> SelectorIndex:
     canonical_by_selector: dict[str, str] = {}
     aliases_by_canonical: dict[str, tuple[str, ...]] = {}
     for value in rules:
@@ -183,6 +341,46 @@ def selector_index(path: Path = RULE_CATALOG) -> SelectorIndex:
         MappingProxyType(canonical_by_selector),
         MappingProxyType(aliases_by_canonical),
     )
+
+
+def warning_selectors(path: Path = RULE_CATALOG) -> frozenset[RuleSelector]:
+    if (stat_key := _catalog_stat_key(path)) is not None:
+        return _cached_warning_selectors(stat_key)
+    return _warnings_from_rules(_catalog_rules(load(path)["rules"]))
+
+
+def selector_index(path: Path = RULE_CATALOG) -> SelectorIndex:
+    if (stat_key := _catalog_stat_key(path)) is not None:
+        return _cached_selector_index(stat_key)
+    return _selector_index_from_rules(_catalog_rules(load(path).get("rules")))
+
+
+@lru_cache(maxsize=8)
+def _cached_warning_selectors(stat_key: _CatalogStatKey) -> frozenset[RuleSelector]:
+    if _is_shipped_catalog(stat_key) and (disk := _read_disk_cache(stat_key)) is not None:
+        return disk.warnings
+    rules = _catalog_rules(load(Path(stat_key.path))["rules"])
+    warnings = _warnings_from_rules(rules)
+    if _is_shipped_catalog(stat_key):
+        _write_disk_cache(
+            stat_key,
+            _CatalogDerivedCache(warnings=warnings, index=_selector_index_from_rules(rules)),
+        )
+    return warnings
+
+
+@lru_cache(maxsize=8)
+def _cached_selector_index(stat_key: _CatalogStatKey) -> SelectorIndex:
+    if _is_shipped_catalog(stat_key) and (disk := _read_disk_cache(stat_key)) is not None:
+        return disk.index
+    rules = _catalog_rules(load(Path(stat_key.path)).get("rules"))
+    index = _selector_index_from_rules(rules)
+    if _is_shipped_catalog(stat_key):
+        _write_disk_cache(
+            stat_key,
+            _CatalogDerivedCache(warnings=_warnings_from_rules(rules), index=index),
+        )
+    return index
 
 
 def _historical_selectors(key: str, engine: str, raw_aliases: tuple[str, ...]) -> tuple[str, ...]:

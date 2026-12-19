@@ -1,20 +1,38 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only catch bounded native runner failures.
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from . import manifest
 from .doctor import Finding
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Generator, Sequence
 
     from sarj_standards.libs.linting.external import ProcessExecutor
 
     from .lifecycle import Command
+
+
+_MAX_HEALTH_WORKERS: Final = 8
+_REUSED_MANIFEST: ContextVar[tuple[Path, manifest.Manifest | None] | None] = ContextVar(
+    "sarj_devops_reused_manifest", default=None
+)
+
+
+@contextmanager
+def reuse_manifest(root: Path, adopted: manifest.Manifest | None) -> Generator[None]:
+    token = _REUSED_MANIFEST.set((root.resolve(), adopted))
+    try:
+        yield
+    finally:
+        _REUSED_MANIFEST.reset(token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +42,12 @@ class ToolsSetupResult:
 
 
 def required_tools(
-    root: Path, files: Sequence[Path], *, capabilities: Sequence[str] | None = None, prepared: bool = False
+    root: Path,
+    files: Sequence[Path],
+    *,
+    capabilities: Sequence[str] | None = None,
+    prepared: bool = False,
+    compose_projects: bool | None = None,
 ) -> tuple[str, ...]:
     capabilities = manifest.DEVOPS_ANALYZERS if capabilities is None else capabilities
     selected = frozenset(capabilities)
@@ -32,8 +55,10 @@ def required_tools(
     for path in files:
         names.update(_file_tools(path, path.relative_to(root).as_posix(), selected, probe_shell="shfmt" not in names))
     if "compose" in selected:
-        adopted = manifest.load_for_setup(root)
-        if adopted is not None and adopted.compose_projects:
+        if compose_projects is None:
+            adopted = manifest.load_for_setup(root)
+            compose_projects = adopted is not None and bool(adopted.compose_projects)
+        if compose_projects:
             names.add("docker")
     if prepared:
         names.update({"helm", "kubeconform", "kube-linter"})
@@ -73,12 +98,14 @@ def _file_tools(path: Path, relative: str, selected: frozenset[str], *, probe_sh
 
 
 def has_shell_input(path: Path, relative: str) -> bool:
-    from sarj_standards.libs.linting.devops_programs import execution_blocks  # ruff: ignore[import-outside-top-level] -- reuse semantic config selection without parsing a shell program.
     from sarj_standards.libs.linting.textlint import shell_dialect  # ruff: ignore[import-outside-top-level] -- runtime identity includes extensionless and Zsh entrypoints.
 
     if shell_dialect(path) is not None:
         return True
+    if not _may_have_embedded_shell(relative):
+        return False
     try:
+        from sarj_standards.libs.linting.devops_programs import execution_blocks  # ruff: ignore[import-outside-top-level] -- reuse semantic config selection without parsing a shell program.
         from sarj_standards.libs.linting.embedded_shell import shell_block  # ruff: ignore[import-outside-top-level] -- use the same interpreter argv classification as the shared native adapter.
 
         return any(
@@ -86,6 +113,20 @@ def has_shell_input(path: Path, relative: str) -> bool:
         )
     except OSError, UnicodeError, ValueError:
         return False
+
+
+def _may_have_embedded_shell(relative: str) -> bool:
+    name = relative.rsplit("/", 1)[-1].casefold()
+    is_dockerfile = not name.endswith(".dockerignore") and (
+        name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile")
+    )
+    if name in {"makefile", "gnumakefile"} or name.endswith((".yaml", ".yml", ".json")) or is_dockerfile:
+        return True
+    return (
+        name in {"mise.toml", ".mise.toml"}
+        or (name.startswith("mise.") and name.endswith(".toml"))
+        or (name == "config.toml" and ".mise" in relative.split("/"))
+    )
 
 
 def install_commands(
@@ -138,50 +179,77 @@ def install_commands(
 
 
 def health_findings(root: Path, files: Sequence[Path], *, runner: ProcessExecutor | None = None) -> tuple[Finding, ...]:
-    from sarj_standards.libs.linting.devops_tools import TOOLS, checked_tool  # ruff: ignore[import-outside-top-level] -- read-only doctor checks start after adoption modules initialize.
     from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR  # ruff: ignore[import-outside-top-level] -- reuse bounded native runner.
+
+    if (adopted := _load_adopted_manifest(root)) is None:
+        return ()
+    names = required_tools(
+        root,
+        files,
+        capabilities=adopted.enabled_capabilities,
+        prepared=bool(adopted.prepared_targets),
+        compose_projects=bool(adopted.compose_projects),
+    )
+    if not names:
+        return ()
+    executor = DEFAULT_EXECUTOR if runner is None else runner
+    if len(names) == 1 or executor is not DEFAULT_EXECUTOR:
+        return tuple(
+            _health_finding_for_tool(name, root=root, runner=executor, compose_version=adopted.compose_version)
+            for name in names
+        )
+
+    def check_one(tool_name: str) -> Finding:
+        return _health_finding_for_tool(tool_name, root=root, runner=executor, compose_version=adopted.compose_version)
+
+    with ThreadPoolExecutor(max_workers=min(len(names), _MAX_HEALTH_WORKERS)) as pool:
+        futures = [pool.submit(copy_context().run, check_one, name) for name in names]
+        return tuple(future.result() for future in futures)
+
+
+def _load_adopted_manifest(root: Path) -> manifest.Manifest | None:
+    reused = _REUSED_MANIFEST.get()
+    if reused is not None and reused[0] == root.resolve():
+        return reused[1]
+    try:
+        return manifest.load(root)
+    except OSError, TypeError, ValueError:
+        return None
+
+
+def _health_finding_for_tool(
+    name: str,
+    *,
+    root: Path,
+    runner: ProcessExecutor,
+    compose_version: str | None,
+) -> Finding:
+    from sarj_standards.libs.linting.devops_tools import TOOLS, checked_tool  # ruff: ignore[import-outside-top-level] -- read-only doctor checks start after adoption modules initialize.
 
     from .doctor import Finding, Level  # ruff: ignore[import-outside-top-level] -- doctor record boundary avoids recursive module imports.
 
     try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
-        return ()
-    if adopted is None:
-        return ()
-    names = required_tools(
-        root, files, capabilities=adopted.enabled_capabilities, prepared=bool(adopted.prepared_targets)
+        _require_compose_pin(name, compose_version)
+        checked_tool(
+            name,
+            root=root,
+            runner=runner,
+            expected_version=compose_version if name == "docker" else None,
+        )
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return Finding(
+            Level.DRIFT,
+            name,
+            str(error),
+            f"doctor.devops.{name}.version",
+            "run explicit `code-standards setup` to install pinned native tools",
+        )
+    return Finding(
+        Level.OK,
+        name,
+        f"Native {name} {compose_version if name == 'docker' else TOOLS[name].version} is attested",
+        f"doctor.devops.{name}.version",
     )
-    findings: list[Finding] = []
-    for name in names:
-        try:
-            _require_compose_pin(name, adopted.compose_version)
-            checked_tool(
-                name,
-                root=root,
-                runner=DEFAULT_EXECUTOR if runner is None else runner,
-                expected_version=adopted.compose_version if name == "docker" else None,
-            )
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            findings.append(
-                Finding(
-                    Level.DRIFT,
-                    name,
-                    str(error),
-                    f"doctor.devops.{name}.version",
-                    "run explicit `code-standards setup` to install pinned native tools",
-                )
-            )
-        else:
-            findings.append(
-                Finding(
-                    Level.OK,
-                    name,
-                    f"Native {name} {adopted.compose_version if name == 'docker' else TOOLS[name].version} is attested",
-                    f"doctor.devops.{name}.version",
-                )
-            )
-    return tuple(findings)
 
 
 def _require_compose_pin(name: str, version: str | None) -> None:
@@ -210,7 +278,11 @@ def setup_tools_only(root: Path) -> ToolsSetupResult:
             raise ValueError(message) from error
     files = doctor.authored_files(root)
     names = required_tools(
-        root, files, capabilities=adopted.enabled_capabilities, prepared=bool(adopted.prepared_targets)
+        root,
+        files,
+        capabilities=adopted.enabled_capabilities,
+        prepared=bool(adopted.prepared_targets),
+        compose_projects=bool(adopted.compose_projects),
     )
     for name in names:
         _require_compose_pin(name, adopted.compose_version)
@@ -228,5 +300,6 @@ def setup_tools_only(root: Path) -> ToolsSetupResult:
     status = lifecycle.execute(commands)
     if status:
         return ToolsSetupResult(status, ())
-    findings = health_findings(root, files)
+    with reuse_manifest(root, adopted):
+        findings = health_findings(root, files)
     return ToolsSetupResult(1 if any(finding.level is doctor.Level.DRIFT for finding in findings) else 0, findings)
