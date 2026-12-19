@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "5ff554f7f1e19a1bf214925112657bd7b9f7066b868e8a8678b69ec99258f2ad",
+  "catalogSha256": "98bafb02304c9d7c92323d71c1b8658f4d1f682dedf4c30151f13fbb7625b21a",
   "cliSha256": "0e41763a1d91190e0e6b384b0ef1b4d714530a77472f30a50d31bfe1198d4196",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -30363,6 +30363,49 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Domain service catches a Gemini SDK error behind a provider port"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-vendor-sdk-import-outside-adapter": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".sarj-standards.toml",
+              "source": "[python.no-vendor-sdk-import-outside-adapter.vendors]\nposthog = [\"app/adapters/posthog_sink.py\"]\n\"google.cloud.storage\" = [\"app/adapters/storage/\"]\n"
+            },
+            {
+              "path": "app/adapters/posthog_sink.py",
+              "source": "from posthog import Posthog\n\n\nclass PostHogSink:\n    pass\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/adapters/posthog_sink.py",
+          "id": "adapter-imports-vendor-sdk",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Configured adapter module imports the vendor SDK behind a port"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".sarj-standards.toml",
+              "source": "[python.no-vendor-sdk-import-outside-adapter.vendors]\nposthog = [\"app/adapters/posthog_sink.py\"]\n\"google.cloud.storage\" = [\"app/adapters/storage/\"]\n"
+            },
+            {
+              "path": "app/services/analytics.py",
+              "source": "from posthog import Posthog\n\nclient = Posthog(\"key\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/services/analytics.py",
+          "id": "domain-imports-vendor-sdk",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Domain module imports a configured vendor SDK outside its adapter path"
         }
       ],
       "optionsSchemaSource": null

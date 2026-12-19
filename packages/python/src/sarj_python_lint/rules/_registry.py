@@ -147,6 +147,7 @@ from sarj_python_lint.rules.no_vague_suppression_description import (
     NoVagueSuppressionDescription,
 )
 from sarj_python_lint.rules.no_vendor_exception_without_client import NoVendorExceptionWithoutClient
+from sarj_python_lint.rules.no_vendor_sdk_import_outside_adapter import NoVendorSdkImportOutsideAdapter
 from sarj_python_lint.rules.no_whole_request_response_payload_in_log import (
     NoWholeRequestResponsePayloadInLog,
 )
@@ -468,6 +469,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoBaseHttpMiddleware.id: NoBaseHttpMiddleware,
         NoVendorExceptionWithoutClient.id: NoVendorExceptionWithoutClient,
+        NoVendorSdkImportOutsideAdapter.id: NoVendorSdkImportOutsideAdapter,
         PreferAsyncDependencyMethod.id: PreferAsyncDependencyMethod,
         NoQuadraticLookupInLoop.id: NoQuadraticLookupInLoop,
         RequireFiniteTimedeltaInput.id: RequireFiniteTimedeltaInput,

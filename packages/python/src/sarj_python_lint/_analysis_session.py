@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, final
 
 from sarj_python_lint._python_target import PythonTargetFacts
@@ -9,6 +7,7 @@ from sarj_python_lint.rules._first_party import FirstPartyFacts
 from sarj_python_lint.rules._local_source import LocalSourceFacts
 from sarj_python_lint.rules._nominal_project import NominalProjectFacts
 from sarj_python_lint.rules._paths import GeneratedPathFacts
+from sarj_python_lint.vendor_boundary_options import VendorBoundaryFacts
 
 
 if TYPE_CHECKING:
@@ -32,3 +31,4 @@ class AnalysisSession:
         self.generated_paths = GeneratedPathFacts()
         self.nominal_project = NominalProjectFacts(self.generated_paths)
         self.feature_flags = FeatureFlagFacts()
+        self.vendor_boundaries = VendorBoundaryFacts()

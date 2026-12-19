@@ -24,6 +24,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-vendor-sdk-import-outside-adapter"),
+        module="sarj_python_lint.rules.no_vendor_sdk_import_outside_adapter",
+        class_name="NoVendorSdkImportOutsideAdapter",
+        code="SARJ758",
+        description="Restrict configured vendor SDK imports to declared adapter modules or packages.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-async-dependency-method"),
         module="sarj_python_lint.rules.prefer_async_dependency_method",
         class_name="PreferAsyncDependencyMethod",
