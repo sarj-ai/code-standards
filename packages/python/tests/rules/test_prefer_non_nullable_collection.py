@@ -66,7 +66,7 @@ def test_flags_proven_single_empty_list_collapse(source: str) -> None:
 
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ082"
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
     assert "identity or mutation" in diagnostics[0].message
 
 
@@ -165,4 +165,4 @@ def test_flags_empty_list_collapse_with_deep_nullable_union() -> None:
     diagnostics = _check(source)
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ082"
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
