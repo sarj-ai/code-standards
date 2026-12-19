@@ -253,3 +253,63 @@ def test_allows_get_on_total_enum_mapping_when_key_is_not_strictly_enum(signatur
         + f"{signature}\n    return TABLE.get(key, 'fallback')\n"
     )
     assert not RequireTotalEnumMapping().check(Path("dispatch.py"), source)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "from enum import StrEnum\nfrom typing import Final, Literal\n"
+            "class Status(StrEnum):\n    OPEN = 'open'\n    CLOSED = 'closed'\n    PAUSED = 'paused'\n"
+            "type Subset = Literal[Status.OPEN, Status.CLOSED]\n"
+            "TABLE: Final[dict[Subset, str]] = {Status.OPEN: 'open'}\n",
+            1,
+            id="incomplete-enum-literal-alias",
+        ),
+        pytest.param(
+            "from enum import StrEnum\nfrom typing import Final, Literal\n"
+            "class Status(StrEnum):\n    OPEN = 'open'\n    CLOSED = 'closed'\n    PAUSED = 'paused'\n"
+            "type Subset = Literal[Status.OPEN, Status.CLOSED]\n"
+            "TABLE: Final[dict[Subset, str]] = {Status.OPEN: 'open', Status.CLOSED: 'closed'}\n",
+            0,
+            id="complete-enum-literal-alias",
+        ),
+        pytest.param(
+            "from typing import Final, Literal\nTABLE: Final[dict[Literal[-1, 0, 1], str]] = {-1: 'neg', 0: 'zero'}\n",
+            1,
+            id="incomplete-int-literal",
+        ),
+        pytest.param(
+            "from typing import Final, Literal\n"
+            "TABLE: Final[dict[Literal[-1, 0, 1], str]] = {-1: 'neg', 0: 'zero', 1: 'pos'}\n",
+            0,
+            id="complete-int-literal",
+        ),
+        pytest.param(
+            "from enum import Enum, unique\nfrom typing import Final, final\n"
+            "@final\n@unique\nclass Status(str, Enum):\n"
+            "    OPEN = 'open'\n    CLOSED = 'closed'\n"
+            "    @property\n    def label(self) -> str:\n        return self.value.title()\n"
+            "TABLE: Final[dict[Status, str]] = {Status.OPEN: 'open'}\n",
+            1,
+            id="decorated-mixin-enum-with-property",
+        ),
+        pytest.param(
+            "from enum import IntEnum\nfrom typing import Annotated, Final\n"
+            "class Code(IntEnum):\n    FAIL = -1\n    OK = 0\n"
+            "TABLE: Final[dict[Annotated[Code, 'meta'], str]] = {Code.OK: 'ok'}\n",
+            1,
+            id="negative-int-enum-and-annotated-key",
+        ),
+        pytest.param(
+            "from enum import StrEnum\nfrom typing import Annotated, Final\n"
+            "class Status(StrEnum):\n    OPEN = 'open'\n    CLOSED = 'closed'\n"
+            "TABLE: Final[dict[Status, str]] = {Status.OPEN: 'open', Status.CLOSED: 'closed'}\n"
+            "def lookup(key: Annotated[Status, 'tag']) -> str:\n    return TABLE.get(key, 'x')\n",
+            1,
+            id="redundant-get-with-annotated-enum-param",
+        ),
+    ],
+)
+def test_enum_literals_int_literals_decorators_and_annotated_keys(source: str, expected: int) -> None:
+    assert len(RequireTotalEnumMapping().check(Path("dispatch.py"), source)) == expected
