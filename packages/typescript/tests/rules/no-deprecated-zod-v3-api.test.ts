@@ -12,6 +12,9 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
           email: z.email(),
           homepage: z.url(),
           createdAt: z.iso.datetime(),
+          birthDate: z.iso.date(),
+          count: z.int().min(0),
+          page: z.coerce.number().int().positive(),
           tags: z.array(z.string()).min(1),
         });
       `,
@@ -27,15 +30,15 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
     {
       filename: "src/non-zod.ts",
       code: `
-        const builder = { string: () => ({ email: () => 1 }), strict: () => 1, merge: () => 1 };
-        export const value = builder.string().email() + builder.strict() + builder.merge();
+        const builder = { string: () => ({ email: () => 1 }), number: () => ({ int: () => 1 }), strict: () => 1, merge: () => 1 };
+        export const value = builder.string().email() + builder.number().int() + builder.strict() + builder.merge();
       `,
     },
     {
       filename: "src/user.test.ts",
       code: `
         import { z } from "zod";
-        export const UserSchema = z.object({ id: z.string().uuid() }).strict();
+        export const UserSchema = z.object({ id: z.string().uuid(), count: z.number().int() }).strict();
       `,
     },
   ],
@@ -46,6 +49,10 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         import { z } from "zod";
         export const EmailSchema = z.string().email();
       `,
+      output: `
+        import { z } from "zod";
+        export const EmailSchema = z.email();
+      `,
       errors: [{ messageId: "deprecatedFormat" }],
     },
     {
@@ -54,13 +61,9 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         import { z } from "zod";
         export const IdSchema = z.string().uuid();
       `,
-      errors: [{ messageId: "deprecatedFormat" }],
-    },
-    {
-      filename: "src/user.ts",
-      code: `
+      output: `
         import { z } from "zod";
-        export const UrlSchema = z.string().url();
+        export const IdSchema = z.uuid();
       `,
       errors: [{ messageId: "deprecatedFormat" }],
     },
@@ -68,15 +71,77 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
       filename: "src/user.ts",
       code: `
         import { z } from "zod";
-        export const CreatedAtSchema = z.string().datetime();
+        export const UrlSchema = z.string().url("invalid url");
+      `,
+      output: `
+        import { z } from "zod";
+        export const UrlSchema = z.url("invalid url");
       `,
       errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      filename: "src/user.ts",
+      code: `
+        import { z } from "zod";
+        export const CreatedAtSchema = z.string().datetime({ offset: true });
+      `,
+      output: `
+        import { z } from "zod";
+        export const CreatedAtSchema = z.iso.datetime({ offset: true });
+      `,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      filename: "src/user.ts",
+      code: `
+        import { z } from "zod";
+        export const DateSchema = z.string().date().optional();
+      `,
+      output: `
+        import { z } from "zod";
+        export const DateSchema = z.iso.date().optional();
+      `,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      filename: "src/user.ts",
+      code: `
+        import { z } from "zod";
+        export const TrimmedEmail = z.string().trim().email();
+      `,
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      filename: "src/user.ts",
+      code: `
+        import { z } from "zod";
+        export const CountSchema = z.number().int().min(0);
+      `,
+      output: `
+        import { z } from "zod";
+        export const CountSchema = z.int().min(0);
+      `,
+      errors: [{ messageId: "deprecatedNumberInt" }],
+    },
+    {
+      filename: "src/user.ts",
+      code: `
+        import { z } from "zod";
+        export const BoundedCountSchema = z.number().min(0).int();
+      `,
+      output: null,
+      errors: [{ messageId: "deprecatedNumberInt" }],
     },
     {
       filename: "src/user.ts",
       code: `
         import { z } from "zod";
         export const UserSchema = z.object({ id: z.uuid() }).strict();
+      `,
+      output: `
+        import { z } from "zod";
+        export const UserSchema = z.strictObject({ id: z.uuid() });
       `,
       errors: [{ messageId: "deprecatedObjectMethod" }],
     },
@@ -85,6 +150,10 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
       code: `
         import { z } from "zod";
         export const UserSchema = z.object({ id: z.uuid() }).passthrough();
+      `,
+      output: `
+        import { z } from "zod";
+        export const UserSchema = z.looseObject({ id: z.uuid() });
       `,
       errors: [{ messageId: "deprecatedObjectMethod" }],
     },
@@ -95,6 +164,7 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         const Extra = z.object({ name: z.string() });
         export const UserSchema = z.object({ id: z.uuid() }).merge(Extra);
       `,
+      output: null,
       errors: [{ messageId: "deprecatedObjectMethod" }],
     },
     {
@@ -102,6 +172,19 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
       code: `
         import { z } from "zod";
         export const TagsSchema = z.array(z.string()).nonempty();
+      `,
+      output: null,
+      errors: [{ messageId: "deprecatedNonempty" }],
+    },
+    {
+      filename: "src/user.ts",
+      code: `
+        import { z } from "zod";
+        export const NameSchema = z.string().trim().nonempty("required");
+      `,
+      output: `
+        import { z } from "zod";
+        export const NameSchema = z.string().trim().min(1, "required");
       `,
       errors: [{ messageId: "deprecatedNonempty" }],
     },
@@ -111,6 +194,7 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         import { z } from "zod";
         export const NameSchema = z.string({ errorMap: () => ({ message: "bad" }) });
       `,
+      output: null,
       errors: [{ messageId: "deprecatedErrorMap" }],
     },
   ],

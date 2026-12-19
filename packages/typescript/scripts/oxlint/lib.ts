@@ -72,7 +72,7 @@ const OxlintDiagnosticSchema = z.object({
   labels: z
     .array(
       z.object({
-        span: z.object({ offset: z.number().int().nonnegative().optional() }).optional(),
+        span: z.object({ offset: z.int().nonnegative().optional() }).optional(),
       }),
     )
     .optional(),

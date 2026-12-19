@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "7af48d17364468cf395079b566f53145b81b85cb1b4b24b5285acd15d166b909",
+  "catalogSha256": "7d60aef4e6cafdd789cc2f44b79c3bd3e5984903b45778ea548065a26e68e5bf",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -5307,26 +5307,31 @@
     "oxlint:no-deprecated-zod-v3-api": {
       "examples": [
         {
-          "expectedCount": 2,
+          "expectedCount": 3,
           "files": [
             {
               "path": "src/user.ts",
-              "source": "import { z } from \"zod\";\nexport const UserSchema = z.object({ id: z.string().uuid() }).strict();\n"
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z\n  .object({ id: z.string().uuid(), count: z.number().int() })\n  .strict();\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/user.ts",
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.strictObject({ id: z.uuid(), count: z.int() });\n"
+            }
+          ],
           "focusPath": "src/user.ts",
           "id": "deprecated-zod-v3-chain",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Deprecated Zod v3 chained format and strict modifier"
+          "title": "Deprecated Zod v3 chained format, integer helper, and strict modifier"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "src/user.ts",
-              "source": "import { z } from \"zod\";\nexport const UserSchema = z.strictObject({ id: z.uuid() });\n"
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.strictObject({ id: z.uuid(), count: z.int() });\n"
             }
           ],
           "fixedFiles": [],
@@ -5334,7 +5339,7 @@
           "id": "native-zod-v4-schema",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Native Zod v4 top-level format and strictObject factory"
+          "title": "Native Zod v4 top-level format, z.int(), and strictObject factory"
         }
       ],
       "optionsSchemaSource": null
