@@ -87,6 +87,18 @@ ruleTester({ lang: "tsx" }).run("no-tailwind-important", rule, {
       filename: COMPONENT,
       errors: [{ messageId: "importantModifier", data: { utility: "color: red !important" } }],
     },
+    {
+      name: "flags conditional inline JSX style value with !important",
+      code: '<div style={{ display: hidden ? "none !important" : undefined }} />',
+      filename: COMPONENT,
+      errors: [{ messageId: "importantModifier", data: { utility: "display: none !important" } }],
+    },
+    {
+      name: "flags logical inline JSX style value with !important",
+      code: '<div style={{ color: isErr && ("red !important" as string) }} />',
+      filename: COMPONENT,
+      errors: [{ messageId: "importantModifier", data: { utility: "color: red !important" } }],
+    },
   ],
 });
 
