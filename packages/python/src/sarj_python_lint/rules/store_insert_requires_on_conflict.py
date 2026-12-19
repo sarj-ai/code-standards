@@ -65,7 +65,7 @@ class StoreInsertRequiresOnConflict(Rule):
     id: str = "replay-contract-insert-requires-duplicate-policy"
     code: str = "SARJ018"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A literal INSERT in a replay-named store callable must declare duplicate behavior.",
         rationale=(
             "A store callable named ensure, enqueue, record_once, get_or_create, create_if_absent, or "
@@ -155,7 +155,7 @@ class StoreInsertRequiresOnConflict(Rule):
                             "or same-target NOT EXISTS guard. If insert-only behavior is deliberate, add an "
                             "exact SARJ018 suppression explaining it."
                         ),
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         diags.sort(key=lambda d: (d.line, d.col))

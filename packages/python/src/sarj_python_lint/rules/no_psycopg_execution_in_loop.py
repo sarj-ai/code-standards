@@ -40,7 +40,7 @@ class NoPsycopgExecutionInLoop(Rule):
     code = "SARJ560"
     documentation = RuleDocumentation(
         aliases=("prefer-psycopg-executemany",),
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Use bounded bulk queries instead of executing Psycopg operations inside item loops.",
         rationale="Executing a database operation for each input item makes round trips scale with collection size, including loops that prepare each row before executing.",
         remediation="Collect inputs and use a bounded set-based query, typed bulk store operation or executemany batch. Preserve tenant checks, revision predicates, transaction boundaries, returned rows, ordering and deliberate sequential effects.",
@@ -117,7 +117,7 @@ class NoPsycopgExecutionInLoop(Rule):
                 call.col_offset + 1,
                 self.code,
                 "This item loop executes a Psycopg operation per iteration; collect inputs and prefer a bounded bulk query or bulk store method, preserving transaction, result and failure semantics.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for call in unique.values()
             if not context.suppressions.is_suppressed(call.lineno, self.code)
@@ -169,7 +169,7 @@ class NoPsycopgExecutionInLoop(Rule):
                     line=call.lineno,
                     col=call.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message="This loop repeats one parameterized Psycopg write without row results; prefer the existing bulk store command or bounded `cursor.executemany()` batches, preserving transaction and failure semantics.",
                 )
             )

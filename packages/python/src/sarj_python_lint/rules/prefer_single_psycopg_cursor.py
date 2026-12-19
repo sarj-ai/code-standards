@@ -64,7 +64,7 @@ class PreferSinglePsycopgCursor(Rule):
     id = "prefer-single-psycopg-cursor"
     code = "SARJ561"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Reuse a Psycopg cursor for adjacent queries with the same row factory.",
         rationale="Once the first query's rows have been collected, a second cursor with the same connection and row factory repeats cursor setup.",
         remediation="Keep the second query in the first cursor's scope and execute it after fetching all rows from the first query.",
@@ -117,7 +117,7 @@ class PreferSinglePsycopgCursor(Rule):
                         candidate.col_offset + 1,
                         self.code,
                         _REUSE_MESSAGE,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return findings

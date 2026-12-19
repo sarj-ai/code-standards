@@ -44,7 +44,7 @@ class Store:
     [finding] = PreferSinglePsycopgCursor().check(P, source)
     assert finding.code == "SARJ561"
     assert finding.line == 10
-    assert finding.severity == Severity.WARNING
+    assert finding.severity == Severity.ERROR
 
 
 def test_matching_builtin_row_factories() -> None:

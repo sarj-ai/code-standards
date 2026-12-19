@@ -115,7 +115,7 @@ class NoSingletonStoreCallInLoop(ProjectRule):
     id = "no-singleton-store-call-in-loop"
     code = "SARJ710"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Add a bulk store operation instead of awaiting a singleton store method once per item.",
         rationale="Repeated singleton operations can scale database round trips with input size. Eager fan-out can also increase contention for pooled connections. When the store lacks a bulk operation, reducing round trips requires changing its contract.",
         remediation="Declare a bulk store method that takes a bounded collection and call it once per batch. Preserve result order, missing rows, transaction semantics and failure isolation. Keep a per-item call with a reasoned exact suppression when each item needs separate durability.",
@@ -219,7 +219,7 @@ class NoSingletonStoreCallInLoop(ProjectRule):
             line=call.lineno,
             col=call.col_offset + 1,
             code=self.code,
-            severity=Severity.WARNING,
+            severity=Severity.ERROR,
             message=(
                 f"`{declaration.name}.{name}` runs once per item of this loop and `{declaration.name}` declares no bulk form. "
                 f"Add `{name}_many` that takes the collection in one statement and call it once per bounded batch. "
