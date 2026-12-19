@@ -1014,6 +1014,9 @@
     },
     "@sarj/no-open-record-in-domain-model": {
       "level": "warn"
+    },
+    "@sarj/no-static-file-parser-import": {
+      "level": "warn"
     }
   },
   "later": {}
