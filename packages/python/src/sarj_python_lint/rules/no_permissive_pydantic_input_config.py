@@ -49,7 +49,7 @@ class NoPermissivePydanticInputConfig(Rule):
     id = "no-permissive-pydantic-input-config"
     code = "SARJ708"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Forbid unknown keys on first-party input models and keep settings and enum fields exact.",
         rationale=(
             "With the default `extra='ignore'`, a misspelt or unsupported key in a request body or LLM tool "
@@ -120,7 +120,7 @@ class NoPermissivePydanticInputConfig(Rule):
             ),
         ]
         return [
-            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.WARNING)
+            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.ERROR)
             for node, message in findings
             if not context.suppressions.is_suppressed(node.lineno, self.code)
         ]
