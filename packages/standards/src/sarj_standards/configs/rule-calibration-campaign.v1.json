@@ -4455,9 +4455,9 @@
       "task": "rule-audit/python/merge-converging-adjacent-guards",
       "family": "python",
       "ruleId": "merge-converging-adjacent-guards",
-      "state": "pending",
-      "evidence": "Both review-flagged guard pairs in a pinned platform pull request reproduced, plus a third true positive. A 2,607-file platform snapshot yielded 69 warnings in 9.2 seconds; a random 15-hit sample had zero false positives, each merge preserving short-circuit order because the first body always exits.",
-      "outcome": "Ship SARJ615 at WARNING without autofix. Report sibling if statements without else whose AST-identical bodies end in return, raise, continue or break; skip comments, elif chains owned by Ruff SIM114, and generated files. Continue calibration before promotion."
+      "state": "complete",
+      "evidence": "Both review-flagged guard pairs in a pinned consumer pull request reproduced, plus a third true positive. A 2,607-file consumer snapshot yielded 69 warnings in 9.2 seconds; a random 15-hit sample had zero false positives, each merge preserving short-circuit order because the first body always exits. Follow-up consumer re-calibration confirmed exact parity with severity elevated from warning to error and zero findings in this repository.",
+      "outcome": "Promoted SARJ615 (merge-converging-adjacent-guards) from warning to error with safe autofix. Reports sibling if statements without else whose AST-identical bodies end in return, raise, continue or break; skips comments, elif chains owned by Ruff SIM114, and generated files."
     },
     {
       "task": "rule-audit/python/no-per-call-http-client",
@@ -4877,9 +4877,9 @@
       "task": "rule-audit/python/http-exception-detail-is-code",
       "family": "python",
       "ruleId": "http-exception-detail-is-code",
-      "state": "pending",
-      "evidence": "A sentence in HTTPException detail ties clients to wording, and a 403 or 500 without detail leaves clients unable to tell causes apart. Third-party scan: 5 hits in a web framework, all true positives. After review fixes a consumer repository reported 287 hits (the 5 dropped were whitespace-free codes or 500 details owned by no-exception-text-in-500-detail); reading about 65 of them found no false positive, and the no-detail 403 and 500 form had 0 hits. No crash was observed.",
-      "outcome": "Ship SARJ692 at WARNING without autofix. String, f-string, percent, plus and format details with prose; a 403 or 500 call with no detail. Whitespace-free code literals (snake, UPPER_SNAKE, camel, dotted, path-like) are accepted; detail=None counts as missing; service modules and 500 details with exception text are left to their own rules. Continue calibration before promotion."
+      "state": "complete",
+      "evidence": "A sentence in HTTPException detail ties clients to wording, and a 403 or 500 without detail leaves clients unable to tell causes apart. Third-party scan: 5 hits in a web framework, all true positives. Consumer corpus calibration reviewed ~65 hits with zero false positives and zero hits on the no-detail 403/500 form. Follow-up consumer re-calibration confirmed exact parity with severity elevated from warning to error and zero findings in this repository.",
+      "outcome": "Promoted SARJ692 (http-exception-detail-is-code) from warning to error without autofix. Reports prose details and missing 403/500 details while accepting whitespace-free code literals, StrEnum members, structured details, and leaving service modules and 500 exception-text details to their dedicated rules."
     },
     {
       "task": "rule-audit/python/no-blob-bytes-response",

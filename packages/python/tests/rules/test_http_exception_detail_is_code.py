@@ -79,7 +79,7 @@ def test_diagnostic_metadata() -> None:
         _PATH, _HEADER + "raise HTTPException(status_code=400, detail='Ticket is closed')\n"
     )
 
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
     assert not diagnostics[0].fixes
 
 
