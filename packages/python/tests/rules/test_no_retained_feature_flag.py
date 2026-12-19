@@ -43,7 +43,7 @@ def _lines(root: Path, body: str, *, manifest: str | None = _MANIFEST, name: str
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_HEADER + body)
     findings = analyze([NoRetainedFeatureFlag.id], [path])
-    assert {(finding.code, finding.severity) for finding in findings} <= {("SARJ594", Severity.WARNING)}
+    assert {(finding.code, finding.severity) for finding in findings} <= {("SARJ594", Severity.ERROR)}
     return [finding.line - _FIRST_LINE + 1 for finding in findings]
 
 

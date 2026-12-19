@@ -43,7 +43,7 @@ class ServerProxiedFileUpload(Rule):
     id = "server-proxied-file-upload"
     code = "SARJ593"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Accept file uploads through short-lived pre-signed object-storage URLs instead of API request bodies",
         rationale=(
             "A route that receives file bytes puts every upload through the API process, its memory and timeouts, "
@@ -148,7 +148,7 @@ class ServerProxiedFileUpload(Rule):
                                 f"Route parameter `{parameter.arg}` receives file bytes through the API; "
                                 "return a short-lived pre-signed upload URL and accept only the upload id."
                             ),
-                            severity=Severity.WARNING,
+                            severity=Severity.ERROR,
                         )
                     )
         return diagnostics
