@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "98bafb02304c9d7c92323d71c1b8658f4d1f682dedf4c30151f13fbb7625b21a",
+  "catalogSha256": "36d70d1f497c7815e21722ccf6d00ab112bc016d845e3ab17cd40fc0f8730ac9",
   "cliSha256": "0e41763a1d91190e0e6b384b0ef1b4d714530a77472f30a50d31bfe1198d4196",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -28703,6 +28703,36 @@
           "outcome": "reject",
           "scenarioId": "retention-write",
           "title": "Save one retention log row per target"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/profiles.py",
+              "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n    return await store.get_many(profile_ids)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/profiles.py",
+          "id": "task-group-bulk-read",
+          "outcome": "accept",
+          "scenarioId": "task-group-read",
+          "title": "Read the profiles in one bulk call instead of TaskGroup fan-out"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/profiles.py",
+              "source": "import asyncio\n\n\nclass AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n\n\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n    async with asyncio.TaskGroup() as group:\n        tasks = [group.create_task(store.get(profile_id)) for profile_id in profile_ids]\n    return [task.result() for task in tasks]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/profiles.py",
+          "id": "task-group-store-read",
+          "outcome": "reject",
+          "scenarioId": "task-group-read",
+          "title": "Schedule a singleton read per profile in a TaskGroup"
         }
       ],
       "optionsSchemaSource": null

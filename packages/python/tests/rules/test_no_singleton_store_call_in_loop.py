@@ -90,6 +90,40 @@ def test_repeated_awaits_include_comprehensions_and_async_iteration(body: str) -
     assert len(_check(body)) == 1
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "async with asyncio.TaskGroup() as group:\n    for item in items:\n        group.create_task(store.record_login(item))",
+        "async with asyncio.TaskGroup() as group:\n    tasks = [group.create_task(store.get_by_email(item)) for item in items]",
+        "async with asyncio.TaskGroup() as group:\n    tasks = []\n    for item in items:\n        tasks.append(group.create_task(store.record_login(item)))",
+        "tasks = [asyncio.create_task(store.get_by_email(item)) for item in items]",
+        "for item in items:\n    asyncio.create_task(coro=store.record_login(item))",
+    ],
+    ids=[
+        "task-group-loop-write",
+        "task-group-comp-read",
+        "task-group-append-write",
+        "create-task-comp-read",
+        "create-task-kwarg-write",
+    ],
+)
+def test_task_group_and_create_task_fanout_are_reported(body: str) -> None:
+    assert len(_check(body)) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "async with other_group() as group:\n    for item in items:\n        group.create_task(store.record_login(item))",
+        "from other import asyncio\nasync with asyncio.TaskGroup() as group:\n    for item in items:\n        group.create_task(store.record_login(item))",
+        "from other import asyncio\ntasks = [asyncio.create_task(store.get_by_email(item)) for item in items]",
+    ],
+    ids=["non-task-group", "shadowed-task-group", "shadowed-create-task"],
+)
+def test_unproven_task_schedulers_are_skipped(body: str) -> None:
+    assert _check(body) == []
+
+
 def test_imported_gather_alias_has_stdlib_provenance() -> None:
     body = "await fan_out(*(store.get_by_email(item) for item in items))"
 
