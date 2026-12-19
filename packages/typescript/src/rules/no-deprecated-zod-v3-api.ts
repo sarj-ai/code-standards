@@ -1,40 +1,59 @@
 /** @fileoverview no-deprecated-zod-v3-api — report deprecated Zod v3 chained APIs replaced by Zod v4 native idioms. */
 
+import type { FixFn as ReportFix } from "@oxlint/plugins";
+
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
-import { zodFactory, zodSchemaChain, type ZodMethod } from "./_zod-schema.js";
+import { zodFactory, zodSchemaChain, type ZodMethod, type ZodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-deprecated-zod-v3-api";
 
-const STRING_FORMAT_REPLACEMENTS: Readonly<Record<string, string>> = {
-  email: "z.email()",
-  url: "z.url()",
-  uuid: "z.uuid()",
-  datetime: "z.iso.datetime()",
-};
+const STRING_FORMAT_TARGETS: ReadonlyMap<string, string> = new Map([
+  ["email", "email"],
+  ["url", "url"],
+  ["uuid", "uuid"],
+  ["guid", "guid"],
+  ["ulid", "ulid"],
+  ["nanoid", "nanoid"],
+  ["cuid", "cuid"],
+  ["cuid2", "cuid2"],
+  ["jwt", "jwt"],
+  ["base64", "base64"],
+  ["base64url", "base64url"],
+  ["datetime", "iso.datetime"],
+  ["date", "iso.date"],
+  ["time", "iso.time"],
+  ["duration", "iso.duration"],
+]);
 
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const NONEMPTY_FACTORIES: ReadonlySet<string> = new Set(["array", "string"]);
-const OBJECT_METHOD_REPLACEMENTS: Readonly<Record<string, string>> = {
-  strict: "z.strictObject(...)",
-  passthrough: "z.looseObject(...)",
-  merge: ".extend(other.shape)",
-};
+const OBJECT_METHOD_REPLACEMENTS: ReadonlyMap<string, string> = new Map([
+  ["strict", "z.strictObject(...)"],
+  ["passthrough", "z.looseObject(...)"],
+  ["merge", ".extend(other.shape)"],
+]);
+const OBJECT_MODE_FACTORIES: ReadonlyMap<string, string> = new Map([
+  ["strict", "strictObject"],
+  ["passthrough", "looseObject"],
+]);
 
 export default defineRule({
   meta: {
     type: "suggestion",
+    fixable: "code",
     docs: {
-      description: "Use Zod v4 native top-level formats, object factories, `.min(1)`, and `error` instead of deprecated Zod v3 APIs.",
+      description: "Use Zod v4 native top-level formats, `z.int()`, object factories, `.min(1)`, and `error` instead of deprecated Zod v3 APIs.",
       url: docsUrl(NAME),
     },
     schema: [],
     messages: {
       deprecatedFormat: "Use Zod v4 native `{{replacement}}` instead of deprecated `z.string().{{method}}()`.",
+      deprecatedNumberInt: "Use Zod v4 native `z.int()` instead of deprecated `z.number().int()`.",
       deprecatedObjectMethod: "Use Zod v4 `{{replacement}}` instead of deprecated `.{{method}}()` on a Zod object schema.",
       deprecatedNonempty: "Use `.min(1)` instead of deprecated `.nonempty()` in Zod v4.",
       deprecatedErrorMap: "Use the Zod v4 `error` option instead of deprecated `errorMap`.",
@@ -67,8 +86,14 @@ export default defineRule({
 
 interface PendingReport {
   readonly node: Node;
-  readonly messageId: "deprecatedFormat" | "deprecatedObjectMethod" | "deprecatedNonempty" | "deprecatedErrorMap";
+  readonly messageId:
+    | "deprecatedFormat"
+    | "deprecatedNumberInt"
+    | "deprecatedObjectMethod"
+    | "deprecatedNonempty"
+    | "deprecatedErrorMap";
   readonly data?: Readonly<Record<string, string>>;
+  readonly fix?: ReportFix;
 }
 
 function inspectZodCall(
@@ -87,38 +112,147 @@ function inspectZodCall(
   const lastMethod = chain.methods.at(-1);
   if (lastMethod === undefined || lastMethod.call !== call) return;
   reportErrorMapOption(call, reportedNodes, emit);
-  reportDeprecatedMethod(chain.factory, lastMethod, reportedNodes, emit);
+  reportDeprecatedMethod(chain, lastMethod, source, reportedNodes, emit);
 }
 
 function reportDeprecatedMethod(
-  factory: string,
+  chain: ZodSchemaChain,
   method: ZodMethod,
+  source: Readonly<SourceCode>,
   reportedNodes: Set<Node>,
   emit: (report: PendingReport) => void,
 ): void {
   if (reportedNodes.has(method.call)) return;
-  if (factory === "string" && method.name in STRING_FORMAT_REPLACEMENTS) {
+  const formatTarget = chain.factory === "string" ? STRING_FORMAT_TARGETS.get(method.name) : undefined;
+  if (formatTarget !== undefined) {
     reportedNodes.add(method.call);
-    emit({
-      node: method.call,
-      messageId: "deprecatedFormat",
-      data: { method: method.name, replacement: STRING_FORMAT_REPLACEMENTS[method.name]! },
-    });
+    const fix = fixDirectFactoryReplacement(chain, method.call, formatTarget, source);
+    emit(
+      withFix(
+        {
+          node: method.call,
+          messageId: "deprecatedFormat",
+          data: { method: method.name, replacement: `z.${formatTarget}()` },
+        },
+        fix,
+      ),
+    );
     return;
   }
-  if (OBJECT_FACTORIES.has(factory) && method.name in OBJECT_METHOD_REPLACEMENTS) {
+  if (chain.factory === "number" && method.name === "int") {
     reportedNodes.add(method.call);
-    emit({
-      node: method.call,
-      messageId: "deprecatedObjectMethod",
-      data: { method: method.name, replacement: OBJECT_METHOD_REPLACEMENTS[method.name]! },
-    });
+    const fix = fixDirectFactoryReplacement(chain, method.call, "int", source);
+    emit(withFix({ node: method.call, messageId: "deprecatedNumberInt" }, fix));
     return;
   }
-  if (NONEMPTY_FACTORIES.has(factory) && method.name === "nonempty") {
+  const objectReplacement = OBJECT_FACTORIES.has(chain.factory)
+    ? OBJECT_METHOD_REPLACEMENTS.get(method.name)
+    : undefined;
+  if (objectReplacement !== undefined) {
     reportedNodes.add(method.call);
-    emit({ node: method.call, messageId: "deprecatedNonempty" });
+    const fix = fixObjectModeModifier(chain, method, source);
+    emit(
+      withFix(
+        {
+          node: method.call,
+          messageId: "deprecatedObjectMethod",
+          data: { method: method.name, replacement: objectReplacement },
+        },
+        fix,
+      ),
+    );
+    return;
   }
+  if (NONEMPTY_FACTORIES.has(chain.factory) && method.name === "nonempty") {
+    reportedNodes.add(method.call);
+    const fix = fixStringNonempty(chain, method.call, source);
+    emit(withFix({ node: method.call, messageId: "deprecatedNonempty" }, fix));
+  }
+}
+
+function withFix(report: PendingReport, fix: ReportFix | undefined): PendingReport {
+  return fix === undefined ? report : { ...report, fix };
+}
+
+function fixDirectFactoryReplacement(
+  chain: ZodSchemaChain,
+  call: ESTree.CallExpression,
+  target: string,
+  source: Readonly<SourceCode>,
+): ReportFix | undefined {
+  if (chain.methods.length !== 1 || chain.base.arguments.length !== 0) return undefined;
+  const member = zodNamespaceMember(chain.base);
+  if (member === null || source.getCommentsInside(call).length !== 0) return undefined;
+  const argsText = callArgumentsSource(call, source);
+  if (argsText === null) return undefined;
+  const namespace = source.getText(member.object);
+  return (fixer) => fixer.replaceText(call, `${namespace}.${target}(${argsText})`);
+}
+
+function fixObjectModeModifier(
+  chain: ZodSchemaChain,
+  method: ZodMethod,
+  source: Readonly<SourceCode>,
+): ReportFix | undefined {
+  const replacementFactory = OBJECT_MODE_FACTORIES.get(method.name);
+  if (
+    chain.factory !== "object" ||
+    replacementFactory === undefined ||
+    chain.methods.length !== 1 ||
+    method.call.arguments.length !== 0
+  ) {
+    return undefined;
+  }
+  const member = zodNamespaceMember(chain.base);
+  if (
+    member === null ||
+    source.getCommentsInside(method.call).length !== source.getCommentsInside(chain.base).length
+  ) {
+    return undefined;
+  }
+  return (fixer) => [
+    fixer.replaceText(member.property, replacementFactory),
+    fixer.removeRange([chain.base.range[1], method.call.range[1]]),
+  ];
+}
+
+function fixStringNonempty(
+  chain: ZodSchemaChain,
+  call: ESTree.CallExpression,
+  source: Readonly<SourceCode>,
+): ReportFix | undefined {
+  if (
+    chain.factory !== "string" ||
+    call.arguments.length > 1 ||
+    call.arguments[0]?.type === "SpreadElement"
+  ) {
+    return undefined;
+  }
+  const callee = unwrapExpression(call.callee);
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.optional ||
+    source.getCommentsInside(call).length !== source.getCommentsInside(callee.object).length
+  ) {
+    return undefined;
+  }
+  const argsText = callArgumentsSource(call, source);
+  if (argsText === null) return undefined;
+  const replacement = argsText.trim() === "" ? "min(1)" : `min(1, ${argsText})`;
+  return (fixer) => fixer.replaceTextRange([callee.property.range[0], call.range[1]], replacement);
+}
+
+function zodNamespaceMember(base: ESTree.CallExpression): ESTree.MemberExpression | null {
+  const callee = unwrapExpression(base.callee);
+  return callee.type === "MemberExpression" && !callee.computed && !callee.optional ? callee : null;
+}
+
+function callArgumentsSource(call: ESTree.CallExpression, source: Readonly<SourceCode>): string | null {
+  if (call.arguments.length === 0) return "";
+  const openParen = source.getTokenAfter(call.callee);
+  if (openParen?.value !== "(") return null;
+  return source.text.slice(openParen.range[1], call.range[1] - 1);
 }
 
 function reportErrorMapOption(

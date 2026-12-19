@@ -23,10 +23,10 @@ const ruleId = "no-location-assign-relative-destination";
 const NextDiagnosticLabelSchema = z.object({
   label: z.string().nullish(),
   span: z.object({
-    offset: z.number().int().nonnegative(),
-    length: z.number().int().nonnegative(),
-    line: z.number().int().nonnegative().optional(),
-    column: z.number().int().nonnegative().optional(),
+    offset: z.int().nonnegative(),
+    length: z.int().nonnegative(),
+    line: z.int().nonnegative().optional(),
+    column: z.int().nonnegative().optional(),
   }),
 });
 
