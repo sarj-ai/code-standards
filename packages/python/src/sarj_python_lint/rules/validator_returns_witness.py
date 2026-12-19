@@ -119,7 +119,7 @@ class ValidatorReturnsWitness(ProjectRule):
     id = "validator-returns-witness"
     code = "SARJ798"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Return a refined witness type from a validator instead of discarding its result and passing the raw value on.",
         rationale=(
             "When a validator raises on invalid input and returns True, None, or the same raw primitive, or when a "
@@ -460,7 +460,7 @@ def _check_call_site(
             call.col_offset + 1,
             ValidatorReturnsWitness.code,
             _MESSAGE,
-            Severity.WARNING,
+            Severity.ERROR,
         )
     return None
 
