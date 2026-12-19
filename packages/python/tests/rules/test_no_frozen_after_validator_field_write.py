@@ -124,6 +124,87 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
             1,
             id="frozen-class-argument",
         ),
+        pytest.param(
+            """
+            from pydantic import model_validator
+            from pydantic_settings import BaseSettings, SettingsConfigDict
+            class Settings(BaseSettings):
+                model_config = SettingsConfigDict(frozen=True)
+                value: int
+                @model_validator(mode="after")
+                def normalize(self):
+                    self.value = abs(self.value)
+                    return self
+            """,
+            "value",
+            1,
+            id="base-settings-frozen",
+        ),
+        pytest.param(
+            """
+            from pydantic import BaseModel, ConfigDict
+            from pydantic.functional_validators import model_validator
+            _FROZEN = ConfigDict(frozen=True)
+            class Model(BaseModel):
+                model_config = _FROZEN
+                value: int
+                @model_validator(mode="after")
+                def normalize(self):
+                    self.value = abs(self.value)
+                    return self
+            """,
+            "value",
+            1,
+            id="module-config-constant-and-functional-validators-import",
+        ),
+        pytest.param(
+            """
+            from pydantic import BaseModel, ConfigDict, model_validator
+            _BASE = ConfigDict(extra="forbid")
+            class Model(BaseModel):
+                model_config = _BASE | {"frozen": True}
+                value: int
+                @model_validator(mode="after")
+                def normalize(self):
+                    del self.value
+                    return self
+            """,
+            "value",
+            1,
+            id="dict-union-config-and-delete-target",
+        ),
+        pytest.param(
+            """
+            from pydantic import BaseModel, ConfigDict, model_validator
+            class Model(BaseModel):
+                model_config = ConfigDict(frozen=True)
+                value: int
+                @model_validator(mode="after")
+                def normalize(self):
+                    for self.value in (1, 2):
+                        pass
+                    return self
+            """,
+            "value",
+            1,
+            id="for-loop-target-assignment",
+        ),
+        pytest.param(
+            """
+            from pydantic import BaseModel, ConfigDict, model_validator
+            class Model(BaseModel):
+                model_config = ConfigDict(frozen=True)
+                value: int
+                @model_validator(mode="after")
+                def normalize(self):
+                    with open_ctx() as self.value:
+                        pass
+                    return self
+            """,
+            "value",
+            1,
+            id="with-statement-target-assignment",
+        ),
     ],
 )
 def test_reports_declared_field_writes_in_frozen_after_validators(source: str, field: str, count: int) -> None:
@@ -285,6 +366,29 @@ def test_reports_declared_field_writes_in_frozen_after_validators(source: str, f
         def model_validator(*args, **kwargs): return lambda value: value
         class Model(BaseModel):
             model_config = ConfigDict(frozen=True)
+            value: int
+            @model_validator(mode="after")
+            def validate(self):
+                self.value = 1
+                return self
+        """,
+        """
+        from pydantic import BaseModel, ConfigDict, model_validator
+        _FROZEN = ConfigDict(frozen=True)
+        class Model(BaseModel):
+            model_config = _FROZEN | {"frozen": False}
+            value: int
+            @model_validator(mode="after")
+            def validate(self):
+                self.value = 1
+                return self
+        """,
+        """
+        from pydantic import BaseModel, ConfigDict, model_validator
+        _FROZEN = ConfigDict(frozen=True)
+        _FROZEN["frozen"] = False
+        class Model(BaseModel):
+            model_config = _FROZEN
             value: int
             @model_validator(mode="after")
             def validate(self):

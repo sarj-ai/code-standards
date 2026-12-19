@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from typing import TYPE_CHECKING, final, override
 
@@ -13,10 +11,18 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._pydantic_field_contract import direct_models, has_alias_validation_options, unique_members
+from sarj_python_lint.rules._pydantic_field_contract import (
+    SETTINGS_CONFIG_SOURCES,
+    direct_models,
+    has_alias_validation_options,
+    immutable_module_configs,
+    unique_members,
+)
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -73,19 +79,22 @@ class NoConflictingPydanticAliasValidation(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if not all(flag in context.symbol_source for flag in _FLAGS):
             return []
-        models = direct_models(context)
+        models = direct_models(context, include_settings=True)
         if not models or not has_alias_validation_options(context):
             return []
+        module_configs = immutable_module_configs(context)
         diagnostics: list[Diagnostic] = []
         for model in models:
             if "model_config" not in unique_members(model):
                 continue
             for member in model.body:
                 value = _config_value(member)
-                options = _literal_options(value, context)
-                if options is None or not all(_is_false(options.get(flag)) for flag in _FLAGS):
-                    continue
-                if context.suppressions.is_suppressed(member.lineno, self.code):
+                options = _literal_options(value, context, module_configs, frozenset())
+                if (
+                    options is None
+                    or not all(_is_false(options.get(flag)) for flag in _FLAGS)
+                    or context.suppressions.is_suppressed(member.lineno, self.code)
+                ):
                     continue
                 diagnostics.append(
                     Diagnostic(
@@ -111,26 +120,47 @@ def _config_value(node: ast.stmt) -> ast.expr | None:
             return None
 
 
-def _literal_options(node: ast.expr | None, context: PythonFileContext) -> dict[str, ast.expr] | None:
-    pairs: list[tuple[str, ast.expr]] = []
+def _literal_options(
+    node: ast.expr | None,
+    context: PythonFileContext,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> dict[str, ast.expr] | None:
     match node:
+        case ast.Name(id=name) if name in module_configs and name not in seen:
+            return _literal_options(module_configs[name], context, module_configs, seen | {name})
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            left_opts = _literal_options(left, context, module_configs, seen)
+            right_opts = _literal_options(right, context, module_configs, seen)
+            if left_opts is None or right_opts is None:
+                return None
+            return {**left_opts, **right_opts}
         case ast.Call(func=func, args=[], keywords=keywords) if context.imports.resolves(
             func, sources=_CONFIG_SOURCES, symbol="ConfigDict"
-        ):
-            for keyword in keywords:
-                if keyword.arg is None:
-                    return None
-                pairs.append((keyword.arg, keyword.value))
+        ) or context.module_imports.resolves(func, sources=SETTINGS_CONFIG_SOURCES, symbol="SettingsConfigDict"):
+            return _call_options(keywords)
         case ast.Dict(keys=keys, values=values):
-            for key, value in zip(keys, values, strict=True):
-                if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-                    return None
-                pairs.append((key.value, value))
+            return _dict_options(keys, values)
         case _:
             return None
-    if len({name for name, _value in pairs}) != len(pairs):
-        return None
-    return dict(pairs)
+
+
+def _call_options(keywords: Sequence[ast.keyword]) -> dict[str, ast.expr] | None:
+    options: dict[str, ast.expr] = {}
+    for keyword in keywords:
+        if keyword.arg is None or keyword.arg in options:
+            return None
+        options[keyword.arg] = keyword.value
+    return options
+
+
+def _dict_options(keys: Sequence[ast.expr | None], values: Sequence[ast.expr]) -> dict[str, ast.expr] | None:
+    options: dict[str, ast.expr] = {}
+    for key, value in zip(keys, values, strict=True):
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str) or key.value in options:
+            return None
+        options[key.value] = value
+    return options
 
 
 def _is_false(node: ast.expr | None) -> bool:

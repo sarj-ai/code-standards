@@ -106,3 +106,60 @@ def test_version_boundary(tmp_path: Path, dependency: str) -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(NoConflictingPydanticAliasValidation, analyze)
+
+
+@pytest.mark.parametrize(
+    ("source", "count"),
+    [
+        pytest.param(
+            "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+            "class Settings(BaseSettings):\n"
+            "    model_config = SettingsConfigDict(validate_by_alias=False, validate_by_name=False)\n"
+            "    value: int\n",
+            1,
+            id="base-settings-config-dict",
+        ),
+        pytest.param(
+            "from pydantic import BaseModel, ConfigDict\n"
+            "_CFG = ConfigDict(validate_by_alias=False, validate_by_name=False)\n"
+            "class Model(BaseModel):\n"
+            "    model_config = _CFG\n"
+            "    value: int\n",
+            1,
+            id="module-config-constant",
+        ),
+        pytest.param(
+            "from pydantic import BaseModel, ConfigDict\n"
+            "_BASE = ConfigDict(validate_by_alias=False)\n"
+            "class Model(BaseModel):\n"
+            '    model_config = _BASE | {"validate_by_name": False}\n'
+            "    value: int\n",
+            1,
+            id="module-config-union-disabled",
+        ),
+        pytest.param(
+            "from pydantic import BaseModel, ConfigDict\n"
+            "_BASE = ConfigDict(validate_by_alias=False, validate_by_name=False)\n"
+            "class Model(BaseModel):\n"
+            '    model_config = _BASE | {"validate_by_name": True}\n'
+            "    value: int\n",
+            0,
+            id="module-config-union-reenabled",
+        ),
+        pytest.param(
+            "from pydantic import BaseModel, ConfigDict\n"
+            "_CFG = ConfigDict(validate_by_alias=False, validate_by_name=False)\n"
+            '_CFG["validate_by_name"] = True\n'
+            "class Model(BaseModel):\n"
+            "    model_config = _CFG\n"
+            "    value: int\n",
+            0,
+            id="mutated-module-config-constant",
+        ),
+    ],
+)
+def test_settings_and_module_config_resolution(tmp_path: Path, source: str, count: int) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname="example"\nversion="0.1"\ndependencies=["pydantic>=2.11"]\n'
+    )
+    assert len(NoConflictingPydanticAliasValidation().check(tmp_path / "models.py", source)) == count
