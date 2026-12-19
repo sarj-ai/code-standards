@@ -18,5 +18,6 @@ ruleTester().run("prefer-zod-array-parse", rule, {
     { name: "preceding code can change the factory", code: "import { z } from 'zod'; z.array = customFactory; const values = ['a'].map(value => z.string().parse(value));", errors: [{ messageId: "batchParse" }], output: null },
     { name: "other imports can affect array behavior", code: "import './array-runtime.js'; import { z } from 'zod'; const values = ['a'].map(value => z.string().parse(value));", errors: [{ messageId: "batchParse" }], output: null },
     { name: "Zod 4 standalone parse", code: "import { parse, string } from 'zod/v4'; const S = string(); const values = rows.map(value => parse(S, value));", errors: [{ messageId: "batchParse" }] },
+    { name: "Array.from with Zod parse mapper", code: "import { z } from 'zod'; const ItemSchema = z.object({ name: z.string() }); export const load = (rows: Iterable<unknown>) => Array.from(rows, (row) => ItemSchema.parse(row));", errors: [{ messageId: "batchParse" }] },
   ],
 });
