@@ -28,6 +28,7 @@ from sarj_sql_lint.rules._constraint_analysis import (
     alter_table,
     consume,
     drop_table,
+    embedded_alter_tokens,
     fresh_create_table,
     identifier,
     migration_section_lines,
@@ -178,7 +179,7 @@ class AddConstraintRequiresNotValid(Rule):
             if consume(tokens, 0, "DO"):
                 in_do_body = True
             if altered is None and in_do_body:
-                altered = alter_table(_embedded_alter_tokens(tokens))
+                altered = alter_table(embedded_alter_tokens(tokens))
             if consume(tokens, 0, "END"):
                 in_do_body = in_do_body and len(tokens) > 1 and tokens[1].text.upper() in {"IF", "LOOP", "CASE"}
             if altered is not None:
@@ -191,23 +192,6 @@ class AddConstraintRequiresNotValid(Rule):
 def _may_add_constraint(source: str) -> bool:
     upper = source.upper()
     return "ALTER" in upper and "ADD" in upper and ("CHECK" in upper or "FOREIGN" in upper)
-
-
-def _embedded_alter_tokens(tokens: list[Token]) -> list[Token]:
-    depth = 0
-    for index, token in enumerate(tokens):
-        if token.text == "(":
-            depth += 1
-        elif token.text == ")":
-            depth -= 1
-        elif (
-            depth == 0
-            and index >= 1
-            and sequence(tokens, index, ("ALTER", "TABLE"))
-            and tokens[index - 1].text.upper() in {"BEGIN", "THEN", "ELSE", "LOOP"}
-        ):
-            return tokens[index:]
-    return []
 
 
 def _update_fresh_table_proof(tokens: Sequence[Token], fresh_tables: set[TableKey]) -> None:

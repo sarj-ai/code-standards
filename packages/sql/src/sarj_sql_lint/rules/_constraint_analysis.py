@@ -124,6 +124,23 @@ def alter_table(tokens: Sequence[Token]) -> tuple[TableKey, list[list[Token]], b
     )
 
 
+def embedded_alter_tokens(tokens: list[Token]) -> list[Token]:
+    depth = 0
+    for index, token in enumerate(tokens):
+        if token.text == "(":
+            depth += 1
+        elif token.text == ")":
+            depth -= 1
+        elif (
+            depth == 0
+            and index >= 1
+            and sequence(tokens, index, ("ALTER", "TABLE"))
+            and tokens[index - 1].text.upper() in {"BEGIN", "THEN", "ELSE", "LOOP"}
+        ):
+            return tokens[index:]
+    return []
+
+
 def drop_table(tokens: Sequence[Token]) -> TableKey | None:
     if not sequence(tokens, 0, ("DROP", "TABLE")):
         return None
