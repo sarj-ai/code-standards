@@ -92,6 +92,16 @@ _FAN_OUT_READ = (
         "    return await asyncio.gather(*(store.get(profile_id) for profile_id in profile_ids))\n"
     )
 )
+_TASK_GROUP_READ = (
+    "import asyncio\n\n"
+    + _READ_STORE
+    + (
+        "\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n"
+        "    async with asyncio.TaskGroup() as group:\n"
+        "        tasks = [group.create_task(store.get(profile_id)) for profile_id in profile_ids]\n"
+        "    return [task.result() for task in tasks]\n"
+    )
+)
 _BULK_READ = _READ_STORE + (
     "    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n"
     "async def load(store: AgentProfileStore, profile_ids: list[str]):\n"
@@ -120,7 +130,7 @@ class NoSingletonStoreCallInLoop(ProjectRule):
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks directly awaited calls in for and async for bodies, awaited comprehension elements, and raw comprehension elements unpacked into import-proven asyncio.gather. Comprehensions require a single generator without filters.",
+            "Checks directly awaited calls in for and async for bodies, awaited comprehension elements, raw comprehension elements unpacked into import-proven asyncio.gather, and calls scheduled inside loops or comprehensions via import-proven asyncio.create_task or an enclosing asyncio.TaskGroup's create_task. Comprehensions require a single generator without filters.",
             "Receivers resolve to typed parameters or constructor-injected attributes on first-party Store or Repository contracts. The method and any bases that can declare a bulk peer must be visible in the declaring module. A bulk-style name or collection parameter can already indicate a bulk operation.",
             "Known bulk member names include a plural, a many or batch suffix, a bulk prefix, a by_ids suffix, and many after the leading verb. Loops with a per-item try, an early exit, an else clause, or a visible loop-carried call argument are excluded.",
             "Literal containers, constant ranges, enum-style class names, uppercase names, and stable locals bound to such expressions are treated as bounded. Known mutations of a local literal can invalidate that evidence.",
@@ -152,6 +162,24 @@ class NoSingletonStoreCallInLoop(ProjectRule):
                 files={"app/profiles.py": _FAN_OUT_READ},
                 focus_path="app/profiles.py",
                 expected_count=1,
+                public=True,
+            ),
+            "task-group-store-read": RuleExample(
+                scenario="task-group-read",
+                title="Schedule a singleton read per profile in a TaskGroup",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/profiles.py": _TASK_GROUP_READ},
+                focus_path="app/profiles.py",
+                expected_count=1,
+                public=True,
+            ),
+            "task-group-bulk-read": RuleExample(
+                scenario="task-group-read",
+                title="Read the profiles in one bulk call instead of TaskGroup fan-out",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/profiles.py": _BULK_READ},
+                focus_path="app/profiles.py",
+                expected_count=0,
                 public=True,
             ),
             "bulk-store-read": RuleExample(
@@ -234,7 +262,7 @@ def _repeated_calls(
     node: ast.For | ast.AsyncFor | ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp, owners: StoreOwners
 ) -> Iterator[_RepeatedCall]:
     if isinstance(node, ast.For | ast.AsyncFor):
-        yield from _loop_calls(node, owners.context)
+        yield from _loop_calls(node, owners)
         return
     if len(node.generators) != 1 or node.generators[0].ifs:
         return
@@ -244,6 +272,8 @@ def _repeated_calls(
         yield _RepeatedCall(element.value, generator.target, generator.iter, effect_only_or_collected=True)
     elif isinstance(element, ast.Call) and _is_gather_argument(node, owners):
         yield _RepeatedCall(element, generator.target, generator.iter, effect_only_or_collected=True)
+    elif isinstance(element, ast.Call) and (scheduled := _scheduled_store_call(element, owners)) is not None:
+        yield _RepeatedCall(scheduled, generator.target, generator.iter, effect_only_or_collected=True)
 
 
 def _is_gather_argument(comprehension: ast.AST, owners: StoreOwners) -> bool:
@@ -258,9 +288,52 @@ def _is_gather_argument(comprehension: ast.AST, owners: StoreOwners) -> bool:
     )
 
 
-def _loop_calls(loop: ast.For | ast.AsyncFor, context: PythonFileContext) -> Iterator[_RepeatedCall]:
+def _scheduled_store_call(call: ast.Call, owners: StoreOwners) -> ast.Call | None:
+    if not _is_task_scheduler(call, owners):
+        return None
+    if call.args:
+        first = call.args[0]
+        return first if isinstance(first, ast.Call) else None
+    for keyword in call.keywords:
+        if keyword.arg == "coro" and isinstance(keyword.value, ast.Call):
+            return keyword.value
+    return None
+
+
+def _is_task_scheduler(call: ast.Call, owners: StoreOwners) -> bool:
+    if owners.provenance.runtime_import_name(call.func) == "asyncio.create_task":
+        return True
+    return (
+        isinstance(call.func, ast.Attribute)
+        and call.func.attr == "create_task"
+        and isinstance(call.func.value, ast.Name)
+        and _is_task_group_binding(call.func.value.id, call, owners)
+    )
+
+
+def _is_task_group_binding(name: str, origin: ast.AST, owners: StoreOwners) -> bool:
+    if name in owners.provenance.mutated:
+        return False
+    current = owners.context.parents.get(origin)
+    while current is not None and not isinstance(
+        current, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
+    ):
+        if isinstance(current, ast.AsyncWith) and any(
+            isinstance(item.optional_vars, ast.Name)
+            and item.optional_vars.id == name
+            and isinstance(item.context_expr, ast.Call)
+            and owners.provenance.runtime_import_name(item.context_expr.func) == "asyncio.TaskGroup"
+            for item in current.items
+        ):
+            return True
+        current = owners.context.parents.get(current)
+    return False
+
+
+def _loop_calls(loop: ast.For | ast.AsyncFor, owners: StoreOwners) -> Iterator[_RepeatedCall]:
     if loop.orelse or any(isinstance(node, ast.Break | ast.Return | ast.Raise) for node in direct_nodes(loop)):
         return
+    context = owners.context
     pending: list[ast.AST] = list(loop.body)
     while pending:
         child = pending.pop()
@@ -289,7 +362,27 @@ def _loop_calls(loop: ast.For | ast.AsyncFor, context: PythonFileContext) -> Ite
                 effect_only_or_collected=isinstance(context.parents.get(child), ast.Expr),
                 loop=loop,
             )
+        elif isinstance(child, ast.Call) and (scheduled := _scheduled_store_call(child, owners)) is not None:
+            yield _RepeatedCall(
+                scheduled,
+                loop.target,
+                loop.iter,
+                effect_only_or_collected=_is_collected_or_discarded(context.parents.get(child), child),
+                loop=loop,
+            )
+            continue
         pending.extend(ast.iter_child_nodes(child))
+
+
+def _is_collected_or_discarded(parent: ast.AST | None, call: ast.Call) -> bool:
+    if isinstance(parent, ast.Expr):
+        return True
+    return (
+        isinstance(parent, ast.Call)
+        and isinstance(parent.func, ast.Attribute)
+        and parent.func.attr == "append"
+        and call in parent.args
+    )
 
 
 def _declares_singleton(owners: StoreOwners, declaration: ast.ClassDef, imports: ImportIndex, name: str) -> bool:
