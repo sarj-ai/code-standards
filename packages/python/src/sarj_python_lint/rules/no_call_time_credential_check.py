@@ -60,7 +60,7 @@ class NoCallTimeCredentialCheck(Rule):
     id = "no-call-time-credential-check"
     code = "SARJ595"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Validate a credential on the settings model or accept an authenticated client instead of checking it for absence at call time.",
         rationale="A settings secret checked for absence inside a request path lets a misconfigured deployment start and pass health checks, then fail on the first user request instead of at startup.",
         remediation="Declare the field required (or validate it with a model validator) on the settings model, or build the authenticated client once in a factory and inject it.",
@@ -70,6 +70,7 @@ class NoCallTimeCredentialCheck(Rule):
             "Reports an `if` in a function of a non-test, non-generated module whose test is `not X`, `X is None` or `X == None` (a walrus counts), or an `or` of such tests, and whose body directly returns or raises. A zero-argument method call on X, such as `X.strip()` or `X.get_secret_value()`, is checked as X. X is an attribute chain with a segment before the last containing `settings` (any case) and a last attribute ending in `api_key`, `token` or `secret`, or a local bound in the function to such a chain. Names alone decide; field types are not resolved.",
             "Pydantic validators and methods of classes that derive from pydantic BaseModel or pydantic-settings BaseSettings, directly or through a first-party base, are skipped.",
             "Client factories are skipped: the secret, or a local derived from it, is passed to a call whose callee name starts with an uppercase letter or is `cls`, and that call's result is returned, assigned to a returned local, or stored on an attribute or subscript.",
+            "Optional-feature builders are skipped: the guard returns `None` (without raising) and the function constructs and returns an object whose callee name starts with an uppercase letter or is `cls`.",
         ),
         examples={
             "call-time-check": RuleExample(
@@ -116,6 +117,7 @@ class NoCallTimeCredentialCheck(Rule):
                 or context.suppressions.is_suppressed(statement.lineno, self.code)
                 or scopes.validated(function)
                 or scopes.factory(function, secret)
+                or scopes.optional_builder(function, statement)
             ):
                 continue
             findings.append(
@@ -124,7 +126,7 @@ class NoCallTimeCredentialCheck(Rule):
                     line=statement.test.lineno,
                     col=statement.test.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=f"credential `{ast.unparse(secret.chain)}` is checked for absence at call time; validate it on the settings model or accept an authenticated client",
                 )
             )
@@ -240,6 +242,17 @@ class _Scopes:
             )
             and _kept(self.context.parents.get(call), call, self._returned[function])
             for call in self._calls[function]
+        )
+
+    def optional_builder(self, function: _Function, statement: ast.If) -> bool:
+        if any(isinstance(item, ast.Raise) for item in statement.body) or not any(
+            isinstance(item, ast.Return)
+            and (item.value is None or (isinstance(item.value, ast.Constant) and item.value.value is None))
+            for item in statement.body
+        ):
+            return False
+        return any(
+            _kept(self.context.parents.get(call), call, self._returned[function]) for call in self._calls[function]
         )
 
 
