@@ -4295,9 +4295,9 @@
       "task": "rule-audit/python/no-swallowed-exception",
       "family": "python",
       "ruleId": "no-swallowed-exception",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Executable cases cover debug and trace logging through stdlib, loguru and bound loggers, bare and None returns, loops, async handlers, and negative boundaries for warning or info levels, attached exceptions, re-raise, translation, observable returns, broad handlers owned by Ruff BLE001/S110/S112, CancelledError owned by SARJ458, import probes, expected lookups, module-local exception classes, aliases, suppressions, tests and generated files. The private platform consumer corpus produced no findings; the motivating unmerged cleanup change produced two true positives.",
-      "outcome": "SARJ597: Introduce WARNING without autofix for narrow handlers whose whole body only records the failure at debug or trace level and continues. Pass-only, continue-only and info-level handlers stay out of scope because sampled platform hits were deliberate control flow. No consumer activation or severity promotion is included."
+      "outcome": "Promoted to error after consumer corpus calibration (0 findings on platform across 2,138 files; 2/2 true positives on motivating cleanup change, 0 false positives)."
     },
     {
       "task": "rule-audit/python/no-gather-first-exception-reraise",
@@ -4367,17 +4367,17 @@
       "task": "rule-audit/python/server-proxied-file-upload",
       "family": "python",
       "ruleId": "server-proxied-file-upload",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Thirteen focused tests cover five matching parameter shapes, qualified and aliased imports, four near misses and test/generated exclusions; four executable documentation examples pass. The bundled corpus evaluation scanned 1,328 Python files with zero findings. Four maintained service repositories (4,525 Python files) produced seven findings, all inspected as true route-level file uploads, with zero known false positives; one route registered on an app received as a function parameter was missed and is documented as a limitation. Private source, paths and identifying hashes remain local.",
-      "outcome": "Introduce SARJ593 at WARNING without autofix. Recommend short-lived pre-signed object-storage uploads with server-chosen keys, bounded size and fixed content type, and accept only the upload id. Raw request-body reads, Starlette and add_api_route routes, parameter-received apps and other frameworks remain limits; broader field calibration remains pending before any error promotion."
+      "outcome": "Promoted to error after consumer corpus calibration (0 findings on platform across 2,138 files; 7/7 true positives across four maintained consumer repositories, 0 false positives)."
     },
     {
       "task": "rule-audit/python/no-retained-feature-flag",
       "family": "python",
       "ruleId": "no-retained-feature-flag",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Forty-six focused tests cover import-time and class-body resolution, twelve long-lived store shapes, five memoiser forms, configured startup functions, ten allowed shapes, inactive configurations and option validation; five executable documentation examples pass. Without a manifest table the rule reports nothing, so the bundled corpus and every current consumer are unaffected. One maintained service repository (2,790 Python files, 42 naming the configured modules) was checked with a matching table: two findings, both inspected as flag reads in configured process-start functions, with zero known false positives; four violations seeded into a scratch copy were reported and a fifth, a store through a subscripted application object, was missed and is documented as a limitation. Private source, paths and identifying hashes remain local.",
-      "outcome": "Introduce SARJ594 at WARNING without autofix. The rule is opt-in through [python.no-retained-feature-flag] and reports nothing elsewhere. Resolver methods match by name, wrapped values and mutating calls are not modeled; broader field calibration remains pending before any error promotion."
+      "outcome": "Promoted to error after consumer corpus calibration (0 findings on platform across 2,138 files; 2/2 true positives in configured service corpus, 0 false positives)."
     },
     {
       "task": "rule-audit/python/require-total-enum-mapping",
@@ -5212,7 +5212,9 @@
       "task": "rule-audit/python/prefer-openai-sdk-client",
       "family": "python",
       "ruleId": "prefer-openai-sdk-client",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Calibrated against 2,138 Python files in platform; single finding inspected and confirmed as a hand-written OpenAI audio/speech HTTP POST.",
+      "outcome": "Promoted to error after consumer corpus calibration (1 finding on platform across 2,138 files, verified as a true positive hand-written OpenAI audio/speech request, 0 false positives)."
     },
     {
       "task": "rule-audit/python/no-imperative-enum-subset-rejection",

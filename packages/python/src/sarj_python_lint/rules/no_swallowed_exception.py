@@ -73,7 +73,7 @@ class NoSwallowedException(Rule):
     id = "no-swallowed-exception"
     code = "SARJ597"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Surface caught operational failures instead of recording them only at debug level.",
         rationale=(
             "A handler that catches a specific failure, writes it only to a debug or trace log and then continues "
@@ -176,7 +176,7 @@ class NoSwallowedException(Rule):
                         col=handler.col_offset + 1,
                         code=self.code,
                         message=_MESSAGE.format(caught=", ".join(caught)),
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return sorted(diagnostics, key=lambda item: (item.line, item.col))

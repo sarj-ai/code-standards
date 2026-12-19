@@ -58,7 +58,7 @@ class PreferOpenaiSdkClient(Rule):
     id = "prefer-openai-sdk-client"
     code = "SARJ596"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Use the OpenAI SDK client instead of a hand-written OpenAI-shaped HTTP request.",
         rationale="A hand-written request to an OpenAI-compatible endpoint re-implements authentication, retries, timeouts and error mapping that the `openai` client the package already depends on provides, and each copy drifts on its own.",
         remediation="Build an `AsyncOpenAI` or `OpenAI` client with the provider's `base_url` and `max_retries`, pass provider-specific fields through `extra_body`, and call the typed endpoint.",
@@ -115,7 +115,7 @@ class PreferOpenaiSdkClient(Rule):
                 line=call.lineno,
                 col=call.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message="hand-written OpenAI-shaped request; the package already depends on `openai`, so use an `AsyncOpenAI`/`OpenAI` client (base_url, max_retries, extra_body)",
             )
             for call in calls

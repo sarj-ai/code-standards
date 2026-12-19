@@ -39,7 +39,7 @@ def test_documented_examples() -> None:
 def test_route_parameters_that_receive_file_bytes(parameters: str) -> None:
     [finding] = _check(_ROUTER + f"@router.post('/files')\ndef upload({parameters}): ...\n")
 
-    assert (finding.code, finding.line, finding.severity) == ("SARJ593", 5, Severity.WARNING)
+    assert (finding.code, finding.line, finding.severity) == ("SARJ593", 5, Severity.ERROR)
     assert "pre-signed upload URL" in finding.message
 
 

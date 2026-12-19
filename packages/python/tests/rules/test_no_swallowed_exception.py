@@ -80,7 +80,7 @@ def test_documented_examples() -> None:
 )
 def test_debug_only_handlers_warn(tmp_path: Path, source: str) -> None:
     assert [(finding.code, finding.severity) for finding in _findings(tmp_path, source)] == [
-        ("SARJ597", Severity.WARNING)
+        ("SARJ597", Severity.ERROR)
     ]
 
 
