@@ -186,21 +186,29 @@ class NoLiteralFlagArgument(ProjectRule):
             return index.literal
         if len(index.literal) + len(missing) > _FULL_SCAN_THRESHOLD or not all(name.isascii() for name in missing):
             trees = (
-                unit.tree
+                unit_tree
                 for unit in project.source_units
-                if unit.tree is not None and "=" in unit.source and _production(unit.path, unit.source)
+                if "=" in unit.source
+                and unit.path.suffix != ".pyi"
+                and not is_test_path(unit.path)
+                and not is_test_support_path(unit.path)
+                and not project.is_generated_unit(unit)
+                and (unit_tree := unit.tree) is not None
             )
             index.literal = _literal_keywords(trees)
             index.complete = True
             return index.literal
-        pattern = re.compile("|".join(re.escape(name) for name in sorted(missing)))
+        pattern = re.compile(rf"\b(?:{'|'.join(re.escape(name) for name in sorted(missing))})\s*\(")
         trees = (
-            unit.tree
+            unit_tree
             for unit in project.source_units
-            if unit.tree is not None
-            and "=" in unit.source
-            and pattern.search(unit.source) is not None
-            and _production(unit.path, unit.source)
+            if "=" in unit.source
+            and unit.path.suffix != ".pyi"
+            and not is_test_path(unit.path)
+            and not is_test_support_path(unit.path)
+            and pattern.search(unit.prefilter_text) is not None
+            and not project.is_generated_unit(unit)
+            and (unit_tree := unit.tree) is not None
         )
         found = _literal_keywords(trees, names=missing)
         for name in missing:

@@ -356,9 +356,12 @@ class ProducerCorrelations:
 
     def _replaced_records(self) -> Iterator[SymbolRef]:
         for unit in self.project.source_units:
-            if is_test_path(unit.path) or is_test_support_path(unit.path) or unit.tree is None:
-                continue
-            if "model_copy" not in unit.source and "replace" not in unit.source:
+            if (
+                is_test_path(unit.path)
+                or is_test_support_path(unit.path)
+                or ("model_copy" not in unit.source and "replace" not in unit.source)
+                or unit.tree is None
+            ):
                 continue
             context = PythonFileContext(unit.path, unit.source, self._session)
             if not (receivers := _replacement_receivers(context, unit.tree)):

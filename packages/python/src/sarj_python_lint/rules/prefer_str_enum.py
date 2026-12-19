@@ -839,13 +839,14 @@ def _project_non_string_fields(context: PythonFileContext) -> frozenset[str]:
         cache[root] = frozenset(
             name
             for unit in project.source_units
-            if unit.tree is not None
-            and unit.path.is_relative_to(root)
-            and distribution_root(unit.path, facts=facts) == root
+            if unit.path.is_relative_to(root)
+            and "class" in unit.source
             and not is_test_path(unit.path)
+            and distribution_root(unit.path, facts=facts) == root
             and not is_generated(unit.path, unit.source)
+            and (tree := unit.tree) is not None
             for name, _, is_string in _annotated_class_fields(
-                NodeIndex.shared(unit.tree) or NodeIndex(unit.tree), ImportIndex.from_tree(unit.tree)
+                NodeIndex.shared(tree) or NodeIndex(tree), ImportIndex.from_tree(tree)
             )
             if not is_string
         )

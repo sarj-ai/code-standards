@@ -1,5 +1,6 @@
 import ast
 from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING, Final, final, override
 from weakref import WeakKeyDictionary
 
@@ -15,11 +16,11 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._alias_structures import structure
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
-from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
 _MINIMUM_FIELDS: Final = 2
 _MINIMUM_MODULES: Final = 1
+_FULL_RECORD_SCAN_THRESHOLD: Final = 64
 _PYDANTIC_MODELS: Final = frozenset({"pydantic.BaseModel", "pydantic.main.BaseModel"})
 
 
@@ -36,7 +38,13 @@ class _Declaration:
     pydantic: bool
 
 
-_PROJECT_RECORDS: WeakKeyDictionary[ProjectIndexSet, Mapping[str, tuple[_Declaration, ...]]] = WeakKeyDictionary()
+@dataclass(slots=True)
+class _RecordIndex:
+    by_name: dict[str, Mapping[str, tuple[_Declaration, ...]]]
+    complete: Mapping[str, tuple[_Declaration, ...]] | None = None
+
+
+_PROJECT_RECORDS: WeakKeyDictionary[ProjectIndexSet, _RecordIndex] = WeakKeyDictionary()
 
 _ORIGINAL = """\
 import pydantic
@@ -140,10 +148,9 @@ class NoDuplicateRecordClass(ProjectRule):
         ]
         if not local:
             return []
-        records = _project_records(project)
         findings: list[Diagnostic] = []
         for declared, key in local:
-            copies = records.get(key)
+            copies = _record_copies(project, declared.name, key)
             if copies is None or copies[0].module == unit.module:
                 continue
             original = copies[0]
@@ -167,31 +174,79 @@ def _production(context: PythonFileContext) -> bool:
     return not (context.generated or is_test_path(context.path) or is_test_support_path(context.path))
 
 
-def _project_records(project: ProjectIndexSet) -> Mapping[str, tuple[_Declaration, ...]]:
-    if (cached := _PROJECT_RECORDS.get(project)) is not None:
-        return cached
+def _record_copies(project: ProjectIndexSet, name: str, key: str) -> tuple[_Declaration, ...] | None:
+    index = _PROJECT_RECORDS.get(project)
+    if index is None:
+        index = _RecordIndex({})
+        _PROJECT_RECORDS[project] = index
+    if index.complete is not None:
+        return index.complete.get(key)
+    if (by_key := index.by_name.get(name)) is not None:
+        return by_key.get(key)
+    if len(index.by_name) >= _FULL_RECORD_SCAN_THRESHOLD:
+        index.complete = _project_records(project)
+        return index.complete.get(key)
+    built = _project_records_for_name(project, name)
+    index.by_name[name] = built
+    return built.get(key)
+
+
+def _project_records_for_name(project: ProjectIndexSet, name: str) -> Mapping[str, tuple[_Declaration, ...]]:
+    class_pattern = re.compile(rf"^[ \t]*class[ \t]+{re.escape(name)}\b", re.MULTILINE) if name.isascii() else None
     grouped: dict[str, list[_Declaration]] = {}
     for unit in project.source_units:
-        if (
-            unit.tree is None
-            or unit.module is None
-            or is_test_path(unit.path)
-            or is_test_support_path(unit.path)
-            or is_generated(unit.path, unit.source)
-        ):
-            continue
-        imports = ImportIndex.from_tree(unit.tree, module_scope_only=True)
-        for declared in unit.tree.body:
-            if isinstance(declared, ast.ClassDef) and (key := _record_key(declared, imports)) is not None:
-                pydantic = any(imports.resolved_qualified_name(base) in _PYDANTIC_MODELS for base in declared.bases)
-                grouped.setdefault(key, []).append(_Declaration(unit.module, pydantic))
-    built = {
+        if _record_unit_matches(unit, name, class_pattern, project):
+            _collect_unit_records(unit, grouped, name=name)
+    return _multi_module_records(grouped)
+
+
+def _record_unit_matches(
+    unit: SourceUnit, name: str, class_pattern: re.Pattern[str] | None, project: ProjectIndexSet
+) -> bool:
+    if unit.module is None or "class" not in unit.source:
+        return False
+    text = unit.prefilter_text
+    if name not in text or (class_pattern is not None and class_pattern.search(text) is None):
+        return False
+    return not (is_test_path(unit.path) or is_test_support_path(unit.path) or project.is_generated_unit(unit))
+
+
+def _collect_unit_records(unit: SourceUnit, grouped: dict[str, list[_Declaration]], *, name: str | None = None) -> None:
+    if unit.module is None or (tree := unit.tree) is None:
+        return
+    classes = [
+        declared
+        for declared in tree.body
+        if isinstance(declared, ast.ClassDef) and (name is None or declared.name == name)
+    ]
+    if not classes:
+        return
+    imports = ImportIndex.from_tree(tree, module_scope_only=True)
+    for declared in classes:
+        if (key := _record_key(declared, imports)) is not None:
+            pydantic = any(imports.resolved_qualified_name(base) in _PYDANTIC_MODELS for base in declared.bases)
+            grouped.setdefault(key, []).append(_Declaration(unit.module, pydantic))
+
+
+def _multi_module_records(
+    grouped: Mapping[str, Sequence[_Declaration]],
+) -> Mapping[str, tuple[_Declaration, ...]]:
+    return {
         key: tuple(sorted(items, key=lambda item: item.module))
         for key, items in grouped.items()
         if len({item.module for item in items}) > _MINIMUM_MODULES
     }
-    _PROJECT_RECORDS[project] = built
-    return built
+
+
+def _project_records(project: ProjectIndexSet) -> Mapping[str, tuple[_Declaration, ...]]:
+    grouped: dict[str, list[_Declaration]] = {}
+    for unit in project.source_units:
+        if unit.module is None or "class" not in unit.source:
+            continue
+        if is_test_path(unit.path) or is_test_support_path(unit.path) or project.is_generated_unit(unit):
+            continue
+        _collect_unit_records(unit, grouped)
+    return _multi_module_records(grouped)
 
 
 def _record_key(declared: ast.ClassDef, imports: ImportIndex) -> str | None:

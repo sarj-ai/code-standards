@@ -1,4 +1,6 @@
 import ast
+from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING, Final, final, override
 from weakref import WeakKeyDictionary
 
@@ -14,7 +16,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._alias_structures import structure
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
-from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
@@ -22,13 +24,21 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 _MINIMUM_MEMBERS: Final = 2
 _RECORD_FIELDS: Final = 2
+_FULL_PROTOCOL_SCAN_THRESHOLD: Final = 64
 
-_PROJECT_PROTOCOLS: WeakKeyDictionary[ProjectIndexSet, Mapping[str, tuple[str, ...]]] = WeakKeyDictionary()
+
+@dataclass(slots=True)
+class _ProtocolIndex:
+    by_name: dict[str, Mapping[str, tuple[str, ...]]]
+    complete: Mapping[str, tuple[str, ...]] | None = None
+
+
+_PROJECT_PROTOCOLS: WeakKeyDictionary[ProjectIndexSet, _ProtocolIndex] = WeakKeyDictionary()
 
 _ORIGINAL = """\
 from typing import Protocol
@@ -126,14 +136,21 @@ class NoDuplicateProtocol(ProjectRule):
             or unit.module is None
         ):
             return []
+        if "Protocol" not in context.source and context.source.isascii():
+            return []
         imports = ImportIndex.from_tree(context.tree, module_scope_only=True)
-        protocols = _project_protocols(project)
+        local = [
+            (declared, key)
+            for declared in context.tree.body
+            if isinstance(declared, ast.ClassDef)
+            and not context.suppressions.is_suppressed(declared.lineno, self.code)
+            and (key := _protocol_key(declared, imports)) is not None
+        ]
+        if not local:
+            return []
         findings: list[Diagnostic] = []
-        for declared in context.tree.body:
-            if not isinstance(declared, ast.ClassDef) or context.suppressions.is_suppressed(declared.lineno, self.code):
-                continue
-            key = _protocol_key(declared, imports)
-            modules = protocols.get(key) if key is not None else None
+        for declared, key in local:
+            modules = _protocol_modules(project, declared.name, key)
             if modules is None or modules[0] == unit.module:
                 continue
             findings.append(
@@ -158,26 +175,73 @@ def _test_module(path: Path) -> bool:
     return is_test_path(path) or is_test_support_path(path)
 
 
+def _protocol_modules(project: ProjectIndexSet, name: str, key: str) -> tuple[str, ...] | None:
+    index = _PROJECT_PROTOCOLS.get(project)
+    if index is None:
+        index = _ProtocolIndex({})
+        _PROJECT_PROTOCOLS[project] = index
+    if index.complete is not None:
+        return index.complete.get(key)
+    if (by_key := index.by_name.get(name)) is not None:
+        return by_key.get(key)
+    if len(index.by_name) >= _FULL_PROTOCOL_SCAN_THRESHOLD:
+        index.complete = _project_protocols(project)
+        return index.complete.get(key)
+    built = _project_protocols_for_name(project, name)
+    index.by_name[name] = built
+    return built.get(key)
+
+
+def _project_protocols_for_name(project: ProjectIndexSet, name: str) -> Mapping[str, tuple[str, ...]]:
+    class_pattern = re.compile(rf"^[ \t]*class[ \t]+{re.escape(name)}\b", re.MULTILINE) if name.isascii() else None
+    grouped: dict[str, set[str]] = {}
+    for unit in project.source_units:
+        if _protocol_unit_matches(unit, name, class_pattern, project):
+            _collect_unit_protocols(unit, grouped, name=name)
+    return {key: tuple(sorted(modules)) for key, modules in grouped.items() if len(modules) > 1}
+
+
+def _protocol_unit_matches(
+    unit: SourceUnit, name: str, class_pattern: re.Pattern[str] | None, project: ProjectIndexSet
+) -> bool:
+    if unit.module is None or "class" not in unit.source or _test_module(unit.path):
+        return False
+    text = unit.prefilter_text
+    if "Protocol" not in text or name not in text:
+        return False
+    if class_pattern is not None and class_pattern.search(text) is None:
+        return False
+    return not project.is_generated_unit(unit)
+
+
+def _collect_unit_protocols(unit: SourceUnit, grouped: dict[str, set[str]], *, name: str | None = None) -> None:
+    if unit.module is None or (tree := unit.tree) is None:
+        return
+    classes = [
+        declared
+        for declared in tree.body
+        if isinstance(declared, ast.ClassDef) and (name is None or declared.name == name)
+    ]
+    if not classes:
+        return
+    imports = ImportIndex.from_tree(tree, module_scope_only=True)
+    for declared in classes:
+        if (key := _protocol_key(declared, imports)) is not None:
+            grouped.setdefault(key, set()).add(unit.module)
+
+
 def _project_protocols(project: ProjectIndexSet) -> Mapping[str, tuple[str, ...]]:
-    if (cached := _PROJECT_PROTOCOLS.get(project)) is not None:
-        return cached
     grouped: dict[str, set[str]] = {}
     for unit in project.source_units:
         if (
-            unit.tree is None
-            or unit.module is None
-            or "Protocol" not in unit.source
+            unit.module is None
+            or "Protocol" not in unit.prefilter_text
             or _test_module(unit.path)
-            or is_generated(unit.path, unit.source)
+            or project.is_generated_unit(unit)
         ):
             continue
-        imports = ImportIndex.from_tree(unit.tree, module_scope_only=True)
-        for declared in unit.tree.body:
-            if isinstance(declared, ast.ClassDef) and (key := _protocol_key(declared, imports)) is not None:
-                grouped.setdefault(key, set()).add(unit.module)
-    built = {key: tuple(sorted(modules)) for key, modules in grouped.items() if len(modules) > 1}
-    _PROJECT_PROTOCOLS[project] = built
-    return built
+        _collect_unit_protocols(unit, grouped)
+    return {key: tuple(sorted(modules)) for key, modules in grouped.items() if len(modules) > 1}
 
 
 def _protocol_key(declared: ast.ClassDef, imports: ImportIndex) -> str | None:

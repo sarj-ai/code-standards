@@ -45,6 +45,7 @@ class NominalSource:
     path: Path
     text: str
     parsed: ast.Module | None = field(default=None, compare=False, repr=False)
+    project: ProjectIndexSet | None = field(default=None, compare=False, repr=False)
 
     @cached_property
     def constructor_names(self) -> frozenset[str]:
@@ -87,6 +88,8 @@ class NominalSource:
     def _parse_tree(self) -> ast.Module | None:
         if self.parsed is not None:
             return self.parsed
+        if self.project is not None and (existing := parsed_tree(self.project, self.path, self.text)) is not None:
+            return existing
         try:
             return ast.parse(self.text, filename=str(self.path))
         except SyntaxError:
@@ -653,7 +656,7 @@ def _source(path: Path, project: ProjectIndexSet | None) -> NominalSource | None
         text = read_python_source(path)
     except OSError, UnicodeError, SyntaxError:
         return None
-    return NominalSource(path, text, parsed_tree(project, path, text) if project is not None else None)
+    return NominalSource(path, text, project=project)
 
 
 def _is_mapping(value: object) -> TypeGuard[dict[object, object]]:

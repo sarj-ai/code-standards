@@ -7,8 +7,6 @@ from functools import cached_property
 import re
 from typing import TYPE_CHECKING, final
 
-from sarj_sql_lint.postgres_policy import aggregate_name, normalize_group_comments, parse_postgres
-
 from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._sql import sql_string_value
 
@@ -116,6 +114,7 @@ class _RecoveredQuery:
 def query_signal(sql: str, *, dialect: str = "postgres") -> str | None:
     if _SELECT.search(sql) is None:
         return None
+    from sarj_sql_lint.postgres_policy import parse_postgres  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
     import sqlglot  # ruff: ignore[import-outside-top-level] -- SQL parsing is unnecessary for unrelated Python.
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
 
@@ -199,6 +198,7 @@ def _prepared_sql(sql: str, dialect: str) -> str:
 
             prepared = normalize_postgres_ctas(normalize_postgres_explain(prepared))
     if "GROUP" in prepared.upper() and ("/*" in prepared or "--" in prepared):
+        from sarj_sql_lint.postgres_policy import normalize_group_comments  # ruff: ignore[import-outside-top-level] -- paired with the lazy tokenizer.
         import sqlglot  # ruff: ignore[import-outside-top-level] -- tokenize only GROUP candidates with comments.
 
         return normalize_group_comments(prepared, sqlglot.tokenize(prepared, read=dialect))
@@ -221,6 +221,7 @@ def _statement_texts(sql: str, dialect: str) -> Iterator[str]:
 
 
 def _statement_signal(statement: exp.Expr, sql: str, dialect: str) -> str | None:
+    from sarj_sql_lint.postgres_policy import aggregate_name  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
 
     if isinstance(statement, exp.Describe) and statement.args.get("style") != "ANALYZE":

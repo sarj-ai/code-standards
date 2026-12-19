@@ -1,9 +1,9 @@
+from __future__ import annotations
+
 import ast
 from collections import defaultdict
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
-
-from sqlglot import exp
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -24,6 +24,8 @@ from sarj_python_lint.rules._store_sql import query_owner, sql_child, sql_childr
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from sqlglot import exp
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._store_writes import Function
@@ -575,6 +577,8 @@ def _compared_values(node: ast.AST, name: str) -> list[ast.expr]:
 
 
 def _sets_placeholder(statement: exp.Expr) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
+
     return any(
         isinstance(sql_child(assignment, "this"), exp.Column)
         and isinstance(sql_child(assignment, "expression"), exp.Placeholder)
@@ -583,6 +587,7 @@ def _sets_placeholder(statement: exp.Expr) -> bool:
 
 
 def _updates(context: PythonFileContext) -> Iterator[_Update]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
 
     from sarj_python_lint.rules._postgres import parse_postgres  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
@@ -671,6 +676,8 @@ def _closed_enum(expression: ast.Name | ast.Attribute, contracts: DeclaredContra
 
 
 def _guarded_set_column(statement: exp.Expr) -> str | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
+
     if (where := sql_child(statement, "where")) is None:
         return None
     guarded = {

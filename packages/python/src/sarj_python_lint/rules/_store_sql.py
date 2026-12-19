@@ -5,8 +5,6 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING
 
-from sqlglot import exp
-
 from sarj_python_lint.rules._sql import sql_string_value
 from sarj_python_lint.rules._store_writes import Function, methods, own_nodes
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
@@ -14,6 +12,8 @@ from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import p
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
+
+    from sqlglot import exp
 
     from sarj_python_lint._file_context import PythonFileContext
 
