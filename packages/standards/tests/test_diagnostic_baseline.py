@@ -39,7 +39,7 @@ from sarj_standards.libs.diagnostics import (
 from sarj_standards.libs.diagnostics.serialize import to_github, to_sarif, to_text
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import external
-from sarj_standards.libs.linting.analysis import native_metadata, normalize_native, report_from_tools
+from sarj_standards.libs.linting.analysis import analyze, native_metadata, normalize_native, report_from_tools
 from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.rules import oxlint_ids
 
@@ -905,6 +905,55 @@ def git_root(tmp_path: Path) -> Path:
     subprocess.run(("git", "config", "user.name", "Standards Test"), cwd=tmp_path, check=True)
     subprocess.run(("git", "config", "user.email", "standards@example.com"), cwd=tmp_path, check=True)
     return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("selected", "expected"),
+    [(["changed.py"], [{"changed.py": b"value = 1\n"}]), (["changed.py", "same.py"], []), (["same.py"], [])],
+)
+def test_base_speculation_runs_only_for_a_changed_file_selection(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch, selected: list[str], expected: list[dict[str, bytes]]
+) -> None:
+    for name in ("changed.py", "same.py"):
+        (git_root / name).write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    base = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=git_root, text=True).strip()
+    (git_root / "changed.py").write_text("value = 2\n", encoding="utf-8")
+    subprocess.run(("git", "commit", "-qam", "head"), cwd=git_root, check=True)
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", base)
+    started: list[dict[str, bytes]] = []
+
+    def capture(_root: Path, _analysis: object, blobs: dict[str, bytes]) -> None:
+        started.append(dict(blobs))
+
+    speculation = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- capture the speculated sources instead of spawning a full analysis process.
+        speculation, "start", capture
+    )
+    base_analysis = api._BaseAnalysis  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start() selects the speculated sources.
+    files = [str(git_root / name) for name in selected]
+    base_analysis.start(git_root, analyze, files, staged=False, parallel=True, baselined=True)
+    assert started == expected
+
+
+def _large_revision_report(paths: list[str], *, revision: dict[Path, bytes]) -> api.AnalysisReport:
+    tools = tuple(ToolReport(f"tool-{index}", Completion.COMPLETE) for index in range(_PIPE_OVERFLOW_TOOLS))
+    return report_from_tools(next(iter(revision)).parent, tools[: len(paths) * _PIPE_OVERFLOW_TOOLS])
+
+
+_PIPE_OVERFLOW_TOOLS = 20_000
+
+
+def test_base_speculation_exits_once_its_report_is_sent(tmp_path: Path) -> None:
+    speculation_type = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
+    blobs = {"changed.py": b"value = 1\n"}
+    speculation = speculation_type.start(tmp_path, _large_revision_report, blobs)
+    speculation.process.join(timeout=60)
+    assert speculation.process.exitcode == 0
+    report = speculation.take(blobs)
+    assert report is not None
+    assert len(report.tools) == _PIPE_OVERFLOW_TOOLS
 
 
 def test_staged_changed_lines_cannot_consume_baseline_allowance(git_root: Path) -> None:

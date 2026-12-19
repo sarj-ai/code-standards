@@ -25,6 +25,87 @@ if TYPE_CHECKING:
 
 type _ResolutionKey = tuple[Path, str | None, int]
 
+_PROC = Path("/proc")
+_CGROUP = Path("/sys/fs/cgroup")
+_UNIFIED_CGROUP = "0::"
+_BYTES_PER_KIB = 1024
+_WORKER_PEAK_PER_PARENT_RESIDENT = 1.05
+_PARENT_GROWTH_PER_RESIDENT = 0.15
+_MEMORY_FLOOR_BYTES = 1 << 30
+_MULTIPROCESSING_HELPERS = (b"multiprocessing.resource_tracker", b"multiprocessing.forkserver")
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryReading:
+    resident: int
+    available: int
+    external_processes: bool
+
+
+def read_memory() -> MemoryReading | None:
+    try:
+        resident = _kib_field(_PROC / "self/status", "VmRSS:")
+        available = _kib_field(_PROC / "meminfo", "MemAvailable:")
+        headroom = _cgroup_headroom()
+        external = _external_processes()
+    except OSError, ValueError:
+        return None
+    if resident is None or available is None or headroom is None:
+        return None
+    return MemoryReading(resident, min([available, *headroom]), external)
+
+
+def warm_handoff_fits(workers: int) -> bool:
+    reading = read_memory()
+    if reading is None or reading.external_processes:
+        return False
+    worker_peak = reading.resident * _WORKER_PEAK_PER_PARENT_RESIDENT
+    parent_growth = reading.resident * _PARENT_GROWTH_PER_RESIDENT
+    return workers * worker_peak + parent_growth + _MEMORY_FLOOR_BYTES <= reading.available
+
+
+def _kib_field(path: Path, name: str) -> int | None:
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.startswith(name) and (fields := line.removeprefix(name).split()):
+            return int(fields[0]) * _BYTES_PER_KIB
+    return None
+
+
+def _cgroup_headroom() -> list[int] | None:
+    lines = (_PROC / "self/cgroup").read_text(encoding="utf-8").splitlines()
+    group = next((line.removeprefix(_UNIFIED_CGROUP) for line in lines if line.startswith(_UNIFIED_CGROUP)), None)
+    if group is None:
+        return None
+    headroom: list[int] = []
+    directory = _CGROUP / group.strip("/")
+    while True:
+        limit = _memory_limit(directory)
+        if limit is not None:
+            headroom.append(max(0, limit - int((directory / "memory.current").read_text(encoding="utf-8"))))
+        if directory == _CGROUP:
+            return headroom
+        directory = directory.parent
+
+
+def _memory_limit(directory: Path) -> int | None:
+    host_root = directory == _CGROUP and not (directory / "memory.max").exists()
+    if host_root or "memory" not in (directory / "cgroup.controllers").read_text(encoding="utf-8").split():
+        return None
+    limit = (directory / "memory.max").read_text(encoding="utf-8").strip()
+    return None if limit == "max" else int(limit)
+
+
+def _external_processes() -> bool:
+    for task in (_PROC / "self/task").iterdir():
+        for child in (task / "children").read_text(encoding="utf-8").split():
+            try:
+                command = (_PROC / child / "cmdline").read_bytes()
+            except FileNotFoundError, ProcessLookupError:
+                continue
+            if command and not any(helper in command for helper in _MULTIPROCESSING_HELPERS):
+                return True
+    return False
+
 
 @dataclass
 class _WorkerState:

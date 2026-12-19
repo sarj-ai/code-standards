@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- latest updates execute a fixed uvx argv.
+import threading
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self, TypeGuard
 import weakref
@@ -943,6 +945,16 @@ def _send_revision_report(
     sender.send(_revision_report(analysis, root, blobs))
 
 
+def _drain(receiver: Connection, received: Future[object]) -> None:
+    receive: Callable[[], object] = receiver.recv
+    try:
+        received.set_result(receive())
+    except BaseException as exc:  # ruff: ignore[catch-exception-or-base-exception] -- take() re-raises every receive failure, as an inline recv would.
+        received.set_exception(exc)
+    finally:
+        receiver.close()
+
+
 @dataclass(frozen=True, slots=True, weakref_slot=True)
 class _Speculation:
     blobs: Mapping[str, bytes]
@@ -958,7 +970,9 @@ class _Speculation:
         process = context.Process(target=_send_revision_report, args=(sender, analysis, root, blobs), daemon=True)
         process.start()
         sender.close()
-        speculation = cls(blobs, process, receiver.recv)
+        received: Future[object] = Future()
+        threading.Thread(target=_drain, args=(receiver, received), daemon=True).start()
+        speculation = cls(blobs, process, received.result)
         weakref.finalize(speculation, process.terminate)
         return speculation
 
@@ -970,6 +984,13 @@ class _Speculation:
         finally:
             self.process.terminate()
         return report if isinstance(report, AnalysisReport) else None
+
+
+def _differs(path: Path, base: bytes) -> bool:
+    try:
+        return path.read_bytes() != base
+    except OSError:
+        return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -993,7 +1014,9 @@ class _BaseAnalysis:
         relative = (Path(path).relative_to(root) for path in python_files)
         sources = sorted(path.as_posix() for path in relative if "tests" not in path.parts)
         blobs = diagnostic_baseline.base_sources(root, sources, staged=staged) if parallel and baselined else {}
-        return cls(root, analysis, staged, _Speculation.start(root, analysis, blobs) if blobs else None)
+        changed_selection = staged or all(_differs(root / path, raw) for path, raw in blobs.items())
+        speculation = _Speculation.start(root, analysis, blobs) if blobs and changed_selection else None
+        return cls(root, analysis, staged, speculation)
 
     def report(self, files: frozenset[str]) -> AnalysisReport | None:
         blobs = diagnostic_baseline.base_sources(self.root, sorted(files), staged=self.staged)
