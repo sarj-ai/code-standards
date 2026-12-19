@@ -31,7 +31,10 @@ _COMPUTED = re.compile(
     r"(?:google_service_account_key\.[\w-]+(?:\[[^]]*\])?\.private_key|google_redis_instance\.[\w-]+(?:\[[^]]*\])?\.auth_string"
     r"|google_storage_hmac_key\.[\w-]+(?:\[[^]]*\])?\.secret)(?![\w-])"
 )
-_ACCESS_TOKEN_SECRET = re.compile(r"cloudflare_zero_trust_access_service_token\.[\w-]+(?:\[0\])?\.client_secret")
+_RETAINED_SECRET = re.compile(
+    r"(?P<service_token>cloudflare_zero_trust_access_service_token\.[\w-]+(?:\[0\])?\.client_secret)"
+    r"|data\.cloudflare_zero_trust_tunnel_cloudflared_token\.[\w-]+(?:\[0\])?\.token"
+)
 _GENERATED = re.compile(r"(?<![\w.])(?:random_password|random_bytes|tls_private_key)\.")
 _VARIABLE = re.compile(r"(?<![\w.])var\.(\w+)")
 _EMPTY_SESSION = TerraformSession({})
@@ -61,10 +64,10 @@ class PreferWriteOnlySecret(Rule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reports secret_data on Secret Manager secret versions whose value or for_each reads a managed random_password, random_bytes or tls_private_key, or a variable declared sensitive in the same module directory, unless secret_data is in ignore_changes. Locals, data sources and other references are not followed.",
+            "Reports secret_data on Secret Manager secret versions whose value or for_each reads a managed random_password, random_bytes or tls_private_key, or a variable declared sensitive in the same module directory, unless secret_data is in ignore_changes. Locals, other data sources and other references are not followed.",
             "Reports every managed random_password, random_bytes and tls_private_key resource; ephemeral blocks are the strong form.",
             "secret_data copied from a service account key, an HMAC key secret or a Redis AUTH string gets a keyless-access message, since the provider keeps those in state anyway. For for_each, this covers direct each.value over inline objects with a provider-computed secret as a member value. Database user passwords and Kubernetes Secret data are not reported.",
-            "secret_data that is a Cloudflare Access service token's client_secret, or jsonencode of an inline object (or of merge whose last argument is one) with that client_secret as a member value, gets a write-only message, since the token resource keeps it in state too.",
+            "secret_data that is a Cloudflare Access service token's client_secret or a Cloudflare tunnel token data source's token, or jsonencode of an inline object (or of merge whose last argument is one) with that value as a member value, gets a write-only message, since the token resource or data source keeps it in state too.",
         ),
         examples={
             "secret-data": RuleExample(
@@ -148,9 +151,10 @@ def _stored_message(block: Block, value: str, sensitive: set[str]) -> str | None
         return None
     if (direct := _COMPUTED.search(value)) is not None and literal_string(value) is None:
         return f"{direct[0]} is a provider-computed secret that stays in Terraform state; {_KEYLESS_ACCESS}"
-    if (token := _access_token_secret(value)) is not None:
+    if (retained := _retained_secret(value)) is not None:
+        holder = "its service token" if retained["service_token"] else "its data source"
         return (
-            f"{token} is already kept in Terraform state by its service token, and secret_data saves another copy; "
+            f"{retained[0]} is already kept in Terraform state by {holder}, and secret_data saves another copy; "
             "write it with secret_data_wo and secret_data_wo_version instead"
         )
 
@@ -177,7 +181,7 @@ def _computed_each_value(value: str, collection: str) -> str | None:
     return None
 
 
-def _access_token_secret(value: str) -> str | None:
+def _retained_secret(value: str) -> re.Match[str] | None:
     parts = strip_outer_parentheses(tokens(value))
     references = ("".join(parts),)
     if parts[:1] == ("jsonencode",) and (encoded := call_arguments(parts)) is not None and len(encoded) == 1:
@@ -186,4 +190,4 @@ def _access_token_secret(value: str) -> str | None:
             encoded_value = strip_outer_parentheses(merged[-1])
         members = object_members(encoded_value) or {}
         references = tuple("".join(strip_outer_parentheses(member)) for member in members.values())
-    return next((reference for reference in references if _ACCESS_TOKEN_SECRET.fullmatch(reference)), None)
+    return next((match for reference in references if (match := _RETAINED_SECRET.fullmatch(reference))), None)
