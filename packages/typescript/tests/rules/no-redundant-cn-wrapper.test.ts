@@ -29,6 +29,16 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
     },
     {
       filename: "src/badge.tsx",
+      code: "const a = twMerge('p-2'); const b = cx('base', active ? 'text-primary' : ''); const c = classNames('gap-2');",
+      output: "const a = 'p-2'; const b = cx('base', active && 'text-primary'); const c = 'gap-2';",
+      errors: [
+        { messageId: "singleStaticClass" },
+        { messageId: "redundantEmptyTernary" },
+        { messageId: "singleStaticClass" },
+      ],
+    },
+    {
+      filename: "src/badge.tsx",
       code: "const cls = cn('base', cond ? 'foo' : '');",
       output: "const cls = cn('base', cond && 'foo');",
       errors: [{ messageId: "redundantEmptyTernary" }],
@@ -79,6 +89,12 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
       filename: "src/badge.tsx",
       code: "const el = <button disabled={a && b ? false : true} />;",
       output: "const el = <button disabled={!(a && b)} />;",
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const el = <button disabled={status === 'ready' ? false : true} />;",
+      output: "const el = <button disabled={status !== 'ready'} />;",
       errors: [{ messageId: "redundantBooleanProp" }],
     },
     {
