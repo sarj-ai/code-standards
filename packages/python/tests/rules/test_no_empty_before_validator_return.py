@@ -31,6 +31,54 @@ CASES = (
     EvaluationCase("empty-dict", Language.PYTHON, _BAD.replace("return None", "return {}"), ExpectedOutcome.MATCH),
     EvaluationCase("dict-call", Language.PYTHON, _BAD.replace("return None", "return dict()"), ExpectedOutcome.MATCH),
     EvaluationCase(
+        "dict-empty-tuple", Language.PYTHON, _BAD.replace("return None", "return dict(())"), ExpectedOutcome.MATCH
+    ),
+    EvaluationCase(
+        "dict-empty-list", Language.PYTHON, _BAD.replace("return None", "return dict([])"), ExpectedOutcome.MATCH
+    ),
+    EvaluationCase(
+        "ordered-dict-empty",
+        Language.PYTHON,
+        "from collections import OrderedDict\n" + _BAD.replace("return None", "return OrderedDict()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "mapping-proxy-empty",
+        Language.PYTHON,
+        "from types import MappingProxyType\n" + _BAD.replace("return None", "return MappingProxyType({})"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "mapping-proxy-non-empty",
+        Language.PYTHON,
+        "from types import MappingProxyType\n" + _BAD.replace("return None", 'return MappingProxyType({"kind": "a"})'),
+    ),
+    EvaluationCase(
+        "posonly-none-guard-lets-defaults-apply",
+        Language.PYTHON,
+        _BAD.replace("def route(cls, data):", "def route(cls, data, /):")
+        .replace('if "legacy_kind" in data:', "if data is None:")
+        .replace("return None", "return {}"),
+    ),
+    EvaluationCase(
+        "swapped-none-guard-lets-defaults-apply",
+        Language.PYTHON,
+        _BAD.replace('if "legacy_kind" in data:', "if None is data:").replace("return None", "return {}"),
+    ),
+    EvaluationCase(
+        "dict-call-empty-guard-lets-defaults-apply",
+        Language.PYTHON,
+        _BAD.replace('if "legacy_kind" in data:', "if data == dict():").replace("return None", "return {}"),
+    ),
+    EvaluationCase(
+        "try-star-all-branches-terminate",
+        Language.PYTHON,
+        _BAD.replace(
+            '        if "legacy_kind" in data:\n            return None\n        return data',
+            '        try:\n            return data\n        except* ValueError:\n            raise ValueError("x")',
+        ),
+    ),
+    EvaluationCase(
         "module-alias",
         Language.PYTHON,
         _BAD.replace("from pydantic import BaseModel, model_validator", "import pydantic")

@@ -22,10 +22,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
 
 
 _PYDANTIC = frozenset({"pydantic", "pydantic.functional_validators", "pydantic.class_validators", "pydantic.v1"})
 _ENUM_BASES = frozenset({"Enum", "StrEnum", "IntEnum"})
+_MIXIN_BASES = frozenset({"str", "int", "object"})
+_SET_CONSTRUCTORS = frozenset({"frozenset", "set"})
 _VALIDATION_HTTP_CODES = frozenset({400, 422})
 _VALIDATION_HTTP_NAMES = frozenset(
     {
@@ -89,6 +92,21 @@ class _ResolvedMember(NamedTuple):
     enum_name: str
     member_name: str
     all_members: frozenset[str]
+
+
+class _TargetMembers(NamedTuple):
+    target: ast.expr
+    members: tuple[ast.expr, ...]
+    positive: bool
+
+
+class _AtomicSubsetCheck(NamedTuple):
+    target: str
+    enum_name: str
+    all_members: frozenset[str]
+    member_names: frozenset[str]
+    member_nodes: tuple[ast.expr, ...]
+    positive: bool
 
 
 @final
@@ -269,27 +287,79 @@ def _enum_subset_comparison(
     test: ast.expr, typed_params: frozenset[str], contracts: DeclaredContracts
 ) -> _EnumSubsetCheck | None:
     match test:
+        case ast.Compare():
+            atomic = _atomic_subset_comparison(test, typed_params, contracts)
+            if atomic is None or len(atomic.member_names) >= len(atomic.all_members):
+                return None
+            spelled = ", ".join(f"`{ast.unparse(member)}`" for member in atomic.member_nodes)
+            return _EnumSubsetCheck(atomic.target, atomic.enum_name, spelled)
+        case ast.BoolOp(op=ast.Or() | ast.And() as op, values=values) if values:
+            return _chained_subset_comparison(op, values, typed_params, contracts)
+        case _:
+            return None
+
+
+def _chained_subset_comparison(
+    op: ast.Or | ast.And,
+    values: Sequence[ast.expr],
+    typed_params: frozenset[str],
+    contracts: DeclaredContracts,
+) -> _EnumSubsetCheck | None:
+    want_positive = isinstance(op, ast.Or)
+    atomics: list[_AtomicSubsetCheck] = []
+    for value in values:
+        atomic = _atomic_subset_comparison(value, typed_params, contracts)
+        if atomic is None or atomic.positive is not want_positive:
+            return None
+        atomics.append(atomic)
+    first = atomics[0]
+    if any(item.target != first.target or item.enum_name != first.enum_name for item in atomics[1:]):
+        return None
+    unique_members = frozenset[str]().union(*(item.member_names for item in atomics))
+    if len(unique_members) >= len(first.all_members):
+        return None
+    spelled = ", ".join(f"`{ast.unparse(member)}`" for item in atomics for member in item.member_nodes)
+    return _EnumSubsetCheck(first.target, first.enum_name, spelled)
+
+
+def _atomic_subset_comparison(
+    node: ast.expr, typed_params: frozenset[str], contracts: DeclaredContracts
+) -> _AtomicSubsetCheck | None:
+    match node:
         case ast.Compare(left=left, ops=[operator], comparators=[right]):
             pass
         case _:
             return None
-    if not _is_boundary_target(left, typed_params):
+    if (extracted := _extract_target_and_members(left, operator, right, typed_params)) is None:
         return None
-    members = _compared_member_nodes(operator, right)
-    if not members:
-        return None
-    resolved = [_resolve_enum_member(member, contracts) for member in members]
+    resolved = [_resolve_enum_member(member, contracts) for member in extracted.members]
     if any(item is None for item in resolved):
         return None
     valid = [item for item in resolved if item is not None]
     enum_names = {item.enum_name for item in valid}
     if len(enum_names) != 1:
         return None
-    unique_members = {item.member_name for item in valid}
-    if len(unique_members) >= len(valid[0].all_members):
-        return None
-    spelled = ", ".join(f"`{ast.unparse(member)}`" for member in members)
-    return _EnumSubsetCheck(ast.unparse(left), valid[0].enum_name, spelled)
+    unique_members = frozenset(item.member_name for item in valid)
+    return _AtomicSubsetCheck(
+        ast.unparse(extracted.target),
+        valid[0].enum_name,
+        valid[0].all_members,
+        unique_members,
+        extracted.members,
+        extracted.positive,
+    )
+
+
+def _extract_target_and_members(
+    left: ast.expr, operator: ast.cmpop, right: ast.expr, typed_params: frozenset[str]
+) -> _TargetMembers | None:
+    if _is_boundary_target(left, typed_params):
+        members = _compared_member_nodes(operator, right)
+        if members:
+            return _TargetMembers(left, tuple(members), isinstance(operator, ast.Is | ast.Eq | ast.In))
+    if _is_boundary_target(right, typed_params) and isinstance(operator, ast.Is | ast.Eq | ast.IsNot | ast.NotEq):
+        return _TargetMembers(right, (left,), isinstance(operator, ast.Is | ast.Eq))
+    return None
 
 
 def _is_boundary_target(node: ast.expr, typed_params: frozenset[str]) -> bool:
@@ -308,6 +378,15 @@ def _compared_member_nodes(operator: ast.cmpop, right: ast.expr) -> list[ast.exp
             return [right]
         case (ast.In() | ast.NotIn(), ast.Set(elts=elts) | ast.Tuple(elts=elts) | ast.List(elts=elts)) if elts:
             return elts
+        case (
+            ast.In() | ast.NotIn(),
+            ast.Call(
+                func=ast.Name(id=ctor),
+                args=[ast.Set(elts=elts) | ast.Tuple(elts=elts) | ast.List(elts=elts)],
+                keywords=[],
+            ),
+        ) if ctor in _SET_CONSTRUCTORS and elts:
+            return elts
         case _:
             return []
 
@@ -319,12 +398,18 @@ def _resolve_enum_member(node: ast.expr, contracts: DeclaredContracts) -> _Resol
         case _:
             return None
     declared = contracts.class_type(owner)
-    if declared is None or len(declared.declaration.bases) != 1:
-        return None
-    base = stdlib_enum_base(declared.declaration.bases[0], contracts.imports_for(declared.unit))
-    if base not in _ENUM_BASES:
+    if declared is None or not _is_stdlib_enum_declaration(declared.declaration, contracts.imports_for(declared.unit)):
         return None
     all_members = frozenset(class_enum_members(declared.declaration))
     if member not in all_members:
         return None
     return _ResolvedMember(declared.declaration.name, member, all_members)
+
+
+def _is_stdlib_enum_declaration(declaration: ast.ClassDef, imports: ImportIndex) -> bool:
+    enum_bases = [base for base in declaration.bases if stdlib_enum_base(base, imports) in _ENUM_BASES]
+    if len(enum_bases) != 1:
+        return False
+    return all(
+        base is enum_bases[0] or (isinstance(base, ast.Name) and base.id in _MIXIN_BASES) for base in declaration.bases
+    )

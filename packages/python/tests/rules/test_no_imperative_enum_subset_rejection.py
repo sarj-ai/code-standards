@@ -63,8 +63,52 @@ def _lines(root: Path, body: str, *, name: str = "app/router.py") -> list[int]:
             "        raise ValueError('not allowed')\n"
             "    return status.value\n"
         ),
+        (
+            "def delete_swapped(provider: Provider) -> str:\n"
+            "    if Provider.SALLA is provider:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "def delete_frozenset(provider: Provider) -> str:\n"
+            "    if provider in frozenset({Provider.SALLA, Provider.ZOHO}):\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "def delete_or_chain(provider: Provider) -> str:\n"
+            "    if provider is Provider.SALLA or provider == Provider.ZOHO:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "def delete_and_chain(provider: Provider) -> str:\n"
+            "    if provider is not Provider.ZOHO and provider != Provider.HUBSPOT:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "from enum import Enum\n\n"
+            "class LegacyProvider(str, Enum):\n"
+            "    ZOHO = 'zoho'\n"
+            "    SALLA = 'salla'\n\n"
+            "def delete_legacy(provider: LegacyProvider) -> str:\n"
+            "    if provider is LegacyProvider.SALLA:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
     ],
-    ids=["http-422-attr", "http-422-param", "value-error-set", "docstring-not-in"],
+    ids=[
+        "http-422-attr",
+        "http-422-param",
+        "value-error-set",
+        "docstring-not-in",
+        "swapped-comparison",
+        "frozenset-in",
+        "or-chain",
+        "and-chain",
+        "str-enum-mixin",
+    ],
 )
 def test_reports_imperative_enum_subset_rejection(tmp_path: Path, body: str) -> None:
     assert len(_lines(tmp_path, body)) == 1
@@ -110,6 +154,18 @@ def test_reports_imperative_enum_subset_rejection(tmp_path: Path, body: str) -> 
             "            raise ValueError('no')\n"
             "        return self\n"
         ),
+        (
+            "def full_enum_or_chain(provider: Provider) -> str:\n"
+            "    if provider is Provider.ZOHO or provider is Provider.HUBSPOT or provider is Provider.SALLA:\n"
+            "        raise ValueError('none allowed')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "def mixed_target_or_chain(a: Provider, b: Provider) -> str:\n"
+            "    if a is Provider.SALLA or b is Provider.ZOHO:\n"
+            "        raise ValueError('combination unsupported')\n"
+            "    return a.value\n"
+        ),
     ],
     ids=[
         "http-409-conflict",
@@ -117,6 +173,8 @@ def test_reports_imperative_enum_subset_rejection(tmp_path: Path, body: str) -> 
         "dedicated-validator-helper",
         "conditional-after-branch",
         "pydantic-validator",
+        "full-enum-or-chain",
+        "mixed-target-or-chain",
     ],
 )
 def test_skips_non_boundary_rejections(tmp_path: Path, body: str) -> None:
