@@ -150,11 +150,11 @@ def selected_sources(root: Path, *, staged: bool) -> ModuleOutputSources | None:
 
 
 def load_cached_project_report(snapshot: ModuleOutputSnapshot, rule_ids: frozenset[str]) -> ToolReport | None:
-    if not _DISK_CACHE_ENABLED:
-        return None
-    if (cache_path := _resolve_cache_path()) is None:
-        return None
-    if (entries := _read_cache_entries(cache_path)) is None:
+    if (
+        not _DISK_CACHE_ENABLED
+        or (cache_path := _resolve_cache_path()) is None
+        or (entries := _read_cache_entries(cache_path)) is None
+    ):
         return None
     raw_entry = entries.get(_cache_key(snapshot, rule_ids))
     if not is_object_mapping(raw_entry):
@@ -179,9 +179,7 @@ def store_cached_project_report(
     *,
     evidence_paths: Sequence[str],
 ) -> None:
-    if not _DISK_CACHE_ENABLED:
-        return
-    if (cache_path := _resolve_cache_path()) is None:
+    if not _DISK_CACHE_ENABLED or (cache_path := _resolve_cache_path()) is None:
         return
     entries = _read_cache_entries(cache_path) or {}
     key = _cache_key(snapshot, rule_ids)

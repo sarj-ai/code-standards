@@ -1041,9 +1041,9 @@ def check_retired_rules(
         return
     configured_references = _configured_rule_reference_files(root, state=state)
     for path in _candidate_files(files if files is not None else _walk(root), _REFERENCE_SUFFIXES):
-        if path.name in {"rule-ledger.json", "code_ledger.json"}:
-            continue
-        if clean_sources is not None and path in clean_sources:
+        if path.name in {"rule-ledger.json", "code_ledger.json"} or (
+            clean_sources is not None and path in clean_sources
+        ):
             continue
         counts = retired_rule_counts(
             path, _read(path), configured=path.resolve() in configured_references, retired=retired
