@@ -63,8 +63,8 @@ class PreferAsyncDependencyMethod(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Only methods of the same class passed as `Depends(self.name)` or `Security(self.name)` are checked; module "
-                "functions are left to Ruff's unused-async rule, which would ask for an await."
+                "Only methods of the same class passed as `Depends(self.name)` or `Security(self.name)` (positional or "
+                "`dependency=self.name`) are checked; module functions are left to Ruff's unused-async rule, which would ask for an await."
             ),
             (
                 "A method that calls into os, pathlib, time, subprocess, socket, shutil, open, requests, httpx, urllib or "
@@ -174,10 +174,14 @@ def _own_nodes(cls: ast.ClassDef) -> Iterator[ast.AST]:
 
 
 def _self_dependency(node: ast.AST, imports: ImportIndex) -> str | None:
-    match node:
-        case ast.Call(args=[ast.Attribute(value=ast.Name(id="self"), attr=name), *_]) if any(
-            imports.resolves(node.func, sources=_FASTAPI_MODULES, symbol=marker) for marker in _MARKERS
-        ):
+    if not (
+        isinstance(node, ast.Call)
+        and any(imports.resolves(node.func, sources=_FASTAPI_MODULES, symbol=marker) for marker in _MARKERS)
+    ):
+        return None
+    target = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "dependency"), None)
+    match target:
+        case ast.Attribute(value=ast.Name(id="self"), attr=name):
             return name
         case _:
             return None
