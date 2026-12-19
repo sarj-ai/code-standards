@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Destructure the first array element and narrow it instead of guarding length and re-checking index zero.",
   rationale:
     "Under `noUncheckedIndexedAccess`, checking `items.length > 0` or `items.length === 1` does not narrow `items[0]`, so readers end up adding `!`, `?.`, `??`, or a redundant `if (!first)` check. Destructuring `const [first] = items` carries the presence proof directly in the type system.",

@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_UNCHECKED_USER_MEDIA_REF_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Check that a microphone stream is still wanted before storing it in a ref that unmount cleanup releases",
   rationale:
     "`getUserMedia` stays pending while the permission prompt is open. If the user stops or the component unmounts first, the effect cleanup has already run against an empty ref. Storing the late stream afterwards keeps the microphone on, and nothing is left to stop it. Later steps, such as opening an audio context or a socket, then run for a session that has already ended.",

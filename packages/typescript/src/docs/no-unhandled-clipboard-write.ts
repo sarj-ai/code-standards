@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_UNHANDLED_CLIPBOARD_WRITE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Handle browser clipboard rejections in JSX click handlers.",
   rationale:
     "The button dispatches the click without consuming the callback result. If the browser denies clipboard access, an unhandled rejection can leave the user with no recovery feedback.",

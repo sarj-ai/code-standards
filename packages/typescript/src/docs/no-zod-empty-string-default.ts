@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_ZOD_EMPTY_STRING_DEFAULT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Avoid empty-string defaults on Zod string schemas; model absence with optional() or nullable().",
   rationale:
     "Defaulting a missing string field to `\"\"` erases the distinction between an omitted value and an empty value, forcing downstream callers to inspect empty-string sentinels instead of checking `undefined` or `null`. On Zod 4 string formats such as `z.email()`, `.default(\"\")` is worse: the default skips validation, so the parsed value is an empty string the schema itself rejects.",

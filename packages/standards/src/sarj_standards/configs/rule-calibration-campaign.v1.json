@@ -96,7 +96,9 @@
       "task": "rule-audit/typescript/no-unreleased-object-url-state",
       "family": "typescript",
       "ruleId": "no-unreleased-object-url-state",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-unreleased-object-url-state from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-test-method-grafting",
@@ -4564,7 +4566,9 @@
       "task": "rule-audit/typescript/no-unchecked-user-media-ref",
       "family": "typescript",
       "ruleId": "no-unchecked-user-media-ref",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-unchecked-user-media-ref from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-stale-search-params-in-timer",
@@ -5594,7 +5598,9 @@
       "task": "rule-audit/typescript/no-boolean-state-soup",
       "family": "typescript",
       "ruleId": "no-boolean-state-soup",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (6 inspected findings, 6 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-boolean-state-soup from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-manual-async-state-triplet",
@@ -5795,7 +5801,9 @@
       "task": "rule-audit/typescript/no-zod-empty-string-default",
       "family": "typescript",
       "ruleId": "no-zod-empty-string-default",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (13 inspected findings, 13 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-zod-empty-string-default from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-zod-email-field",
@@ -5886,7 +5894,9 @@
       "task": "rule-audit/typescript/no-length-guard-index-zero",
       "family": "typescript",
       "ruleId": "no-length-guard-index-zero",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (10 inspected findings, 10 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-length-guard-index-zero from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-map-has-then-get",
@@ -6295,7 +6305,9 @@
       "task": "rule-audit/typescript/no-unhandled-clipboard-write",
       "family": "typescript",
       "ruleId": "no-unhandled-clipboard-write",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-unhandled-clipboard-write from warning to error."
     },
     {
       "task": "rule-audit/python/require-finite-timedelta-input",
