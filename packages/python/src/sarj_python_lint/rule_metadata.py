@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from importlib import import_module
 import json
@@ -131,8 +129,6 @@ def _authored_descriptor(rule_id: RuleId, rule: type[Rule]) -> RuleDescriptor:
 
 def render_authored_descriptors() -> str:
     lines = [
-        "from __future__ import annotations",
-        "",
         "from sarj_rule_contracts import RuleId",
         "",
         "from sarj_python_lint.rule_metadata import RuleDescriptor",

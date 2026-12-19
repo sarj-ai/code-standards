@@ -4964,6 +4964,14 @@
       "outcome": "Ship SARJ633 at WARNING."
     },
     {
+      "task": "rule-audit/python/no-dict-row-cursor-boundary",
+      "family": "python",
+      "ruleId": "no-dict-row-cursor-boundary",
+      "state": "pending",
+      "evidence": "One internal consumer repository: 26 findings, all true (20 dictionary-row cursors threaded through one versioning store and its row helpers, 5 row-helper constructors elsewhere, 1 execute-only helper that should take AsyncCursor[object]); a 30 s single-rule scan of about 3,400 files. Three other internal repositories and code-standards dogfood: 0 findings. Negatives held: typed-row and TupleRow cursors, local dict_row cursors, string annotations, shadowed cursor or dict names, dicts of typed cursors.",
+      "outcome": "Ship SARJ756 at WARNING."
+    },
+    {
       "task": "rule-audit/python/no-fixed-message-property-on-model",
       "family": "python",
       "ruleId": "no-fixed-message-property-on-model",
