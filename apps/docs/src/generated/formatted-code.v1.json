@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f3c62f1f92116bfcb1a2089b15ebac6edff879545c471bcf84c5b03b0720c496",
+  "catalogSha256": "2e16e9b8387aadd3841cbf14615185bfacb9e31a3cf9490e2f525f2f9f963c22",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -27102,6 +27102,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A validator rejects blank text the field type accepts"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-quadratic-lookup-in-loop": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/allowed.py",
+              "source": "def allowed(items: list[str], names: list[str]) -> list[str]:\n    known = [name.lower() for name in names]\n    return [item for item in items if item in known]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/allowed.py",
+          "id": "membership-in-list-inside-comprehension",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A list built once is scanned for every item"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/allowed.py",
+              "source": "def allowed(items: list[str], names: list[str]) -> list[str]:\n    known = {name.lower() for name in names}\n    return [item for item in items if item in known]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/allowed.py",
+          "id": "membership-in-set-inside-comprehension",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A set built once answers each membership test in constant time"
         }
       ],
       "optionsSchemaSource": null
