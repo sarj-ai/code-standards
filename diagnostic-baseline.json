@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "provenance": {
     "bundleVersion": "9.736.0",
-    "consumerBaseSha": "30eeb1f705814d817b2e88bf22d1b499a6bb927f",
+    "consumerBaseSha": "a7cb9d2544d3ca69b9f54f35bf46c09f28c86258",
     "catalogDigest": "23a2ece96661c0ae4b03172e5232766effe5c62e2b16ffca009a8acd1a7bf63a"
   },
   "diagnostics": [
@@ -4183,6 +4183,34 @@
       "source": "sarj-python-lint",
       "ruleId": "no-test-comments",
       "path": "packages/standards/tests/test_zizmor_native_boundaries.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "c3ceb1e106208def25ded5970ee962b47b742b3569b4b3636528301918b781f7",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unguarded-split-index",
+      "path": "packages/iac/src/sarj_iac_lint/rules/redundant_depends_on.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "cc4c8ad577bfda242e656a7c49f7e5eca6f77fb96def415da58385c84f60e926",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unguarded-split-index",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_programs.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "98690a47cc26715817c5fa11ab35cc759c1d07f82f2dbc3fe4771d671776f0ee",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unguarded-split-index",
+      "path": "packages/standards/src/sarj_standards/libs/linting/iac_guard_contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "7f18881248b8efa3a3c9aebcd4ad45cb1569d2861fcc01676d83179b1fb4ad43",
+      "source": "sarj-python-lint",
+      "ruleId": "no-unguarded-split-index",
+      "path": "packages/standards/src/sarj_standards/libs/linting/text_rules/workflow_tool_version_matches_mise.py",
       "count": 1
     },
     {
