@@ -1017,6 +1017,9 @@
     },
     "@sarj/no-static-file-parser-import": {
       "level": "warn"
+    },
+    "@sarj/no-motion-reduced-motion-only": {
+      "level": "warn"
     }
   },
   "later": {}
