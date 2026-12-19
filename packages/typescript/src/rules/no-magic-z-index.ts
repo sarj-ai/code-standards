@@ -17,6 +17,8 @@ import {
 const NAME = "no-magic-z-index";
 const DEFAULT_MAX_Z_INDEX = 50;
 const ARBITRARY_Z_INDEX_RE = /^-?z-\[([^\]]+)\]$/u;
+const ARBITRARY_Z_PROP_RE = /^\[z-index:([^\]]+)\]$/iu;
+const NUMERIC_Z_INDEX_RE = /^z-(\d+)$/u;
 const CSS_VAR_RE = /\bvar\(\s*--/u;
 
 interface Options {
@@ -28,6 +30,12 @@ function parseNumericZIndex(node: Node): number | null {
     if (typeof node.value === "number" && Number.isFinite(node.value)) return node.value;
     if (typeof node.value === "string" && /^-?\d+$/u.test(node.value.trim())) {
       return Number.parseInt(node.value.trim(), 10);
+    }
+  }
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+    const raw = node.quasis[0]?.value.cooked?.trim() ?? "";
+    if (/^-?\d+$/u.test(raw)) {
+      return Number.parseInt(raw, 10);
     }
   }
   if (
@@ -76,10 +84,18 @@ export default defineRule({
 
     const checkFragment = (value: string, node: Node): void => {
       for (const token of classTokens(value)) {
-        const match = ARBITRARY_Z_INDEX_RE.exec(tailwindBase(token));
-        if (match === null) continue;
-        const inner = match[1];
-        if (inner === undefined || CSS_VAR_RE.test(inner)) continue;
+        const base = tailwindBase(token);
+        const arbitraryMatch = ARBITRARY_Z_INDEX_RE.exec(base) ?? ARBITRARY_Z_PROP_RE.exec(base);
+        const numericMatch = arbitraryMatch === null ? NUMERIC_Z_INDEX_RE.exec(base) : null;
+        if (arbitraryMatch !== null) {
+          const inner = arbitraryMatch[1];
+          if (inner === undefined || CSS_VAR_RE.test(inner)) continue;
+        } else if (numericMatch !== null) {
+          const rawValue = numericMatch[1];
+          if (rawValue === undefined || Number.parseInt(rawValue, 10) <= maxZIndex) continue;
+        } else {
+          continue;
+        }
         const key = `z:${node.range[0]}:${node.range[1]}:${token}`;
         if (reported.has(key)) continue;
         reported.add(key);
