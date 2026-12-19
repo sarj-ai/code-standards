@@ -45,14 +45,15 @@ class PreferPytestFixtureContract(ProjectRule):
         rationale="Concrete fixture exports and injected parameter annotations couple consumers to an implementation even when an existing ABC or Protocol supports the consumed operations.",
         remediation="Keep concrete construction in the fixture and annotate supplied instances and injected parameters with their existing ABC or Protocol. Retain a reviewed concrete annotation for implementation-specific behavior or stronger concrete guarantees.",
         category=RuleCategory.TESTING,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Proven injected-parameter matches are blocking errors. Fixture export suggestions remain advisory warnings because cross-module consumers are unknown.",
             "Only proven pytest/pytest-asyncio fixtures and source-visible concrete subclasses of an ABC with declared abstract members or a Protocol are checked. No interface is invented or inferred from a class name.",
             "Single-instance annotations and Iterator/AsyncIterator/Generator/AsyncGenerator fixture annotations are supported; factory, union and collection contracts are excluded.",
             "Required fixture and ordinary pytest test parameters support single-instance annotations, compatible direct method calls and source-resolved forwarding to existing contract-typed parameters. Defaults, positional-only arguments, receivers and parametrized values are excluded.",
             "Implementation-only operations, variant operation signatures, owner-relative Self, runtime identity checks, unknown escapes and nested captures retain their concrete annotation. Cross-module fixture consumers remain unknown; exported fixture findings require review.",
-            "Generated files, unresolved or opaque decorated classes/functions, generic and ambiguous contracts, dynamic collection, inheritance beyond eight levels and automatic annotation rewrites are excluded.",
+            "Generated files, unresolved or opaque decorated classes/functions, generic and ambiguous contracts, dynamic collection and inheritance beyond eight levels are excluded.",
+            "Safe autofix rewrites only blocking injected-parameter findings whose annotation is a single-line name or attribute with no comments, when the unique abstract contract is already bound and unshadowed in scope (declared or imported at runtime before the function, or imported under TYPE_CHECKING with postponed annotations), no replaced import becomes unused, and the module does not inspect __annotations__ or get_type_hints. Advisory fixture return-annotation warnings remain manual.",
         ),
         examples={
             "concrete-store-fixture": RuleExample(
@@ -79,6 +80,9 @@ class PreferPytestFixtureContract(ProjectRule):
                 focus_path="tests/conftest.py",
                 expected_count=1,
                 public=True,
+                fixed_files={
+                    "tests/conftest.py": _PARAMETER_SOURCE.replace("router(store: SqlStore)", "router(store: Store)")
+                },
             ),
             "abstract-injected-collaborator": RuleExample(
                 scenario="injected-collaborator",
