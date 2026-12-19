@@ -311,6 +311,7 @@ const RULES = {
   "@sarj/no-silent-zod-recovery": "error",
   "@sarj/no-space-between-utilities": "error",
   "@sarj/no-static-file-parser-import": "error",
+  "@sarj/no-static-heavy-client-import": "warn",
   "@sarj/no-static-inline-style": "error",
   "@sarj/no-stuck-busy-flag": "error",
   "@sarj/no-tailwind-important": "error",
