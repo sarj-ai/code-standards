@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -16,6 +14,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._model_scope import (
     SPREAD,
     config_entries,
+    enables_validate_assignment,
     module_config_constants,
     mutates_itself,
     pydantic_models,
@@ -109,13 +108,13 @@ class RequireExplicitFrozenSettingsModel(Rule):
         for model in models.values():
             node = model.node
             if (
-                not _NAME.search(node.name)
+                not (model.settings or _NAME.search(node.name))
                 or _BASE_NAME.search(node.name)
                 or context.suppressions.is_suppressed(node.lineno, self.code)
             ):
                 continue
             entries = config_entries(node, models, module_configs=module_configs)
-            if "frozen" in entries or SPREAD in entries or "validate_assignment" in entries or mutates_itself(node):
+            if "frozen" in entries or SPREAD in entries or enables_validate_assignment(entries) or mutates_itself(node):
                 continue
             findings.append(
                 Diagnostic(

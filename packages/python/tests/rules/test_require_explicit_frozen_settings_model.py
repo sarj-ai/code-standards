@@ -43,6 +43,18 @@ def _lines(source: str, path: Path = _PATH) -> list[int]:
             "class Base(Model):\n    model_config = ConfigDict(extra='forbid')\nclass RetryConfig(Base):\n    a: int\n",
             id="base-config-without-frozen",
         ),
+        pytest.param(
+            "class RuntimeOptions(BaseSettings):\n    model_config = SettingsConfigDict(extra='ignore')\n    host: str\n",
+            id="base-settings-non-suffix-name",
+        ),
+        pytest.param(
+            "class RuntimeOptions(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='A_') | {'extra': 'ignore'}\n    host: str\n",
+            id="dict-union-config-without-frozen",
+        ),
+        pytest.param(
+            "class RetryConfig(Model):\n    model_config = ConfigDict(validate_assignment=False)\n    a: int\n",
+            id="validate-assignment-false-does-not-exempt",
+        ),
     ],
 )
 def test_reports(source: str) -> None:
@@ -65,6 +77,10 @@ def test_reports(source: str) -> None:
         pytest.param(
             "class AppSettings(BaseSettings):\n    model_config = SettingsConfigDict(frozen=True)\n",
             id="settings-frozen",
+        ),
+        pytest.param(
+            "class RuntimeOptions(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix='A_') | {'frozen': True}\n",
+            id="dict-union-with-frozen",
         ),
         pytest.param(
             "class Base(Model):\n    model_config = ConfigDict(frozen=True)\nclass RetryConfig(Base):\n    a: int\n",

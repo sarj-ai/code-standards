@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
@@ -166,6 +164,7 @@ def module_config_constants(tree: ast.Module) -> dict[str, ast.expr]:
                 continue
         if not (
             isinstance(value, ast.Dict | ast.Name)
+            or (isinstance(value, ast.BinOp) and isinstance(value.op, ast.BitOr))
             or (isinstance(value, ast.Call) and terminal_name(value.func) in _CONFIG_CALLS)
         ):
             continue
@@ -277,8 +276,20 @@ def _resolve_entries(
                     case _:
                         continue
             return resolved
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            merged = _resolve_entries(left, module_configs, seen)
+            merged.update(_resolve_entries(right, module_configs, seen))
+            return merged
         case _:
             return {SPREAD: value}
+
+
+def enables_validate_assignment(entries: Mapping[str, ast.expr]) -> bool:
+    match entries.get("validate_assignment"):
+        case None | ast.Constant(value=False | None):
+            return False
+        case _:
+            return True
 
 
 def mutates_itself(model: ast.ClassDef) -> bool:
