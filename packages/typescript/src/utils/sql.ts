@@ -13,8 +13,8 @@ const SQL_IDENTIFIER_CONTINUATION = /[\w$\u0080-\u{10FFFF}]/u;
 const DOLLAR_DELIMITER = /\$(?:[A-Za-z_\u0080-\u{10FFFF}][A-Za-z_0-9\u0080-\u{10FFFF}]*)?\$/uy;
 const SQL_LINE_END = /[\r\n]/g;
 const CONTINUED_QUOTE = /[ \t\f\v]*(?:--[^\r\n]*)?[\r\n](?:[ \t\f\v\r\n]|--[^\r\n]*[\r\n])*'/y;
-// Every masked span opens with one of these characters; text without them is returned as is.
-const SQL_NOISE_START = /[$'"/-]/u;
+// Every masked span opens with `$`, `'`, `"`, `--`, or `/*`; text without them is returned as is.
+const SQL_NOISE_START = /[$'"]|--|\/\*/u;
 
 interface SqlNoiseOptions {
   readonly preserveQuotedTokens?: boolean;
@@ -261,7 +261,7 @@ export function createSqlListener(
       consumed = new WeakSet<Node>();
     },
     BinaryExpression: (node: ESTree.BinaryExpression): void => {
-      visit(node);
+      if (node.operator === "+") visit(node);
     },
     ArrayExpression: (node: ESTree.ArrayExpression): void => {
       const join = joinedFragmentCall(node);
@@ -279,7 +279,7 @@ export function createSqlListener(
       visit(node);
     },
     Literal: (node: Node): void => {
-      visit(node);
+      if (node.type === "Literal" && typeof node.value === "string") visit(node);
     },
   };
 }

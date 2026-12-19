@@ -188,23 +188,26 @@ export default defineRule({
       before() {
         tsrs = null;
         candidates = [];
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if (!text.includes("custom") || (!text.includes("parse") && !text.includes("Parse")) ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         tsrs = tsrsServices(context);
-        if (tsrs === null) return false;
-        const options = tsrs.compilerOptions;
-        strictNullChecks = Boolean(options.strictNullChecks ?? options.strict ?? false);
-        return true;
+        return tsrs !== null;
       },
       CallExpression(node) {
         const custom = inlineCustom(node);
         const argument = node.arguments[0];
         if (custom === undefined || argument === undefined || !ownedCustom(custom, context.sourceCode)) return;
         const value = primitiveLiteral(argument);
-        if (value === undefined || (value === null && !strictNullChecks)) return;
+        if (value === undefined) return;
         candidates.push({ node, custom, value });
       },
       "Program:exit"() {
         if (candidates.length === 0 || tsrs === null) return;
+        const options = tsrs.compilerOptions;
+        strictNullChecks = Boolean(options.strictNullChecks ?? options.strict ?? false);
+        if (!strictNullChecks) candidates = candidates.filter((candidate) => candidate.value !== null);
+        if (candidates.length === 0) return;
         const reports = tsrs.run(resolve);
         if (reports === null) return;
         for (const { node, target } of reports) context.report({ node, messageId: "incompatibleCustomParse", data: { target } });

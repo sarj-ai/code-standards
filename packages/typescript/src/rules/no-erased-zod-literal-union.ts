@@ -8,19 +8,20 @@
  * branded string, so its output is a union rather than plain `string` and is not reported.
  */
 
-import type { Symbol as TsSymbol, Type } from "tsrs/sync";
+import type { Symbol as TsSymbol, Type, UnionType } from "tsrs/sync";
 
 import { defineRule } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
-import { type NativeTypes, nativeTypes, type TsNode, unionMembers } from "../utils/checked-native-source.js";
+import { type NativeTypes, nativeTypes, type TsNode } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import type { Candidate } from "./no-zod-parse-typed-object.js";
-import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
+import { type TsrsRequest, type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-erased-zod-literal-union";
 const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
+const NON_ZOD_GLOBALS: ReadonlySet<string> = new Set(["JSON", "Date"]);
 const MAX_DEPTH = 4;
 const MAX_PROPERTIES = 128;
 
@@ -30,82 +31,234 @@ interface Erasure {
   readonly domain: string;
 }
 
+interface FrontierItem {
+  readonly idx: number;
+  readonly candidate: Candidate;
+  readonly location: TsNode;
+  readonly from: Type;
+  readonly to: Type;
+  readonly path: string;
+  readonly order: readonly number[];
+}
+
+interface ObjectPair {
+  readonly item: FrontierItem;
+  readonly origin: Type;
+  readonly target: Type;
+}
+
+interface PropertyLookup {
+  readonly item: FrontierItem;
+  readonly origin: Type;
+  readonly property: TsSymbol;
+  readonly propIndex: number;
+}
+
+interface OrderedErasure {
+  readonly order: readonly number[];
+  readonly erasure: Erasure;
+}
+
 function resolve(native: NativeTypes, candidates: readonly Candidate[]): Erasure[] {
-  const erasures: Erasure[] = [];
-  for (const candidate of candidates) {
+  let frontier = initialFrontier(native, candidates);
+  if (frontier.length === 0) return [];
+  const unionCache = new Map<number, readonly Type[]>();
+  const rawErasures: OrderedErasure[] = [];
+  for (let depth = 0; depth <= MAX_DEPTH && frontier.length > 0; depth += 1) {
+    ensureUnions(native, unionCache, frontier.flatMap((item) => [item.from, item.to]));
+    const objectPairs = collectObjectPairs(native, unionCache, frontier, depth, rawErasures);
+    if (objectPairs.length === 0) break;
+    frontier = expandObjectPairs(native, objectPairs);
+  }
+  rawErasures.sort(compareOrder);
+  return rawErasures.map(({ erasure }) => erasure);
+}
+
+function initialFrontier(native: NativeTypes, candidates: readonly Candidate[]): FrontierItem[] {
+  const { checker, file } = native;
+  const located = candidates.flatMap((candidate) => {
     const value = native.outerNode(unwrapExpression(candidate.argument));
     const receiver = native.outerNode(candidate.callee.object);
-    if (value === undefined || receiver === undefined) continue;
-    const output = schemaOutput(native, receiver);
-    if (output === undefined) continue;
-    const source = native.checker.getTypeAtLocation(value);
-    for (const erasure of findErasures(native, source, output, receiver)) erasures.push({ candidate, ...erasure });
+    return value === undefined || receiver === undefined ? [] : [{ candidate, value, receiver }];
+  });
+  if (located.length === 0) return [];
+  const schemas = checker.getTypeAtLocation(located.map(({ receiver }) => receiver));
+  const internalsList = file.batch(schemas.map((schema) => schema.getProperty.gen("_zod")));
+  const withZod = located.flatMap((entry, i) => {
+    const internals = internalsList[i];
+    return internals === undefined ? [] : [{ ...entry, internals }];
+  });
+  if (withZod.length === 0) return [];
+  const zodObjects = file.batch(withZod.map(({ internals, receiver }) => checker.getTypeOfSymbolAtLocation.gen(internals, receiver)));
+  const outputSyms = file.batch(zodObjects.map((zodObject) => zodObject.getProperty.gen("output")));
+  const withOutput = withZod.flatMap((entry, i) => {
+    const outputSym = outputSyms[i];
+    return outputSym === undefined ? [] : [{ ...entry, outputSym }];
+  });
+  if (withOutput.length === 0) return [];
+  const outputs = file.batch(withOutput.map(({ outputSym, receiver }) => checker.getTypeOfSymbolAtLocation.gen(outputSym, receiver)));
+  const sources = checker.getTypeAtLocation(withOutput.map(({ value }) => value));
+  return withOutput.flatMap(({ candidate, receiver }, i) => {
+    const source = sources[i];
+    const output = outputs[i];
+    return source === undefined || output === undefined
+      ? []
+      : [{ idx: i, candidate, location: receiver, from: source, to: output, path: "", order: [i] }];
+  });
+}
+
+function ensureUnions(native: NativeTypes, unionCache: Map<number, readonly Type[]>, types: readonly Type[]): void {
+  const missing: UnionType[] = [];
+  const seen = new Set<number>();
+  for (const type of types) {
+    if (type.isUnionType() && !unionCache.has(type.id) && !seen.has(type.id)) {
+      seen.add(type.id);
+      missing.push(type);
+    }
   }
-  return erasures;
+  if (missing.length === 0) return;
+  const memberLists = native.file.batch(missing.map((type) => type.getTypes.gen() as TsrsRequest<readonly Type[] | undefined>));
+  missing.forEach((type, i) => {
+    unionCache.set(type.id, memberLists[i] ?? []);
+  });
 }
 
-function schemaOutput(native: NativeTypes, receiver: TsNode): Type | undefined {
-  const { checker } = native;
-  const schema = checker.getTypeAtLocation(receiver);
-  const internals = schema.getProperty("_zod");
-  if (internals === undefined) return undefined;
-  const output = checker.getTypeOfSymbolAtLocation(internals, receiver).getProperty("output");
-  return output === undefined ? undefined : checker.getTypeOfSymbolAtLocation(output, receiver);
-}
-
-function findErasures(native: NativeTypes, source: Type, output: Type, location: TsNode): { path: string; domain: string }[] {
-  const { checker, sync } = native;
-  const flags = sync.TypeFlags;
-  const found: { path: string; domain: string }[] = [];
-  const visit = (from: Type, to: Type, path: string, depth: number): void => {
-    const target = present(native, to);
-    if (target === undefined || depth > MAX_DEPTH) return;
+function collectObjectPairs(
+  native: NativeTypes,
+  unionCache: ReadonlyMap<number, readonly Type[]>,
+  frontier: readonly FrontierItem[],
+  depth: number,
+  rawErasures: OrderedErasure[],
+): ObjectPair[] {
+  const flags = native.sync.TypeFlags;
+  const objectPairs: ObjectPair[] = [];
+  for (const item of frontier) {
+    const target = presentType(native, unionCache, item.to);
+    if (target === undefined) continue;
     if (target.flags === flags.String) {
-      const domain = closedDomain(native, from);
-      if (domain !== null && path !== "") found.push({ path, domain: domain.map((value) => JSON.stringify(value)).join(" | ") });
-      return;
+      const domain = closedDomain(native, unionCache, item.from);
+      if (domain !== null && item.path !== "") {
+        rawErasures.push({
+          order: item.order,
+          erasure: { candidate: item.candidate, path: item.path, domain: domain.map((value) => JSON.stringify(value)).join(" | ") },
+        });
+      }
+      continue;
     }
-    const origin = present(native, from);
-    if (origin === undefined || (origin.flags & flags.Object) === 0 || (target.flags & flags.Object) === 0) return;
-    if (checker.isArrayType(target)) {
-      const element = target.getNumberIndexType();
-      const sourceElement = checker.isArrayType(origin) ? origin.getNumberIndexType() : undefined;
-      if (element !== undefined && sourceElement !== undefined) visit(sourceElement, element, `${path}[]`, depth + 1);
-      return;
+    if (depth === MAX_DEPTH) continue;
+    const origin = presentType(native, unionCache, item.from);
+    if (origin !== undefined && (origin.flags & flags.Object) !== 0 && (target.flags & flags.Object) !== 0) {
+      objectPairs.push({ item, origin, target });
     }
-    const properties: readonly TsSymbol[] = target.getProperties();
-    if (properties.length > MAX_PROPERTIES) return;
-    for (const property of properties) {
-      const counterpart = origin.getProperty(property.name);
-      if (counterpart === undefined) continue;
-      visit(
-        checker.getTypeOfSymbolAtLocation(counterpart, location),
-        checker.getTypeOfSymbolAtLocation(property, location),
-        path === "" ? property.name : `${path}.${property.name}`,
-        depth + 1,
-      );
-    }
-  };
-  visit(source, output, "", 0);
-  return found;
+  }
+  return objectPairs;
 }
 
-/** The single non-nullish member, or undefined for none or several. */
-function present(native: NativeTypes, type: Type): Type | undefined {
-  const members = presentMembers(native, type);
+function presentType(native: NativeTypes, unionCache: ReadonlyMap<number, readonly Type[]>, type: Type): Type | undefined {
+  const members = presentMembers(native, unionCache, type);
   return members.length === 1 ? members[0] : undefined;
 }
 
-/** The literal values of a closed string domain with at least two members, or null. */
-function closedDomain(native: NativeTypes, type: Type): readonly string[] | null {
-  const members = presentMembers(native, type);
+function closedDomain(native: NativeTypes, unionCache: ReadonlyMap<number, readonly Type[]>, type: Type): readonly string[] | null {
+  const members = presentMembers(native, unionCache, type);
   if (members.length < 2 || !members.every((member) => member.isStringLiteralType())) return null;
   return members.map((member) => String(member.value)).toSorted();
 }
 
-function presentMembers(native: NativeTypes, type: Type): readonly Type[] {
+function presentMembers(native: NativeTypes, unionCache: ReadonlyMap<number, readonly Type[]>, type: Type): readonly Type[] {
   const flags = native.sync.TypeFlags;
-  return unionMembers(type).filter((member) => (member.flags & (flags.Null | flags.Undefined)) === 0);
+  const members = type.isUnionType() ? (unionCache.get(type.id) ?? []) : [type];
+  return members.filter((member) => (member.flags & (flags.Null | flags.Undefined)) === 0);
+}
+
+function expandObjectPairs(native: NativeTypes, objectPairs: readonly ObjectPair[]): FrontierItem[] {
+  const { checker, file, sync } = native;
+  const infoResults = file.batch<[boolean, boolean, readonly TsSymbol[]]>(objectPairs.map(({ origin, target }) =>
+    sync.all(checker.isArrayType.gen(target), checker.isArrayType.gen(origin), target.getProperties.gen()) as TsrsRequest<[boolean, boolean, readonly TsSymbol[]]>,
+  ));
+  const arrayPairs: ObjectPair[] = [];
+  const propLookups: PropertyLookup[] = [];
+  objectPairs.forEach((pair, i) => {
+    const info = infoResults[i];
+    if (info === undefined) return;
+    const [isTargetArray, isOriginArray, properties] = info;
+    if (isTargetArray) {
+      if (isOriginArray) arrayPairs.push(pair);
+      return;
+    }
+    if (properties.length === 0 || properties.length > MAX_PROPERTIES) return;
+    properties.forEach((property, propIndex) => {
+      propLookups.push({ item: pair.item, origin: pair.origin, property, propIndex });
+    });
+  });
+  return [...expandArrayPairs(native, arrayPairs), ...expandPropertyLookups(native, propLookups)];
+}
+
+function expandArrayPairs(native: NativeTypes, arrayPairs: readonly ObjectPair[]): FrontierItem[] {
+  if (arrayPairs.length === 0) return [];
+  type NumberIndexType = Type & { readonly getNumberIndexType: { gen(): TsrsRequest<Type | undefined> } };
+  const elemTypes = native.file.batch(arrayPairs.flatMap(({ origin, target }) => [
+    (origin as NumberIndexType).getNumberIndexType.gen(),
+    (target as NumberIndexType).getNumberIndexType.gen(),
+  ]));
+  const next: FrontierItem[] = [];
+  arrayPairs.forEach((pair, i) => {
+    const sourceElement = elemTypes[2 * i];
+    const targetElement = elemTypes[2 * i + 1];
+    if (sourceElement !== undefined && targetElement !== undefined) {
+      next.push({
+        idx: pair.item.idx,
+        candidate: pair.item.candidate,
+        location: pair.item.location,
+        from: sourceElement,
+        to: targetElement,
+        path: `${pair.item.path}[]`,
+        order: [...pair.item.order, 0],
+      });
+    }
+  });
+  return next;
+}
+
+function expandPropertyLookups(native: NativeTypes, propLookups: readonly PropertyLookup[]): FrontierItem[] {
+  if (propLookups.length === 0) return [];
+  const { checker, file } = native;
+  const counterparts = file.batch(propLookups.map(({ origin, property }) => origin.getProperty.gen(property.name)));
+  const matched = propLookups.flatMap((lookup, i) => {
+    const counterpart = counterparts[i];
+    return counterpart === undefined ? [] : [{ ...lookup, counterpart }];
+  });
+  if (matched.length === 0) return [];
+  const propTypes = file.batch(matched.flatMap(({ item, counterpart, property }) => [
+    checker.getTypeOfSymbolAtLocation.gen(counterpart, item.location),
+    checker.getTypeOfSymbolAtLocation.gen(property, item.location),
+  ]));
+  const next: FrontierItem[] = [];
+  matched.forEach((entry, i) => {
+    const fromType = propTypes[2 * i];
+    const toType = propTypes[2 * i + 1];
+    if (fromType !== undefined && toType !== undefined) {
+      next.push({
+        idx: entry.item.idx,
+        candidate: entry.item.candidate,
+        location: entry.item.location,
+        from: fromType,
+        to: toType,
+        path: entry.item.path === "" ? entry.property.name : `${entry.item.path}.${entry.property.name}`,
+        order: [...entry.item.order, entry.propIndex],
+      });
+    }
+  });
+  return next;
+}
+
+function compareOrder(left: OrderedErasure, right: OrderedErasure): number {
+  const len = Math.min(left.order.length, right.order.length);
+  for (let i = 0; i < len; i += 1) {
+    const diff = (left.order[i] ?? 0) - (right.order[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return left.order.length - right.order.length;
 }
 
 export default defineRule({
@@ -127,20 +280,25 @@ export default defineRule({
         tsrs = null;
         candidates = [];
         const file = { filename: context.filename, cwd: context.cwd };
-        if (isGeneratedFile(file, context.sourceCode.text) || isTestFile(file) || isStoryFile(file)) return false;
+        const text = context.sourceCode.text;
+        if ((!text.includes("parse") && !text.includes("Parse")) || isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file)) return false;
         tsrs = tsrsServices(context);
-        const options = tsrs?.compilerOptions;
-        return options !== undefined && Boolean(options.strictNullChecks ?? options.strict ?? false);
+        return tsrs !== null;
       },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
         const argument = node.arguments[0];
         if (node.optional || argument === undefined || argument.type === "SpreadElement" ||
           callee.type !== "MemberExpression" || callee.optional || !PARSE_METHODS.has(getPropertyName(callee) ?? "")) return;
+        const receiver = unwrapExpression(callee.object);
+        if (receiver.type === "Identifier" && NON_ZOD_GLOBALS.has(receiver.name) &&
+          (findVariable(context.sourceCode.getScope(receiver), receiver.name)?.defs.length ?? 0) === 0) return;
         candidates.push({ node, callee, argument });
       },
       "Program:exit"() {
         if (candidates.length === 0 || tsrs === null) return;
+        const options = tsrs.compilerOptions;
+        if (!(options.strictNullChecks ?? options.strict ?? false)) return;
         const erasures = tsrs.run((file) => resolve(nativeTypes(file), candidates));
         if (erasures === null) return;
         const seen = new Set<string>();

@@ -26,7 +26,7 @@ import { isGeneratedFile } from "../utils/paths.js";
 import { stableValueBinding, typeOnlyReference, writtenMember } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
-import { retainsNamedTypeUses } from "../utils/type-binding.js";
+import { retainsNamedTypeUses, typeBinding } from "../utils/type-binding.js";
 import { hasIdentifierNamed, isUnusedPrivateBinding } from "../utils/unused-private-binding.js";
 
 const NAME = "no-known-value-widening";
@@ -34,9 +34,46 @@ const NAME = "no-known-value-widening";
 // or no index signature (any, never, null, undefined, void) never erase a contract, and a registry
 // needs an object literal, so declarators with them and another initializer need no types.
 const PROPERTIED_ANNOTATIONS: ReadonlySet<string> = new Set([
-  "TSAnyKeyword", "TSArrayType", "TSBigIntKeyword", "TSBooleanKeyword", "TSLiteralType", "TSNeverKeyword", "TSNullKeyword",
-  "TSNumberKeyword", "TSStringKeyword", "TSSymbolKeyword", "TSTemplateLiteralType", "TSTupleType", "TSUndefinedKeyword", "TSVoidKeyword",
+  "TSAnyKeyword", "TSArrayType", "TSBigIntKeyword", "TSBooleanKeyword", "TSConstructorType", "TSFunctionType",
+  "TSLiteralType", "TSNeverKeyword", "TSNullKeyword", "TSNumberKeyword", "TSStringKeyword", "TSSymbolKeyword",
+  "TSTemplateLiteralType", "TSTupleType", "TSTypePredicate", "TSUndefinedKeyword", "TSVoidKeyword",
 ]);
+
+const PROPERTIED_BUILTINS: ReadonlySet<string> = new Set([
+  "Array", "ReadonlyArray", "Set", "ReadonlySet", "Map", "ReadonlyMap", "WeakMap", "WeakSet", "Promise", "PromiseLike",
+]);
+
+function isNonWideningAnnotation(type: ESTree.TSType, sourceCode: SourceCode): boolean {
+  if (type.type === "TSParenthesizedType") return isNonWideningAnnotation(type.typeAnnotation, sourceCode);
+  if (PROPERTIED_ANNOTATIONS.has(type.type)) return true;
+  if (type.type === "TSUnionType") return type.types.every((member) => isNonWideningAnnotation(member, sourceCode));
+  if (type.type === "TSTypeLiteral") {
+    return type.members.some((member) => member.type === "TSPropertySignature" || member.type === "TSMethodSignature");
+  }
+  if (type.type === "TSTypeReference" && type.typeName.type === "Identifier" &&
+    PROPERTIED_BUILTINS.has(type.typeName.name) && (typeBinding(sourceCode, type.typeName)?.defs.length ?? 0) === 0) {
+    return true;
+  }
+  return false;
+}
+
+function couldBeIndependentInitializer(node: Node): boolean {
+  if (node.type === "Identifier" || node.type === "CallExpression") return true;
+  if (node.type === "AwaitExpression") return couldBeIndependentInitializer(node.argument);
+  if (node.type === "ObjectExpression") {
+    return node.properties.length > 0 &&
+      node.properties.every((property) => property.type === "Property" && !property.computed &&
+        property.kind === "init" && !property.method &&
+        property.value.type !== "ArrowFunctionExpression" &&
+        property.value.type !== "FunctionExpression");
+  }
+  if (node.type === "ArrayExpression") {
+    return node.elements.length > 0 &&
+      node.elements.every((element) => element !== null && element.type !== "SpreadElement" &&
+        element.type !== "ArrowFunctionExpression" && element.type !== "FunctionExpression");
+  }
+  return node.type === "Literal" && node.value !== null;
+}
 
 type TsNode = TsrsAst.Node;
 
@@ -319,19 +356,26 @@ export default defineRule({
       before() {
         tsrs = null;
         candidates = [];
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if ((!text.includes("const") && !text.includes("#")) || isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         tsrs = tsrsServices(context);
         return tsrs !== null;
       },
       VariableDeclarator(node) {
         const declaration = parentOf(node) as ESTree.VariableDeclaration;
         if (node.id.type !== "Identifier" || !isPresent(node.id.typeAnnotation) || node.init === null ||
-          declaration.kind !== "const" || parentOf(declaration)?.type === "ExportNamedDeclaration" || node.init.type !== "ObjectExpression" && PROPERTIED_ANNOTATIONS.has(node.id.typeAnnotation.typeAnnotation.type)) return;
+          declaration.kind !== "const" || parentOf(declaration)?.type === "ExportNamedDeclaration") return;
+        const annType = node.id.typeAnnotation.typeAnnotation;
+        if (isNonWideningAnnotation(annType, context.sourceCode) ||
+          (!couldBeIndependentInitializer(node.init) &&
+            (node.init.type !== "ObjectExpression" || closedRegistryMembers(node, context.sourceCode, true) === undefined))) return;
         candidates.push({ kind: "declarator", node: node as DeclaratorCandidate["node"], annotation: node.id.typeAnnotation });
       },
       PropertyDefinition(node) {
         if (node.key.type !== "PrivateIdentifier" || node.readonly !== true || node.static ||
           node.value === null || !isPresent(node.typeAnnotation) || node.decorators.length > 0 ||
+          isNonWideningAnnotation(node.typeAnnotation.typeAnnotation, context.sourceCode) ||
+          !couldBeIndependentInitializer(node.value) ||
           hasIdentifierNamed(context.sourceCode, "eval")) return;
         const owner = parentOf(parentOf(node) as Node) as Node;
         if ((owner.type !== "ClassDeclaration" && owner.type !== "ClassExpression") ||

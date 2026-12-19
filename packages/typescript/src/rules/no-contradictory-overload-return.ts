@@ -133,18 +133,19 @@ export default defineRule({
         sourceCode = context.sourceCode;
         tsrs = null;
         candidates = [];
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, sourceCode.text)) return false;
+        const text = sourceCode.text;
+        if (!text.includes("function") || !text.includes("return") || !text.includes("?") ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         tsrs = tsrsServices(context);
-        if (tsrs === null) return false;
-        const options = tsrs.compilerOptions;
-        strictNulls = Boolean(options.strictNullChecks ?? options.strict ?? false);
-        return true;
+        return tsrs !== null;
       },
       FunctionDeclaration(node) {
         if (candidateShape(node)) candidates.push(node);
       },
       "Program:exit"() {
         if (candidates.length === 0 || tsrs === null) return;
+        const options = tsrs.compilerOptions;
+        strictNulls = Boolean(options.strictNullChecks ?? options.strict ?? false);
         tsrs.run((file) => {
           const tools = overloadProof(file);
           for (const node of candidates) inspect(file, tools, node);

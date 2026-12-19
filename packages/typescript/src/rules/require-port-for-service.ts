@@ -314,11 +314,13 @@ export default defineRule({
     let contractApplies = false;
     return {
       before(): boolean | void {
+        const text = context.sourceCode.text;
+        if (!text.includes("class")) return false;
         const file = { filename: context.filename, cwd: context.cwd };
         portApplies = !(isTestFile(file) || isStoryFile(file) || isScriptFile(file) ||
-          isGeneratedFile(file, context.sourceCode.getText()));
+          isGeneratedFile(file, text));
         contractApplies = !(JAVASCRIPT_FILE_RE.test(file.filename) || isTestFile(file) || isStoryFile(file) ||
-          isGeneratedFile(file, context.sourceCode.text));
+          isGeneratedFile(file, text));
         if (!portApplies && !contractApplies) return false;
       },
       ClassDeclaration(node): void {

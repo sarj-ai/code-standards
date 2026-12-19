@@ -25,8 +25,10 @@ export default defineRule({
   createOnce(context) {
     return {
       before() {
+        const text = context.sourceCode.text;
+        if (!text.includes("enter") || !text.includes("schedule")) return false;
         const file = { filename: context.filename, cwd: context.cwd };
-        return !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text);
+        return !isTestFile(file) && !isGeneratedFile(file, text);
       },
       Program(program) {
         for (const statement of program.body) {

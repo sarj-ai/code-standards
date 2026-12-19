@@ -183,7 +183,9 @@ export default defineRule({
     return {
       before() {
         sourceCode = context.sourceCode;
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, sourceCode.text)) return false;
+        const text = sourceCode.text;
+        if ((!text.includes("//") && !text.includes("/*")) ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         return undefined;
       },
       Program(): void {

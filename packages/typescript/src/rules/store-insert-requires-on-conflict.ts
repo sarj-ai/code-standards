@@ -67,7 +67,8 @@ export default defineRule({
       ...listener,
       before() {
         listener.before();
-        return !isTestFile({ filename: context.filename, cwd: context.cwd });
+        const text = context.sourceCode.text;
+        return (REPLAY_CONTRACT_NAME.test(text) || text.includes("\\u")) && !isTestFile({ filename: context.filename, cwd: context.cwd });
       },
     };
   },

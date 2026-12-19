@@ -18,10 +18,46 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import type { TsrsFile, TsrsRequest, TsrsServices, TsrsSymbol, TsrsType, TsrsTypeFlags } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
-import { retainsNamedTypeUses } from "../utils/type-binding.js";
+import { retainsNamedTypeUses, typeBinding } from "../utils/type-binding.js";
 import { isUnusedPrivateBinding } from "../utils/unused-private-binding.js";
 
 const NAME = "no-broad-return-type";
+
+const NEVER_BROAD_TYPES: ReadonlySet<string> = new Set([
+  "TSAnyKeyword", "TSArrayType", "TSBigIntKeyword", "TSBooleanKeyword", "TSConstructorType", "TSFunctionType",
+  "TSLiteralType", "TSNeverKeyword", "TSNullKeyword", "TSNumberKeyword", "TSStringKeyword", "TSSymbolKeyword",
+  "TSTemplateLiteralType", "TSTupleType", "TSTypePredicate", "TSUndefinedKeyword", "TSVoidKeyword",
+]);
+
+const NEVER_BROAD_BUILTINS: ReadonlySet<string> = new Set([
+  "Array", "ReadonlyArray", "Set", "ReadonlySet", "Map", "ReadonlyMap", "WeakMap", "WeakSet",
+]);
+
+function canPossiblyBeBroad(type: ESTree.TSType, sourceCode: SourceCode): boolean {
+  if (type.type === "TSParenthesizedType") return canPossiblyBeBroad(type.typeAnnotation, sourceCode);
+  if (NEVER_BROAD_TYPES.has(type.type)) return false;
+  if (type.type === "TSTypeLiteral") {
+    return type.members.some((member) => member.type === "TSIndexSignature") &&
+      !type.members.some((member) => member.type === "TSPropertySignature" || member.type === "TSMethodSignature");
+  }
+  if (type.type === "TSUnionType") {
+    return type.types.some((member) => canPossiblyBeBroad(member, sourceCode));
+  }
+  if (type.type === "TSTypeReference" && type.typeName.type === "Identifier" &&
+    (typeBinding(sourceCode, type.typeName)?.defs.length ?? 0) === 0) {
+    const name = type.typeName.name;
+    const [first, second, extra] = type.typeArguments?.params ?? [];
+    if (NEVER_BROAD_BUILTINS.has(name)) return false;
+    if ((name === "Promise" || name === "PromiseLike" || name === "Readonly" || name === "Partial" || name === "Required") &&
+      first !== undefined && second === undefined) {
+      return canPossiblyBeBroad(first, sourceCode);
+    }
+    if (name === "Record" && second !== undefined && extra === undefined) {
+      return canPossiblyBeBroad(second, sourceCode);
+    }
+  }
+  return true;
+}
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 
@@ -129,11 +165,12 @@ export default defineRule({
     let annotated: Frame[] = [];
 
     function enter(node: FunctionNode): void {
-      const annotation = node.typeParameters == null ? node.returnType ?? null : null;
+      const rawAnnotation = node.typeParameters == null ? node.returnType ?? null : null;
+      const annotation = rawAnnotation !== null && canPossiblyBeBroad(rawAnnotation.typeAnnotation, sourceCode) ? rawAnnotation : null;
       const frame: Frame = { node, annotation, values: [] };
       stack.push(frame);
       if (annotation !== null) annotated.push(frame);
-      if (node.body && node.body.type !== "BlockStatement") frame.values.push(node.body);
+      if (annotation !== null && node.body && node.body.type !== "BlockStatement") frame.values.push(node.body);
     }
 
     function leave(): void {
@@ -154,15 +191,14 @@ export default defineRule({
       });
     }
 
-    function resolve(file: TsrsFile): Frame[] {
+    function resolve(file: TsrsFile, candidates: readonly Frame[]): Frame[] {
       const flags = file.flags;
-      const annotationTypes = valueTypes(file, flags, annotated.map((frame) => frame.annotation!.typeAnnotation));
+      const annotationTypes = valueTypes(file, flags, candidates.map((frame) => frame.annotation!.typeAnnotation));
       const present = annotationTypes.filter((type) => type !== undefined);
       const annotationFacts = typeFacts(file, flags, present, false);
-      // Frames without returned values can never be known, so they need no value types.
-      const broad = annotated.filter((frame, i) => {
+      const broad = candidates.filter((_, i) => {
         const type = annotationTypes[i];
-        return type !== undefined && frame.values.length > 0 && isBroad(type, annotationFacts, flags);
+        return type !== undefined && isBroad(type, annotationFacts, flags);
       });
       const values = broad.flatMap((frame) => frame.values);
       const types = valueTypes(file, flags, values);
@@ -203,8 +239,9 @@ export default defineRule({
         if (node.argument && frame?.annotation) frame.values.push(node.argument);
       },
       "Program:exit"() {
-        if (annotated.length === 0 || tsrs === null) return;
-        const reported = tsrs.run(resolve);
+        const candidates = annotated.filter((frame) => frame.values.length > 0);
+        if (candidates.length === 0 || tsrs === null) return;
+        const reported = tsrs.run((file) => resolve(file, candidates));
         if (reported === null) return;
         reported.forEach(report);
       },

@@ -16,6 +16,7 @@ const NAME = "no-time-derived-list-key";
 const LIVE_SEGMENTS = ["feed", "stream", "streaming", "live", "realtime", "timeline", "log", "logs"] as const;
 // Whole path segments only: `live/`, `live.tsx`, `live-feed/`, `live-feed.tsx`; never `delivery/`.
 const DEFAULT_PATHS = LIVE_SEGMENTS.flatMap((segment) => [`**/${segment}/**`, `**/${segment}.*`, `**/${segment}-*`, `**/${segment}-*/**`]);
+const DEFAULT_PATH_RE = /(?:^|\/)(?:feed|stream|streaming|live|realtime|timeline|logs?)(?:\/|\.|-[^/]*)/u;
 const TIME_NAMES: ReadonlySet<string> = new Set([
   "timestamp", "timestampms", "time", "timems", "createdat", "createdon", "ts", "sentat", "receivedat", "occurredat", "updatedat",
   "starttime", "startedat", "endtime", "date.now", "gettime",
@@ -101,10 +102,18 @@ export default defineRule({
     return {
       before() {
         sourceCode = context.sourceCode;
+        const text = sourceCode.text;
+        if (!text.includes("key") && !text.includes("set")) return false;
         const [options] = context.options as unknown as Options;
         const file = { filename: context.filename, cwd: context.cwd };
-        if (isTestFile(file) || isGeneratedFile(file, sourceCode.text)) return false;
-        return matchesAnyPattern(scopedFilename(file).replace(/^\.\//u, ""), options.pathPatterns ?? DEFAULT_PATHS);
+        if (isTestFile(file) || isGeneratedFile(file, text)) return false;
+        const normalizedPath = scopedFilename(file).replace(/^\.\//u, "");
+        const patterns = options.pathPatterns ?? DEFAULT_PATHS;
+        if (patterns.length === DEFAULT_PATHS.length && patterns.every((pattern, index) => pattern === DEFAULT_PATHS[index])) {
+          if (!DEFAULT_PATH_RE.test(normalizedPath)) return false;
+          return matchesAnyPattern(normalizedPath, DEFAULT_PATHS);
+        }
+        return matchesAnyPattern(normalizedPath, patterns);
       },
       JSXAttribute(node: ESTree.JSXAttribute) {
         if (node.name.type !== "JSXIdentifier" || node.name.name !== "key" || node.value?.type !== "JSXExpressionContainer") return;

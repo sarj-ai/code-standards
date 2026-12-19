@@ -658,20 +658,30 @@ export default defineRule({
     return {
       before(): boolean | void {
         sourceCode = context.sourceCode;
+        const text = sourceCode.text;
+        if (!text.includes("//") && !text.includes("/*")) return false;
         const file = { filename: context.filename, cwd: context.cwd };
-        if (isGeneratedFile(file, sourceCode.text)) return false;
+        if (isGeneratedFile(file, text)) return false;
         testFile = isTestFile(file);
       },
       Program(): void {
         const comments = sourceCode.getAllComments();
+        const [firstComment] = comments;
+        if (firstComment === undefined) return;
         const callMatrixStems = testFile
           ? testCallMatrixStems(comments)
           : new Set<string>();
-        const walls = findCommentWalls(comments);
+        let lineCommentCount = 0;
+        for (const comment of comments) {
+          if (comment.type === "Line") lineCommentCount += 1;
+        }
+        const walls = lineCommentCount >= WALL_MIN_COMMENTS ? findCommentWalls(comments) : [];
         const wallByLeader = new Map(walls.map((wall) => [wall.leader, wall]));
         const wallMembers = new Set(walls.flatMap((wall) => [...wall.members]));
-        const firstCodeLine =
-          sourceCode.ast.tokens[0]?.loc.start.line ?? Number.MAX_SAFE_INTEGER;
+        const mayHaveLeadingPreamble = lineCommentCount >= LEADING_PREAMBLE_MIN && firstComment.type === "Line";
+        const firstCodeLine = mayHaveLeadingPreamble
+          ? (sourceCode.ast.tokens[0]?.loc.start.line ?? Number.MAX_SAFE_INTEGER)
+          : 0;
         const enumerated = comments.filter(
           (c) => c.type === "Line" && ENUMERATION_RE.test(stripCommentMarker(c.value)),
         );
@@ -793,7 +803,7 @@ export default defineRule({
 
         for (let i = 0;i < comments.length;i++) { checkComment(i); }
 
-        reportLeadingPreamble(comments, firstCodeLine);
+        if (mayHaveLeadingPreamble) reportLeadingPreamble(comments, firstCodeLine);
       },
     };
   },

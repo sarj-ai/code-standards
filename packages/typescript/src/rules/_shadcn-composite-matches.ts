@@ -21,11 +21,14 @@ type CompositeMatch =
   | { readonly messageId: "skeleton" | "separator" }
   | { readonly messageId: "baseClassCopy"; readonly data: { readonly component: string; readonly classes: string } };
 
+const SIGNATURES_PER_FILE = new WeakMap<ESTree.Program, Map<string, ReturnType<typeof componentShapeSignatures>>>();
+
 export function matchShadcnComposite(
   uiRoot: string,
   node: ESTree.JSXElement,
   tag: string,
   classes: ReadonlySet<string>,
+  program?: ESTree.Program,
 ): CompositeMatch | null {
   if (isSkeleton(classes) && !requiresInlineContent(node) && hasShadcnComponent(uiRoot, "skeleton", "Skeleton")) {
     return { messageId: "skeleton" };
@@ -34,11 +37,26 @@ export function matchShadcnComposite(
     return { messageId: "separator" };
   }
   if (shapeTokens(classes).length < 3) return null;
-  const match = componentShapeSignatures(uiRoot).find((signature) => signature.classes.every((token) => classes.has(token)));
+  const match = signaturesForFile(uiRoot, program).find((signature) => signature.classes.every((token) => classes.has(token)));
   return match === undefined ? null : {
     messageId: "baseClassCopy",
     data: { component: match.names.join(" or "), classes: match.classes.join(" ") },
   };
+}
+
+function signaturesForFile(uiRoot: string, program?: ESTree.Program): ReturnType<typeof componentShapeSignatures> {
+  if (program === undefined) return componentShapeSignatures(uiRoot);
+  let byRoot = SIGNATURES_PER_FILE.get(program);
+  if (byRoot === undefined) {
+    byRoot = new Map();
+    SIGNATURES_PER_FILE.set(program, byRoot);
+  }
+  let cached = byRoot.get(uiRoot);
+  if (cached === undefined) {
+    cached = componentShapeSignatures(uiRoot);
+    byRoot.set(uiRoot, cached);
+  }
+  return cached;
 }
 
 const INLINE_PARENTS: ReadonlySet<string> = new Set(["a", "button", "Button", "label", "p", "span", "strong", "em", "small"]);

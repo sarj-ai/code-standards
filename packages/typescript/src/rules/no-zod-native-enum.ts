@@ -115,7 +115,9 @@ export default defineRule({
         zodImportedBindings = new Map();
         zodNamespaceBindings = new Set();
         pending = [];
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, sourceCode.text)) return false;
+        const text = sourceCode.text;
+        if (!text.includes("zod") || (!text.includes("nativeEnum") && !text.includes("enum")) ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         // A test that covers `z.nativeEnum` must call it.
         if (isTestFile({ filename: context.filename, cwd: context.cwd })) return false;
         tsrs = tsrsServices(context);

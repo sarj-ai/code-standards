@@ -9,7 +9,7 @@ import { unconditionalClasses } from "../utils/jsx-class-names.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
 import { classTokens, tailwindVariantPrefix } from "../utils/tailwind.js";
 
-import { fileFingerprint, parsedProjectModule } from "./_shadcn-project.js";
+import { fileFingerprint, parseModuleSource, readSmallRegularFile } from "./_shadcn-project.js";
 
 interface ShapeSignature {
   readonly classes: readonly string[];
@@ -58,8 +58,11 @@ function moduleShapes(path: string): readonly ShapeSignature[] {
   const fingerprint = fileFingerprint(path);
   const cached = MODULE_SHAPES.get(path);
   if (cached?.fingerprint === fingerprint) return cached.shapes;
+  const source = readSmallRegularFile(path);
   // Formatting can parenthesize a component's root expression.
-  const program = parsedProjectModule(path, { preserveParens: false });
+  const program = source === null || (!source.includes("className") && !source.includes("cva"))
+    ? null
+    : parseModuleSource({ path, source, options: { preserveParens: false } });
   const shapes = program === null ? [] : shapesFromModule(program);
   MODULE_SHAPES.set(path, { fingerprint, shapes });
   return shapes;

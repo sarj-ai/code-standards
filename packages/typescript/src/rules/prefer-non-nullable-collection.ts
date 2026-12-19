@@ -40,11 +40,6 @@ interface NullableProperty {
   readonly acceptsUndefined: boolean;
 }
 
-interface TypeShape {
-  readonly exported: boolean;
-  readonly properties: readonly NullableProperty[];
-}
-
 interface ExportedOwnership {
   readonly declarations: ReadonlySet<Node>;
   readonly callables: ReadonlySet<FunctionNode>;
@@ -134,25 +129,20 @@ function shapeProperties(members: readonly ESTree.TSSignature[], source: SourceC
   });
 }
 
-function typeIndex(
+function rawTypeIndex(
   program: ESTree.Program,
   source: SourceCode,
-  exportedDeclarations: ReadonlySet<Node>,
-): ReadonlyMap<Node, TypeShape> {
-  const index = new Map<Node, TypeShape>();
+): ReadonlyMap<Node, { readonly directlyExported: boolean; readonly properties: readonly NullableProperty[] }> {
+  const index = new Map<Node, { readonly directlyExported: boolean; readonly properties: readonly NullableProperty[] }>();
   for (const statement of program.body) {
     const exported = statement.type === "ExportNamedDeclaration";
     const declaration: Node | null = exported ? statement.declaration : statement;
     if (declaration?.type === "TSInterfaceDeclaration") {
-      index.set(declaration, {
-        exported: exported || exportedDeclarations.has(declaration),
-        properties: shapeProperties(declaration.body.body, source),
-      });
+      const properties = shapeProperties(declaration.body.body, source);
+      if (properties.length > 0) index.set(declaration, { directlyExported: exported, properties });
     } else if (declaration?.type === "TSTypeAliasDeclaration" && declaration.typeAnnotation.type === "TSTypeLiteral") {
-      index.set(declaration, {
-        exported: exported || exportedDeclarations.has(declaration),
-        properties: shapeProperties(declaration.typeAnnotation.members, source),
-      });
+      const properties = shapeProperties(declaration.typeAnnotation.members, source);
+      if (properties.length > 0) index.set(declaration, { directlyExported: exported, properties });
     }
   }
   return index;
@@ -579,20 +569,27 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    let shapes: ReadonlyMap<Node, TypeShape> = new Map();
-    let publicCallables: ReadonlySet<FunctionNode> = new Set();
+    let rawShapes: ReadonlyMap<Node, { readonly directlyExported: boolean; readonly properties: readonly NullableProperty[] }> = new Map();
+    let programNode: ESTree.Program | null = null;
+    let ownership: ExportedOwnership | null = null;
     const evidence = new Map<ESTree.TSPropertySignature, boolean[]>();
     const fixes = new Map<ESTree.TSPropertySignature, ReportFix | null>();
+
+    function getOwnership(): ExportedOwnership {
+      ownership ??= exportedOwnership(programNode!, context.sourceCode);
+      return ownership;
+    }
 
     function propertiesFor(annotation: ESTree.TSType | null | undefined): readonly NullableProperty[] {
       const source = context.sourceCode;
       if (annotation?.type === "TSTypeLiteral") return shapeProperties(annotation.members, source);
-      if (annotation?.type === "TSTypeReference" && annotation.typeName.type === "Identifier") {
+      if (rawShapes.size > 0 && annotation?.type === "TSTypeReference" && annotation.typeName.type === "Identifier") {
         const definitions = typeBinding(source, annotation.typeName)?.defs.filter(definition => definition.isTypeDefinition) ?? [];
         const [only, extra] = definitions;
         if (only === undefined || extra !== undefined) return [];
-        const shape = shapes.get(only.node);
-        return shape?.exported === false ? shape.properties : [];
+        const shape = rawShapes.get(only.node);
+        if (shape === undefined || shape.directlyExported) return [];
+        return getOwnership().declarations.has(only.node) ? [] : shape.properties;
       }
       return [];
     }
@@ -604,19 +601,22 @@ export default defineRule({
     }
 
     function checkFunction(fn: FunctionNode): void {
-      if (publicCallables.has(fn)) return;
       const source = context.sourceCode;
       const visitorKeys = source.visitorKeys;
 
-      function checkParameter(rawParameter: Node): void {
+      function checkParameter(rawParameter: Node): boolean {
         const parameter = rawParameter.type === "AssignmentPattern" ? rawParameter.left : rawParameter;
         if (parameter.type === "ObjectPattern") {
           const properties = propertiesFor(parameter.typeAnnotation?.typeAnnotation);
+          if (properties.length === 0) return false;
+          if (getOwnership().callables.has(fn)) return true;
           checkDestructuredProperties(parameter as ESTree.ObjectPattern, properties);
-          return;
+          return false;
         }
-        if (parameter.type !== "Identifier") return;
+        if (parameter.type !== "Identifier") return false;
         const properties = propertiesFor(parameter.typeAnnotation?.typeAnnotation);
+        if (properties.length === 0) return false;
+        if (getOwnership().callables.has(fn)) return true;
         for (const property of properties) {
           const access = { kind: "member" as const, object: parameter.name, property: property.name };
           record(
@@ -625,6 +625,7 @@ export default defineRule({
             memberIsOnlyCoalesced(source, parameter, property.name, fn),
           );
         }
+        return false;
       }
 
       function checkDestructuredProperties(parameter: ESTree.ObjectPattern, properties: readonly NullableProperty[]): void {
@@ -658,23 +659,28 @@ export default defineRule({
         }
       }
 
-      for (const rawParameter of fn.params as readonly Node[]) { checkParameter(rawParameter); }
+      for (const rawParameter of fn.params as readonly Node[]) {
+        if (checkParameter(rawParameter)) return;
+      }
     }
 
     return {
       before() {
+        const text = context.sourceCode.text;
+        if (!text.includes("|") || (!text.includes("null") && !text.includes("undefined")) ||
+          (!text.includes("[") && !text.includes("Array"))) return false;
         const file = { filename: context.filename, cwd: context.cwd };
-        if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
-        shapes = new Map();
-        publicCallables = new Set();
+        if (isTestFile(file) || isGeneratedFile(file, text)) return false;
+        rawShapes = new Map();
+        programNode = null;
+        ownership = null;
         evidence.clear();
         fixes.clear();
         return undefined;
       },
       Program(node: ESTree.Program): void {
-        const ownership = exportedOwnership(node, context.sourceCode);
-        publicCallables = ownership.callables;
-        shapes = typeIndex(node, context.sourceCode, ownership.declarations);
+        programNode = node;
+        rawShapes = rawTypeIndex(node, context.sourceCode);
       },
       ArrowFunctionExpression: checkFunction,
       FunctionDeclaration: checkFunction,

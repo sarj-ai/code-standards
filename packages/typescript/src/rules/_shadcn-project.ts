@@ -11,20 +11,30 @@ import type { ESTree } from "../types.js";
 
 const MAX_PROJECT_FILE_BYTES = 1_048_576;
 
+interface CachedProject {
+  readonly fingerprint: string;
+  readonly value: { readonly packageRoot: string; readonly uiRoot: string } | null;
+}
+
+const SHADCN_PROJECTS = new Map<string, CachedProject>();
+const MODULE_EXPORT_NAMES = new Map<string, { readonly fingerprint: string; readonly names: ReadonlySet<string> }>();
+
 export function findShadcnProject(filename: string): { readonly packageRoot: string; readonly uiRoot: string } | null {
   const packageRoot = findPackageRoot(dirname(filename));
   if (packageRoot === null) return null;
 
-  const manifest = readJsonc(join(packageRoot, "components.json"));
+  const componentsPath = join(packageRoot, "components.json");
+  const fingerprint = `${fileFingerprint(componentsPath)}|${fileFingerprint(join(packageRoot, "tsconfig.json"))}|${fileFingerprint(join(packageRoot, "jsconfig.json"))}`;
+  const cached = SHADCN_PROJECTS.get(packageRoot);
+  if (cached?.fingerprint === fingerprint) return cached.value;
+
+  const manifest = readJsonc(componentsPath);
   const alias = stringProperty(manifest, "aliases", "ui");
   const unresolvedUiRoot = alias === null ? null : resolveAlias(packageRoot, alias);
-  if (unresolvedUiRoot === null) return null;
-  const uiRoot = safeContainedDirectory(packageRoot, unresolvedUiRoot);
-  if (uiRoot === null) {
-    return null;
-  }
-
-  return { packageRoot, uiRoot };
+  const uiRoot = unresolvedUiRoot === null ? null : safeContainedDirectory(packageRoot, unresolvedUiRoot);
+  const value = uiRoot === null ? null : { packageRoot, uiRoot };
+  SHADCN_PROJECTS.set(packageRoot, { fingerprint, value });
+  return value;
 }
 
 export function fileFingerprint(path: string): string {
@@ -78,7 +88,7 @@ function readJsonc(path: string): unknown {
   }
 }
 
-function readSmallRegularFile(path: string): string | null {
+export function readSmallRegularFile(path: string): string | null {
   try {
     const stat = lstatSync(path);
     if (!stat.isFile() || stat.size > MAX_PROJECT_FILE_BYTES) return null;
@@ -128,16 +138,22 @@ type ParseModule = (filename: string, source: string, options: ParserOptions) =>
 
 let parseModule: ParseModule | null | undefined;
 
-export function parsedProjectModule(path: string, options?: Pick<ParserOptions, "preserveParens">): ESTree.Program | null {
+export function parseModuleSource(
+  input: { readonly path: string; readonly source: string; readonly options?: Pick<ParserOptions, "preserveParens"> },
+): ESTree.Program | null {
   try {
-    const source = readSmallRegularFile(path);
     const parse = moduleParser();
-    if (source === null || parse === null) return null;
-    const { program, errors } = parse(path, source, { lang: "tsx", sourceType: "module", ...options });
+    if (parse === null) return null;
+    const { program, errors } = parse(input.path, input.source, { lang: "tsx", sourceType: "module", ...input.options });
     return errors.length === 0 ? program : null;
   } catch {
     return null;
   }
+}
+
+export function parsedProjectModule(path: string, options?: Pick<ParserOptions, "preserveParens">): ESTree.Program | null {
+  const source = readSmallRegularFile(path);
+  return source === null ? null : parseModuleSource({ path, source, ...(options !== undefined && { options }) });
 }
 
 export function componentModuleCandidates(uiRoot: string, moduleName: string): readonly string[] {
@@ -148,22 +164,33 @@ export function componentModuleCandidates(uiRoot: string, moduleName: string): r
 }
 
 export function moduleExports(path: string, exportName: string): boolean {
-  return parsedProjectModule(path)?.body.some((statement) => exportsName(statement, exportName)) === true;
-}
-
-function exportsName(statement: ESTree.Statement, exportName: string): boolean {
-  if (statement.type !== "ExportNamedDeclaration" || statement.exportKind === "type") return false;
-  return statement.specifiers.some((specifier) =>
-    specifier.exportKind !== "type" && specifier.exported.type === "Identifier" && specifier.exported.name === exportName
-  ) || declarationExportsName(statement.declaration, exportName);
-}
-
-function declarationExportsName(declaration: ESTree.ExportNamedDeclaration["declaration"], exportName: string): boolean {
-  if (declaration?.type === "VariableDeclaration") {
-    return declaration.declarations.some((item) => item.id.type === "Identifier" && item.id.name === exportName);
+  const fingerprint = fileFingerprint(path);
+  const cached = MODULE_EXPORT_NAMES.get(path);
+  if (cached?.fingerprint === fingerprint) return cached.names.has(exportName);
+  const names = new Set<string>();
+  const program = parsedProjectModule(path);
+  if (program !== null) {
+    for (const statement of program.body) collectExportedNames(statement, names);
   }
-  return (declaration?.type === "FunctionDeclaration" || declaration?.type === "ClassDeclaration") &&
-    declaration.id?.name === exportName;
+  MODULE_EXPORT_NAMES.set(path, { fingerprint, names });
+  return names.has(exportName);
+}
+
+function collectExportedNames(statement: ESTree.Statement, names: Set<string>): void {
+  if (statement.type !== "ExportNamedDeclaration" || statement.exportKind === "type") return;
+  for (const specifier of statement.specifiers) {
+    if (specifier.exportKind !== "type" && specifier.exported.type === "Identifier") {
+      names.add(specifier.exported.name);
+    }
+  }
+  const declaration = statement.declaration;
+  if (declaration?.type === "VariableDeclaration") {
+    for (const item of declaration.declarations) {
+      if (item.id.type === "Identifier") names.add(item.id.name);
+    }
+  } else if ((declaration?.type === "FunctionDeclaration" || declaration?.type === "ClassDeclaration") && declaration.id !== null) {
+    names.add(declaration.id.name);
+  }
 }
 
 /** `oxc-parser`, loaded once on first use; null when it is not installed. */

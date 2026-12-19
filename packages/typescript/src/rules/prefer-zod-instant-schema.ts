@@ -27,7 +27,10 @@ export default defineRule({
   createOnce(context) {
     return {
       before() {
-        return isGeneratedFile(context, context.sourceCode.text) ? false : undefined;
+        const text = context.sourceCode.text;
+        if (!text.includes("zod") || !/(?:At|Timestamp|_at|_timestamp|timestamp)/u.test(text) ||
+          isGeneratedFile(context, text)) return false;
+        return undefined;
       },
       CallExpression(node) {
         const shape = zodObjectShape(node, context.sourceCode);

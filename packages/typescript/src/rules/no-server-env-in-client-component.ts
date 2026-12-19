@@ -70,6 +70,13 @@ export default defineRule({
     }
 
     return {
+      before(): boolean | void {
+        const text = context.sourceCode.text;
+        if ((!text.includes("use client") && !text.includes("\\u")) ||
+          (!text.includes("server-env") && !text.includes("server-settings") && !text.includes("\\u"))) {
+          return false;
+        }
+      },
       Program(node: ESTree.Program): void {
         clientModule = isClientModule(node);
       },

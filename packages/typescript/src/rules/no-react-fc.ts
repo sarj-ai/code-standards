@@ -683,8 +683,10 @@ export default defineRule({
 
     return {
       before() {
+        const text = context.sourceCode.text;
+        if (!text.includes("FC") && !text.includes("FunctionComponent")) return false;
         const file = { filename: context.filename, cwd: context.cwd };
-        if (context.filename.endsWith(".d.ts") || isGeneratedFile(file, context.sourceCode.text)) return false;
+        if (context.filename.endsWith(".d.ts") || isGeneratedFile(file, text)) return false;
         const collected = collectImports(context.sourceCode.ast);
         fcAliases = collected.fcAliases;
         reactNamespaces = collected.reactNamespaces;

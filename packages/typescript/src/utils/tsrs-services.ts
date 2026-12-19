@@ -322,28 +322,43 @@ const NO_PROJECT_OPTIONS: TsrsCompilerOptions = Object.freeze({ strict: true });
 
 function buildServices(tsrs: TsrsModules, filename: string, sourceCode: SourceCode): TsrsProjectServices {
   const config = nearestConfig(dirname(filename));
-  const entry = config === null ? null : configEntry(tsrs.api, config);
-  const services = fileServices(tsrs, filename, sourceCode, entry);
+  let resolvedEntry: ConfigEntry | null | undefined;
+  const resolveEntry = (): ConfigEntry | null => {
+    if (resolvedEntry === undefined) resolvedEntry = config === null ? null : configEntry(tsrs.api, config);
+    return resolvedEntry;
+  };
+  const services = fileServices(tsrs, filename, sourceCode, resolveEntry);
   return {
-    ...services,
+    get compilerOptions() {
+      return services.compilerOptions;
+    },
+    run: (work) => services.run(work),
     forReferencedProject() {
+      const entry = resolveEntry();
       if (entry === null || entry.fileNames.length !== 0 || entry.projectReferences.length === 0) return services;
       const owner = solutionProjects(tsrs.api, entry).get(filename);
-      return owner === undefined ? services : fileServices(tsrs, filename, sourceCode, owner);
+      return owner === undefined ? services : fileServices(tsrs, filename, sourceCode, () => owner);
     },
   };
 }
 
-function fileServices(tsrs: TsrsModules, filename: string, sourceCode: SourceCode, entry: ConfigEntry | null): TsrsServices {
+function fileServices(
+  tsrs: TsrsModules,
+  filename: string,
+  sourceCode: SourceCode,
+  resolveEntry: () => ConfigEntry | null,
+): TsrsServices {
   const text = sourceCode.text;
   let file: TsrsFile | null | undefined;
   return {
-    compilerOptions: entry?.options ?? NO_PROJECT_OPTIONS,
+    get compilerOptions() {
+      return resolveEntry()?.options ?? NO_PROJECT_OPTIONS;
+    },
     run(work) {
       if (failed) return null;
       try {
         if (file === undefined) {
-          const opened = openFile(tsrs, filename, text, entry);
+          const opened = openFile(tsrs, filename, text, resolveEntry());
           file = opened === null ? null : createFile(tsrs, opened.program, opened.sourceFile, sourceCode);
         }
         return file === null ? null : work(file);

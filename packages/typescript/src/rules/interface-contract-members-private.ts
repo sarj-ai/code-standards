@@ -115,7 +115,8 @@ export default defineRule({
       before() {
         tsrs = null;
         classes = [];
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if (!text.includes("implements") || isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         tsrs = tsrsServices(context);
         return tsrs !== null;
       },

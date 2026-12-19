@@ -35,14 +35,15 @@ export default defineRule({
   createOnce(context) {
     return {
       before(): boolean | void {
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text))
+        const text = context.sourceCode.text;
+        if (!/<[a-z]/u.test(text) || isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text))
           return false;
       },
       JSXElement(node: ESTree.JSXElement): void {
         const tag = intrinsicTag(node);
         if (tag === null) return;
         const ancestors = visibleAncestors(node);
-        if (ancestors === null) return;
+        if (ancestors === null || ancestors.length === 0) return;
         const violation = nestingViolation(tag, ancestors, isInteractive(node.openingElement, tag, context.sourceCode));
         if (violation === null) return;
         const messageId = tag === "tr" && violation.ancestor === "table" ? "tableRow" : violation.kind;

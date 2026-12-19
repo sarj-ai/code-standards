@@ -17,7 +17,7 @@ import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
-import { parsedProjectModule } from "./_shadcn-project.js";
+import { parseModuleSource } from "./_shadcn-project.js";
 import { packageGeneratedFiles } from "./no-copied-generated-enum.js";
 import { zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
 
@@ -203,7 +203,8 @@ function generatedObjects(path: string): readonly GeneratedObject[] {
   const cached = OBJECTS.get(path);
   if (cached !== undefined) return cached;
   const text = readSmallFile(path);
-  const program = text === null || !ZOD_IMPORT.test(text) ? null : parsedProjectModule(path);
+  const hasObjectFactory = text !== null && (text.includes("object") || text.includes("strictObject") || text.includes("looseObject"));
+  const program = !hasObjectFactory || !ZOD_IMPORT.test(text) ? null : parseModuleSource({ path, source: text });
   const zod = program === null ? null : zodLocalName(program);
   const objects = program === null || zod === null ? [] : new GeneratedModule(program, zod).objects();
   OBJECTS.set(path, objects);
@@ -298,25 +299,36 @@ export default defineRule({
     let index: GeneratedIndex | null = null;
     return {
       before() {
+        index = null;
         const file = { filename: context.filename, cwd: context.cwd };
-        if (relative(context.cwd, context.filename).startsWith("..") || isTestFile(file) ||
-          isGeneratedFile(file, context.sourceCode.text) || !ZOD_IMPORT.test(context.sourceCode.text)) return false;
-        index = generatedIndex(context.filename);
-        return index.objectsByKey.size === 0 ? false : undefined;
+        const text = context.sourceCode.text;
+        if ((!text.includes("number") && !text.includes("int")) ||
+          relative(context.cwd, context.filename).startsWith("..") || isTestFile(file) ||
+          isGeneratedFile(file, text) || !ZOD_IMPORT.test(text)) return false;
+        return undefined;
       },
       CallExpression(node: ESTree.CallExpression): void {
-        const shape = index === null ? null : zodObjectShape(node, context.sourceCode);
-        if (index === null || shape === null) return;
+        const shape = zodObjectShape(node, context.sourceCode);
+        if (shape === null) return;
         const fields = zodObjectFields(shape);
         if (fields.length < MIN_KEYS || fields.length !== shape.properties.length) return;
-        const objects = matchingObjects(index, fields.map((field) => field.name));
-        if (objects.length === 0) return;
-        const schema = objects.map((object) => object.name).sort()[0] ?? "";
+        const numericFields: { readonly name: string; readonly property: ESTree.ObjectProperty; readonly own: Domain }[] = [];
         for (const { name, property } of fields) {
           const chain = zodSchemaChain(property.value, context.sourceCode);
           const own = chain === null ? null : chainDomain(chain.factory, chain.methods.map((method) => method.name));
-          const declared = own === null ? null : agreedDomain(objects, name);
-          const lost = own === null || declared === null ? null : missing(own, declared);
+          if (own !== null && (!own.integer || !own.lower || !own.upper)) {
+            numericFields.push({ name, property, own });
+          }
+        }
+        if (numericFields.length === 0) return;
+        index ??= generatedIndex(context.filename);
+        if (index.objectsByKey.size === 0) return;
+        const objects = matchingObjects(index, fields.map((field) => field.name));
+        if (objects.length === 0) return;
+        const schema = objects.map((object) => object.name).sort()[0] ?? "";
+        for (const { name, property, own } of numericFields) {
+          const declared = agreedDomain(objects, name);
+          const lost = declared === null ? null : missing(own, declared);
           if (lost !== null) context.report({ node: property, messageId: "erasedDomain", data: { field: name, missing: lost, schema } });
         }
       },

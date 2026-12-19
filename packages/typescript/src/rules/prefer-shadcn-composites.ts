@@ -26,6 +26,8 @@ export default defineRule({
     let uiRoot: string | null = null;
     return {
       before() {
+        uiRoot = null;
+        if (!/<[a-z]/u.test(context.sourceCode.text)) return false;
         uiRoot = shadcnConsumerUiRoot(context);
         if (uiRoot === null) return false;
         return undefined;
@@ -35,7 +37,7 @@ export default defineRule({
         const { name } = opening;
         if (uiRoot === null || name.type !== "JSXIdentifier" || !/^[a-z]/u.test(name.name)) return;
         const classes = new Set(unconditionalClasses(jsxClassName(opening)));
-        const match = matchShadcnComposite(uiRoot, node, name.name, classes);
+        const match = matchShadcnComposite(uiRoot, node, name.name, classes, context.sourceCode.ast);
         if (match !== null) context.report({ node: opening, ...match });
       },
     };

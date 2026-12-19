@@ -136,7 +136,9 @@ export default defineRule({
     return {
       before(): boolean | void {
         source = context.sourceCode;
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, source.text)) return false;
+        const text = source.text;
+        if (!text.includes("zod") || !text.includes("ZodRecord") ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         namespaces = new Set<TsVariable>();
       },
       ImportDeclaration(node: ESTree.ImportDeclaration): void {

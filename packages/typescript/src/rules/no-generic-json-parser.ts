@@ -258,7 +258,9 @@ export default defineRule({
     return {
       before() {
         reported.clear();
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if (!text.includes("zod") || (!text.includes("parse") && !text.includes("Parse")) ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         return undefined;
       },
       MemberExpression(node) {
