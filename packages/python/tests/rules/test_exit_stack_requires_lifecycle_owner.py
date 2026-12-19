@@ -145,7 +145,7 @@ def test_documented_examples() -> None:
 def test_reports_stack_outside_lifecycle_owner(tmp_path: Path, source: str) -> None:
     diagnostics = _analyze(tmp_path, source)
 
-    assert [(item.code, item.severity) for item in diagnostics] == [("SARJ588", Severity.WARNING)]
+    assert [(item.code, item.severity) for item in diagnostics] == [("SARJ588", Severity.ERROR)]
 
 
 @pytest.mark.parametrize("source", list(_NO_MATCHES.values()), ids=list(_NO_MATCHES))

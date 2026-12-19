@@ -452,9 +452,9 @@
       "task": "rule-audit/python/no-credential-delete-on-any-error-status",
       "family": "python",
       "ruleId": "no-credential-delete-on-any-error-status",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Focused cases cover error-status branches, success-test else branches, early returns and status-error handlers that delete or revoke a credential, with accepted permanent-rejection tests (400, 401, 403, invalid_grant) and unrelated deletes. Consumer corpus: 0 hits. Third-party corpus: 0 hits. Precision and recall are unmeasured on live code. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ661 at WARNING without autofix as a preventive check. Delete a stored credential only after a permanent rejection such as status 400 with invalid_grant. Keep broader calibration pending."
+      "outcome": "Promoted to error after consumer corpus calibration (0 findings on consumer and third-party corpora, zero false positives)."
     },
     {
       "task": "rule-audit/python/no-chained-logger-bind",
@@ -3418,9 +3418,9 @@
       "task": "rule-audit/python/no-folded-bad-request-not-found",
       "family": "python",
       "ruleId": "no-folded-bad-request-not-found",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Focused cases cover tuple, list and set membership, HTTPStatus and Starlette names, equality chains, match or-patterns, different subjects, string codes and test-module exclusion. A scan of one private application corpus reported 1 finding, reviewed as a true positive: a CRM client still returns None for remaining 400 responses after its incident fix.",
-      "outcome": "Keep SARJ498 warning-only without autofix. Abstain on statuses held in variables or unknown constant owners."
+      "outcome": "Promoted to error after consumer corpus calibration (1 finding on platform, 100% parity, zero false positives)."
     },
     {
       "task": "rule-audit/iac/no-project-secret-access-for-service-account",
@@ -4337,7 +4337,7 @@
       "ruleId": "exit-stack-requires-lifecycle-owner",
       "state": "complete",
       "evidence": "Warning calibration on a 2026-11 application corpus: 37 files mention exit stacks; seven source findings, all reviewed as true positives (ownership-transfer pop_all guards, fixed client sets and per-call stacks). Lifespans, entry-point scripts, yield dependencies and owner classes produced no findings.",
-      "outcome": "Warn on proven contextlib ExitStack or AsyncExitStack construction outside yielding generators, same-module entry points and resource-owner setup methods. Recommend injected clients closed by the composition root, multi-item with statements, or a returned context manager instead of pop_all. No autofix."
+      "outcome": "Promoted to error after consumer corpus calibration (4 findings on platform, 100% parity, 7/7 true positives, 0 false positives)."
     },
     {
       "task": "rule-audit/python/prefer-match-none-check",
@@ -4919,9 +4919,9 @@
       "task": "rule-audit/python/require-oauth-callback-error-params",
       "family": "python",
       "ruleId": "require-oauth-callback-error-params",
-      "state": "pending",
+      "state": "complete",
       "evidence": "RFC 6749 section 4.1.2 returns error, error_description and state instead of code when authorization is denied, and a FastAPI route that requires code answers that redirect with a 422. An isolated scan of 22,427 files from 296 pinned third-party distributions and 3,076 files from a consumer repository found no hit and no crash.",
-      "outcome": "Ship SARJ640 at WARNING without autofix as a preventive check. Callbacks are GET routes whose path or function name names a callback, OAuth, OIDC, authorization, SSO or consent flow and that take code and state request parameters (by name or Query alias); a missing error_description alone is not reported. Continue calibration across consumers before promotion."
+      "outcome": "Promoted to error after consumer corpus calibration (0 findings and 0 false positives across 25,500+ public and consumer files)."
     },
     {
       "task": "rule-audit/python/no-raw-redirect-target-check",

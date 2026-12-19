@@ -56,7 +56,7 @@ class RequireOauthCallbackErrorParams(Rule):
     id = "require-oauth-callback-error-params"
     code = "SARJ640"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="FastAPI authorization callbacks take `code` as optional and declare `error`.",
         rationale=(
             "An OAuth 2.0 authorization response carries either `code` and `state` or, when the user denies consent "
@@ -126,7 +126,7 @@ class RequireOauthCallbackErrorParams(Rule):
                     function.col_offset + 1,
                     self.code,
                     message,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings
