@@ -17,6 +17,8 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
     { name: "accepts mutually exclusive ternary branches", code: '<div className={active ? "hidden" : "flex"} />', filename: COMPONENT },
     { name: "accepts cva base overridden by variant", code: 'cva("p-4 text-sm", { variants: { size: { sm: "p-2 text-xs" } } })', filename: COMPONENT },
     { name: "accepts width alongside max-width", code: '<div className="w-full max-w-md min-w-0" />', filename: COMPONENT },
+    { name: "accepts transition property alongside duration, easing, and behavior", code: '<div className="transition-colors duration-200 ease-out transition-discrete" />', filename: COMPONENT },
+    { name: "accepts object-fit alongside object-position", code: '<img className="object-cover object-center" />', filename: COMPONENT },
     { name: "ignores test files", code: '<div className="flex flex p-2 p-4" />', filename: "/repo/src/components/panel.test.tsx" },
   ],
   invalid: [
@@ -67,6 +69,20 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
       errors: [
         { messageId: "duplicateClass", data: { utility: "flex" } },
         { messageId: "conflictingClasses", data: { first: "p-2", second: "p-4" } },
+      ],
+    },
+    {
+      name: "flags conflicting transition, timing, object-fit, select, decoration, and font-style utilities",
+      code: '<div className="transition-colors transition-opacity duration-150 duration-300 ease-in ease-out object-cover object-contain select-none select-text underline no-underline italic not-italic" />',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "conflictingClasses", data: { first: "transition-colors", second: "transition-opacity" } },
+        { messageId: "conflictingClasses", data: { first: "duration-150", second: "duration-300" } },
+        { messageId: "conflictingClasses", data: { first: "ease-in", second: "ease-out" } },
+        { messageId: "conflictingClasses", data: { first: "object-cover", second: "object-contain" } },
+        { messageId: "conflictingClasses", data: { first: "select-none", second: "select-text" } },
+        { messageId: "conflictingClasses", data: { first: "underline", second: "no-underline" } },
+        { messageId: "conflictingClasses", data: { first: "italic", second: "not-italic" } },
       ],
     },
   ],
