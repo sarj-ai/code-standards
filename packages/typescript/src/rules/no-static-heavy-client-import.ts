@@ -26,6 +26,9 @@ const ALWAYS_LAZY_CLIENT_PACKAGES: readonly string[] = [
 
 const CLIENT_ONLY_HEAVY_PACKAGES: readonly string[] = [
   "react-markdown",
+  "rehype-raw",
+  "rehype-sanitize",
+  "remark-gfm",
   "uqr",
 ];
 

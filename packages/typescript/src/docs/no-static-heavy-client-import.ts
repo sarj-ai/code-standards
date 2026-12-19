@@ -12,7 +12,7 @@ export const NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION = {
   category: "performance",
   requiresTypeInformation: false,
   limitations: [
-    "Applies only inside Next.js App Router trees (`app/**`). Flags browser-only libraries (`lexical`, `@lexical/*`, `react-diff-viewer-continued`, `wavesurfer.js`) in any `app/**` file, flags SSR-capable heavy renderers (`react-markdown`, `uqr`) in `'use client'` files under `app/**` (allowing React Server Components to render them with zero client JS), and flags `recharts`, `livekit-client`, `@livekit/components-react`, `motion`, and `framer-motion` in App Router entrypoints (`page`, `layout`, `template`, `loading`, `error`, `global-error`, `not-found`, `default`).",
+    "Applies only inside Next.js App Router trees (`app/**`). Flags browser-only libraries (`lexical`, `@lexical/*`, `react-diff-viewer-continued`, `wavesurfer.js`) in any `app/**` file, flags SSR-capable heavy renderers and markdown plugins (`react-markdown`, `remark-gfm`, `rehype-raw`, `rehype-sanitize`, `uqr`) in `'use client'` files under `app/**` (allowing React Server Components to render them with zero client JS), and flags `recharts`, `livekit-client`, `@livekit/components-react`, `motion`, and `framer-motion` in App Router entrypoints (`page`, `layout`, `template`, `loading`, `error`, `global-error`, `not-found`, `default`).",
     "Allows `import type` declarations, dynamic `import()` / `next/dynamic`, reusable component wrappers outside `app/`, test/story/script/generated files, and `'use server'` / `server-only` modules.",
   ],
   examples: [

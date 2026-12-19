@@ -1022,7 +1022,7 @@
       "level": "error"
     },
     "@sarj/no-nested-next-dynamic": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-effect-event-over-latest-ref": {
       "level": "error"

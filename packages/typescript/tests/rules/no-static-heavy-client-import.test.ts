@@ -169,6 +169,18 @@ ruleTester().run("no-static-heavy-client-import", rule, {
       code: "import { LiveKitRoom } from '@livekit/components-react'; export default function Loading() { return LiveKitRoom; }",
       errors: flagged,
     },
+    {
+      name: "static import of remark-gfm in a 'use client' app module",
+      filename: "src/app/docs/preview.tsx",
+      code: "'use client'; import remarkGfm from 'remark-gfm'; export const plugins = [remarkGfm];",
+      errors: flagged,
+    },
+    {
+      name: "static import of rehype-sanitize in a 'use client' app module",
+      filename: "src/app/docs/preview.tsx",
+      code: "'use client'; import rehypeSanitize from 'rehype-sanitize'; export const plugins = [rehypeSanitize];",
+      errors: flagged,
+    },
   ],
 });
 

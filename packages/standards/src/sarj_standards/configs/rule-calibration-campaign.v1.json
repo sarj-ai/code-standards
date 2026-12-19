@@ -6431,9 +6431,9 @@
       "task": "rule-audit/typescript/no-nested-next-dynamic",
       "family": "typescript",
       "ruleId": "no-nested-next-dynamic",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Flags next/dynamic(...) calls inside functions, hooks, or React components where each call recreates a fresh lazy component identity and remounts the subtree. Closes the Next.js blind spot left by @eslint-react/no-nested-lazy-component-declarations (which covers React.lazy only). Calibrated against sarj-ai/platform apps/web/src (2,905 files): 0 findings (0 FP).",
-      "outcome": "Introduce at WARNING without autofix; promote to ERROR after calibration."
+      "outcome": "Promoted from WARNING to ERROR after calibrating against sarj-ai/platform apps/web/src (2,900 files): 0 findings (0 FP)."
     },
     {
       "task": "rule-audit/python/no-vendor-exception-without-client",

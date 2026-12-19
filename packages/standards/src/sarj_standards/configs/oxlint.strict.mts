@@ -1042,7 +1042,7 @@ const RULES = {
   "@sarj/no-logical-or-fallback": "warn",
   "@sarj/no-long-comment": "error",
   "@sarj/no-motion-reduced-motion-only": "error",
-  "@sarj/no-nested-next-dynamic": "warn",
+  "@sarj/no-nested-next-dynamic": "error",
   "@sarj/no-mutating-container-transform": "error",
   "@sarj/no-mutating-input-with-result": "warn",
   "@sarj/no-negative-only-http-status-assertion": "error",

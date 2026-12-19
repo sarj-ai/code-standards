@@ -8,7 +8,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isScriptFile, isTestFile, scopedFilename } from "../utils/paths.js";
 
 const NAME = "no-rsc-sequential-data-waterfalls";
-const ROUTE_ENTRY_RE = /(?:^|\/)app\/(?:.*\/)?(?:page|layout)\.[cm]?[jt]sx?$/u;
+const ROUTE_ENTRY_RE = /(?:^|\/)app\/(?:.*\/)?(?:page|layout|template|default)\.[cm]?[jt]sx?$/u;
 const ROUTE_HANDLER_RE = /(?:^|\/)app\/(?:.*\/)?route\.[cm]?[jt]sx?$/u;
 const READ_ROUTE_HANDLERS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 const JSX_FILE_RE = /\.[jt]sx$/u;
