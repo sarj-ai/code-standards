@@ -30,7 +30,7 @@ def test_reports_fields_writers_readers_and_conditional_invariant() -> None:
         + "    def current(self, key: str) -> None:\n        self._observers.get(key)\n        self._playbacks.get(key)\n"
     )
     [finding] = _check(source)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert finding.line == 7
     assert "Playback._observers" in finding.message
     assert "Playback._playbacks" in finding.message
@@ -133,7 +133,7 @@ def test_shadowed_types_and_ambiguous_namespaces_abstain(prefix: str) -> None:
     assert _check(prefix + _SOURCE) == []
 
 
-def test_profile_order_suppression_and_warning_exit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_profile_order_suppression_and_error_exit(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     names = (PreferCoordinatedStateOwner.id, "prefer-discriminated-model-union", "cancel-owned-task-without-join")
     for order in (names, tuple(reversed(names))):
         rules = [REGISTRY[name]() for name in order]
@@ -146,8 +146,10 @@ def test_profile_order_suppression_and_warning_exit(tmp_path: Path, capsys: pyte
     assert _check(suppressed) == []
     path = tmp_path / "playback.py"
     path.write_text(_SOURCE)
-    assert main(["check", "--rule", PreferCoordinatedStateOwner.id, str(path)]) == 0
-    assert "warning:" in capsys.readouterr().out
+    assert main(["check", "--rule", PreferCoordinatedStateOwner.id, str(path)]) == 1
+    out = capsys.readouterr().out
+    assert "SARJ565" in out
+    assert "warning:" not in out
 
 
 def test_owner_migrations_never_offer_an_automatic_fix(tmp_path: Path) -> None:
