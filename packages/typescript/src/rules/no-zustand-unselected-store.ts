@@ -3,7 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
@@ -12,8 +12,21 @@ import { importBinding, isImportedCall } from "./_import-binding.js";
 const NAME = "no-zustand-unselected-store";
 const ZUSTAND_MODULES: ReadonlySet<string> = new Set(["zustand", "zustand/traditional"]);
 const ZUSTAND_CREATORS: ReadonlySet<string> = new Set(["create", "createWithEqualityFn"]);
+const ZUSTAND_USE_STORE_HOOKS: ReadonlySet<string> = new Set(["useStore", "useStoreWithEqualityFn"]);
 const STORE_HOOK_NAME = /^use[A-Z]\w*Store$/u;
 const STORE_MODULE_PATH = /(?:^|\/)stores?(?:\/|$)|[.-]store(?:\.[cm]?[jt]sx?)?$|Store(?:\.[cm]?[jt]sx?)?$/u;
+const ALLOCATING_ARRAY_METHODS: ReadonlySet<string> = new Set([
+  "concat",
+  "filter",
+  "flat",
+  "flatMap",
+  "map",
+  "slice",
+  "toReversed",
+  "toSorted",
+  "toSpliced",
+]);
+const ALLOCATING_OBJECT_METHODS: ReadonlySet<string> = new Set(["entries", "keys", "values"]);
 
 type Identifier = Extract<Node, { type: "Identifier" }>;
 
@@ -54,20 +67,71 @@ function selectorReturnsFreshContainer(selector: Node): boolean {
     return false;
   }
   if (unwrapped.body.type !== "BlockStatement") {
-    return isFreshContainerLiteral(unwrapped.body);
+    return isFreshContainerExpression(unwrapped.body);
   }
-  for (const statement of unwrapped.body.body) {
-    if (statement.type === "ReturnStatement" && isFreshContainerLiteral(statement.argument)) {
-      return true;
+  return blockReturnsFreshContainer(unwrapped.body);
+}
+
+function blockReturnsFreshContainer(block: Node): boolean {
+  let found = false;
+
+  function visit(current: Node): boolean {
+    if (
+      current.type === "ArrowFunctionExpression" ||
+      current.type === "FunctionExpression" ||
+      current.type === "FunctionDeclaration"
+    ) {
+      return false;
     }
+    if (current.type === "ReturnStatement") {
+      if (isFreshContainerExpression(current.argument)) {
+        found = true;
+        return true;
+      }
+      return false;
+    }
+    return forEachOwnAstChild(current, visit, (key) => key !== "tokens" && key !== "comments");
+  }
+
+  forEachOwnAstChild(block, visit, (key) => key !== "tokens" && key !== "comments");
+  return found;
+}
+
+function isFreshContainerExpression(node: Node | null | undefined): boolean {
+  if (node === null || node === undefined) return false;
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "ObjectExpression" || unwrapped.type === "ArrayExpression") return true;
+  if (unwrapped.type === "ConditionalExpression") {
+    return (
+      isFreshContainerExpression(unwrapped.consequent) ||
+      isFreshContainerExpression(unwrapped.alternate)
+    );
+  }
+  if (unwrapped.type === "CallExpression") {
+    return isAllocatingContainerCall(unwrapped);
   }
   return false;
 }
 
-function isFreshContainerLiteral(node: Node | null | undefined): boolean {
-  if (node === null || node === undefined) return false;
-  const unwrapped = unwrapExpression(node);
-  return unwrapped.type === "ObjectExpression" || unwrapped.type === "ArrayExpression";
+function isAllocatingContainerCall(call: ESTree.CallExpression): boolean {
+  const callee = unwrapExpression(call.callee);
+  if (callee.type !== "MemberExpression" || callee.computed || callee.property.type !== "Identifier") {
+    return false;
+  }
+  const method = callee.property.name;
+  const object = unwrapExpression(callee.object);
+  if (object.type === "Identifier" && object.name === "Object") {
+    if (ALLOCATING_OBJECT_METHODS.has(method)) return true;
+    if (method === "assign") {
+      const target = call.arguments[0];
+      return target !== undefined && target.type !== "SpreadElement" && unwrapExpression(target).type === "ObjectExpression";
+    }
+    return false;
+  }
+  if (object.type === "Identifier" && object.name === "Array" && method === "from") {
+    return true;
+  }
+  return ALLOCATING_ARRAY_METHODS.has(method);
 }
 
 export default defineRule({
@@ -95,9 +159,24 @@ export default defineRule({
         return !(isTestFile(file) || isGeneratedFile(file, sourceCode.text));
       },
       CallExpression(node: ESTree.CallExpression) {
-        if (node.arguments.length > 1) return;
         const callee = unwrapExpression(node.callee);
-        if (callee.type !== "Identifier" || !isZustandStoreHook(sourceCode, callee)) return;
+        if (callee.type !== "Identifier") return;
+
+        if (isImportedCall(sourceCode, node, ZUSTAND_USE_STORE_HOOKS, ZUSTAND_MODULES)) {
+          if (node.arguments.length === 1) {
+            context.report({ node, messageId: "noZustandUnselectedStore", data: { name: callee.name } });
+            return;
+          }
+          if (node.arguments.length === 2) {
+            const selector = node.arguments[1];
+            if (selector !== undefined && selector.type !== "SpreadElement" && selectorReturnsFreshContainer(selector)) {
+              context.report({ node: selector, messageId: "noZustandUnmemoizedSelector", data: { name: callee.name } });
+            }
+          }
+          return;
+        }
+
+        if (node.arguments.length > 1 || !isZustandStoreHook(sourceCode, callee)) return;
         const [selector] = node.arguments;
         if (selector === undefined) {
           context.report({ node, messageId: "noZustandUnselectedStore", data: { name: callee.name } });

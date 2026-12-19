@@ -9,6 +9,7 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 
 const NAME = "prefer-use-over-promise-effect";
 const EFFECT_HOOK_NAMES: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect"]);
+const PROMISE_COMBINATORS: ReadonlySet<string> = new Set(["all", "allSettled", "any", "race"]);
 
 type FnNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
@@ -147,7 +148,29 @@ function isPropExpression(input: Node, ctx: PropContext): boolean {
   ) {
     return true;
   }
-  return false;
+  return isPromiseCombinatorOfProps(node, ctx);
+}
+
+function isPromiseCombinatorOfProps(node: Node, ctx: PropContext): boolean {
+  if (node.type !== "CallExpression") return false;
+  const callee = unwrapExpression(node.callee);
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.object.type !== "Identifier" ||
+    callee.object.name !== "Promise" ||
+    callee.property.type !== "Identifier" ||
+    !PROMISE_COMBINATORS.has(callee.property.name)
+  ) {
+    return false;
+  }
+  const firstArg = node.arguments[0];
+  if (firstArg === undefined || firstArg.type === "SpreadElement") return false;
+  const unwrappedArg = unwrapExpression(firstArg);
+  if (unwrappedArg.type !== "ArrayExpression") return false;
+  return unwrappedArg.elements.some(
+    (element) => element !== null && element.type !== "SpreadElement" && isPropExpression(element, ctx),
+  );
 }
 
 function containsSetterCall(node: Node, setters: ReadonlySet<string>): boolean {
