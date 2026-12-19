@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const ROUTE_DECLARES_ACCESS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare the access policy for a Hono HTTP route at the registration boundary.",
   rationale: "A visible authentication or public-access decision lets reviewers verify a route's intended audience without tracing unrelated middleware.",
   remediation: "Apply the service's authentication middleware to the route or an applicable router prefix. Use a configured public-route marker when the endpoint is intentionally public.",
