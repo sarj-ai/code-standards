@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "9945b995eceb05da571d8dedb62ed88ace7408f3a6992919f942f3b2b151bcbc",
+  "catalogSha256": "3c0b7926891d3c03e4fc421951ac88c7152b8a38a2c862b4ddbe55d9ce9971a1",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -8498,6 +8498,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A missing route can still pass this test"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-nested-next-dynamic": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/reports/export-button.tsx",
+              "source": "\"use client\";\n\nimport dynamic from \"next/dynamic\";\n\nexport function ExportButton({ open }: Readonly<{ open: boolean }>) {\n  const ReportDialog = dynamic(() => import(\"./report-dialog\"), { ssr: false });\n  return open ? <ReportDialog /> : null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/reports/export-button.tsx",
+          "id": "nested-next-dynamic-in-component",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Call next/dynamic inside a component body"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/reports/export-button.tsx",
+              "source": "\"use client\";\n\nimport dynamic from \"next/dynamic\";\n\nconst ReportDialog = dynamic(() => import(\"./report-dialog\"), { ssr: false });\n\nexport function ExportButton({ open }: Readonly<{ open: boolean }>) {\n  return open ? <ReportDialog /> : null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/reports/export-button.tsx",
+          "id": "top-level-next-dynamic",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Declare next/dynamic at module scope and conditionally render"
         }
       ],
       "optionsSchemaSource": null

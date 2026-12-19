@@ -6422,6 +6422,14 @@
       "state": "pending",
       "evidence": "Seeded from consumer fixes that replaced repeated list scans in loops with a set, Counter or dict.fromkeys. Consumer head: 14 findings in about 3,600 Python modules, 14 true positives after exempting iteration over module-level literal constants of at most eight items (one false positive before). Parameters, attributes, literal displays, small literal iterations, rebinding loops and exiting lookups stay silent.",
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
+      "task": "rule-audit/typescript/no-nested-next-dynamic",
+      "family": "typescript",
+      "ruleId": "no-nested-next-dynamic",
+      "state": "pending",
+      "evidence": "Flags next/dynamic(...) calls inside functions, hooks, or React components where each call recreates a fresh lazy component identity and remounts the subtree. Closes the Next.js blind spot left by @eslint-react/no-nested-lazy-component-declarations (which covers React.lazy only). Calibrated against sarj-ai/platform apps/web/src (2,905 files): 0 findings (0 FP).",
+      "outcome": "Introduce at WARNING without autofix; promote to ERROR after calibration."
     }
   ]
 }
