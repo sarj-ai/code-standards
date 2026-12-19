@@ -833,3 +833,14 @@ class _BuiltinEllipsisRequired(BaseModel):
 
 def test_builtin_ellipsis_required_metadata_matches_pydantic_runtime() -> None:
     assert _BuiltinEllipsisRequired.model_fields["value"].is_required()
+
+
+def test_nested_type_annotations_keep_bypass_checks_active() -> None:
+    source = (
+        _PREFIX
+        + "def load() -> Job | None:\n    return Job.model_construct(kind='unknown')\n"
+        + "def batch(jobs: list[Job]) -> tuple[Job, ...]:\n"
+        + "    return (Job(kind='queued').model_copy(update={'kind': 'invalid'}),)\n"
+    )
+    findings = _check(source)
+    assert [finding.line for finding in findings] == [7, 9]

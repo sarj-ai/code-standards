@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from typing import TYPE_CHECKING, final, override
 
@@ -99,7 +97,7 @@ class NoEmptyNominalId(Rule):
         for call in context.nodes(ast.Call):
             match call:
                 case ast.Call(args=[value], keywords=[]):
-                    empty = _empty(value)
+                    empty = _empty(value, context)
                 case _:
                     continue
             if not (empty or _display_text(value)):
@@ -140,9 +138,19 @@ def _display_text(value: ast.expr) -> bool:
             return False
 
 
-def _empty(value: ast.expr) -> bool:
+def _empty(value: ast.expr, context: PythonFileContext) -> bool:
     match value:
-        case ast.Constant(value="") | ast.BoolOp(op=ast.Or(), values=[*_, ast.Constant(value="")]):
+        case ast.Constant(value=str(text)) if not text.strip():
             return True
+        case ast.BoolOp(op=ast.Or(), values=[*_, fallback]):
+            return _empty(fallback, context)
+        case ast.IfExp(body=body, orelse=orelse):
+            return _empty(body, context) or _empty(orelse, context)
+        case ast.Call(func=ast.Attribute(attr="get"), args=[_, default], keywords=[]):
+            return _empty(default, context)
+        case ast.Call(func=ast.Name(id="getattr"), args=[_, _, default], keywords=[]) if (
+            context.imports.builtin_is_unshadowed("getattr")
+        ):
+            return _empty(default, context)
         case _:
             return False
