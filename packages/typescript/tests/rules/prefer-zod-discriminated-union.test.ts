@@ -20,9 +20,36 @@ ruleTester().run("prefer-zod-discriminated-union", rule, {
     "import { z } from 'zod'; z.union([z.object({ tag: z.literal(1) }), makeSchema(2)]);",
   ],
   invalid: [
-    { code: "import { z } from 'zod'; z.union([z.object({ tag: z.literal(1) }), z.object({ tag: z.literal(2) })]);", errors: [error] },
-    { code: "import { z as schema } from 'zod/v4'; const First = schema.strictObject({ success: schema.literal(true) }); const Second = schema.object({ success: schema.literal(false) }); schema.union([First, Second]);", errors: [error] },
-    { filename: join(root, "union.ts"), code: "import { z } from 'zod'; import { FixedSchema } from './values.js'; z.union([FixedSchema, z.object({ source: z.literal('variable') })]);", errors: [error] },
-    { code: "import { z } from 'zod'; const Fixed = z.object({ source: z.literal('fixed') }).refine(Boolean); z.union([Fixed.transform((value) => value), z.object({ source: z.enum(['global', 'scenario']) })]);", errors: [error] },
+    {
+      code: "import { z } from 'zod'; z.union([z.object({ tag: z.literal(1) }), z.object({ tag: z.literal(2) })]);",
+      output: 'import { z } from \'zod\'; z.discriminatedUnion("tag", [z.object({ tag: z.literal(1) }), z.object({ tag: z.literal(2) })]);',
+      errors: [error],
+    },
+    {
+      code: "import { z as schema } from 'zod/v4'; const First = schema.strictObject({ success: schema.literal(true) }); const Second = schema.object({ success: schema.literal(false) }); schema.union([First, Second]);",
+      output: 'import { z as schema } from \'zod/v4\'; const First = schema.strictObject({ success: schema.literal(true) }); const Second = schema.object({ success: schema.literal(false) }); schema.discriminatedUnion("success", [First, Second]);',
+      errors: [error],
+    },
+    {
+      filename: join(root, "union.ts"),
+      code: "import { z } from 'zod'; import { FixedSchema } from './values.js'; z.union([FixedSchema, z.object({ source: z.literal('variable') })]);",
+      output: 'import { z } from \'zod\'; import { FixedSchema } from \'./values.js\'; z.discriminatedUnion("source", [FixedSchema, z.object({ source: z.literal(\'variable\') })]);',
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod'; const Fixed = z.object({ source: z.literal('fixed') }).refine(Boolean); z.union([Fixed.transform((value) => value), z.object({ source: z.enum(['global', 'scenario']) })]);",
+      output: 'import { z } from \'zod\'; const Fixed = z.object({ source: z.literal(\'fixed\') }).refine(Boolean); z.discriminatedUnion("source", [Fixed.transform((value) => value), z.object({ source: z.enum([\'global\', \'scenario\']) })]);',
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod'; z.union([z.object({ kind: z.literal('a'), version: z.literal(1) }), z.object({ kind: z.literal('b'), version: z.literal(2) })]);",
+      output: null,
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod'; const U: z.ZodUnion<readonly [z.ZodType, z.ZodType]> = z.union([z.object({ kind: z.literal('a') }), z.object({ kind: z.literal('b') })]);",
+      output: null,
+      errors: [error],
+    },
   ],
 });
