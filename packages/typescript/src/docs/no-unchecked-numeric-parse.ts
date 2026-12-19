@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_UNCHECKED_NUMERIC_PARSE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Validate parsed numeric strings with Number.isFinite or Number.isNaN before using the result.",
   rationale:
     "`parseInt`, `Number.parseInt`, `parseFloat`, `Number.parseFloat`, and `Number` return `NaN` on malformed strings instead of throwing. Without an explicit validity check, `NaN` silently propagates through arithmetic, comparisons, database queries, and JSON serialization.",

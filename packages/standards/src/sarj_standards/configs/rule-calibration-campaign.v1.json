@@ -200,7 +200,9 @@
       "task": "rule-audit/typescript/prefer-typed-cli",
       "family": "typescript",
       "ruleId": "prefer-typed-cli",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (7 inspected findings across 6 scripts, 7 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-typed-cli from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-nominal-id-members",
@@ -5339,7 +5341,9 @@
       "task": "rule-audit/typescript/no-copied-generated-enum",
       "family": "typescript",
       "ruleId": "no-copied-generated-enum",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (16 findings drained by importing generated client schemas and remaining 14 findings verified true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-copied-generated-enum from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-stuck-busy-flag",
@@ -5841,7 +5845,9 @@
       "task": "rule-audit/typescript/no-quadratic-lookup-in-loop",
       "family": "typescript",
       "ruleId": "no-quadratic-lookup-in-loop",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (type-aware tsrs array-receiver verification with small-literal and loop-exit exclusions; inspected slice drained cleanly with 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-quadratic-lookup-in-loop from warning to error."
     },
     {
       "task": "rule-audit/python/no-mutable-field-on-frozen-model",
@@ -5932,13 +5938,17 @@
       "task": "rule-audit/typescript/no-none-passthrough-parameter",
       "family": "typescript",
       "ruleId": "no-none-passthrough-parameter",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (inspected slice drained cleanly, 0 false positives across inspected findings) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted TypeScript no-none-passthrough-parameter from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-unchecked-numeric-parse",
       "family": "typescript",
       "ruleId": "no-unchecked-numeric-parse",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (inspected slice drained cleanly, 0 false positives across inspected findings) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-unchecked-numeric-parse from warning to error."
     },
     {
       "task": "rule-audit/python/require-bounded-while-loop",

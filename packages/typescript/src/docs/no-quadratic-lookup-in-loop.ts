@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Hoist repeated Array lookups out of loops into a Set or Map.",
   rationale:
     "Calling `Array.prototype.includes()`, `.indexOf()`, `.lastIndexOf()`, or key-equality `.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, or `.filter()` inside a loop or outer array callback performs a linear scan on every iteration, turning simple joins, grouping, and membership checks into O(n*m) work. Loop-invariant lookups inside an iteration repeat an O(m) scan on every iteration unnecessarily.",

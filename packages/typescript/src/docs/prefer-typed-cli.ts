@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_TYPED_CLI_DOCUMENTATION = {
-  "defaultLevel": "warning",
+  "defaultLevel": "error",
   "summary": "Declare Node CLI arguments with a typed parsing contract.",
   "rationale": "Raw positional and option lookups scatter a command contract across individual uses. A declared parser makes positional meanings, options and defaults visible together.",
   "remediation": "Prefer a Zod schema for application arguments, with native Node flag parsing for transport. Existing adequate typed parser boundaries remain allowed. Preserve positional meanings, option aliases, defaults and exit behavior.",

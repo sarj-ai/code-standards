@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Require a non-nullish parameter instead of accepting null or undefined only to return early.",
   rationale:
     "Accepting `T | null | undefined` only to return `null`, `undefined`, or `void` on the first line pushes absence handling into every callee and widens return types across call chains instead of branching once at the caller.",
