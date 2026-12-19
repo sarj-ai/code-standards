@@ -25,7 +25,6 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from yaml.tokens import ScalarToken
 
 from sarj_standards.libs.adoption.manifest import as_table, list_field, table_field
-from sarj_standards.libs.adoption.tsconfigs import is_tsconfig_name
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting._cloudbuild_autofix import fix_cloudbuild_sentinels
 from sarj_standards.libs.linting.devops_programs import (
@@ -36,6 +35,13 @@ from sarj_standards.libs.linting.devops_programs import (
     parse_shell,
 )
 from sarj_standards.libs.linting.shell_ast import make_shell_parser
+from sarj_standards.libs.linting.text_paths import (
+    OPERATIONAL_ROOTS as _OPERATIONAL_ROOTS,
+    is_text_path as is_text_path,
+    is_text_path_with_dialect as is_text_path_with_dialect,
+    shell_dialect as shell_dialect,
+    shell_header_comments as shell_header_comments,
+)
 from sarj_standards.libs.linting.text_rule_base import Finding as Finding, RuleMeta as RuleMeta
 from sarj_standards.libs.linting.text_rules._registry import REGISTRY as AUTHORED_RULES
 from sarj_standards.libs.linting.text_rules.no_collapsed_secrets_baseline import fix_collapsed_secrets_baseline
@@ -162,32 +168,8 @@ class _ClaudeSettings(BaseModel):
     permissions: _ClaudePermissions = Field(default_factory=_ClaudePermissions)
 
 
-_TEXT_SUFFIXES: Final = frozenset(
-    {
-        ".bash",
-        ".cfg",
-        ".conf",
-        ".env",
-        ".ini",
-        ".jsonc",
-        ".md",
-        ".mdx",
-        ".properties",
-        ".sh",
-        ".tf",
-        ".tftpl",
-        ".toml",
-        ".yaml",
-        ".yml",
-        ".zsh",
-    }
-)
-_TEXT_NAMES: Final = frozenset({".gitattributes", "dockerfile", "gnumakefile", "justfile", "makefile"})
 _TEXT_ENCODINGS: Final[Mapping[str, str]] = dict.fromkeys(
     (".md", ".markdown", ".json", ".jsonc", ".yaml", ".yml"), "utf-8-sig"
-)
-_OPERATIONAL_ROOTS: Final = frozenset(
-    {"cloudbuild", "deploy", "deployments", "iac", "infra", "k8s", "scripts", "terraform", "tools"}
 )
 _SHELL_CONTROL_PREFIXES: Final = frozenset(
     {"!", "command", "do", "elif", "else", "exec", "if", "then", "time", "until", "while"}
@@ -446,25 +428,6 @@ _QUOTED_SCALAR_MIN_LENGTH: Final = 2
 _COMMAND_ARGUMENT_RE: Final = re.compile(r"(?<![A-Za-z0-9_])\$ARGUMENTS(?![A-Za-z0-9_])")
 _QUERY_LANGUAGE_NAMES: Final = frozenset({"logql", "postgres", "postgresql", "psql", "sql"})
 _SHELL_LANGUAGE_NAMES: Final = frozenset({"", "bash", "console", "sh", "shell", "zsh"})
-_SHELL_DIALECT_BY_SUFFIX: Final = MappingProxyType(
-    {
-        ".bash": "bash",
-        ".bats": "bats",
-        ".dash": "dash",
-        ".ksh": "ksh",
-        ".sh": "sh",
-        ".zsh": "zsh",
-    }
-)
-_SHELL_SHEBANG_RE: Final = re.compile(
-    rb"^#!\s*(?:/(?:[^ \t\r\n/]+/)*env(?:\s+-S)?\s+|/(?:[^ \t\r\n/]+/)*)"
-    rb"(?P<shell>bash|bats|busybox|dash|ksh|sh|zsh)(?:\s|$)"
-)
-_SHELL_HEADER_LIMIT: Final = 8192
-_SHELL_DIRECTIVE_RE: Final = re.compile(r"^#[ \t]*shellcheck[ \t]+")
-_SHELL_DIRECTIVE_FIELD_RE: Final = re.compile(
-    r"(?P<key>[A-Za-z-]+)=(?:'(?P<single>[^'\r\n]+)'|\"(?P<double>[^\"\r\n]+)\"|(?P<plain>[^'\" \t\r\n]+))(?:[ \t]+|$)"
-)
 _LARGE_SHELL_SUBSTANTIVE_LINES: Final = 200
 _QUERY_TOKEN_RE: Final = re.compile(
     r"(?<![\w./-])(?:SELECT|INSERT|UPDATE|DELETE|WHERE|FROM|logQl)(?![\w./-])", re.IGNORECASE
@@ -1139,79 +1102,6 @@ _AUTOFIX_HTML_CONTEXT = re.compile(r"<(?:/?[A-Za-z]|!DOCTYPE\b|!\[CDATA\[|[?%])"
 _AUTOFIX_MARKDOWN_FRONTMATTER = re.compile(r"(?:---|\+\+\+)(?:\s|$)|\{")
 
 
-def is_text_path(path: Path) -> bool:
-    if path.name.lower().endswith(".dockerignore"):
-        return False
-    return _is_named_text_path(path) or shell_dialect(path) is not None
-
-
-def is_text_path_with_dialect(path: Path, *, known_dialect: str | None) -> bool:
-    if path.name.lower().endswith(".dockerignore"):
-        return False
-    return _is_named_text_path(path) or known_dialect is not None
-
-
-def _is_named_text_path(path: Path) -> bool:
-    name = path.name.lower()
-    return (
-        path.suffix.lower() in _TEXT_SUFFIXES
-        or name in _TEXT_NAMES
-        or name == ".env"
-        or name.startswith(("dockerfile.", ".env."))
-        or name.endswith(".dockerfile")
-        or (path.suffix.casefold() == ".json" and is_tsconfig_name(path.name))
-        or (path.suffix.casefold() == ".json" and ".claude" in path.parts and name.startswith("settings"))
-        or (
-            path.suffix.casefold() == ".json"
-            and ("cloudbuild" in name or any(part.casefold() in _OPERATIONAL_ROOTS for part in path.parts))
-        )
-    )
-
-
-def shell_dialect(path: Path) -> str | None:
-    try:
-        with path.open("rb") as stream:
-            header = stream.read(_SHELL_HEADER_LIMIT)
-    except OSError:
-        return _SHELL_DIALECT_BY_SUFFIX.get(path.suffix.casefold())
-    first_line = header.partition(b"\n")[0]
-    if (match := _SHELL_SHEBANG_RE.match(first_line)) is not None:
-        return match.group("shell").decode("ascii")
-    if first_line.startswith(b"#!"):
-        return None
-    if not path.suffix or path.suffix.casefold() in _SHELL_DIALECT_BY_SUFFIX:
-        for line in shell_header_comments(header.decode("utf-8", errors="replace")):
-            if (dialect := _shell_directive_dialect(line)) is not None:
-                if dialect == "bash" and path.suffix.casefold() == ".bats":
-                    return "bats"
-                return dialect
-    return _SHELL_DIALECT_BY_SUFFIX.get(path.suffix.casefold())
-
-
-def _shell_directive_dialect(line: str) -> str | None:
-    prefix = _SHELL_DIRECTIVE_RE.match(line)
-    if prefix is None:
-        return None
-    cursor = prefix.end()
-    while (field := _SHELL_DIRECTIVE_FIELD_RE.match(line, cursor)) is not None:
-        if field.group("key") == "shell":
-            value = field.group("single") or field.group("double") or field.group("plain")
-            return value if value in {"bash", "dash", "ksh", "sh"} else None
-        cursor = field.end()
-    return None
-
-
-def shell_header_comments(source: str) -> tuple[str, ...]:
-    comments: list[str] = []
-    for raw in source[:_SHELL_HEADER_LIMIT].split("\n"):
-        line = raw.strip()
-        if line and not line.startswith("#"):
-            break
-        if line:
-            comments.append(line)
-    return tuple(comments)
-
-
 def check_paths(
     paths: Sequence[str],
     *,
@@ -1358,11 +1248,11 @@ def _allows_text_fix(
     path: Path, source: str, base: Path, *, comment_facts: _MarkdownCommentFacts | None = None
 ) -> bool:
     relative = _relative(path.resolve(), base)
-    if any(fnmatch(relative, pattern) for pattern in _text_policy(base).excluded):
-        return False
-    if path.suffix.casefold() == ".mdx":
-        return False
-    if path.suffix.casefold() == ".md" and not _plain_markdown_fix_context(source):
+    if (
+        any(fnmatch(relative, pattern) for pattern in _text_policy(base).excluded)
+        or path.suffix.casefold() == ".mdx"
+        or (path.suffix.casefold() == ".md" and not _plain_markdown_fix_context(source))
+    ):
         return False
     return not (
         path.suffix.casefold() in {".md", ".mdx"}
@@ -2012,9 +1902,7 @@ def _gcloud_run_is_application_publish(command: Sequence[str]) -> bool:
             continue
         if option in _GCLOUD_RUN_RELEASE_BOOLEAN_OPTIONS:
             continue
-        if argument.startswith("-"):
-            return False
-        if resource_seen:
+        if argument.startswith("-") or resource_seen:
             return False
         resource_seen = True
     return artifact_selected and resource_seen and not consume_value
@@ -2040,9 +1928,7 @@ def _collapse_github_expressions(arguments: Sequence[str]) -> list[str]:
 
 def _kubectl_mutates(arguments: Sequence[str]) -> bool:
     command = _drop_cli_options(arguments, _KUBECTL_GLOBAL_VALUE_OPTIONS)
-    if not command:
-        return False
-    if command[:2] == ["set", "image"]:
+    if not command or command[:2] == ["set", "image"]:
         return False
     if command[0] in _KUBECTL_MUTATIONS:
         return True
@@ -2372,9 +2258,7 @@ def _shell_operands(tokens: Sequence[str], value_options: frozenset[str], patter
 
 
 def _shell_reads_iac(tokens: Sequence[str], path_names: set[str]) -> bool:
-    if not tokens:
-        return False
-    if _shell_command(tokens[0]) not in _SHELL_SOURCE_READ_COMMANDS:
+    if not tokens or _shell_command(tokens[0]) not in _SHELL_SOURCE_READ_COMMANDS:
         return False
     return _shell_has_iac_path(tokens[1:], path_names)
 
@@ -2429,9 +2313,7 @@ def _artifact_findings(
     source: str,
     durable_patterns: tuple[str, ...],
 ) -> list[Finding]:
-    if path.suffix.lower() not in {".md", ".mdx"}:
-        return []
-    if path.name.lower() == "changelog.md":
+    if path.suffix.lower() not in {".md", ".mdx"} or path.name.lower() == "changelog.md":
         return []
     source_lines = _markdown_prose_lines(source)
     prose = "\n".join(source_lines)
@@ -2781,11 +2663,12 @@ def _comment_findings(
         if parsed is None:
             return
         indent, body = parsed
-        if path.suffix.lower() in {".yaml", ".yml"} and _inside_yaml_block_scalar(lines, index, indent):
-            return
-        if index + 1 in config_run_lines:
-            return
-        if not body or _DIRECTIVE_RE.match(body):
+        if (
+            (path.suffix.lower() in {".yaml", ".yml"} and _inside_yaml_block_scalar(lines, index, indent))
+            or index + 1 in config_run_lines
+            or not body
+            or _DIRECTIVE_RE.match(body)
+        ):
             return
         protected = bool(_PROTECTED_RE.search(body))
         unmasked_pair = (
@@ -3004,9 +2887,9 @@ def _commented_config_key(path: Path, body: str) -> str | None:
         except json.JSONDecodeError:
             return None
         return next(iter(parsed_json)) if len(parsed_json) == 1 else None
-    if re.match(r"^(?:Optional|Required|Defaults?|Examples?|Note|Usage|Format|Type):", body):
-        return None
-    if not re.match(r"^(?:[A-Za-z_][\w.-]*|\"[^\"]+\"|'[^']+'):\s+\S", body):
+    if re.match(r"^(?:Optional|Required|Defaults?|Examples?|Note|Usage|Format|Type):", body) or not re.match(
+        r"^(?:[A-Za-z_][\w.-]*|\"[^\"]+\"|'[^']+'):\s+\S", body
+    ):
         return None
     node = _workflow_document(body)
     if node is None:
@@ -3021,12 +2904,14 @@ def _commented_config_key(path: Path, body: str) -> str | None:
 
 
 def _exact_config_restatement(path: Path, body: str, lines: Sequence[str], index: int) -> bool:
-    if path.suffix.casefold() not in {".toml", ".yaml", ".yml"} or index + 1 >= len(lines):
-        return False
     if (
-        index > 0
-        and (previous := _standalone_comment(path, lines[index - 1])) is not None
-        and _SARJ_SUPPRESSION_RE.fullmatch(previous.body) is None
+        path.suffix.casefold() not in {".toml", ".yaml", ".yml"}
+        or index + 1 >= len(lines)
+        or (
+            index > 0
+            and (previous := _standalone_comment(path, lines[index - 1])) is not None
+            and _SARJ_SUPPRESSION_RE.fullmatch(previous.body) is None
+        )
     ):
         return False
     comment = _CONFIG_RESTATEMENT_RE.fullmatch(body)
@@ -3102,11 +2987,10 @@ def _comment_wall_boundary(lines: Sequence[str], previous: int, current: int, *,
     for index in range(previous, current - 1):
         line = lines[index]
         stripped = line.strip()
-        if not stripped or (suffix in {".yaml", ".yml"} and stripped in {"---", "..."}):
-            return True
-        if suffix == ".toml" and re.fullmatch(r"\[\[?.+?\]\]?", stripped):
-            return True
-        if _standalone_comment(path, line) is None and len(line) - len(line.lstrip()) < indent:
+        yaml_marker = suffix in {".yaml", ".yml"} and stripped in {"---", "..."}
+        toml_table = suffix == ".toml" and re.fullmatch(r"\[\[?.+?\]\]?", stripped) is not None
+        dedented = _standalone_comment(path, line) is None and len(line) - len(line.lstrip()) < indent
+        if not stripped or yaml_marker or toml_table or dedented:
             return True
     return False
 
@@ -3236,9 +3120,7 @@ def _inactive_config_run_leader(
         for line, body in run
         if _SARJ_SUPPRESSION_RE.match(body) is None and not _CONFIG_TOOL_DIRECTIVE_RE.match(body)
     ]
-    if not effective:
-        return None
-    if any(_PROTECTED_RE.search(body) for _line, body in effective):
+    if not effective or any(_PROTECTED_RE.search(body) for _line, body in effective):
         return None
     shaped = [line for line, body in effective if _commented_config_key(path, body) is not None]
     if len(shaped) != len(effective):

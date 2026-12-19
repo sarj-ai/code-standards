@@ -98,7 +98,7 @@ def _file_tools(path: Path, relative: str, selected: frozenset[str], *, probe_sh
 
 
 def has_shell_input(path: Path, relative: str) -> bool:
-    from sarj_standards.libs.linting.textlint import shell_dialect  # ruff: ignore[import-outside-top-level] -- runtime identity includes extensionless and Zsh entrypoints.
+    from sarj_standards.libs.linting.text_paths import shell_dialect  # ruff: ignore[import-outside-top-level] -- runtime identity includes extensionless and Zsh entrypoints.
 
     if shell_dialect(path) is not None:
         return True

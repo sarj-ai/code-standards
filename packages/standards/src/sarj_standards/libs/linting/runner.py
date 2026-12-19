@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, runtime_checkab
 
 from sarj_standards.libs.filesystem import is_link_like
 
-from . import library_policy, textlint
+from . import text_paths
 
 
 _KIB_FACTOR = 1024
@@ -212,10 +212,13 @@ def run(
             selected=_IAC_NOISE_RULES if noise_only else None,
         ),
     ]
-    if grouped.text:
-        statuses.append(textlint.run(grouped.text))
-    if grouped.skills:
-        statuses.append(textlint.run(grouped.skills, rule_ids=SKILL_TEXT_RULES))
+    if grouped.text or grouped.skills:
+        from . import textlint  # ruff: ignore[import-outside-top-level] -- load textlint and text rules only when text or skill files are selected.
+
+        if grouped.text:
+            statuses.append(textlint.run(grouped.text))
+        if grouped.skills:
+            statuses.append(textlint.run(grouped.skills, rule_ids=SKILL_TEXT_RULES))
     return max(statuses)
 
 
@@ -347,9 +350,9 @@ def _validated_inputs(
         if not path.exists():
             msg = f"input does not exist: {raw_path}"
             raise ValueError(msg)
-        if _is_skill_payload(path):
-            continue
-        if not _routable_input(path, raw_path, policy=policy, validate_sources=validate_sources):
+        if _is_skill_payload(path) or not _routable_input(
+            path, raw_path, policy=policy, validate_sources=validate_sources
+        ):
             continue
         inputs.append((raw_path, path, path.is_dir()))
 
@@ -368,12 +371,18 @@ def _routable_input(path: Path, display: str, *, policy: Policy | None, validate
 
 def accepts_hook_path(path: Path, *, root: Path | None = None) -> bool:
     return (
-        (_owns_path(path) or (root is not None and library_policy.accepts_path(path, root)))
+        (_owns_path(path) or (root is not None and _library_policy_accepts_path(path, root)))
         and not _is_skill_payload(path)
         and not _is_ignored_path(path, root=root)
         and not _is_conventionally_generated(path)
         and not _has_generated_header(path)
     )
+
+
+def _library_policy_accepts_path(path: Path, root: Path) -> bool:
+    from . import library_policy  # ruff: ignore[import-outside-top-level] -- defer manifest/packaging imports until hook path discovery needs library policy.
+
+    return library_policy.accepts_path(path, root)
 
 
 def _minimal_roots(paths: Iterable[Path]) -> frozenset[Path]:
@@ -458,15 +467,15 @@ def _routable_child(
     python_only: bool = False,
     python_roots: tuple[Path, ...] | None = None,
 ) -> bool:
-    if not _python_owned(child, python_roots):
-        return False
-    if python_only and _SUFFIX_TO_TOOL.get(child.suffix.lower()) is not _Tool.PYTHON:
-        return False
-    if not _owns_path(child):
-        return False
-    if _is_conventionally_generated(child):
-        return False
-    if policy is not None and not policy.allows_path(child):
+    wrong_python_only = python_only and _SUFFIX_TO_TOOL.get(child.suffix.lower()) is not _Tool.PYTHON
+    disallowed = policy is not None and not policy.allows_path(child)
+    if (
+        not _python_owned(child, python_roots)
+        or wrong_python_only
+        or not _owns_path(child)
+        or _is_conventionally_generated(child)
+        or disallowed
+    ):
         return False
     return _is_routable_discovered_file(child, validate_sources=validate_sources)
 
@@ -584,7 +593,7 @@ def _owns_path(path: Path) -> bool:
     return (
         path.name.casefold().endswith(_TERRAFORM_SOURCE_SUFFIXES)
         or path.suffix.lower() in _SUFFIX_TO_TOOL
-        or textlint.is_text_path(path)
+        or text_paths.is_text_path(path)
     )
 
 
@@ -612,12 +621,12 @@ def _route_path(grouped: GroupedPaths, path: Path, raw_path: str) -> None:
     if path.name in _LOCKFILE_NAMES and (".github", "workflows") not in pairwise(_path_key(path).parts):
         tool = None
     _append_path(grouped, tool, raw_path)
-    shell = textlint.shell_dialect(path)
+    shell = text_paths.shell_dialect(path)
     if shell == "zsh":
         grouped.unsupported_shell.append(raw_path)
     elif shell is not None:
         grouped.shellcheck.append(raw_path)
-    if textlint.is_text_path_with_dialect(path, known_dialect=shell):
+    if text_paths.is_text_path_with_dialect(path, known_dialect=shell):
         grouped.text.append(raw_path)
 
 

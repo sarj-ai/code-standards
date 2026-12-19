@@ -5,9 +5,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
-from fnmatch import fnmatch
+from fnmatch import fnmatch, translate as fnmatch_translate
 from itertools import pairwise
 import json
+from operator import itemgetter
 import os
 from pathlib import Path
 import re
@@ -265,6 +266,7 @@ _REFERENCE_SUFFIXES: Final = (
     ".yml",
 )
 _RULE_MAPPING_REFERENCE = re.compile(r"^\s*(?:-\s*)?(?:id|entry)\s*:\s*.*sarj", re.IGNORECASE)
+_RULE_MAPPING_REFERENCE_MULTILINE = re.compile(r"(?im)^[ \t]*(?:-\s*)?(?:id|entry)\s*:[^\r\n]*sarj")
 _SARJ_RULE_KEY_REFERENCE = re.compile(r"[\"']@sarj/[^\"']+[\"']\s*:")
 _STANDARD_BASELINE_NAMES: Final = frozenset({".sarj-python-baseline.json", "suppression-baseline.json"})
 _IGNORE_RETIRED_RULE_REFERENCES = "sarj-doctor-ignore-retired-rules"
@@ -317,11 +319,7 @@ def reuse_walk(root: Path) -> Generator[_WalkContext]:
     resolved = root.resolve()
     walked = _walk(resolved)
     exclusions = _doctor_exclusions(resolved)
-    authored = (
-        walked
-        if not exclusions
-        else tuple(path for path in walked if not _path_is_excluded(resolved, path, exclusions))
-    )
+    authored = walked if not exclusions else _filter_excluded_paths(resolved, walked, exclusions)
     context = _WalkContext(resolved, walked, authored, set())
     token = _REUSED_WALK.set(context)
     try:
@@ -497,12 +495,25 @@ def authored_files(root: Path) -> tuple[Path, ...]:
     exclusions = _doctor_exclusions(root)
     if not exclusions:
         return walked
-    return tuple(path for path in walked if not _path_is_excluded(root, path, exclusions))
+    return _filter_excluded_paths(root, walked, exclusions)
 
 
-def _path_is_excluded(root: Path, path: Path, exclusions: Sequence[str]) -> bool:
-    relative = path.relative_to(root).as_posix()
-    return any(fnmatch(relative, pattern) for pattern in exclusions)
+def _relative_posix(root: Path, root_prefix: str, path: Path) -> str:
+    raw = str(path)
+    if raw.startswith(root_prefix):
+        relative = raw[len(root_prefix) :]
+        return relative.replace(os.sep, "/") if os.sep != "/" else relative
+    return path.relative_to(root).as_posix()
+
+
+def _filter_excluded_paths(root: Path, walked: tuple[Path, ...], exclusions: Sequence[str]) -> tuple[Path, ...]:
+    root_str = str(root)
+    root_prefix = root_str if root_str.endswith(os.sep) else f"{root_str}{os.sep}"
+    compiled = re.compile("|".join(f"(?:{fnmatch_translate(os.path.normcase(pattern))})" for pattern in exclusions))
+    normcase = os.path.normcase
+    if normcase("A") == "A":
+        return tuple(path for path in walked if compiled.match(_relative_posix(root, root_prefix, path)) is None)
+    return tuple(path for path in walked if compiled.match(normcase(_relative_posix(root, root_prefix, path))) is None)
 
 
 def diagnose_adoption_health(root: Path, selected: Sequence[Path] = ()) -> list[Finding]:
@@ -551,9 +562,9 @@ def _check_shellcheck(root: Path, files: Sequence[Path], *, state: _ManifestStat
     adopted = _adopted_manifest(root, state)
     if adopted is None or "shellcheck" not in adopted.configs:
         return
-    from sarj_standards.libs.linting import textlint  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
+    from sarj_standards.libs.linting.text_paths import shell_dialect  # ruff: ignore[import-outside-top-level] -- load lightweight path dialect check without importing full textlint rules.
 
-    eligible = tuple(path for path in files if textlint.shell_dialect(path) not in {None, "zsh"})
+    eligible = tuple(path for path in files if shell_dialect(path) not in {None, "zsh"})
     if not eligible:
         return
     from sarj_standards.libs.linting.devops_tools import NativeToolMissingError, checked_tool  # ruff: ignore[import-outside-top-level] -- native process imports initialize after adoption contracts.
@@ -1039,15 +1050,23 @@ def check_retired_rules(
     retired = ledger.load().retired
     if not retired:
         return
+    matcher = ledger.retired_matcher(retired)
     configured_references = _configured_rule_reference_files(root, state=state)
+    configured_names = frozenset(path.name for path in configured_references)
     for path in _candidate_files(files if files is not None else _walk(root), _REFERENCE_SUFFIXES):
         if path.name in {"rule-ledger.json", "code_ledger.json"} or (
             clean_sources is not None and path in clean_sources
         ):
             continue
+        raw = _read_bytes(path)
+        if not raw or not retired_suppressions.may_have_retired_bytes(path, raw, matcher):
+            continue
+        configured = path.name in configured_names and path.resolve() in configured_references
         counts = retired_rule_counts(
-            path, _read(path), configured=path.resolve() in configured_references, retired=retired
+            path, raw.decode("utf-8", errors="replace"), configured=configured, retired=retired
         )
+        if not counts:
+            continue
         for entry in retired:
             hits = counts.get(entry.id, 0)
             if hits:
@@ -1078,9 +1097,7 @@ def retired_rule_counts(
     if not matched:
         return {}
     return {
-        entry.id: hits
-        for entry in matched
-        if entry.mentioned(references) and (hits := len(entry.pattern.findall(references)))
+        entry.id: hits for entry in matched if entry.mentioned(references) and (hits := entry.count_matches(references))
     }
 
 
@@ -1098,14 +1115,35 @@ def _reference_text(text: str, *, configured: bool = False) -> str:
         return ""
     if configured:
         return text
-    if "sarj" not in text.lower():
+    lowered = text.lower()
+    if "sarj" not in lowered:
         return ""
+    has_marker = (
+        "sarj-noqa" in lowered
+        or "eslint-disable" in lowered
+        or "oxlint-disable" in lowered
+        or "--rule" in lowered
+        or "@sarj/" in text
+        or _RULE_MAPPING_REFERENCE_MULTILINE.search(text) is not None
+    )
+    if not has_marker:
+        return ""
+    if "\n" not in text and "\r" not in text:
+        directive = (
+            "sarj-noqa" in lowered or "eslint-disable" in lowered or "oxlint-disable" in lowered or "--rule" in lowered
+        )
+        mapped = bool(_RULE_MAPPING_REFERENCE.search(text) or _SARJ_RULE_KEY_REFERENCE.search(text))
+        return text if directive or mapped else ""
     lines: list[str] = []
-    for line in text.splitlines():
-        normalized = line.lower()
+    for line, normalized in zip(text.splitlines(), lowered.splitlines(), strict=True):
         if "sarj" not in normalized:
             continue
-        directive = any(marker in normalized for marker in ("sarj-noqa", "eslint-disable", "oxlint-disable", "--rule"))
+        directive = (
+            "sarj-noqa" in normalized
+            or "eslint-disable" in normalized
+            or "oxlint-disable" in normalized
+            or "--rule" in normalized
+        )
         mapped = bool(_RULE_MAPPING_REFERENCE.search(line) or _SARJ_RULE_KEY_REFERENCE.search(line))
         if directive or mapped:
             lines.append(line)
@@ -1451,21 +1489,22 @@ def _check_legacy_in_project_launcher(root: Path, *, state: _ManifestState | Non
 
 def _is_pin_site(path: Path) -> bool:
     name = path.name.lower()
-    if name in {
-        "pyproject.toml",
-        ".pre-commit-config.yaml",
-        ".pre-commit-config.yml",
-        "package.json",
-        "makefile",
-        "gnumakefile",
-        "lefthook.yml",
-        "lefthook.yaml",
-        *packagemanager.AGE_GATE_POLICY_NAMES,
-    }:
-        return True
-    if name.startswith("requirements") and path.suffix.lower() in {"", ".in", ".txt"}:
-        return True
-    if "scripts" in path.parts and path.suffix.lower() in {".py", ".sh"}:
+    if (
+        name
+        in {
+            "pyproject.toml",
+            ".pre-commit-config.yaml",
+            ".pre-commit-config.yml",
+            "package.json",
+            "makefile",
+            "gnumakefile",
+            "lefthook.yml",
+            "lefthook.yaml",
+            *packagemanager.AGE_GATE_POLICY_NAMES,
+        }
+        or (name.startswith("requirements") and path.suffix.lower() in {"", ".in", ".txt"})
+        or ("scripts" in path.parts and path.suffix.lower() in {".py", ".sh"})
+    ):
         return True
     return (
         ".github" in path.parts
@@ -1661,6 +1700,13 @@ def rewrite_file_version_pins(
         if plugin_changed:
             packages = tuple(sorted({*packages, _SARJ_PLUGIN}))
     return VersionPinRewrite(contents, packages)
+
+
+def _path_is_excluded(root: Path, path: Path, exclusions: Sequence[str]) -> bool:
+    root_str = str(root)
+    root_prefix = root_str if root_str.endswith(os.sep) else f"{root_str}{os.sep}"
+    relative = _relative_posix(root, root_prefix, path)
+    return any(fnmatch(relative, pattern) for pattern in exclusions)
 
 
 def _is_github_workflow(path: Path) -> bool:
@@ -2084,9 +2130,10 @@ def _check_oxfmt_config(root: Path, typescript_root: Path) -> Iterator[Finding]:
 
 def _check_node_linker(root: Path, typescript_root: Path) -> Iterator[Finding]:
     package_root = packagemanager.workspace_root(typescript_root, root)
-    if packagemanager.detect(package_root) is not packagemanager.PackageManager.YARN:
-        return
-    if packagemanager.yarn_variant(package_root) is not packagemanager.YarnVariant.BERRY:
+    if (
+        packagemanager.detect(package_root) is not packagemanager.PackageManager.YARN
+        or packagemanager.yarn_variant(package_root) is not packagemanager.YarnVariant.BERRY
+    ):
         return
     yarnrc = package_root / ".yarnrc.yml"
     settings = manifest.as_table(parse_yaml(_read(yarnrc))) if yarnrc.is_file() else {}
@@ -2117,9 +2164,12 @@ def _check_pnpm_trust_lockfile(root: Path, typescript_root: Path) -> Iterator[Fi
         policy = _PnpmPolicy.model_validate(manifest.as_table(parse_yaml(_read(workspace))))
     except ValueError, yaml.YAMLError:
         return
-    if version is None or int(version.partition(".")[0]) < _PNPM_LOCKFILE_VERIFYING_MAJOR or policy.trust_lockfile:
-        return
-    if policy.minimum_release_age <= 0 and policy.trust_policy == "off":
+    if (
+        version is None
+        or int(version.partition(".")[0]) < _PNPM_LOCKFILE_VERIFYING_MAJOR
+        or policy.trust_lockfile
+        or (policy.minimum_release_age <= 0 and policy.trust_policy == "off")
+    ):
         return
     yield Finding(
         Level.WARN,
@@ -2828,23 +2878,40 @@ def _walk(root: Path) -> tuple[Path, ...]:
 
 
 def _git_discovered_files(root: Path, output: bytes) -> tuple[Path, ...]:
-    found: list[Path] = []
-    root_prefix = f"{root}{os.sep}"
+    root_str = str(root)
+    root_prefix = root_str if root_str.endswith(os.sep) else f"{root_str}{os.sep}"
+    posix_sort = os.sep == "/" and os.path.normcase("A") == "A"
+    entries: list[_DiscoveredFile] = []
     for raw in output.split(b"\0"):
-        if not raw:
-            continue
-        rel_text = raw.decode("utf-8", errors="surrogateescape")
-        parts = rel_text.split("/")
-        if any(part in _SKIP_DIRS for part in parts) or _parts_are_skill_artifact(parts):
-            continue
-        full_str = root_prefix + (rel_text.replace("/", os.sep) if os.sep != "/" else rel_text)
-        try:
-            mode = os.lstat(full_str).st_mode
-        except OSError:
-            continue
-        if stat.S_ISREG(mode):
-            found.append(Path(full_str))
-    return tuple(sorted(found))
+        discovered = _git_discovered_entry(raw, root_prefix=root_prefix, posix_sort=posix_sort)
+        if discovered is not None:
+            entries.append(discovered)
+    if posix_sort:
+        entries.sort(key=itemgetter(0))
+        return tuple(Path(item.full_path) for item in entries)
+    return tuple(sorted(Path(item.full_path) for item in entries))
+
+
+class _DiscoveredFile(NamedTuple):
+    parts: tuple[str, ...]
+    full_path: str
+
+
+def _git_discovered_entry(raw: bytes, *, root_prefix: str, posix_sort: bool) -> _DiscoveredFile | None:
+    if not raw:
+        return None
+    rel_text = raw.decode("utf-8", errors="surrogateescape")
+    parts = rel_text.split("/")
+    if not _SKIP_DIRS.isdisjoint(parts) or (
+        (".agents" in parts or ".claude" in parts) and "skills" in parts and _parts_are_skill_artifact(parts)
+    ):
+        return None
+    full_str = root_prefix + (rel_text if posix_sort else rel_text.replace("/", os.sep))
+    try:
+        mode = os.lstat(full_str).st_mode
+    except OSError:
+        return None
+    return _DiscoveredFile(tuple(parts), full_str) if stat.S_ISREG(mode) else None
 
 
 def _parts_are_skill_artifact(parts: Sequence[str]) -> bool:
@@ -2853,6 +2920,13 @@ def _parts_are_skill_artifact(parts: Sequence[str]) -> bool:
 
 def _is_skill_artifact(path: Path) -> bool:
     return any(root in _SKILL_ARTIFACT_ROOTS and child == "skills" for root, child in pairwise(path.parts))
+
+
+def _read_bytes(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return b""
 
 
 def _read(path: Path) -> str:

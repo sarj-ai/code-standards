@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
 
 import pytest
 
-from sarj_standards.libs.adoption import doctor, hooks, manifest, retired_suppressions, scaffold, upgrade
+from sarj_standards.libs.adoption import doctor, hooks, launcher, manifest, retired_suppressions, scaffold, upgrade
 from sarj_standards.libs.diagnostics import Completion
 from sarj_standards.libs.linting import analysis, iac_module_outputs
 from sarj_standards.libs.repository import hooks as repository_hooks, ledger
+from sarj_standards.libs.yaml_boundary import parse_yaml
 
 
 def _git(root: Path, *arguments: str) -> None:
@@ -261,3 +263,137 @@ def test_check_commit_policy_ci_reuses_loaded_manifest_state(tmp_path: Path, mon
     )
     findings = doctor.diagnose_adoption_health(tmp_path)
     assert any(finding.id == "doctor.ci.commit-policy" and finding.level is doctor.Level.OK for finding in findings)
+
+
+def test_linting_imports_and_nontext_analysis_defer_textlint(tmp_path: Path) -> None:
+    py_file = tmp_path / "module.py"
+    py_file.write_text("VALUE = 1\n", encoding="utf-8")
+    probe = (
+        "import sys; from pathlib import Path; "
+        "import sarj_standards.libs.linting.runner; "
+        "import sarj_standards.libs.linting.shell_format; "
+        "import sarj_standards.libs.linting.autofix; "
+        "from sarj_standards.libs.linting import analysis; "
+        "blocked = ('sarj_standards.libs.linting.textlint', 'sarj_standards.libs.linting.text_rules._registry'); "
+        "assert not [m for m in blocked if m in sys.modules], f'eagerly imported: {sys.modules.keys()}'; "
+        f"report = analysis.analyze([{str(py_file)!r}], root=Path({str(tmp_path)!r}), staged=False, use_guard_contracts=False); "
+        "assert report.completion.value == 'complete'; "
+        "assert not [m for m in blocked if m in sys.modules], 'nontext analysis imported textlint'"
+    )
+    subprocess.run([sys.executable, "-c", probe], check=True, capture_output=True, text=True)
+
+
+def test_retired_bytes_prefilter_and_count_matches_equal_regex_patterns(tmp_path: Path) -> None:
+    entries = (
+        ledger.Retired(id="SARJ999", kind=ledger.CODE, status=ledger.Status.REMOVED, replacement=None, note="removed"),
+        ledger.Retired(
+            id="@sarj/retired-rule", kind=ledger.OXLINT, status=ledger.Status.REMOVED, replacement=None, note="removed"
+        ),
+        ledger.Retired(id="old-check", kind="python", status=ledger.Status.REMOVED, replacement=None, note="removed"),
+        ledger.Retired(
+            id="weird.custom/id", kind="code", status=ledger.Status.REMOVED, replacement=None, note="removed"
+        ),
+    )
+    matcher = ledger.retired_matcher(entries)
+    samples = (
+        "SARJ999 SARJ9990 _SARJ999 (SARJ999)",
+        "@sarj/retired-rule @sarj/retired-rule-extra x@sarj/retired-rule '@sarj/retired-rule'",
+        "sarj-old-check --rule old-check --rule=python:old-check x--rule python:old-check python:old-check-2",
+        "weird.custom/id",
+    )
+    for sample in samples:
+        for entry in entries:
+            assert entry.count_matches(sample) == len(entry.pattern.findall(sample))
+
+    sh_path = tmp_path / "run.sh"
+    assert retired_suppressions.may_have_retired_bytes(sh_path, b"# sarj-noqa: sarj999\n", matcher)
+    assert not retired_suppressions.may_have_retired_bytes(sh_path, b"# sarj-noqa: sarj888\n", matcher)
+
+    ts_path = tmp_path / "app.ts"
+    assert retired_suppressions.may_have_retired_bytes(ts_path, b"/* eslint-disable\n@sarj/retired-rule */\n", matcher)
+    assert retired_suppressions.may_have_retired_bytes(ts_path, b"// eslint-disable-next-line old-check\n", matcher)
+    assert not retired_suppressions.may_have_retired_bytes(ts_path, b"// uses @sarj/eslint-plugin\n", matcher)
+
+    bad_utf8_py = tmp_path / "latin.py"
+    bad_utf8_py.write_bytes(b"# \xff sarj-noqa: SARJ999\n")
+    assert retired_suppressions.may_have_retired_bytes(bad_utf8_py, bad_utf8_py.read_bytes(), matcher)
+    assert doctor.retired_rule_counts(
+        bad_utf8_py, bad_utf8_py.read_bytes().decode("utf-8", errors="replace"), retired=entries
+    ) == {"SARJ999": 1}
+
+
+def test_javascript_comment_spans_preserves_escape_and_newline_semantics() -> None:
+    source = (
+        "const a = 'escaped quote \\' // not comment';\n"
+        "const b = 'line break \\\n// real comment';\n"
+        "const c = `template\n// not comment`; // trailing comment\n"
+        "const d = \\/// slashed comment\n"
+        "/* block */\n"
+    )
+    spans = retired_suppressions._javascript_comment_spans(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify regex comment scanner edge cases directly.
+        source
+    )
+    comments = [source[span.start : span.end] for span in spans]
+    assert comments == ["// real comment';", "// trailing comment", "// slashed comment", "/* block */"]
+
+
+def test_authored_files_preserves_exclusions_symlinks_and_path_ordering(tmp_path: Path) -> None:
+    adopted = manifest.Manifest(
+        version=manifest.adopted_version(),
+        configs=(),
+        python_dest=".",
+        typescript_dest=".",
+        hook_manager="none",
+        doctor_excluded_paths=("generated/**",),
+    )
+    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a-b").mkdir()
+    (tmp_path / "generated").mkdir()
+    (tmp_path / ".claude" / "skills").mkdir(parents=True)
+    (tmp_path / "a" / "z.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "a-b" / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (tmp_path / "generated" / "skip.py").write_text("x = 3\n", encoding="utf-8")
+    (tmp_path / ".claude" / "skills" / "skill.md").write_text("# skill\n", encoding="utf-8")
+    (tmp_path / "link.py").symlink_to(tmp_path / "a" / "z.py")
+    _git(tmp_path, "init", "--quiet", "--template=")
+    _git(tmp_path, "add", ".")
+
+    files = doctor.authored_files(tmp_path)
+    rel = [path.relative_to(tmp_path).as_posix() for path in files]
+    assert rel == [".sarj-standards.toml", "a/z.py", "a-b/a.py"]
+
+
+def test_workflow_prefilter_handles_multiline_yaml_and_skips_unrelated_workflows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    command = shlex.join(launcher.repository_argv())
+    release = workflows / "release.yml"
+    release.write_text(
+        f"jobs:\n  release:\n    steps:\n      - run: {command} maintain release verify-wheel dist/*.whl\n",
+        encoding="utf-8",
+    )
+    folded = workflows / "folded.yml"
+    folded.write_text(
+        f"jobs:\n  gate:\n    steps:\n      - run: >\n          {command}\n          check\n",
+        encoding="utf-8",
+    )
+    continued = workflows / "continued.yml"
+    continued.write_text(
+        f"jobs:\n  gate:\n    steps:\n      - run: |\n          {command} \\\n            check\n",
+        encoding="utf-8",
+    )
+    parsed_files: list[str] = []
+
+    def spy_parse(text: str) -> object:
+        parsed_files.append(text)
+        return parse_yaml(text)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- prove non-check workflows skip YAML parsing while multiline check workflows still parse.
+        scaffold, "parse_yaml", spy_parse
+    )
+    found = scaffold.standards_check_workflows(tmp_path)
+    assert [path.name for path in found] == ["continued.yml", "folded.yml"]
+    assert len(parsed_files) == 2
