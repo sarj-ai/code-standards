@@ -6388,6 +6388,12 @@
       "family": "python",
       "ruleId": "prefer-async-dependency-method",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-static-heavy-client-import",
+      "family": "typescript",
+      "ruleId": "no-static-heavy-client-import",
+      "state": "pending"
     }
   ]
 }
