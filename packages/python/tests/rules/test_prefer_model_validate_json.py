@@ -83,6 +83,46 @@ def test_documented_examples() -> None:
                 "    except ValueError:\n        return None\n"
             ),
         ),
+        (
+            (
+                "import ujson\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate(ujson.loads(raw))\n"
+            ),
+            (
+                "import ujson\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate_json(raw)\n"
+            ),
+        ),
+        (
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate(json.loads(s=raw))\n"
+            ),
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate_json(raw)\n"
+            ),
+        ),
+        (
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate(obj=json.loads(raw), strict=True)\n"
+            ),
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    return Item.model_validate_json(json_data=raw, strict=True)\n"
+            ),
+        ),
+        (
+            (
+                "import json\nfrom pydantic import TypeAdapter\n\nADAPTER = TypeAdapter(list[int])\n\n"
+                "def parse(raw: str) -> list[int]:\n    return ADAPTER.validate_python(object=json.loads(raw))\n"
+            ),
+            (
+                "import json\nfrom pydantic import TypeAdapter\n\nADAPTER = TypeAdapter(list[int])\n\n"
+                "def parse(raw: str) -> list[int]:\n    return ADAPTER.validate_json(data=raw)\n"
+            ),
+        ),
     ],
 )
 def test_reports_and_fixes_direct_json_loads_validation(module: Path, source: str, expected_fixed: str) -> None:
