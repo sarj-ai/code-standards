@@ -27,6 +27,33 @@ def _lines(source: str, path: str = "main.tf") -> list[int]:
     return [finding.line for finding in RequireKubernetesImageDigest().check(Path(path), source)]
 
 
+def _manifest(spec: str, *, name: str = "job", extra: str = "") -> str:
+    return (
+        f'resource "kubernetes_manifest" "{name}" {{\n'
+        "  manifest = {\n"
+        '    apiVersion = "batch/v1"\n'
+        '    kind       = "CronJob"\n'
+        f"    spec       = {spec}\n"
+        f"  }}\n{extra}}}\n"
+    )
+
+
+_CRON_SPEC = """{
+      jobTemplate = {
+        spec = {
+          template = {
+            spec = {
+              containers = [{
+                name  = "check"
+                image = IMAGE
+              }]
+            }
+          }
+        }
+      }
+    }"""
+
+
 def test_documented_examples() -> None:
     verify_native_rule(RequireKubernetesImageDigest, analyze)
 
@@ -84,10 +111,78 @@ def test_ignores_other_resources_files_and_shapes() -> None:
     assert _lines(_deployment('dynamic "container" {\n  content {\n    image = "app:1"\n  }\n}')) == []
     assert _lines(tagged.replace("        container {", "        sidecar {")) == []
     assert _lines(tagged[:-3]) == []
-    manifest = (
-        'resource "kubernetes_manifest" "job" {\n  manifest = { spec = { containers = [{ image = "app:1" }] } }\n}\n'
-    )
-    assert _lines(manifest) == []
+
+
+def test_reports_tag_only_manifest_image_at_its_member() -> None:
+    findings = RequireKubernetesImageDigest().check(Path("main.tf"), _manifest(_CRON_SPEC.replace("IMAGE", '"curl:8"')))
+    assert [(finding.line, finding.col) for finding in findings] == [(12, 17)]
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        pytest.param(f'"curl:8{_DIGEST}"', id="digest"),
+        pytest.param('"curl:${var.tag}"', id="interpolated"),
+        pytest.param("var.image", id="variable"),
+        pytest.param('var.pinned ? "curl:8" : var.image', id="conditional"),
+        pytest.param("local.image", id="unresolved-local"),
+    ],
+)
+def test_accepts_pinned_or_unresolved_manifest_images(image: str) -> None:
+    assert _lines(_manifest(_CRON_SPEC.replace("IMAGE", image))) == []
+
+
+def test_reports_init_containers_and_quoted_keys() -> None:
+    spec = '{ "initContainers" = [{ "image" = "proxy:2" }, { image = "proxy:2' + _DIGEST + '" }], containers = [] }'
+    assert _lines(_manifest(spec).replace('"CronJob"', '"Pod"')) == [5]
+
+
+def test_reports_same_file_local_once_at_its_definition() -> None:
+    local = 'locals {\n  job_spec = {\n    template = {\n      spec = {\n        containers = [{ image = "db:17" }]\n'
+    local += "      }\n    }\n  }\n  alias = local.job_spec\n}\n"
+    source = local + _manifest("local.job_spec") + _manifest("(local.alias)", name="again")
+    assert _lines(source) == [5]
+    assert _lines(local) == []
+    assert _lines(_manifest("local.job_spec")) == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(
+            '  computed_fields = ["spec.jobTemplate.spec.template.spec.containers[0].image"]\n', id="computed"
+        ),
+        pytest.param('  computed_fields = ["spec.jobTemplate"]\n', id="computed-parent"),
+        pytest.param("  computed_fields = var.computed\n", id="computed-unresolved"),
+        pytest.param("  lifecycle {\n    ignore_changes = all\n  }\n", id="ignore-all"),
+    ],
+)
+def test_skips_externally_managed_manifest_images(extra: str) -> None:
+    assert _lines(_manifest(_CRON_SPEC.replace("IMAGE", '"curl:8"'), extra=extra)) == []
+
+
+def test_reports_manifest_image_outside_computed_fields() -> None:
+    extra = '  computed_fields = ["metadata.labels", "spec.jobTemplate.spec.template.metadata"]\n'
+    assert _lines(_manifest(_CRON_SPEC.replace("IMAGE", '"curl:8"'), extra=extra)) == [12]
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        pytest.param('{ template = { containers = [{ image = "app:1" }] } }', id="containers-not-under-spec"),
+        pytest.param('{ spec = { containers = ["app:1", local.container] } }', id="non-object-elements"),
+        pytest.param('{ spec = { containers = concat([{ image = "app:1" }], var.extra) } }', id="call"),
+        pytest.param('{ spec = { containers = [{ name = "app", args = ["image=app:1"] }] } }', id="image-in-args"),
+        pytest.param('{ metadata = { labels = { image = "app:1" } } }', id="image-in-labels"),
+    ],
+)
+def test_ignores_other_manifest_shapes(spec: str) -> None:
+    assert _lines(_manifest(spec)) == []
+
+
+def test_cloud_run_containers_blocks_are_ignored() -> None:
+    source = 'resource "google_cloud_run_v2_service" "app" {\n  template {\n    containers {\n      image = "app:1"\n'
+    assert _lines(source + "    }\n  }\n}\n") == []
 
 
 def test_suppression_comment_silences_finding(tmp_path: Path) -> None:
