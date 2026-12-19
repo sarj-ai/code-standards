@@ -119,6 +119,11 @@ _CLASS_VALUE_NODES = (ast.Name, ast.Attribute)
 _BUILTIN_TYPE_PROVIDERS = frozenset({"dict", "frozenset", "list", "set", "tuple", "type"})
 _GENERIC_TYPE_SOURCES = frozenset({"typing", "typing_extensions", "collections.abc"})
 _TYPE_PROVIDER_NAMESPACES = _GENERIC_TYPE_SOURCES | {"collections", "builtins"}
+_TYPE_PROVIDER_IMPORT_SEEDS = frozenset({"typing", "typing_extensions", "collections", "abc", "builtins"})
+_TYPE_PROVIDER_MODULE_IMPORT_BYTES_RE = re.compile(
+    rb"\bimport(?:[ \t]|\\\r?\n)+(?:typing|typing_extensions|collections|builtins)\b"
+    rb"|\bfrom[ \t]+collections[ \t]+import[ \t]+[^\n]*\babc\b"
+)
 _TYPE_HELPER_CALLS = frozenset(
     {
         "TypeVar",
@@ -177,6 +182,7 @@ _GENERIC_TYPE_PROVIDERS = frozenset(
         "Union",
     }
 )
+_TYPE_PROVIDER_DIRECT_SYMBOLS = _GENERIC_TYPE_PROVIDERS | _BUILTIN_TYPE_PROVIDERS
 _TYPE_CONTEXT_PARENTS = (
     ast.FunctionDef,
     ast.AsyncFunctionDef,
@@ -936,49 +942,30 @@ class ProjectIndexSet:
 
     def _collect_typed_field_votes(self, name: str) -> _TypedFieldVotes:
         escaped = re.escape(name)
-        field_pattern = re.compile(rf"(?:^|[ \t;]){escaped}[ \t]*:(?!=)", re.MULTILINE)
+        field_pattern = re.compile(rf"{escaped}[ \t]*:(?!=)[ \t]*([^\r\n#]+)")
         field_bytes_pattern = (
-            re.compile(rf"(?:^|[ \t;]){escaped}[ \t]*:(?!=)".encode("ascii"), re.MULTILINE) if name.isascii() else None
-        )
-        typed_pattern = re.compile(
-            rf"(?:^|[ \t;]){escaped}[ \t]*:(?!=)(?![ \t]*(?:str|int|float)(?:[ \t]*\|[ \t]*None)?[ \t]*(?:=[^#\n]*$|[,)]|$|#))",
-            re.MULTILINE,
-        )
-        typed_bytes_pattern = (
-            re.compile(
-                rf"(?:^|[ \t;]){escaped}[ \t]*:(?!=)(?![ \t]*(?:str|int|float)(?:[ \t]*\|[ \t]*None)?[ \t]*(?:=[^#\n]*$|[,)]|$|#))".encode(
-                    "ascii"
-                ),
-                re.MULTILINE,
-            )
-            if name.isascii()
-            else None
+            re.compile(rf"{escaped}[ \t]*:(?!=)[ \t]*([^\r\n#]+)".encode("ascii")) if name.isascii() else None
         )
         typed: Counter[SymbolRef] = Counter()
         bare: Counter[tuple[str, str]] = Counter()
         bare_only_units: list[SourceUnit] = []
         tokens = (name, "class")
         for unit in self._consensus_candidate_units:
-            if not _unit_may_contain_all_tokens(unit, tokens) or (
-                field_bytes_pattern is not None and not _unit_may_match_regex(unit, field_bytes_pattern, field_pattern)
-            ):
+            if not _unit_may_contain_all_tokens(unit, tokens):
                 continue
-            if (
-                typed_bytes_pattern is not None
-                and not _unit_may_match_regex(unit, typed_bytes_pattern, typed_pattern)
-                and not _unit_may_match_regex(unit, _SHADOW_CARRIER_BYTES_RE, _SHADOW_CARRIER_RE)
-            ):
+            verdict = _classify_consensus_unit_raw(unit, field_bytes_pattern)
+            if verdict is _ConsensusUnitVerdict.SKIP:
+                continue
+            if verdict is _ConsensusUnitVerdict.BARE_ONLY:
                 bare_only_units.append(unit)
                 continue
             if self.is_generated_unit(unit):
                 continue
-            text = unit.prefilter_text
-            if name not in text or field_pattern.search(text) is None:
-                continue
-            if typed_pattern.search(text) is None and not _may_shadow_field_carrier(text):
+            text_verdict = _classify_consensus_text(unit.prefilter_text, name, field_pattern)
+            if text_verdict is _ConsensusUnitVerdict.BARE_ONLY:
                 bare_only_units.append(unit)
-                continue
-            self._collect_field_votes_for_unit(unit, name, typed, bare)
+            elif text_verdict is _ConsensusUnitVerdict.PARSE:
+                self._collect_field_votes_for_unit(unit, name, typed, bare)
         return _TypedFieldVotes(typed, bare, tuple(bare_only_units))
 
     def _collect_field_votes_for_unit(
@@ -1666,6 +1653,11 @@ class ProjectIndexSet:
 
     @cached_property
     def _runtime_type_providers_opaque(self) -> bool:
+        if "_runtime_origins" in vars(self):
+            return self._runtime_type_providers_opaque_eager()
+        return self._runtime_type_providers_opaque_scoped()
+
+    def _runtime_type_providers_opaque_eager(self) -> bool:
         namespaces = self._runtime_type_provider_namespaces
         if self._value_origins_incomplete:
             return True
@@ -1682,6 +1674,177 @@ class ProjectIndexSet:
             if facts.opaque:
                 return True
         return False
+
+    def _runtime_type_providers_opaque_scoped(self) -> bool:
+        token_index = self._import_token_index_for(_UnitScope.ALL)
+        if self._star_units_make_type_providers_opaque(token_index.star_units):
+            return True
+        providers = set(_TYPE_PROVIDER_NAMESPACES)
+        matched_units: dict[Path, SourceUnit] = {}
+        checked_roots: dict[Path, frozenset[str]] = {}
+        watched_modules: set[str] = set()
+        watched_leaves: set[str] = set(_TYPE_PROVIDER_IMPORT_SEEDS)
+        checked_leaves: set[str] = set()
+        star_paths = frozenset(unit.path for unit in token_index.star_units)
+        non_ascii_paths = frozenset(unit.path for unit in token_index.non_ascii_units)
+        initial_wave = True
+        while True:
+            if (new_leaves := watched_leaves - checked_leaves) or initial_wave:
+                checked_leaves.update(new_leaves)
+                wave = self._collect_type_provider_wave(
+                    token_index,
+                    matched_units,
+                    new_leaves,
+                    initial_wave=initial_wave,
+                    star_paths=star_paths,
+                    non_ascii_paths=non_ascii_paths,
+                )
+                initial_wave = False
+                if self._check_type_provider_wave(wave, providers, checked_roots, watched_modules, watched_leaves):
+                    return True
+                continue
+            grew = self._recheck_type_provider_units(
+                matched_units, providers, checked_roots, watched_modules, watched_leaves
+            )
+            if grew is None:
+                return True
+            if not grew:
+                return False
+
+    def _star_units_make_type_providers_opaque(self, star_units: Sequence[SourceUnit]) -> bool:
+        for unit in star_units:
+            if unit.tree is not None and self._star_unit_touches_type_provider(unit):
+                if self._value_origins_incomplete:
+                    return True
+                facts = _type_provider_facts(unit.tree, known_roots=frozenset({"*"}))
+                self._type_providers[unit.tree] = facts
+                if facts.opaque:
+                    return True
+        return False
+
+    def _star_unit_touches_type_provider(self, unit: SourceUnit) -> bool:
+        imports = _runtime_import_origins(unit) if unit.module is None else self._runtime_origins_for(unit.module)
+        if self._imports_touch_direct_type_provider(imports):
+            return True
+        return any(
+            star_target.module in _TYPE_PROVIDER_NAMESPACES
+            or self._imports_touch_direct_type_provider(self._runtime_origins_for(star_target.module))
+            for star_target in imports.get("*", ())
+        )
+
+    def _imports_touch_direct_type_provider(self, imports: Mapping[str, frozenset[SymbolRef]]) -> bool:
+        for targets in imports.values():
+            for origin in targets:
+                for canonical in self._canonical_value_symbols(origin):
+                    if _type_provider_origin(canonical):
+                        return True
+                if self._value_origins_incomplete:
+                    return True
+        return False
+
+    def _collect_type_provider_wave(
+        self,
+        token_index: _ImportTokenIndex,
+        matched_units: dict[Path, SourceUnit],
+        new_leaves: AbstractSet[str],
+        *,
+        initial_wave: bool,
+        star_paths: frozenset[Path],
+        non_ascii_paths: frozenset[Path],
+    ) -> list[SourceUnit]:
+        candidates: list[SourceUnit] = []
+        seen: set[Path] = set()
+
+        def consider(unit: SourceUnit) -> None:
+            if unit.path in matched_units or unit.path in seen:
+                return
+            seen.add(unit.path)
+            if (
+                initial_wave
+                and unit.path not in star_paths
+                and unit.path not in non_ascii_paths
+                and not _unit_may_directly_import_type_provider(unit)
+            ):
+                return
+            matched_units[unit.path] = unit
+            candidates.append(unit)
+
+        for token in new_leaves:
+            for unit in token_index.by_token.get(token, ()):
+                consider(unit)
+        if initial_wave:
+            for unit in token_index.star_units:
+                consider(unit)
+        for unit in _non_ascii_matching_units(token_index.non_ascii_units, new_leaves, matched_units):
+            consider(unit)
+        return candidates
+
+    def _check_type_provider_wave(
+        self,
+        wave: Sequence[SourceUnit],
+        providers: set[str],
+        checked_roots: dict[Path, frozenset[str]],
+        watched_modules: set[str],
+        watched_leaves: set[str],
+    ) -> bool:
+        for unit in wave:
+            if unit.tree is None:
+                continue
+            roots = self._scoped_type_provider_roots(unit, providers)
+            if self._value_origins_incomplete:
+                return True
+            if not roots:
+                continue
+            checked_roots[unit.path] = roots
+            facts = _type_provider_facts(unit.tree, known_roots=roots)
+            self._type_providers[unit.tree] = facts
+            if facts.opaque:
+                return True
+            if unit.module is not None:
+                providers.update(_module_prefixes(unit.module))
+                _record_watched_links(unit.module, roots, watched_modules, watched_leaves)
+        return False
+
+    def _recheck_type_provider_units(
+        self,
+        matched_units: Mapping[Path, SourceUnit],
+        providers: set[str],
+        checked_roots: dict[Path, frozenset[str]],
+        watched_modules: set[str],
+        watched_leaves: set[str],
+    ) -> bool | None:
+        grew = False
+        for unit in matched_units.values():
+            if unit.tree is None:
+                continue
+            roots = self._scoped_type_provider_roots(unit, providers)
+            if self._value_origins_incomplete:
+                return None
+            if roots <= checked_roots.get(unit.path, frozenset()):
+                continue
+            checked_roots[unit.path] = roots
+            facts = _type_provider_facts(unit.tree, known_roots=roots)
+            self._type_providers[unit.tree] = facts
+            if facts.opaque:
+                return None
+            if unit.module is not None:
+                before = len(providers)
+                providers.update(_module_prefixes(unit.module))
+                if len(providers) > before or _record_watched_links(
+                    unit.module, roots, watched_modules, watched_leaves
+                ):
+                    grew = True
+        return grew
+
+    def _scoped_type_provider_roots(self, unit: SourceUnit, namespaces: AbstractSet[str]) -> frozenset[str]:
+        imports = _runtime_import_origins(unit) if unit.module is None else self._runtime_origins_for(unit.module)
+        return frozenset(
+            name
+            for name, targets in imports.items()
+            for origin in targets
+            for canonical in self._canonical_value_symbols(origin)
+            if _type_provider_origin(canonical) or _qualified_symbol(canonical) in namespaces
+        )
 
     def _unit_type_provider_roots(self, unit: SourceUnit, namespaces: frozenset[str]) -> frozenset[str]:
         imports = self._runtime_origins[unit.module] if unit.module is not None else _runtime_import_origins(unit)
@@ -2673,13 +2836,144 @@ def _unit_may_declare_nominal(unit: SourceUnit) -> bool:
 
 
 _SHADOW_CARRIER_RE = re.compile(
-    r"\b(?:class|def|import)\b[^\n]*\b(?:str|int|float)\b|^[ \t]*(?:str|int|float)[ \t]*=",
+    r"\b(?:class|def)[ \t]+(?:str|int|float|bytes|bool|object|Any)\b"
+    r"|\bimport\b[^\n]*\b(?:str|int|float|bytes|bool|object)\b"
+    r"|^[ \t]*(?:str|int|float|bytes|bool|object|Any)[ \t]*=",
     re.MULTILINE,
 )
 _SHADOW_CARRIER_BYTES_RE = re.compile(
-    rb"\b(?:class|def|import)\b[^\n]*\b(?:str|int|float)\b|^[ \t]*(?:str|int|float)[ \t]*=",
+    rb"\b(?:class|def)[ \t]+(?:str|int|float|bytes|bool|object|Any)\b"
+    rb"|\bimport\b[^\n]*\b(?:str|int|float|bytes|bool|object)\b"
+    rb"|^[ \t]*(?:str|int|float|bytes|bool|object|Any)[ \t]*=",
     re.MULTILINE,
 )
+_SHADOW_DATETIME_BYTES_RE = re.compile(
+    rb"\b(?:class|def)[ \t]+datetime\b|^[ \t]*datetime[ \t]*=",
+    re.MULTILINE,
+)
+_STDLIB_DATETIME_IMPORT_LINE_RE = re.compile(rb"^[ \t]*(?:from[ \t]+datetime[ \t]+import\b|import[ \t]+datetime\b)")
+_NON_STDLIB_DATETIME_IMPORT_RE = re.compile(
+    rb"^[ \t]*from[ \t]+(?!datetime\b)[^\n]*\bimport\b[^\n]*\bdatetime\b",
+    re.MULTILINE,
+)
+
+
+_SKIP_FIELD_ANN_PATTERN = (
+    r"(?:"
+    r"(?:str|int|float)(?:[ \t]*\|[ \t]*None)?[ \t]*(?:=.*|[,)]|$)"
+    r"|None[ \t]*\|[ \t]*(?:str|int|float)[ \t]*(?:=.*|[,)]|$)"
+    r"|Optional\[[ \t]*(?:str|int|float)[ \t]*\][ \t]*(?:=.*|[,)]|$)"
+    r"|Annotated\[[ \t]*(?:str|int|float)[ \t]*,"
+    r"|(?:Literal|list|dict|set|frozenset|tuple|Sequence|Mapping|MutableMapping|MutableSequence|Callable|Iterable|Iterator)\["
+    r"|(?:bytes|bool|object|Any)(?:[ \t]*\|[ \t]*None)?[ \t]*(?:=.*|[,)]|$)"
+    r"|None[ \t]*\|[ \t]*(?:bytes|bool|object|Any)[ \t]*(?:=.*|[,)]|$)"
+    r"|Optional\[[ \t]*(?:bytes|bool|object|Any)[ \t]*\][ \t]*(?:=.*|[,)]|$)"
+    r")"
+)
+_SKIP_FIELD_ANN_RE = re.compile(_SKIP_FIELD_ANN_PATTERN)
+_SKIP_FIELD_ANN_BYTES_RE = re.compile(_SKIP_FIELD_ANN_PATTERN.encode("ascii"))
+_STDLIB_DT_ANN_BYTES_RE = re.compile(
+    rb"(?:datetime(?:[ \t]*\|[ \t]*None)?[ \t]*(?:=.*|[,)]|$)"
+    rb"|None[ \t]*\|[ \t]*datetime[ \t]*(?:=.*|[,)]|$)"
+    rb"|Optional\[[ \t]*datetime[ \t]*\][ \t]*(?:=.*|[,)]|$))"
+)
+
+
+def _has_field_decl_prefix(data: bytes | str, pos: int) -> bool:
+    idx = pos - 1
+    if isinstance(data, bytes):
+        while idx >= 0 and data[idx] in {32, 9}:
+            idx -= 1
+        if idx < 0:
+            return False
+        ch = data[idx]
+        return (ch in {10, 13} and idx < pos - 1) or ch in {58, 59}
+    while idx >= 0 and data[idx] in {" ", "\t"}:
+        idx -= 1
+    if idx < 0:
+        return False
+    ch_str = data[idx]
+    return (ch_str in {"\n", "\r"} and idx < pos - 1) or ch_str in {":", ";"}
+
+
+class _ConsensusUnitVerdict(StrEnum):
+    SKIP = "skip"
+    BARE_ONLY = "bare_only"
+    PARSE = "parse"
+
+
+def _classify_consensus_text(
+    text: str,
+    name: str,
+    field_pattern: re.Pattern[str],
+) -> _ConsensusUnitVerdict:
+    if name not in text:
+        return _ConsensusUnitVerdict.SKIP
+    matches = [match.group(1) for match in field_pattern.finditer(text) if _has_field_decl_prefix(text, match.start())]
+    if not matches:
+        return _ConsensusUnitVerdict.SKIP
+    if not _may_shadow_field_carrier(text) and all(_SKIP_FIELD_ANN_RE.match(ann) is not None for ann in matches):
+        return _ConsensusUnitVerdict.BARE_ONLY
+    return _ConsensusUnitVerdict.PARSE
+
+
+def _classify_consensus_unit_raw(
+    unit: SourceUnit,
+    field_bytes_pattern: re.Pattern[bytes] | None,
+) -> _ConsensusUnitVerdict:
+    if field_bytes_pattern is None or (raw := unit.raw_bytes_if_unloaded()) is None:
+        return _ConsensusUnitVerdict.PARSE
+    matches = [
+        match.group(1) for match in field_bytes_pattern.finditer(raw) if _has_field_decl_prefix(raw, match.start())
+    ]
+    if not matches:
+        return _ConsensusUnitVerdict.SKIP
+    if _SHADOW_CARRIER_BYTES_RE.search(raw) is not None:
+        return _ConsensusUnitVerdict.PARSE
+    remaining = [ann for ann in matches if _SKIP_FIELD_ANN_BYTES_RE.match(ann) is None]
+    if not remaining or (
+        _unit_only_imports_stdlib_datetime(unit)
+        and all(_STDLIB_DT_ANN_BYTES_RE.match(ann) is not None for ann in remaining)
+    ):
+        return _ConsensusUnitVerdict.BARE_ONLY
+    return _ConsensusUnitVerdict.PARSE
+
+
+def _unit_only_imports_stdlib_datetime(unit: SourceUnit) -> bool:
+    if not _region_has_only_stdlib_datetime(unit.import_region_bytes()):
+        return False
+    raw = unit.raw_bytes_if_unloaded()
+    return raw is not None and _SHADOW_DATETIME_BYTES_RE.search(raw) is None
+
+
+def _region_has_only_stdlib_datetime(region: bytes) -> bool:
+    return bool(region) and b"datetime" in region and region.isascii() and _stdlib_datetime_imports_only(region)
+
+
+def _stdlib_datetime_imports_only(region: bytes) -> bool:
+    return (
+        not (b"*" in region and _STAR_IMPORT_BYTES_RE.search(region) is not None)
+        and _STDLIB_DATETIME_IMPORT_LINE_RE.search(region) is not None
+        and _NON_STDLIB_DATETIME_IMPORT_RE.search(region) is None
+        and not (
+            b"(" in region
+            and any(
+                b"datetime" in line and _STDLIB_DATETIME_IMPORT_LINE_RE.match(line) is None
+                for line in region.splitlines()
+            )
+        )
+    )
+
+
+def _unit_may_directly_import_type_provider(unit: SourceUnit) -> bool:
+    region = unit.import_region_bytes()
+    if not region:
+        return False
+    if not region.isascii() or b"*" in region or _TYPE_PROVIDER_MODULE_IMPORT_BYTES_RE.search(region) is not None:
+        return True
+    return any(
+        match.group(0).decode("ascii") in _TYPE_PROVIDER_DIRECT_SYMBOLS for match in _IDENT_BYTES_RE.finditer(region)
+    )
 
 
 def _may_shadow_field_carrier(text: str) -> bool:

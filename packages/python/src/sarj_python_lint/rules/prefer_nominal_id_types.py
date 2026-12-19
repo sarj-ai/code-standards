@@ -166,39 +166,52 @@ class _LazyScopeSources(Mapping[str, NominalSource]):
         return len(self._scope.sources)
 
 
-def _role_tokens(role: str) -> tuple[str, ...]:
-    return tuple(token for token in role.lower().split("_") if token)
+def _role_identifier_patterns(role: str) -> tuple[re.Pattern[bytes] | None, re.Pattern[str]] | None:
+    parts = [token for token in role.lower().split("_") if token]
+    if not parts:
+        return None
+    pattern = "_*".join(re.escape(part) for part in parts)
+    text_re = re.compile(rf"\b_*{pattern}_*\b", re.IGNORECASE)
+    bytes_re = re.compile(pattern.encode("ascii"), re.IGNORECASE) if all(part.isascii() for part in parts) else None
+    return bytes_re, text_re
 
 
-def _source_matches_role_tokens(source: NominalSource, tokens: tuple[str, ...]) -> bool:
-    if not tokens:
-        return False
-    if (loaded := source.loaded_text_if_present()) is not None:
-        text = (loaded if loaded.isascii() else symbol_prefilter_source(loaded)).lower()
-        return all(token in text for token in tokens)
-    try:
-        raw = source.path.read_bytes()
-    except OSError:
-        return False
-    lowered = raw.lower()
-    if all(token.isascii() for token in tokens):
-        if all(token.encode("ascii") in lowered for token in tokens):
-            return True
-        if raw.isascii():
-            return False
-    normalized = symbol_prefilter_source(raw.decode("utf-8", errors="ignore")).lower()
-    return all(token in normalized for token in tokens)
+def _source_matches_role_identifier(
+    source: NominalSource, patterns: tuple[re.Pattern[bytes] | None, re.Pattern[str]]
+) -> bool:
+    bytes_re, text_re = patterns
+    return source.raw_matches_regex(bytes_re, text_re)
 
 
 _LAZY_ROLE_FULL_THRESHOLD = 64
+_VALIDATED_HINT_TOKENS = ("pattern", *_PYDANTIC_VALIDATORS)
+
+
+@dataclass(frozen=True, slots=True)
+class _StringRoleCandidate:
+    effective: NominalSource
+    original: NominalSource
+    is_valid: Callable[[NominalSource], bool] | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ValidatedRoleCandidate:
+    module: str
+    effective: NominalSource
+    original: NominalSource
 
 
 @final
 class _LazyStringRoles(Mapping[str, "tuple[StringDomain, ...]"]):
-    def __init__(self, candidates: tuple[NominalSource, ...]) -> None:
+    def __init__(self, candidates: tuple[_StringRoleCandidate, ...]) -> None:
         self._candidates = candidates
         self._cache: dict[str, tuple[StringDomain, ...]] = {}
         self._full: Mapping[str, tuple[StringDomain, ...]] | None = None
+
+    def _valid_sources(self) -> Iterator[NominalSource]:
+        for candidate in self._candidates:
+            if candidate.is_valid is None or candidate.is_valid(candidate.original):
+                yield candidate.effective
 
     def _lookup(self, role: str) -> tuple[StringDomain, ...]:
         if self._full is not None:
@@ -209,12 +222,19 @@ class _LazyStringRoles(Mapping[str, "tuple[StringDomain, ...]"]):
             self._cache[role] = ()
             return ()
         if len(self._cache) >= _LAZY_ROLE_FULL_THRESHOLD:
-            self._full = _canonical_string_roles(self._candidates)
+            self._full = _canonical_string_roles(self._valid_sources())
             return self._full.get(role, ())
-        tokens = _role_tokens(role)
+        if (patterns := _role_identifier_patterns(role)) is None:
+            self._cache[role] = ()
+            return ()
         found: list[StringDomain] = []
-        for source in self._candidates:
-            if not source.raw_contains_any(("Literal", "Enum")) or not _source_matches_role_tokens(source, tokens):
+        for candidate in self._candidates:
+            source = candidate.effective
+            if (
+                not (source.raw_contains_any(("Literal",)) or source.raw_contains_all(("enum", "Enum")))
+                or not _source_matches_role_identifier(source, patterns)
+                or (candidate.is_valid is not None and not candidate.is_valid(candidate.original))
+            ):
                 continue
             found.extend(
                 domain
@@ -236,22 +256,33 @@ class _LazyStringRoles(Mapping[str, "tuple[StringDomain, ...]"]):
 
     def __iter__(self) -> Iterator[str]:
         if self._full is None:
-            self._full = _canonical_string_roles(self._candidates)
+            self._full = _canonical_string_roles(self._valid_sources())
         return iter(self._full)
 
     def __len__(self) -> int:
         if self._full is None:
-            self._full = _canonical_string_roles(self._candidates)
+            self._full = _canonical_string_roles(self._valid_sources())
         return len(self._full)
 
 
 @final
 class _LazyValidatedRoles(Mapping[str, "_ValidatedDomain"]):
-    def __init__(self, candidates: tuple[NominalSource, ...], nominal_roles: Mapping[str, str]) -> None:
+    def __init__(
+        self,
+        candidates: tuple[_ValidatedRoleCandidate, ...],
+        scope: NominalScope,
+        nominal_roles: Mapping[str, str],
+    ) -> None:
         self._candidates = candidates
+        self._scope = scope
         self._nominal_roles = nominal_roles
         self._cache: dict[str, _ValidatedDomain | None] = {}
         self._full: dict[str, _ValidatedDomain] | None = None
+
+    def _valid_sources(self) -> Iterator[NominalSource]:
+        for candidate in self._candidates:
+            if self._scope.get(candidate.module) is candidate.original:
+                yield candidate.effective
 
     def _lookup(self, role: str) -> _ValidatedDomain | None:
         if self._full is not None:
@@ -262,12 +293,18 @@ class _LazyValidatedRoles(Mapping[str, "_ValidatedDomain"]):
             self._cache[role] = None
             return None
         if len(self._cache) >= _LAZY_ROLE_FULL_THRESHOLD:
-            self._full = _canonical_validated_roles_from_sources(self._candidates, self._nominal_roles)
+            self._full = _canonical_validated_roles_from_sources(self._valid_sources(), self._nominal_roles)
             return self._full.get(role)
-        tokens = _role_tokens(role)
+        if (patterns := _role_identifier_patterns(role)) is None:
+            self._cache[role] = None
+            return None
         options: list[_ValidatedDomain | None] = []
-        for source in self._candidates:
-            if not source.raw_contains_any(("Annotated",)) or not _source_matches_role_tokens(source, tokens):
+        for candidate in self._candidates:
+            source = candidate.effective
+            if (
+                not _source_matches_role_identifier(source, patterns)
+                or self._scope.get(candidate.module) is not candidate.original
+            ):
                 continue
             for found_role, domain in _validated_declarations(source, self._nominal_roles):
                 if found_role == role:
@@ -286,12 +323,12 @@ class _LazyValidatedRoles(Mapping[str, "_ValidatedDomain"]):
 
     def __iter__(self) -> Iterator[str]:
         if self._full is None:
-            self._full = _canonical_validated_roles_from_sources(self._candidates, self._nominal_roles)
+            self._full = _canonical_validated_roles_from_sources(self._valid_sources(), self._nominal_roles)
         return iter(self._full)
 
     def __len__(self) -> int:
         if self._full is None:
-            self._full = _canonical_validated_roles_from_sources(self._candidates, self._nominal_roles)
+            self._full = _canonical_validated_roles_from_sources(self._valid_sources(), self._nominal_roles)
         return len(self._full)
 
 
@@ -903,7 +940,7 @@ class PreferNominalIdTypes(ProjectRule):
         existing: Sequence[Diagnostic],
     ) -> list[Diagnostic]:
         imports = context.annotation_imports
-        domains = facts.validated_roles or {}
+        domains: Mapping[str, _ValidatedDomain] = facts.validated_roles if facts.validated_roles is not None else {}
         reported_lines = {diagnostic.line for diagnostic in existing}
         diagnostics: list[Diagnostic] = []
         for boundary in boundaries:
@@ -965,7 +1002,7 @@ class PreferNominalIdTypes(ProjectRule):
         facts: _TypeFacts,
         existing: Sequence[Diagnostic],
     ) -> list[Diagnostic]:
-        domains = facts.validated_roles or {}
+        domains: Mapping[str, _ValidatedDomain] = facts.validated_roles if facts.validated_roles is not None else {}
         string_roles = facts.string_roles
         focus_path = context.path.resolve() if string_roles is not None else context.path
         occupied = {(finding.line, finding.col) for finding in existing}
@@ -2329,20 +2366,19 @@ def _lazy_scope_facts(
     resolved: dict[tuple[str, str | None], _TypeFacts],
 ) -> _ScopeFacts:
     nominal_sources: dict[str, NominalSource] = {}
-    validated_candidates: list[NominalSource] = []
-    string_candidates: dict[Path, NominalSource] = {}
+    validated_candidates: list[_ValidatedRoleCandidate] = []
+    string_candidates: dict[Path, _StringRoleCandidate] = {}
     for module, source, distribution in scope.iter_entries():
         effective = override[1] if override is not None and source.path == override[0] else source
+        if not _is_excluded_or_test_like(effective.path):
+            if effective.raw_contains_any(("NewType",)) and scope.get(module) is source:
+                nominal_sources[module] = effective
+            if _is_validated_role_candidate(effective):
+                validated_candidates.append(_ValidatedRoleCandidate(module, effective, source))
         if (
-            not _is_excluded_or_test_like(effective.path)
-            and effective.raw_contains_any(("NewType",))
-            and scope.get(module) is source
-        ):
-            nominal_sources[module] = effective
-        if effective.raw_contains_any(("Annotated",)) and scope.get(module) is source:
-            validated_candidates.append(effective)
-        if _is_string_domain_candidate(effective, source, is_valid=distribution.is_valid_declaration):
-            string_candidates[effective.path] = effective
+            candidate := _build_string_role_candidate(effective, source, distribution.is_valid_declaration)
+        ) is not None:
+            string_candidates[effective.path] = candidate
     for module, source in nominal_sources.items():
         if _canonical_source(source):
             _module_facts(module, sources, resolved, (), None)
@@ -2350,9 +2386,28 @@ def _lazy_scope_facts(
         cache_key,
         sources,
         (roles := _canonical_roles(nominal_sources, resolved)),
-        _LazyValidatedRoles(tuple(validated_candidates), roles),
+        _LazyValidatedRoles(tuple(validated_candidates), scope, roles),
         _LazyStringRoles(tuple(string_candidates.values())),
     )
+
+
+def _is_validated_role_candidate(source: NominalSource) -> bool:
+    return source.raw_contains_all(("Annotated", "pydantic")) and source.raw_contains_any(_VALIDATED_HINT_TOKENS)
+
+
+def _build_string_role_candidate(
+    effective: NominalSource,
+    source: NominalSource,
+    is_valid: Callable[[NominalSource], bool],
+) -> _StringRoleCandidate | None:
+    if (
+        _is_excluded_path(effective.path)
+        or is_test_path(effective.path)
+        or is_test_support_path(effective.path)
+        or not (effective.raw_contains_any(("Literal",)) or effective.raw_contains_all(("enum", "Enum")))
+    ):
+        return None
+    return _StringRoleCandidate(effective, source, is_valid if effective is source else None)
 
 
 def _is_excluded_or_test_like(path: Path) -> bool:
@@ -2365,17 +2420,6 @@ def _is_excluded_or_test_like(path: Path) -> bool:
         or path.name.endswith("_test.py")
         or path.name == "conftest.py"
     )
-
-
-def _is_string_domain_candidate(
-    effective: NominalSource,
-    source: NominalSource,
-    *,
-    is_valid: Callable[[NominalSource], bool],
-) -> bool:
-    if _is_excluded_path(effective.path) or is_test_path(effective.path) or is_test_support_path(effective.path):
-        return False
-    return effective.raw_contains_any(("Literal", "Enum")) and (effective is not source or is_valid(source))
 
 
 def _scope_facts(
@@ -2393,7 +2437,7 @@ def _scope_facts(
         _canonical_validated_roles_from_sources(sources.values(), roles),
         _LazyStringRoles(
             tuple(
-                source
+                _StringRoleCandidate(source, source, None)
                 for source in declarations
                 if not _is_excluded_path(source.path)
                 and not is_test_path(source.path)

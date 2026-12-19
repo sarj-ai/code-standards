@@ -32,7 +32,7 @@ from sarj_python_lint.rules.no_optional_nominal_rewrap import (
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
     from sarj_python_lint.rules.no_optional_nominal_rewrap import _Model  # pyright: ignore[reportPrivateUsage] -- Type the result of the existing receiver resolver.
 
 
@@ -44,6 +44,7 @@ _FIELD_FUNCTIONS = frozenset(
 )
 _DATACLASS_DECORATORS = frozenset({"dataclasses.dataclass", "pydantic.dataclasses.dataclass"})
 _MAX_DEPTH = 12
+_FULL_EVIDENCE_SCAN_THRESHOLD = 32
 _EXAMPLE_PATH = "app/logto_provision.py"
 _REJECT = """from pydantic import BaseModel
 
@@ -120,26 +121,83 @@ class NoEmptyStringAbsenceDefault(ProjectRule):
 
     def __init__(self) -> None:
         self._project_evidence: dict[ast.expr, str] | None = None
+        self._scoped_project: ProjectIndexSet | None = None
+        self._unit_contexts: dict[Path, PythonFileContext] = {}
+        self._scoped_files: int = 0
 
     @override
     def prepare(self, indexes: ProjectIndexSet) -> None:
         super().prepare(indexes)
         self._project_evidence = None
+        self._scoped_project = None
+        self._unit_contexts.clear()
+        self._scoped_files = 0
 
-    def _evidence(self, context: PythonFileContext) -> dict[ast.expr, str]:
+    def _evidence(self, context: PythonFileContext, fields: Sequence[tuple[ast.AnnAssign, str]]) -> dict[ast.expr, str]:
         if (project := self.project_indexes) is None:
             return _collect_evidence([context])
-        if self._project_evidence is None:
-            session = self._analysis_session or AnalysisSession()
-            session.project = project
+        if self._project_evidence is not None:
+            return self._project_evidence
+        if self._scoped_project is not project:
+            self._scoped_project = project
+            self._unit_contexts.clear()
+            self._scoped_files = 0
+        self._scoped_files += 1
+        session = self._analysis_session or AnalysisSession()
+        session.project = project
+        if self._scoped_files > _FULL_EVIDENCE_SCAN_THRESHOLD:
             self._project_evidence = _collect_evidence(
                 [
-                    PythonFileContext(unit.path, unit.source, session)
+                    self._context_for_unit(unit, session)
                     for unit in project.source_units
-                    if unit.tree is not None and _production(unit.path)
+                    if _production(unit.path) and not project.is_generated_unit(unit) and unit.tree is not None
                 ]
             )
-        return self._project_evidence
+            return self._project_evidence
+        return self._scoped_evidence(context, fields, project, session)
+
+    def _context_for_unit(self, unit: SourceUnit, session: AnalysisSession) -> PythonFileContext:
+        cached = self._unit_contexts.get(unit.path)
+        if cached is None:
+            cached = PythonFileContext(unit.path, unit.source, session)
+            self._unit_contexts[unit.path] = cached
+        return cached
+
+    def _scoped_evidence(
+        self,
+        context: PythonFileContext,
+        fields: Sequence[tuple[ast.AnnAssign, str]],
+        project: ProjectIndexSet,
+        session: AnalysisSession,
+    ) -> dict[ast.expr, str]:
+        candidates = {field.annotation: name for field, name in fields}
+        names = frozenset(candidates.values())
+        sorted_names = tuple(sorted(names))
+        joined = "|".join(re.escape(name) for name in sorted_names)
+        attr_re = re.compile(rf"\.\s*(?:{joined})\b")
+        attr_bytes_re = (
+            re.compile(rf"\.\s*(?:{joined})\b".encode("ascii")) if all(n.isascii() for n in sorted_names) else None
+        )
+        matching_units = sorted(
+            (
+                unit
+                for unit in project.source_units
+                if _production(unit.path)
+                and project.unit_may_contain_any(unit, sorted_names)
+                and (attr_bytes_re is None or project.unit_may_match_regex(unit, attr_bytes_re, attr_re))
+                and not project.is_generated_unit(unit)
+            ),
+            key=lambda item: item.path,
+        )
+        evidence: dict[ast.expr, str] = {}
+        for unit in matching_units:
+            unit_ctx = context if unit.path == context.path else self._context_for_unit(unit, session)
+            if unit_ctx.generated or not attr_re.search(unit_ctx.symbol_source):
+                continue
+            _record_evidence(unit_ctx, candidates, names, evidence)
+            if len(evidence) == len(candidates):
+                break
+        return evidence
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -148,7 +206,7 @@ class NoEmptyStringAbsenceDefault(ProjectRule):
         fields = _fields(context)
         if not fields:
             return []
-        evidence = self._evidence(context)
+        evidence = self._evidence(context, fields)
         return [
             self._diagnostic(context, field, name, location)
             for field, name in fields

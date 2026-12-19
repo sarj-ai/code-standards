@@ -67,12 +67,20 @@ class _ShapedFunction:
 class _HelperAnchors:
     tokens: tuple[str, ...]
     patterns: tuple[tuple[re.Pattern[bytes], re.Pattern[str]], ...]
+    is_async: bool = False
 
     @property
     def empty(self) -> bool:
         return not self.tokens and not self.patterns
 
     def matches_unit(self, project: ProjectIndexSet, unit: SourceUnit) -> bool:
+        if self.is_async:
+            if not project.unit_may_match_regex(
+                unit, _ASYNC_OR_STATIC_BYTES_RE, _ASYNC_OR_STATIC_RE
+            ) or not project.unit_may_match_regex(unit, _ANY_ASYNC_DEF_BYTES_RE, _ANY_ASYNC_DEF_RE):
+                return False
+        elif not project.unit_may_match_regex(unit, _SYNC_OR_STATIC_BYTES_RE, _SYNC_OR_STATIC_RE):
+            return False
         return all(project.unit_may_match_regex(unit, bpat, spat) for bpat, spat in self.patterns)
 
 
@@ -274,22 +282,89 @@ _SHAPE_KEYWORDS: Final = MappingProxyType(
 )
 
 
+_SYNC_OR_STATIC_BYTES_RE: Final = re.compile(rb"^def[ \t]+|\bstaticmethod\b", re.MULTILINE)
+_SYNC_OR_STATIC_RE: Final = re.compile(r"^def[ \t]+|\bstaticmethod\b", re.MULTILINE)
+_ASYNC_OR_STATIC_BYTES_RE: Final = re.compile(rb"^async[ \t]+def[ \t]+|\bstaticmethod\b", re.MULTILINE)
+_ASYNC_OR_STATIC_RE: Final = re.compile(r"^async[ \t]+def[ \t]+|\bstaticmethod\b", re.MULTILINE)
+_ANY_ASYNC_DEF_BYTES_RE: Final = re.compile(rb"\basync[ \t]+def[ \t]+")
+_ANY_ASYNC_DEF_RE: Final = re.compile(r"\basync[ \t]+def[ \t]+")
+_FSTRING_BYTES_RE: Final = re.compile(rb"\b(?:[rR]?[fF]|[fF][rR])['\"]")
+_FSTRING_RE: Final = re.compile(r"\b(?:[rR]?[fF]|[fF][rR])['\"]")
+_ELSE_OR_ELIF_BYTES_RE: Final = re.compile(rb"\b(?:elif|else)\b")
+_ELSE_OR_ELIF_RE: Final = re.compile(r"\b(?:elif|else)\b")
+_ELSE_BYTES_RE: Final = re.compile(rb"\belse\b")
+_ELSE_RE: Final = re.compile(r"\belse\b")
+
+_COMPARE_TOKENS: Final[Mapping[type[ast.cmpop], str]] = MappingProxyType(
+    {
+        ast.Eq: "==",
+        ast.NotEq: "!=",
+        ast.LtE: "<=",
+        ast.GtE: ">=",
+        ast.Lt: "<",
+        ast.Gt: ">",
+    }
+)
+_BINOP_TOKENS: Final[Mapping[type[ast.operator], str]] = MappingProxyType(
+    {
+        ast.FloorDiv: "//",
+        ast.Pow: "**",
+        ast.Mod: "%",
+        ast.LShift: "<<",
+        ast.RShift: ">>",
+        ast.BitOr: "|",
+        ast.BitAnd: "&",
+        ast.BitXor: "^",
+        ast.MatMult: "@",
+    }
+)
+_AUGOP_TOKENS: Final[Mapping[type[ast.operator], str]] = MappingProxyType(
+    {
+        ast.Add: "+=",
+        ast.Sub: "-=",
+        ast.Mult: "*=",
+        ast.Div: "/=",
+        ast.FloorDiv: "//=",
+        ast.Mod: "%=",
+        ast.Pow: "**=",
+        ast.LShift: "<<=",
+        ast.RShift: ">>=",
+        ast.BitOr: "|=",
+        ast.BitAnd: "&=",
+        ast.BitXor: "^=",
+        ast.MatMult: "@=",
+    }
+)
+
+
 @dataclass(frozen=True, slots=True)
 class _AnchorNames:
     attributes: frozenset[str]
     free: frozenset[str]
     keywords: frozenset[str]
+    exact_tokens: frozenset[str]
+    word_tokens: frozenset[str]
+    extra_patterns: tuple[tuple[re.Pattern[bytes], re.Pattern[str]], ...]
 
 
 def _helper_anchors(function: _Function, shape: tuple[str, ...]) -> _HelperAnchors:
     bound = _bound_names(function)
     raw_tokens: set[str] = {kw for kind in shape if (kw := _SHAPE_KEYWORDS.get(kind)) is not None}
-    if isinstance(function, ast.AsyncFunctionDef):
+    is_async = isinstance(function, ast.AsyncFunctionDef)
+    if is_async:
         raw_tokens.add("async")
+    if function.args.posonlyargs:
+        raw_tokens.add("/")
+    if function.args.kwonlyargs or function.args.vararg is not None:
+        raw_tokens.add("*")
+    if function.args.kwarg is not None:
+        raw_tokens.add("**")
     names = _collect_anchor_names(_body(function), bound)
     raw_tokens.update(names.attributes)
     raw_tokens.update(names.free)
     raw_tokens.update(names.keywords)
+    raw_tokens.update(names.exact_tokens)
+    raw_tokens.update(names.word_tokens)
     patterns: list[tuple[re.Pattern[bytes], re.Pattern[str]]] = [
         (re.compile(rf"\.\s*{re.escape(attr)}\b".encode("ascii")), re.compile(rf"\.\s*{re.escape(attr)}\b"))
         for attr in sorted(names.attributes, key=len, reverse=True)
@@ -300,9 +375,10 @@ def _helper_anchors(function: _Function, shape: tuple[str, ...]) -> _HelperAncho
     )
     patterns.extend(
         (re.compile(rf"\b{re.escape(name)}\b".encode("ascii")), re.compile(rf"\b{re.escape(name)}\b"))
-        for name in sorted(names.free, key=len, reverse=True)
+        for name in sorted(names.free | names.word_tokens, key=len, reverse=True)
     )
-    return _HelperAnchors(tuple(sorted(raw_tokens, key=len, reverse=True)), tuple(patterns))
+    patterns.extend(names.extra_patterns)
+    return _HelperAnchors(tuple(sorted(raw_tokens, key=len, reverse=True)), tuple(patterns), is_async=is_async)
 
 
 def _bound_names(function: _Function) -> frozenset[str]:
@@ -315,24 +391,142 @@ def _bound_names(function: _Function) -> frozenset[str]:
     return frozenset(names)
 
 
+@dataclass(slots=True)
+class _AnchorFlags:
+    has_fstring: bool = False
+    has_else: bool = False
+    has_else_or_elif: bool = False
+
+
 def _collect_anchor_names(body: Sequence[ast.stmt], bound: frozenset[str]) -> _AnchorNames:
     attr_names: set[str] = set()
     free_names: set[str] = set()
     keyword_names: set[str] = set()
-    for statement in body:
-        for node in ast.walk(statement):
-            if isinstance(node, ast.Attribute) and node.attr.isascii():
-                attr_names.add(node.attr)
-            elif isinstance(node, ast.keyword) and node.arg is not None and node.arg.isascii():
-                keyword_names.add(node.arg)
-            elif (
-                isinstance(node, ast.Name)
-                and node.id not in bound
-                and node.id.isascii()
-                and _NORMALIZED_NAME.match(node.id) is None
-            ):
-                free_names.add(node.id)
-    return _AnchorNames(frozenset(attr_names), frozenset(free_names), frozenset(keyword_names))
+    exact_tokens: set[str] = set()
+    word_tokens: set[str] = set()
+    flags = _AnchorFlags()
+    for node in _walk_normalized_body(body):
+        if isinstance(node, ast.Attribute) and node.attr.isascii():
+            attr_names.add(node.attr)
+        elif isinstance(node, ast.keyword) and node.arg is not None and node.arg.isascii():
+            keyword_names.add(node.arg)
+        elif (
+            isinstance(node, ast.Name)
+            and node.id not in bound
+            and node.id.isascii()
+            and _NORMALIZED_NAME.match(node.id) is None
+        ):
+            free_names.add(node.id)
+        else:
+            _record_structural_anchor(node, exact_tokens, word_tokens, flags)
+    extra: list[tuple[re.Pattern[bytes], re.Pattern[str]]] = []
+    if flags.has_fstring:
+        extra.append((_FSTRING_BYTES_RE, _FSTRING_RE))
+    if flags.has_else:
+        extra.append((_ELSE_BYTES_RE, _ELSE_RE))
+    elif flags.has_else_or_elif:
+        extra.append((_ELSE_OR_ELIF_BYTES_RE, _ELSE_OR_ELIF_RE))
+    return _AnchorNames(
+        frozenset(attr_names),
+        frozenset(free_names),
+        frozenset(keyword_names),
+        frozenset(exact_tokens),
+        frozenset(word_tokens),
+        tuple(extra),
+    )
+
+
+def _walk_normalized_body(body: Sequence[ast.stmt]) -> Iterator[ast.AST]:
+    stack: list[ast.AST] = list(reversed(body))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.AnnAssign):
+            if node.value is not None:
+                stack.extend((node.value, node.target))
+            continue
+        yield node
+        if isinstance(node, ast.arg):
+            continue
+        stack.extend(ast.iter_child_nodes(node))
+
+
+def _record_structural_anchor(
+    node: ast.AST,
+    exact_tokens: set[str],
+    word_tokens: set[str],
+    flags: _AnchorFlags,
+) -> None:
+    match node:
+        case ast.Constant(value=None):
+            word_tokens.add("None")
+        case ast.Constant(value=bool() as flag):
+            word_tokens.add("True" if flag else "False")
+        case ast.JoinedStr():
+            flags.has_fstring = True
+        case ast.Is():
+            word_tokens.add("is")
+        case ast.IsNot():
+            word_tokens.update(("is", "not"))
+        case ast.In():
+            word_tokens.add("in")
+        case ast.NotIn():
+            word_tokens.update(("not", "in"))
+        case ast.And():
+            word_tokens.add("and")
+        case ast.Or():
+            word_tokens.add("or")
+        case ast.Not():
+            word_tokens.add("not")
+        case ast.Lambda():
+            word_tokens.add("lambda")
+        case ast.Assert():
+            word_tokens.add("assert")
+        case ast.Await():
+            word_tokens.add("await")
+        case ast.Break():
+            word_tokens.add("break")
+        case ast.Continue():
+            word_tokens.add("continue")
+        case ast.Global():
+            word_tokens.add("global")
+        case ast.Nonlocal():
+            word_tokens.add("nonlocal")
+        case ast.Delete():
+            word_tokens.add("del")
+        case ast.ExceptHandler():
+            word_tokens.add("except")
+        case ast.Import() | ast.ImportFrom():
+            word_tokens.add("import")
+        case ast.IfExp():
+            word_tokens.add("if")
+            flags.has_else = True
+        case ast.If(orelse=orelse) if orelse:
+            if len(orelse) == 1 and isinstance(orelse[0], ast.If):
+                flags.has_else_or_elif = True
+            else:
+                flags.has_else = True
+        case ast.Raise(cause=cause) if cause is not None:
+            word_tokens.add("from")
+        case ast.NamedExpr():
+            exact_tokens.add(":=")
+        case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
+            word_tokens.update(("for", "in"))
+        case ast.Compare(ops=ops):
+            for op in ops:
+                if (tok := _COMPARE_TOKENS.get(type(op))) is not None:
+                    exact_tokens.add(tok)
+        case ast.BinOp(op=op):
+            if (tok := _BINOP_TOKENS.get(type(op))) is not None:
+                exact_tokens.add(tok)
+        case ast.AugAssign(op=op):
+            if (tok := _AUGOP_TOKENS.get(type(op))) is not None:
+                exact_tokens.add(tok)
+        case ast.Subscript() | ast.List():
+            exact_tokens.update(("[", "]"))
+        case ast.Dict() | ast.Set():
+            exact_tokens.update(("{", "}"))
+        case _:
+            pass
 
 
 def _grouped(candidates: tuple[_Candidate, ...]) -> Mapping[str, tuple[_Helper, ...]]:

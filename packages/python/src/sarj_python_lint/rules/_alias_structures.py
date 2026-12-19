@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 from pathlib import Path
+import re
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
@@ -14,7 +15,7 @@ from sarj_python_lint.rules._paths import is_test_path
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 _CANONICAL_PREFIXES = (
@@ -24,6 +25,14 @@ _CANONICAL_PREFIXES = (
     ("typing_extensions.", "typing."),
 )
 _ALIAS_WRAPPERS = frozenset({"Annotated", "Optional", "Union"})
+_MODULE_ALIAS_BYTES_RE = re.compile(
+    rb"(?:^|;[ \t]*)(?:type[ \t]+[A-Za-z_]\w*[ \t]*=|[A-Za-z_]\w*[ \t]*:(?:[^\n=]*=|[ \t]*\()|[A-Za-z_]\w*[ \t]*=[ \t]*(?:[^#\r\n]*\[|\\|\())",
+    re.MULTILINE,
+)
+_MODULE_ALIAS_RE = re.compile(
+    r"(?:^|;[ \t]*)(?:type[ \t]+\w+[ \t]*=|\w+[ \t]*:(?:[^\n=]*=|[ \t]*\()|\w+[ \t]*=[ \t]*(?:[^#\r\n]*\[|\\|\())",
+    re.MULTILINE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,13 +76,7 @@ def project_aliases(project: ProjectIndexSet) -> Mapping[str, tuple[AliasDefinit
         return cached
     grouped: dict[str, list[AliasDefinition]] = {}
     for unit in project.source_units:
-        if (
-            unit.module is None
-            or is_test_path(unit.path)
-            or not project.unit_may_contain_all(unit, ("Annotated",))
-            or project.is_generated_unit(unit)
-            or unit.tree is None
-        ):
+        if not _is_alias_source_candidate(project, unit) or unit.module is None or unit.tree is None:
             continue
         imports = ImportIndex.from_tree(unit.tree, module_scope_only=True)
         for name, value, statement in module_aliases(unit.tree, imports):
@@ -82,6 +85,16 @@ def project_aliases(project: ProjectIndexSet) -> Mapping[str, tuple[AliasDefinit
     built = {key: tuple(sorted(items, key=lambda item: item.module)) for key, items in grouped.items()}
     _PROJECT_ALIASES[project] = built
     return built
+
+
+def _is_alias_source_candidate(project: ProjectIndexSet, unit: SourceUnit) -> bool:
+    return (
+        unit.module is not None
+        and not is_test_path(unit.path)
+        and project.unit_may_contain_all(unit, ("Annotated",))
+        and project.unit_may_match_regex(unit, _MODULE_ALIAS_BYTES_RE, _MODULE_ALIAS_RE)
+        and not project.is_generated_unit(unit)
+    )
 
 
 def project_aliases_for_names(

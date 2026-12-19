@@ -227,7 +227,19 @@ def is_test_support_path(path: Path) -> bool:
     return bool(parts & _TEST_SUPPORT_DIR_NAMES or (not stem.endswith("_prod") and _TEST_SUPPORT_STEM_RE.search(stem)))
 
 
+_TRIPLE_QUOTE_LEN = 3
+_MIN_TRIPLE_QUOTED_LEN = 2 * _TRIPLE_QUOTE_LEN
+
+
 def _header_docstring_lines(source: str) -> list[str]:
+    if (
+        len(source) >= _MIN_TRIPLE_QUOTED_LEN
+        and source[:_TRIPLE_QUOTE_LEN] in {'"""', "'''"}
+        and source[-_TRIPLE_QUOTE_LEN:] == source[:_TRIPLE_QUOTE_LEN]
+        and "\\" not in source
+    ):
+        body = source[_TRIPLE_QUOTE_LEN:-_TRIPLE_QUOTE_LEN]
+        return [line for raw_line in body.splitlines() if (line := raw_line.strip())]
     try:
         expression = ast.parse(source, mode="eval").body
     except SyntaxError, ValueError:

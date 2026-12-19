@@ -11,7 +11,10 @@ from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules._exception_classes import exception_class_facts
 from sarj_python_lint.rules._paths import is_generated_source
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SymbolRef
+from sarj_python_lint.rules.no_correlated_conditional_arguments import NoCorrelatedConditionalArguments
 from sarj_python_lint.rules.no_duplicate_record_class import NoDuplicateRecordClass
+from sarj_python_lint.rules.no_empty_string_absence_default import NoEmptyStringAbsenceDefault
+from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWitness
 
 
 def _write_project(root: Path, files: dict[str, str]) -> None:
@@ -393,3 +396,150 @@ def test_duplicate_record_class_keeps_unrelated_units_unloaded(tmp_path: Path) -
     assert unrelated.loaded_source_if_present() is None
     assert (test_unit := project.unit(tmp_path / "tests/test_unrelated.py")) is not None
     assert test_unit.loaded_source_if_present() is None
+
+
+def test_scoped_runtime_type_providers_opaque_skips_unrelated_units(tmp_path: Path) -> None:
+    base_files: dict[str, str] = {
+        "app/__init__.py": "",
+        "app/models.py": (
+            "from typing import Sequence\n\n"
+            "class Item:\n"
+            "    pass\n\n"
+            "def count(items: Sequence[Item]) -> int:\n"
+            "    return len(items)\n"
+        ),
+        "app/typing_only_any.py": "from typing import TYPE_CHECKING, Any\nVALUE: Any = 1\n",
+        "app/unrelated.py": "VALUE = 42\n",
+        "tests/test_unrelated.py": "def test_ok() -> None:\n    assert True\n",
+    }
+    for idx in range(40):
+        base_files[f"app/noise_{idx:02d}.py"] = f"VALUE_{idx:02d} = {idx}\n"
+    _write_project(tmp_path, base_files)
+    models = tmp_path / "app/models.py"
+    project = ProjectIndexSet.build([models], {models: models.read_text(encoding="utf-8")})
+    assert project.nominal_membership_is_dynamic(SymbolRef("app.models", "Item")) is False
+    for rel in ("app/typing_only_any.py", "app/unrelated.py", "tests/test_unrelated.py"):
+        unit = project.unit(tmp_path / rel)
+        assert unit is not None
+        assert unit.parsed_tree_if_loaded() is None
+
+    opaque_files: dict[str, str] = {
+        "app/__init__.py": "",
+        "app/models.py": (
+            "from typing import Sequence\n\n"
+            "class Item:\n"
+            "    pass\n\n"
+            "def count(items: Sequence[Item]) -> int:\n"
+            "    return len(items)\n"
+        ),
+        "app/sdk.py": "from typing import Optional\nX: Optional[int] = None\n",
+        "app/reexport.py": "from app.sdk import *\n",
+        "app/unrelated.py": "VALUE = 1\n",
+        "tests/test_noise.py": "def test_noise() -> None:\n    assert True\n",
+    }
+    for idx in range(40):
+        opaque_files[f"app/noise_{idx:02d}.py"] = f"VALUE_{idx:02d} = {idx}\n"
+    opaque_root = tmp_path / "opaque_repo"
+    opaque_root.mkdir()
+    _write_project(opaque_root, opaque_files)
+    opaque_models = opaque_root / "app/models.py"
+    opaque_project = ProjectIndexSet.build([opaque_models], {opaque_models: opaque_models.read_text(encoding="utf-8")})
+    assert opaque_project.nominal_membership_is_dynamic(SymbolRef("app.models", "Item")) is True
+    for rel in ("app/unrelated.py", "tests/test_noise.py"):
+        unit = opaque_project.unit(opaque_root / rel)
+        assert unit is not None
+        assert unit.parsed_tree_if_loaded() is None
+
+
+def test_validator_returns_witness_skips_stdlib_leaf_and_local_non_validator_methods(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {
+            "app/__init__.py": "",
+            "app/focus.py": (
+                "import logging\n\n"
+                "class Service:\n"
+                "    def _record(self, value: str) -> None:\n"
+                "        self.last = value\n\n"
+                "    def run(self, item: str) -> str:\n"
+                "        logging.getLogger('a').setLevel(logging.DEBUG)\n"
+                "        logging.getLogger('b').setLevel(logging.DEBUG)\n"
+                "        self._record(item)\n"
+                "        return item\n"
+            ),
+            "app/unrelated.py": (
+                "class FakeValidator:\n"
+                "    def setLevel(self, raw: int) -> bool:\n"
+                "        if raw < 0:\n"
+                "            raise ValueError(raw)\n"
+                "        return True\n"
+            ),
+        },
+    )
+    focus = tmp_path / "app/focus.py"
+    source = focus.read_text(encoding="utf-8")
+    project = ProjectIndexSet.build([focus], {focus: source})
+    session = AnalysisSession()
+    session.project = project
+    rule = ValidatorReturnsWitness()
+    rule.prepare(project)
+    rule.prepare_session(session)
+    assert rule.check_context(PythonFileContext(focus, source, session)) == []
+    unrelated = project.unit(tmp_path / "app/unrelated.py")
+    assert unrelated is not None
+    assert unrelated.loaded_source_if_present() is None
+    assert unrelated.parsed_tree_if_loaded() is None
+
+
+def test_scoped_empty_string_absence_and_correlated_args_skip_tests_and_unrelated(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {
+            "app/__init__.py": "",
+            "app/config.py": ('from pydantic import BaseModel\n\nclass Creds(BaseModel):\n    api_token: str = ""\n'),
+            "app/reader.py": (
+                "from app.config import Creds\n\ndef ready(creds: Creds) -> bool:\n    return bool(creds.api_token)\n"
+            ),
+            "app/callee.py": (
+                "def send(*, reason: str | None = None, notify: bool = True) -> None:\n    _ = (reason, notify)\n"
+            ),
+            "app/caller.py": (
+                "from app.callee import send\n\n"
+                "def dispatch(flag: bool, reason: str, notify: bool) -> None:\n"
+                "    send(reason=reason if flag else None, notify=notify if flag else True)\n"
+            ),
+            "app/other_caller.py": (
+                "from app.callee import send\n\ndef partial_call(reason: str) -> None:\n    send(reason=reason)\n"
+            ),
+            "app/unrelated.py": "VALUE = 123\n",
+            "tests/test_unrelated.py": "def test_ok() -> None:\n    assert True\n",
+        },
+    )
+    config = tmp_path / "app/config.py"
+    cfg_src = config.read_text(encoding="utf-8")
+    project1 = ProjectIndexSet.build([config], {config: cfg_src})
+    session1 = AnalysisSession()
+    session1.project = project1
+    rule1 = NoEmptyStringAbsenceDefault()
+    rule1.prepare(project1)
+    rule1.prepare_session(session1)
+    diags1 = rule1.check_context(PythonFileContext(config, cfg_src, session1))
+    assert [d.code for d in diags1] == ["SARJ785"]
+    for rel in ("app/unrelated.py", "tests/test_unrelated.py"):
+        unit = project1.unit(tmp_path / rel)
+        assert unit is not None
+        assert unit.parsed_tree_if_loaded() is None
+
+    caller = tmp_path / "app/caller.py"
+    caller_src = caller.read_text(encoding="utf-8")
+    project2 = ProjectIndexSet.build([caller], {caller: caller_src})
+    session2 = AnalysisSession()
+    session2.project = project2
+    rule2 = NoCorrelatedConditionalArguments()
+    rule2.prepare(project2)
+    rule2.prepare_session(session2)
+    assert rule2.check_context(PythonFileContext(caller, caller_src, session2)) == []
+    for rel in ("app/unrelated.py", "tests/test_unrelated.py"):
+        unit = project2.unit(tmp_path / rel)
+        assert unit is not None
+        assert unit.parsed_tree_if_loaded() is None

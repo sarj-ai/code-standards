@@ -182,15 +182,31 @@ def _import_reach(context: PythonFileContext) -> _ImportReach:
     return _ImportReach(modules, frozenset(symbols))
 
 
-def _project_domains(context: PythonFileContext) -> _ProjectDomains:
+def _project_domains(
+    context: PythonFileContext,
+    member_sets: frozenset[frozenset[str]],
+    *,
+    include_tests: bool,
+) -> _ProjectDomains:
     session = context.session
     owner = distribution_root(context.path, facts=session.first_party)
     root = session.first_party.project_root(context.path)
     if owner is None or root is None:
         return _NO_PROJECT_DOMAINS
+    if session.project is None:
+        return _ProjectDomains(
+            local=session.nominal_project.literal_domains_for_members(owner, member_sets, include_tests=include_tests),
+            dependencies=session.nominal_project.literal_dependency_domains_for_members(
+                owner, root, member_sets, include_tests=include_tests
+            ),
+        )
     return _ProjectDomains(
-        local=session.nominal_project.literal_domains(owner, project=session.project),
-        dependencies=session.nominal_project.literal_dependency_domains(owner, root, project=session.project),
+        local=session.nominal_project.literal_domains_for_members(
+            owner, member_sets, include_tests=include_tests, unit_lookup=session.project.unit
+        ),
+        dependencies=session.nominal_project.literal_dependency_domains_for_members(
+            owner, root, member_sets, include_tests=include_tests, unit_lookup=session.project.unit
+        ),
     )
 
 
@@ -432,9 +448,10 @@ class PreferNamedLiteralAlias(Rule):
         imports = context.module_imports
         aliases = literal_aliases(context.tree, imports)
         inline = list(inline_literals(context.tree, imports))
+        needed_members = _needed_literal_members(aliases, inline)
         domains = (
-            _project_domains(context)
-            if aliases or any(string_literal_members(item.node) is not None for item in inline)
+            _project_domains(context, needed_members, include_tests=bool(aliases) or is_test_path(context.path))
+            if needed_members
             else _NO_PROJECT_DOMAINS
         )
         module_path = context.path.resolve().with_suffix(".py")
@@ -450,7 +467,9 @@ class PreferNamedLiteralAlias(Rule):
                 finding.literal.location,
                 finding.message,
                 Severity.ERROR,
-                fixes=planned.get(id(finding.literal.node), ()) if finding.literal.location is finding.literal.node else (),
+                fixes=planned.get(id(finding.literal.node), ())
+                if finding.literal.location is finding.literal.node
+                else (),
             )
             for finding in visible_inline
         ]
@@ -487,6 +506,16 @@ class PreferNamedLiteralAlias(Rule):
             severity=severity,
             fixes=fixes,
         )
+
+
+def _needed_literal_members(
+    aliases: Sequence[LiteralAlias], inline: Sequence[InlineLiteral]
+) -> frozenset[frozenset[str]]:
+    members = {alias.members for alias in aliases}
+    for item in inline:
+        if (strings := string_literal_members(item.node)) is not None:
+            members.add(strings)
+    return frozenset(members)
 
 
 def _plan_fixes(
@@ -614,7 +643,9 @@ def _literal_member(element: ast.expr) -> _LiteralMember | None:
             return None
 
 
-def _unique_module_aliases(tree: ast.Module, context: PythonFileContext) -> Mapping[frozenset[_LiteralMember], _ModuleAlias]:
+def _unique_module_aliases(
+    tree: ast.Module, context: PythonFileContext
+) -> Mapping[frozenset[_LiteralMember], _ModuleAlias]:
     counts: Counter[frozenset[_LiteralMember]] = Counter()
     candidates: dict[frozenset[_LiteralMember], _ModuleAlias] = {}
     inventory = context.binding_inventory
@@ -791,9 +822,7 @@ def _literal_head_import(node: ast.Subscript, function: _Function, env: _FixEnvi
     if not isinstance(root, ast.Name) or not _abc_unshadowed(root.id, function, context, env.tree):
         return None
     binding = env.provenance.binding(root.id, node)
-    if not isinstance(binding, ast.alias) or not isinstance(
-        context.parents.get(binding), ast.Import | ast.ImportFrom
-    ):
+    if not isinstance(binding, ast.alias) or not isinstance(context.parents.get(binding), ast.Import | ast.ImportFrom):
         return None
     return _HeadImport(root=root, alias=binding)
 

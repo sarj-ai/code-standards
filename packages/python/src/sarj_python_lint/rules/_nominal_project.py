@@ -10,6 +10,7 @@ from http import HTTPMethod
 from keyword import iskeyword
 import os
 from pathlib import Path
+import re
 import tomllib
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self, TypeGuard, final
@@ -39,6 +40,7 @@ _MAX_FILES = 5_000
 _MAX_DIRECTORIES = 3_000
 _MAX_BYTES = 500_000
 _MAX_TOTAL_BYTES = 25_000_000
+_CODING_COOKIE_SCAN_BYTES = 256
 _SKIP = frozenset({"node_modules", "vendor", "vendored", "build", "dist", "__pycache__", "venv"})
 
 
@@ -48,6 +50,10 @@ class _UnloadedTextType:
 
 
 _UNLOADED_TEXT = _UnloadedTextType()
+
+
+def _no_unit(_path: Path) -> SourceUnit | None:
+    return None
 
 
 @final
@@ -63,6 +69,7 @@ class NominalSource:
         self.parsed = parsed
         self._unit_lookup = unit_lookup
         self._unreadable = False
+        self._raw_bytes: bytes | None = None
         if not isinstance(text, _UnloadedTextType):
             self.text = text
 
@@ -72,6 +79,7 @@ class NominalSource:
 
     @cached_property
     def text(self) -> str:
+        self._raw_bytes = None
         if (unit := self._project_unit()) is not None:
             loaded = unit.source
             if unit.source_unreadable:
@@ -88,6 +96,21 @@ class NominalSource:
         loaded = vars(self).get("text")
         return loaded if isinstance(loaded, str) else None
 
+    def raw_bytes_if_unloaded(self) -> bytes | None:
+        if self.loaded_text_if_present() is not None:
+            return None
+        if (unit := self._project_unit()) is not None:
+            return unit.raw_bytes_if_unloaded()
+        if self._raw_bytes is None:
+            try:
+                raw = self.path.read_bytes()
+            except OSError:
+                return None
+            if raw and not raw.isascii():
+                raw = symbol_prefilter_source(raw.decode("utf-8", errors="ignore")).encode("utf-8")
+            self._raw_bytes = raw
+        return self._raw_bytes
+
     def is_readable(self) -> bool:
         return bool(self.text) or not self._unreadable
 
@@ -99,17 +122,31 @@ class NominalSource:
             return any(token in text for token in tokens)
         if (unit := self._project_unit()) is not None:
             return ProjectIndexSet.unit_may_contain_any(unit, tokens)
-        try:
-            raw = self.path.read_bytes()
-        except OSError:
+        if (raw := self.raw_bytes_if_unloaded()) is None:
             return False
-        if all(token.isascii() for token in tokens):
-            if any(token.encode("ascii") in raw for token in tokens):
-                return True
-            if raw.isascii():
-                return False
-        normalized = symbol_prefilter_source(raw.decode("utf-8", errors="ignore"))
-        return any(token in normalized for token in tokens)
+        return any(token.encode("utf-8") in raw for token in tokens)
+
+    def raw_contains_all(self, tokens: tuple[str, ...]) -> bool:
+        if not tokens:
+            return True
+        if (loaded := self.loaded_text_if_present()) is not None:
+            text = loaded if loaded.isascii() else symbol_prefilter_source(loaded)
+            return all(token in text for token in tokens)
+        if (unit := self._project_unit()) is not None:
+            return ProjectIndexSet.unit_may_contain_all(unit, tokens)
+        if (raw := self.raw_bytes_if_unloaded()) is None:
+            return False
+        return all(token.encode("utf-8") in raw for token in tokens)
+
+    def raw_matches_regex(self, bytes_pattern: re.Pattern[bytes] | None, text_pattern: re.Pattern[str]) -> bool:
+        if (loaded := self.loaded_text_if_present()) is not None:
+            text = loaded if loaded.isascii() else symbol_prefilter_source(loaded)
+            return text_pattern.search(text) is not None
+        if (raw := self.raw_bytes_if_unloaded()) is None:
+            return False
+        if bytes_pattern is not None:
+            return bytes_pattern.search(raw) is not None
+        return text_pattern.search(raw.decode("utf-8", errors="ignore")) is not None
 
     def __eq__(self, other: object) -> bool:
         if self is other:
@@ -241,6 +278,7 @@ class _DistributionSources:
         self._include_generated = include_generated
         self._modules: dict[str, list[NominalSource]] = defaultdict(list)
         self._resolved: dict[str, NominalSource | None] = {}
+        self._valid_declarations: dict[Path, bool] = {}
         for module, source in entries:
             self._modules[module].append(source)
 
@@ -258,10 +296,7 @@ class _DistributionSources:
     def get(self, module: str) -> NominalSource | None:
         if module not in self._resolved:
             self._resolved[module] = _unique_source(
-                source
-                for source in self._modules.get(module, ())
-                if source.is_readable()
-                and (self._include_generated or not self._generated_paths.is_generated(source.path, source.text))
+                source for source in self._modules.get(module, ()) if self.is_valid_declaration(source)
             )
         return self._resolved[module]
 
@@ -271,20 +306,29 @@ class _DistributionSources:
 
     @cached_property
     def declaration_sources(self) -> tuple[NominalSource, ...]:
-        return tuple(
-            source
-            for _, source in self._entries
-            if source.is_readable()
-            and (self._include_generated or not self._generated_paths.is_generated(source.path, source.text))
-        )
+        return tuple(source for _, source in self._entries if self.is_valid_declaration(source))
 
     def iter_candidate_entries(self) -> Sequence[tuple[str, NominalSource]]:
         return self._entries
 
     def is_valid_declaration(self, source: NominalSource) -> bool:
-        return source.is_readable() and (
+        if (cached := self._valid_declarations.get(source.path)) is not None:
+            return cached
+        if source.loaded_text_if_present() is None:
+            raw = source.raw_bytes_if_unloaded()
+            if raw is not None and raw.isascii() and b"coding" not in raw[:_CODING_COOKIE_SCAN_BYTES]:
+                if self._include_generated:
+                    self._valid_declarations[source.path] = True
+                    return True
+                if (verdict := self._generated_paths.is_generated_from_raw(source.path, raw)) is not None:
+                    result = not verdict
+                    self._valid_declarations[source.path] = result
+                    return result
+        result = source.is_readable() and (
             self._include_generated or not self._generated_paths.is_generated(source.path, source.text)
         )
+        self._valid_declarations[source.path] = result
+        return result
 
     @cached_property
     def literal_domains(self) -> LiteralDomainIndex:
@@ -292,11 +336,56 @@ class _DistributionSources:
             {
                 module: source
                 for module, source in self._entries
-                if source.raw_contains_any(("Literal", "Enum"))
-                and ("Literal" in source.text or ("Enum" in source.text and "enum" in source.text))
+                if (source.raw_contains_any(("Literal",)) or source.raw_contains_all(("enum", "Enum")))
                 and self.get(module) is source
             }
         )
+
+    def literal_domains_for_members(
+        self,
+        member_sets: frozenset[frozenset[str]],
+        *,
+        include_tests: bool = True,
+    ) -> LiteralDomainIndex:
+        if "literal_domains" in vars(self) or (token_groups := _member_token_groups(member_sets)) is None:
+            return self.literal_domains
+        matching: dict[str, NominalSource] = {}
+        for module, source in self._entries:
+            if not _source_matches_literal_tokens(source, token_groups, include_tests=include_tests):
+                continue
+            if self.get(module) is source:
+                matching[module] = source
+        return LiteralDomainIndex.build(matching)
+
+
+def _member_token_groups(member_sets: frozenset[frozenset[str]]) -> tuple[tuple[str, ...], ...] | None:
+    if not member_sets:
+        return None
+    token_groups: list[tuple[str, ...]] = []
+    for members in member_sets:
+        if any(
+            not value.isascii() or not value.isprintable() or "\\" in value or "'" in value or '"' in value
+            for value in members
+        ):
+            return None
+        tokens = tuple(sorted((value for value in members if value), key=len, reverse=True))
+        if not tokens:
+            return None
+        token_groups.append(tokens)
+    return tuple(token_groups)
+
+
+def _source_matches_literal_tokens(
+    source: NominalSource,
+    token_groups: Sequence[tuple[str, ...]],
+    *,
+    include_tests: bool,
+) -> bool:
+    if (not include_tests and is_test_path(source.path)) or not (
+        source.raw_contains_any(("Literal",)) or source.raw_contains_all(("enum", "Enum"))
+    ):
+        return False
+    return any(source.raw_contains_all(tokens) for tokens in token_groups)
 
 
 @final
@@ -401,12 +490,41 @@ class NominalProjectFacts:
     def literal_domains(self, owner: Path, *, project: ProjectIndexSet | None = None) -> LiteralDomainIndex:
         return self._distribution_sources(owner, project, include_generated=False).literal_domains
 
+    def literal_domains_for_members(
+        self,
+        owner: Path,
+        member_sets: frozenset[frozenset[str]],
+        *,
+        include_tests: bool = True,
+        unit_lookup: Callable[[Path], SourceUnit | None] = _no_unit,
+    ) -> LiteralDomainIndex:
+        return self._distribution_sources_with_lookup(
+            owner, unit_lookup, include_generated=False
+        ).literal_domains_for_members(member_sets, include_tests=include_tests)
+
     def literal_dependency_domains(
         self, owner: Path, root: Path, *, project: ProjectIndexSet | None = None
     ) -> LiteralDomainIndex | None:
         if owner not in self._literal_dependency_domains:
             self._literal_dependency_domains[owner] = self._dependency_domains(owner, root, project)
         return self._literal_dependency_domains[owner]
+
+    def literal_dependency_domains_for_members(
+        self,
+        owner: Path,
+        root: Path,
+        member_sets: frozenset[frozenset[str]],
+        *,
+        include_tests: bool = True,
+        unit_lookup: Callable[[Path], SourceUnit | None] = _no_unit,
+    ) -> LiteralDomainIndex | None:
+        if (cached := self._literal_dependency_domains.get(owner)) is not None or (
+            owner in self._literal_dependency_domains
+        ):
+            return cached
+        return self._dependency_domains_for_members(
+            owner, root, member_sets, include_tests=include_tests, unit_lookup=unit_lookup
+        )
 
     def snapshot_literal_dependencies(
         self, paths: Iterable[Path], first_party: FirstPartyFacts, *, project: ProjectIndexSet | None
@@ -439,6 +557,41 @@ class NominalProjectFacts:
         own_sources = self._distribution_sources(owner, project, include_generated=False)
         scope = NominalScope((own_sources, *dependencies))
         indexes = [dependency.literal_domains for dependency in dependencies]
+        return LiteralDomainIndex(
+            _importable_domains(scope, (index.aliases for index in indexes)),
+            _importable_domains(scope, (index.enums for index in indexes)),
+            _summed_counts(index.inline for index in indexes),
+            _importable_domains(scope, (index.fields for index in indexes)),
+        )
+
+    def _dependency_domains_for_members(
+        self,
+        owner: Path,
+        root: Path,
+        member_sets: frozenset[frozenset[str]],
+        *,
+        include_tests: bool,
+        unit_lookup: Callable[[Path], SourceUnit | None],
+    ) -> LiteralDomainIndex | None:
+        own = self._manifest(owner)
+        if own is None or not own.unconditional_dependencies:
+            return None
+        root = self._workspace_root(owner, root)
+        reachable = self._reachable_dependencies(owner, root)
+        dependencies = tuple(
+            self._distribution_sources_with_lookup(path, unit_lookup, include_generated=False)
+            for path in sorted(reachable)
+            if owner not in self._reachable_dependencies(path, root)
+        )
+        if not dependencies:
+            return None
+        scope = NominalScope(
+            (self._distribution_sources_with_lookup(owner, unit_lookup, include_generated=False), *dependencies)
+        )
+        indexes = [
+            dependency.literal_domains_for_members(member_sets, include_tests=include_tests)
+            for dependency in dependencies
+        ]
         return LiteralDomainIndex(
             _importable_domains(scope, (index.aliases for index in indexes)),
             _importable_domains(scope, (index.enums for index in indexes)),
@@ -577,10 +730,17 @@ class NominalProjectFacts:
     def _distribution_sources(
         self, root: Path, project: ProjectIndexSet | None, *, include_generated: bool
     ) -> _DistributionSources:
+        return self._distribution_sources_with_lookup(
+            root, _no_unit if project is None else project.unit, include_generated=include_generated
+        )
+
+    def _distribution_sources_with_lookup(
+        self, root: Path, unit_lookup: Callable[[Path], SourceUnit | None], *, include_generated: bool
+    ) -> _DistributionSources:
         key = (root, include_generated)
         if key not in self._sources:
             if root not in self._entries:
-                self._entries[root] = _source_entries(root, None if project is None else project.unit)
+                self._entries[root] = _source_entries(root, None if unit_lookup is _no_unit else unit_lookup)
             self._sources[key] = _DistributionSources(
                 self._entries[root], self._generated_paths, include_generated=include_generated
             )
