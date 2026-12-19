@@ -36,7 +36,7 @@ class NoNestedPoolAcquisition(Rule):
     id = "no-nested-pool-acquisition"
     code = "SARJ616"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not acquire a second connection from a pool while holding one from it.",
         rationale=(
             "A bounded pool hands out at most its maximum size of connections. Code that holds one connection and "
@@ -123,7 +123,7 @@ class NoNestedPoolAcquisition(Rule):
                         call.col_offset + 1,
                         self.code,
                         _MESSAGE.format(pool=receiver, line=held),
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return sorted(findings, key=lambda item: (item.line, item.col))
