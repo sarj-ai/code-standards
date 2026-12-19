@@ -16,6 +16,7 @@ ruleTester().run("prefer-cn-class-composition", rule, {
     { filename: "src/a.tsx", code: "const el = <span className={'p-2 ' + 'm-2'} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={busy ? 'animate-spin' : 'opacity-50'} />;" },
     { filename: "src/a.tsx", code: "const cls = cn(active ? 'bg-primary' : 'bg-muted');" },
+    { filename: "src/a.tsx", code: "const el = <div className={['a', 'b'].join('-')} />;" },
     { filename: "src/a.tsx", code: "const label = active ? '' : '';" },
     { filename: "src/a.test.tsx", code: "const el = <span className={`size-4 ${x}`} />;" },
   ],
@@ -54,6 +55,21 @@ ruleTester().run("prefer-cn-class-composition", rule, {
       filename: "src/a.tsx",
       code: "const el = <div className={ok ? 'p-2' : 'p-2'} />;",
       errors: [{ messageId: "identicalClassTernary" }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: "const cls = twMerge(ok ? 'flex p-2' : 'p-2 flex');",
+      errors: [{ messageId: "identicalClassTernary" }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: "const el = <div className={['flex gap-2', active && 'bg-primary'].filter(Boolean).join(' ')} />;",
+      errors: [{ messageId: "concatClassName" }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: "const el = <div className={['flex', extra].join(' ')} />;",
+      errors: [{ messageId: "concatClassName" }],
     },
   ],
 });
