@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_MANUAL_ASYNC_STATE_TRIPLET_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Replace manual data, loading, and error useState triplets driven by async useEffect with RSC, use(), or TanStack Query.",
   rationale: "Hand-rolling data, loading, and error useState hooks around an async useEffect invites race conditions, stale closures, duplicate requests, and missing caching or retries.",
   remediation: "Load data in a Server Component, unwrap a streamed promise with React 19 `use()`, or use TanStack Query (`useQuery` / `useMutation`) or `useActionState`.",

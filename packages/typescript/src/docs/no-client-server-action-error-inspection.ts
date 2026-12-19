@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_CLIENT_SERVER_ACTION_ERROR_INSPECTION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not read a caught Server Action error's message or class in a client module.",
   rationale:
     "In production a thrown Server Action error crosses to the client as a generic digest: its message is redacted and its class is lost, so `error.message` and `instanceof` checks in the catch never see the original failure.",

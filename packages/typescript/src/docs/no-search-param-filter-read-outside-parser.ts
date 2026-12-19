@@ -5,7 +5,7 @@ import type { RuleDocumentation } from "../documentation.js";
 const OPTIONS = [{ filterKeys: ["status", "direction"], parserModules: ["src/filters/**"] }] as const;
 
 export const NO_SEARCH_PARAM_FILTER_READ_OUTSIDE_PARSER_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Read configured filter keys from search params only inside the filter parser module.",
   rationale:
     "When each component reads a filter key from the URL itself, defaults, validation and the spelling of that filter drift apart, and a new filter value works in one list and not in another.",
