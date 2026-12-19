@@ -545,5 +545,6 @@
   "SARJ763": "no-base-http-middleware",
   "SARJ764": "prefer-async-dependency-method",
   "SARJ657": "no-quadratic-lookup-in-loop",
-  "SARJ757": "no-vendor-exception-without-client"
+  "SARJ757": "no-vendor-exception-without-client",
+  "SARJ758": "no-vendor-sdk-import-outside-adapter"
 }

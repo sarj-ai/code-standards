@@ -6442,6 +6442,14 @@
       "state": "pending",
       "evidence": "Seeded from consumer port-boundary fixes where domain services caught vendor SDK exceptions without importing the vendor client. Consumer head: 18 findings across about 3,893 Python modules, 18 true positives and 0 false positives after exempting top-level framework exception-handler registrations and adapter modules that import the vendor client.",
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
+      "task": "rule-audit/python/no-vendor-sdk-import-outside-adapter",
+      "family": "python",
+      "ruleId": "no-vendor-sdk-import-outside-adapter",
+      "state": "pending",
+      "evidence": "Opt-in repository-configured import-boundary rule enforcing that declared vendor SDKs are imported only from configured adapter files or packages. Verified against consumer analytics, storage, email, and alerting boundaries: fires on direct vendor SDK imports outside declared adapters and reports 0 false positives on configured adapters, sibling modules, and tests; 0 findings when unconfigured.",
+      "outcome": "Introduce at WARNING without autofix; inactive unless configured in .sarj-standards.toml."
     }
   ]
 }

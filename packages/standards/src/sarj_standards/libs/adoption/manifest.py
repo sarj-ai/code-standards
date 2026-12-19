@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass, field as dataclass_field
 from enum import StrEnum
 from functools import cache
@@ -24,6 +22,7 @@ if TYPE_CHECKING:
 
     from pydantic import JsonValue
     from sarj_python_lint.feature_flag_options import FeatureFlagOptions
+    from sarj_python_lint.vendor_boundary_options import VendorBoundaryOptions
     from sarj_sql_lint.clickhouse_options import ClickHouseMigrationOptions
 
 
@@ -267,6 +266,7 @@ class Manifest:
     terraform_output_contracts: tuple[TerraformOutputContract, ...] = ()
     terraform_internal_modules: tuple[str, ...] = ()
     retained_feature_flags: FeatureFlagOptions | None = None
+    vendor_sdk_boundaries: VendorBoundaryOptions | None = None
     clickhouse_single_statement_migration: ClickHouseMigrationOptions | None = None
     ci_bootstrap: tuple[str, ...] = ()
     prepared_targets: tuple[PreparedTarget, ...] = ()
@@ -325,6 +325,8 @@ class Manifest:
         if self.retained_feature_flags is not None:
             fields = self.retained_feature_flags.manifest_fields()
             sections.append("\n[python.no-retained-feature-flag]\n" + "".join(starmap(_array_field, fields.items())))
+        if self.vendor_sdk_boundaries is not None:
+            sections.append(_vendor_sdk_boundaries_section(self.vendor_sdk_boundaries))
         if self.clickhouse_single_statement_migration is not None:
             ch_fields = self.clickhouse_single_statement_migration.manifest_fields()
             sections.append(
@@ -533,6 +535,7 @@ def _load_schema(  # ruff: ignore[too-many-locals] - one validation boundary kee
         terraform_output_contracts=terraform_output_contracts(data),
         terraform_internal_modules=terraform_internal_modules(data),
         retained_feature_flags=_retained_feature_flags(data),
+        vendor_sdk_boundaries=_vendor_sdk_boundaries(data),
         clickhouse_single_statement_migration=_clickhouse_single_statement_migration(data),
         ci_bootstrap=_ci_bootstrap(ci_table),
         prepared_targets=_prepared_targets(root, _manifest_table(data, "devops")),
@@ -1135,6 +1138,13 @@ def typescript_overrides() -> dict[str, JsonValue]:
     return dict(overrides) if isinstance(overrides, dict) else {}
 
 
+def _vendor_sdk_boundaries_section(boundaries: VendorBoundaryOptions) -> str:
+    vendor_lines = "".join(
+        _array_field(_toml_string(vendor), paths) for vendor, paths in sorted(boundaries.vendors.items())
+    )
+    return f"\n[python.no-vendor-sdk-import-outside-adapter.vendors]\n{vendor_lines}"
+
+
 def _exclusion_sections(manifest: Manifest) -> list[str]:
     sections: list[str] = []
     if manifest.excluded_paths or manifest.excluded_rules:
@@ -1191,6 +1201,15 @@ def _retained_feature_flags(data: Mapping[str, object]) -> FeatureFlagOptions | 
     from sarj_python_lint.feature_flag_options import parse_feature_flag_options  # ruff: ignore[import-outside-top-level] -- manifests without these options do not load the Python engine.
 
     return parse_feature_flag_options(table)
+
+
+def _vendor_sdk_boundaries(data: Mapping[str, object]) -> VendorBoundaryOptions | None:
+    table = _manifest_table(_manifest_table(data, "python"), "no-vendor-sdk-import-outside-adapter")
+    if not table:
+        return None
+    from sarj_python_lint.vendor_boundary_options import parse_vendor_boundary_options  # ruff: ignore[import-outside-top-level] -- manifests without these options do not load the Python engine.
+
+    return parse_vendor_boundary_options(table)
 
 
 def _clickhouse_single_statement_migration(data: Mapping[str, object]) -> ClickHouseMigrationOptions | None:
