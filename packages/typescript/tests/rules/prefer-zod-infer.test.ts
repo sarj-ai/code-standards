@@ -348,5 +348,13 @@ RULE_TESTER.run("prefer-zod-infer", rule, {
       output: "import { z } from \"zod\"; const UserSchema = z[\"object\"]({ id: z[\"string\"]() }); type User = z.infer<typeof UserSchema>;",
       errors: [{ messageId: "handWrittenTwin" }],
     },
+    {
+      name: "reports a twin matching Zod v4 iso, int32, int64, guid, and coerce fields",
+      code: `${IMPORT}const AuditRecordSchema = z.strictObject({ id: z.guid(), createdAt: z.iso.datetime(), seq: z.int32(), cursor: z.int64(), retries: z.coerce.number() });
+             interface AuditRecord { id: string; createdAt: string; seq: number; cursor: bigint; retries: number }`,
+      output: `${IMPORT}const AuditRecordSchema = z.strictObject({ id: z.guid(), createdAt: z.iso.datetime(), seq: z.int32(), cursor: z.int64(), retries: z.coerce.number() });
+             type AuditRecord = z.infer<typeof AuditRecordSchema>;`,
+      errors: [{ messageId: "handWrittenTwin" }],
+    },
   ],
 });

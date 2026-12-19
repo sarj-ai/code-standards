@@ -39,7 +39,21 @@ type Chain = {
 const KINDS: ReadonlyMap<string, SchemaKind> = new Map([
   ["array", "array"],
   ["number", "number"],
+  ["float32", "number"],
+  ["float64", "number"],
   ["string", "string"],
+  ["email", "string"],
+  ["url", "string"],
+  ["httpUrl", "string"],
+  ["hostname", "string"],
+  ["uuid", "string"],
+  ["guid", "string"],
+  ["ulid", "string"],
+  ["nanoid", "string"],
+  ["cuid", "string"],
+  ["cuid2", "string"],
+  ["xid", "string"],
+  ["ksuid", "string"],
   ["int", "integer"],
   ["int32", "int32"],
   ["uint32", "uint32"],
@@ -217,9 +231,20 @@ export default defineRule({
         const kind = constructors.get(callee.name);
         return kind !== undefined && resolvesToTrackedImport(callee) ? kind : null;
       }
-      if (callee.type !== "MemberExpression" || !isTrackedNamespace(unwrapExpression(callee.object))) return null;
+      if (callee.type !== "MemberExpression") return null;
+      const receiver = unwrapExpression(callee.object);
       const name = getPropertyName(callee);
-      return name === null ? null : (KINDS.get(name) ?? null);
+      if (name === null) return null;
+      if (
+        isTrackedNamespace(receiver) ||
+        (receiver.type === "MemberExpression" &&
+          getPropertyName(receiver) === "coerce" &&
+          isTrackedNamespace(unwrapExpression(receiver.object)) &&
+          (name === "number" || name === "string"))
+      ) {
+        return KINDS.get(name) ?? null;
+      }
+      return null;
     }
 
     function isInsideReshapingCall(node: ESTree.CallExpression): boolean {

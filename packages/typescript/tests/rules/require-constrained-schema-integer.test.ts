@@ -54,6 +54,8 @@ TESTER.run("require-constrained-schema-integer", rule, {
       ["aliased provider", "import { z as schema } from 'zod'; const S = schema.object({ limit: schema.number() });"],
       ["named factory", "import { object, number } from 'zod'; const S = object({ limit: number() });"],
       ["quoted field", "import { z } from 'zod'; const S = z.object({ 'limit': z.number() });"],
+      ["float32 limit field", "import { z } from 'zod'; const S = z.object({ limit: z.float32().positive() });"],
+      ["float64 version field", "import { z } from 'zod'; const S = z.object({ version: z.float64().min(1) });"],
     ].map(([name, code]) => ({ name, code, errors: [{ messageId: "constrainInteger" as const }] })),
   ],
 });
