@@ -53,7 +53,7 @@ class TimestampOrderRequiresTiebreaker(Rule):
     id = "timestamp-order-requires-tiebreaker"
     code = "SARJ407"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary=(
             "Bounded store SQL whose final result-order key looks like a `*_at` timestamp should include a "
             "deterministic secondary key."
@@ -151,7 +151,7 @@ class TimestampOrderRequiresTiebreaker(Rule):
                     line=node.lineno,
                     col=node.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=(
                         f"Bounded query leaves `{timestamp}` as its final deterministic ordering item; add a unique "
                         "secondary key. For keyset pagination, include it in both ORDER BY and the cursor predicate."
