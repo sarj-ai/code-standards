@@ -13,7 +13,7 @@ const PROJECT = [
 const FOCUS = "src/results.tsx";
 
 export const PREFER_SHADCN_SURFACES_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Prefer installed shadcn surfaces for hand-styled bordered containers.",
   rationale: "Shared surfaces keep container styling consistent across the application.",
   remediation: "Choose a suggested component whose role fits the content and render it from the project's shared UI directory.",

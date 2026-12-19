@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Compose JSX class names with cn() instead of template literals or string concatenation.",
   rationale: "A class name stitched together with `${...}` or `+` hides conditional classes inside string syntax, leaves stray whitespace and empty branches behind, and bypasses the `cn(...)` merge that resolves conflicting Tailwind utilities by argument order. A ternary whose branches yield the same classes is dead styling logic left behind by an earlier edit.",
   remediation: "Pass the static classes and each dynamic part as separate `cn(...)` arguments, using `condition && \"classes\"` for optional classes. Drop a ternary whose branches are identical and keep its classes once.",

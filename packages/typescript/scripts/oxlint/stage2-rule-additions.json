@@ -29,7 +29,7 @@
       "level": "error"
     },
     "@sarj/prefer-shadcn-surfaces": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/fakes-in-shared-location": {
       "level": "error"
@@ -567,7 +567,7 @@
       "level": "error"
     },
     "@sarj/require-draggable-keyboard-alternative": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-default-on-nullable-override": {
       "level": "error"
@@ -920,7 +920,7 @@
       "note": "Disallow Tailwind important modifiers (!utility and utility!) overriding design-system primitives."
     },
     "@sarj/prefer-cn-class-composition": {
-      "level": "warn",
+      "level": "error",
       "note": "Compose whole-token className pieces with cn() instead of templates or concatenation; flag string ternaries whose branches yield the same classes."
     },
     "@sarj/no-zod-empty-string-default": {
@@ -1010,7 +1010,7 @@
       "note": "Disallow redundant explicit primitive type annotations on literals."
     },
     "@sarj/prefer-readonly-component-props": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-open-record-in-domain-model": {
       "level": "warn"

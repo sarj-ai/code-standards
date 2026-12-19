@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_LOGICAL_TAILWIND_UTILITIES_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary:
     "Prefer logical Tailwind utilities over physical left/right utilities for RTL-safe layouts.",
   rationale:

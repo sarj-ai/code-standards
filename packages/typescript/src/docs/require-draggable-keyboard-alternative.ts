@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const REQUIRE_DRAGGABLE_KEYBOARD_ALTERNATIVE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "A draggable element needs a keyboard handler on it or its row, or move controls in its component.",
   rationale:
     "Drag and drop works only with a pointer. Without a key handler on the element or its row, or explicit move controls, keyboard and switch users cannot reorder the list, which fails the keyboard-operability requirement of WCAG 2.1.1.",

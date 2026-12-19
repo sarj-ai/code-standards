@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_READONLY_COMPONENT_PROPS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: false,
   autofix: "safe",
   summary: "Require readonly properties on exported React component prop contracts.",
