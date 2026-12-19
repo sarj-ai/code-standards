@@ -436,6 +436,7 @@ def _frozen_class(node: ast.ClassDef, context: PythonFileContext) -> bool:
     ):
         return True
     classes = [node]
+    seen = {node}
     for index in range(_MAX_FROZEN_CLASSES):
         if index == len(classes):
             break
@@ -450,7 +451,8 @@ def _frozen_class(node: ast.ClassDef, context: PythonFileContext) -> bool:
         for base in owner.bases:
             if len(classes) == _MAX_FROZEN_CLASSES:
                 break
-            if (parent := _same_file_base(base, context)) is not None and parent not in classes:
+            if (parent := _same_file_base(base, context)) is not None and parent not in seen:
+                seen.add(parent)
                 classes.append(parent)
     return False
 

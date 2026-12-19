@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from functools import cached_property
@@ -1415,13 +1416,13 @@ def _large_shell_program_findings(path: Path, source: str) -> list[Finding]:
         return []
     count = 0
     first_substantive = 1
-    pending_heredocs: list[_ShellHeredoc] = []
+    pending_heredocs: deque[_ShellHeredoc] = deque()
     for number, line in enumerate(source.splitlines(), start=1):
         if pending_heredocs:
             delimiter, strip_tabs = pending_heredocs[0]
             candidate = line.lstrip("\t") if strip_tabs else line
             if candidate == delimiter:
-                pending_heredocs.pop(0)
+                pending_heredocs.popleft()
             continue
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
@@ -1574,7 +1575,7 @@ def _workflow_embedded_program_findings(
 
 def _shell_without_heredoc_bodies(source: str) -> str:
     rendered: list[str] = []
-    pending: list[_HeredocSpec] = []
+    pending: deque[_HeredocSpec] = deque()
     for line in source.splitlines(keepends=True):
         content = line.rstrip("\r\n")
         ending = line[len(content) :]
@@ -1583,7 +1584,7 @@ def _shell_without_heredoc_bodies(source: str) -> str:
             candidate = content.lstrip("\t") if current.strip_tabs else content
             rendered.append(" " * len(content) + ending)
             if candidate == current.delimiter:
-                pending.pop(0)
+                pending.popleft()
             continue
         rendered.append(line)
         pending.extend(_shell_heredoc_specs(content))
