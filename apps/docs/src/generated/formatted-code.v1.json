@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "45aac3a1c1d6cfa994c2e12d91686ca37666778d4b37c97f630421e5e1e4519e",
+  "catalogSha256": "29460f4215c68781d005174aeffa532e25c9838dd4eb6c3388dc5912afd40779",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -35367,7 +35367,7 @@
           "files": [
             {
               "path": "tests/test_value.py",
-              "source": "import pytest\nfrom itertools import product\n\n\n@pytest.mark.parametrize((\"kind\", \"mode\"), list(product([1, 2], [\"a\", \"b\"])))\ndef test_value(kind, mode):\n    assert kind in (1, 2) and mode in (\"a\", \"b\")\n"
+              "source": "from itertools import product\nimport pytest\n\n\n@pytest.mark.parametrize((\"kind\", \"mode\"), list(product([1, 2], [\"a\", \"b\"])))\ndef test_value(kind, mode):\n    assert kind in (1, 2) and mode in (\"a\", \"b\")\n"
             }
           ],
           "fixedFiles": [],
@@ -35382,10 +35382,15 @@
           "files": [
             {
               "path": "tests/test_value.py",
-              "source": "import pytest\n\n\n@pytest.mark.parametrize(\"mode\", [\"a\", \"b\"])\n@pytest.mark.parametrize(\"kind\", [1, 2])\ndef test_value(kind, mode):\n    assert kind in (1, 2) and mode in (\"a\", \"b\")\n"
+              "source": "from itertools import product\nimport pytest\n\n\n@pytest.mark.parametrize(\"mode\", [\"a\", \"b\"])\n@pytest.mark.parametrize(\"kind\", [1, 2])\ndef test_value(kind, mode):\n    assert kind in (1, 2) and mode in (\"a\", \"b\")\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "tests/test_value.py",
+              "source": "from itertools import product\nimport pytest\n\n\n@pytest.mark.parametrize((\"kind\", \"mode\"), list(product([1, 2], [\"a\", \"b\"])))\ndef test_value(kind, mode):\n    assert kind in (1, 2) and mode in (\"a\", \"b\")\n"
+            }
+          ],
           "focusPath": "tests/test_value.py",
           "id": "rejects-antipattern",
           "outcome": "reject",
