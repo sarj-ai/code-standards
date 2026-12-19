@@ -1165,3 +1165,77 @@ def test_failed_analysis_cannot_leave_a_snapshot_in_direct_rule_calls(tmp_path: 
     assert _check(foreign_key, target) == []
     (root / "002_index" / "migration.sql").unlink()
     assert len(_check(foreign_key, target)) == 1
+
+
+_PLATFORM_STYLE_RENAME = """-- migrate:up
+DO $$
+BEGIN
+  IF to_regclass('public.child') IS NULL THEN
+    RETURN;
+  END IF;
+  ALTER TABLE child RENAME TO kid;
+END $$;
+
+-- migrate:down
+DO $$ BEGIN ALTER TABLE kid RENAME TO child; END $$;
+"""
+
+
+@pytest.mark.parametrize(
+    ("renames", "index"),
+    [
+        ("ALTER TABLE child RENAME TO kid;\n", "CREATE INDEX kid_parent ON kid(parent_id);\n"),
+        (_PLATFORM_STYLE_RENAME, "CREATE INDEX CONCURRENTLY kid_parent ON kid (parent_id);\n"),
+        ("ALTER TABLE IF EXISTS child RENAME TO kid;\n", "CREATE INDEX kid_parent ON kid(parent_id);\n"),
+        ('ALTER TABLE "child" RENAME TO "Kid";\n', 'CREATE INDEX kid_parent ON "Kid"(parent_id);\n'),
+        ("ALTER TABLE child RENAME TO b;\nALTER TABLE b RENAME TO c;\n", "CREATE INDEX c_parent ON c(parent_id);\n"),
+    ],
+    ids=["plain", "platform-do-block", "if-exists", "quoted", "transitive"],
+)
+def test_index_under_a_later_table_name_covers_the_foreign_key(tmp_path: Path, renames: str, index: str) -> None:
+    root = _tree(tmp_path, {"001_child": _CASCADING_CHILD, "002_rename": renames, "003_index": index})
+    assert _check(_CASCADING_CHILD, root / "001_child" / "migration.sql") == []
+
+
+def test_rename_and_index_after_the_foreign_key_in_one_file_cover_it() -> None:
+    source = f"{_CASCADING_CHILD}ALTER TABLE child RENAME TO kid;\nCREATE INDEX kid_parent ON kid(parent_id);\n"
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("renames", "index"),
+    [
+        (
+            "-- migrate:up\nSELECT 1;\n-- migrate:down\nALTER TABLE child RENAME TO kid;\n",
+            "CREATE INDEX i ON kid(parent_id);\n",
+        ),
+        ("ALTER TABLE child RENAME COLUMN parent_id TO p;\n", "CREATE INDEX i ON child(p);\n"),
+        ("ALTER TABLE child RENAME parent_id TO kid;\n", "CREATE INDEX i ON kid(parent_id);\n"),
+        ("ALTER INDEX child_pkey RENAME TO kid;\n", "CREATE INDEX i ON kid(parent_id);\n"),
+        ("ALTER TABLE s.child SET SCHEMA t;\n", "CREATE INDEX i ON t.child(parent_id);\n"),
+        ("ALTER TABLE s.child RENAME TO kid;\n", "CREATE INDEX i ON other.kid(parent_id);\n"),
+        ("ALTER TABLE child RENAME TO kid;\n", "CREATE INDEX i ON kid(other_id, parent_id);\n"),
+    ],
+    ids=[
+        "down-only",
+        "rename-column",
+        "rename-bare-column",
+        "alter-index",
+        "set-schema",
+        "other-schema",
+        "non-leading",
+    ],
+)
+def test_near_miss_renames_keep_reporting(tmp_path: Path, renames: str, index: str) -> None:
+    child = _CASCADING_CHILD.replace("TABLE child", "TABLE s.child") if "s.child" in renames else _CASCADING_CHILD
+    root = _tree(tmp_path, {"001_child": child, "002_rename": renames, "003_index": index})
+    assert [finding.code for finding in _check(child, root / "001_child" / "migration.sql")] == ["SARJ112"]
+
+
+def test_renames_before_the_foreign_key_do_not_alias_a_reused_name(tmp_path: Path) -> None:
+    local = f"ALTER TABLE child RENAME TO kid;\n{_CASCADING_CHILD}CREATE INDEX kid_parent ON kid(parent_id);\n"
+    assert [finding.code for finding in _check(local)] == ["SARJ112"]
+    root = _tree(tmp_path, {"001_rename": "ALTER TABLE child RENAME TO kid;\n", "002_child": _CASCADING_CHILD})
+    (root / "003_index").mkdir()
+    (root / "003_index" / "migration.sql").write_text("CREATE INDEX kid_parent ON kid(parent_id);\n", encoding="utf-8")
+    assert [finding.code for finding in _check(_CASCADING_CHILD, root / "002_child" / "migration.sql")] == ["SARJ112"]
