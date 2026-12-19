@@ -76,7 +76,7 @@ class NoUninspectedSpeechHandleAwait(Rule):
     id = "no-uninspected-speech-handle-await"
     code = "SARJ651"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Inspect a speech handle before acting as if the speech was heard.",
         rationale=(
             "Awaiting a real-time session's speech handle returns when playback ends, including when it failed, "
@@ -160,7 +160,7 @@ class NoUninspectedSpeechHandleAwait(Rule):
                 col=unheard.speech.col_offset + 1,
                 code=self.code,
                 message=_MESSAGE.format(action=unheard.action),
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for unheard in _unheard_speech(functions)
             if not context.suppressions.is_suppressed(unheard.speech.lineno, self.code)

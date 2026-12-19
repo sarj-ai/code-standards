@@ -33,7 +33,7 @@ def test_documented_examples() -> None:
 def test_import_proven_request_url(imports: str, call: str) -> None:
     [finding] = PreferConfiguredCloudScope().check(P, f"{imports}\n{call}\n")
     assert finding.code == "SARJ566"
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert finding.line == 2
     assert ACCOUNT not in finding.message
     assert finding.fixes == ()

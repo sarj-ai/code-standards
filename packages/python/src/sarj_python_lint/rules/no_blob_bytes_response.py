@@ -54,7 +54,7 @@ class NoBlobBytesResponse(Rule):
     id = "no-blob-bytes-response"
     code = "SARJ694"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Routes do not return stored file or object bytes through `Response`, `StreamingResponse` or `FileResponse`.",
         rationale=(
             "Serving file bytes from a route holds a worker, its memory and the request timeout for the whole "
@@ -107,7 +107,7 @@ class NoBlobBytesResponse(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         return [
-            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING)
+            Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
             for function, _routes in route_functions(context)
             for node in _blob_responses(function, context)
             if not context.suppressions.is_suppressed(node.lineno, self.code)

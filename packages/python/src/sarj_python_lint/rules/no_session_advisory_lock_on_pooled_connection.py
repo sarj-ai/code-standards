@@ -75,7 +75,7 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
     id = "no-session-advisory-lock-on-pooled-connection"
     code = "SARJ699"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Take Postgres advisory locks at transaction scope, or on a connection that is closed after use, never at session scope on a pooled connection.",
         rationale=(
             "`pg_advisory_lock` and `pg_try_advisory_lock` hold until explicitly unlocked or the backend session "
@@ -161,7 +161,7 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
                     call.col_offset + 1,
                     self.code,
                     _MESSAGE.format(pool=pool),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
