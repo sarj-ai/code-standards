@@ -1,0 +1,391 @@
+from dataclasses import dataclass
+from itertools import starmap
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Literal
+
+from sarj_python_lint._source import symbol_prefilter_source
+from sarj_python_lint.rules._paths import is_test_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from sarj_rule_contracts import RuleId
+
+
+type PathScope = Literal["test", "prod"] | None
+type TokenClause = tuple[bool, tuple[str, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class RulePrefilter:
+    scope: PathScope = None
+    clauses: tuple[TokenClause, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _TargetProfile:
+    is_test: bool
+    symbol_source: str
+    casefolded: str
+
+
+def filter_applicable_rule_ids(
+    rule_ids: Sequence[RuleId],
+    loaded: Mapping[Path, str],
+) -> list[RuleId]:
+    if not loaded:
+        return list(rule_ids)
+    profiles = tuple(starmap(_profile, loaded.items()))
+    return [rid for rid in rule_ids if _rule_applies(rid, profiles)]
+
+
+def _profile(path: Path, source: str) -> _TargetProfile:
+    sym = source if source.isascii() else symbol_prefilter_source(source)
+    return _TargetProfile(is_test_path(path), sym, sym.casefold())
+
+
+def _rule_applies(rule_id: RuleId, profiles: tuple[_TargetProfile, ...]) -> bool:
+    if (gate := RULE_PREFILTERS.get(rule_id)) is None:
+        return True
+    for profile in profiles:
+        if gate.scope == "test" and not profile.is_test:
+            continue
+        if gate.scope == "prod" and profile.is_test:
+            continue
+        if _clauses_match(gate.clauses, profile):
+            return True
+    return False
+
+
+def _clauses_match(clauses: tuple[TokenClause, ...], profile: _TargetProfile) -> bool:
+    for casefold, any_tokens in clauses:
+        haystack = profile.casefolded if casefold else profile.symbol_source
+        if not any(token in haystack for token in any_tokens):
+            return False
+    return True
+
+
+RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
+    {
+        "acquire-before-try": RulePrefilter("prod"),
+        "async-cleanup-registered-synchronously": RulePrefilter(None, ((False, ("callback",)),)),
+        "async-executor-shutdown": RulePrefilter(None, ((False, ("shutdown",)),)),
+        "async-subprocess-cancellation-cleanup": RulePrefilter(
+            None, ((False, ("create_subprocess_exec", "create_subprocess_shell")),)
+        ),
+        "cancel-owned-task-without-join": RulePrefilter(None, ((False, ("cancel",)),)),
+        "complex-postgres-query-requires-architecture-review": RulePrefilter("prod"),
+        "defect-xfail-requires-explicit-strict": RulePrefilter("test"),
+        "duplicate-adjacent-exception-handler": RulePrefilter(None, ((False, ("except",)), (False, ("try",)))),
+        "duplicate-closed-pure-helper": RulePrefilter(None, ((False, (".group",)),)),
+        "duplicate-module-helper": RulePrefilter("prod"),
+        "duplicate-pytest-fixture-params": RulePrefilter("test", ((False, ("params",)),)),
+        "escape-like-pattern-input": RulePrefilter("prod", ((False, ("%", "\\")),)),
+        "excessive-commentary": RulePrefilter(None, ((False, ("#",)),)),
+        "failed-probe-zero-threshold": RulePrefilter("prod", ((False, ("returncode",)), (False, ("count",)))),
+        "fakes-in-shared-location": RulePrefilter("test"),
+        "fastapi-class-router-contract": RulePrefilter("prod"),
+        "fastapi-explicit-openapi-contract": RulePrefilter("prod"),
+        "fastapi-route-declares-security": RulePrefilter("prod"),
+        "iac-source-coupled-test": RulePrefilter("test"),
+        "inline-single-use-fixture": RulePrefilter(None, ((False, ("fixture",)),)),
+        "inline-single-use-local": RulePrefilter("prod", ((False, ("def", "async")),)),
+        "invalid-pydantic-field-default": RulePrefilter("prod", ((False, ("class",)),)),
+        "mock-without-spec": RulePrefilter("test"),
+        "named-record-at-boundaries": RulePrefilter("prod"),
+        "nan-hidden-by-builtin-min": RulePrefilter("prod", ((False, ("isfinite",)),)),
+        "negative-only-http-status-assertion": RulePrefilter("test"),
+        "no-all-string-record": RulePrefilter("prod", ((False, ("str",)),)),
+        "no-analytical-aggregation-in-postgres-store": RulePrefilter("prod"),
+        "no-async-client-in-constructor": RulePrefilter(None, ((False, ("__init__",)), (False, ("AsyncClient",)))),
+        "no-async-function-cache": RulePrefilter(None, ((False, ("async",)),)),
+        "no-bare-test-phase-comments": RulePrefilter("test"),
+        "no-bool-coupled-nullable-slot": RulePrefilter("prod", ((False, ("class",)),)),
+        "no-boolean-state-soup": RulePrefilter("prod", ((False, ("class",)),)),
+        "no-broad-keyword-capture": RulePrefilter(None, ((False, ("*",)), (False, ("def", "async")))),
+        "no-call-recording-double": RulePrefilter("test", ((False, ("class",)),)),
+        "no-call-time-credential-check": RulePrefilter("prod", ((True, ("settings",)),)),
+        "no-carrier-slot-compared-to-nominal": RulePrefilter("prod"),
+        "no-chained-logger-bind": RulePrefilter("prod", ((False, ("bind",)),)),
+        "no-check-then-subscript": RulePrefilter("prod"),
+        "no-collaborator-factory-parameter": RulePrefilter("prod", ((False, ("class",)),)),
+        "no-contradictory-type-guard": RulePrefilter(None, ((False, ("TypeGuard", "TypeIs")),)),
+        "no-copied-enum-members": RulePrefilter("prod"),
+        "no-correlated-conditional-arguments": RulePrefilter("prod"),
+        "no-credential-delete-on-any-error-status": RulePrefilter("prod"),
+        "no-delete-statement": RulePrefilter(None, ((False, ("del",)),)),
+        "no-dict-literal-from-dict": RulePrefilter("prod", ((False, ("from_dict", "model_validate")),)),
+        "no-dual-shape-model-field-reader": RulePrefilter(None, ((False, ("getattr",)),)),
+        "no-duplicate-field-validator-body": RulePrefilter(None, ((False, ("field_validator",)), (False, ("class",)))),
+        "no-duplicate-record-class": RulePrefilter("prod"),
+        "no-duplicate-type-alias": RulePrefilter("prod", ((False, ("Annotated",)),)),
+        "no-dynamic-builtins": RulePrefilter(
+            None,
+            (
+                (
+                    False,
+                    (
+                        "locals",
+                        "globals",
+                        "compile",
+                        "__import__",
+                        "delattr",
+                        "getattr",
+                        "hasattr",
+                        "setattr",
+                        "exec",
+                        "eval",
+                        "breakpoint",
+                    ),
+                ),
+            ),
+        ),
+        "no-eager-asyncio-task-fanout": RulePrefilter("prod", ((False, ("async",)),)),
+        "no-empty-before-validator-return": RulePrefilter("prod", ((False, ("model_validator",)),)),
+        "no-empty-nominal-id": RulePrefilter("prod"),
+        "no-empty-string-default": RulePrefilter("prod"),
+        "no-erased-enum-argument": RulePrefilter("prod"),
+        "no-erased-literal-argument": RulePrefilter("prod"),
+        "no-erased-nominal-argument": RulePrefilter("prod"),
+        "no-erased-nominal-return": RulePrefilter("prod"),
+        "no-erased-numeric-bound": RulePrefilter("prod"),
+        "no-exception-text-in-500-detail": RulePrefilter("prod", ((False, ("HTTPException",)),)),
+        "no-excessive-cognitive-complexity": RulePrefilter(None, ((False, ("def", "async", "lambda")),)),
+        "no-fail-open-settings": RulePrefilter("prod", ((False, ("Settings",)),)),
+        "no-failure-conflated-with-absence": RulePrefilter("prod", ((False, ("except",)),)),
+        "no-false-default-in-patch-model": RulePrefilter("prod", ((False, ("False",)),)),
+        "no-field-by-field-model-copy": RulePrefilter("prod"),
+        "no-field-write-after-construction": RulePrefilter("prod"),
+        "no-fixed-message-property-on-model": RulePrefilter("prod"),
+        "no-fixed-sleep-in-loop": RulePrefilter("prod", ((False, ("sleep",)),)),
+        "no-folded-bad-request-not-found": RulePrefilter("prod"),
+        "no-formatted-error-return": RulePrefilter("prod"),
+        "no-frozen-after-validator-field-write": RulePrefilter("prod"),
+        "no-gather-first-exception-reraise": RulePrefilter("prod", ((False, ("return_exceptions",)),)),
+        "no-guarded-flag-pair": RulePrefilter("prod", ((False, ("raise",)),)),
+        "no-hidden-constructor-fallback": RulePrefilter("prod"),
+        "no-http-exception-in-services": RulePrefilter("prod", ((False, ("HTTPException",)), (False, ("raise",)))),
+        "no-imperative-enum-subset-rejection": RulePrefilter("prod", ((False, ("def", "async")),)),
+        "no-impossible-pydantic-field-bounds": RulePrefilter(None, ((False, ("Field", "pydantic")),)),
+        "no-impure-value-model-or-property": RulePrefilter("prod"),
+        "no-injected-dependency-close": RulePrefilter(
+            "prod", ((False, ("__init__",)), (False, ("close", "exit", "shutdown")))
+        ),
+        "no-injected-module-loader": RulePrefilter("prod", ((False, ("def", "async", "lambda")),)),
+        "no-invalid-pydantic-bypass": RulePrefilter("prod"),
+        "no-invalid-pydantic-validator-return": RulePrefilter(None, ((False, ("field_validator",)),)),
+        "no-json-schema-example-values": RulePrefilter("prod", ((False, ("json_schema_extra",)),)),
+        "no-keyed-accessor-helper": RulePrefilter("prod", ((False, ("str",)), (False, ("def", "async")))),
+        "no-literal-flag-argument": RulePrefilter("prod", ((False, ("bool",)),)),
+        "no-logical-or-fallback": RulePrefilter("prod"),
+        "no-loguru-exc-info": RulePrefilter(None, ((False, ("exc_info",)),)),
+        "no-loguru-printf-format": RulePrefilter(None, ((False, ("loguru",)),)),
+        "no-magic-arithmetic": RulePrefilter("prod"),
+        "no-mirror-model": RulePrefilter("prod"),
+        "no-missing-money-as-zero": RulePrefilter("prod"),
+        "no-mocked-pydantic-value-object": RulePrefilter("test"),
+        "no-model-dump-json-default": RulePrefilter(None, ((False, ("model_dump",)),)),
+        "no-model-dump-revalidate": RulePrefilter("prod", ((False, ("model_dump",)),)),
+        "no-model-fields-set-merge": RulePrefilter(None, ((False, ("model_fields_set",)), (False, ("def", "async")))),
+        "no-mutable-module-state": RulePrefilter("prod"),
+        "no-mutating-container-transform": RulePrefilter(None, ((False, ("def", "async")),)),
+        "no-naive-cursor-datetime": RulePrefilter("prod", ((False, ("fromisoformat",)),)),
+        "no-nested-pool-acquisition": RulePrefilter("prod", ((False, ("with", "async")),)),
+        "no-nested-pydantic-field-validator": RulePrefilter("prod"),
+        "no-none-passthrough-parameter": RulePrefilter("prod", ((False, ("None",)), (False, ("def", "async")))),
+        "no-nonlocal-statement": RulePrefilter(None, ((False, ("nonlocal",)),)),
+        "no-nullable-collaborator": RulePrefilter("prod"),
+        "no-nullable-dependency-fallback": RulePrefilter("prod", ((False, ("def", "async")),)),
+        "no-nullable-tenant-scope": RulePrefilter("prod"),
+        "no-optional-status-enum-field": RulePrefilter("prod"),
+        "no-partial-type-is": RulePrefilter(None, ((False, ("TypeIs",)),)),
+        "no-partial-zoneinfo-guard": RulePrefilter(None, ((False, ("ZoneInfo",)), (False, ("try",)))),
+        "no-per-call-client": RulePrefilter("prod"),
+        "no-per-call-http-client": RulePrefilter("prod", ((False, ("httpx",)),)),
+        "no-per-call-type-adapter": RulePrefilter("prod"),
+        "no-permissive-pydantic-input-config": RulePrefilter("prod", ((False, ("pydantic",)),)),
+        "no-placeholder-field-default": RulePrefilter("prod"),
+        "no-positional-psycopg-row-escape": RulePrefilter("prod"),
+        "no-presence-mirror-flag": RulePrefilter("prod", ((False, ("bool",)),)),
+        "no-provably-dead-mock-configuration": RulePrefilter("test"),
+        "no-pydantic-validation-opt-out": RulePrefilter("prod"),
+        "no-pydantic-validator-decorator": RulePrefilter(None, ((False, ("pydantic",)),)),
+        "no-raw-redirect-target-check": RulePrefilter("prod"),
+        "no-raw-source-text-test-oracle": RulePrefilter("test"),
+        "no-recording-store": RulePrefilter("test", ((False, ("class",)),)),
+        "no-redeclared-shared-constant": RulePrefilter("prod"),
+        "no-redundant-attribute-unpacking": RulePrefilter(None, ((False, ("def", "async")),)),
+        "no-redundant-module-alias-exports": RulePrefilter(None, ((False, ("=",)),)),
+        "no-redundant-sql-alias": RulePrefilter(None, ((False, ("import",)),)),
+        "no-repeated-isinstance-unwrap": RulePrefilter(None, ((False, ("Unset",)), (False, ("isinstance",)))),
+        "no-repeated-test-body": RulePrefilter("test"),
+        "no-repeated-unseeded-stdlib-random-in-test": RulePrefilter("test"),
+        "no-restated-closed-domain-description": RulePrefilter("prod"),
+        "no-retained-feature-flag": RulePrefilter("prod"),
+        "no-select-star": RulePrefilter("prod"),
+        "no-service-behavior-in-settings": RulePrefilter("prod"),
+        "no-session-advisory-lock-on-pooled-connection": RulePrefilter("prod"),
+        "no-shallow-container-type-guard": RulePrefilter(None, ((False, ("TypeGuard", "TypeIs")),)),
+        "no-shared-mutable-default": RulePrefilter(None, ((False, ("def", "async", "lambda")),)),
+        "no-singleton-store-call-in-loop": RulePrefilter("prod"),
+        "no-sql-absence-sentinel": RulePrefilter("prod"),
+        "no-state-dependent-nullable": RulePrefilter("prod"),
+        "no-string-concat-in-loop": RulePrefilter(None, ((False, ("+", "{")), (False, ("for", "while")))),
+        "no-stringified-nominal-id": RulePrefilter("prod"),
+        "no-stringified-optional": RulePrefilter("prod"),
+        "no-swallowed-asyncio-cancellation": RulePrefilter("prod", ((False, ("CancelledError",)),)),
+        "no-swallowed-exception": RulePrefilter("prod", ((False, ("except",)), (False, ("try",)))),
+        "no-sys-path-mutation": RulePrefilter(None, ((False, ("sys",)),)),
+        "no-task-spawn-in-constructor": RulePrefilter("prod"),
+        "no-test-method-grafting": RulePrefilter("test"),
+        "no-transport-error-text-in-log": RulePrefilter("prod"),
+        "no-type-checking-only-model-annotation": RulePrefilter("prod", ((False, ("TYPE_CHECKING",)),)),
+        "no-unguarded-min-max": RulePrefilter("prod"),
+        "no-unguarded-next": RulePrefilter("prod"),
+        "no-unguarded-split-index": RulePrefilter("prod"),
+        "no-unimplemented-test-double": RulePrefilter("test", ((False, ("class",)),)),
+        "no-uninspected-speech-handle-await": RulePrefilter("prod"),
+        "no-unique-violation-message-match": RulePrefilter("prod"),
+        "no-unknown-pydantic-validator-field": RulePrefilter(None, ((False, ("field_validator", "field_serializer")),)),
+        "no-unobserved-task-exception": RulePrefilter(
+            None, ((False, ("create_task", "ensure_future", "run_in_executor")),)
+        ),
+        "no-unscoped-async-client-factory": RulePrefilter("prod", ((False, ("httpx",)), (False, ("Client",)))),
+        "no-unused-underscored-keyword-parameter": RulePrefilter(None, ((False, ("_",)),)),
+        "no-unused-value-marker": RulePrefilter(None, ((False, ("_",)), (False, ("=",)))),
+        "no-validation-error-text-in-log": RulePrefilter("prod", ((False, ("ValidationError",)), (False, ("except",)))),
+        "no-value-error-forwarder": RulePrefilter(None, ((False, ("ValueError",)),)),
+        "no-wall-clock-in-event-identity": RulePrefilter("prod", ((False, ("now", "utcnow", "today", "time")),)),
+        "no-wide-interface": RulePrefilter("prod"),
+        "opaque-parametrize-case-needs-id": RulePrefilter("test"),
+        "over-mocked-test": RulePrefilter("test"),
+        "prefer-application-model-joins": RulePrefilter("prod"),
+        "prefer-autospec-for-callable-mock": RulePrefilter("test", ((False, ("Mock",)),)),
+        "prefer-aware-datetime-input": RulePrefilter("prod"),
+        "prefer-class-row": RulePrefilter("prod"),
+        "prefer-configured-cloud-scope": RulePrefilter("prod"),
+        "prefer-constant-time-secret-compare": RulePrefilter("prod", ((False, ("==", "!=")),)),
+        "prefer-coordinated-state-owner": RulePrefilter("prod", ((False, ("dict",)),)),
+        "prefer-dataclass-slots": RulePrefilter("prod", ((False, ("dataclass",)),)),
+        "prefer-decimal-money": RulePrefilter("prod", ((False, ("float", "Float")),)),
+        "prefer-declarative-batch-validation": RulePrefilter("prod", ((False, ("model_validate",)),)),
+        "prefer-defaultdict": RulePrefilter(None, ((False, ("setdefault", "get")),)),
+        "prefer-digest-field-type": RulePrefilter("prod", ((True, ("sha", "sha256", "sha1", "md5")),)),
+        "prefer-direct-import-module": RulePrefilter(None, ((False, ("import_module",)),)),
+        "prefer-direct-iteration": RulePrefilter(None, ((False, ("range",)), (False, ("for",)))),
+        "prefer-discriminated-model-union": RulePrefilter("prod"),
+        "prefer-email-field-type": RulePrefilter("prod", ((True, ("email",)),)),
+        "prefer-exception-propagation": RulePrefilter(None, ((False, ("except",)), (False, ("try",)))),
+        "prefer-explicit-class-contract": RulePrefilter("prod"),
+        "prefer-explicit-state-union": RulePrefilter("prod", ((False, ("class",)),)),
+        "prefer-explicit-value-model-construction": RulePrefilter(
+            None, ((False, ("__post_init__", "model_post_init", "__post_init_post_parse__")),)
+        ),
+        "prefer-frozen-dataclass": RulePrefilter("prod", ((False, ("dataclass",)),)),
+        "prefer-fstring-over-concat": RulePrefilter(None, ((False, ("+",)),)),
+        "prefer-grouped-settings": RulePrefilter("prod"),
+        "prefer-immutable-module-constant": RulePrefilter("prod"),
+        "prefer-injected-dependency-over-monkeypatch": RulePrefilter("test"),
+        "prefer-injected-service": RulePrefilter("prod"),
+        "prefer-itertools-batched": RulePrefilter(None, ((False, ("range",)),)),
+        "prefer-literal-argument-domain": RulePrefilter("prod"),
+        "prefer-literal-mapping-value": RulePrefilter("prod"),
+        "prefer-literal-over-choice-pattern": RulePrefilter(None, ((False, ("pattern", "regex")),)),
+        "prefer-match-none-check": RulePrefilter(None, ((False, ("None",)),)),
+        "prefer-monkeypatch-for-process-state-in-test": RulePrefilter("test"),
+        "prefer-monotonic-for-elapsed-time": RulePrefilter(None, ((False, ("time",)),)),
+        "prefer-named-literal-alias": RulePrefilter(None, ((False, ("Literal",)),)),
+        "prefer-named-state-transition": RulePrefilter("prod"),
+        "prefer-native-string-check": RulePrefilter(None, ((False, ("validate_python",)),)),
+        "prefer-next-over-search-loop": RulePrefilter(None, ((False, ("for",)),)),
+        "prefer-nominal-index-key": RulePrefilter(None, ((False, ("dict", "Dict", "Mapping")),)),
+        "prefer-nominal-mapping-keys": RulePrefilter("prod"),
+        "prefer-nominal-route-parameter": RulePrefilter("prod"),
+        "prefer-non-nullable-collection": RulePrefilter("prod"),
+        "prefer-nonempty-collection-contract": RulePrefilter("prod", ((False, ("def", "async")),)),
+        "prefer-openai-sdk-client": RulePrefilter("prod"),
+        "prefer-optional-composite": RulePrefilter("prod"),
+        "prefer-optional-field-group": RulePrefilter("prod", ((False, ("None",)),)),
+        "prefer-optional-slot-composite": RulePrefilter("prod"),
+        "prefer-outcome-variants": RulePrefilter("prod"),
+        "prefer-precise-object-contract": RulePrefilter(None, ((False, ("object",)),)),
+        "prefer-pydantic-json-value": RulePrefilter(None, ((False, ("TypeAlias", "type")),)),
+        "prefer-pydantic-model-assertion": RulePrefilter("test"),
+        "prefer-pytest-dependency-fixtures": RulePrefilter("test"),
+        "prefer-pytest-fixture-contract": RulePrefilter("test"),
+        "prefer-read-only-container-attribute": RulePrefilter("prod"),
+        "prefer-read-only-container-parameter": RulePrefilter("prod"),
+        "prefer-read-only-mapping-constant": RulePrefilter("prod"),
+        "prefer-regex-fullmatch": RulePrefilter("prod", ((False, ("match",)),)),
+        "prefer-required-constructor-parameters": RulePrefilter("prod"),
+        "prefer-result-over-caught-builtin-error": RulePrefilter("prod", ((False, ("raise",)),)),
+        "prefer-result-over-nullable-exception": RulePrefilter(
+            "prod", ((False, ("None", "Optional")), (False, ("def", "async")))
+        ),
+        "prefer-runtime-validation": RulePrefilter(None, ((False, ("TypeGuard",)), (False, ("def", "async")))),
+        "prefer-secret-field-type": RulePrefilter("prod"),
+        "prefer-semantic-temporal-types": RulePrefilter("prod"),
+        "prefer-set-isdisjoint": RulePrefilter(None, ((False, ("&", "intersection")),)),
+        "prefer-shared-nonempty-str": RulePrefilter(None, ((False, ("min_length",)),)),
+        "prefer-single-parametrize-contract": RulePrefilter("test", ((False, ("parametrize",)),)),
+        "prefer-struct-over-namedtuple": RulePrefilter("prod"),
+        "prefer-typed-range-object": RulePrefilter("prod"),
+        "prefer-unique-collection-type": RulePrefilter(None, ((False, ("len",)),)),
+        "prefer-url-field-type": RulePrefilter(None, ((False, ("url", "uri")),)),
+        "prefer-walrus-comprehension-filter": RulePrefilter(
+            "prod", ((False, ("for",)), (False, ("if",)), (False, ("(",)))
+        ),
+        "prefer-walrus-regex-match": RulePrefilter("prod"),
+        "prefer-walrus-stream-loop": RulePrefilter(
+            "prod", ((False, ("while",)), (False, ("True",)), (False, ("break",)))
+        ),
+        "prefer-zoneinfo-type": RulePrefilter(None, ((False, ("ZoneInfoNotFoundError",)), (False, ("try",)))),
+        "preserve-json-merge-patch-nulls": RulePrefilter("prod", ((False, ("def", "async")),)),
+        "production-derived-test-cases": RulePrefilter("test"),
+        "pytest-fixture-returns-bare-tuple": RulePrefilter("test"),
+        "pytest-fixture-returns-closed-resource": RulePrefilter("test", ((False, ("with",)),)),
+        "pytest-test-size-budget": RulePrefilter("test"),
+        "redundant-class-docstring": RulePrefilter(None, ((False, ("class",)),)),
+        "redundant-test-constructor-forwarder": RulePrefilter("test"),
+        "repeated-kwarg-heavy-call-in-test": RulePrefilter("test"),
+        "repeated-static-call-cases": RulePrefilter("test"),
+        "repeated-test-composition": RulePrefilter("test"),
+        "require-bounded-while-loop": RulePrefilter("prod", ((False, ("while",)),)),
+        "require-constrained-api-integer": RulePrefilter("prod", ((False, ("def", "async")),)),
+        "require-exp-on-jwt-decode": RulePrefilter("prod", ((False, ("jwt",)),)),
+        "require-explicit-frozen-settings-model": RulePrefilter("prod"),
+        "require-explicit-psycopg-transaction": RulePrefilter("prod", ((False, ("execute",)),)),
+        "require-explicit-pydantic-model-config": RulePrefilter("prod", ((False, ("pydantic",)),)),
+        "require-explicit-service-contract": RulePrefilter("prod"),
+        "require-finite-timedelta-input": RulePrefilter(None, ((False, ("timedelta",)),)),
+        "require-injectable-retry-sleep": RulePrefilter("prod", ((False, ("tenacity",)),)),
+        "require-keyword-only-swap-prone-params": RulePrefilter("prod"),
+        "require-nodecode-for-splitting-settings-field": RulePrefilter("prod", ((False, ("class",)),)),
+        "require-none-default-in-override-settings": RulePrefilter("prod"),
+        "require-oauth-callback-error-params": RulePrefilter(
+            "prod", ((False, ("code",)), (False, ("state",)), (False, ("def", "async")))
+        ),
+        "require-port-for-service": RulePrefilter(None, ((False, ("class",)),)),
+        "require-precise-factory-signature": RulePrefilter("prod"),
+        "require-public-dependency-contract": RulePrefilter("prod"),
+        "require-pydantic-for-external-json": RulePrefilter(None, ((False, ("loads", "json")),)),
+        "require-pydantic-for-structured-payload": RulePrefilter("prod", ((False, ("def", "async")),)),
+        "require-pydantic-ordinal-lower-bound": RulePrefilter("prod"),
+        "require-request-model-length-bounds": RulePrefilter("prod", ((False, ("BaseModel",)),)),
+        "require-total-enum-mapping": RulePrefilter("prod"),
+        "restated-test-docstring": RulePrefilter("test"),
+        "server-proxied-file-upload": RulePrefilter("prod"),
+        "service-singleton-delegates-to-bulk": RulePrefilter("prod"),
+        "shared-mutable-pydantic-factory": RulePrefilter(None, ((False, ("default_factory",)),)),
+        "stable-retry-idempotency-key": RulePrefilter("prod"),
+        "stepdown": RulePrefilter("prod"),
+        "store-insert-requires-explicit-conflict-policy": RulePrefilter(None, ((True, ("insert",)),)),
+        "store-method-repeats-entity": RulePrefilter("prod"),
+        "subprocess-kill-without-reap": RulePrefilter(None, ((False, ("kill",)), (False, ("except",)))),
+        "test-without-explicit-oracle": RulePrefilter("test"),
+        "unused-test-factory-option": RulePrefilter("test"),
+        "validator-returns-witness": RulePrefilter("prod"),
+    }
+)

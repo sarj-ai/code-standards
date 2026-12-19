@@ -57,6 +57,7 @@ class ExceptionClassFacts:
     _subclassed: set[str] = field(default_factory=set)
     _units: tuple[SourceUnit, ...] = ()
     _class_units: tuple[SourceUnit, ...] = ()
+    _project: ProjectIndexSet | None = None
     _single_trees: tuple[tuple[str, ast.Module], ...] = ()
     _all_classes_loaded: bool = False
     _loaded_class_defs: set[str] = field(default_factory=set)
@@ -119,18 +120,13 @@ class ExceptionClassFacts:
             self._load_all_classes()
             return
         pattern = re.compile(rf"^[ \t]*class[ \t]+{re.escape(name)}\b", re.MULTILINE) if name.isascii() else None
+        bytes_pattern = (
+            re.compile(rf"^[ \t]*class[ \t]+{re.escape(name)}\b".encode("ascii"), re.MULTILINE)
+            if name.isascii()
+            else None
+        )
         for unit in self._class_units:
-            if unit.path in self._scanned_class_paths:
-                continue
-            text = unit.prefilter_text
-            if pattern is not None:
-                if name not in text or pattern.search(text) is None:
-                    continue
-            elif name not in text:
-                continue
-            self._scanned_class_paths.add(unit.path)
-            if (tree := unit.tree) is not None:
-                _collect_classes(self._classes, self._subclassed, unit.path, tree)
+            self._maybe_scan_class_unit(unit, name, pattern, bytes_pattern)
         self._loaded_class_defs.add(name)
 
     def _ensure_subclassed(self, name: str) -> None:
@@ -141,19 +137,37 @@ class ExceptionClassFacts:
             return
         pattern = re.compile(rf"\b{re.escape(name)}\b") if name.isascii() else None
         for unit in self._class_units:
-            if unit.path in self._scanned_class_paths:
-                continue
-            text = unit.prefilter_text
-            if pattern is not None:
-                if name not in text or pattern.search(text) is None:
-                    continue
-            elif name not in text:
-                continue
-            self._scanned_class_paths.add(unit.path)
-            if (tree := unit.tree) is not None:
-                _collect_classes(self._classes, self._subclassed, unit.path, tree)
+            self._maybe_scan_class_unit(unit, name, pattern, None)
         self._loaded_subclasses.add(name)
         self._loaded_class_defs.add(name)
+
+    def _maybe_scan_class_unit(
+        self,
+        unit: SourceUnit,
+        name: str,
+        pattern: re.Pattern[str] | None,
+        bytes_pattern: re.Pattern[bytes] | None,
+    ) -> None:
+        if unit.path in self._scanned_class_paths:
+            return
+        if self._project is not None:
+            if not self._project.unit_may_contain_all(unit, ("class", name)):
+                return
+            if (
+                bytes_pattern is not None
+                and pattern is not None
+                and not self._project.unit_may_match_regex(unit, bytes_pattern, pattern)
+            ):
+                return
+            if self._project.is_generated_unit(unit):
+                self._scanned_class_paths.add(unit.path)
+                return
+        text = unit.prefilter_text
+        if name not in text or (pattern is not None and pattern.search(text) is None):
+            return
+        self._scanned_class_paths.add(unit.path)
+        if (tree := unit.tree) is not None:
+            _collect_classes(self._classes, self._subclassed, unit.path, tree)
 
     def _load_all_classes(self) -> None:
         if self._all_classes_loaded:
@@ -162,6 +176,10 @@ class ExceptionClassFacts:
             if unit.path in self._scanned_class_paths:
                 continue
             self._scanned_class_paths.add(unit.path)
+            if self._project is not None and (
+                not self._project.unit_may_contain_all(unit, ("class",)) or self._project.is_generated_unit(unit)
+            ):
+                continue
             if (tree := unit.tree) is not None:
                 _collect_classes(self._classes, self._subclassed, unit.path, tree)
         self._all_classes_loaded = True
@@ -173,7 +191,13 @@ class ExceptionClassFacts:
                 if pattern is None or not source.isascii() or pattern.search(source) is not None:
                     _collect_references(target, tree, tracked)
             return
+        tracked_tokens = tuple(tracked)
         for unit in self._units:
+            if self._project is not None:
+                if not self._project.unit_may_contain_any(unit, tracked_tokens):
+                    continue
+                if self._project.is_generated_unit(unit):
+                    continue
             if (pattern is None or pattern.search(unit.prefilter_text) is not None) and (tree := unit.tree) is not None:
                 _collect_references(target, tree, tracked)
 
@@ -254,12 +278,9 @@ def exception_class_facts(context: PythonFileContext) -> ExceptionClassFacts:
         return _single_facts(context.path, context.tree, context.source)
     if (cached := _CACHE.get(project)) is None:
         units = tuple(
-            unit
-            for unit in project.source_units
-            if not (is_test_path(unit.path) or is_test_support_path(unit.path) or project.is_generated_unit(unit))
+            unit for unit in project.source_units if not (is_test_path(unit.path) or is_test_support_path(unit.path))
         )
-        class_units = tuple(unit for unit in units if "class" in unit.source)
-        cached = ExceptionClassFacts(_units=units, _class_units=class_units)
+        cached = ExceptionClassFacts(_units=units, _class_units=units, _project=project)
         _CACHE[project] = cached
     return cached
 

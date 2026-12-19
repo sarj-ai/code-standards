@@ -587,11 +587,6 @@ def _sets_placeholder(statement: exp.Expr) -> bool:
 
 
 def _updates(context: PythonFileContext) -> Iterator[_Update]:
-    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
-    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
-
-    from sarj_python_lint.rules._postgres import parse_postgres  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
-
     for call in context.nodes(ast.Call):
         if not isinstance(call.func, ast.Attribute) or call.func.attr not in _EXECUTIONS or not call.args:
             continue
@@ -599,6 +594,11 @@ def _updates(context: PythonFileContext) -> Iterator[_Update]:
         text = _sql_text(call.args[0])
         if function is None or text is None or "UPDATE" not in text.upper():
             continue
+        from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
+        from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
+
+        from sarj_python_lint.rules._postgres import parse_postgres  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
+
         try:
             statements = parse_postgres(_FORMAT_HOLE.sub(_HOLE, text))
         except SqlglotError, RecursionError:

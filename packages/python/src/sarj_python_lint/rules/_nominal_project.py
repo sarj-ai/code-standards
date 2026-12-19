@@ -3,34 +3,36 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from fnmatch import fnmatch
 from functools import cached_property
 from http import HTTPMethod
 from keyword import iskeyword
+import os
 from pathlib import Path
 import tomllib
 from types import MappingProxyType
-from typing import TYPE_CHECKING, TypeGuard, final
+from typing import TYPE_CHECKING, Self, TypeGuard, final
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
-from sarj_python_lint._source import read_python_source
+from sarj_python_lint._prepared_sources import NeedsSerialSourceError
+from sarj_python_lint._source import read_python_source, symbol_prefilter_source
 from sarj_python_lint.rules._ast_index import NodeIndex, import_statements
 from sarj_python_lint.rules._first_party import distribution_root, has_distribution_marker
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._literal_domains import LiteralDomainIndex, StringDomain, string_domains
 from sarj_python_lint.rules._paths import GeneratedPathFacts, is_test_path
-from sarj_python_lint.rules._project_index import ProjectIndexSet, parsed_tree
+from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
-    from typing import Never
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from sarj_python_lint.rules._first_party import FirstPartyFacts
     from sarj_python_lint.rules._literal_domains import DomainDeclaration
+    from sarj_python_lint.rules._project_index import SourceUnit
 
 
 _MAX_FILES = 5_000
@@ -40,12 +42,87 @@ _MAX_TOTAL_BYTES = 25_000_000
 _SKIP = frozenset({"node_modules", "vendor", "vendored", "build", "dist", "__pycache__", "venv"})
 
 
-@dataclass(frozen=True)
+@final
+class _UnloadedTextType:
+    pass
+
+
+_UNLOADED_TEXT = _UnloadedTextType()
+
+
+@final
 class NominalSource:
-    path: Path
-    text: str
-    parsed: ast.Module | None = field(default=None, compare=False, repr=False)
-    project: ProjectIndexSet | None = field(default=None, compare=False, repr=False)
+    def __init__(
+        self,
+        path: Path,
+        text: str | _UnloadedTextType = _UNLOADED_TEXT,
+        parsed: ast.Module | None = None,
+        unit_lookup: Callable[[Path], SourceUnit | None] | None = None,
+    ) -> None:
+        self.path = path
+        self.parsed = parsed
+        self._unit_lookup = unit_lookup
+        self._unreadable = False
+        if not isinstance(text, _UnloadedTextType):
+            self.text = text
+
+    @classmethod
+    def lazy(cls, path: Path, *, unit_lookup: Callable[[Path], SourceUnit | None] | None = None) -> Self:
+        return cls(path, _UNLOADED_TEXT, unit_lookup=unit_lookup)
+
+    @cached_property
+    def text(self) -> str:
+        if (unit := self._project_unit()) is not None:
+            loaded = unit.source
+            if unit.source_unreadable:
+                self._unreadable = True
+                return ""
+            return loaded
+        try:
+            return read_python_source(self.path)
+        except OSError, UnicodeError, SyntaxError:
+            self._unreadable = True
+            return ""
+
+    def loaded_text_if_present(self) -> str | None:
+        loaded = vars(self).get("text")
+        return loaded if isinstance(loaded, str) else None
+
+    def is_readable(self) -> bool:
+        return bool(self.text) or not self._unreadable
+
+    def raw_contains_any(self, tokens: tuple[str, ...]) -> bool:
+        if not tokens:
+            return False
+        if (loaded := self.loaded_text_if_present()) is not None:
+            text = loaded if loaded.isascii() else symbol_prefilter_source(loaded)
+            return any(token in text for token in tokens)
+        if (unit := self._project_unit()) is not None:
+            return ProjectIndexSet.unit_may_contain_any(unit, tokens)
+        try:
+            raw = self.path.read_bytes()
+        except OSError:
+            return False
+        if all(token.isascii() for token in tokens):
+            if any(token.encode("ascii") in raw for token in tokens):
+                return True
+            if raw.isascii():
+                return False
+        normalized = symbol_prefilter_source(raw.decode("utf-8", errors="ignore"))
+        return any(token in normalized for token in tokens)
+
+    def __eq__(self, other: object) -> bool:
+        if self is other:
+            return True
+        if not isinstance(other, NominalSource):
+            return NotImplemented
+        return self.path == other.path and self.text == other.text
+
+    def __hash__(self) -> int:
+        return hash((self.path, self.text))
+
+    def __repr__(self) -> str:
+        return f"NominalSource(path={self.path!r})"
 
     @cached_property
     def constructor_names(self) -> frozenset[str]:
@@ -88,12 +165,19 @@ class NominalSource:
     def _parse_tree(self) -> ast.Module | None:
         if self.parsed is not None:
             return self.parsed
-        if self.project is not None and (existing := parsed_tree(self.project, self.path, self.text)) is not None:
-            return existing
+        if (unit := self._project_unit()) is not None and unit.source == self.text:
+            return unit.tree
         try:
             return ast.parse(self.text, filename=str(self.path))
         except SyntaxError:
             return None
+
+    def _project_unit(self) -> SourceUnit | None:
+        if self._unit_lookup is None:
+            return None
+        with suppress(NeedsSerialSourceError):
+            return self._unit_lookup(self.path)
+        return None
 
     @cached_property
     def imports(self) -> ImportIndex:
@@ -162,18 +246,22 @@ class _DistributionSources:
 
     @cached_property
     def nominal_modules(self) -> frozenset[str]:
-        return frozenset(module for module, source in self._entries if "NewType" in source.text)
+        return frozenset(module for module, source in self._entries if source.raw_contains_any(("NewType",)))
 
     @cached_property
     def paths(self) -> dict[Path, str]:
         return {source.path: module for module, source in self._entries}
+
+    def module_names(self) -> Iterable[str]:
+        return self._modules.keys()
 
     def get(self, module: str) -> NominalSource | None:
         if module not in self._resolved:
             self._resolved[module] = _unique_source(
                 source
                 for source in self._modules.get(module, ())
-                if self._include_generated or not self._generated_paths.is_generated(source.path, source.text)
+                if source.is_readable()
+                and (self._include_generated or not self._generated_paths.is_generated(source.path, source.text))
             )
         return self._resolved[module]
 
@@ -186,7 +274,16 @@ class _DistributionSources:
         return tuple(
             source
             for _, source in self._entries
-            if self._include_generated or not self._generated_paths.is_generated(source.path, source.text)
+            if source.is_readable()
+            and (self._include_generated or not self._generated_paths.is_generated(source.path, source.text))
+        )
+
+    def iter_candidate_entries(self) -> Sequence[tuple[str, NominalSource]]:
+        return self._entries
+
+    def is_valid_declaration(self, source: NominalSource) -> bool:
+        return source.is_readable() and (
+            self._include_generated or not self._generated_paths.is_generated(source.path, source.text)
         )
 
     @cached_property
@@ -195,7 +292,8 @@ class _DistributionSources:
             {
                 module: source
                 for module, source in self._entries
-                if ("Literal" in source.text or ("Enum" in source.text and "enum" in source.text))
+                if source.raw_contains_any(("Literal", "Enum"))
+                and ("Literal" in source.text or ("Enum" in source.text and "enum" in source.text))
                 and self.get(module) is source
             }
         )
@@ -211,6 +309,22 @@ class NominalScope:
         if module not in self._resolved:
             self._resolved[module] = _unique_source(distribution.get(module) for distribution in self._distributions)
         return self._resolved[module]
+
+    def modules_with_prefix(self, prefix: str) -> tuple[str, ...]:
+        dotted = f"{prefix}."
+        found: list[str] = []
+        seen: set[str] = set()
+        for distribution in self._distributions:
+            for module in distribution.module_names():
+                if (module == prefix or module.startswith(dotted)) and module not in seen:
+                    seen.add(module)
+                    found.append(module)
+        return tuple(found)
+
+    def iter_entries(self) -> Iterable[tuple[str, NominalSource, _DistributionSources]]:
+        for distribution in self._distributions:
+            for module, source in distribution.iter_candidate_entries():
+                yield module, source, distribution
 
     def module_for(self, path: Path) -> str | None:
         for distribution in self._distributions:
@@ -466,7 +580,7 @@ class NominalProjectFacts:
         key = (root, include_generated)
         if key not in self._sources:
             if root not in self._entries:
-                self._entries[root] = _source_entries(root, project)
+                self._entries[root] = _source_entries(root, None if project is None else project.unit)
             self._sources[key] = _DistributionSources(
                 self._entries[root], self._generated_paths, include_generated=include_generated
             )
@@ -589,45 +703,94 @@ def _patterns(value: object) -> tuple[str, ...] | None:
     return tuple(item for item in value if isinstance(item, str))
 
 
-def _raise_walk_error(error: OSError) -> Never:
-    raise error
+@dataclass(frozen=True, slots=True)
+class _ScannedDir:
+    matched: tuple[Path, ...]
+    next_dirs: tuple[str, ...]
 
 
 def _files(root: Path, pattern: str, *, distribution_only: bool = False) -> list[Path]:
     found: list[Path] = []
+    has_glob = "*" in pattern or "?" in pattern or "[" in pattern
+    exact = None if has_glob else pattern
+    suffix = pattern[1:] if pattern.startswith("*") and not any(ch in pattern[1:] for ch in "*?[") else None
+    stack: list[tuple[str, bool]] = [(str(root), True)]
+    count = 0
     with suppress(OSError):
-        for count, (directory, directories, filenames) in enumerate(root.walk(on_error=_raise_walk_error)):
+        while stack:
             if count >= _MAX_DIRECTORIES or len(found) >= _MAX_FILES:
                 return []
-            if directory != root and (".git" in directories or ".git" in filenames):
-                directories.clear()
-                continue
-            directories[:] = _child_directories(directory, directories, distribution_only=distribution_only)
-            found.extend(directory / name for name in sorted(filenames) if fnmatch(name, pattern))
+            directory_str, is_root = stack.pop()
+            count += 1
+            scanned = _scan_files_in_dir(
+                directory_str,
+                is_root=is_root,
+                pattern=pattern,
+                exact=exact,
+                suffix=suffix,
+                distribution_only=distribution_only,
+            )
+            found.extend(scanned.matched)
             if len(found) > _MAX_FILES:
                 return []
+            stack.extend((child_path, False) for child_path in scanned.next_dirs)
         return found
     return []
 
 
-def _child_directories(root: Path, directories: Sequence[str], *, distribution_only: bool) -> list[str]:
-    return sorted(
-        name
-        for name in directories
-        if not name.startswith(".")
-        and name not in _SKIP
-        and (not distribution_only or not has_distribution_marker(root / name))
-    )
+def _scan_files_in_dir(
+    directory_str: str,
+    *,
+    is_root: bool,
+    pattern: str,
+    exact: str | None,
+    suffix: str | None,
+    distribution_only: bool,
+) -> _ScannedDir:
+    with os.scandir(directory_str) as it:
+        entries = list(it)
+    if not is_root and any(entry.name == ".git" for entry in entries):
+        return _ScannedDir((), ())
+    child_dirs: list[os.DirEntry[str]] = []
+    matched_files: list[str] = []
+    for entry in entries:
+        name = entry.name
+        if entry.is_dir(follow_symlinks=False):
+            if (
+                not name.startswith(".")
+                and name not in _SKIP
+                and (not distribution_only or not has_distribution_marker(Path(entry.path)))
+            ):
+                child_dirs.append(entry)
+        elif _name_matches_pattern(name, pattern, exact, suffix):
+            matched_files.append(name)
+    matched_files.sort()
+    dir_path = Path(directory_str)
+    child_dirs.sort(key=lambda e: e.name, reverse=True)
+    return _ScannedDir(tuple(dir_path / name for name in matched_files), tuple(child.path for child in child_dirs))
 
 
-def _source_entries(root: Path, project: ProjectIndexSet | None) -> list[tuple[str, NominalSource]]:
+def _name_matches_pattern(name: str, pattern: str, exact: str | None, suffix: str | None) -> bool:
+    if exact is not None:
+        return name == exact
+    if suffix is not None:
+        return name.endswith(suffix)
+    return fnmatch(name, pattern)
+
+
+def _source_entries(
+    root: Path, unit_lookup: Callable[[Path], SourceUnit | None] | None
+) -> list[tuple[str, NominalSource]]:
     sources: list[tuple[str, NominalSource]] = []
     total_bytes = 0
     for path in _files(root, "*.py", distribution_only=True):
         try:
-            size = path.stat().st_size
+            st = path.lstat()
         except OSError:
             continue
+        if path.is_symlink():
+            continue
+        size = st.st_size
         total_bytes += size
         if total_bytes > _MAX_TOTAL_BYTES:
             return []
@@ -636,10 +799,7 @@ def _source_entries(root: Path, project: ProjectIndexSet | None) -> list[tuple[s
         module = _module_name(root, path)
         if not module:
             continue
-        source = _source(path, project)
-        if source is None:
-            continue
-        sources.append((module, source))
+        sources.append((module, NominalSource.lazy(path, unit_lookup=unit_lookup)))
     return sources
 
 
@@ -647,16 +807,6 @@ def _module_name(root: Path, path: Path) -> str | None:
     relative = path.relative_to(root)
     parts = relative.parts[1:] if relative.parts[0] == "src" else relative.parts
     return ".".join(parts[:-1] if parts[-1] == "__init__.py" else (*parts[:-1], path.stem)) or None
-
-
-def _source(path: Path, project: ProjectIndexSet | None) -> NominalSource | None:
-    try:
-        if path.is_symlink():
-            return None
-        text = read_python_source(path)
-    except OSError, UnicodeError, SyntaxError:
-        return None
-    return NominalSource(path, text, project=project)
 
 
 def _is_mapping(value: object) -> TypeGuard[dict[object, object]]:

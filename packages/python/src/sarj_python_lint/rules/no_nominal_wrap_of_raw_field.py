@@ -163,12 +163,19 @@ class NoNominalWrapOfRawField(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.generated or (tree := context.tree) is None:
             return []
+        candidate_calls = [
+            call
+            for call in context.nodes(ast.Call)
+            if not call.keywords and len(call.args) == 1 and isinstance(call.args[0], ast.Name | ast.Attribute)
+        ]
+        if not candidate_calls:
+            return []
         bindings = _NominalBindings(context, tree)
         sources = _AnnotatedSources(context, bindings)
         sources.sliced_list_rows = True
         nominal = bindings.might_call_constructor()
         findings: list[Diagnostic] = []
-        for call in context.nodes(ast.Call):
+        for call in candidate_calls:
             match call:
                 case ast.Call(args=[ast.Name() as item], keywords=[]) if nominal:
                     finding = self._list_wrap(call, item, bindings, sources)

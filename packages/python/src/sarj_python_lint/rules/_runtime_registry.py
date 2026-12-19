@@ -22,7 +22,10 @@ from sarj_python_lint.rule_metadata import RuleDescriptor, is_alias_tuple, load_
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, ItemsView, Iterator, KeysView, ValuesView
+    from collections.abc import Callable, ItemsView, Iterator, KeysView, Sequence, ValuesView
+    from types import ModuleType
+
+    from sarj_rule_contracts import RuleId
 
 
 _union: Callable[[object, object], object] = _operator_union  # pyright: ignore[reportUnknownVariableType] -- operator.or_ accepts arbitrary operands and returns the reflected operation's arbitrary result.
@@ -116,6 +119,7 @@ class _RegistryState:
         self.observations: dict[str, _Observation | None] = {}
         self.complete: dict[bool, dict[str, type[Rule]]] = {}
         self.external_modules: set[str] = set()
+        self._internal_modules: set[str] = set()
         self.bootstrap = False
 
     def entries(self) -> _Catalog:
@@ -142,9 +146,13 @@ class _RegistryState:
         cached = self.classes.get(entry.rule_id)
         if cached is not None:
             return cached
-        if entry.module in sys.modules:
+        if entry.module in sys.modules and entry.module not in self._internal_modules:
             self.external_modules.add(entry.module)
+        before_rules = {name for name in sys.modules if name.startswith("sarj_python_lint.rules.")}
         module = import_module(entry.module)
+        self._internal_modules.update(
+            name for name in sys.modules if name.startswith("sarj_python_lint.rules.") and name not in before_rules
+        )
         value: object = getattr(  # sarj-noqa: SARJ557 -- Validate dynamically imported plugin classes and optional native constructor metadata.
             module, entry.class_name, None
         )
@@ -194,32 +202,32 @@ class _RegistryState:
         if self.bootstrap or self.external_modules:
             return None
         entries = self.entries().descriptors
-        for entry in entries:
-            module = sys.modules.get(entry.module)
-            rule = self.classes.get(entry.rule_id)
-            if module is None and rule is None:
-                continue
-            observed = self.observations.get(entry.rule_id)
-            if (
-                module is None
-                or rule is None
-                or observed is None
-                or getattr(  # sarj-noqa: SARJ557 -- Validate dynamically imported plugin classes and optional native constructor metadata.
-                    module, entry.class_name, None
-                )
-                is not rule
-            ):
-                return None
-            if (
-                observed.code != entry.code
-                or observed.description != entry.description
-                or observed.aliases != entry.aliases
-            ):
-                return None
-            current = _observe(rule)
-            if current is None or current.documentation is not observed.documentation or current != observed:
-                return None
+        if not all(self._entry_is_canonical(entry) for entry in entries):
+            return None
         return {alias: entry.rule_id for entry in entries for alias in entry.aliases}
+
+    def _entry_is_canonical(self, entry: RuleDescriptor) -> bool:
+        module = sys.modules.get(entry.module)
+        rule = self.classes.get(entry.rule_id)
+        if module is None and rule is None:
+            return True
+        if module is not None and rule is None and entry.module in self._internal_modules:
+            return _internal_module_matches(module, entry)
+        observed = self.observations.get(entry.rule_id)
+        if (
+            module is None
+            or rule is None
+            or observed is None
+            or getattr(  # sarj-noqa: SARJ557 -- Validate dynamically imported plugin classes and optional native constructor metadata.
+                module, entry.class_name, None
+            )
+            is not rule
+        ):
+            return False
+        if not _observation_matches(observed, entry):
+            return False
+        current = _observe(rule)
+        return current is not None and current.documentation is observed.documentation and current == observed
 
 
 @final
@@ -292,3 +300,32 @@ DEFAULT_REGISTRY: MappingProxyType[str, type[Rule]] = MappingProxyType(_RuleMapp
 
 def canonical_aliases(registry: Mapping[str, type[Rule]]) -> dict[str, str] | None:
     return _STATE.aliases() if registry is REGISTRY else None
+
+
+def can_prefilter_rules(registry: Mapping[str, type[Rule]]) -> bool:
+    return registry is REGISTRY and _STATE.aliases() is not None
+
+
+def canonical_rule_codes(registry: Mapping[str, type[Rule]], rule_ids: Sequence[RuleId]) -> frozenset[str] | None:
+    if registry is not REGISTRY or _STATE.aliases() is None:
+        return None
+    by_id = _STATE.entries().by_id
+    if not all(rid in by_id for rid in rule_ids):
+        return None
+    return frozenset(by_id[rid].code for rid in rule_ids)
+
+
+def _internal_module_matches(module: ModuleType, entry: RuleDescriptor) -> bool:
+    value: object = getattr(  # sarj-noqa: SARJ557 -- Validate dynamically imported plugin classes and optional native constructor metadata.
+        module, entry.class_name, None
+    )
+    if not isinstance(value, type) or not issubclass(value, Rule):
+        return False
+    observed = _observe(value)
+    return observed is not None and _observation_matches(observed, entry)
+
+
+def _observation_matches(observed: _Observation, entry: RuleDescriptor) -> bool:
+    return (
+        observed.code == entry.code and observed.description == entry.description and observed.aliases == entry.aliases
+    )

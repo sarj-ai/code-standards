@@ -21,6 +21,8 @@ class AnalysisSession:
     def __init__(self, *, source_inputs: PreparedSourceInputs | None = None) -> None:
         self.project: ProjectIndexSet | None = None
         self.source_inputs = source_inputs
+        self.lazy_project_sources = source_inputs is None
+        self.judged_rule_codes: frozenset[str] = frozenset()
         self.first_party = FirstPartyFacts()
         self.fastapi_access = FastapiAccessFacts()
         self.local_source = (

@@ -189,6 +189,13 @@ class PreferNominalRouteParameter(ProjectRule):
             or is_test_path(context.path)
         ):
             return []
+        routes = [
+            function
+            for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+            if any(_route_decorator(decorator) for decorator in function.decorator_list)
+        ]
+        if not routes:
+            return []
         bindings = _NominalBindings(context, tree)
         if not bindings.might_call_constructor():
             return []
@@ -197,8 +204,7 @@ class PreferNominalRouteParameter(ProjectRule):
             return []
         found = [
             wrapped
-            for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
-            if any(_route_decorator(decorator) for decorator in function.decorator_list)
+            for function in routes
             for parameter in _client_parameters(function.args)
             if (wrapped := _wrapped(context, contracts, bindings, function, parameter)) is not None
         ]

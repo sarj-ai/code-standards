@@ -196,7 +196,13 @@ def _nested_ownership_index(contracts: DeclaredContracts) -> dict[tuple[Path, st
     ownership: dict[tuple[Path, str], set[str]] = defaultdict(set)
     for source in contracts.project.source_snapshot().units:
         unit = contracts.project.unit(source.key)
-        if unit is None or unit.tree is None or is_test_path(unit.path) or is_generated(unit.path, unit.source):
+        if (
+            unit is None
+            or is_test_path(unit.path)
+            or "class" not in unit.source
+            or unit.tree is None
+            or is_generated(unit.path, unit.source)
+        ):
             continue
         context = PythonFileContext(unit.path, unit.source)
         context.session.project = contracts.project

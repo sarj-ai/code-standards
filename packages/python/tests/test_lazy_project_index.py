@@ -194,3 +194,84 @@ def test_lazy_project_rules_preserve_diagnostics_on_staged_file(tmp_path: Path) 
     diags = analyze(["no-duplicate-record-class"], [tmp_path / "app/b.py"])
     assert len(diags) == 1
     assert diags[0].code == "SARJ793"
+
+
+def test_project_index_build_loads_unrelated_sources_lazily(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {
+            "app/__init__.py": "",
+            "app/focus.py": "import os\ndef run(x: int) -> int:\n    return x + len(os.sep)\n",
+            "app/unrelated.py": "class Unrelated:\n    value: int = 1\n",
+            "tests/test_unrelated.py": "def test_ok() -> None:\n    assert True\n",
+        },
+    )
+    focus = tmp_path / "app/focus.py"
+    project = ProjectIndexSet.build([focus], {focus: focus.read_text(encoding="utf-8")})
+
+    focus_unit = project.unit(focus)
+    unrelated_unit = project.unit(tmp_path / "app/unrelated.py")
+    test_unit = project.unit(tmp_path / "tests/test_unrelated.py")
+    assert focus_unit is not None
+    assert focus_unit.loaded_source_if_present() is not None
+    assert unrelated_unit is not None
+    assert unrelated_unit.loaded_source_if_present() is None
+    assert test_unit is not None
+    assert test_unit.loaded_source_if_present() is None
+
+    restored = ProjectIndexSet.from_source_snapshot(project.source_snapshot())
+    restored_unrelated = restored.unit(tmp_path / "app/unrelated.py")
+    assert restored_unrelated is not None
+    assert restored_unrelated.loaded_source_if_present() is None
+    assert "class Unrelated" in restored_unrelated.source
+
+
+def test_scoped_subclass_and_consumer_queries_skip_unrelated_units(tmp_path: Path) -> None:
+    files: dict[str, str] = {
+        "app/__init__.py": "",
+        "app/base.py": "class BaseService:\n    pass\n\nclass LeafService:\n    pass\n",
+        "app/alias.py": "from app.base import BaseService as AliasedBase\n",
+        "app/sub.py": "from app.alias import AliasedBase\nclass ChildService(AliasedBase):\n    pass\n",
+        "app/consumer.py": "from app.base import LeafService\nclass Handler:\n    def __init__(self, svc: LeafService) -> None:\n        self.svc = svc\n",
+    }
+    for idx in range(40):
+        files[f"app/noise_{idx:02d}.py"] = (
+            f"class Noise{idx:02d}:\n    def __init__(self, x: int) -> None:\n        self.x = x\n"
+        )
+    _write_project(tmp_path, files)
+    base_path = tmp_path / "app/base.py"
+    project = ProjectIndexSet.build([base_path], {base_path: base_path.read_text(encoding="utf-8")})
+    base_unit = project.unit(base_path)
+    assert base_unit is not None
+
+    assert project.may_be_subclassed(base_unit, "BaseService") is True
+    assert project.may_be_subclassed(base_unit, "LeafService") is False
+    consumers = project.constructor_consumers(base_unit, "LeafService")
+    assert consumers == frozenset({((tmp_path / "app/consumer.py").resolve(), "Handler")})
+
+    noise_unit = project.unit(tmp_path / "app/noise_00.py")
+    assert noise_unit is not None
+    assert noise_unit.parsed_tree_if_loaded() is None
+    assert noise_unit.loaded_source_if_present() is None
+
+
+def test_lazy_nominal_project_facts_skips_unimported_distribution_files(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {
+            "app/__init__.py": "",
+            "app/ids.py": "from typing import NewType\nUserId = NewType('UserId', str)\n",
+            "app/focus.py": "def greet(name: str) -> str:\n    return name.upper()\n",
+            "app/unrelated.py": "VALUE = 42\n",
+        },
+    )
+    focus = tmp_path / "app/focus.py"
+    source = focus.read_text(encoding="utf-8")
+    session = AnalysisSession()
+    session.project = ProjectIndexSet.build([focus], {focus: source})
+    scope = session.nominal_project.scope(focus, session.first_party, project=session.project)
+
+    unrelated_entry = next(src for _, src, _ in scope.iter_entries() if src.path.name == "unrelated.py")
+    assert unrelated_entry.loaded_text_if_present() is None
+    assert scope.get("app.ids") is not None
+    assert unrelated_entry.loaded_text_if_present() is None

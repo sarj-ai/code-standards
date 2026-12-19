@@ -204,7 +204,7 @@ def _project_protocols_for_name(project: ProjectIndexSet, name: str) -> Mapping[
 def _protocol_unit_matches(
     unit: SourceUnit, name: str, class_pattern: re.Pattern[str] | None, project: ProjectIndexSet
 ) -> bool:
-    if unit.module is None or "class" not in unit.source or _test_module(unit.path):
+    if unit.module is None or _test_module(unit.path) or "class" not in unit.source:
         return False
     text = unit.prefilter_text
     if "Protocol" not in text or name not in text:

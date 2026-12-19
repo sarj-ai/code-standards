@@ -188,24 +188,26 @@ class NoLiteralFlagArgument(ProjectRule):
             trees = (
                 unit_tree
                 for unit in project.source_units
-                if "=" in unit.source
-                and unit.path.suffix != ".pyi"
+                if unit.path.suffix != ".pyi"
                 and not is_test_path(unit.path)
                 and not is_test_support_path(unit.path)
+                and "=" in unit.source
                 and not project.is_generated_unit(unit)
                 and (unit_tree := unit.tree) is not None
             )
             index.literal = _literal_keywords(trees)
             index.complete = True
             return index.literal
-        pattern = re.compile(rf"\b(?:{'|'.join(re.escape(name) for name in sorted(missing))})\s*\(")
+        missing_tuple = tuple(sorted(missing))
+        pattern = re.compile(rf"\b(?:{'|'.join(re.escape(name) for name in missing_tuple)})\s*\(")
         trees = (
             unit_tree
             for unit in project.source_units
-            if "=" in unit.source
-            and unit.path.suffix != ".pyi"
+            if unit.path.suffix != ".pyi"
             and not is_test_path(unit.path)
             and not is_test_support_path(unit.path)
+            and project.unit_may_contain_all(unit, ("=",))
+            and project.unit_may_contain_any(unit, missing_tuple)
             and pattern.search(unit.prefilter_text) is not None
             and not project.is_generated_unit(unit)
             and (unit_tree := unit.tree) is not None

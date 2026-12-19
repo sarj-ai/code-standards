@@ -105,8 +105,11 @@ class _Index:
     ) -> tuple[_Helper, ...]:
         fingerprint = _fingerprint(function)
         matches: list[_Helper] = []
+        raw_tokens = ("def", *anchors.tokens)
         for unit in self.production_units:
-            if not anchors.matches(unit.prefilter_text):
+            if not self.project.unit_may_contain_all(unit, raw_tokens):
+                continue
+            if not anchors.matches(unit.prefilter_text) or self.project.is_generated_unit(unit):
                 continue
             shaped = self._unit_shaped(unit)
             if not shaped:
@@ -133,6 +136,8 @@ class _Index:
             return
         shaped_map: dict[tuple[str, ...], list[_Candidate]] = {}
         for unit in self.production_units:
+            if not self.project.unit_may_contain_all(unit, ("def",)) or self.project.is_generated_unit(unit):
+                continue
             shaped = self._unit_shaped(unit)
             if not shaped:
                 continue
@@ -244,11 +249,7 @@ class DuplicateModuleHelper(ProjectRule):
         production_units = tuple(
             unit
             for unit in project.source_units
-            if "def" in unit.source
-            and unit.path.suffix != ".pyi"
-            and not is_test_path(unit.path)
-            and not is_test_support_path(unit.path)
-            and not project.is_generated_unit(unit)
+            if unit.path.suffix != ".pyi" and not is_test_path(unit.path) and not is_test_support_path(unit.path)
         )
         self._index = _Index(project, production_units)
         return self._index

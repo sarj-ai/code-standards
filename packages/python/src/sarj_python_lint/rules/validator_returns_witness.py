@@ -104,12 +104,22 @@ class _ValidatorSpec:
 @dataclass(slots=True)
 class _ValidatorCatalog:
     project: ProjectIndexSet
-    class_units: tuple[SourceUnit, ...]
+    _class_units: tuple[SourceUnit, ...] | None
     module_units_loaded: set[str]
     module_functions: dict[tuple[str, str], _ValidatorSpec]
     method_specs: dict[str, _ValidatorSpec | None]
     scanned_methods: set[str]
     complete_methods: Mapping[str, _ValidatorSpec] | None = None
+
+    @property
+    def class_units(self) -> tuple[SourceUnit, ...]:
+        if self._class_units is None:
+            self._class_units = tuple(
+                unit
+                for unit in self.project.source_units
+                if not is_test_path(unit.path) and not is_test_support_path(unit.path)
+            )
+        return self._class_units
 
     def module_function(self, module: str, name: str) -> _ValidatorSpec | None:
         if module not in self.module_units_loaded:
@@ -144,7 +154,7 @@ class _ValidatorCatalog:
         if len(self.scanned_methods) >= _FULL_METHOD_SCAN_THRESHOLD:
             self.complete_methods = _build_method_specs(self.class_units)
             return self.complete_methods.get(name)
-        if (matching_units := _matching_method_units(self.class_units, name)) is None:
+        if (matching_units := _matching_method_units(self.project, self.class_units, name)) is None:
             self.method_specs[name] = None
             return None
         self.scanned_methods.add(name)
@@ -153,14 +163,26 @@ class _ValidatorCatalog:
         return sole
 
 
-def _matching_method_units(class_units: Sequence[SourceUnit], name: str) -> list[SourceUnit] | None:
+def _matching_method_units(
+    project: ProjectIndexSet, class_units: Sequence[SourceUnit], name: str
+) -> list[SourceUnit] | None:
     def_pattern = re.compile(rf"\bdef\s+{re.escape(name)}\s*\(") if name.isascii() else None
+    def_bytes_pattern = re.compile(rf"\bdef\s+{re.escape(name)}\s*\(".encode("ascii")) if name.isascii() else None
     is_named_validator = (
         _NONE_VALIDATOR_NAME.match(name) is not None or _PREDICATE_VALIDATOR_NAME.match(name) is not None
     )
     matching_units: list[SourceUnit] = []
     has_possible_validator = False
+    tokens = ("class", "def", name)
     for unit in class_units:
+        if not project.unit_may_contain_all(unit, tokens):
+            continue
+        if (
+            def_bytes_pattern is not None
+            and def_pattern is not None
+            and not project.unit_may_match_regex(unit, def_bytes_pattern, def_pattern)
+        ):
+            continue
         text = unit.prefilter_text
         if name not in text or (def_pattern is not None and def_pattern.search(text) is None):
             continue
@@ -290,15 +312,7 @@ class ValidatorReturnsWitness(ProjectRule):
                 return cached
             case _:
                 pass
-        class_units = tuple(
-            unit
-            for unit in project.source_units
-            if "class" in unit.source
-            and "def" in unit.source
-            and not is_test_path(unit.path)
-            and not is_test_support_path(unit.path)
-        )
-        catalog = _ValidatorCatalog(project, class_units, set(), {}, {}, set())
+        catalog = _ValidatorCatalog(project, None, set(), {}, {}, set())
         self._cached_catalog = (key, catalog)
         return catalog
 
@@ -306,7 +320,7 @@ class ValidatorReturnsWitness(ProjectRule):
 def _build_method_specs(class_units: Sequence[SourceUnit]) -> Mapping[str, _ValidatorSpec]:
     method_verdicts: dict[str, set[_ValidatorSpec | None]] = {}
     for unit in class_units:
-        if unit.tree is None:
+        if not ProjectIndexSet.unit_may_contain_all(unit, ("class", "def")) or unit.tree is None:
             continue
         for node in unit.tree.body:
             if isinstance(node, ast.ClassDef):
