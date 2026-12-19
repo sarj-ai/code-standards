@@ -6321,6 +6321,14 @@
       "state": "pending",
       "evidence": "Unit tests and executable documentation examples pass. A consumer web app had 27 template-literal className values joining whole class tokens and 3 identical-branch class ternaries (30 findings, 30 true positives); after the consumer cleanup the fixed files report none. Fragment interpolations such as bg-${tone}, non-class attributes and differing ternary branches stay silent. Known false negative: files under an integration/ directory are treated as tests by the shared path gate.",
       "outcome": "Ship at WARNING without autofix. Eligible for promotion after a clean warning release."
+    },
+    {
+      "task": "rule-audit/python/no-quadratic-lookup-in-loop",
+      "family": "python",
+      "ruleId": "no-quadratic-lookup-in-loop",
+      "state": "pending",
+      "evidence": "Seeded from consumer fixes that replaced repeated list scans in loops with a set, Counter or dict.fromkeys. Consumer head: 14 findings in about 3,600 Python modules, 14 true positives after exempting iteration over module-level literal constants of at most eight items (one false positive before). Parameters, attributes, literal displays, small literal iterations, rebinding loops and exiting lookups stay silent.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     }
   ]
 }

@@ -107,6 +107,7 @@ from sarj_python_lint.rules.no_presence_mirror_flag import NoPresenceMirrorFlag
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import (
     NoPsycopgExecutionOutsideInjectedOwner,
 )
+from sarj_python_lint.rules.no_quadratic_lookup_in_loop import NoQuadraticLookupInLoop
 from sarj_python_lint.rules.no_random_uuid_in_sql import NoRandomUuidInSql
 from sarj_python_lint.rules.no_raw_connection_in_tests import NoRawConnectionInTests
 from sarj_python_lint.rules.no_raw_source_text_test_oracle import NoRawSourceTextTestOracle
@@ -462,6 +463,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoQuadraticLookupInLoop.id: NoQuadraticLookupInLoop,
         RequireFiniteTimedeltaInput.id: RequireFiniteTimedeltaInput,
         NoGuardedFlagPair.id: NoGuardedFlagPair,
         NoStringifiedNominalId.id: NoStringifiedNominalId,

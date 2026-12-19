@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-quadratic-lookup-in-loop"),
+        module="sarj_python_lint.rules.no_quadratic_lookup_in_loop",
+        class_name="NoQuadraticLookupInLoop",
+        code="SARJ657",
+        description="Hoist repeated list or tuple lookups out of loops into a set or dict.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("require-finite-timedelta-input"),
         module="sarj_python_lint.rules.require_finite_timedelta_input",
         class_name="RequireFiniteTimedeltaInput",

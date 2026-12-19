@@ -541,5 +541,6 @@
   "SARJ790": "no-erased-nominal-return",
   "SARJ775": "no-stringified-nominal-id",
   "SARJ739": "no-guarded-flag-pair",
-  "SARJ792": "require-finite-timedelta-input"
+  "SARJ792": "require-finite-timedelta-input",
+  "SARJ657": "no-quadratic-lookup-in-loop"
 }
