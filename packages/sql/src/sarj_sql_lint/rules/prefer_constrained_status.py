@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from itertools import chain, combinations, islice, product
 import re
 from typing import TYPE_CHECKING, final, override
@@ -358,19 +359,23 @@ def _check_components(checks: tuple[exp.Expr, ...]) -> Iterator[tuple[frozenset[
 def _connected_checks(
     checks: tuple[exp.Expr, ...], referenced: Sequence[frozenset[str]]
 ) -> Iterator[tuple[frozenset[str], tuple[exp.Expr, ...]]]:
-    pending = [(names, (check,)) for check, names in zip(checks, referenced, strict=True) if names]
+    pending = deque((names, (check,)) for check, names in zip(checks, referenced, strict=True) if names)
     while pending:
-        names, guards = pending.pop(0)
-        while True:
-            for index, (other, related) in enumerate(pending):
+        names, guards = pending.popleft()
+        changed = True
+        while changed:
+            changed = False
+            remaining: deque[tuple[frozenset[str], tuple[exp.Expr, ...]]] = deque()
+            while pending:
+                other, related = pending.popleft()
                 if names & other:
                     names |= other
                     guards += related
-                    pending.pop(index)
-                    break
-            else:
-                yield names, guards
-                break
+                    changed = True
+                else:
+                    remaining.append((other, related))
+            pending = remaining
+        yield names, guards
 
 
 def _accepted_states(checks: tuple[exp.Expr, ...], names: tuple[str, ...]) -> frozenset[tuple[bool, ...]] | None:

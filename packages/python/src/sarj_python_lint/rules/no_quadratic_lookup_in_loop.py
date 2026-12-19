@@ -51,6 +51,37 @@ def tagged(names: list[str]) -> list[str]:
     known = [name.lower() for name in names]
     return [tag for tag in ("a", "b") if tag in known]
 """
+_POP_ZERO_EXAMPLE = """\
+def drain(items: list[str]) -> list[str]:
+    queue = list(items)
+    out: list[str] = []
+    while queue:
+        out.append(queue.pop(0))
+    return out
+"""
+_DEQUE_POPLEFT_EXAMPLE = """\
+from collections import deque
+
+
+def drain(items: list[str]) -> list[str]:
+    queue = deque(items)
+    out: list[str] = []
+    while queue:
+        out.append(queue.popleft())
+    return out
+"""
+_REMOVE_EXAMPLE = """\
+def without(items: list[str], drop: list[str]) -> list[str]:
+    remaining = list(items)
+    for item in drop:
+        remaining.remove(item)
+    return remaining
+"""
+_REMOVE_GOOD_EXAMPLE = """\
+def without(items: list[str], drop: list[str]) -> list[str]:
+    drop_set = frozenset(drop)
+    return [item for item in items if item not in drop_set]
+"""
 
 
 @final
@@ -61,22 +92,23 @@ class NoQuadraticLookupInLoop(Rule):
         default_level=Severity.ERROR,
         summary="Hoist repeated list or tuple lookups out of loops into a set or dict.",
         rationale=(
-            "`x in items`, `items.index(x)` and `items.count(x)` scan a list or tuple linearly. Inside a loop or "
-            "comprehension over another collection that scan runs on every iteration, turning a join, filter or "
-            "duplicate check into O(n*m) work."
+            "`x in items`, `items.index(x)`, `items.count(x)`, `items.remove(x)` and `items.pop(0)` scan or shift "
+            "a list or tuple linearly. Inside a loop or comprehension over another collection that work runs on "
+            "every iteration, turning a join, filter, worklist drain or duplicate check into O(n*m) or O(n^2) work."
         ),
         remediation=(
-            "Build a `set`/`frozenset` once for membership, a `dict` index for positions or keyed lookups, or a "
-            "`collections.Counter` for counts, before the loop; `dict.fromkeys()` keeps first-seen order."
+            "Build a `set`/`frozenset` once for membership, a `dict` index for positions or keyed lookups, a "
+            "`collections.Counter` for counts, `collections.deque.popleft()` for FIFO draining, or a single-pass "
+            "comprehension/filter instead of repeated `.remove()`; `dict.fromkeys()` keeps first-seen order."
         ),
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
                 "The container must be a local name whose every binding in the enclosing function is a list "
-                "comprehension, a `list()`/`tuple()`/`sorted()` call, a display with a starred element, or an "
-                "empty list grown with `append`/`extend`/`insert`/`+=`. Parameters, attributes, globals and "
-                "literal displays are bounded or unknown and are not reported."
+                "comprehension, a `list()`/`tuple()`/`sorted()` call, a display with a starred element, or a "
+                "list literal grown with `append`/`extend`/`insert`/`+=`. Parameters, attributes, globals and "
+                "non-grown literal displays are bounded or unknown and are not reported."
             ),
             (
                 "Loops and comprehensions whose every iteration source is a literal display or `range()` of at most "
@@ -118,6 +150,38 @@ class NoQuadraticLookupInLoop(Rule):
                 expected_count=0,
                 scenario="count",
             ),
+            "pop-zero-in-while-loop": RuleExample(
+                title="Popping index 0 from a list inside a loop shifts every remaining element",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/queue.py": _POP_ZERO_EXAMPLE},
+                focus_path="app/queue.py",
+                expected_count=1,
+                scenario="pop-zero",
+            ),
+            "deque-popleft-in-while-loop": RuleExample(
+                title="A deque drains from the left in constant time",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/queue.py": _DEQUE_POPLEFT_EXAMPLE},
+                focus_path="app/queue.py",
+                expected_count=0,
+                scenario="pop-zero",
+            ),
+            "remove-in-loop": RuleExample(
+                title="Calling list.remove inside a loop scans and shifts the list on every iteration",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/filter.py": _REMOVE_EXAMPLE},
+                focus_path="app/filter.py",
+                expected_count=1,
+                scenario="remove",
+            ),
+            "filter-with-set-instead-of-remove": RuleExample(
+                title="Filtering once against a set removes matching items in linear time",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/filter.py": _REMOVE_GOOD_EXAMPLE},
+                focus_path="app/filter.py",
+                expected_count=0,
+                scenario="remove",
+            ),
         },
     )
     description = documentation.summary
@@ -130,7 +194,7 @@ class NoQuadraticLookupInLoop(Rule):
             or context.generated
             or is_test_path(context.path)
             or is_test_support_path(context.path)
-            or not any(token in context.source for token in (" in ", ".index(", ".count("))
+            or not any(token in context.source for token in (" in ", ".index(", ".count(", ".pop(", ".remove("))
         ):
             return []
         names = RuntimeNames(context)
@@ -210,13 +274,31 @@ class _FunctionScan:
                             f"`in` scans the sequence `{ast.unparse(container)}` on every iteration; "
                             "build a set (or frozenset) once before the loop."
                         )
-            case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=[_]) if (
+            case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=[_], keywords=[]) if (
                 method in _SCAN_METHODS and self._scanned(receiver, loops)
             ):
                 remedy = "a `collections.Counter`" if method == "count" else "a dict index"
                 return node, (
                     f"`{ast.unparse(receiver)}.{method}()` scans the whole sequence on every iteration; "
                     f"build {remedy} once before the loop."
+                )
+            case ast.Call(
+                func=ast.Attribute(value=receiver, attr="pop"),
+                args=[ast.Constant(value=int() as index)],
+                keywords=[],
+            ) if not isinstance(index, bool) and index == 0 and self._scanned(receiver, loops):
+                return node, (
+                    f"`{ast.unparse(receiver)}.pop(0)` shifts the whole list on every iteration; "
+                    "use `collections.deque` and `popleft()` instead."
+                )
+            case ast.Call(
+                func=ast.Attribute(value=receiver, attr="remove"),
+                args=[_],
+                keywords=[],
+            ) if self._scanned(receiver, loops):
+                return node, (
+                    f"`{ast.unparse(receiver)}.remove()` scans and shifts the whole list on every iteration; "
+                    "filter into a new list or use a set instead."
                 )
             case _:
                 pass
@@ -257,9 +339,11 @@ def _proven_sequences(function: _Function, names: RuntimeNames) -> frozenset[str
                 ast.Assign(targets=[ast.Name(id=name)], value=value)
                 | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
             ):
-                fresh = isinstance(value, ast.List) and not value.elts
-                (proven if fresh or _unbounded_sequence(value, names) else disproven).add(name)
-                empty.update([name] if fresh else ())
+                unbounded = _unbounded_sequence(value, names)
+                literal_list = isinstance(value, ast.List) and not unbounded
+                (proven if unbounded or literal_list else disproven).add(name)
+                if literal_list:
+                    empty.add(name)
             case ast.AugAssign(target=ast.Name(id=name), op=ast.Add()):
                 grown.add(name)
             case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=method)) if method in _GROWTH_METHODS:

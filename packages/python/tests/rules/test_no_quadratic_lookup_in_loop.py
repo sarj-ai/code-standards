@@ -124,3 +124,51 @@ def test_reports_iteration_over_rebound_module_name() -> None:
 
 def test_ignores_tests() -> None:
     assert _check("ids = list(rows)\nreturn [i for i in items if i in ids]", "tests/test_lookups.py") == []
+
+
+@pytest.mark.parametrize(
+    ("body", "line", "needle"),
+    [
+        ("queue = list(rows)\nwhile queue:\n    use(queue.pop(0))", 4, "popleft()"),
+        ("queue = [rows]\nwhile queue:\n    node = queue.pop(0)\n    queue.extend(node)", 4, "popleft()"),
+        ("remaining = list(rows)\nfor item in items:\n    remaining.remove(item)", 4, "remove()"),
+        ("remaining = []\nremaining.extend(rows)\nfor item in items:\n    remaining.remove(item)", 5, "remove()"),
+    ],
+    ids=[
+        "pop-zero-from-list-call",
+        "pop-zero-from-grown-literal-bfs",
+        "remove-from-list-call",
+        "remove-from-grown-list",
+    ],
+)
+def test_reports_pop_zero_and_remove_in_loop(body: str, line: int, needle: str) -> None:
+    [finding] = _check(body)
+    assert (finding.line, finding.code, finding.severity) == (line, "SARJ657", Severity.ERROR)
+    assert needle in finding.message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "queue = list(rows)\nwhile queue:\n    use(queue.pop())",
+        "queue = list(rows)\nwhile queue:\n    use(queue.pop(-1))",
+        "queue = list(rows)\nfor i in items:\n    use(queue.pop(i))",
+        "queue = list(rows)\nuse(queue.pop(0))",
+        "for item in items:\n    rows.remove(item)",
+        "for item in items:\n    rows.pop(0)",
+        "queue = [1, 2]\nwhile queue:\n    use(queue.pop(0))",
+        "queue = list(rows)\nwhile queue:\n    use(queue.pop(False))",
+    ],
+    ids=[
+        "pop-tail-stack",
+        "pop-negative-one",
+        "pop-dynamic-index",
+        "pop-zero-outside-loop",
+        "remove-on-parameter",
+        "pop-zero-on-parameter",
+        "never-grown-small-literal",
+        "pop-bool-not-int-zero",
+    ],
+)
+def test_ignores_safe_pop_and_unproven_remove(body: str) -> None:
+    assert _check(body) == []
