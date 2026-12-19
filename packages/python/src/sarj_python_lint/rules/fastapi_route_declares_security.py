@@ -217,7 +217,14 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
         ):
             return []
         functions = context.nodes(*_FUNCTIONS)
-        if not any(context.fastapi.routes(function) for function in functions):
+        if not any(
+            not route.has_unpack
+            and not route.inherited_has_unpack
+            and _served(route)
+            and route.method in _STATE_CHANGING_METHODS
+            for function in functions
+            for route in context.fastapi.routes(function)
+        ):
             return []
         graph = context.session.fastapi_access.for_context(context)
         findings: list[Diagnostic] = []

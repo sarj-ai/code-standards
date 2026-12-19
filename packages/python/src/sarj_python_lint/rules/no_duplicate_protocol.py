@@ -194,24 +194,35 @@ def _protocol_modules(project: ProjectIndexSet, name: str, key: str) -> tuple[st
 
 def _project_protocols_for_name(project: ProjectIndexSet, name: str) -> Mapping[str, tuple[str, ...]]:
     class_pattern = re.compile(rf"^[ \t]*class[ \t]+{re.escape(name)}\b", re.MULTILINE) if name.isascii() else None
+    class_bytes_pattern = (
+        re.compile(rf"^[ \t]*class[ \t]+{re.escape(name)}\b".encode("ascii"), re.MULTILINE) if name.isascii() else None
+    )
     grouped: dict[str, set[str]] = {}
     for unit in project.source_units:
-        if _protocol_unit_matches(unit, name, class_pattern, project):
+        if _protocol_unit_matches(unit, name, class_bytes_pattern, class_pattern, project):
             _collect_unit_protocols(unit, grouped, name=name)
     return {key: tuple(sorted(modules)) for key, modules in grouped.items() if len(modules) > 1}
 
 
 def _protocol_unit_matches(
-    unit: SourceUnit, name: str, class_pattern: re.Pattern[str] | None, project: ProjectIndexSet
+    unit: SourceUnit,
+    name: str,
+    class_bytes_pattern: re.Pattern[bytes] | None,
+    class_pattern: re.Pattern[str] | None,
+    project: ProjectIndexSet,
 ) -> bool:
-    if unit.module is None or _test_module(unit.path) or "class" not in unit.source:
+    if (
+        unit.module is None
+        or _test_module(unit.path)
+        or not project.unit_may_contain_all(unit, (name, "Protocol", "class"))
+    ):
         return False
-    text = unit.prefilter_text
-    if "Protocol" not in text or name not in text:
-        return False
-    if class_pattern is not None and class_pattern.search(text) is None:
-        return False
-    return not project.is_generated_unit(unit)
+    matches_class = (
+        class_bytes_pattern is None
+        or class_pattern is None
+        or project.unit_may_match_regex(unit, class_bytes_pattern, class_pattern)
+    )
+    return matches_class and not project.is_generated_unit(unit)
 
 
 def _collect_unit_protocols(unit: SourceUnit, grouped: dict[str, set[str]], *, name: str | None = None) -> None:
@@ -235,8 +246,8 @@ def _project_protocols(project: ProjectIndexSet) -> Mapping[str, tuple[str, ...]
     for unit in project.source_units:
         if (
             unit.module is None
-            or "Protocol" not in unit.prefilter_text
             or _test_module(unit.path)
+            or not project.unit_may_contain_all(unit, ("Protocol", "class"))
             or project.is_generated_unit(unit)
         ):
             continue

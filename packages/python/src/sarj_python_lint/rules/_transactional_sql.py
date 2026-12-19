@@ -12,13 +12,13 @@ from sarj_python_lint.rules._sql import sql_string_value
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Iterable, Iterator
 
     from sqlglot import exp
     from sqlglot.tokenizer_core import Token, TokenType
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._nominal_project import NominalSource
+    from sarj_python_lint.rules._nominal_project import NominalScope, NominalSource
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
@@ -511,10 +511,10 @@ def _has_analytical_wrapper(context: PythonFileContext) -> bool:
         qualified.update(_annotation_references(declaration.annotation, context))
     if not qualified:
         return False
-    sources = context.session.nominal_project.sources(
+    scope = context.session.nominal_project.scope(
         context.path, context.session.first_party, include_generated=True, project=context.session.project
     )
-    return any(_analytical_query_type(name, sources, frozenset()) for name in qualified)
+    return any(_analytical_query_type(name, scope, frozenset()) for name in qualified)
 
 
 def _annotation_references(annotation: ast.expr | None, context: PythonFileContext) -> set[str]:
@@ -546,7 +546,7 @@ def _annotation_qualified_name(node: ast.expr, context: PythonFileContext) -> st
     return context.module_imports.resolved_qualified_name(node)
 
 
-def _analytical_query_type(qualified: str, sources: Mapping[str, NominalSource], seen: frozenset[str]) -> bool:
+def _analytical_query_type(qualified: str, sources: NominalScope, seen: frozenset[str]) -> bool:
     if qualified in seen or len(seen) >= _MAX_WRAPPER_DEPTH:
         return False
     module, _, symbol = qualified.rpartition(".")

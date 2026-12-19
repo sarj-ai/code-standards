@@ -10,7 +10,8 @@ from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules._exception_classes import exception_class_facts
 from sarj_python_lint.rules._paths import is_generated_source
-from sarj_python_lint.rules._project_index import ProjectIndexSet
+from sarj_python_lint.rules._project_index import ProjectIndexSet, SymbolRef
+from sarj_python_lint.rules.no_duplicate_record_class import NoDuplicateRecordClass
 
 
 def _write_project(root: Path, files: dict[str, str]) -> None:
@@ -275,3 +276,120 @@ def test_lazy_nominal_project_facts_skips_unimported_distribution_files(tmp_path
     assert unrelated_entry.loaded_text_if_present() is None
     assert scope.get("app.ids") is not None
     assert unrelated_entry.loaded_text_if_present() is None
+
+
+def test_scoped_constructor_operations_skips_unrelated_units(tmp_path: Path) -> None:
+    files: dict[str, str] = {
+        "app/__init__.py": "",
+        "app/client.py": "class BillingClient:\n    def charge(self) -> None:\n        pass\n",
+        "app/caller.py": ("from app.client import BillingClient\n\ndef run() -> None:\n    BillingClient().charge()\n"),
+    }
+    for idx in range(40):
+        files[f"app/noise_{idx:02d}.py"] = f"def helper_{idx:02d}(value: int) -> int:\n    return value + 1\n"
+    _write_project(tmp_path, files)
+    client_path = tmp_path / "app/client.py"
+    project = ProjectIndexSet.build([client_path], {client_path: client_path.read_text(encoding="utf-8")})
+    client_unit = project.unit(client_path)
+    assert client_unit is not None
+
+    ops = project.constructor_operations(client_unit, "BillingClient")
+    assert ops == frozenset({((tmp_path / "app/caller.py").resolve(), "charge")})
+    noise_unit = project.unit(tmp_path / "app/noise_00.py")
+    assert noise_unit is not None
+    assert noise_unit.parsed_tree_if_loaded() is None
+    assert noise_unit.loaded_source_if_present() is None
+
+
+def test_indexed_scoped_nominal_escape_tracks_module_aliases_and_skips_mentions(tmp_path: Path) -> None:
+    files: dict[str, str] = {
+        "app/__init__.py": "",
+        "app/target.py": "class StableContract:\n    pass\n\nclass EscapedContract:\n    pass\n",
+        "app/reexport.py": "import app.target as target_alias\n",
+        "app/escaper.py": "from app.reexport import target_alias\nEXPOSED = target_alias.EscapedContract\n",
+        "app/typed_user.py": (
+            "from app.target import StableContract\n"
+            "def build(item: StableContract) -> StableContract:\n"
+            "    return StableContract()\n"
+        ),
+        "tests/test_mention_only.py": (
+            "def test_stable_contract_name() -> None:\n    label = 'StableContract'\n    assert label\n"
+        ),
+    }
+    for idx in range(40):
+        files[f"app/noise_{idx:02d}.py"] = f"VALUE_{idx:02d} = {idx}\n"
+    _write_project(tmp_path, files)
+    target_path = tmp_path / "app/target.py"
+    project = ProjectIndexSet.build([target_path], {target_path: target_path.read_text(encoding="utf-8")})
+
+    assert project.nominal_membership_is_dynamic(SymbolRef("app.target", "StableContract")) is False
+    assert project.nominal_membership_is_dynamic(SymbolRef("app.target", "EscapedContract")) is True
+
+    mention_test = project.unit(tmp_path / "tests/test_mention_only.py")
+    assert mention_test is not None
+    assert mention_test.parsed_tree_if_loaded() is None
+    assert mention_test.loaded_source_if_present() is None
+
+
+def test_autofix_and_sql_rules_defer_sqlglot_without_sql_candidates(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {
+            "app/__init__.py": "",
+            "app/store.py": (
+                "import psycopg\n\n"
+                "class ItemStore:\n"
+                "    def load(self, cur: psycopg.Cursor, item_id: str) -> None:\n"
+                '        cur.execute("SELECT COALESCE(count, 0) FROM item WHERE id = %s", (item_id,))\n'
+                "    def touch(self, cur: psycopg.Cursor, item_id: str) -> None:\n"
+                '        cur.execute("UPDATE item SET touched = true WHERE id = %s", (item_id,))\n'
+            ),
+        },
+    )
+    store_path = tmp_path / "app/store.py"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys\n"
+                "from pathlib import Path\n"
+                "import sarj_python_lint._autofix\n"
+                "from sarj_python_lint.__main__ import analyze\n"
+                "diags = analyze(['no-sql-absence-sentinel', 'prefer-named-state-transition'], [Path(sys.argv[1])])\n"
+                "assert diags == [], diags\n"
+                "assert 'sqlglot' not in sys.modules, 'sqlglot eagerly imported'\n"
+            ),
+            str(store_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0
+
+
+def test_duplicate_record_class_keeps_unrelated_units_unloaded(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {
+            "app/__init__.py": "",
+            "app/a.py": "from pydantic import BaseModel\n\nclass Payload(BaseModel):\n    first: str\n    second: int\n",
+            "app/b.py": "from pydantic import BaseModel\n\nclass Payload(BaseModel):\n    first: str\n    second: int\n",
+            "app/unrelated.py": "class CompletelyDifferent:\n    value: int = 1\n",
+            "tests/test_unrelated.py": "class Payload:\n    pass\n",
+        },
+    )
+    focus = tmp_path / "app/b.py"
+    source = focus.read_text(encoding="utf-8")
+    project = ProjectIndexSet.build([focus], {focus: source})
+    session = AnalysisSession()
+    session.project = project
+    rule = NoDuplicateRecordClass()
+    rule.prepare(project)
+    rule.prepare_session(session)
+    diags = rule.check_context(PythonFileContext(focus, source, session))
+    assert [d.code for d in diags] == ["SARJ793"]
+    assert (unrelated := project.unit(tmp_path / "app/unrelated.py")) is not None
+    assert unrelated.loaded_source_if_present() is None
+    assert (test_unit := project.unit(tmp_path / "tests/test_unrelated.py")) is not None
+    assert test_unit.loaded_source_if_present() is None

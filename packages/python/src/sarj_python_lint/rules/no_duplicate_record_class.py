@@ -193,22 +193,36 @@ def _record_copies(project: ProjectIndexSet, name: str, key: str) -> tuple[_Decl
 
 def _project_records_for_name(project: ProjectIndexSet, name: str) -> Mapping[str, tuple[_Declaration, ...]]:
     class_pattern = re.compile(rf"^[ \t]*class[ \t]+{re.escape(name)}\b", re.MULTILINE) if name.isascii() else None
+    class_bytes_pattern = (
+        re.compile(rf"^[ \t]*class[ \t]+{re.escape(name)}\b".encode("ascii"), re.MULTILINE) if name.isascii() else None
+    )
     grouped: dict[str, list[_Declaration]] = {}
     for unit in project.source_units:
-        if _record_unit_matches(unit, name, class_pattern, project):
+        if _record_unit_matches(unit, name, class_bytes_pattern, class_pattern, project):
             _collect_unit_records(unit, grouped, name=name)
     return _multi_module_records(grouped)
 
 
 def _record_unit_matches(
-    unit: SourceUnit, name: str, class_pattern: re.Pattern[str] | None, project: ProjectIndexSet
+    unit: SourceUnit,
+    name: str,
+    class_bytes_pattern: re.Pattern[bytes] | None,
+    class_pattern: re.Pattern[str] | None,
+    project: ProjectIndexSet,
 ) -> bool:
-    if unit.module is None or "class" not in unit.source:
+    if (
+        unit.module is None
+        or is_test_path(unit.path)
+        or is_test_support_path(unit.path)
+        or not project.unit_may_contain_all(unit, (name, "class"))
+    ):
         return False
-    text = unit.prefilter_text
-    if name not in text or (class_pattern is not None and class_pattern.search(text) is None):
-        return False
-    return not (is_test_path(unit.path) or is_test_support_path(unit.path) or project.is_generated_unit(unit))
+    matches_class = (
+        class_bytes_pattern is None
+        or class_pattern is None
+        or project.unit_may_match_regex(unit, class_bytes_pattern, class_pattern)
+    )
+    return matches_class and not project.is_generated_unit(unit)
 
 
 def _collect_unit_records(unit: SourceUnit, grouped: dict[str, list[_Declaration]], *, name: str | None = None) -> None:
@@ -241,9 +255,13 @@ def _multi_module_records(
 def _project_records(project: ProjectIndexSet) -> Mapping[str, tuple[_Declaration, ...]]:
     grouped: dict[str, list[_Declaration]] = {}
     for unit in project.source_units:
-        if unit.module is None or "class" not in unit.source:
-            continue
-        if is_test_path(unit.path) or is_test_support_path(unit.path) or project.is_generated_unit(unit):
+        if (
+            unit.module is None
+            or is_test_path(unit.path)
+            or is_test_support_path(unit.path)
+            or not project.unit_may_contain_all(unit, ("class",))
+            or project.is_generated_unit(unit)
+        ):
             continue
         _collect_unit_records(unit, grouped)
     return _multi_module_records(grouped)

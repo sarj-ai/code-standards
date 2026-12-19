@@ -23,6 +23,7 @@ from sarj_python_lint.rules._statement_blocks import statement_blocks
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence, Set as AbstractSet
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import SourceUnit
@@ -154,44 +155,88 @@ class _ValidatorCatalog:
         if len(self.scanned_methods) >= _FULL_METHOD_SCAN_THRESHOLD:
             self.complete_methods = _build_method_specs(self.class_units)
             return self.complete_methods.get(name)
-        if (matching_units := _matching_method_units(self.project, self.class_units, name)) is None:
-            self.method_specs[name] = None
-            return None
         self.scanned_methods.add(name)
-        sole = _unique_method_spec(matching_units, name)
+        sole = _scoped_method_spec(self.project, self.class_units, name)
         self.method_specs[name] = sole
         return sole
 
 
-def _matching_method_units(
+def _scoped_method_spec(
     project: ProjectIndexSet, class_units: Sequence[SourceUnit], name: str
-) -> list[SourceUnit] | None:
+) -> _ValidatorSpec | None:
     def_pattern = re.compile(rf"\bdef\s+{re.escape(name)}\s*\(") if name.isascii() else None
     def_bytes_pattern = re.compile(rf"\bdef\s+{re.escape(name)}\s*\(".encode("ascii")) if name.isascii() else None
     is_named_validator = (
         _NONE_VALIDATOR_NAME.match(name) is not None or _PREDICATE_VALIDATOR_NAME.match(name) is not None
     )
-    matching_units: list[SourceUnit] = []
-    has_possible_validator = False
-    tokens = ("class", "def", name)
-    for unit in class_units:
-        if not project.unit_may_contain_all(unit, tokens):
+    if not is_named_validator:
+        return _unnamed_validator_method_spec(project, class_units, name, def_bytes_pattern, def_pattern)
+    matching_units = _units_matching_method_def(
+        project, class_units, (name, "def", "class"), def_bytes_pattern, def_pattern
+    )
+    return _unique_method_spec(matching_units, name) if matching_units else None
+
+
+def _unnamed_validator_method_spec(
+    project: ProjectIndexSet,
+    class_units: Sequence[SourceUnit],
+    name: str,
+    def_bytes_pattern: re.Pattern[bytes] | None,
+    def_pattern: re.Pattern[str] | None,
+) -> _ValidatorSpec | None:
+    validator_units = _units_matching_method_def(
+        project, class_units, (name, "def", "class", "raise", "True", "bool"), def_bytes_pattern, def_pattern
+    )
+    if not validator_units:
+        return None
+    verdicts: set[_ValidatorSpec | None] = set()
+    seen_paths: set[Path] = set()
+    if not _collect_method_verdicts(validator_units, name, verdicts, seen_paths) or not verdicts or None in verdicts:
+        return None
+    remaining_units = _units_matching_method_def(
+        project, class_units, (name, "def", "class"), def_bytes_pattern, def_pattern
+    )
+    if not _collect_method_verdicts(remaining_units, name, verdicts, seen_paths):
+        return None
+    return next(iter(verdicts)) if len(verdicts) == 1 else None
+
+
+def _collect_method_verdicts(
+    units: Sequence[SourceUnit],
+    name: str,
+    verdicts: set[_ValidatorSpec | None],
+    seen_paths: set[Path],
+) -> bool:
+    for unit in units:
+        if unit.path in seen_paths:
             continue
-        if (
-            def_bytes_pattern is not None
-            and def_pattern is not None
-            and not project.unit_may_match_regex(unit, def_bytes_pattern, def_pattern)
-        ):
+        seen_paths.add(unit.path)
+        if (tree := unit.tree) is None:
             continue
-        text = unit.prefilter_text
-        if name not in text or (def_pattern is not None and def_pattern.search(text) is None):
-            continue
-        matching_units.append(unit)
-        if not has_possible_validator and (
-            is_named_validator or ("raise" in text and "True" in text and "bool" in text)
-        ):
-            has_possible_validator = True
-    return matching_units if has_possible_validator else None
+        for member in _named_class_methods(tree, name):
+            verdicts.add(_classify_validator(member))
+            if len(verdicts) > 1:
+                return False
+    return True
+
+
+def _units_matching_method_def(
+    project: ProjectIndexSet,
+    class_units: Sequence[SourceUnit],
+    tokens: tuple[str, ...],
+    def_bytes_pattern: re.Pattern[bytes] | None,
+    def_pattern: re.Pattern[str] | None,
+) -> list[SourceUnit]:
+    return [
+        unit
+        for unit in class_units
+        if project.unit_may_contain_all(unit, tokens)
+        and (
+            def_bytes_pattern is None
+            or def_pattern is None
+            or project.unit_may_match_regex(unit, def_bytes_pattern, def_pattern)
+        )
+    ]
 
 
 def _unique_method_spec(matching_units: Sequence[SourceUnit], name: str) -> _ValidatorSpec | None:
@@ -549,6 +594,11 @@ def _check_call_site(
         )
         if target_name is not None and _NONE_VALIDATOR_NAME.match(target_name) is None:
             return None
+    possible_args = _possible_validated_arg_texts(call)
+    if not possible_args or not any(
+        _raw_passed_in_later_stmts(later, expr_text) for expr_text in (*possible_args, *extra_targets)
+    ):
+        return None
     spec = _resolve_validator_spec(call.func, analysis)
     if spec is None or spec.kind not in allowed_kinds:
         return None
@@ -565,6 +615,12 @@ def _check_call_site(
             Severity.ERROR,
         )
     return None
+
+
+def _possible_validated_arg_texts(call: ast.Call) -> tuple[str, ...]:
+    if call.args:
+        return (ast.unparse(call.args[0]),)
+    return tuple(dict.fromkeys(ast.unparse(kw.value) for kw in call.keywords if kw.arg is not None))
 
 
 def _extract_validated_arg(call: ast.Call, spec: _ValidatorSpec) -> ast.expr | None:

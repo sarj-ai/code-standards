@@ -66,16 +66,14 @@ class _ShapedFunction:
 @dataclass(frozen=True, slots=True)
 class _HelperAnchors:
     tokens: tuple[str, ...]
-    patterns: tuple[re.Pattern[str], ...]
+    patterns: tuple[tuple[re.Pattern[bytes], re.Pattern[str]], ...]
 
     @property
     def empty(self) -> bool:
         return not self.tokens and not self.patterns
 
-    def matches(self, text: str) -> bool:
-        return all(token in text for token in self.tokens) and all(
-            pattern.search(text) is not None for pattern in self.patterns
-        )
+    def matches_unit(self, project: ProjectIndexSet, unit: SourceUnit) -> bool:
+        return all(project.unit_may_match_regex(unit, bpat, spat) for bpat, spat in self.patterns)
 
 
 @dataclass(slots=True)
@@ -105,11 +103,13 @@ class _Index:
     ) -> tuple[_Helper, ...]:
         fingerprint = _fingerprint(function)
         matches: list[_Helper] = []
-        raw_tokens = ("def", *anchors.tokens)
+        raw_tokens = (*anchors.tokens, "def")
         for unit in self.production_units:
-            if not self.project.unit_may_contain_all(unit, raw_tokens):
-                continue
-            if not anchors.matches(unit.prefilter_text) or self.project.is_generated_unit(unit):
+            if (
+                not self.project.unit_may_contain_all(unit, raw_tokens)
+                or not anchors.matches_unit(self.project, unit)
+                or self.project.is_generated_unit(unit)
+            ):
                 continue
             shaped = self._unit_shaped(unit)
             if not shaped:
@@ -278,6 +278,7 @@ _SHAPE_KEYWORDS: Final = MappingProxyType(
 class _AnchorNames:
     attributes: frozenset[str]
     free: frozenset[str]
+    keywords: frozenset[str]
 
 
 def _helper_anchors(function: _Function, shape: tuple[str, ...]) -> _HelperAnchors:
@@ -288,10 +289,19 @@ def _helper_anchors(function: _Function, shape: tuple[str, ...]) -> _HelperAncho
     names = _collect_anchor_names(_body(function), bound)
     raw_tokens.update(names.attributes)
     raw_tokens.update(names.free)
-    patterns: list[re.Pattern[str]] = [
-        re.compile(rf"\.\s*{re.escape(attr)}\b") for attr in sorted(names.attributes, key=len, reverse=True)
+    raw_tokens.update(names.keywords)
+    patterns: list[tuple[re.Pattern[bytes], re.Pattern[str]]] = [
+        (re.compile(rf"\.\s*{re.escape(attr)}\b".encode("ascii")), re.compile(rf"\.\s*{re.escape(attr)}\b"))
+        for attr in sorted(names.attributes, key=len, reverse=True)
     ]
-    patterns.extend(re.compile(rf"\b{re.escape(name)}\b") for name in sorted(names.free, key=len, reverse=True))
+    patterns.extend(
+        (re.compile(rf"\b{re.escape(kw)}\s*=".encode("ascii")), re.compile(rf"\b{re.escape(kw)}\s*="))
+        for kw in sorted(names.keywords, key=len, reverse=True)
+    )
+    patterns.extend(
+        (re.compile(rf"\b{re.escape(name)}\b".encode("ascii")), re.compile(rf"\b{re.escape(name)}\b"))
+        for name in sorted(names.free, key=len, reverse=True)
+    )
     return _HelperAnchors(tuple(sorted(raw_tokens, key=len, reverse=True)), tuple(patterns))
 
 
@@ -308,10 +318,13 @@ def _bound_names(function: _Function) -> frozenset[str]:
 def _collect_anchor_names(body: Sequence[ast.stmt], bound: frozenset[str]) -> _AnchorNames:
     attr_names: set[str] = set()
     free_names: set[str] = set()
+    keyword_names: set[str] = set()
     for statement in body:
         for node in ast.walk(statement):
             if isinstance(node, ast.Attribute) and node.attr.isascii():
                 attr_names.add(node.attr)
+            elif isinstance(node, ast.keyword) and node.arg is not None and node.arg.isascii():
+                keyword_names.add(node.arg)
             elif (
                 isinstance(node, ast.Name)
                 and node.id not in bound
@@ -319,7 +332,7 @@ def _collect_anchor_names(body: Sequence[ast.stmt], bound: frozenset[str]) -> _A
                 and _NORMALIZED_NAME.match(node.id) is None
             ):
                 free_names.add(node.id)
-    return _AnchorNames(frozenset(attr_names), frozenset(free_names))
+    return _AnchorNames(frozenset(attr_names), frozenset(free_names), frozenset(keyword_names))
 
 
 def _grouped(candidates: tuple[_Candidate, ...]) -> Mapping[str, tuple[_Helper, ...]]:

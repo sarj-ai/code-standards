@@ -56,7 +56,7 @@ _DERIVED = (
     "        return self.route_id is not None\n"
 )
 _REPLACERS = frozenset({"replace", "_replace", "model_copy", "model_construct", "evolve"})
-_REPLACER_PATTERN = re.compile("|".join(re.escape(name) for name in sorted(_REPLACERS)))
+_REPLACER_TOKENS = tuple(sorted(_REPLACERS))
 _FULL_SCAN_THRESHOLD = 32
 
 
@@ -326,23 +326,18 @@ def _is_bool(annotation: ast.expr) -> bool:
             return False
 
 
-def _is_production_unit(project: ProjectIndexSet, unit: SourceUnit) -> bool:
-    return (
-        unit.path.suffix != ".pyi"
-        and not is_test_path(unit.path)
-        and not is_test_support_path(unit.path)
-        and not project.is_generated_unit(unit)
-    )
+def _is_production_path(unit: SourceUnit) -> bool:
+    return unit.path.suffix != ".pyi" and not is_test_path(unit.path) and not is_test_support_path(unit.path)
 
 
 def _is_flag_replaced(project: ProjectIndexSet, flag: str) -> bool:
     replaced: set[str] = set()
     for unit in project.source_units:
-        text = unit.prefilter_text
         if (
-            flag not in text
-            or _REPLACER_PATTERN.search(text) is None
-            or not _is_production_unit(project, unit)
+            not _is_production_path(unit)
+            or not project.unit_may_contain_all(unit, (flag,))
+            or not project.unit_may_contain_any(unit, _REPLACER_TOKENS)
+            or project.is_generated_unit(unit)
             or unit.tree is None
         ):
             continue
@@ -358,8 +353,9 @@ def _collect_replaced(project: ProjectIndexSet) -> frozenset[str]:
     replaced: set[str] = set()
     for unit in project.source_units:
         if (
-            _REPLACER_PATTERN.search(unit.prefilter_text) is None
-            or not _is_production_unit(project, unit)
+            not _is_production_path(unit)
+            or not project.unit_may_contain_any(unit, _REPLACER_TOKENS)
+            or project.is_generated_unit(unit)
             or unit.tree is None
         ):
             continue
@@ -372,10 +368,19 @@ def _collect_replaced(project: ProjectIndexSet) -> frozenset[str]:
 def _collect_calls_for_names(
     project: ProjectIndexSet, session: AnalysisSession, names: frozenset[str]
 ) -> dict[str, list[_Construction]]:
-    pattern = re.compile(rf"\b(?:{'|'.join(re.escape(name) for name in sorted(names))})\s*\(")
+    sorted_names = tuple(sorted(names))
+    pattern_str = rf"\b(?:{'|'.join(re.escape(name) for name in sorted_names)})\s*\("
+    pattern = re.compile(pattern_str)
+    bytes_pattern = re.compile(pattern_str.encode("ascii"))
     calls: defaultdict[str, list[_Construction]] = defaultdict(list)
     for unit in project.source_units:
-        if pattern.search(unit.prefilter_text) is None or not _is_production_unit(project, unit) or unit.tree is None:
+        if (
+            not _is_production_path(unit)
+            or not project.unit_may_contain_any(unit, sorted_names)
+            or not project.unit_may_match_regex(unit, bytes_pattern, pattern)
+            or project.is_generated_unit(unit)
+            or unit.tree is None
+        ):
             continue
         unit_context: PythonFileContext | None = None
         for node in ast.walk(unit.tree):

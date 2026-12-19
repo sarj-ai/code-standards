@@ -214,12 +214,6 @@ class _StateParameter(NamedTuple):
     collection: bool
 
 
-class _Update(NamedTuple):
-    function: Function
-    statement: exp.Update
-    execution: ast.Call
-
-
 class _Argument(NamedTuple):
     label: str
     value: ast.expr
@@ -238,11 +232,9 @@ class _SwitchedCall(NamedTuple):
     payload: str
 
 
-class _OpenTransition(NamedTuple):
-    function: Function
-    enum: str
+class _OpenTransitionCandidate(NamedTuple):
+    enum_name: str
     parameters: tuple[str, ...]
-    column: str
 
 
 class _GatedTarget(NamedTuple):
@@ -370,42 +362,55 @@ class PreferNamedStateTransition(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
-        queries = tuple(_updates(context))
+        raw_updates = tuple(_raw_updates(context))
         switched = tuple(call for call in context.nodes(ast.Call) if _switch_candidates(call))
-        if not queries and not switched:
+        if not raw_updates and not switched:
             return []
         contracts = DeclaredContracts(context)
         diagnostics = self._switched_call_diagnostics(context, contracts, switched)
         reported: set[int] = set()
-        for query in queries:
-            transition = _open_transition(query, contracts)
-            if transition is None:
-                gated = _gated_target(query, contracts)
-                if gated is not None and id(gated.function) not in reported:
-                    reported.add(id(gated.function))
-                    diagnostics.extend(self._gated_diagnostic(context, gated))
+        for function, call, text in raw_updates:
+            if id(function) in reported:
                 continue
-            if id(transition.function) in reported:
-                continue
-            reported.add(id(transition.function))
-            function = transition.function
-            if context.suppressions.is_suppressed(function.lineno, self.code):
-                continue
-            names = " and ".join(f"`{name}`" for name in transition.parameters)
-            diagnostics.append(
-                Diagnostic(
-                    context.path,
-                    function.lineno,
-                    function.col_offset + 1,
-                    self.code,
-                    f"`{function.name}` takes {names}, all `{transition.enum}`, and writes them as the target and "
-                    f"source of `{transition.column}` in one `UPDATE`, so every pair of members is a legal call. "
-                    "Give each transition its own method with its source fixed, or type the target and source as "
-                    "`Literal` subsets.",
-                    severity=Severity.ERROR,
-                )
-            )
+            emitted = self._update_diagnostics(context, function, call, text, contracts)
+            if emitted is not None:
+                reported.add(id(function))
+                diagnostics.extend(emitted)
         return diagnostics
+
+    def _update_diagnostics(
+        self,
+        context: PythonFileContext,
+        function: Function,
+        call: ast.Call,
+        text: str,
+        contracts: DeclaredContracts,
+    ) -> list[Diagnostic] | None:
+        open_candidate = _open_transition_candidate(function, call, contracts)
+        gated_candidate = _gated_target_candidate(function, call, contracts)
+        if open_candidate is None and gated_candidate is None:
+            return None
+        for statement in _parsed_updates(text):
+            if open_candidate is not None and (column := _guarded_set_column(statement)) is not None:
+                if context.suppressions.is_suppressed(function.lineno, self.code):
+                    return []
+                names = " and ".join(f"`{name}`" for name in open_candidate.parameters)
+                return [
+                    Diagnostic(
+                        context.path,
+                        function.lineno,
+                        function.col_offset + 1,
+                        self.code,
+                        f"`{function.name}` takes {names}, all `{open_candidate.enum_name}`, and writes them as the "
+                        f"target and source of `{column}` in one `UPDATE`, so every pair of members is a legal call. "
+                        "Give each transition its own method with its source fixed, or type the target and "
+                        "source as `Literal` subsets.",
+                        severity=Severity.ERROR,
+                    )
+                ]
+            if gated_candidate is not None and _sets_placeholder(statement):
+                return self._gated_diagnostic(context, gated_candidate)
+        return None
 
     def _gated_diagnostic(self, context: PythonFileContext, gated: _GatedTarget) -> list[Diagnostic]:
         function = gated.function
@@ -514,23 +519,21 @@ def _has_none_branch(switch: ast.IfExp) -> bool:
     return any(isinstance(branch, ast.Constant) and branch.value is None for branch in (switch.body, switch.orelse))
 
 
-def _open_transition(query: _Update, contracts: DeclaredContracts) -> _OpenTransition | None:
-    function = query.function
-    if (column := _guarded_set_column(query.statement)) is None:
-        return None
-    bound = _bound_names(query.execution)
+def _open_transition_candidate(
+    function: Function, execution: ast.Call, contracts: DeclaredContracts
+) -> _OpenTransitionCandidate | None:
+    bound = _bound_names(execution)
     for group in _state_groups(function, contracts):
         used = tuple(parameter for parameter in group if parameter.name in bound)
         if len(used) >= _PAIR and any(not parameter.collection for parameter in used):
-            return _OpenTransition(function, used[0].enum.name, tuple(item.name for item in used), column)
+            return _OpenTransitionCandidate(used[0].enum.name, tuple(item.name for item in used))
     return None
 
 
-def _gated_target(query: _Update, contracts: DeclaredContracts) -> _GatedTarget | None:
-    function = query.function
-    if not _sets_placeholder(query.statement):
-        return None
-    bound = _bound_names(query.execution)
+def _gated_target_candidate(
+    function: Function, execution: ast.Call, contracts: DeclaredContracts
+) -> _GatedTarget | None:
+    bound = _bound_names(execution)
     states: list[_StateParameter] = []
     payloads: list[str] = []
     for argument in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs):
@@ -586,7 +589,7 @@ def _sets_placeholder(statement: exp.Expr) -> bool:
     )
 
 
-def _updates(context: PythonFileContext) -> Iterator[_Update]:
+def _raw_updates(context: PythonFileContext) -> Iterator[tuple[Function, ast.Call, str]]:
     for call in context.nodes(ast.Call):
         if not isinstance(call.func, ast.Attribute) or call.func.attr not in _EXECUTIONS or not call.args:
             continue
@@ -594,16 +597,20 @@ def _updates(context: PythonFileContext) -> Iterator[_Update]:
         text = _sql_text(call.args[0])
         if function is None or text is None or "UPDATE" not in text.upper():
             continue
-        from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
-        from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
+        yield function, call, text
 
-        from sarj_python_lint.rules._postgres import parse_postgres  # ruff: ignore[import-outside-top-level] -- parse only files with writers.
 
-        try:
-            statements = parse_postgres(_FORMAT_HOLE.sub(_HOLE, text))
-        except SqlglotError, RecursionError:
-            continue
-        yield from (_Update(function, statement, call) for statement in statements if type(statement) is exp.Update)
+def _parsed_updates(text: str) -> Iterator[exp.Update]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- parse only files with state-transition writers.
+    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- parse only files with state-transition writers.
+
+    from sarj_python_lint.rules._postgres import parse_postgres  # ruff: ignore[import-outside-top-level] -- parse only files with state-transition writers.
+
+    try:
+        statements = parse_postgres(_FORMAT_HOLE.sub(_HOLE, text))
+    except SqlglotError, RecursionError:
+        return
+    yield from (statement for statement in statements if type(statement) is exp.Update)
 
 
 def _sql_text(expression: ast.expr) -> str | None:

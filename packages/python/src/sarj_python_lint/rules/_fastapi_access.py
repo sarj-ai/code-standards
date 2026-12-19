@@ -59,7 +59,7 @@ class FastapiAccessFacts:
                 PythonFileContext(unit.path, unit.source, context.session)
                 for unit in project.source_units
                 if not is_test_path(unit.path)
-                and ("fastapi" in unit.source or "include_router" in unit.source or "uvicorn" in unit.source)
+                and project.unit_may_contain_any(unit, ("fastapi", "include_router", "uvicorn"))
                 and unit.tree is not None
             )
             self.graph = FastapiAccessGraph(contexts, project)

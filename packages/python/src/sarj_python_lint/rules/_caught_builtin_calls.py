@@ -76,7 +76,7 @@ class CaughtBuiltinCalls:
                 for unit in self._project.source_units
                 if not is_test_path(unit.path)
                 and not is_test_support_path(unit.path)
-                and _has_validator_evidence(unit.source)
+                and self._project.unit_may_contain_any(unit, _VALIDATOR_TOKENS)
                 and unit.tree is not None
             ]
         )
@@ -90,11 +90,14 @@ class CaughtBuiltinCalls:
         if self._project is None or self._session is None or self._indexer is None:
             return
         pattern = _name_pattern(targets)
+        bytes_pattern = _name_bytes_pattern(targets)
         contexts: list[PythonFileContext] = []
         for unit in self._project.source_units:
             if unit.path in self._scanned_catches or not _is_candidate_caller(
+                self._project,
                 unit,
                 scope=scope,
+                bytes_pattern=bytes_pattern,
                 pattern=pattern,
             ):
                 continue
@@ -104,35 +107,61 @@ class CaughtBuiltinCalls:
             self._indexer.collect_catches(contexts, self.caught)
 
 
+_VALIDATOR_TOKENS = ("validator", "Validator")
+_BUILTIN_ERROR_TOKENS = tuple(sorted(BUILTIN_ERRORS))
+
+
 def _name_pattern(targets: AbstractSet[str] | None) -> re.Pattern[str] | None:
     if not targets or not all(name.isascii() for name in targets):
         return None
     return re.compile("|".join(re.escape(name) for name in sorted(targets)))
 
 
+def _name_bytes_pattern(targets: AbstractSet[str] | None) -> re.Pattern[bytes] | None:
+    if not targets or not all(name.isascii() for name in targets):
+        return None
+    return re.compile("|".join(re.escape(name) for name in sorted(targets)).encode("ascii"))
+
+
 def _is_candidate_caller(
+    project: ProjectIndexSet,
     unit: SourceUnit,
     *,
     scope: _TargetScope | None,
+    bytes_pattern: re.Pattern[bytes] | None,
     pattern: re.Pattern[str] | None,
 ) -> bool:
     if (
-        not _is_production_catch_unit(unit)
-        or (pattern is not None and pattern.search(unit.prefilter_text) is None)
-        or not _imports_target(unit, scope)
+        not _is_production_catch_unit(project, unit)
+        or (
+            bytes_pattern is not None
+            and pattern is not None
+            and not project.unit_may_match_regex(unit, bytes_pattern, pattern)
+        )
+        or not _imports_target(project, unit, scope)
     ):
         return False
     return unit.tree is not None
 
 
-def _is_production_catch_unit(unit: SourceUnit) -> bool:
-    return not is_test_path(unit.path) and not is_test_support_path(unit.path) and _has_catch_evidence(unit.source)
+def _is_production_catch_unit(project: ProjectIndexSet, unit: SourceUnit) -> bool:
+    return (
+        not is_test_path(unit.path)
+        and not is_test_support_path(unit.path)
+        and project.unit_may_contain_all(unit, ("except",))
+        and project.unit_may_contain_any(unit, _BUILTIN_ERROR_TOKENS)
+    )
 
 
-def _imports_target(unit: SourceUnit, scope: _TargetScope | None) -> bool:
+def _imports_target(project: ProjectIndexSet, unit: SourceUnit, scope: _TargetScope | None) -> bool:
     if scope is None or unit.path == scope.path:
         return True
-    return scope.module is not None and any(imported.module == scope.module for imported in unit.imports.values())
+    if scope.module is None:
+        return False
+    leaf = scope.module.rpartition(".")[2]
+    if leaf and not project.unit_may_contain_all(unit, ("import", leaf)):
+        return False
+    return any(imported.module == scope.module for imported in unit.imports.values())
 
 
 _CACHE: WeakKeyDictionary[ProjectIndexSet, CaughtBuiltinCalls] = WeakKeyDictionary()
@@ -341,11 +370,13 @@ def _discharged_membership_error(
     if not arguments or not isinstance(guard, ast.If) or guard.orelse:
         return None
     collection = _rejected_collection(guard.test, arguments[0].arg)
-    if collection is None or not _caller_checks_membership(caller_guard.test, call.args[0], collection, facts):
-        return None
-    if not isinstance(raised := guard.body[-1], ast.Raise) or raised.exc is None:
-        return None
-    if sum(isinstance(node, ast.Raise) for node in own_nodes(function)) != 1:
+    if (
+        collection is None
+        or not _caller_checks_membership(caller_guard.test, call.args[0], collection, facts)
+        or not isinstance(raised := guard.body[-1], ast.Raise)
+        or raised.exc is None
+        or sum(isinstance(node, ast.Raise) for node in own_nodes(function)) != 1
+    ):
         return None
     return builtin_error_name(raised.exc.func if isinstance(raised.exc, ast.Call) else raised.exc, facts)
 
