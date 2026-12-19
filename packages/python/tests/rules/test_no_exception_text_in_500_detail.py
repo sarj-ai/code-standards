@@ -153,3 +153,40 @@ def _app_lines(hosts: str, status: int = 502) -> list[int]:
 )
 def test_loopback_trusted_host_gate(hosts: str, status: int, expected: list[int]) -> None:
     assert _app_lines(hosts, status) == expected
+
+
+@pytest.mark.parametrize(
+    ("header", "raise_line", "expected"),
+    [
+        pytest.param(
+            "from fastapi import HTTPException\nfrom fastapi.status import HTTP_500_INTERNAL_SERVER_ERROR\n\n",
+            "raise HTTPException(status_code=HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))",
+            [8],
+            id="direct-starlette-500",
+        ),
+        pytest.param(
+            "from http import HTTPStatus as Code\nfrom fastapi import HTTPException\n\n",
+            "raise HTTPException(status_code=Code.INTERNAL_SERVER_ERROR.value, detail=str(exc))",
+            [8],
+            id="aliased-http-status-value-500",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n\nclass ServiceError(HTTPException):\n    pass\n\n",
+            "raise ServiceError(status_code=500, detail=str(exc))",
+            [10],
+            id="same-file-http-exception-subclass",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\nfrom . import status\n\n",
+            "raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))",
+            [],
+            id="local-non-http-status-unresolved",
+        ),
+    ],
+)
+def test_resolves_imported_statuses_and_subclasses(header: str, raise_line: str, expected: list[int]) -> None:
+    source = (
+        f"{header}def load(store):\n    try:\n        store.load()\n"
+        f"    except Exception as exc:\n        {raise_line}\n"
+    )
+    assert [finding.line for finding in NoExceptionTextIn500Detail().check(Path("api.py"), source)] == expected
