@@ -523,3 +523,88 @@ def test_deep_scalar_union_keeps_the_none_default_contract(nullable: bool) -> No
     annotation = " | ".join(members)
     source = f"from pydantic import BaseModel\nclass Model(BaseModel):\n    value: {annotation} = None\n"
     assert len(_check(source)) == int(not nullable)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("attempts: PositiveInt = 0", True),
+        ("attempts: PositiveInt = -1", True),
+        ("attempts: PositiveInt = 1", False),
+        ("attempts: PositiveInt = None", True),
+        ("attempts: PositiveInt | None = 0", True),
+        ("attempts: PositiveInt | None = None", False),
+        ("retries: NonNegativeInt = -1", True),
+        ("retries: NonNegativeInt = 0", False),
+        ("delta: NegativeInt = 0", True),
+        ("delta: NegativeInt = -1", False),
+        ("limit: NonPositiveInt = 1", True),
+        ("limit: NonPositiveInt = 0", False),
+        ("ratio: PositiveFloat = 0.0", True),
+        ("ratio: PositiveFloat = 0.1", False),
+        ("score: NonNegativeFloat = -0.1", True),
+        ("score: NonNegativeFloat = 0.0", False),
+        ("slope: NegativeFloat = 0.0", True),
+        ("ceiling: NonPositiveFloat = 0.5", True),
+        ("metric: FiniteFloat = None", True),
+        ("metric: FiniteFloat = 0.0", False),
+    ],
+)
+def test_constrained_pydantic_scalar_defaults(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from pydantic import (\n"
+        "    BaseModel,\n"
+        "    FiniteFloat,\n"
+        "    NegativeFloat,\n"
+        "    NegativeInt,\n"
+        "    NonNegativeFloat,\n"
+        "    NonNegativeInt,\n"
+        "    NonPositiveFloat,\n"
+        "    NonPositiveInt,\n"
+        "    PositiveFloat,\n"
+        "    PositiveInt,\n"
+        ")\n"
+        f"class Model(BaseModel):\n    {declaration}\n"
+    )
+    assert len(_check(source)) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ('name: Annotated[str, StringConstraints(min_length=1)] = ""', True),
+        ('name: Annotated[str, StringConstraints(min_length=1)] = "ok"', False),
+        ('name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] = "   "', True),
+        ('name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=3)] = "  abc  "', False),
+        ('name: Annotated[str, StringConstraints(max_length=3)] = "abcd"', True),
+    ],
+)
+def test_string_constraints_defaults(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from pydantic import BaseModel, StringConstraints\n"
+        f"class Model(BaseModel):\n    {declaration}\n"
+    )
+    assert len(_check(source)) == int(matches)
+
+
+def test_imported_string_constraints_alias_rejects_blank_default(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "types.py").write_text(
+        "from typing import Annotated\n"
+        "from pydantic import StringConstraints\n"
+        "NonEmptyStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]\n",
+        encoding="utf-8",
+    )
+    source = """
+        from pydantic import BaseModel
+        from app.types import NonEmptyStr
+
+        class Model(BaseModel):
+            name: NonEmptyStr = "   "
+    """
+    findings = _check(source, str(package / "models.py"))
+    assert len(findings) == 1
+    assert "StringConstraints(min_length=1)" in findings[0].message
