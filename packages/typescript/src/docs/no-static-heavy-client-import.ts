@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Require dynamic loading for heavy client libraries in Next.js App Router files.",
   rationale:
     "Static top-level value imports of heavy browser-only editors, diff viewers, audio waveform players, markdown/QR renderers (`lexical`, `@lexical/*`, `react-diff-viewer-continued`, `wavesurfer.js`, `react-markdown`, `uqr`) in `app/` files—or charting, real-time media, and animation runtimes (`recharts`, `livekit-client`, `@livekit/components-react`, `motion`, `framer-motion`) directly inside App Router entrypoints (`page`, `layout`, `loading`, `error`, `template`, `not-found`)—pull tens to hundreds of kilobytes into initial route JavaScript bundles.",
@@ -12,7 +12,7 @@ export const NO_STATIC_HEAVY_CLIENT_IMPORT_DOCUMENTATION = {
   category: "performance",
   requiresTypeInformation: false,
   limitations: [
-    "Applies only inside Next.js App Router trees (`app/**`). Flags `lexical`, `@lexical/*`, `react-diff-viewer-continued`, `wavesurfer.js`, `react-markdown`, and `uqr` in any `app/**` file, and additionally flags `recharts`, `livekit-client`, `@livekit/components-react`, `motion`, and `framer-motion` in App Router entrypoints (`page`, `layout`, `template`, `loading`, `error`, `global-error`, `not-found`, `default`).",
+    "Applies only inside Next.js App Router trees (`app/**`). Flags browser-only libraries (`lexical`, `@lexical/*`, `react-diff-viewer-continued`, `wavesurfer.js`) in any `app/**` file, flags SSR-capable heavy renderers (`react-markdown`, `uqr`) in `'use client'` files under `app/**` (allowing React Server Components to render them with zero client JS), and flags `recharts`, `livekit-client`, `@livekit/components-react`, `motion`, and `framer-motion` in App Router entrypoints (`page`, `layout`, `template`, `loading`, `error`, `global-error`, `not-found`, `default`).",
     "Allows `import type` declarations, dynamic `import()` / `next/dynamic`, reusable component wrappers outside `app/`, test/story/script/generated files, and `'use server'` / `server-only` modules.",
   ],
   examples: [

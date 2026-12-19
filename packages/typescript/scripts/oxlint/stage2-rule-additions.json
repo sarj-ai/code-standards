@@ -196,16 +196,16 @@
       "findings": "Platform 2"
     },
     "@eslint-react/web-api-no-leaked-event-listener": {
-      "level": "warn"
+      "level": "error"
     },
     "@eslint-react/web-api-no-leaked-timeout": {
-      "level": "warn"
+      "level": "error"
     },
     "@eslint-react/web-api-no-leaked-interval": {
-      "level": "warn"
+      "level": "error"
     },
     "@eslint-react/web-api-no-leaked-resize-observer": {
-      "level": "warn",
+      "level": "error",
       "findings": "6 across the four leak rules, Platform only, one real leak"
     },
     "effects/no-pass-live-state-to-parent": {
@@ -728,7 +728,7 @@
       "note": "Disallow class components except Error Boundaries."
     },
     "@eslint-react/no-clone-element": {
-      "level": "warn",
+      "level": "error",
       "note": "Avoid legacy cloneElement prop injection."
     },
     "@eslint-react/no-context-provider": {
@@ -748,15 +748,15 @@
       "note": "Nested React.lazy declarations recreate lazy wrappers every render."
     },
     "@eslint-react/no-unnecessary-use-prefix": {
-      "level": "warn",
+      "level": "error",
       "note": "Reserve the use prefix for functions that actually call hooks."
     },
     "@eslint-react/no-unstable-context-value": {
-      "level": "warn",
+      "level": "error",
       "note": "Prevent fresh object/array literals in context provider values."
     },
     "@eslint-react/no-unstable-default-props": {
-      "level": "warn",
+      "level": "error",
       "note": "Prevent fresh referential defaults in component prop destructuring."
     },
     "@eslint-react/use-state": {
@@ -1025,7 +1025,7 @@
       "level": "error"
     },
     "@sarj/no-static-heavy-client-import": {
-      "level": "warn"
+      "level": "error"
     }
   },
   "later": {}

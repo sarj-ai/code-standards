@@ -6395,7 +6395,9 @@
       "task": "rule-audit/typescript/no-static-heavy-client-import",
       "family": "typescript",
       "ruleId": "no-static-heavy-client-import",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Calibrated against latest sarj-ai/platform (dev) apps/web/src and code-standards apps/docs/src (2,937 files): caught 1 RSC react-markdown FP in _markdown.tsx, refined rule to require 'use client' for SSR-capable renderers (react-markdown, uqr), re-verified 0 findings (0 FP). All unit and executable doc example tests pass.",
+      "outcome": "Promoted to ERROR after scoping SSR-capable renderers (react-markdown, uqr) to client modules."
     },
     {
       "task": "rule-audit/python/no-quadratic-lookup-in-loop",
