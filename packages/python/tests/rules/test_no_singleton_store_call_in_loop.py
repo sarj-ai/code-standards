@@ -56,7 +56,7 @@ def test_reports_discarded_write_among_other_statements() -> None:
     )
 
     assert finding.code == "SARJ710"
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert "`UserStore.record_login`" in finding.message
     assert "`record_login_many`" in finding.message
 

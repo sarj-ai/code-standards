@@ -52,7 +52,7 @@ def test_flags_one_item_bulk_calls_with_results_and_other_effects() -> None:
         BULK_ONLY_CONTRACT,
     )
     assert len(findings) == 1
-    assert findings[0].severity.value == "warning"
+    assert findings[0].severity.value == "error"
     assert "one item" in findings[0].message
 
 
@@ -494,14 +494,14 @@ def test_imported_pair_preserves_owner_decorator_bindings(
     assert len(analyze([PreferBulkUpsert.id], [consumer])) == expected
 
 
-def test_exact_suppression_and_warning_cli(tmp_path: Path) -> None:
+def test_exact_suppression_and_error_cli(tmp_path: Path) -> None:
     path = tmp_path / "service.py"
     source = (
         CONTRACT
         + "async def save(store: UserStore, users):\n    for user in users:\n        await store.upsert(user)\n"
     )
     path.write_text(source, encoding="utf-8")
-    assert main(["check", "--rule", PreferBulkUpsert.id, str(path)]) == 0
+    assert main(["check", "--rule", PreferBulkUpsert.id, str(path)]) == 1
     path.write_text(
         source.replace(
             "await store.upsert(user)",
@@ -804,7 +804,7 @@ def test_flags_source_proven_read_comprehensions(
     )
     findings = _check(f"async def load(store: UserStore, ids):\n    return {value}", contract)
     assert len(findings) == 1
-    assert findings[0].severity.value == "warning"
+    assert findings[0].severity.value == "error"
     assert bulk_name in findings[0].message
 
 
@@ -1070,7 +1070,7 @@ def test_flags_import_proven_eager_read_gather_once(imports: str, callee: str, e
         f"async def load(store: UserStore, ids):\n    return await {callee}(*{expression})", imports + READ_CONTRACT
     )
     assert len(findings) == 1
-    assert findings[0].severity.value == "warning"
+    assert findings[0].severity.value == "error"
     assert "fan-out" in findings[0].message
     assert "serial" not in findings[0].message
     assert "cancellation" in findings[0].message
