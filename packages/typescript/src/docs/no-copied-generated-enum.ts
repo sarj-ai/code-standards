@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_COPIED_GENERATED_ENUM_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Import an enum the generated API client already exports instead of re-spelling its members.",
   rationale: "A hand copy of a backend enum stays complete only until the backend adds a member; then the copy rejects valid responses or maps the new member to a default.",
   remediation: "Import the generated type or schema (`TranscriptRole`, `zTranscriptRole`), or tie a label map to it with `satisfies Record<TranscriptRole, string>`.",

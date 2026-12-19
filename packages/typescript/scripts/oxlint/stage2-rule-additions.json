@@ -101,7 +101,7 @@
       "level": "error"
     },
     "@sarj/prefer-typed-cli": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-nominal-id-members": {
       "level": "error"
@@ -868,7 +868,7 @@
       "note": "Prevent React god components and oversized render functions (<= 180 non-blank, non-comment lines)."
     },
     "@sarj/no-copied-generated-enum": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-stuck-busy-flag": {
       "level": "error"
@@ -939,7 +939,7 @@
       "level": "warn"
     },
     "@sarj/no-quadratic-lookup-in-loop": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-bool-or-state-coupled-nullable": {
       "level": "error"
@@ -966,10 +966,10 @@
       "level": "error"
     },
     "@sarj/no-none-passthrough-parameter": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-unchecked-numeric-parse": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-readonly-array-parameter": {
       "level": "error"
