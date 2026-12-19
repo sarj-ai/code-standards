@@ -374,7 +374,17 @@ RULE_TESTER.run("keeps upstream contradictions and new native-domain gaps under 
     code: withZod(`const S=${expression};`),
     options: [{ delegateRealContradictions: true }],
   })),
-  invalid: ["z.int().gt(0).lt(1)", "z.int32().min(2147483648)", "z.uint32().max(-1)", "z.string().min(.2).max(.8)"].map(
+  invalid: [
+    "z.int().gt(0).lt(1)",
+    "z.int32().min(2147483648)",
+    "z.uint32().max(-1)",
+    "z.string().min(.2).max(.8)",
+    "z.url().min(.2).max(.8)",
+    "z.email().min(.2).max(.8)",
+    "z.float32().int().gt(0).lt(1)",
+    "z.coerce.number().int().gt(0).lt(1)",
+    "z.coerce.string().min(.2).max(.8)",
+  ].map(
     (expression) => ({
       filename: PRODUCTION,
       code: withZod(`const S=${expression};`),

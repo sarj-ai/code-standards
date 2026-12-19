@@ -16,7 +16,8 @@ const NAME = "require-constrained-schema-integer";
 const MAX_PORT = 65_535;
 const MAX_PERCENTAGE = 100;
 
-const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "coerce.number", "int", "int32", "uint32"]);
+const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "coerce.number", "int", "int32", "uint32", "float32", "float64"]);
+const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"]);
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const LOWER_BOUNDS: ReadonlySet<string> = new Set(["min", "gte", "gt"]);
 const UPPER_BOUNDS: ReadonlySet<string> = new Set(["max", "lte", "lt"]);
@@ -79,7 +80,7 @@ function resolveFieldPolicy(field: string): FieldPolicy | null {
 
 function chainContract(name: string, calls: readonly ChainCall[], policy: FieldPolicy): boolean | null {
   if (!NUMBER_FACTORIES.has(name)) return null;
-  const integer = (name !== "number" && name !== "coerce.number") || calls.some(({ method }) => method === "int");
+  const integer = INTEGER_FACTORIES.has(name) || calls.some(({ method }) => method === "int");
   let lowerOk = name === "uint32" && policy.minimum === 0;
   let upperOk = policy.maximum === undefined;
   for (const entry of calls) {

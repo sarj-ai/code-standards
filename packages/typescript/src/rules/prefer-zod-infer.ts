@@ -92,18 +92,38 @@ const LEAF_NODE_TYPES: Readonly<Record<string, readonly string[]>> = {
   string: ["TSStringKeyword"],
   email: ["TSStringKeyword"],
   url: ["TSStringKeyword"],
+  httpUrl: ["TSStringKeyword"],
+  hostname: ["TSStringKeyword"],
   uuid: ["TSStringKeyword"],
+  guid: ["TSStringKeyword"],
   ulid: ["TSStringKeyword"],
   cuid: ["TSStringKeyword"],
   cuid2: ["TSStringKeyword"],
   nanoid: ["TSStringKeyword"],
+  xid: ["TSStringKeyword"],
+  ksuid: ["TSStringKeyword"],
+  ipv4: ["TSStringKeyword"],
+  ipv6: ["TSStringKeyword"],
+  cidrv4: ["TSStringKeyword"],
+  cidrv6: ["TSStringKeyword"],
+  e164: ["TSStringKeyword"],
+  jwt: ["TSStringKeyword"],
+  base64: ["TSStringKeyword"],
+  base64url: ["TSStringKeyword"],
+  emoji: ["TSStringKeyword"],
+  templateLiteral: ["TSStringKeyword"],
   iso: ["TSStringKeyword"],
   number: ["TSNumberKeyword"],
   int: ["TSNumberKeyword"],
+  int32: ["TSNumberKeyword"],
+  uint32: ["TSNumberKeyword"],
   float32: ["TSNumberKeyword"],
   float64: ["TSNumberKeyword"],
   boolean: ["TSBooleanKeyword"],
+  stringbool: ["TSBooleanKeyword"],
   bigint: ["TSBigIntKeyword"],
+  int64: ["TSBigIntKeyword"],
+  uint64: ["TSBigIntKeyword"],
   symbol: ["TSSymbolKeyword"],
   any: ["TSAnyKeyword"],
   unknown: ["TSUnknownKeyword"],
@@ -428,8 +448,9 @@ function twinSchemaField(node: Node, zodNamespaces: ReadonlySet<string>): Schema
     const name = getPropertyName(callee);
     if (name === null) break;
     const receiver = unwrapExpression(callee.object);
-    if (receiver.type === "Identifier" && zodNamespaces.has(receiver.name)) {
-      leaf = name;
+    const resolvedLeaf = resolveZodLeafName(receiver, name, zodNamespaces);
+    if (resolvedLeaf !== null) {
+      leaf = resolvedLeaf;
       leafCall = current;
       break;
     }
@@ -443,6 +464,16 @@ function twinSchemaField(node: Node, zodNamespaces: ReadonlySet<string>): Schema
     nullable: modifiers.some((name) => NULLABLE_MODIFIERS.has(name)),
     reshaped: modifiers.some((name) => RESHAPING_MODIFIERS.has(name)),
   };
+}
+
+function resolveZodLeafName(receiver: Node, name: string, zodNamespaces: ReadonlySet<string>): string | null {
+  if (receiver.type === "Identifier" && zodNamespaces.has(receiver.name)) return name;
+  if (receiver.type !== "MemberExpression") return null;
+  const namespace = unwrapExpression(receiver.object);
+  if (namespace.type !== "Identifier" || !zodNamespaces.has(namespace.name)) return null;
+  const subNamespace = getPropertyName(receiver);
+  if (subNamespace === "iso") return "iso";
+  return subNamespace === "coerce" ? name : null;
 }
 
 function staticZodDomain(leaf: string | null, call: ESTree.CallExpression | null): ReadonlySet<string> | null | undefined {

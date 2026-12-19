@@ -40,11 +40,18 @@ const DEFAULT_MIN_PROPERTIES = 2;
 
 const CONSTRUCTION_FACTORIES: ReadonlySet<string> = new Set([
   ...DEFAULT_FACTORIES,
-  "any", "array", "bigint", "boolean", "custom", "date", "enum", "instanceof",
-  "lazy", "literal", "map", "nan", "nativeEnum", "never", "null", "nullable",
-  "nullish", "number", "optional", "preprocess", "promise", "set", "string",
-  "symbol", "undefined", "unknown", "void",
+  "any", "array", "base64", "base64url", "bigint", "boolean", "cidrv4", "cidrv6",
+  "codec", "cuid", "cuid2", "custom", "date", "e164", "email", "emoji", "enum",
+  "float32", "float64", "guid", "hostname", "httpUrl", "instanceof", "int", "int32",
+  "int64", "ipv4", "ipv6", "jwt", "ksuid", "lazy", "literal", "map", "nan", "nanoid",
+  "nativeEnum", "never", "null", "nullable", "nullish", "number", "optional",
+  "partialRecord", "preprocess", "promise", "set", "string", "stringbool", "symbol",
+  "templateLiteral", "uint32", "uint64", "ulid", "undefined", "unknown", "url", "uuid",
+  "void", "xid",
 ]);
+
+const ISO_FACTORIES: ReadonlySet<string> = new Set(["date", "datetime", "duration", "time"]);
+const COERCE_FACTORIES: ReadonlySet<string> = new Set(["bigint", "boolean", "date", "number", "string"]);
 
 /** Wrappers that already pay the construction cost exactly once. */
 const MEMO_CALLEES: readonly string[] = ["lazy", "memo", "once", "useMemo"];
@@ -295,6 +302,13 @@ export default defineRule({
       if (name === null || TERMINAL_METHODS.has(name)) return false;
       const calleeReceiver = unwrapExpression(callee.object);
       if (calleeReceiver.type === "CallExpression") return isSchemaConstruction(calleeReceiver);
+      if (calleeReceiver.type === "MemberExpression") {
+        const namespace = unwrapExpression(calleeReceiver.object);
+        if (namespace.type !== "Identifier" || !zodNamespaces.has(namespace.name)) return false;
+        const subNamespace = getPropertyName(calleeReceiver);
+        return (subNamespace === "iso" && ISO_FACTORIES.has(name)) ||
+          (subNamespace === "coerce" && COERCE_FACTORIES.has(name));
+      }
       return isZodCall(node) && CONSTRUCTION_FACTORIES.has(name);
     }
 

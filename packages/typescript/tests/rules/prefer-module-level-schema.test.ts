@@ -280,5 +280,10 @@ RULE_TESTER.run("prefer-module-level-schema", rule, {
       code: "import { z } from 'zod'; export function handle(raw: unknown) { const ZBody = z[\"object\"]({ id: z[\"string\"](), name: z[\"string\"]() }); return ZBody[\"parse\"](raw); }",
       errors: [{ messageId: "hoistSchema" }],
     },
+    {
+      name: "hoists schemas using Zod v4 top-level string, numeric, iso, and coerce factories",
+      code: `${IMPORT}export function parsePayload(raw: unknown) { return z.strictObject({ id: z.uuid(), email: z.email(), website: z.url(), count: z.int().nonnegative(), createdAt: z.iso.datetime(), limit: z.coerce.number() }).parse(raw); }`,
+      errors: [{ messageId: "hoistSchema", data: { factory: "z.strictObject", owner: "parsePayload" } }],
+    },
   ],
 });
