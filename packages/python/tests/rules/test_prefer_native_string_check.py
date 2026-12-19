@@ -341,7 +341,7 @@ def test_generic_json_output_validation(case: EvaluationCase) -> None:
     findings = _check(case.source, str(case.path))
     assert len(findings) == int(case.expected is ExpectedOutcome.MATCH)
     assert len({(finding.line, finding.col) for finding in findings}) == len(findings)
-    assert all(finding.code == "SARJ480" and finding.severity.value == "warning" for finding in findings)
+    assert all(finding.code == "SARJ480" and finding.severity.value == "error" for finding in findings)
 
 
 def test_outgoing_json_warning_preserves_structured_ingress_rule() -> None:
