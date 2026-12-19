@@ -75,7 +75,7 @@ class PreferDecimalMoney(ProjectRule):
     id = "prefer-decimal-money"
     code = "SARJ611"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Carry monetary amounts as Decimal or a money type, not float.",
         rationale="Binary floating-point arithmetic can round monetary amounts and make totals disagree with their component transactions.",
         remediation="Use Decimal or a dedicated money type and preserve the agreed serialization format at the boundary. Integer minor units are also valid when the contract defines them.",
@@ -132,7 +132,7 @@ class PreferDecimalMoney(ProjectRule):
                 location.col_offset + 1,
                 self.code,
                 _COMBINED_MESSAGE if location in combined else _MESSAGE,
-                severity=Severity.ERROR if location in combined else Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for location in annotations
             if not context.suppressions.is_suppressed(location.lineno, self.code)

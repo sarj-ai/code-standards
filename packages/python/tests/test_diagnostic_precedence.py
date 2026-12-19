@@ -444,7 +444,7 @@ def test_money_advice_replaces_the_float_bound_error(tmp_path: Path) -> None:
     )
     diagnostics = analyze(["prefer-decimal-money", "prefer-typed-settings-field"], [source])
     assert [(item.line, item.code, item.severity) for item in diagnostics] == [
-        (3, "SARJ611", Severity.WARNING),
+        (3, "SARJ611", Severity.ERROR),
         (4, "SARJ530", Severity.ERROR),
     ]
 

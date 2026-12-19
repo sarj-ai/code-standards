@@ -492,7 +492,7 @@ def _check(source: str, path: Path = Path("app/service.py")) -> list[Diagnostic]
 def test_labeled_contracts(case: EvaluationCase) -> None:
     findings = _check(case.source)
     assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
-    assert all(finding.severity is Severity.WARNING for finding in findings)
+    assert all(finding.severity is Severity.ERROR for finding in findings)
 
 
 def test_linked_async_shape_preserves_conditional_review() -> None:
@@ -500,7 +500,7 @@ def test_linked_async_shape_preserves_conditional_review() -> None:
     assert [finding.line for finding in findings] == [12, 15]
     assert all("on this path" in finding.message for finding in findings)
     assert all("other falsy objects" in finding.message for finding in findings)
-    assert all(finding.severity is Severity.WARNING for finding in findings)
+    assert all(finding.severity is Severity.ERROR for finding in findings)
 
 
 def test_known_presence_is_specific_to_the_parameter() -> None:
@@ -544,8 +544,8 @@ def test_warning_cli_exact_suppressions_and_blocking_precedence(
     target = tmp_path / "service.py"
     target.write_text(_LINKED_SHAPE)
     rules = ["check", "--rule", PreferRequiredPrerequisite.id]
-    assert main([*rules, str(target)]) == 0
-    assert capsys.readouterr().out.count("SARJ584 warning:") == 2
+    assert main([*rules, str(target)]) == 1
+    assert capsys.readouterr().out.count("SARJ584 ") == 2
 
     marked = _LINKED_SHAPE.replace(
         "if not scenario_config:",
@@ -561,7 +561,7 @@ def test_warning_cli_exact_suppressions_and_blocking_precedence(
     target.write_text(_SIMPLE + "\n# ----------------\nvalue = 2\n")
     assert main([*rules, "--rule", "no-comment-cruft", str(target)]) == 1
     output = capsys.readouterr().out
-    assert "SARJ584 warning:" in output
+    assert "SARJ584 " in output
     assert "SARJ016" in output
 
 

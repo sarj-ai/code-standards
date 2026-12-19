@@ -53,7 +53,7 @@ def test_monetary_float_annotations_warn(source: str) -> None:
     findings = PreferDecimalMoney().check(Path("app/deals.py"), source)
     assert len(findings) == 1
     assert findings[0].code == PreferDecimalMoney.code
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert "Decimal" in findings[0].message
 
 
@@ -135,7 +135,7 @@ def test_reports_production_code_only(path: str) -> None:
     [
         ("    return amount + quote.fees\n", Severity.ERROR),
         ("    return amount < limits.min_amount\n", Severity.ERROR),
-        ("    return round(amount, 2)\n", Severity.WARNING),
+        ("    return round(amount, 2)\n", Severity.ERROR),
     ],
 )
 def test_amount_combined_with_another_amount_is_an_error(body: str, severity: Severity) -> None:
