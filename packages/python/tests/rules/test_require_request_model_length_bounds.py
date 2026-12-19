@@ -13,7 +13,7 @@ from sarj_python_lint.rules.require_request_model_length_bounds import RequireRe
 _PATH = Path("app/reports.py")
 _HEADER = (
     "from enum import StrEnum\n"
-    "from typing import Annotated, Literal, Optional\n"
+    "from typing import Annotated, Literal, Optional, Tuple\n"
     "import annotated_types\n"
     "import pydantic\n"
     "from fastapi import APIRouter, Body, Depends, Header\n"
@@ -40,6 +40,15 @@ def _check(model: str, route: str = _ROUTE) -> list[str]:
         pytest.param("name: constr(min_length=1)", id="constr-min-only"),
         pytest.param("ids: Annotated[list[int], annotated_types.Len(1)]", id="len-min-only"),
         pytest.param("ids: Sequence[int]", id="sequence"),
+        pytest.param("ids: tuple[int, ...]", id="variadic-tuple"),
+        pytest.param("ids: Tuple[str, ...] | None = None", id="optional-typing-variadic-tuple"),
+        pytest.param("ids: Annotated[tuple[int, ...], annotated_types.Len(1)]", id="variadic-tuple-len-min-only"),
+        pytest.param("tags: list[Annotated[str, Field(max_length=100)]]", id="element-bound-does-not-bound-list"),
+        pytest.param(
+            "queries: tuple[Annotated[str, Field(min_length=1, max_length=100)], ...] = Field(default_factory=tuple)",
+            id="element-bound-does-not-bound-tuple",
+        ),
+        pytest.param("tags: conlist(Annotated[str, Field(max_length=100)])", id="element-bound-does-not-bound-conlist"),
         pytest.param("ids: frozenset[int]", id="frozenset"),
         pytest.param("ids: list[UUID]", id="identifier-list"),
         pytest.param("names: list[Language]", id="unresolved-element"),
@@ -104,10 +113,32 @@ def test_follows_nested_and_base_models() -> None:
         ),
         pytest.param(
             "class Payload(BaseModel):\n"
+            "    tags: Annotated[list[Annotated[str, Field(max_length=100)]], Field(max_length=20)]\n",
+            id="outer-and-element-bound-list",
+        ),
+        pytest.param(
+            "class Payload(BaseModel):\n"
+            "    queries: tuple[Annotated[str, Field(max_length=100)], ...] = Field(default_factory=tuple, max_length=20)\n",
+            id="outer-and-element-bound-tuple",
+        ),
+        pytest.param(
+            "class Payload(BaseModel):\n"
             "    ids: Annotated[list[int], annotated_types.MinLen(1), annotated_types.MaxLen(5)]\n",
             id="min-max-len",
         ),
         pytest.param("class Payload(BaseModel):\n    tags: pydantic.conlist(str, max_length=5)\n", id="conlist"),
+        pytest.param(
+            "class Payload(BaseModel):\n    ids: tuple[int, ...] = Field(max_length=50)\n",
+            id="bounded-variadic-tuple",
+        ),
+        pytest.param(
+            "class Payload(BaseModel):\n    pair: tuple[str, int]\n    single: tuple[int]\n    empty: tuple[()]\n",
+            id="fixed-length-tuples",
+        ),
+        pytest.param(
+            "class Color(StrEnum):\n    RED = 'red'\n    BLUE = 'blue'\nclass Payload(BaseModel):\n    colors: tuple[Color, ...] = ()\n",
+            id="enum-variadic-tuple",
+        ),
         pytest.param(
             "class Payload(BaseModel):\n    kinds: frozenset[Literal['a', 'b']] = frozenset()\n", id="literal-elements"
         ),

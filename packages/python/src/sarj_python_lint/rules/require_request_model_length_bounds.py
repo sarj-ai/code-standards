@@ -44,7 +44,9 @@ _PATTERN: Final = frozenset({"pattern", "regex"})
 _ESCAPE: Final = re.compile(r"\\.")
 _UNBOUNDED: Final = re.compile(r"[*+]|\{\d*,\}")
 _MAX: Final = frozenset({"max_length", "max_items"})
-_WRAPPERS: Final = frozenset({"Optional", "Annotated", "Union", "list", "List", "Sequence", "set", "Set", "tuple"})
+_WRAPPERS: Final = frozenset(
+    {"Optional", "Annotated", "Union", "list", "List", "Sequence", "set", "Set", "tuple", "Tuple"}
+)
 _MESSAGE = (
     "Request field `{field}` is a {kind} without max_length, so a value of any size passes validation; declare "
     "max_length with `Field`, `StringConstraints` or `annotated_types.Len`."
@@ -94,11 +96,11 @@ class RequireRequestModelLengthBounds(ProjectRule):
                 "nested in its fields. Models imported from other modules are not inspected."
             ),
             (
-                "Checks fields annotated `str`, `list`, `set`, `frozenset`, `Sequence` or `constr`/`conlist`/"
-                "`conset`, optionally inside Optional or Annotated; underscore-prefixed and ClassVar attributes are "
+                "Checks fields annotated `str`, `list`, `set`, `frozenset`, `Sequence`, variadic `tuple[T, ...]` or `constr`/`conlist`/"
+                "`conset`, optionally inside Optional or Annotated; fixed-length tuples, underscore-prefixed and ClassVar attributes are "
                 "skipped, as are collections of a `Literal` or of an `enum` class the project index resolves. Upper "
-                "bounds are read from `Field`, `StringConstraints`, `constr`/`conlist`, `annotated_types.Len`/"
-                "`MaxLen` and `model_config` `str_max_length` (call, dict literal, annotated, class keywords, or "
+                "bounds are read from outer `Field`, `StringConstraints`, `constr`/`conlist`, `annotated_types.Len`/"
+                "`MaxLen` (not element-level metadata inside a collection) and `model_config` `str_max_length` (call, dict literal, annotated, class keywords, or "
                 "inherited from a same-file base); a literal `pattern` anchored with `^` and `$` and without `*`, `+` "
                 "or open `{n,}` repetition is taken as a bound. Type aliases are not expanded, so a field typed with "
                 "a bounded alias is not reported. A missing `min_length` is not reported."
@@ -292,20 +294,37 @@ class _Sized:
     element: ast.expr | None
 
 
-def _sized(annotation: ast.expr) -> _Sized | None:
+def _unwrap_optional(annotation: ast.expr) -> ast.expr | None:
     match annotation:
         case ast.Constant(value=str() as text):
             try:
-                return _sized(ast.parse(text.strip(), mode="eval").body)
+                parsed = ast.parse(text.strip(), mode="eval").body
             except SyntaxError:
                 return None
+            return _unwrap_optional(parsed)
         case ast.BinOp(op=ast.BitOr()):
-            members = [member for member in _union_members(annotation) if not _is_none(member)]
-            return _sized(members[0]) if len(members) == 1 else None
+            member = _single_non_none_member(annotation)
+            return None if member is None else _unwrap_optional(member)
         case ast.Subscript(value=value, slice=inner) if _tail(value) == "Optional":
-            return _sized(inner)
+            return _unwrap_optional(inner)
+        case _:
+            return annotation
+
+
+def _single_non_none_member(node: ast.expr) -> ast.expr | None:
+    members = [member for member in _union_members(node) if not _is_none(member)]
+    return members[0] if len(members) == 1 else None
+
+
+def _sized(annotation: ast.expr) -> _Sized | None:
+    match _unwrap_optional(annotation):
         case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *_])) if _tail(value) == "Annotated":
             return _sized(first)
+        case ast.Subscript(
+            value=value,
+            slice=ast.Tuple(elts=[element, ast.Constant(value=ellipsis)]),
+        ) if ellipsis is Ellipsis and _tail(value) in {"tuple", "Tuple"}:
+            return _Sized("tuple", element)
         case ast.Subscript(value=value, slice=inner) if _tail(value) != "str":
             return _kind(_SIZED.get(_tail(value) or ""), inner)
         case ast.Name(id=name) | ast.Attribute(attr=name):
@@ -347,7 +366,21 @@ def _is_none(node: ast.expr) -> bool:
 
 
 def _has_max(annotation: ast.expr, default: ast.expr | None) -> bool:
-    return any(_call_has_max(node) for root in (annotation, default) if root is not None for node in ast.walk(root))
+    return _annotation_has_max(annotation) or (
+        default is not None and any(_call_has_max(node) for node in ast.walk(default))
+    )
+
+
+def _annotation_has_max(annotation: ast.expr) -> bool:
+    match _unwrap_optional(annotation):
+        case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *metadata])) if _tail(value) == "Annotated":
+            return any(_call_has_max(node) for item in metadata for node in ast.walk(item)) or _annotation_has_max(
+                first
+            )
+        case ast.Call(func=function) as call if (_tail(function) or "") in _CONSTRAINED:
+            return _call_has_max(call)
+        case _:
+            return False
 
 
 def _call_has_max(node: ast.AST) -> bool:
