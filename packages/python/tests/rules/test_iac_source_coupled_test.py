@@ -34,7 +34,7 @@ def test_follows_alias_normalization_regex_and_context_manager() -> None:
                 assert re.search("prevent_destroy", normalized)
     """)
     assert len(diagnostics) == 1
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(

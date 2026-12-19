@@ -33,7 +33,7 @@ class IacSourceCoupledTest(Rule):
     id = "iac-source-coupled-test"
     code = "SARJ412"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Test uses raw Terraform/HCL text as an infrastructure-behavior oracle.",
         rationale=(
             "Substring and regex checks can pass on comments, formatting, or unreachable Terraform configuration "
@@ -109,7 +109,7 @@ class IacSourceCoupledTest(Rule):
                 line=assertion.lineno,
                 col=assertion.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=(
                     "raw Terraform/HCL text is being used to infer infrastructure behavior; assert on parsed configuration, "
                     "rendered plan or state, provider state, or runtime behavior instead."

@@ -96,7 +96,7 @@ class RepeatedStaticCallCases(Rule):
     id = "repeated-static-call-cases"
     code = "SARJ413"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Three same-shape literal call assertions may be independent parameter cases.",
         rationale=(
             "When the calls are independent, named parameters isolate failures and identify the input that failed. "
@@ -104,7 +104,7 @@ class RepeatedStaticCallCases(Rule):
         ),
         remediation=(
             "Consider a named pytest parameter table only when call order, shared state, fixture lifecycle, and object "
-            "identity are not part of the contract; otherwise keep the assertions together or suppress the warning."
+            "identity are not part of the contract; otherwise keep the assertions together or suppress the diagnostic."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
@@ -178,7 +178,7 @@ class RepeatedStaticCallCases(Rule):
                 line=run[0].lineno,
                 col=run[0].col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=(
                     f"these {len(run)} same-shape literal call assertions may be independent cases; consider named "
                     "pytest parameters only if order, shared state, fixture lifecycle, and identity are irrelevant."
