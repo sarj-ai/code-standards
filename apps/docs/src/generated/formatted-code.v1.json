@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d43e929fbba9dbb2ca58d1a48351964e541bbe011db19a60e32be8efcd493fc3",
+  "catalogSha256": "cf79f3280ba73a990aa3063dd0bd9a265d85f8a8db541f2e04a90d3de74e5b9c",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -29025,7 +29025,12 @@
               "source": "from typing import TYPE_CHECKING\nfrom pydantic import BaseModel\n\nif TYPE_CHECKING:\n    from decimal import Decimal\n\n\nclass Invoice(BaseModel):\n    total: Decimal\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/models.py",
+              "source": "from pydantic import BaseModel\nfrom decimal import Decimal\n\n\nclass Invoice(BaseModel):\n    total: Decimal\n"
+            }
+          ],
           "focusPath": "app/models.py",
           "id": "type-checking-only-field-type",
           "outcome": "reject",
