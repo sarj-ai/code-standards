@@ -15,6 +15,7 @@ import { SCHEMA_INTEGER_FIELD_MINIMUMS } from "../utils/zod.js";
 
 const NAME = "prefer-zod-field-bounds";
 const FULL_ZOD_MODULES: ReadonlySet<string> = new Set(["zod", "zod/v4"]);
+const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const PRIMITIVE_FACTORIES: ReadonlySet<string> = new Set([
   "string",
   "boolean",
@@ -192,7 +193,7 @@ export default defineRule({
         node.type !== "CallExpression" ||
         node.optional ||
         node.arguments.length !== 1 ||
-        factory(node.callee) !== "object"
+        !OBJECT_FACTORIES.has(factory(node.callee) ?? "")
       )
         return false;
       const [shape] = node.arguments;

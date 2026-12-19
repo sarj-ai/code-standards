@@ -73,5 +73,20 @@ ruleTester().run("require-branded-id-schema", rule, {
       code: "import { object, number, z } from 'zod'; object({ taskId: number().int(), userId: z.uuid(), videoId: number() });",
       errors: [interchangeableIdSchemas],
     },
+    {
+      name: "reports a stand-alone Zod v4 z.int() ID schema",
+      code: zod("const MerchantIdSchema = z.int().positive();"),
+      errors: [unbrandedIdSchema],
+    },
+    {
+      name: "groups Zod v4 z.int() and z.uint32() numeric identifiers",
+      code: zod("z.strictObject({ merchantId: z.int(), accountId: z.uint32() });"),
+      errors: [interchangeableIdSchemas],
+    },
+    {
+      name: "reports mixed branding between a branded ID and raw Zod v4 z.int()",
+      code: zod("z.object({ merchantId: z.int().brand<'MerchantId'>(), accountId: z.int() });"),
+      errors: [mixedBrandedIds],
+    },
   ],
 });

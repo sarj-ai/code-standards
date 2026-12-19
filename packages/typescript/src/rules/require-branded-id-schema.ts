@@ -12,6 +12,7 @@ const NAME = "require-branded-id-schema";
 const DESCRIPTION = "Brand Zod identifier schemas so validated identifiers retain their domain.";
 const SCHEMA_SUFFIX = "Schema";
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
+const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "int", "int32", "uint32", "int64", "uint64"]);
 const STRING_FACTORIES: ReadonlySet<string> = new Set([
   "string", "uuid", "guid", "uuidv4", "uuidv6", "uuidv7",
   "nanoid", "cuid", "cuid2", "ulid", "xid", "ksuid",
@@ -68,9 +69,9 @@ function scalarSchema(input: Node, source: SourceCode): ScalarSchema | undefined
   while (node.type === "CallExpression" && !node.optional) {
     const callee = node.callee;
     const factory = zodFactory(callee, source);
-    if (factory === "number" || (factory !== null && STRING_FACTORIES.has(factory))) {
+    if (factory !== null && (NUMBER_FACTORIES.has(factory) || STRING_FACTORIES.has(factory))) {
       if (branded) return "branded";
-      return factory === "number" ? "number" : "string";
+      return NUMBER_FACTORIES.has(factory) ? "number" : "string";
     }
     if (callee.type !== "MemberExpression" || callee.optional) return undefined;
     const method = getPropertyName(callee);

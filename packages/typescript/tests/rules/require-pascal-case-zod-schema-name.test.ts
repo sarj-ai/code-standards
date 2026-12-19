@@ -129,5 +129,17 @@ RULE_TESTER.run("require-pascal-case-zod-schema-name", rule, {
       filename: "/repo/src/benchmarking-report.ts",
       errors: [ERROR],
     },
+    {
+      name: "reports Zod v4 top-level z.int() with noncanonical name",
+      code: zod("const retryCount = z.int().positive();"),
+      output: 'import { z } from "zod"; const RetryCountSchema = z.int().positive();',
+      errors: [ERROR],
+    },
+    {
+      name: "reports Zod v4 top-level z.ulid() with noncanonical name",
+      code: zod("const entityId = z.ulid();"),
+      output: 'import { z } from "zod"; const EntityIdSchema = z.ulid();',
+      errors: [ERROR],
+    },
   ],
 });
