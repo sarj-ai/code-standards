@@ -19,6 +19,12 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_semantics import bit_or_members as _bit_union_members
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import checkout_root, is_test_path
+from sarj_python_lint.rules._pydantic_field_contract import (
+    ANNOTATED_TYPES_SOURCES,
+    ANNOTATED_TYPES_SYMBOLS,
+    SETTINGS_SOURCES,
+    extract_annotated_type_bounds,
+)
 
 
 if TYPE_CHECKING:
@@ -138,11 +144,19 @@ _CONSTRAINED_SCALAR_BOUNDS: Final[Mapping[str, _BoundViolation]] = MappingProxyT
 )
 
 
+@dataclass(frozen=True, slots=True)
+class _AnnotatedBoundSource:
+    name: str
+    expr: ast.expr
+    source: str
+
+
 class _AnnotationContract(NamedTuple):
     annotation: ast.expr
     imports: ImportIndex
     constraints: tuple[ast.Call, ...]
     string_constraints: tuple[ast.Call, ...]
+    annotated_bounds: tuple[_AnnotatedBoundSource, ...]
     transforms_default: bool
 
 
@@ -261,15 +275,19 @@ class InvalidPydanticFieldDefault(Rule):
 
 
 def _is_direct_base_model(node: ast.ClassDef, imports: ImportIndex) -> bool:
-    pydantic_bases = sum(
-        imports.resolves(base, sources=_PYDANTIC_BASE_MODEL_SOURCES, symbol="BaseModel") for base in node.bases
-    )
+    pydantic_bases = sum(_is_pydantic_model_base(base, imports) for base in node.bases)
     if pydantic_bases != 1:
         return False
     return all(
-        imports.resolves(base, sources=_PYDANTIC_BASE_MODEL_SOURCES, symbol="BaseModel")
+        _is_pydantic_model_base(base, imports)
         or (isinstance(base, ast.Subscript) and imports.resolves(base.value, sources=_TYPING_SOURCES, symbol="Generic"))
         for base in node.bases
+    )
+
+
+def _is_pydantic_model_base(base: ast.expr, imports: ImportIndex) -> bool:
+    return imports.resolves(base, sources=_PYDANTIC_BASE_MODEL_SOURCES, symbol="BaseModel") or imports.resolves(
+        base, sources=SETTINGS_SOURCES, symbol="BaseSettings"
     )
 
 
@@ -304,6 +322,7 @@ def _resolve_annotation_contract(
             imports=imports,
             constraints=(),
             string_constraints=(),
+            annotated_bounds=(),
             transforms_default=False,
         )
     if (
@@ -323,6 +342,7 @@ def _resolve_annotation_contract(
         imports=imports,
         constraints=(),
         string_constraints=(),
+        annotated_bounds=(),
         transforms_default=False,
     )
 
@@ -433,6 +453,7 @@ def _class_default_diagnostics(
             default,
             constraints,
             string_constraints=contract.string_constraints,
+            annotated_bounds=contract.annotated_bounds,
             imports=contract.imports,
         )
         if message is None:
@@ -456,6 +477,7 @@ def _invalid_default_message(
     constraints: tuple[ast.Call, ...],
     *,
     string_constraints: tuple[ast.Call, ...],
+    annotated_bounds: tuple[_AnnotatedBoundSource, ...],
     imports: ImportIndex,
 ) -> str | None:
     literal = _literal_value(default)
@@ -488,6 +510,7 @@ def _invalid_default_message(
             annotation,
             constraints,
             string_constraints=string_constraints,
+            annotated_bounds=annotated_bounds,
             imports=imports,
         )
     ) is not None:
@@ -511,6 +534,7 @@ def _bound_violation(
     constraints: tuple[ast.Call, ...],
     *,
     string_constraints: tuple[ast.Call, ...],
+    annotated_bounds: tuple[_AnnotatedBoundSource, ...],
     imports: ImportIndex,
 ) -> _BoundViolation | None:
     bounds = {
@@ -523,17 +547,55 @@ def _bound_violation(
         case bool():
             return None
         case int() | float():
-            return _intrinsic_scalar_violation(default, annotation, imports) or _numeric_bound_violation(
-                default, bounds
+            return (
+                _intrinsic_scalar_violation(default, annotation, imports)
+                or _annotated_numeric_bound_violation(default, annotated_bounds)
+                or _numeric_bound_violation(default, bounds)
             )
         case str():
-            return _string_constraint_violation(default, string_constraints) or _length_bound_violation(
-                len(default), bounds
+            return (
+                _string_constraint_violation(default, string_constraints)
+                or _annotated_length_bound_violation(len(default), annotated_bounds)
+                or _length_bound_violation(len(default), bounds)
             )
         case bytes():
-            return _length_bound_violation(len(default), bounds)
+            return _annotated_length_bound_violation(len(default), annotated_bounds) or _length_bound_violation(
+                len(default), bounds
+            )
         case _:
-            return None if container_length is None else _length_bound_violation(container_length, bounds)
+            if container_length is None:
+                return None
+            return _annotated_length_bound_violation(container_length, annotated_bounds) or _length_bound_violation(
+                container_length, bounds
+            )
+
+
+def _annotated_numeric_bound_violation(
+    default: float, annotated_bounds: tuple[_AnnotatedBoundSource, ...]
+) -> _BoundViolation | None:
+    for item in annotated_bounds:
+        if item.name not in {"gt", "ge", "lt", "le"}:
+            continue
+        bound = _literal_value(item.expr)
+        if not isinstance(bound, (int, float)) or isinstance(bound, bool):
+            continue
+        if _numeric_bound_is_violated(item.name, default, bound):
+            return _BoundViolation(item.name, bound, item.source)
+    return None
+
+
+def _annotated_length_bound_violation(
+    length: int, annotated_bounds: tuple[_AnnotatedBoundSource, ...]
+) -> _BoundViolation | None:
+    for item in annotated_bounds:
+        if item.name not in {"min_length", "max_length"}:
+            continue
+        bound = _literal_value(item.expr)
+        if not isinstance(bound, int) or isinstance(bound, bool) or bound < 0:
+            continue
+        if (item.name == "min_length" and length < bound) or (item.name == "max_length" and length > bound):
+            return _BoundViolation(item.name, bound, item.source)
+    return None
 
 
 def _intrinsic_scalar_violation(default: float, annotation: ast.expr, imports: ImportIndex) -> _BoundViolation | None:
@@ -867,30 +929,41 @@ def _alias_value(statement: ast.stmt, symbol: str) -> ast.expr | None:
 def _annotated_contract(
     base: _AnnotationContract, members: tuple[ast.expr, ...], imports: ImportIndex
 ) -> _AnnotationContract:
+    calls = tuple(member for member in members[1:] if isinstance(member, ast.Call))
     fields = tuple(
-        member
-        for member in members[1:]
-        if isinstance(member, ast.Call)
-        and imports.resolves(member.func, sources=_PYDANTIC_FIELD_SOURCES, symbol="Field")
+        call for call in calls if imports.resolves(call.func, sources=_PYDANTIC_FIELD_SOURCES, symbol="Field")
     )
     string_constraints = tuple(
-        member
-        for member in members[1:]
-        if isinstance(member, ast.Call)
-        and imports.resolves(member.func, sources=_PYDANTIC_TYPE_SOURCES, symbol="StringConstraints")
+        call
+        for call in calls
+        if imports.resolves(call.func, sources=_PYDANTIC_TYPE_SOURCES, symbol="StringConstraints")
     )
+    annotated_bounds = _collect_annotated_bound_sources(calls, imports)
     transforms_default = any(
-        isinstance(member, ast.Call)
-        and any(
-            imports.resolves(member.func, sources=_PYDANTIC_VALIDATOR_SOURCES, symbol=symbol)
-            for symbol in ("BeforeValidator", "PlainValidator", "WrapValidator")
-        )
-        for member in members[1:]
+        imports.resolved_symbol(call.func, sources=_PYDANTIC_VALIDATOR_SOURCES)
+        in {"BeforeValidator", "PlainValidator", "WrapValidator"}
+        for call in calls
     )
     return _AnnotationContract(
         annotation=base.annotation,
         imports=base.imports,
         constraints=(*base.constraints, *fields),
         string_constraints=(*base.string_constraints, *string_constraints),
+        annotated_bounds=(*base.annotated_bounds, *annotated_bounds),
         transforms_default=base.transforms_default or transforms_default,
     )
+
+
+def _collect_annotated_bound_sources(
+    calls: tuple[ast.Call, ...], imports: ImportIndex
+) -> tuple[_AnnotatedBoundSource, ...]:
+    collected: list[_AnnotatedBoundSource] = []
+    for call in calls:
+        symbol = imports.resolved_symbol(call.func, sources=ANNOTATED_TYPES_SOURCES)
+        if (
+            symbol in ANNOTATED_TYPES_SYMBOLS
+            and symbol is not None
+            and (extracted := extract_annotated_type_bounds(call, symbol)) is not None
+        ):
+            collected.extend(_AnnotatedBoundSource(bound.name, bound.expr, symbol) for bound in extracted)
+    return tuple(collected)

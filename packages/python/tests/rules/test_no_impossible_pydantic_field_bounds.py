@@ -410,3 +410,55 @@ def test_immutable_containers_and_string_constraints(declaration: str, *, matche
         f"    {declaration}\n"
     )
     assert len(NoImpossiblePydanticFieldBounds().check(Path("app/models.py"), source)) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("value: Annotated[int, Gt(0), Lt(1)]", True),
+        ("value: Annotated[int, Ge(0), Lt(1)]", False),
+        ("value: Annotated[int, Gt(gt=5), Le(le=5)]", True),
+        ("value: Annotated[int, Interval(gt=0, lt=1)]", True),
+        ("value: Annotated[int, Interval(ge=1, le=2), MultipleOf(5)]", True),
+        ("value: Annotated[int, Interval(ge=1, le=5), MultipleOf(5)]", False),
+        ("value: Annotated[PositiveInt, Lt(1)]", True),
+        ("value: Annotated[float, Gt(1.0), Lt(0.5)]", True),
+        ("text: Annotated[str, MinLen(5), MaxLen(3)]", True),
+        ("text: Annotated[str, MinLen(min_length=1), MaxLen(max_length=3)]", False),
+        ("text: Annotated[str, Len(5, 3)]", True),
+        ("text: Annotated[str, Len(min_length=5, max_length=3)]", True),
+        ("text: Annotated[str, Len(2, None)]", False),
+        ("items: Annotated[tuple[str, ...], MinLen(4)] = Field(max_length=2)", True),
+        ("value: Annotated[int, Gt(0)] = Field(lt=1)", True),
+    ],
+)
+def test_annotated_types_metadata_bounds(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from annotated_types import Ge, Gt, Interval, Le, Len, Lt, MaxLen, MinLen, MultipleOf\n"
+        "from pydantic import BaseModel, Field, PositiveInt\n"
+        f"class Model(BaseModel):\n    {declaration}\n"
+    )
+    assert len(NoImpossiblePydanticFieldBounds().check(Path("app/models.py"), source)) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("workers: int = Field(gt=0, lt=1)", True),
+        ("workers: Annotated[int, Gt(0), Lt(1)]", True),
+        ("workers: PositiveInt = Field(le=0)", True),
+        ("workers: PositiveInt = Field(le=10)", False),
+    ],
+)
+def test_base_settings_impossible_bounds(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from annotated_types import Gt, Lt\n"
+        "from pydantic import Field, PositiveInt\n"
+        "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+        "class AppSettings(BaseSettings):\n"
+        "    model_config = SettingsConfigDict(env_prefix='APP_', extra='forbid', frozen=True)\n"
+        f"    {declaration}\n"
+    )
+    assert len(NoImpossiblePydanticFieldBounds().check(Path("app/settings.py"), source)) == int(matches)

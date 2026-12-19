@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from dataclasses import dataclass
 from functools import lru_cache
 import tomllib
-from typing import TYPE_CHECKING, TypeIs
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final, TypeIs
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
@@ -25,9 +27,25 @@ if TYPE_CHECKING:
 
 MODEL_SOURCES = frozenset({"pydantic", "pydantic.main"})
 SETTINGS_SOURCES = frozenset({"pydantic_settings", "pydantic_settings.main"})
+SETTINGS_CONFIG_SOURCES = frozenset({"pydantic_settings", "pydantic_settings.main"})
 FIELD_SOURCES = frozenset({"pydantic", "pydantic.fields"})
 DECORATOR_SOURCES = frozenset({"pydantic", "pydantic.functional_validators", "pydantic.functional_serializers"})
 TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
+ANNOTATED_TYPES_SOURCES = frozenset({"annotated_types"})
+_SINGLE_ANNOTATED_BOUNDS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "Gt": "gt",
+        "Ge": "ge",
+        "Lt": "lt",
+        "Le": "le",
+        "MultipleOf": "multiple_of",
+        "MinLen": "min_length",
+        "MaxLen": "max_length",
+    }
+)
+_INTERVAL_BOUNDS = frozenset({"gt", "ge", "lt", "le"})
+_LEN_BOUNDS = ("min_length", "max_length")
+ANNOTATED_TYPES_SYMBOLS = frozenset({*_SINGLE_ANNOTATED_BOUNDS, "Interval", "Len"})
 _ALIAS_VERSION = Version("2.11")
 _BUILTIN_BINDINGS = frozenset({"int", "float", "str", "list", "classmethod", "staticmethod"})
 _GENERIC_BUILTINS = frozenset({"dict", "frozenset", "list", "set", "tuple", "type"})
@@ -247,6 +265,9 @@ def _inert_pydantic_call(node: ast.Call, context: PythonFileContext) -> bool:
         "pydantic.config.ConfigDict",
         "pydantic.StringConstraints",
         "pydantic.types.StringConstraints",
+        "pydantic_settings.SettingsConfigDict",
+        "pydantic_settings.main.SettingsConfigDict",
+        *(f"annotated_types.{symbol}" for symbol in ANNOTATED_TYPES_SYMBOLS),
     }:
         return False
     return not any(keyword.arg is None for keyword in node.keywords) and not any(
@@ -293,7 +314,14 @@ def inert_class_value(
     if (
         not pydantic_fields
         or qualified
-        not in {"pydantic.Field", "pydantic.fields.Field", "pydantic.ConfigDict", "pydantic.config.ConfigDict"}
+        not in {
+            "pydantic.Field",
+            "pydantic.fields.Field",
+            "pydantic.ConfigDict",
+            "pydantic.config.ConfigDict",
+            "pydantic_settings.SettingsConfigDict",
+            "pydantic_settings.main.SettingsConfigDict",
+        }
         or not provenance.imported(value.func, qualified)
     ):
         return False
@@ -360,7 +388,7 @@ def _escaped_imports(
             continue
         if symbols is not None and not _escape_in_scope(node, context, symbols):
             continue
-        if (isinstance(node, ast.Name) and node.id == "TYPE_CHECKING") or _type_reference(node, parent):
+        if (isinstance(node, ast.Name) and node.id == "TYPE_CHECKING") or _type_reference(node, context.parents):
             continue
         return True
     return False
@@ -371,23 +399,29 @@ def _escape_in_scope(node: ast.expr, context: PythonFileContext, symbols: frozen
     return qualified is None or any(qualified == symbol or symbol.startswith(f"{qualified}.") for symbol in symbols)
 
 
-def _type_reference(node: ast.expr, parent: ast.AST | None) -> bool:
-    match parent:
-        case ast.Call(func=func):
-            return func is node
-        case ast.ClassDef(bases=bases):
-            return node in bases
-        case ast.Subscript(value=value):
-            return value is node
-        case (
-            ast.arg(annotation=annotation)
-            | ast.AnnAssign(annotation=annotation)
-            | ast.FunctionDef(returns=annotation)
-            | ast.AsyncFunctionDef(returns=annotation)
-        ):
-            return annotation is node
-        case _:
-            return False
+def _type_reference(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    current: ast.AST = node
+    while (parent := parents.get(current)) is not None:
+        match parent:
+            case ast.Call(func=func) if current is node:
+                return func is node
+            case ast.ClassDef(bases=bases) if current is node:
+                return node in bases
+            case ast.Subscript(value=value) if current is node and value is node:
+                return True
+            case ast.Subscript() | ast.Tuple() | ast.BinOp(op=ast.BitOr()):
+                current = parent
+            case (
+                ast.arg(annotation=annotation)
+                | ast.AnnAssign(annotation=annotation)
+                | ast.FunctionDef(returns=annotation)
+                | ast.AsyncFunctionDef(returns=annotation)
+                | ast.TypeAlias(value=annotation)
+            ):
+                return annotation is current
+            case _:
+                return False
+    return False
 
 
 def _ambiguous_imports(context: PythonFileContext, modules: frozenset[str]) -> bool:
@@ -488,6 +522,63 @@ def _alias_dependency(raw: object) -> bool:
 
 def _parse_toml(source: str) -> object:
     return tomllib.loads(source)
+
+
+@dataclass(frozen=True, slots=True)
+class AnnotatedBound:
+    name: str
+    expr: ast.expr
+
+
+def extract_annotated_type_bounds(call: ast.Call, symbol: str) -> tuple[AnnotatedBound, ...] | None:
+    if any(isinstance(arg, ast.Starred) for arg in call.args) or any(kw.arg is None for kw in call.keywords):
+        return None
+    if (bound_name := _SINGLE_ANNOTATED_BOUNDS.get(symbol)) is not None:
+        return _extract_single_bound(call, bound_name)
+    if symbol == "Interval":
+        return _extract_interval_bounds(call)
+    if symbol == "Len":
+        return _extract_len_bounds(call)
+    return None
+
+
+def _extract_single_bound(call: ast.Call, bound_name: str) -> tuple[AnnotatedBound, ...] | None:
+    if len(call.args) == 1 and not call.keywords:
+        return (AnnotatedBound(bound_name, call.args[0]),)
+    if not call.args and len(call.keywords) == 1 and call.keywords[0].arg == bound_name:
+        return (AnnotatedBound(bound_name, call.keywords[0].value),)
+    return None
+
+
+def _extract_interval_bounds(call: ast.Call) -> tuple[AnnotatedBound, ...] | None:
+    if call.args:
+        return None
+    seen: set[str] = set()
+    extracted: list[AnnotatedBound] = []
+    for kw in call.keywords:
+        if kw.arg is None or kw.arg not in _INTERVAL_BOUNDS or kw.arg in seen:
+            return None
+        seen.add(kw.arg)
+        if not (isinstance(kw.value, ast.Constant) and kw.value.value is None):
+            extracted.append(AnnotatedBound(kw.arg, kw.value))
+    return tuple(extracted)
+
+
+def _extract_len_bounds(call: ast.Call) -> tuple[AnnotatedBound, ...] | None:
+    if len(call.args) > len(_LEN_BOUNDS):
+        return None
+    assigned: dict[str, ast.expr] = {}
+    for index, arg in enumerate(call.args):
+        assigned[_LEN_BOUNDS[index]] = arg
+    for kw in call.keywords:
+        if kw.arg is None or kw.arg not in _LEN_BOUNDS or kw.arg in assigned:
+            return None
+        assigned[kw.arg] = kw.value
+    return tuple(
+        AnnotatedBound(name, expr)
+        for name, expr in assigned.items()
+        if not (isinstance(expr, ast.Constant) and expr.value is None)
+    )
 
 
 def _is_object_list(value: object) -> TypeIs[list[object]]:

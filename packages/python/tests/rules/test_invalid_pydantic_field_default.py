@@ -608,3 +608,72 @@ def test_imported_string_constraints_alias_rejects_blank_default(tmp_path: Path)
     findings = _check(source, str(package / "models.py"))
     assert len(findings) == 1
     assert "StringConstraints(min_length=1)" in findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("count: Annotated[int, Gt(0)] = 0", True),
+        ("count: Annotated[int, Gt(0)] = 1", False),
+        ("count: Annotated[int, Ge(ge=1)] = 0", True),
+        ("ratio: Annotated[float, Interval(ge=0.0, le=1.0)] = 1.5", True),
+        ("ratio: Annotated[float, Interval(ge=0.0, le=1.0)] = 0.5", False),
+        ("name: Annotated[str, MinLen(1)] = ''", True),
+        ("name: Annotated[str, MaxLen(3)] = 'abcd'", True),
+        ("name: Annotated[str, Len(2, 4)] = 'a'", True),
+        ("name: Annotated[str, Len(2, 4)] = 'abcde'", True),
+        ("name: Annotated[str, Len(2, 4)] = 'abc'", False),
+        ("items: Annotated[tuple[int, ...], MinLen(1)] = ()", True),
+        ("items: Annotated[list[str], Len(1, 2)] = ['a', 'b', 'c']", True),
+    ],
+)
+def test_annotated_types_defaults(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from annotated_types import Ge, Gt, Interval, Le, Len, Lt, MaxLen, MinLen\n"
+        "from pydantic import BaseModel\n"
+        f"class Model(BaseModel):\n    {declaration}\n"
+    )
+    assert len(_check(source)) == int(matches)
+
+
+def test_imported_annotated_types_alias_rejects_invalid_default(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "types.py").write_text(
+        "from typing import Annotated\nfrom annotated_types import Gt\nPositiveLimit = Annotated[int, Gt(0)]\n",
+        encoding="utf-8",
+    )
+    source = """
+        from pydantic import BaseModel
+        from app.types import PositiveLimit
+
+        class Model(BaseModel):
+            limit: PositiveLimit = 0
+    """
+    findings = _check(source, str(package / "models.py"))
+    assert len(findings) == 1
+    assert "Gt(gt=0)" in findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("retries: PositiveInt = 0", True),
+        ("retries: PositiveInt = 3", False),
+        ("host: str = None", True),
+        ("host: str | None = None", False),
+        ("env: Literal['dev', 'prod'] = 'staging'", True),
+        ("timeout: Annotated[int, Gt(0)] = 0", True),
+    ],
+)
+def test_base_settings_invalid_defaults(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from typing import Annotated, Literal\n"
+        "from annotated_types import Gt\n"
+        "from pydantic import PositiveInt\n"
+        "from pydantic_settings import BaseSettings\n"
+        f"class AppSettings(BaseSettings):\n    {declaration}\n"
+    )
+    assert len(_check(source, "app/settings.py")) == int(matches)
