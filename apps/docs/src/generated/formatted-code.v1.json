@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e0a2f48c84249c04b201bf2d17398f54c1d5fac8a7ba870ed87f86c2dc472315",
+  "catalogSha256": "04d6caccaa8fafb3693aa69a239207964d3913e1ada77b84de0e1b86d5751dd9",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -22931,7 +22931,12 @@
               "source": "from enum import StrEnum\n\n\nclass CallbackAdjustmentReason(StrEnum):\n    NONE = \"none\"\n    MIN_WAIT = \"min_wait\"\n\n\nclass CallbackCapture:\n    adjustment_reason: CallbackAdjustmentReason\n\n\ndef needs_quarter_hour_check(capture: CallbackCapture) -> bool:\n    return capture.adjustment_reason != \"none\"\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "case.py",
+              "source": "from enum import StrEnum\n\n\nclass CallbackAdjustmentReason(StrEnum):\n    NONE = \"none\"\n    MIN_WAIT = \"min_wait\"\n\n\nclass CallbackCapture:\n    adjustment_reason: CallbackAdjustmentReason\n\n\ndef needs_quarter_hour_check(capture: CallbackCapture) -> bool:\n    return capture.adjustment_reason != CallbackAdjustmentReason.NONE\n"
+            }
+          ],
           "focusPath": "case.py",
           "id": "raw-string",
           "outcome": "reject",
