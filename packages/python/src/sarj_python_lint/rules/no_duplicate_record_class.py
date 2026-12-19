@@ -131,13 +131,19 @@ class NoDuplicateRecordClass(ProjectRule):
         ):
             return []
         imports = ImportIndex.from_tree(context.tree, module_scope_only=True)
+        local = [
+            (declared, key)
+            for declared in context.tree.body
+            if isinstance(declared, ast.ClassDef)
+            and not context.suppressions.is_suppressed(declared.lineno, self.code)
+            and (key := _record_key(declared, imports)) is not None
+        ]
+        if not local:
+            return []
         records = _project_records(project)
         findings: list[Diagnostic] = []
-        for declared in context.tree.body:
-            if not isinstance(declared, ast.ClassDef) or context.suppressions.is_suppressed(declared.lineno, self.code):
-                continue
-            key = _record_key(declared, imports)
-            copies = records.get(key) if key is not None else None
+        for declared, key in local:
+            copies = records.get(key)
             if copies is None or copies[0].module == unit.module:
                 continue
             original = copies[0]

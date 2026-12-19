@@ -116,12 +116,81 @@ class NoDuplicateEnumSubset(ProjectRule):
             (unit := project.unit(context.path)) is None
             or unit.module is None
             or is_test_path(unit.path)
-            or next(_unit_subsets(PythonFileContext(unit.path, unit.source, context.session), unit.module), None)
-            is None
+            or not (
+                local := tuple(_unit_subsets(PythonFileContext(unit.path, unit.source, context.session), unit.module))
+            )
         ):
             return []
-        findings = _project_findings(project, context.session).get(unit.path, ())
+        findings = _findings_for_unit(project, context.session, unit.path, local)
         return [replace(finding, path=context.path) for finding in findings]
+
+
+_DOMAIN_BATCH_THRESHOLD = 16
+
+
+def _findings_for_unit(
+    project: ProjectIndexSet,
+    session: AnalysisSession,
+    path: Path,
+    local: Sequence[_Subset],
+) -> tuple[Diagnostic, ...]:
+    if (cached := _PROJECT_FINDINGS.get(project)) is not None:
+        return cached.get(path, ())
+    domains = frozenset(item.domain for item in local)
+    if len(domains) > _DOMAIN_BATCH_THRESHOLD or any(
+        not member.isascii() for domain in domains for member in domain.members
+    ):
+        return _project_findings(project, session).get(path, ())
+    groups = _domain_groups(project, session, domains)
+    findings = [
+        finding
+        for copies in groups.values()
+        if len(copies) >= _MIN_COPIES
+        for finding in _repeats(sorted(copies))
+        if finding.path == path
+    ]
+    return tuple(sorted(findings, key=lambda item: (item.line, item.col)))
+
+
+def _domain_groups(
+    project: ProjectIndexSet, session: AnalysisSession, domains: frozenset[_Domain]
+) -> dict[_Domain, list[_Subset]]:
+    groups: defaultdict[_Domain, list[_Subset]] = defaultdict(list)
+    for unit in project.source_units:
+        if (
+            unit.module is None
+            or unit.tree is None
+            or is_test_path(unit.path)
+            or not _matches_any_domain(unit.source, domains)
+            or not _has_candidate_subset(unit.tree)
+        ):
+            continue
+        for subset in _unit_subsets(PythonFileContext(unit.path, unit.source, session), unit.module):
+            if subset.domain in domains:
+                groups[subset.domain].append(subset)
+    return dict(groups)
+
+
+def _matches_any_domain(source: str, domains: frozenset[_Domain]) -> bool:
+    return any(all(member in source for member in domain.members) for domain in domains)
+
+
+def _has_candidate_subset(tree: ast.Module) -> bool:
+    for statement in tree.body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name()], value=value)
+                | ast.AnnAssign(target=ast.Name(), value=ast.expr() as value)
+            ) if _elements(value):
+                return True
+            case _:
+                pass
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            for operator, right in zip(node.ops, node.comparators, strict=True):
+                if isinstance(operator, ast.In | ast.NotIn) and _elements(right):
+                    return True
+    return False
 
 
 def _project_findings(project: ProjectIndexSet, session: AnalysisSession) -> Mapping[Path, tuple[Diagnostic, ...]]:
@@ -129,7 +198,7 @@ def _project_findings(project: ProjectIndexSet, session: AnalysisSession) -> Map
         return cached
     groups: defaultdict[_Domain, list[_Subset]] = defaultdict(list)
     for unit in project.source_units:
-        if unit.module is None or is_test_path(unit.path):
+        if unit.module is None or unit.tree is None or is_test_path(unit.path) or not _has_candidate_subset(unit.tree):
             continue
         for subset in _unit_subsets(PythonFileContext(unit.path, unit.source, session), unit.module):
             groups[subset.domain].append(subset)

@@ -2,6 +2,7 @@ import ast
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum
+import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
+    from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
@@ -54,6 +56,8 @@ _DERIVED = (
     "        return self.route_id is not None\n"
 )
 _REPLACERS = frozenset({"replace", "_replace", "model_copy", "model_construct", "evolve"})
+_REPLACER_PATTERN = re.compile("|".join(re.escape(name) for name in sorted(_REPLACERS)))
+_FULL_SCAN_THRESHOLD = 32
 
 
 class _Polarity(Enum):
@@ -99,10 +103,12 @@ class _Constructions:
 
 
 @final
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Index:
     project: ProjectIndexSet
-    constructions: _Constructions
+    replaced: frozenset[str]
+    calls: dict[str, list[_Construction]]
+    complete: bool
 
 
 @final
@@ -180,7 +186,8 @@ class NoPresenceMirrorFlag(ProjectRule):
         ]
         if not records:
             return []
-        constructions = self._constructions(context)
+        names = frozenset(record.name for record, _ in records)
+        constructions = self._constructions(context, names)
         findings: list[Diagnostic] = []
         for record, fields in records:
             for flag, field in fields.items():
@@ -209,18 +216,33 @@ class NoPresenceMirrorFlag(ProjectRule):
                 )
         return findings
 
-    def _constructions(self, context: PythonFileContext) -> _Constructions:
+    def _constructions(self, context: PythonFileContext, names: frozenset[str]) -> _Constructions:
         project = self.project_indexes
         if project is None:
             return _collect([context])
         if self._index is None or self._index.project is not project:
+            self._index = _Index(project, _collect_replaced(project), {}, complete=False)
+        index = self._index
+        if index.complete:
+            return _Constructions(index.calls, index.replaced)
+        missing = names - index.calls.keys()
+        if not missing:
+            return _Constructions(index.calls, index.replaced)
+        if len(index.calls) + len(missing) > _FULL_SCAN_THRESHOLD or not all(name.isascii() for name in missing):
             contexts = [
                 PythonFileContext(unit.path, unit.source, context.session)
                 for unit in project.source_units
                 if unit.tree is not None and _production(unit.path, unit.source)
             ]
-            self._index = _Index(project, _collect(contexts))
-        return self._index.constructions
+            collected = _collect(contexts)
+            index.calls = dict(collected.calls)
+            index.replaced = collected.replaced
+            index.complete = True
+            return collected
+        found = _collect_calls_for_names(project, context.session, missing)
+        for name in missing:
+            index.calls[name] = found.get(name, [])
+        return _Constructions(index.calls, index.replaced)
 
 
 def _production(path: Path, source: str) -> bool:
@@ -266,6 +288,38 @@ def _is_bool(annotation: ast.expr) -> bool:
             return bool(elts) and _is_bool(elts[0])
         case _:
             return False
+
+
+def _collect_replaced(project: ProjectIndexSet) -> frozenset[str]:
+    replaced: set[str] = set()
+    for unit in project.source_units:
+        if (
+            unit.tree is None
+            or _REPLACER_PATTERN.search(unit.source) is None
+            or not _production(unit.path, unit.source)
+        ):
+            continue
+        for node in ast.walk(unit.tree):
+            if isinstance(node, ast.Call) and terminal_name(node.func) in _REPLACERS:
+                _record_replacement(node, replaced)
+    return frozenset(replaced)
+
+
+def _collect_calls_for_names(
+    project: ProjectIndexSet, session: AnalysisSession, names: frozenset[str]
+) -> dict[str, list[_Construction]]:
+    pattern = re.compile("|".join(re.escape(name) for name in sorted(names)))
+    calls: defaultdict[str, list[_Construction]] = defaultdict(list)
+    for unit in project.source_units:
+        if unit.tree is None or pattern.search(unit.source) is None or not _production(unit.path, unit.source):
+            continue
+        unit_context: PythonFileContext | None = None
+        for node in ast.walk(unit.tree):
+            if isinstance(node, ast.Call) and (name := terminal_name(node.func)) in names:
+                if unit_context is None:
+                    unit_context = PythonFileContext(unit.path, unit.source, session)
+                calls[name].append(_Construction(node, unit_context))
+    return dict(calls)
 
 
 def _collect(contexts: Sequence[PythonFileContext]) -> _Constructions:

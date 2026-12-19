@@ -560,7 +560,38 @@ class ProjectIndexSet:
         )
 
     def nominal_for_field(self, name: str) -> NominalType | None:
-        return self._nominal_index.for_field(name)
+        if not self._nominal_index.types:
+            return None
+        matches = self._nominal_index.named.get(name) or frozenset(
+            symbol for symbol in self._nominal_uses.get(name, ()) if _shared_role(name, _field_key(symbol.name))
+        )
+        return self._nominal_index.types[next(iter(matches))] if len(matches) == 1 else None
+
+    @cached_property
+    def _nominal_uses(self) -> Mapping[str, frozenset[SymbolRef]]:
+        types = self._nominal_index.types
+        if not types:
+            return MappingProxyType({})
+        nominal_modules = frozenset(symbol.module for symbol in types)
+        uses: dict[str, set[SymbolRef]] = {}
+        for unit in self._units.values():
+            if (
+                unit.module is None
+                or unit.tree is None
+                or is_test_path(unit.path)
+                or is_test_support_path(unit.path)
+                or "scripts" in unit.path.parts
+            ):
+                continue
+            if unit.module not in nominal_modules and not any(
+                imported in types or (not imported.name and imported.module in nominal_modules)
+                for imported in unit.imports.values()
+            ):
+                continue
+            for name, used in _named_uses(unit, unit.tree):
+                if used in types:
+                    uses.setdefault(name, set()).add(used)
+        return MappingProxyType({key: frozenset(value) for key, value in uses.items()})
 
     def consensus_for_field(self, name: str, carrier: str) -> FieldConsensus | None:
         return self._field_consensuses.get((name, carrier))
@@ -1602,7 +1633,6 @@ class FieldConsensus:
 class _UnitSymbols:
     classes: tuple[tuple[SymbolRef, ClassSummary], ...]
     nominals: tuple[NominalType, ...]
-    uses: tuple[tuple[str, SymbolRef], ...]
 
 
 def _unit_symbols(unit: SourceUnit) -> _UnitSymbols | None:
@@ -1618,38 +1648,27 @@ def _unit_symbols(unit: SourceUnit) -> _UnitSymbols | None:
         if nominal is not None:
             nominals.append(nominal)
     if is_test_path(unit.path) or is_test_support_path(unit.path) or "scripts" in unit.path.parts:
-        return _UnitSymbols(tuple(classes), (), ())
-    return _UnitSymbols(tuple(classes), tuple(nominals), tuple(_named_uses(unit, unit.tree)))
+        return _UnitSymbols(tuple(classes), ())
+    return _UnitSymbols(tuple(classes), tuple(nominals))
 
 
 @dataclass(frozen=True, slots=True)
 class _NominalIndex:
     named: Mapping[str, frozenset[SymbolRef]]
     types: Mapping[SymbolRef, NominalType]
-    uses: Mapping[str, frozenset[SymbolRef]]
 
     @classmethod
     def collect(cls, collected: Sequence[_UnitSymbols]) -> Self:
         named: dict[str, set[SymbolRef]] = {}
         types: dict[SymbolRef, NominalType] = {}
-        uses: dict[str, set[SymbolRef]] = {}
         for symbols in collected:
             for nominal in symbols.nominals:
                 named.setdefault(_field_key(nominal.symbol.name), set()).add(nominal.symbol)
                 types[nominal.symbol] = nominal
-            for name, used in symbols.uses:
-                uses.setdefault(name, set()).add(used)
         return cls(
             MappingProxyType({key: frozenset(value) for key, value in named.items()}),
             MappingProxyType(types),
-            MappingProxyType({key: frozenset(value & types.keys()) for key, value in uses.items()}),
         )
-
-    def for_field(self, name: str) -> NominalType | None:
-        matches = self.named.get(name) or frozenset(
-            symbol for symbol in self.uses.get(name, ()) if _shared_role(name, _field_key(symbol.name))
-        )
-        return self.types[next(iter(matches))] if len(matches) == 1 else None
 
     def field_consensuses(
         self, project: ProjectIndexSet, units: Iterator[SourceUnit]
@@ -1861,7 +1880,7 @@ def _literal_carrier(items: Sequence[ast.expr]) -> str | None:
 
 
 def _named_uses(unit: SourceUnit, tree: ast.Module) -> Iterator[tuple[str, SymbolRef]]:
-    for node in walk_ast(tree):
+    for node in ast.walk(tree):
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             name, annotation = node.target.id, node.annotation
         elif isinstance(node, ast.arg) and node.annotation is not None:

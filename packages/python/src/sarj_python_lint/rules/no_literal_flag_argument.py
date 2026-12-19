@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -54,10 +55,14 @@ _CALLER = (
 )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Index:
     project: ProjectIndexSet
-    literal: Mapping[str, Mapping[str, bool]]
+    literal: dict[str, dict[str, bool]]
+    complete: bool
+
+
+_FULL_SCAN_THRESHOLD = 32
 
 
 @final
@@ -143,7 +148,8 @@ class NoLiteralFlagArgument(ProjectRule):
         ]
         if not flagged:
             return []
-        literal = self._literal_calls(context.tree)
+        names = frozenset(function.name for function, _ in flagged)
+        literal = self._literal_calls(context.tree, names)
         findings: list[Diagnostic] = []
         for function, parameters in flagged:
             for parameter in parameters:
@@ -166,37 +172,67 @@ class NoLiteralFlagArgument(ProjectRule):
                 )
         return findings
 
-    def _literal_calls(self, tree: ast.Module) -> Mapping[str, Mapping[str, bool]]:
+    def _literal_calls(self, tree: ast.Module, names: frozenset[str]) -> Mapping[str, Mapping[str, bool]]:
         project = self.project_indexes
         if project is None:
-            return _literal_keywords([tree])
+            return _literal_keywords([tree], names=names)
         if self._index is None or self._index.project is not project:
+            self._index = _Index(project, {}, complete=False)
+        index = self._index
+        if index.complete:
+            return index.literal
+        missing = names - index.literal.keys()
+        if not missing:
+            return index.literal
+        if len(index.literal) + len(missing) > _FULL_SCAN_THRESHOLD or not all(name.isascii() for name in missing):
             trees = (
                 unit.tree
                 for unit in project.source_units
-                if unit.tree is not None and _production(unit.path, unit.source)
+                if unit.tree is not None and "=" in unit.source and _production(unit.path, unit.source)
             )
-            self._index = _Index(project, _literal_keywords(trees))
-        return self._index.literal
+            index.literal = _literal_keywords(trees)
+            index.complete = True
+            return index.literal
+        pattern = re.compile("|".join(re.escape(name) for name in sorted(missing)))
+        trees = (
+            unit.tree
+            for unit in project.source_units
+            if unit.tree is not None
+            and "=" in unit.source
+            and pattern.search(unit.source) is not None
+            and _production(unit.path, unit.source)
+        )
+        found = _literal_keywords(trees, names=missing)
+        for name in missing:
+            index.literal[name] = found.get(name, {})
+        return index.literal
 
 
 def _production(path: Path, source: str) -> bool:
     return not (path.suffix == ".pyi" or is_test_path(path) or is_test_support_path(path) or is_generated(path, source))
 
 
-def _literal_keywords(trees: Iterable[ast.Module]) -> Mapping[str, Mapping[str, bool]]:
+def _literal_keywords(
+    trees: Iterable[ast.Module], *, names: frozenset[str] | None = None
+) -> dict[str, dict[str, bool]]:
     literal: dict[str, dict[str, bool]] = {}
     for tree in trees:
         for node in ast.walk(tree):
-            match node:
-                case ast.Call(func=ast.Attribute(attr=name) | ast.Name(id=name), keywords=keywords):
-                    passed = literal.setdefault(name, {})
-                    for keyword in keywords:
-                        if keyword.arg is not None:
-                            passed[keyword.arg] = passed.get(keyword.arg, True) and _is_bool_literal(keyword.value)
-                case _:
-                    pass
+            _record_call_keywords(node, literal, names)
     return literal
+
+
+def _record_call_keywords(node: ast.AST, literal: dict[str, dict[str, bool]], names: frozenset[str] | None) -> None:
+    match node:
+        case ast.Call(func=ast.Attribute(attr=name) | ast.Name(id=name), keywords=keywords) if keywords and (
+            names is None or name in names
+        ):
+            passed = literal.setdefault(name, {})
+            for keyword in keywords:
+                if keyword.arg is not None:
+                    passed[keyword.arg] = passed.get(keyword.arg, True) and _is_bool_literal(keyword.value)
+        case _:
+            pass
 
 
 def _is_bool_literal(value: ast.expr) -> bool:
