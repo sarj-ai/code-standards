@@ -96,3 +96,50 @@ def test_reports_aliased_pydantic_import() -> None:
 )
 def test_allows_distinct_or_unproven_validators(source: str) -> None:
     assert _lines(source) == []
+
+
+def test_default_mode_and_check_fields_match_explicit_defaults() -> None:
+    source = (
+        _HEADER
+        + "    @field_validator('a')\n"
+        + "    @classmethod\n"
+        + "    def one(cls, value: str) -> str:\n"
+        + "        return value.strip()\n"
+        + "    @field_validator('b', mode='after', check_fields=True)\n"
+        + "    @classmethod\n"
+        + "    def two(cls, value: str) -> str:\n"
+        + "        return value.strip()\n"
+    )
+    assert _lines(source) == [12]
+
+
+def test_local_variable_names_do_not_hide_a_copy() -> None:
+    source = (
+        _HEADER
+        + "    @field_validator('a', mode='before')\n"
+        + "    @classmethod\n"
+        + "    def one(cls, value: str) -> str:\n"
+        + "        cleaned = value.strip()\n"
+        + "        return cleaned\n"
+        + "    @field_validator('b', mode='before')\n"
+        + "    @classmethod\n"
+        + "    def two(cls, raw: str) -> str:\n"
+        + "        trimmed = raw.strip()\n"
+        + "        return trimmed\n"
+    )
+    assert _lines(source) == [13]
+
+
+def test_different_global_references_stay_distinct() -> None:
+    source = (
+        _HEADER
+        + "    @field_validator('a', mode='before')\n"
+        + "    @classmethod\n"
+        + "    def one(cls, value: str) -> str:\n"
+        + "        return FIRST_DEFAULT if not value else value\n"
+        + "    @field_validator('b', mode='before')\n"
+        + "    @classmethod\n"
+        + "    def two(cls, value: str) -> str:\n"
+        + "        return SECOND_DEFAULT if not value else value\n"
+    )
+    assert _lines(source) == []
