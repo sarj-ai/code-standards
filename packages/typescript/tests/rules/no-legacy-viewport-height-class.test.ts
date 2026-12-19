@@ -365,6 +365,32 @@ ruleTester({ lang: "tsx" }).run("no-legacy-viewport-height-class", rule, {
         },
       ],
     },
+    {
+      code: '<div style={{ minHeight: full ? "100vh" : "auto" }} />',
+      errors: [
+        {
+          messageId: "noLegacyViewportHeightClass",
+          data: { utility: "minHeight: 100vh", replacement: "minHeight: 100dvh" },
+          suggestions: [
+            { messageId: "replaceWithDvh", output: '<div style={{ minHeight: full ? "100dvh" : "auto" }} />' },
+            { messageId: "replaceWithSvh", output: '<div style={{ minHeight: full ? "100svh" : "auto" }} />' },
+          ],
+        },
+      ],
+    },
+    {
+      code: '<div style={{ height: pinned && ("calc(100vh - 4rem)" as string) }} />',
+      errors: [
+        {
+          messageId: "noLegacyViewportHeightClass",
+          data: { utility: "height: calc(100vh - 4rem)", replacement: "height: calc(100dvh - 4rem)" },
+          suggestions: [
+            { messageId: "replaceWithDvh", output: '<div style={{ height: pinned && ("calc(100dvh - 4rem)" as string) }} />' },
+            { messageId: "replaceWithSvh", output: '<div style={{ height: pinned && ("calc(100svh - 4rem)" as string) }} />' },
+          ],
+        },
+      ],
+    },
   ],
 });
 

@@ -127,6 +127,14 @@ ruleTester({ lang: "tsx" }).run("no-transition-all", rule, {
       code: "const el = <div style={{ transition: `all 150ms` }} />;",
       errors: [{ messageId: "noTransitionAll", data: { utility: "transition: all 150ms" } }],
     },
+    {
+      code: '<div style={{ transition: active ? "all 200ms ease" : "none" }} />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition: all 200ms ease" } }],
+    },
+    {
+      code: '<div style={{ transitionProperty: enabled && ("all" as string) }} />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transitionProperty: all" } }],
+    },
   ],
 });
 
