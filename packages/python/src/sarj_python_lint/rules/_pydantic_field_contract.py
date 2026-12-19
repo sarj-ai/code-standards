@@ -413,8 +413,8 @@ def _type_reference(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
                 ast.FunctionDef(decorator_list=decorators)
                 | ast.AsyncFunctionDef(decorator_list=decorators)
                 | ast.ClassDef(decorator_list=decorators)
-            ) if current is node:
-                return node in decorators
+            ) if current is node and node in decorators:
+                return True
             case ast.Subscript(value=value) if current is node and value is node:
                 return True
             case ast.Subscript() | ast.Tuple() | ast.BinOp(op=ast.BitOr()):
