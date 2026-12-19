@@ -337,3 +337,76 @@ def test_nested_canonical_alias_can_replace_the_module_field() -> None:
 )
 def test_proven_import_aliases(source: str) -> None:
     assert len(NoImpossiblePydanticFieldBounds().check(Path("app/models.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("value: PositiveInt = Field(le=0)", True),
+        ("value: PositiveInt = Field(lt=1)", True),
+        ("value: PositiveInt = Field(le=1)", False),
+        ("value: PositiveInt = Field(le=2, multiple_of=3)", True),
+        ("value: PositiveInt = Field(gt=5, lt=3)", True),
+        ("value: NonNegativeInt = Field(lt=0)", True),
+        ("value: NonNegativeInt = Field(le=0)", False),
+        ("value: NegativeInt = Field(ge=0)", True),
+        ("value: NegativeInt = Field(ge=-1)", False),
+        ("value: NonPositiveInt = Field(gt=0)", True),
+        ("value: NonPositiveInt = Field(ge=0)", False),
+        ("value: PositiveFloat = Field(le=0.0)", True),
+        ("value: PositiveFloat = Field(le=0.5)", False),
+        ("value: NonNegativeFloat = Field(lt=0.0)", True),
+        ("value: NegativeFloat = Field(ge=0.0)", True),
+        ("value: NonPositiveFloat = Field(gt=0.0)", True),
+        ("value: FiniteFloat = Field(gt=1.0, lt=0.5)", True),
+        ("value: FiniteFloat = Field(ge=0.0, le=1.0)", False),
+    ],
+)
+def test_constrained_pydantic_scalar_types(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from pydantic import (\n"
+        "    BaseModel,\n"
+        "    Field,\n"
+        "    FiniteFloat,\n"
+        "    NegativeFloat,\n"
+        "    NegativeInt,\n"
+        "    NonNegativeFloat,\n"
+        "    NonNegativeInt,\n"
+        "    NonPositiveFloat,\n"
+        "    NonPositiveInt,\n"
+        "    PositiveFloat,\n"
+        "    PositiveInt,\n"
+        ")\n"
+        f"class Model(BaseModel):\n    {declaration}\n"
+    )
+    assert len(NoImpossiblePydanticFieldBounds().check(Path("app/models.py"), source)) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("items: tuple[str, ...] = Field(min_length=3, max_length=2)", True),
+        ("items: tuple[str, ...] = Field(min_length=2, max_length=2)", False),
+        ("items: tuple[str, int] = Field(min_length=3, max_length=2)", False),
+        ("items: Sequence[str] = Field(min_length=4, max_length=1)", True),
+        ("items: frozenset[str] = Field(min_length=3, max_length=1)", True),
+        ("items: set[str] = Field(min_length=3, max_length=1)", True),
+        ("items: dict[str, int] = Field(min_length=3, max_length=1)", True),
+        ("items: Mapping[str, int] = Field(min_length=3, max_length=1)", True),
+        ("raw: bytes = Field(min_length=5, max_length=2)", True),
+        ("text: Annotated[str, StringConstraints(min_length=5, max_length=3)]", True),
+        ("text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5)] = Field(max_length=3)", True),
+        ("text: Annotated[str, StringConstraints(min_length=1, max_length=3)]", False),
+    ],
+)
+def test_immutable_containers_and_string_constraints(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from collections.abc import Mapping, Sequence\n"
+        "from typing import Annotated\n"
+        "from pydantic import BaseModel, ConfigDict, Field, StringConstraints\n"
+        "_FROZEN = ConfigDict(frozen=True, extra='forbid', strict=True)\n"
+        "class Model(BaseModel):\n"
+        "    model_config = _FROZEN\n"
+        f"    {declaration}\n"
+    )
+    assert len(NoImpossiblePydanticFieldBounds().check(Path("app/models.py"), source)) == int(matches)
