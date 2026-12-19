@@ -30,7 +30,7 @@ class NoDictLiteralFromDict(ProjectRule):
     id = "no-dict-literal-from-dict"
     code = "SARJ633"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Construct typed objects directly instead of validating a field-by-field dict literal.",
         rationale="Passing a dict literal through from_dict hides the field names and value types from the type checker.",
         remediation="Call the typed constructor with named fields and use typed values for nested objects and enums.",
@@ -116,7 +116,7 @@ class NoDictLiteralFromDict(ProjectRule):
             if message is not None:
                 findings.append(
                     Diagnostic(
-                        context.path, call.lineno, call.col_offset + 1, self.code, message, severity=Severity.WARNING
+                        context.path, call.lineno, call.col_offset + 1, self.code, message, severity=Severity.ERROR
                     )
                 )
         return findings

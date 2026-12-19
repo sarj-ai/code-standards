@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_dict_literal_from_dict import NoDictLiteralFromDict
 
 
@@ -30,6 +31,7 @@ def test_ignores_near_misses(source: str) -> None:
 def test_reports_at_call() -> None:
     (finding,) = NoDictLiteralFromDict().check(Path("case.py"), f"body = {_CALL}\n")
     assert (finding.line, finding.col) == (1, 8)
+    assert finding.severity is Severity.ERROR
 
 
 def test_skips_test_file() -> None:
