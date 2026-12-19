@@ -33,6 +33,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-raising-abc-method-without-abstractmethod"),
+        module="sarj_python_lint.rules.no_raising_abc_method_without_abstractmethod",
+        class_name="NoRaisingAbcMethodWithoutAbstractmethod",
+        code="SARJ759",
+        description="Decorate raising NotImplementedError stubs on ABC classes with `@abstractmethod`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-async-dependency-method"),
         module="sarj_python_lint.rules.prefer_async_dependency_method",
         class_name="PreferAsyncDependencyMethod",

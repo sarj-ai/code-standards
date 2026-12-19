@@ -6458,6 +6458,14 @@
       "state": "pending",
       "evidence": "Opt-in repository-configured import-boundary rule enforcing that declared vendor SDKs are imported only from configured adapter files or packages. Verified against consumer analytics, storage, email, and alerting boundaries: fires on direct vendor SDK imports outside declared adapters and reports 0 false positives on configured adapters, sibling modules, and tests; 0 findings when unconfigured.",
       "outcome": "Introduce at WARNING without autofix; inactive unless configured in .sarj-standards.toml."
+    },
+    {
+      "task": "rule-audit/python/no-raising-abc-method-without-abstractmethod",
+      "family": "python",
+      "ruleId": "no-raising-abc-method-without-abstractmethod",
+      "state": "pending",
+      "evidence": "Complements no-raising-protocol-method and Ruff B027 (which exempts raise NotImplementedError) by flagging non-dunder methods on abc.ABC / ABCMeta classes whose sole body is raise NotImplementedError without @abstractmethod or @overload. Calibrated on consumer Python codebase (3,630+ modules): 1 finding, 1 true positive and 0 false positives (100% precision); 0 dogfood findings in this repository.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     }
   ]
 }
