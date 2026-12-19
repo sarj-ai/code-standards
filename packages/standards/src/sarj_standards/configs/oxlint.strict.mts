@@ -961,8 +961,13 @@ const RULES = {
   "zod/no-coerce-boolean": "error",
   "zod/no-conflicting-checks": "error",
   "zod/no-duplicate-schema-methods": "error",
+  "zod/no-duplicate-union-members": "error",
+  "zod/no-empty-custom-schema": "error",
+  "zod/no-number-schema-with-finite": "error",
   "zod/no-throw-in-refine": "error",
   "zod/no-transform-in-record-key": "error",
+  "zod/prefer-trim-before-string-length-checks": "error",
+  "zod/require-brand-type-parameter": "error",
 
   // @sarj: every rule at its policy level. config_generation renders the warn/error levels from the rule catalog.
   "@sarj/duplicate-test-body": "error",
