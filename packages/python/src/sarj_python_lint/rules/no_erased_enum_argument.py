@@ -173,19 +173,22 @@ class _Caller:
     renamed: Mapping[str, str]
 
 
+_FULL_CALLER_SCAN_THRESHOLD: Final = 32
+
+
 @final
 class _ProjectCalls:
     def __init__(self, project: ProjectIndexSet) -> None:
         self.project = project
         self._callers: Mapping[str, tuple[SourceUnit, ...]] | None = None
+        self._callers_by_name: dict[str, tuple[SourceUnit, ...]] = {}
         self._scripts: Mapping[Path, SourceUnit] | None = None
         self._callers_by_path: dict[Path, _Caller | None] = {}
 
     def sites(self, context: PythonFileContext, name: str) -> Iterator[_CallSite]:
-        if self._callers is None:
-            self._callers = _units_calling(self.project.source_units)
+        units = self._caller_units(name)
         local = self.project.unit(context.path)
-        for unit in self._callers.get(name, ()):
+        for unit in units:
             if unit is local or (caller := self.caller(unit, context)) is None:
                 continue
             yield from (
@@ -193,6 +196,18 @@ class _ProjectCalls:
                 for call in caller.resolver.local.context.nodes(ast.Call)
                 if caller.renamed.get(callee := terminal_name(call.func) or "", callee) == name
             )
+
+    def _caller_units(self, name: str) -> tuple[SourceUnit, ...]:
+        if self._callers is not None:
+            return self._callers.get(name, ())
+        if (cached := self._callers_by_name.get(name)) is not None:
+            return cached
+        if len(self._callers_by_name) >= _FULL_CALLER_SCAN_THRESHOLD:
+            self._callers = _units_calling(self.project.source_units)
+            return self._callers.get(name, ())
+        found = _units_calling_name(self.project.source_units, name)
+        self._callers_by_name[name] = found
+        return found
 
     def caller(self, unit: SourceUnit, context: PythonFileContext) -> _Caller | None:
         if unit.path not in self._callers_by_path:
@@ -734,7 +749,7 @@ def _receiver(slot: _Slot) -> _Receiver:
 def _units_calling(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit, ...]]:
     found: dict[str, list[SourceUnit]] = {}
     for unit in units:
-        if unit.tree is None or is_test_path(unit.path):
+        if is_test_path(unit.path) or "(" not in unit.source or unit.tree is None:
             continue
         renamed = _renamed(unit.tree)
         names = {
@@ -745,6 +760,27 @@ def _units_calling(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit
         for name in names:
             found.setdefault(name, []).append(unit)
     return {name: tuple(callers) for name, callers in found.items()}
+
+
+def _units_calling_name(units: Iterable[SourceUnit], target: str) -> tuple[SourceUnit, ...]:
+    pattern = re.compile(rf"\b{re.escape(target)}\b") if target.isascii() else None
+    found: list[SourceUnit] = []
+    for unit in units:
+        if is_test_path(unit.path) or "(" not in unit.source:
+            continue
+        text = unit.prefilter_text
+        if target not in text or (pattern is not None and pattern.search(text) is None):
+            continue
+        if unit.tree is None:
+            continue
+        renamed = _renamed(unit.tree)
+        if any(
+            renamed.get(callee, callee) == target
+            for node in ast.walk(unit.tree)
+            if isinstance(node, ast.Call) and (callee := terminal_name(node.func)) is not None
+        ):
+            found.append(unit)
+    return tuple(found)
 
 
 def _renamed(tree: ast.Module) -> Mapping[str, str]:

@@ -246,7 +246,7 @@ class PreferReadOnlyMappingConstant(ProjectRule):
         if root not in self._written:
             units = [unit for unit in project.source_units if root is None or root in unit.path.parents]
             candidates = frozenset(name for unit in units for name in _unit_constants(unit))
-            trees = [unit.tree for unit in units if unit.tree is not None and _mentions(unit.source, candidates)]
+            trees = [tree for unit in units if _mentions(unit.source, candidates) and (tree := unit.tree) is not None]
             self._written[root] = _non_read_names(trees, candidates)
         return self._written[root]
 
@@ -254,9 +254,11 @@ class PreferReadOnlyMappingConstant(ProjectRule):
         root = context.session.first_party.project_root(context.path)
         if root not in self._subclassed:
             trees = [
-                unit.tree
+                tree
                 for unit in project.source_units
-                if unit.tree is not None and (root is None or root in unit.path.parents)
+                if (root is None or root in unit.path.parents)
+                and "class" in unit.source
+                and (tree := unit.tree) is not None
             ]
             self._subclassed[root] = _subclassed_names(trees)
         return self._subclassed[root]

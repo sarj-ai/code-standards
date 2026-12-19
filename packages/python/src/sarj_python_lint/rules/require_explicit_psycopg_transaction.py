@@ -5,10 +5,6 @@ from dataclasses import dataclass, field
 from functools import reduce
 from typing import TYPE_CHECKING, ClassVar, Literal, final, override
 
-import sqlglot
-from sqlglot import exp
-from sqlglot.errors import SqlglotError
-
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -28,12 +24,13 @@ from sarj_python_lint.rules._store_writes import sql_arg, sql_args, sql_identifi
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
+    from sqlglot import exp
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Kind = Literal["pool", "connection", "cursor"]
-_MUTATIONS = (exp.Insert, exp.Update, exp.Delete, exp.Merge)
 _BLOCKING_ADVISORY_LOCKS = frozenset({"pg_advisory_xact_lock", "pg_advisory_xact_lock_shared"})
 _BAD = 'from psycopg_pool import AsyncConnectionPool\nasync def save(pool: AsyncConnectionPool):\n    async with pool.connection() as conn:\n        await conn.execute("SELECT id FROM items FOR UPDATE")\n        await conn.execute("UPDATE items SET n = 1")\n'
 _GOOD = _BAD.replace("as conn:", "as conn, conn.transaction():")
@@ -460,20 +457,27 @@ class _SqlEffects:
 
 
 def _sql_effects(sql: str) -> _SqlEffects:
+    import sqlglot  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
+    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
+
     try:
         queries = sqlglot.parse(sql, read="postgres")
     except SqlglotError:
         return _SqlEffects(mutation=False, locking=False)
+    mutations = (exp.Insert, exp.Update, exp.Delete, exp.Merge)
     mutation = False
     locking = False
     for query in queries:
         if query is not None:
-            mutation = mutation or query.find(*_MUTATIONS) is not None
+            mutation = mutation or query.find(*mutations) is not None
             locking = locking or _takes_advisory_transaction_lock(query) or query.find(exp.Lock) is not None
     return _SqlEffects(mutation=mutation, locking=locking)
 
 
 def _takes_advisory_transaction_lock(query: exp.Expr) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
+
     if not isinstance(query, exp.Select):
         return False
     children = tuple(query.iter_expressions())

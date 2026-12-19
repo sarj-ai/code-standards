@@ -74,7 +74,7 @@ def unhandled_exception_classes(context: PythonFileContext, reported: set[int]) 
     for node in classes:
         if not _unnamed_candidate(node, facts, context, reported):
             continue
-        handled = [base for base in facts.ancestors(node.name) if base in facts.named]
+        handled = [base for base in facts.ancestors(node.name) if facts.is_named(base)]
         message = _unnamed_message(node, handled)
         if message is not None:
             findings.append(
@@ -106,8 +106,8 @@ def framework_mapped_outcomes(context: PythonFileContext, reported: AbstractSet[
         and known.node is node
         and node.lineno not in reported
         and not _unexpected_failure(node.name, facts)
-        and node.name in facts.framework_mapped
-        and node.name in facts.guard_raised
+        and facts.is_framework_mapped(node.name)
+        and facts.is_guard_raised(node.name)
         and not context.suppressions.is_suppressed(node.lineno, CODE)
     ]
 
@@ -116,7 +116,7 @@ def _unexpected_failure(name: str, facts: ExceptionClassFacts) -> bool:
     return any(
         base in _UNEXPECTED_FAILURES
         for owner in (name, *facts.ancestors(name))
-        for known in facts.classes.get(owner, ())
+        for known in facts.class_definitions(owner)
         for base in known.bases
     )
 
@@ -186,8 +186,9 @@ def _unnamed_candidate(
     known = facts.exception_class(node.name)
     if known is None or known.node is not node or node.lineno in reported or node.decorator_list or node.keywords:
         return False
-    referenced = facts.named | facts.subclassed | facts.raised_in_validator
-    return node.name not in referenced and not context.suppressions.is_suppressed(node.lineno, CODE)
+    if facts.is_subclassed(node.name) or facts.is_named(node.name) or facts.is_raised_in_validator(node.name):
+        return False
+    return not context.suppressions.is_suppressed(node.lineno, CODE)
 
 
 def _unnamed_message(node: ast.ClassDef, handled: Sequence[str]) -> str | None:

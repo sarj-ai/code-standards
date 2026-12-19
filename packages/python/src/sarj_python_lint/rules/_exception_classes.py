@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 def _builtin_exception_names() -> frozenset[str]:
@@ -32,6 +32,8 @@ def _builtin_exception_names() -> frozenset[str]:
 _BUILTIN_EXCEPTIONS = _builtin_exception_names()
 _MAX_DEPTH = 16
 _HANDLER_REGISTRATIONS = frozenset({"exception_handler", "add_exception_handler"})
+_FULL_CLASS_SCAN_THRESHOLD = 64
+_FULL_REF_SCAN_THRESHOLD = 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,10 +53,28 @@ class _References:
 
 @dataclass(slots=True)
 class ExceptionClassFacts:
-    classes: dict[str, list[ExceptionClass]] = field(default_factory=dict)
-    subclassed: set[str] = field(default_factory=set)
-    trees: list[tuple[str, ast.Module]] = field(default_factory=list)
+    _classes: dict[str, list[ExceptionClass]] = field(default_factory=dict)
+    _subclassed: set[str] = field(default_factory=set)
+    _units: tuple[SourceUnit, ...] = ()
+    _class_units: tuple[SourceUnit, ...] = ()
+    _single_trees: tuple[tuple[str, ast.Module], ...] = ()
+    _all_classes_loaded: bool = False
+    _loaded_class_defs: set[str] = field(default_factory=set)
+    _loaded_subclasses: set[str] = field(default_factory=set)
+    _scanned_class_paths: set[Path] = field(default_factory=set)
     references: _References | None = None
+    _partial_refs: _References = field(default_factory=_References)
+    _partial_ref_names: set[str] = field(default_factory=set)
+
+    @property
+    def classes(self) -> dict[str, list[ExceptionClass]]:
+        self._load_all_classes()
+        return self._classes
+
+    @property
+    def subclassed(self) -> set[str]:
+        self._load_all_classes()
+        return self._subclassed
 
     @property
     def named(self) -> set[str]:
@@ -72,50 +92,153 @@ class ExceptionClassFacts:
     def raised_in_validator(self) -> set[str]:
         return self._references().raised_in_validator
 
+    def class_definitions(self, name: str) -> tuple[ExceptionClass, ...]:
+        self._ensure_class_def(name)
+        return tuple(self._classes.get(name, ()))
+
+    def is_subclassed(self, name: str) -> bool:
+        self._ensure_subclassed(name)
+        return name in self._subclassed
+
+    def is_named(self, name: str) -> bool:
+        return name in self._references_for((name,)).named
+
+    def is_framework_mapped(self, name: str) -> bool:
+        return name in self._references_for((name,)).framework_mapped
+
+    def is_guard_raised(self, name: str) -> bool:
+        return name in self._references_for((name,)).guard_raised
+
+    def is_raised_in_validator(self, name: str) -> bool:
+        return name in self._references_for((name,)).raised_in_validator
+
+    def _ensure_class_def(self, name: str) -> None:
+        if self._all_classes_loaded or name in self._loaded_class_defs:
+            return
+        if len(self._loaded_class_defs) >= _FULL_CLASS_SCAN_THRESHOLD:
+            self._load_all_classes()
+            return
+        pattern = re.compile(rf"^[ \t]*class[ \t]+{re.escape(name)}\b", re.MULTILINE) if name.isascii() else None
+        for unit in self._class_units:
+            if unit.path in self._scanned_class_paths:
+                continue
+            text = unit.prefilter_text
+            if pattern is not None:
+                if name not in text or pattern.search(text) is None:
+                    continue
+            elif name not in text:
+                continue
+            self._scanned_class_paths.add(unit.path)
+            if (tree := unit.tree) is not None:
+                _collect_classes(self._classes, self._subclassed, unit.path, tree)
+        self._loaded_class_defs.add(name)
+
+    def _ensure_subclassed(self, name: str) -> None:
+        if self._all_classes_loaded or name in self._loaded_subclasses:
+            return
+        if len(self._loaded_subclasses) >= _FULL_CLASS_SCAN_THRESHOLD:
+            self._load_all_classes()
+            return
+        pattern = re.compile(rf"\b{re.escape(name)}\b") if name.isascii() else None
+        for unit in self._class_units:
+            if unit.path in self._scanned_class_paths:
+                continue
+            text = unit.prefilter_text
+            if pattern is not None:
+                if name not in text or pattern.search(text) is None:
+                    continue
+            elif name not in text:
+                continue
+            self._scanned_class_paths.add(unit.path)
+            if (tree := unit.tree) is not None:
+                _collect_classes(self._classes, self._subclassed, unit.path, tree)
+        self._loaded_subclasses.add(name)
+        self._loaded_class_defs.add(name)
+
+    def _load_all_classes(self) -> None:
+        if self._all_classes_loaded:
+            return
+        for unit in self._class_units:
+            if unit.path in self._scanned_class_paths:
+                continue
+            self._scanned_class_paths.add(unit.path)
+            if (tree := unit.tree) is not None:
+                _collect_classes(self._classes, self._subclassed, unit.path, tree)
+        self._all_classes_loaded = True
+
+    def _scan_references(self, target: _References, tracked: frozenset[str]) -> None:
+        pattern = _tracked_pattern(tracked)
+        if self._single_trees:
+            for source, tree in self._single_trees:
+                if pattern is None or not source.isascii() or pattern.search(source) is not None:
+                    _collect_references(target, tree, tracked)
+            return
+        for unit in self._units:
+            if (pattern is None or pattern.search(unit.prefilter_text) is not None) and (tree := unit.tree) is not None:
+                _collect_references(target, tree, tracked)
+
+    def _references_for(self, names: Iterable[str]) -> _References:
+        if self.references is not None:
+            return self.references
+        missing = frozenset(names) - self._partial_ref_names
+        if not missing:
+            return self._partial_refs
+        if len(self._partial_ref_names) + len(missing) > _FULL_REF_SCAN_THRESHOLD:
+            return self._references()
+        self._scan_references(self._partial_refs, missing)
+        self._partial_ref_names.update(missing)
+        return self._partial_refs
+
     def _references(self) -> _References:
         if self.references is None:
+            self._load_all_classes()
             references = _References()
             if tracked := self._tracked_exception_names():
-                pattern = _tracked_pattern(tracked)
-                for source, tree in self.trees:
-                    if pattern is None or pattern.search(source) is not None:
-                        _collect_references(references, tree, tracked)
+                self._scan_references(references, tracked)
             self.references = references
         return self.references
 
     def _tracked_exception_names(self) -> frozenset[str]:
-        tracked = {name for name in self.classes if self._exception_ancestry(name, 0)}
+        tracked = {name for name in self._classes if self._exception_ancestry(name, 0)}
         for name in tuple(tracked):
             tracked.update(self.ancestors(name))
         return frozenset(tracked)
 
     def exception_class(self, name: str) -> ExceptionClass | None:
-        found = self.classes.get(name, ())
+        self._ensure_class_def(name)
+        found = self._classes.get(name, ())
         if len(found) != 1 or not self._exception_ancestry(name, 0):
             return None
         return found[0]
 
     def ancestors(self, name: str) -> tuple[str, ...]:
+        self._ensure_class_def(name)
         seen: list[str] = []
-        pending = list(self.classes[name][0].bases) if name in self.classes else []
+        pending = list(self._classes[name][0].bases) if name in self._classes else []
         while pending and len(seen) < _MAX_DEPTH:
             base = pending.pop()
             if base in seen or base in _BUILTIN_EXCEPTIONS:
                 continue
             seen.append(base)
-            pending.extend(self.classes[base][0].bases if len(self.classes.get(base, ())) == 1 else ())
+            self._ensure_class_def(base)
+            pending.extend(self._classes[base][0].bases if len(self._classes.get(base, ())) == 1 else ())
         return tuple(seen)
 
     def framework_protocol(self, name: str) -> bool:
-        return name in self.framework_mapped or (
-            name not in self.named and any(base in self.framework_mapped for base in self.ancestors(name))
+        ancestors = self.ancestors(name)
+        refs = self._references_for((name, *ancestors))
+        return name in refs.framework_mapped or (
+            name not in refs.named and any(base in refs.framework_mapped for base in ancestors)
         )
 
     def handled(self, name: str) -> bool:
-        return name in self.named or any(base in self.named for base in self.ancestors(name))
+        ancestors = self.ancestors(name)
+        refs = self._references_for((name, *ancestors))
+        return name in refs.named or any(base in refs.named for base in ancestors)
 
     def _exception_ancestry(self, name: str, depth: int) -> bool:
-        found = self.classes.get(name, ())
+        self._ensure_class_def(name)
+        found = self._classes.get(name, ())
         if depth > _MAX_DEPTH or len(found) != 1 or not found[0].bases:
             return False
         bases = found[0].bases
@@ -128,9 +251,15 @@ _CACHE: WeakKeyDictionary[ProjectIndexSet, ExceptionClassFacts] = WeakKeyDiction
 def exception_class_facts(context: PythonFileContext) -> ExceptionClassFacts:
     project = context.session.project
     if project is None:
-        return _facts(((context.path, context.tree, context.source),))
+        return _single_facts(context.path, context.tree, context.source)
     if (cached := _CACHE.get(project)) is None:
-        cached = _facts((unit.path, unit.tree, unit.source) for unit in project.source_units)
+        units = tuple(
+            unit
+            for unit in project.source_units
+            if not (is_test_path(unit.path) or is_test_support_path(unit.path) or project.is_generated_unit(unit))
+        )
+        class_units = tuple(unit for unit in units if "class" in unit.source)
+        cached = ExceptionClassFacts(_units=units, _class_units=class_units)
         _CACHE[project] = cached
     return cached
 
@@ -142,28 +271,39 @@ def plain_body(node: ast.ClassDef) -> bool:
     )
 
 
-def _facts(units: Iterable[tuple[Path, ast.Module | None, str]]) -> ExceptionClassFacts:
-    facts = ExceptionClassFacts()
-    for path, tree, source in units:
-        if tree is not None and not (is_test_path(path) or is_test_support_path(path) or is_generated(path, source)):
-            _collect(facts, path, tree, source)
-    return facts
+def _single_facts(path: Path, tree: ast.Module | None, source: str) -> ExceptionClassFacts:
+    classes: dict[str, list[ExceptionClass]] = {}
+    subclassed: set[str] = set()
+    single_trees: tuple[tuple[str, ast.Module], ...] = ()
+    if tree is not None and not (is_test_path(path) or is_test_support_path(path) or is_generated(path, source)):
+        _collect_classes(classes, subclassed, path, tree)
+        single_trees = ((source, tree),)
+    return ExceptionClassFacts(
+        _classes=classes,
+        _subclassed=subclassed,
+        _single_trees=single_trees,
+        _all_classes_loaded=True,
+    )
 
 
-def _collect(facts: ExceptionClassFacts, path: Path, tree: ast.Module, source: str) -> None:
+def _collect_classes(
+    classes: dict[str, list[ExceptionClass]],
+    subclassed: set[str],
+    path: Path,
+    tree: ast.Module,
+) -> None:
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
             bases = tuple(name for base in node.bases if (name := reference_name(base)) is not None)
-            facts.subclassed.update(bases)
+            subclassed.update(bases)
             if len(bases) == len(node.bases):
-                facts.classes.setdefault(node.name, []).append(ExceptionClass(path, node, bases))
-    facts.trees.append((source, tree))
+                classes.setdefault(node.name, []).append(ExceptionClass(path, node, bases))
 
 
 def _tracked_pattern(tracked: frozenset[str]) -> re.Pattern[str] | None:
     if not all(name.isascii() for name in tracked):
         return None
-    return re.compile("|".join(re.escape(name) for name in sorted(tracked)))
+    return re.compile(r"\b(?:" + "|".join(re.escape(name) for name in sorted(tracked)) + r")\b")
 
 
 def _collect_references(facts: _References, tree: ast.Module, tracked: frozenset[str]) -> None:

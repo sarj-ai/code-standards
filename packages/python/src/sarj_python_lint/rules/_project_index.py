@@ -4,12 +4,13 @@ import ast
 from collections import Counter, defaultdict, deque
 from collections.abc import Mapping
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import cached_property
 from itertools import chain
 import os
 from pathlib import Path
 import re
+import stat
 from types import MappingProxyType
 from typing import TYPE_CHECKING, TypeIs, final
 from weakref import WeakKeyDictionary, WeakMethod
@@ -39,11 +40,11 @@ from sarj_python_lint.rules._ast_names import unqualified_name as _tail
 from sarj_python_lint.rules._first_party import FirstPartyFacts, project_root
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
-from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
+from sarj_python_lint.rules._paths import GeneratedPathFacts, is_generated, is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence, Set as AbstractSet
+    from collections.abc import Callable, Iterable, Iterator, Sequence, Set as AbstractSet
     from typing import Self
 
     from sarj_python_lint._prepared_sources import PreparedSourceInputs
@@ -111,6 +112,8 @@ _REFINEMENTS = MappingProxyType(
 _MIN_FIELD_VOTES = 5
 _FIELD_VOTE_RATIO = 2
 _FIELD_VOTE_DOMINANCE = 0.8
+_FIELD_CONSENSUS_FULL_THRESHOLD = 64
+_NOMINAL_USES_FULL_THRESHOLD = 64
 _CLASS_VALUE_NODES = (ast.Name, ast.Attribute)
 _BUILTIN_TYPE_PROVIDERS = frozenset({"dict", "frozenset", "list", "set", "tuple", "type"})
 _GENERIC_TYPE_SOURCES = frozenset({"typing", "typing_extensions", "collections.abc"})
@@ -199,19 +202,78 @@ class ClassSummary:
     is_enum: bool
 
 
-@dataclass(frozen=True, slots=True)
-class SourceUnit:
-    path: Path
-    module: str | None
-    source: str
-    tree: ast.Module | None
-    imports: Mapping[str, SymbolRef]
-    captured: CapturedSource | None = None
-    _shared: SharedModule | None = field(default=None, init=False, repr=False, compare=False)
+@final
+class _UnparsedType:
+    pass
 
-    def __post_init__(self) -> None:
-        if self.tree is not None:
-            object.__setattr__(self, "_shared", share_module(self.tree))
+
+_UNPARSED = _UnparsedType()
+
+
+@dataclass(slots=True)
+class _TypedFieldVotes:
+    typed: Counter[SymbolRef]
+    bare: Counter[tuple[str, str]]
+    bare_only_units: tuple[SourceUnit, ...]
+
+
+@final
+class SourceUnit:
+    def __init__(  # ruff: ignore[too-many-positional-parameters] -- Preserve the six-field SourceUnit constructor contract.
+        self,
+        path: Path,
+        module: str | None,
+        source: str,
+        tree: ast.Module | _UnparsedType | None,
+        imports: Mapping[str, SymbolRef] | _UnparsedType,
+        captured: CapturedSource | None = None,
+    ) -> None:
+        self.path = path
+        self.module = module
+        self.source = source
+        self.captured = captured
+        self._shared: list[SharedModule] = []
+        if not isinstance(tree, _UnparsedType):
+            self.tree = tree
+            if tree is not None:
+                self._shared.append(share_module(tree))
+        if not isinstance(imports, _UnparsedType):
+            self.imports = imports
+
+    @classmethod
+    def lazy(
+        cls,
+        path: Path,
+        module: str | None,
+        source: str,
+        *,
+        captured: CapturedSource | None = None,
+    ) -> Self:
+        return cls(path, module, source, _UNPARSED, _UNPARSED, captured=captured)
+
+    @cached_property
+    def prefilter_text(self) -> str:
+        return self.source if self.source.isascii() else symbol_prefilter_source(self.source)
+
+    @cached_property
+    def tree(self) -> ast.Module | None:
+        parsed: ast.Module | None = None
+        with suppress(SyntaxError):
+            parsed = ast.parse(self.source, filename=str(self.path))
+        if parsed is not None:
+            self._shared.append(share_module(parsed))
+        return parsed
+
+    @cached_property
+    def imports(self) -> Mapping[str, SymbolRef]:
+        return MappingProxyType(_imports(self.module, self.tree, is_package=self.path.name == "__init__.py"))
+
+    def parsed_tree_if_loaded(self) -> ast.Module | None:
+        loaded = vars(self).get("tree")
+        return loaded if isinstance(loaded, ast.Module) else None
+
+    def __repr__(self) -> str:
+        return f"SourceUnit(path={self.path!r}, module={self.module!r})"
 
 
 @dataclass(frozen=True, slots=True)
@@ -385,9 +447,11 @@ class ProjectIndexSet:
         self._value_origins_incomplete = False
         self.import_namespace_mutations = ImportNamespaceMutations(WeakMethod(self._namespace_write_inventory))
         by_module: dict[str, dict[Path, SourceUnit]] = {}
-        for unit in units.values():
+        units_by_module: dict[str, list[tuple[Path, SourceUnit]]] = {}
+        for key, unit in units.items():
             if unit.module is not None:
                 by_module.setdefault(unit.module, {})[unit.path] = unit
+                units_by_module.setdefault(unit.module, []).append((key, unit))
         self._by_module = MappingProxyType(
             {
                 module: next(iter(candidates.values()))
@@ -396,20 +460,68 @@ class ProjectIndexSet:
                 for module, candidates in by_module.items()
             }
         )
-        classes: dict[SymbolRef, ClassSummary] = {}
-        unit_symbols: dict[Path, tuple[SourceUnit, _UnitSymbols | None]] = {}
-        for key, unit in units.items():
-            previous = reuse_symbols.get(key) if reuse_symbols is not None else None
-            collected = previous[1] if previous is not None and previous[0] is unit else _unit_symbols(unit)
-            unit_symbols[key] = (unit, collected)
-            if collected is None:
+        self._units_by_module = MappingProxyType({module: tuple(items) for module, items in units_by_module.items()})
+        self._reuse_symbols = reuse_symbols
+        self._unit_symbols: dict[Path, tuple[SourceUnit, _UnitSymbols | None]] = {}
+        self._classes_cache: dict[SymbolRef, ClassSummary] = {}
+        self._module_classes_loaded: set[str] = set()
+        self._all_classes_loaded = False
+        self._nominal_uses_by_field: dict[str, frozenset[SymbolRef]] = {}
+        self._field_consensus_by_name: dict[str, Mapping[str, FieldConsensus]] = {}
+        self._refined_types_by_module: dict[str, Mapping[SymbolRef, str]] = {}
+        self._module_scope_imports: dict[Path, ImportIndex] = {}
+        self._generated_facts = GeneratedPathFacts()
+        self._generated_units: dict[Path, bool] = {}
+
+    def is_generated_unit(self, unit: SourceUnit) -> bool:
+        if (cached := self._generated_units.get(unit.path)) is None:
+            cached = self._generated_facts.is_generated(unit.path, unit.source)
+            self._generated_units[unit.path] = cached
+        return cached
+
+    def _symbols_for(self, key: Path, unit: SourceUnit) -> _UnitSymbols | None:
+        if (existing := self._unit_symbols.get(key)) is not None:
+            return existing[1]
+        previous = self._reuse_symbols.get(key) if self._reuse_symbols is not None else None
+        collected = previous[1] if previous is not None and previous[0] is unit else _unit_symbols(unit)
+        self._unit_symbols[key] = (unit, collected)
+        return collected
+
+    def _class_summary(self, symbol: SymbolRef) -> ClassSummary | None:
+        if not self._all_classes_loaded and symbol.module not in self._module_classes_loaded:
+            self._module_classes_loaded.add(symbol.module)
+            for key, unit in self._units_by_module.get(symbol.module, ()):
+                if "class" not in unit.source:
+                    continue
+                if (collected := self._symbols_for(key, unit)) is not None:
+                    self._classes_cache.update(collected.classes)
+        return self._classes_cache.get(symbol)
+
+    @cached_property
+    def _classes(self) -> Mapping[SymbolRef, ClassSummary]:
+        for key, unit in self._units.items():
+            if unit.module is None or unit.module in self._module_classes_loaded or "class" not in unit.source:
                 continue
-            classes.update(collected.classes)
-        self._unit_symbols = unit_symbols
-        self._classes = MappingProxyType(classes)
-        self._nominal_index = _NominalIndex.collect(
-            [collected for _, collected in unit_symbols.values() if collected is not None]
-        )
+            if (collected := self._symbols_for(key, unit)) is not None:
+                self._classes_cache.update(collected.classes)
+        self._all_classes_loaded = True
+        return MappingProxyType(self._classes_cache)
+
+    @cached_property
+    def _nominal_index(self) -> _NominalIndex:
+        collected_symbols: list[_UnitSymbols] = []
+        for key, unit in self._units.items():
+            if (
+                unit.module is None
+                or is_test_path(unit.path)
+                or is_test_support_path(unit.path)
+                or "scripts" in unit.path.parts
+                or not _may_declare_nominal(unit.source)
+            ):
+                continue
+            if (collected := self._symbols_for(key, unit)) is not None and collected.nominals:
+                collected_symbols.append(collected)
+        return _NominalIndex.collect(collected_symbols)
 
     @property
     def value_origins_complete(self) -> bool:
@@ -469,15 +581,10 @@ class ProjectIndexSet:
                     text = decode_python_source(source.captured.snapshot)
                 except UnicodeError, SyntaxError:
                     raise NeedsSerialSourceError from None
-            tree: ast.Module | None = None
-            with suppress(SyntaxError):
-                tree = ast.parse(text, filename=str(source.path))
-            units[source.key] = SourceUnit(
+            units[source.key] = SourceUnit.lazy(
                 path=source.path,
                 module=source.module,
                 source=text,
-                tree=tree,
-                imports=MappingProxyType(_imports(source.module, tree, is_package=source.path.name == "__init__.py")),
                 captured=source.captured,
             )
         index = cls(units, snapshot.roots, aliases=dict(snapshot.aliases), sealed=sealed)
@@ -514,7 +621,11 @@ class ProjectIndexSet:
                 _load_root_sources(root, sources)
             else:
                 _load_root_sources(root, sources, captures=captures, source_inputs=source_inputs)
-        units = _units(sources, roots) if source_inputs is None else _units(sources, roots, captures=captures)
+        units = (
+            _units(sources, roots, already_resolved=True)
+            if source_inputs is None
+            else _units(sources, roots, captures=captures, already_resolved=True)
+        )
         if source_inputs is not None:
             for key, unit in units.items():
                 if unit.captured is not None:
@@ -562,10 +673,24 @@ class ProjectIndexSet:
     def nominal_for_field(self, name: str) -> NominalType | None:
         if not self._nominal_index.types:
             return None
-        matches = self._nominal_index.named.get(name) or frozenset(
-            symbol for symbol in self._nominal_uses.get(name, ()) if _shared_role(name, _field_key(symbol.name))
+        if (direct := self._nominal_index.named.get(name)) is not None:
+            return self._nominal_index.types[next(iter(direct))] if len(direct) == 1 else None
+        candidates = frozenset(
+            symbol for symbol in self._nominal_index.types if _shared_role(name, _field_key(symbol.name))
         )
+        if not candidates:
+            return None
+        matches = self._nominal_uses_for_field(name, candidates)
         return self._nominal_index.types[next(iter(matches))] if len(matches) == 1 else None
+
+    def _nominal_uses_for_field(self, name: str, candidates: frozenset[SymbolRef]) -> frozenset[SymbolRef]:
+        if "_nominal_uses" in vars(self) or len(self._nominal_uses_by_field) >= _NOMINAL_USES_FULL_THRESHOLD:
+            return self._nominal_uses.get(name, frozenset()) & candidates
+        if (cached := self._nominal_uses_by_field.get(name)) is not None:
+            return cached
+        result = _scan_field_nominal_uses(self._units.values(), name, candidates)
+        self._nominal_uses_by_field[name] = result
+        return result
 
     @cached_property
     def _nominal_uses(self) -> Mapping[str, frozenset[SymbolRef]]:
@@ -573,28 +698,139 @@ class ProjectIndexSet:
         if not types:
             return MappingProxyType({})
         nominal_modules = frozenset(symbol.module for symbol in types)
+        nominal_names = tuple({symbol.name for symbol in types})
         uses: dict[str, set[SymbolRef]] = {}
         for unit in self._units.values():
-            if (
-                unit.module is None
-                or unit.tree is None
-                or is_test_path(unit.path)
-                or is_test_support_path(unit.path)
-                or "scripts" in unit.path.parts
-            ):
+            if not _nominal_use_candidate(unit, nominal_modules, nominal_names):
                 continue
-            if unit.module not in nominal_modules and not any(
-                imported in types or (not imported.name and imported.module in nominal_modules)
-                for imported in unit.imports.values()
-            ):
+            if not _unit_imports_nominal(unit, types, nominal_modules) or (tree := unit.tree) is None:
                 continue
-            for name, used in _named_uses(unit, unit.tree):
+            for name, used in _named_uses(unit, tree):
                 if used in types:
                     uses.setdefault(name, set()).add(used)
         return MappingProxyType({key: frozenset(value) for key, value in uses.items()})
 
     def consensus_for_field(self, name: str, carrier: str) -> FieldConsensus | None:
-        return self._field_consensuses.get((name, carrier))
+        if carrier not in _FIELD_CARRIERS:
+            return None
+        if "_field_consensuses" in vars(self):
+            return self._field_consensuses.get((name, carrier))
+        if (cached := self._field_consensus_by_name.get(name)) is not None:
+            return cached.get(carrier)
+        if len(self._field_consensus_by_name) >= _FIELD_CONSENSUS_FULL_THRESHOLD:
+            return self._field_consensuses.get((name, carrier))
+        by_carrier = self._compute_field_consensus_for_name(name)
+        self._field_consensus_by_name[name] = by_carrier
+        return by_carrier.get(carrier)
+
+    @cached_property
+    def _consensus_candidate_units(self) -> tuple[SourceUnit, ...]:
+        return tuple(
+            unit
+            for unit in self._by_module.values()
+            if isinstance(unit, SourceUnit)
+            and "class" in unit.source
+            and {"scripts", "tools"}.isdisjoint(unit.path.parts)
+            and not is_test_path(unit.path)
+            and not is_test_support_path(unit.path)
+            and not self.is_generated_unit(unit)
+        )
+
+    def _imports_for_unit(self, unit: SourceUnit, tree: ast.Module) -> ImportIndex:
+        if (cached := self._module_scope_imports.get(unit.path)) is None:
+            cached = ImportIndex.from_tree(tree, module_scope_only=True)
+            self._module_scope_imports[unit.path] = cached
+        return cached
+
+    def _compute_field_consensus_for_name(self, name: str) -> Mapping[str, FieldConsensus]:
+        if name.startswith("_") or name == "model_config":
+            return MappingProxyType({})
+        votes = self._collect_typed_field_votes(name)
+        if not votes.typed:
+            return MappingProxyType({})
+        carriers = {
+            symbol: resolved
+            for symbol, count in votes.typed.items()
+            if (count >= _MIN_FIELD_VOTES or len(votes.typed) > 1)
+            and (resolved := self._refined_carrier(symbol)) is not None
+        }
+        if not any(count >= _MIN_FIELD_VOTES for symbol, count in votes.typed.items() if symbol in carriers):
+            return MappingProxyType({})
+        for unit in votes.bare_only_units:
+            self._collect_field_votes_for_unit(unit, name, votes.typed, votes.bare)
+        findings = _strong_field_consensuses({name: votes.typed}, votes.bare, carriers)
+        return MappingProxyType({carrier: consensus for (_, carrier), consensus in findings.items()})
+
+    def _collect_typed_field_votes(self, name: str) -> _TypedFieldVotes:
+        escaped = re.escape(name)
+        field_pattern = re.compile(rf"(?:^|[ \t;]){escaped}[ \t]*:(?!=)", re.MULTILINE)
+        typed_pattern = re.compile(
+            rf"(?:^|[ \t;]){escaped}[ \t]*:(?!=)(?![ \t]*(?:str|int|float)(?:[ \t]*\|[ \t]*None)?[ \t]*(?:=[^#\n]*$|[,)]|$|#))",
+            re.MULTILINE,
+        )
+        typed: Counter[SymbolRef] = Counter()
+        bare: Counter[tuple[str, str]] = Counter()
+        bare_only_units: list[SourceUnit] = []
+        for unit in self._consensus_candidate_units:
+            text = unit.prefilter_text
+            if name not in text or field_pattern.search(text) is None:
+                continue
+            if typed_pattern.search(text) is None and not _may_shadow_field_carrier(text):
+                bare_only_units.append(unit)
+                continue
+            self._collect_field_votes_for_unit(unit, name, typed, bare)
+        return _TypedFieldVotes(typed, bare, tuple(bare_only_units))
+
+    def _collect_field_votes_for_unit(
+        self,
+        unit: SourceUnit,
+        name: str,
+        typed: Counter[SymbolRef],
+        bare: Counter[tuple[str, str]],
+    ) -> None:
+        if (tree := unit.tree) is None:
+            return
+        imports: ImportIndex | None = None
+        for owner in tree.body:
+            if not isinstance(owner, ast.ClassDef):
+                continue
+            declaration = _declared_field(owner, name)
+            if declaration is None:
+                continue
+            if imports is None:
+                imports = self._imports_for_unit(unit, tree)
+            if not _is_field_record(owner, unit, self, imports):
+                continue
+            if (vote := field_vote(declaration, unit, imports)) is not None:
+                if isinstance(vote, str):
+                    bare[name, vote] += 1
+                else:
+                    typed[vote] += 1
+
+    def _refined_carrier(self, symbol: SymbolRef) -> str | None:
+        provider = self.source_unit(symbol.module)
+        if (
+            provider is not None
+            and {"scripts", "tools"}.isdisjoint(provider.path.parts)
+            and not is_test_path(provider.path)
+            and not is_test_support_path(provider.path)
+            and not self.is_generated_unit(provider)
+        ):
+            module_carriers = self._refined_types_by_module.get(symbol.module)
+            if module_carriers is None:
+                if (tree := provider.tree) is None:
+                    module_carriers = MappingProxyType[SymbolRef, str]({})
+                else:
+                    imports = self._imports_for_unit(provider, tree)
+                    module_carriers = MappingProxyType(dict(_refined_types(provider, imports)))
+                self._refined_types_by_module[symbol.module] = module_carriers
+            if (carrier := module_carriers.get(symbol)) is not None:
+                return carrier
+        if (nominal := self._nominal_index.types.get(symbol)) is not None:
+            return nominal.carrier
+        if symbol.module == "pydantic" and (refinement := _REFINEMENTS.get(symbol.name)) is not None:
+            return refinement
+        return None
 
     @cached_property
     def _field_consensuses(self) -> Mapping[tuple[str, str], FieldConsensus]:
@@ -619,14 +855,14 @@ class ProjectIndexSet:
 
     def class_for(self, unit: SourceUnit, expression: ast.expr) -> ClassSummary | None:
         symbol = self.resolve(unit, expression)
-        return self._classes.get(symbol) if symbol is not None else None
+        return self._class_summary(symbol) if symbol is not None else None
 
     def annotation_contains_enum(self, unit: SourceUnit, annotation: ast.expr) -> bool:
         for member in walk_ast(annotation):
             if not isinstance(member, (ast.Name, ast.Attribute)):
                 continue
             symbol = self.resolve(unit, member)
-            summary = self._classes.get(symbol) if symbol is not None else None
+            summary = self._class_summary(symbol) if symbol is not None else None
             if summary is not None and summary.is_enum:
                 return True
         return False
@@ -934,6 +1170,8 @@ class ProjectIndexSet:
     def _constructor_consumers(self) -> Mapping[SymbolRef, frozenset[tuple[Path, str]]]:
         consumers: dict[SymbolRef, set[tuple[Path, str]]] = {}
         for candidate in self._units.values():
+            if candidate.source.isascii() and ("class" not in candidate.source or "__init__" not in candidate.source):
+                continue
             if candidate.tree is None:
                 continue
             for symbol, owner in _unit_constructor_consumers(candidate, candidate.tree):
@@ -989,7 +1227,7 @@ class ProjectIndexSet:
     def _direct_subclasses(self) -> Mapping[SymbolRef, frozenset[tuple[Path, str]]]:
         subclasses: dict[SymbolRef, set[tuple[Path, str]]] = {}
         for candidate in self._units.values():
-            if candidate.tree is None:
+            if "class" not in candidate.source or candidate.tree is None:
                 continue
             for node in candidate.tree.body:
                 if not isinstance(node, ast.ClassDef):
@@ -1008,7 +1246,7 @@ class ProjectIndexSet:
     def _typed_class_consumers(self) -> Mapping[SymbolRef, frozenset[tuple[Path, str]]]:
         consumers: dict[SymbolRef, set[tuple[Path, str]]] = {}
         for candidate in self._units.values():
-            if candidate.tree is None:
+            if "class" not in candidate.source or candidate.tree is None:
                 continue
             for owner in candidate.tree.body:
                 if isinstance(owner, ast.ClassDef):
@@ -1020,6 +1258,8 @@ class ProjectIndexSet:
     def _mock_specs(self) -> Mapping[SymbolRef, frozenset[Path]]:
         specs: dict[SymbolRef, set[Path]] = {}
         for candidate in self._units.values():
+            if candidate.source.isascii() and "mock" not in candidate.source:
+                continue
             if candidate.tree is None or not _imports_unittest_mock(candidate):
                 continue
             for call in walk_ast(candidate.tree):
@@ -1043,7 +1283,7 @@ class ProjectIndexSet:
             if symbol in seen:
                 continue
             seen.add(symbol)
-            summary = self._classes.get(symbol)
+            summary = self._class_summary(symbol)
             if summary is None:
                 continue
             for base in summary.bases:
@@ -1056,7 +1296,7 @@ class ProjectIndexSet:
         pending = [symbol]
         seen = {symbol}
         while pending:
-            summary = self._classes.get(pending.pop())
+            summary = self._class_summary(pending.pop())
             for base in summary.bases if summary is not None else ():
                 if base not in seen:
                     seen.add(base)
@@ -1071,11 +1311,11 @@ class ProjectIndexSet:
             if current in seen:
                 continue
             seen.add(current)
-            summary = self._classes.get(current)
+            summary = self._class_summary(current)
             if summary is None:
                 continue
             for base in summary.bases:
-                if base not in self._classes and base.module == current.module and base.name in builtin_names:
+                if self._class_summary(base) is None and base.module == current.module and base.name in builtin_names:
                     return True
                 pending.append(base)
         return False
@@ -1448,26 +1688,125 @@ def _units(
     roots: Sequence[Path] = (),
     *,
     captures: Mapping[Path, CapturedSource] | None = None,
+    already_resolved: bool = False,
 ) -> dict[Path, SourceUnit]:
-    parsed: dict[Path, tuple[str | None, str, ast.Module | None]] = {}
+    pyproject_cache: dict[Path, bool] = {}
+    init_cache: dict[Path, bool] = {}
+    units: dict[Path, SourceUnit] = {}
     for path, source in sources.items():
-        if not _is_index_candidate(symbol_prefilter_source(source)):
+        if not _is_index_candidate(source if source.isascii() else symbol_prefilter_source(source)):
             continue
-        tree: ast.Module | None = None
-        with suppress(SyntaxError):
-            tree = ast.parse(source, filename=str(path))
-        parsed[path] = (_module_name(path, roots), source, tree)
-    return {
-        path: SourceUnit(
+        units[path] = SourceUnit.lazy(
             path=path,
-            module=module,
+            module=_module_name(
+                path,
+                roots,
+                pyproject_cache=pyproject_cache,
+                init_cache=init_cache,
+                already_resolved=already_resolved,
+            ),
             source=source,
-            tree=tree,
-            imports=MappingProxyType(_imports(module, tree, is_package=path.name == "__init__.py")),
             captured=None if captures is None else captures.get(path),
         )
-        for path, (module, source, tree) in parsed.items()
-    }
+    return units
+
+
+def _scan_field_nominal_uses(
+    units: Iterable[SourceUnit], name: str, candidates: frozenset[SymbolRef]
+) -> frozenset[SymbolRef]:
+    candidate_modules = frozenset(symbol.module for symbol in candidates)
+    candidate_names = tuple({symbol.name for symbol in candidates})
+    field_pattern = re.compile(rf"\b{re.escape(name)}\b") if name.isascii() else None
+    uses: set[SymbolRef] = set()
+    for unit in units:
+        if not _nominal_field_unit_matches(unit, name, field_pattern, candidate_modules, candidate_names):
+            continue
+        if not _unit_imports_nominal(unit, candidates, candidate_modules) or (tree := unit.tree) is None:
+            continue
+        for used_name, used in _named_uses(unit, tree):
+            if used_name == name and used in candidates:
+                uses.add(used)
+    return frozenset(uses)
+
+
+def _nominal_use_candidate(
+    unit: SourceUnit,
+    nominal_modules: frozenset[str],
+    nominal_names: tuple[str, ...],
+) -> bool:
+    if (
+        unit.module is None
+        or is_test_path(unit.path)
+        or is_test_support_path(unit.path)
+        or "scripts" in unit.path.parts
+    ):
+        return False
+    if unit.module in nominal_modules:
+        return True
+    text = unit.prefilter_text
+    return any(nominal_name in text for nominal_name in nominal_names)
+
+
+def _nominal_field_unit_matches(
+    unit: SourceUnit,
+    name: str,
+    field_pattern: re.Pattern[str] | None,
+    candidate_modules: frozenset[str],
+    candidate_names: tuple[str, ...],
+) -> bool:
+    if not _nominal_use_candidate(unit, candidate_modules, candidate_names):
+        return False
+    text = unit.prefilter_text
+    if name not in text:
+        return False
+    return field_pattern is None or field_pattern.search(text) is not None
+
+
+def _unit_imports_nominal(
+    unit: SourceUnit,
+    targets: AbstractSet[SymbolRef] | Mapping[SymbolRef, NominalType],
+    target_modules: frozenset[str],
+) -> bool:
+    if unit.module in target_modules:
+        return True
+    if unit.tree is None:
+        return False
+    return any(
+        imported in targets or (not imported.name and imported.module in target_modules)
+        for imported in unit.imports.values()
+    )
+
+
+def _may_declare_nominal(source: str) -> bool:
+    text = source if source.isascii() else symbol_prefilter_source(source)
+    return "NewType" in text or (
+        "Annotated" in text
+        and (
+            "pattern" in text
+            or "AfterValidator" in text
+            or "BeforeValidator" in text
+            or "PlainValidator" in text
+            or "WrapValidator" in text
+        )
+    )
+
+
+_SHADOW_CARRIER_RE = re.compile(
+    r"\b(?:class|def|import)\b[^\n]*\b(?:str|int|float)\b|^[ \t]*(?:str|int|float)[ \t]*=",
+    re.MULTILINE,
+)
+
+
+def _may_shadow_field_carrier(text: str) -> bool:
+    return _SHADOW_CARRIER_RE.search(text) is not None
+
+
+def _declared_field(owner: ast.ClassDef, name: str) -> ast.AnnAssign | None:
+    declaration: ast.AnnAssign | None = None
+    for item in owner.body:
+        if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name) and item.target.id == name:
+            declaration = item
+    return declaration
 
 
 def _is_index_candidate(source: str) -> bool:
@@ -1485,26 +1824,51 @@ def _is_index_candidate(source: str) -> bool:
     )
 
 
-def _module_name(path: Path, roots: Sequence[Path]) -> str | None:
-    resolved = path.resolve()
+def _cached_is_file(directory: Path, filename: str, cache: dict[Path, bool] | None) -> bool:
+    if cache is None:
+        return (directory / filename).is_file()
+    if (hit := cache.get(directory)) is None:
+        hit = cache[directory] = (directory / filename).is_file()
+    return hit
+
+
+def _module_name(
+    path: Path,
+    roots: Sequence[Path],
+    *,
+    pyproject_cache: dict[Path, bool] | None = None,
+    init_cache: dict[Path, bool] | None = None,
+    already_resolved: bool = False,
+) -> str | None:
+    resolved = path if already_resolved else path.resolve()
     root = next((candidate for candidate in roots if resolved == candidate or candidate in resolved.parents), None)
     if root is not None:
         try:
-            if (project_module := _project_module_name(resolved, root)) is not None:
+            if (
+                project_module := _project_module_name(
+                    resolved, root, pyproject_cache=pyproject_cache, init_cache=init_cache
+                )
+            ) is not None:
                 return project_module
-            package_dir = _outer_package_directory(resolved, root)
+            package_dir = _outer_package_directory(resolved, root, init_cache=init_cache)
         except OSError:
             return None
         if package_dir is not None:
             relative = resolved.relative_to(package_dir)
             suffix = relative.parts[:-1] if relative.name == "__init__.py" else (*relative.parts[:-1], relative.stem)
             return ".".join((package_dir.name, *suffix))
-    return _package_module_name(path)
+    return _package_module_name(path, init_cache=init_cache)
 
 
-def _project_module_name(resolved: Path, root: Path) -> str | None:
+def _project_module_name(
+    resolved: Path,
+    root: Path,
+    *,
+    pyproject_cache: dict[Path, bool] | None = None,
+    init_cache: dict[Path, bool] | None = None,
+) -> str | None:
     project = next(
-        (ancestor for ancestor in resolved.parents if (ancestor / "pyproject.toml").is_file()),
+        (ancestor for ancestor in resolved.parents if _cached_is_file(ancestor, "pyproject.toml", pyproject_cache)),
         None,
     )
     if project is None or not (project == root or root in project.parents):
@@ -1513,17 +1877,21 @@ def _project_module_name(resolved: Path, root: Path) -> str | None:
     parts = relative.parts[1:] if relative.parts[0] == "src" else relative.parts
     if not parts:
         return None
-    if relative.parts[0] != "src" and (project / "__init__.py").is_file() and project.name.isidentifier():
+    if (
+        relative.parts[0] != "src"
+        and _cached_is_file(project, "__init__.py", init_cache)
+        and project.name.isidentifier()
+    ):
         parts = (project.name, *parts)
     suffix = parts[:-1] if parts[-1] == "__init__.py" else (*parts[:-1], Path(parts[-1]).stem)
     return ".".join(suffix) or None
 
 
-def _package_module_name(path: Path) -> str | None:
+def _package_module_name(path: Path, *, init_cache: dict[Path, bool] | None = None) -> str | None:
     parts: list[str] = []
     parent = path.absolute().parent
     try:
-        while parent != parent.parent and (parent / "__init__.py").is_file():
+        while parent != parent.parent and _cached_is_file(parent, "__init__.py", init_cache):
             parts.append(parent.name)
             parent = parent.parent
     except OSError:
@@ -1983,35 +2351,51 @@ def _load_root_sources(
     captures: dict[Path, CapturedSource] | None = None,
     source_inputs: PreparedSourceInputs | None = None,
 ) -> None:
+    try:
+        resolved_root = root.resolve()
+    except OSError:
+        return
     count = 0
     source_chars = 0
     for path in _python_files(root):
         if count >= _MAX_FILES_PER_ROOT or source_chars >= _MAX_SOURCE_CHARS_PER_ROOT:
             break
-        try:
-            if path.resolve() in sources:
-                count += 1
-                continue
-        except OSError:
+        if (resolved := _resolve_regular_file(path)) is None:
             continue
-        loaded_source = (
-            _read_bounded_source(root, path)
-            if source_inputs is None
-            else _read_bounded_source(root, path, source_inputs=source_inputs)
-        )
+        if resolved in sources:
+            count += 1
+            continue
+        try:
+            resolved.relative_to(resolved_root)
+            loaded_source = _load_project_source(resolved, source_inputs=source_inputs)
+        except OSError, ValueError, SyntaxError:
+            continue
         if loaded_source is None:
             continue
         if source_chars + len(loaded_source.source) > _MAX_SOURCE_CHARS_PER_ROOT:
             break
         sources.setdefault(loaded_source.path, loaded_source.source)
-        if (
-            captures is not None
-            and loaded_source.captured is not None
-            and _is_index_candidate(symbol_prefilter_source(loaded_source.source))
-        ):
-            captures.setdefault(loaded_source.path, loaded_source.captured)
+        _remember_candidate_capture(captures, loaded_source)
         source_chars += len(loaded_source.source)
         count += 1
+
+
+def _resolve_regular_file(path: Path) -> Path | None:
+    try:
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_FILE_BYTES:
+            return None
+        return path.resolve()
+    except OSError:
+        return None
+
+
+def _remember_candidate_capture(captures: dict[Path, CapturedSource] | None, loaded_source: LoadedSource) -> None:
+    if captures is None or loaded_source.captured is None:
+        return
+    text = loaded_source.source if loaded_source.source.isascii() else symbol_prefilter_source(loaded_source.source)
+    if _is_index_candidate(text):
+        captures.setdefault(loaded_source.path, loaded_source.captured)
 
 
 def _read_bounded_source(
@@ -2021,7 +2405,8 @@ def _read_bounded_source(
     source_inputs: PreparedSourceInputs | None = None,
 ) -> LoadedSource | None:
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > _MAX_FILE_BYTES:
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_FILE_BYTES:
             return None
         resolved = path.resolve()
         resolved.relative_to(root.resolve())
@@ -2356,11 +2741,11 @@ def _relative_module(package: str, level: int, module: str | None) -> str | None
     return ".".join(base) if base else None
 
 
-def _outer_package_directory(resolved: Path, root: Path) -> Path | None:
+def _outer_package_directory(resolved: Path, root: Path, *, init_cache: dict[Path, bool] | None = None) -> Path | None:
     package_dir: Path | None = None
     for ancestor in resolved.parents:
         if ancestor == root:
             break
-        if (ancestor / "__init__.py").is_file():
+        if _cached_is_file(ancestor, "__init__.py", init_cache):
             package_dir = ancestor
     return package_dir

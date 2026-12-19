@@ -27,6 +27,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from typing import Literal
 
+    from sarj_python_lint._analysis_session import AnalysisSession
+    from sarj_python_lint.rules._project_index import SourceUnit
+
 
 type _TableUse = Literal["indexed", "sparse", "get-read", "qualified-index", "opaque"]
 type _TableAccess = Literal["indexed", "get-read", "unobserved"]
@@ -612,14 +615,20 @@ def _only_enumerated_by_importers(target: ast.Name, facts: AnnotationOrigins) ->
     symbol = SymbolRef(unit.module, target.id)
     uses: set[bool] = set()
     for consumer in project.source_units:
-        aliases = {name for name, ref in consumer.imports.items() if ref == symbol}
-        if not aliases or consumer.tree is None or is_test_path(consumer.path):
-            continue
-        origin = AnnotationOrigins(PythonFileContext(consumer.path, consumer.source, context.session))
-        reads = chain.from_iterable(origin.provenance.reads.get(name, ()) for name in aliases)
-        uses.update(
-            _sparse_method(read, origin.context.parents.get(read))
-            for read in reads
-            if _reference(read, read, origin) == symbol
-        )
+        uses.update(_consumer_sparse_uses(consumer, symbol, context.session))
     return uses == {True}
+
+
+def _consumer_sparse_uses(consumer: SourceUnit, symbol: SymbolRef, session: AnalysisSession) -> set[bool]:
+    if is_test_path(consumer.path) or symbol.name not in consumer.prefilter_text:
+        return set()
+    aliases = {name for name, ref in consumer.imports.items() if ref == symbol}
+    if not aliases or consumer.tree is None:
+        return set()
+    origin = AnnotationOrigins(PythonFileContext(consumer.path, consumer.source, session))
+    reads = chain.from_iterable(origin.provenance.reads.get(name, ()) for name in aliases)
+    return {
+        _sparse_method(read, origin.context.parents.get(read))
+        for read in reads
+        if _reference(read, read, origin) == symbol
+    }

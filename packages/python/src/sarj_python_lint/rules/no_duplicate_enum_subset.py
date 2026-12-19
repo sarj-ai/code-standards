@@ -159,9 +159,9 @@ def _domain_groups(
     for unit in project.source_units:
         if (
             unit.module is None
-            or unit.tree is None
             or is_test_path(unit.path)
             or not _matches_any_domain(unit.source, domains)
+            or unit.tree is None
             or not _has_candidate_subset(unit.tree)
         ):
             continue
@@ -198,7 +198,7 @@ def _project_findings(project: ProjectIndexSet, session: AnalysisSession) -> Map
         return cached
     groups: defaultdict[_Domain, list[_Subset]] = defaultdict(list)
     for unit in project.source_units:
-        if unit.module is None or unit.tree is None or is_test_path(unit.path) or not _has_candidate_subset(unit.tree):
+        if unit.module is None or is_test_path(unit.path) or unit.tree is None or not _has_candidate_subset(unit.tree):
             continue
         for subset in _unit_subsets(PythonFileContext(unit.path, unit.source, session), unit.module):
             groups[subset.domain].append(subset)

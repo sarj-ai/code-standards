@@ -5,8 +5,6 @@ from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, final, override
 
-from sqlglot import exp
-
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -151,6 +149,10 @@ class NoPsycopgExecutionInLoop(Rule):
             if not _cursor_uses_are_batch_safe(call.func.value, call, context, provenance):
                 continue
             query = sql_query(call.args[0], context.imports)
+            if query is None:
+                continue
+            from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
             if (
                 not isinstance(query, exp.Insert | exp.Update | exp.Delete)
                 or query.find(exp.Returning) is not None
@@ -213,9 +215,11 @@ def _statement_loop_exception(call: ast.Call, loop: ast.For | ast.AsyncFor, cont
     ):
         return False
     statement = sql_query(query, context.imports)
-    return statement is not None and any(
-        _ADVISORY_LOCK.fullmatch(function.name) for function in statement.find_all(exp.Anonymous)
-    )
+    if statement is None:
+        return False
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    return any(_ADVISORY_LOCK.fullmatch(function.name) for function in statement.find_all(exp.Anonymous))
 
 
 def _chunk_iteration(loop: ast.For | ast.AsyncFor) -> bool:

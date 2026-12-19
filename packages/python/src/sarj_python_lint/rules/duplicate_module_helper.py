@@ -3,7 +3,9 @@ from __future__ import annotations
 import ast
 import copy
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, final, override
+import re
+from types import MappingProxyType
+from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -19,16 +21,18 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_su
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 _MINIMUM_STATEMENTS = 3
+_FULL_HELPER_SCAN_THRESHOLD = 32
+_NORMALIZED_NAME = re.compile(r"^_\d+$")
 _HELPER = (
     "def {name}(value: str) -> str:\n"
     "    try:\n"
@@ -59,16 +63,85 @@ class _ShapedFunction:
     shape: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class _HelperAnchors:
+    tokens: tuple[str, ...]
+    patterns: tuple[re.Pattern[str], ...]
+
+    @property
+    def empty(self) -> bool:
+        return not self.tokens and not self.patterns
+
+    def matches(self, text: str) -> bool:
+        return all(token in text for token in self.tokens) and all(
+            pattern.search(text) is not None for pattern in self.patterns
+        )
+
+
 @dataclass(slots=True)
 class _Index:
     project: ProjectIndexSet
-    candidates: Mapping[tuple[str, ...], tuple[_Candidate, ...]]
+    production_units: tuple[SourceUnit, ...]
+    candidates: dict[tuple[str, ...], list[_Candidate]] = field(default_factory=dict)
     helpers: dict[tuple[str, ...], Mapping[str, tuple[_Helper, ...]]] = field(default_factory=dict)
+    unit_candidates: dict[Path, tuple[_ShapedFunction, ...]] = field(default_factory=dict)
+    scanned_paths: set[Path] = field(default_factory=set)
+    complete: bool = False
 
-    def copies(self, function: _Function, shape: tuple[str, ...]) -> tuple[_Helper, ...]:
-        if shape not in self.helpers:
-            self.helpers[shape] = _grouped(self.candidates.get(shape, ()))
-        return self.helpers[shape].get(_fingerprint(function), ())
+    def copies(self, function: _Function, shape: tuple[str, ...], *, current_path: Path) -> tuple[_Helper, ...]:
+        if self.complete:
+            if shape not in self.helpers:
+                self.helpers[shape] = _grouped(tuple(self.candidates.get(shape, ())))
+            return self.helpers[shape].get(_fingerprint(function), ())
+        self.scanned_paths.add(current_path)
+        anchors = _helper_anchors(function, shape)
+        if anchors.empty or len(self.scanned_paths) > _FULL_HELPER_SCAN_THRESHOLD:
+            self._build_complete()
+            return self.copies(function, shape, current_path=current_path)
+        return self._scoped_copies(function, shape, anchors)
+
+    def _scoped_copies(
+        self, function: _Function, shape: tuple[str, ...], anchors: _HelperAnchors
+    ) -> tuple[_Helper, ...]:
+        fingerprint = _fingerprint(function)
+        matches: list[_Helper] = []
+        for unit in self.production_units:
+            if not anchors.matches(unit.prefilter_text):
+                continue
+            shaped = self._unit_shaped(unit)
+            if not shaped:
+                continue
+            path = _resolved(unit.path)
+            matches.extend(
+                _Helper(path, item.function.name, item.function.lineno)
+                for item in shaped
+                if item.shape == shape and _fingerprint(item.function) == fingerprint
+            )
+        if len({helper.path for helper in matches}) <= 1:
+            return ()
+        return tuple(sorted(matches, key=lambda helper: (str(helper.path), helper.line)))
+
+    def _unit_shaped(self, unit: SourceUnit) -> tuple[_ShapedFunction, ...]:
+        if (cached := self.unit_candidates.get(unit.path)) is not None:
+            return cached
+        shaped = () if unit.tree is None else tuple(_candidates(unit.tree))
+        self.unit_candidates[unit.path] = shaped
+        return shaped
+
+    def _build_complete(self) -> None:
+        if self.complete:
+            return
+        shaped_map: dict[tuple[str, ...], list[_Candidate]] = {}
+        for unit in self.production_units:
+            shaped = self._unit_shaped(unit)
+            if not shaped:
+                continue
+            path = _resolved(unit.path)
+            for item in shaped:
+                shaped_map.setdefault(item.shape, []).append(_Candidate(path, item.function))
+        self.candidates = shaped_map
+        self.helpers.clear()
+        self.complete = True
 
 
 @final
@@ -140,7 +213,14 @@ class DuplicateModuleHelper(ProjectRule):
         here = _resolved(context.path)
         findings: list[Diagnostic] = []
         for item in local:
-            other = next((helper for helper in index.copies(item.function, item.shape) if helper.path != here), None)
+            other = next(
+                (
+                    helper
+                    for helper in index.copies(item.function, item.shape, current_path=here)
+                    if helper.path != here
+                ),
+                None,
+            )
             if other is None or context.suppressions.is_suppressed(item.function.lineno, self.code):
                 continue
             findings.append(
@@ -161,15 +241,84 @@ class DuplicateModuleHelper(ProjectRule):
     def _helpers(self, project: ProjectIndexSet) -> _Index:
         if self._index is not None and self._index.project is project:
             return self._index
-        shaped: dict[tuple[str, ...], list[_Candidate]] = {}
-        for unit in project.source_units:
-            if unit.tree is None or not _production(unit.path, unit.source):
-                continue
-            path = _resolved(unit.path)
-            for item in _candidates(unit.tree):
-                shaped.setdefault(item.shape, []).append(_Candidate(path, item.function))
-        self._index = _Index(project, {shape: tuple(candidates) for shape, candidates in shaped.items()})
+        production_units = tuple(
+            unit
+            for unit in project.source_units
+            if "def" in unit.source
+            and unit.path.suffix != ".pyi"
+            and not is_test_path(unit.path)
+            and not is_test_support_path(unit.path)
+            and not project.is_generated_unit(unit)
+        )
+        self._index = _Index(project, production_units)
         return self._index
+
+
+_SHAPE_KEYWORDS: Final = MappingProxyType(
+    {
+        "Try": "try",
+        "TryStar": "try",
+        "Raise": "raise",
+        "While": "while",
+        "With": "with",
+        "AsyncWith": "async",
+        "AsyncFor": "async",
+        "Match": "match",
+        "Yield": "yield",
+        "YieldFrom": "yield",
+        "Return": "return",
+        "For": "for",
+        "If": "if",
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _AnchorNames:
+    attributes: frozenset[str]
+    free: frozenset[str]
+
+
+def _helper_anchors(function: _Function, shape: tuple[str, ...]) -> _HelperAnchors:
+    bound = _bound_names(function)
+    raw_tokens: set[str] = {kw for kind in shape if (kw := _SHAPE_KEYWORDS.get(kind)) is not None}
+    if isinstance(function, ast.AsyncFunctionDef):
+        raw_tokens.add("async")
+    names = _collect_anchor_names(_body(function), bound)
+    raw_tokens.update(names.attributes)
+    raw_tokens.update(names.free)
+    patterns: list[re.Pattern[str]] = [
+        re.compile(rf"\.\s*{re.escape(attr)}\b") for attr in sorted(names.attributes, key=len, reverse=True)
+    ]
+    patterns.extend(re.compile(rf"\b{re.escape(name)}\b") for name in sorted(names.free, key=len, reverse=True))
+    return _HelperAnchors(tuple(sorted(raw_tokens, key=len, reverse=True)), tuple(patterns))
+
+
+def _bound_names(function: _Function) -> frozenset[str]:
+    names: set[str] = set()
+    for node in ast.walk(function):
+        if isinstance(node, ast.arg):
+            names.add(node.arg)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+    return frozenset(names)
+
+
+def _collect_anchor_names(body: Sequence[ast.stmt], bound: frozenset[str]) -> _AnchorNames:
+    attr_names: set[str] = set()
+    free_names: set[str] = set()
+    for statement in body:
+        for node in ast.walk(statement):
+            if isinstance(node, ast.Attribute) and node.attr.isascii():
+                attr_names.add(node.attr)
+            elif (
+                isinstance(node, ast.Name)
+                and node.id not in bound
+                and node.id.isascii()
+                and _NORMALIZED_NAME.match(node.id) is None
+            ):
+                free_names.add(node.id)
+    return _AnchorNames(frozenset(attr_names), frozenset(free_names))
 
 
 def _grouped(candidates: tuple[_Candidate, ...]) -> Mapping[str, tuple[_Helper, ...]]:

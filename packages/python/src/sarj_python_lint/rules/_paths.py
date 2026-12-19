@@ -38,6 +38,7 @@ _AI_ATTRIBUTION_RE = re.compile(
 )
 
 _GENERATED_HEADER_LINES = 5
+_HEADER_SCAN_BYTES = 2_048
 
 _GENERATED_DIR_NAMES = frozenset({".venv", "generated", "site-packages", "vendor", "vendored", "venv"})
 
@@ -60,7 +61,12 @@ _REPO_ROOT_MARKERS = (".git",)
 _MAX_ANCESTOR_DEPTH = 40
 
 
+_HEADER_PREFIXES = ("#", '"', "'", 'r"', "r'", 'R"', "R'", 'u"', "u'", 'U"', "U'", 'b"', "b'", 'B"', "B'")
+
+
 def is_generated_source(source: str) -> bool:
+    if not _may_have_generated_header(source):
+        return False
     bodies = _leading_header_bodies(source)
     non_ai = [body for body in bodies if _AI_ATTRIBUTION_RE.search(body) is None]
     for body in non_ai:
@@ -69,6 +75,27 @@ def is_generated_source(source: str) -> bool:
     return not any(_AI_ATTRIBUTION_RE.search(body) for body in bodies) and any(
         _DO_NOT_EDIT_RE.fullmatch(body) for body in bodies
     )
+
+
+def _may_have_generated_header(source: str) -> bool:
+    has_header = False
+    for line_no, raw_line in enumerate(source.splitlines(), start=1):
+        if line_no > _GENERATED_HEADER_LINES:
+            break
+        stripped = raw_line.lstrip()
+        if not stripped:
+            continue
+        if stripped.startswith(_HEADER_PREFIXES):
+            has_header = True
+            break
+        return False
+    if not has_header:
+        return False
+    if "\\" not in source[:_HEADER_SCAN_BYTES]:
+        lower = source.lower()
+        if "generated" not in lower and "do not edit" not in lower:
+            return False
+    return True
 
 
 def _leading_header_bodies(source: str) -> list[str]:

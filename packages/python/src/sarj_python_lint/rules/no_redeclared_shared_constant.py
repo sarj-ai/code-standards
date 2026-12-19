@@ -192,11 +192,11 @@ def _project_constants(project: ProjectIndexSet) -> Mapping[_Key, tuple[_Shared,
     grouped: dict[_Key, list[_Shared]] = {}
     for unit in project.source_units:
         if (
-            unit.tree is None
-            or unit.module is None
+            unit.module is None
             or unit.module.rpartition(".")[2] != _CONSTANTS_MODULE
             or is_test_path(unit.path)
             or is_generated(unit.path, unit.source)
+            or unit.tree is None
         ):
             continue
         package = unit.module.rpartition(".")[0]

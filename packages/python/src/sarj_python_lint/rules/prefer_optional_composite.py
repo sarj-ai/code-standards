@@ -5,9 +5,6 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, final, override
 
-from sqlglot import exp
-from sqlglot.errors import SqlglotError
-
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -35,6 +32,8 @@ from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import p
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
+
+    from sqlglot import exp
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -388,9 +387,14 @@ def _sql_correlations(model: ast.ClassDef, context: PythonFileContext, names: se
     if not readers:
         return
     native = tuple(store_queries(context))
+    composable = tuple(_composable_selects(context))
+    if not native and not composable:
+        return
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     updates = _written_columns(native)
     selects: dict[_Function, list[StoreQuery]] = defaultdict(list)
-    for query in (*native, *_composable_selects(context)):
+    for query in (*native, *composable):
         if query.method is not None and query.method in readers and isinstance(query.statement, exp.Select):
             selects[query.method].append(query)
     for method, queries in selects.items():
@@ -443,6 +447,10 @@ def _forwarding_readers(owner: _Function, call: ast.Call, context: PythonFileCon
 
 
 def _written_columns(queries: tuple[StoreQuery, ...]) -> dict[tuple[str, ...], list[set[str]]]:
+    if not queries:
+        return {}
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     updates: dict[tuple[str, ...], list[set[str]]] = defaultdict(list)
     for query in queries:
         if (
@@ -540,6 +548,9 @@ def _composable_selects(context: PythonFileContext) -> Iterator[StoreQuery]:
         query = _bound_value(execution.args[0], context)
         if (sql := _composable_sql(query, context)) is None:
             continue
+        from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+        from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
+
         try:
             statements = parse_postgres(sql)
         except SqlglotError, RecursionError:
@@ -587,6 +598,8 @@ def _sql_fragment(node: ast.expr, context: PythonFileContext) -> str | None:
 def _joined_projections(
     statement: exp.Select, names: set[str], updates: Mapping[tuple[str, ...], list[set[str]]]
 ) -> Iterator[set[str]]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     columns = _projected_columns(statement, names)
     for join in sql_children(statement, "joins"):
         if not isinstance(join, exp.Join) or join.side != "LEFT" or (joined := sql_child(join, "this")) is None:
@@ -601,6 +614,8 @@ def _joined_projections(
 
 
 def _projected_columns(statement: exp.Select, names: AbstractSet[str]) -> dict[str, exp.Column]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     columns: dict[str, exp.Column] = {}
     for projection in statement.selects:
         name = projection.alias_or_name
@@ -627,6 +642,8 @@ def _joined_write_fields(
 
 
 def _outer_join_keys(join: exp.Join, alias: str) -> Iterator[exp.Column]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     condition = sql_child(join, "on")
     clauses = condition.flatten() if isinstance(condition, exp.And) else (condition,)
     for clause in clauses:
@@ -646,6 +663,8 @@ def _written_with_join_key(
     fields: set[str],
     updates: Mapping[tuple[str, ...], list[set[str]]],
 ) -> Iterator[set[str]]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     source = sql_child(statement, "from_")
     table = sql_child(source, "this") if source is not None else None
     if (

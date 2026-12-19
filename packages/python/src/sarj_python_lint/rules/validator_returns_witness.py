@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._project_index import SourceUnit
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -100,10 +101,100 @@ class _ValidatorSpec:
     single_param: bool
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _ValidatorCatalog:
-    module_functions: Mapping[tuple[str, str], _ValidatorSpec]
-    method_specs: Mapping[str, _ValidatorSpec]
+    project: ProjectIndexSet
+    class_units: tuple[SourceUnit, ...]
+    module_units_loaded: set[str]
+    module_functions: dict[tuple[str, str], _ValidatorSpec]
+    method_specs: dict[str, _ValidatorSpec | None]
+    scanned_methods: set[str]
+    complete_methods: Mapping[str, _ValidatorSpec] | None = None
+
+    def module_function(self, module: str, name: str) -> _ValidatorSpec | None:
+        if module not in self.module_units_loaded:
+            self.module_units_loaded.add(module)
+            self._load_module_validators(module)
+        return self.module_functions.get((module, name))
+
+    def _load_module_validators(self, module: str) -> None:
+        unit = self.project.source_unit(module)
+        candidates = (
+            (unit,) if unit is not None else tuple(item for item in self.project.source_units if item.module == module)
+        )
+        for candidate in candidates:
+            if is_test_path(candidate.path) or is_test_support_path(candidate.path) or "def" not in candidate.source:
+                continue
+            if (tree := candidate.tree) is None:
+                continue
+            for node in tree.body:
+                if (
+                    isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+                    and (spec := _classify_validator(node)) is not None
+                ):
+                    self.module_functions[module, node.name] = spec
+
+    def method_spec(self, name: str) -> _ValidatorSpec | None:
+        if name.startswith(("__", "test")):
+            return None
+        if self.complete_methods is not None:
+            return self.complete_methods.get(name)
+        if name in self.method_specs:
+            return self.method_specs[name]
+        if len(self.scanned_methods) >= _FULL_METHOD_SCAN_THRESHOLD:
+            self.complete_methods = _build_method_specs(self.class_units)
+            return self.complete_methods.get(name)
+        if (matching_units := _matching_method_units(self.class_units, name)) is None:
+            self.method_specs[name] = None
+            return None
+        self.scanned_methods.add(name)
+        sole = _unique_method_spec(matching_units, name)
+        self.method_specs[name] = sole
+        return sole
+
+
+def _matching_method_units(class_units: Sequence[SourceUnit], name: str) -> list[SourceUnit] | None:
+    def_pattern = re.compile(rf"\bdef\s+{re.escape(name)}\s*\(") if name.isascii() else None
+    is_named_validator = (
+        _NONE_VALIDATOR_NAME.match(name) is not None or _PREDICATE_VALIDATOR_NAME.match(name) is not None
+    )
+    matching_units: list[SourceUnit] = []
+    has_possible_validator = False
+    for unit in class_units:
+        text = unit.prefilter_text
+        if name not in text or (def_pattern is not None and def_pattern.search(text) is None):
+            continue
+        matching_units.append(unit)
+        if not has_possible_validator and (
+            is_named_validator or ("raise" in text and "True" in text and "bool" in text)
+        ):
+            has_possible_validator = True
+    return matching_units if has_possible_validator else None
+
+
+def _unique_method_spec(matching_units: Sequence[SourceUnit], name: str) -> _ValidatorSpec | None:
+    verdicts: set[_ValidatorSpec | None] = set()
+    for unit in matching_units:
+        if (tree := unit.tree) is None:
+            continue
+        for member in _named_class_methods(tree, name):
+            verdicts.add(_classify_validator(member))
+            if len(verdicts) > 1:
+                return None
+    return next(iter(verdicts)) if len(verdicts) == 1 else None
+
+
+def _named_class_methods(tree: ast.Module, name: str) -> list[_Function]:
+    return [
+        member
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+        for member in node.body
+        if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and member.name == name
+    ]
+
+
+_FULL_METHOD_SCAN_THRESHOLD: Final = 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,11 +274,9 @@ class ValidatorReturnsWitness(ProjectRule):
         if context.tree is None or _SCRIPT_PATH.search(PurePosixPath(str(context.path)).as_posix()):
             return []
         project = self.project_indexes or ProjectIndexSet.single(context.path, context.source)
-        catalog = self._validator_catalog(project)
-        local_validators = _local_validator_specs(context.tree)
-        if not catalog.module_functions and not catalog.method_specs and not local_validators:
-            return []
-        analysis = _BlockAnalysis(context, project, catalog, local_validators)
+        analysis = _BlockAnalysis(
+            context, project, self._validator_catalog(project), _local_validator_specs(context.tree)
+        )
         findings: list[Diagnostic] = []
         seen_lines: set[int] = set()
         for block in statement_blocks(context.tree):
@@ -201,43 +290,34 @@ class ValidatorReturnsWitness(ProjectRule):
                 return cached
             case _:
                 pass
-        catalog = _build_validator_catalog(project)
+        class_units = tuple(
+            unit
+            for unit in project.source_units
+            if "class" in unit.source
+            and "def" in unit.source
+            and not is_test_path(unit.path)
+            and not is_test_support_path(unit.path)
+        )
+        catalog = _ValidatorCatalog(project, class_units, set(), {}, {}, set())
         self._cached_catalog = (key, catalog)
         return catalog
 
 
-def _build_validator_catalog(project: ProjectIndexSet) -> _ValidatorCatalog:
-    module_functions: dict[tuple[str, str], _ValidatorSpec] = {}
+def _build_method_specs(class_units: Sequence[SourceUnit]) -> Mapping[str, _ValidatorSpec]:
     method_verdicts: dict[str, set[_ValidatorSpec | None]] = {}
-    for unit in project.source_units:
-        if unit.tree is None or is_test_path(unit.path) or is_test_support_path(unit.path):
+    for unit in class_units:
+        if unit.tree is None:
             continue
-        _collect_unit_validators(unit.tree, unit.module, module_functions, method_verdicts)
+        for node in unit.tree.body:
+            if isinstance(node, ast.ClassDef):
+                _collect_class_validators(node.body, method_verdicts)
     unique_methods: dict[str, _ValidatorSpec] = {}
     for name, verdicts in method_verdicts.items():
         if len(verdicts) == 1:
             sole = next(iter(verdicts))
             if sole is not None:
                 unique_methods[name] = sole
-    return _ValidatorCatalog(module_functions, unique_methods)
-
-
-def _collect_unit_validators(
-    tree: ast.Module,
-    module_name: str | None,
-    module_functions: dict[tuple[str, str], _ValidatorSpec],
-    method_verdicts: dict[str, set[_ValidatorSpec | None]],
-) -> None:
-    for node in tree.body:
-        match node:
-            case ast.FunctionDef() | ast.AsyncFunctionDef() if module_name is not None:
-                spec = _classify_validator(node)
-                if spec is not None:
-                    module_functions[module_name, node.name] = spec
-            case ast.ClassDef(body=members):
-                _collect_class_validators(members, method_verdicts)
-            case _:
-                pass
+    return unique_methods
 
 
 def _collect_class_validators(
@@ -447,6 +527,14 @@ def _check_call_site(
         call.lineno, ValidatorReturnsWitness.code
     ):
         return None
+    if allowed_kinds == {"passthrough"}:
+        target_name = (
+            call.func.attr
+            if isinstance(call.func, ast.Attribute)
+            else (call.func.id if isinstance(call.func, ast.Name) else None)
+        )
+        if target_name is not None and _NONE_VALIDATOR_NAME.match(target_name) is None:
+            return None
     spec = _resolve_validator_spec(call.func, analysis)
     if spec is None or spec.kind not in allowed_kinds:
         return None
@@ -520,10 +608,10 @@ def _resolve_validator_spec(func: ast.expr, analysis: _BlockAnalysis) -> _Valida
     if (
         (unit := analysis.project.unit(analysis.context.path)) is not None
         and (symbol := analysis.project.resolve(unit, func)) is not None
-        and (spec := analysis.catalog.module_functions.get((symbol.module, symbol.name))) is not None
+        and (spec := analysis.catalog.module_function(symbol.module, symbol.name)) is not None
     ):
         return spec
-    if isinstance(func, ast.Attribute) and (spec := analysis.catalog.method_specs.get(func.attr)) is not None:
+    if isinstance(func, ast.Attribute) and (spec := analysis.catalog.method_spec(func.attr)) is not None:
         return spec
     return None
 

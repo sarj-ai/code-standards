@@ -26,6 +26,7 @@ from sarj_python_lint.rules.require_pydantic_for_mapping_shape import MappingSha
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
+    from sarj_python_lint.rules._project_index import SourceUnit
     from sarj_python_lint.rules._test_composition import Function
 
 
@@ -363,14 +364,9 @@ def _imported_calls(function: Function, facts: MappingShapeFacts) -> Iterator[tu
     if owner is None or owner.module is None or project.source_unit(owner.module) is not owner:
         return
     symbol = SymbolRef(owner.module, function.name)
+    module_tail = owner.module.rpartition(".")[2]
     for unit in project.source_units:
-        if (
-            unit is owner
-            or is_test_path(unit.path)
-            or not any(
-                reference == symbol or reference == SymbolRef(owner.module, "") for reference in unit.imports.values()
-            )
-        ):
+        if unit is owner or is_test_path(unit.path) or not _imports_symbol(unit, symbol, module_tail):
             continue
         caller = MappingShapeFacts(PythonFileContext(unit.path, unit.source, facts.context.session))
         if (
@@ -383,6 +379,13 @@ def _imported_calls(function: Function, facts: MappingShapeFacts) -> Iterator[tu
         for call in caller.context.nodes(ast.Call):
             if project.resolve(unit, call.func) == symbol and _stable_import(call.func, caller):
                 yield call, caller
+
+
+def _imports_symbol(unit: SourceUnit, symbol: SymbolRef, module_tail: str) -> bool:
+    text = unit.prefilter_text
+    if symbol.name not in text and module_tail not in text:
+        return False
+    return any(reference == symbol or reference == SymbolRef(symbol.module, "") for reference in unit.imports.values())
 
 
 def _stable_import(node: ast.expr, facts: MappingShapeFacts) -> bool:

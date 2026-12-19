@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint._analysis_session import AnalysisSession
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 _RECORD = (
@@ -106,7 +106,8 @@ class _Constructions:
 @dataclass(slots=True)
 class _Index:
     project: ProjectIndexSet
-    replaced: frozenset[str]
+    replaced: frozenset[str] | None
+    replaced_checked: dict[str, bool]
     calls: dict[str, list[_Construction]]
     complete: bool
 
@@ -179,60 +180,81 @@ class NoPresenceMirrorFlag(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or not _production(context.path, context.source) or "bool" not in context.source:
             return []
-        records = [
-            (record, fields)
-            for record in context.nodes(ast.ClassDef)
-            if (fields := _fields(record)) is not None and any(_is_bool(field.annotation) for field in fields.values())
-        ]
+        records = _bool_records(context)
         if not records:
             return []
-        names = frozenset(record.name for record, _ in records)
-        constructions = self._constructions(context, names)
+        constructions = self._constructions(context, frozenset(item.record.name for item in records))
         findings: list[Diagnostic] = []
-        for record, fields in records:
-            for flag, field in fields.items():
-                if (
-                    not _is_bool(field.annotation)
-                    or flag in constructions.replaced
-                    or context.suppressions.is_suppressed(field.lineno, self.code)
-                ):
-                    continue
-                mirror = _mirrored(flag, fields, constructions.calls.get(record.name, ()), context)
-                if mirror is None:
-                    continue
-                findings.append(
-                    Diagnostic(
-                        path=context.path,
-                        line=field.lineno,
-                        col=field.col_offset + 1,
-                        code=self.code,
-                        severity=Severity.ERROR,
-                        message=(
-                            f"Every `{record.name}` is built with `{flag}` set from `{mirror.source}` "
-                            f"({_describe(mirror)}), so the record can hold a `{flag}` that disagrees with "
-                            f"`{mirror.source}`; delete the field and derive it from `{mirror.source}`."
-                        ),
-                    )
-                )
+        for item in records:
+            findings.extend(self._record_findings(item.record, item.fields, constructions, context))
         return findings
+
+    def _record_findings(
+        self,
+        record: ast.ClassDef,
+        fields: Mapping[str, ast.AnnAssign],
+        constructions: _Constructions,
+        context: PythonFileContext,
+    ) -> list[Diagnostic]:
+        findings: list[Diagnostic] = []
+        calls = constructions.calls.get(record.name, ())
+        for flag, field in fields.items():
+            if not _is_bool(field.annotation) or context.suppressions.is_suppressed(field.lineno, self.code):
+                continue
+            mirror = _mirrored(flag, fields, calls, context)
+            if mirror is None or self._is_replaced(flag, constructions):
+                continue
+            findings.append(
+                Diagnostic(
+                    path=context.path,
+                    line=field.lineno,
+                    col=field.col_offset + 1,
+                    code=self.code,
+                    severity=Severity.ERROR,
+                    message=(
+                        f"Every `{record.name}` is built with `{flag}` set from `{mirror.source}` "
+                        f"({_describe(mirror)}), so the record can hold a `{flag}` that disagrees with "
+                        f"`{mirror.source}`; delete the field and derive it from `{mirror.source}`."
+                    ),
+                )
+            )
+        return findings
+
+    def _is_replaced(self, flag: str, constructions: _Constructions) -> bool:
+        project = self.project_indexes
+        if project is None:
+            return flag in constructions.replaced
+        index = self._index
+        if index is None or index.project is not project:
+            return flag in constructions.replaced
+        if index.replaced is not None:
+            return flag in index.replaced
+        if (cached := index.replaced_checked.get(flag)) is not None:
+            return cached
+        if len(index.replaced_checked) >= _FULL_SCAN_THRESHOLD:
+            index.replaced = _collect_replaced(project)
+            return flag in index.replaced
+        found = _is_flag_replaced(project, flag)
+        index.replaced_checked[flag] = found
+        return found
 
     def _constructions(self, context: PythonFileContext, names: frozenset[str]) -> _Constructions:
         project = self.project_indexes
         if project is None:
             return _collect([context])
         if self._index is None or self._index.project is not project:
-            self._index = _Index(project, _collect_replaced(project), {}, complete=False)
+            self._index = _Index(project, None, {}, {}, complete=False)
         index = self._index
         if index.complete:
-            return _Constructions(index.calls, index.replaced)
+            return _Constructions(index.calls, index.replaced or frozenset())
         missing = names - index.calls.keys()
         if not missing:
-            return _Constructions(index.calls, index.replaced)
+            return _Constructions(index.calls, index.replaced or frozenset())
         if len(index.calls) + len(missing) > _FULL_SCAN_THRESHOLD or not all(name.isascii() for name in missing):
             contexts = [
                 PythonFileContext(unit.path, unit.source, context.session)
                 for unit in project.source_units
-                if unit.tree is not None and _production(unit.path, unit.source)
+                if _production(unit.path, unit.source) and unit.tree is not None
             ]
             collected = _collect(contexts)
             index.calls = dict(collected.calls)
@@ -242,7 +264,21 @@ class NoPresenceMirrorFlag(ProjectRule):
         found = _collect_calls_for_names(project, context.session, missing)
         for name in missing:
             index.calls[name] = found.get(name, [])
-        return _Constructions(index.calls, index.replaced)
+        return _Constructions(index.calls, index.replaced or frozenset())
+
+
+@dataclass(frozen=True, slots=True)
+class _BoolRecord:
+    record: ast.ClassDef
+    fields: Mapping[str, ast.AnnAssign]
+
+
+def _bool_records(context: PythonFileContext) -> list[_BoolRecord]:
+    return [
+        _BoolRecord(record, fields)
+        for record in context.nodes(ast.ClassDef)
+        if (fields := _fields(record)) is not None and any(_is_bool(field.annotation) for field in fields.values())
+    ]
 
 
 def _production(path: Path, source: str) -> bool:
@@ -290,13 +326,41 @@ def _is_bool(annotation: ast.expr) -> bool:
             return False
 
 
+def _is_production_unit(project: ProjectIndexSet, unit: SourceUnit) -> bool:
+    return (
+        unit.path.suffix != ".pyi"
+        and not is_test_path(unit.path)
+        and not is_test_support_path(unit.path)
+        and not project.is_generated_unit(unit)
+    )
+
+
+def _is_flag_replaced(project: ProjectIndexSet, flag: str) -> bool:
+    replaced: set[str] = set()
+    for unit in project.source_units:
+        text = unit.prefilter_text
+        if (
+            flag not in text
+            or _REPLACER_PATTERN.search(text) is None
+            or not _is_production_unit(project, unit)
+            or unit.tree is None
+        ):
+            continue
+        for node in ast.walk(unit.tree):
+            if isinstance(node, ast.Call) and terminal_name(node.func) in _REPLACERS:
+                _record_replacement(node, replaced)
+                if flag in replaced:
+                    return True
+    return False
+
+
 def _collect_replaced(project: ProjectIndexSet) -> frozenset[str]:
     replaced: set[str] = set()
     for unit in project.source_units:
         if (
-            unit.tree is None
-            or _REPLACER_PATTERN.search(unit.source) is None
-            or not _production(unit.path, unit.source)
+            _REPLACER_PATTERN.search(unit.prefilter_text) is None
+            or not _is_production_unit(project, unit)
+            or unit.tree is None
         ):
             continue
         for node in ast.walk(unit.tree):
@@ -308,10 +372,10 @@ def _collect_replaced(project: ProjectIndexSet) -> frozenset[str]:
 def _collect_calls_for_names(
     project: ProjectIndexSet, session: AnalysisSession, names: frozenset[str]
 ) -> dict[str, list[_Construction]]:
-    pattern = re.compile("|".join(re.escape(name) for name in sorted(names)))
+    pattern = re.compile(rf"\b(?:{'|'.join(re.escape(name) for name in sorted(names))})\s*\(")
     calls: defaultdict[str, list[_Construction]] = defaultdict(list)
     for unit in project.source_units:
-        if unit.tree is None or pattern.search(unit.source) is None or not _production(unit.path, unit.source):
+        if pattern.search(unit.prefilter_text) is None or not _is_production_unit(project, unit) or unit.tree is None:
             continue
         unit_context: PythonFileContext | None = None
         for node in ast.walk(unit.tree):

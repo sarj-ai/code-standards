@@ -294,9 +294,16 @@ def _omitted_clocks(
     for candidate in project.source_units:
         if candidate is unit:
             omitted.update(_omitted_clock_arguments(context, owner, qualified, clocks))
-        elif symbol in candidate.imports.values() and candidate.tree is not None:
+            continue
+        if (
+            is_test_path(candidate.path)
+            or is_test_support_path(candidate.path)
+            or symbol.name not in candidate.prefilter_text
+        ):
+            continue
+        if symbol in candidate.imports.values() and candidate.tree is not None:
             caller = type(context)(candidate.path, candidate.source, context.session)
-            if not (caller.generated or is_test_path(caller.path) or is_test_support_path(caller.path)):
+            if not caller.generated:
                 omitted.update(_omitted_clock_arguments(caller, None, qualified, clocks))
         if omitted == clocks:
             break

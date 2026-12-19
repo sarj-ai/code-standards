@@ -68,11 +68,11 @@ def project_aliases(project: ProjectIndexSet) -> Mapping[str, tuple[AliasDefinit
     grouped: dict[str, list[AliasDefinition]] = {}
     for unit in project.source_units:
         if (
-            unit.tree is None
-            or unit.module is None
+            unit.module is None
             or is_test_path(unit.path)
-            or is_generated(unit.path, unit.source)
             or "Annotated" not in unit.source
+            or is_generated(unit.path, unit.source)
+            or unit.tree is None
         ):
             continue
         imports = ImportIndex.from_tree(unit.tree, module_scope_only=True)

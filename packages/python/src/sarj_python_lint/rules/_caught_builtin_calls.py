@@ -49,6 +49,12 @@ _VALIDATOR_DECORATORS = frozenset(
 )
 
 
+@dataclass(frozen=True)
+class _TargetScope:
+    path: Path
+    module: str | None
+
+
 @dataclass
 class CaughtBuiltinCalls:
     caught: dict[Function, set[str]] = field(default_factory=dict)
@@ -68,20 +74,29 @@ class CaughtBuiltinCalls:
             [
                 PythonFileContext(unit.path, unit.source, self._session)
                 for unit in self._project.source_units
-                if unit.tree is not None
-                and not is_test_path(unit.path)
+                if not is_test_path(unit.path)
                 and not is_test_support_path(unit.path)
                 and _has_validator_evidence(unit.source)
+                and unit.tree is not None
             ]
         )
 
-    def scan_catches(self, *, target: SourceUnit | None, targets: AbstractSet[str] | None) -> None:
+    def scan_catches(
+        self,
+        *,
+        scope: _TargetScope | None,
+        targets: AbstractSet[str] | None,
+    ) -> None:
         if self._project is None or self._session is None or self._indexer is None:
             return
         pattern = _name_pattern(targets)
         contexts: list[PythonFileContext] = []
         for unit in self._project.source_units:
-            if unit.path in self._scanned_catches or not _is_candidate_caller(unit, target=target, pattern=pattern):
+            if unit.path in self._scanned_catches or not _is_candidate_caller(
+                unit,
+                scope=scope,
+                pattern=pattern,
+            ):
                 continue
             self._scanned_catches.add(unit.path)
             contexts.append(PythonFileContext(unit.path, unit.source, self._session))
@@ -95,22 +110,29 @@ def _name_pattern(targets: AbstractSet[str] | None) -> re.Pattern[str] | None:
     return re.compile("|".join(re.escape(name) for name in sorted(targets)))
 
 
-def _is_candidate_caller(unit: SourceUnit, *, target: SourceUnit | None, pattern: re.Pattern[str] | None) -> bool:
+def _is_candidate_caller(
+    unit: SourceUnit,
+    *,
+    scope: _TargetScope | None,
+    pattern: re.Pattern[str] | None,
+) -> bool:
     if (
-        unit.tree is None
-        or is_test_path(unit.path)
-        or is_test_support_path(unit.path)
-        or not _has_catch_evidence(unit.source)
-        or not _imports_target(unit, target)
+        not _is_production_catch_unit(unit)
+        or (pattern is not None and pattern.search(unit.prefilter_text) is None)
+        or not _imports_target(unit, scope)
     ):
         return False
-    return pattern is None or pattern.search(unit.source) is not None
+    return unit.tree is not None
 
 
-def _imports_target(unit: SourceUnit, target: SourceUnit | None) -> bool:
-    if target is None or unit.path == target.path:
+def _is_production_catch_unit(unit: SourceUnit) -> bool:
+    return not is_test_path(unit.path) and not is_test_support_path(unit.path) and _has_catch_evidence(unit.source)
+
+
+def _imports_target(unit: SourceUnit, scope: _TargetScope | None) -> bool:
+    if scope is None or unit.path == scope.path:
         return True
-    return target.module is not None and any(imported.module == target.module for imported in unit.imports.values())
+    return scope.module is not None and any(imported.module == scope.module for imported in unit.imports.values())
 
 
 _CACHE: WeakKeyDictionary[ProjectIndexSet, CaughtBuiltinCalls] = WeakKeyDictionary()
@@ -127,7 +149,9 @@ def caught_builtin_calls(context: PythonFileContext, *, targets: AbstractSet[str
             _indexer=_CallerIndex(context.session),
         )
         _CACHE[project] = cached
-    cached.scan_catches(target=project.unit(context.path), targets=targets)
+    target = project.unit(context.path)
+    scope = _TargetScope(target.path, target.module) if target is not None else None
+    cached.scan_catches(scope=scope, targets=targets)
     return cached
 
 

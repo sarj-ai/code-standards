@@ -393,7 +393,7 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
             self._units[root] = tuple(
                 unit
                 for unit in project.source_units
-                if unit.tree is not None and (root is None or root in unit.path.parents)
+                if (root is None or root in unit.path.parents) and unit.tree is not None
             )
         return self._units[root]
 

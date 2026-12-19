@@ -121,11 +121,15 @@ class _Module:
     sources: _ValueSources
 
 
+_FULL_ASSIGN_SCAN_THRESHOLD: Final = 32
+
+
 @final
 class _Writers:
     def __init__(self, project: ProjectIndexSet) -> None:
         self.calls = _ProjectCalls(project)
-        self._assigns = _units_assigning(project.source_units)
+        self._assigns: Mapping[str, tuple[SourceUnit, ...]] | None = None
+        self._assigns_by_name: dict[str, tuple[SourceUnit, ...]] = {}
         self._modules: dict[Path, _Module | None] = {}
 
     def called(self, context: PythonFileContext, name: str, receiver: _Receiver) -> Iterator[_Received]:
@@ -138,10 +142,22 @@ class _Writers:
 
     def assigned(self, context: PythonFileContext, receiver: _Receiver) -> Iterator[_Received]:
         here = context.path.resolve()
-        for unit in self._assigns.get(receiver.name, ()):
+        for unit in self._assigning_units(receiver.name):
             if unit.path.resolve() != here and (caller := self.calls.caller(unit, context)) is not None:
                 module = self._module(caller.resolver)
                 yield from _assigned(module, receiver) if module is not None else ()
+
+    def _assigning_units(self, name: str) -> tuple[SourceUnit, ...]:
+        if self._assigns is not None:
+            return self._assigns.get(name, ())
+        if (cached := self._assigns_by_name.get(name)) is not None:
+            return cached
+        if len(self._assigns_by_name) >= _FULL_ASSIGN_SCAN_THRESHOLD:
+            self._assigns = _units_assigning(self.calls.project.source_units)
+            return self._assigns.get(name, ())
+        found = _units_assigning_name(self.calls.project.source_units, name)
+        self._assigns_by_name[name] = found
+        return found
 
     def _module(self, resolver: _ArgumentResolver) -> _Module | None:
         path = resolver.local.context.path
@@ -328,7 +344,7 @@ def _received(context: PythonFileContext, module: _Module) -> dict[int, list[_Re
 def _units_assigning(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit, ...]]:
     found: dict[str, list[SourceUnit]] = {}
     for unit in units:
-        if unit.tree is None or is_test_path(unit.path):
+        if is_test_path(unit.path) or "." not in unit.source or "=" not in unit.source or unit.tree is None:
             continue
         names = {
             node.attr
@@ -338,6 +354,25 @@ def _units_assigning(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUn
         for name in names:
             found.setdefault(name, []).append(unit)
     return {name: tuple(writers) for name, writers in found.items()}
+
+
+def _units_assigning_name(units: Iterable[SourceUnit], target: str) -> tuple[SourceUnit, ...]:
+    pattern = re.compile(rf"\.\s*{re.escape(target)}\b") if target.isascii() else None
+    found: list[SourceUnit] = []
+    for unit in units:
+        if is_test_path(unit.path) or "." not in unit.source or "=" not in unit.source:
+            continue
+        text = unit.prefilter_text
+        if target not in text or (pattern is not None and pattern.search(text) is None):
+            continue
+        if unit.tree is None:
+            continue
+        if any(
+            isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store) and node.attr == target
+            for node in ast.walk(unit.tree)
+        ):
+            found.append(unit)
+    return tuple(found)
 
 
 def _module(resolver: _ArgumentResolver) -> _Module | None:

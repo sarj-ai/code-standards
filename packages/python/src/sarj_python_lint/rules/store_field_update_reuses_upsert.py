@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, final, override
 
-from sqlglot import exp
-
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -40,6 +38,8 @@ _MAX_UPSERT_CALL_DEPTH = 3
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
+
+    from sqlglot import exp
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -142,24 +142,7 @@ class StoreFieldUpdateReusesUpsert(Rule):
         ]
         queries = tuple(store_queries(context))
         declared = _declared_methods(context)
-        upserts = _upsert_relations(queries, declared, context)
-        selected: set[Function] = set()
-        for query in queries:
-            if (
-                query.method is None
-                or query.owner is None
-                or not query.method.name.startswith("set_")
-                or declared.get(query.owner, {}).get(query.method.name) is not query.method
-                or not _instance_method(query.method, context)
-            ):
-                continue
-            match query.statement:
-                case exp.Update() as statement if relation_key(sql_child(statement, "this")) in upserts.get(
-                    query.owner, set()
-                ):
-                    selected.add(query.method)
-                case _:
-                    continue
+        selected = _update_setter_methods(queries, declared, _upsert_relations(queries, declared, context), context)
         selected.update(_abstract_setters(context, declared))
         precise = {finding.line for finding in findings}
         findings.extend(
@@ -175,6 +158,36 @@ class StoreFieldUpdateReusesUpsert(Rule):
             if method.lineno not in precise
         )
         return findings
+
+
+def _update_setter_methods(
+    queries: tuple[StoreQuery, ...],
+    declared: Mapping[ast.ClassDef, dict[str, Function]],
+    upserts: Mapping[ast.ClassDef, set[tuple[str, ...]]],
+    context: PythonFileContext,
+) -> set[Function]:
+    if not queries:
+        return set()
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    selected: set[Function] = set()
+    for query in queries:
+        if (
+            query.method is None
+            or query.owner is None
+            or not query.method.name.startswith("set_")
+            or declared.get(query.owner, {}).get(query.method.name) is not query.method
+            or not _instance_method(query.method, context)
+        ):
+            continue
+        match query.statement:
+            case exp.Update() as statement if relation_key(sql_child(statement, "this")) in upserts.get(
+                query.owner, set()
+            ):
+                selected.add(query.method)
+            case _:
+                continue
+    return selected
 
 
 def _duplicate_field_setters(context: PythonFileContext) -> Iterator[Function]:
@@ -211,7 +224,11 @@ def _upsert_contract(method: Function, owners: StoreOwners, context: PythonFileC
         return None
     command = owners.annotation(parameters[0].annotation)
     queries = executed_queries(method, context.imports)
-    if command is None or command[0].keywords or len(queries) != 1 or not isinstance(queries[0], exp.Insert):
+    if command is None or command[0].keywords or len(queries) != 1:
+        return None
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    if not isinstance(queries[0], exp.Insert):
         return None
     query = queries[0]
     conflict = sql_arg(query, "conflict")
@@ -370,6 +387,8 @@ def _command_insert_fields(
 
 
 def _insert_row(query: exp.Insert) -> tuple[tuple[exp.Expr, ...], tuple[exp.Expr, ...]] | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     schema = sql_arg(query, "this")
     values = sql_arg(query, "expression")
     rows = sql_args(values, "expressions") if isinstance(values, exp.Values) else ()
@@ -381,6 +400,8 @@ def _insert_row(query: exp.Insert) -> tuple[tuple[exp.Expr, ...], tuple[exp.Expr
 
 
 def _insert_arguments(bound: ast.expr, expressions: tuple[exp.Expr, ...]) -> tuple[ast.expr, ...] | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     if isinstance(bound, ast.Tuple | ast.List):
         if len(bound.elts) != len(expressions):
             return None
@@ -403,6 +424,8 @@ def _named_insert_arguments(bound: ast.Dict, expressions: tuple[exp.Expr, ...]) 
 
 
 def _placeholder_names(expressions: tuple[exp.Expr, ...]) -> tuple[str, ...] | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     names: list[str] = []
     for expression in expressions:
         if not isinstance(expression, exp.Placeholder):
@@ -415,12 +438,16 @@ def _placeholder_names(expressions: tuple[exp.Expr, ...]) -> tuple[str, ...] | N
 
 
 def _key_columns(expressions: tuple[exp.Expr, ...]) -> frozenset[str]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     columns = [sql_arg(node, "this") if isinstance(node, exp.Ordered) else node for node in expressions]
     names = [sql_identifier(node) if isinstance(node, exp.Column) else None for node in columns]
     return frozenset(name for name in names if name is not None) if None not in names else frozenset()
 
 
 def _excluded_field(assignment: exp.Expr) -> str | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     left, right = sql_arg(assignment, "this"), sql_arg(assignment, "expression")
     if not isinstance(assignment, exp.EQ) or not isinstance(left, exp.Column) or not isinstance(right, exp.Column):
         return None
@@ -445,8 +472,11 @@ def _redundant_updates(
         ):
             continue
         queries = executed_queries(method, context.imports)
-        if len(queries) == 1 and isinstance(queries[0], exp.Update) and _plain_update(queries[0], contract):
-            result.append(method)
+        if len(queries) == 1:
+            from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+            if isinstance(queries[0], exp.Update) and _plain_update(queries[0], contract):
+                result.append(method)
     return result
 
 
@@ -468,6 +498,8 @@ def _direct_setter_parameters(method: Function, owners: StoreOwners) -> bool:
 
 
 def _plain_update(query: exp.Update, contract: _UpsertContract) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     table = sql_arg(query, "this")
     if (
         sql_table(table) != contract.table
@@ -503,6 +535,8 @@ def _plain_update(query: exp.Update, contract: _UpsertContract) -> bool:
 
 
 def _assigned_fields(query: exp.Update) -> frozenset[str]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     assigned: set[str] = set()
     for assignment in sql_args(query, "expressions"):
         left, right = sql_arg(assignment, "this"), sql_arg(assignment, "expression")
@@ -520,6 +554,8 @@ def _assigned_fields(query: exp.Update) -> frozenset[str]:
 
 
 def _timestamp_assignment(assignment: exp.Expr) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     left, right = sql_arg(assignment, "this"), sql_arg(assignment, "expression")
     return (
         isinstance(assignment, exp.EQ)
@@ -529,6 +565,8 @@ def _timestamp_assignment(assignment: exp.Expr) -> bool:
 
 
 def _bound_column(node: exp.Expr) -> str | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     left, right = sql_arg(node, "this"), sql_arg(node, "expression")
     return (
         sql_identifier(left)
@@ -540,6 +578,10 @@ def _bound_column(node: exp.Expr) -> str | None:
 def _upsert_relations(
     queries: tuple[StoreQuery, ...], declared: Mapping[ast.ClassDef, dict[str, Function]], context: PythonFileContext
 ) -> dict[ast.ClassDef, set[tuple[str, ...]]]:
+    if not queries:
+        return {}
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
     upserts: dict[ast.ClassDef, set[tuple[str, ...]]] = {}
     reachable = {owner: _upsert_methods(value, context) for owner, value in declared.items()}
     for query in queries:
