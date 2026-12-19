@@ -43,7 +43,7 @@ def test_documented_examples() -> None:
 
 
 def test_each_registered_injected_close_is_reported(tmp_path: Path) -> None:
-    assert _findings(tmp_path, _STACK) == [("SARJ599", 11, Severity.WARNING), ("SARJ599", 12, Severity.WARNING)]
+    assert _findings(tmp_path, _STACK) == [("SARJ599", 11, Severity.ERROR), ("SARJ599", 12, Severity.ERROR)]
 
 
 @pytest.mark.parametrize(
@@ -87,10 +87,8 @@ def test_each_registered_injected_close_is_reported(tmp_path: Path) -> None:
         "guarded-close",
     ],
 )
-def test_injected_closes_warn(tmp_path: Path, source: str) -> None:
-    assert [(code, severity) for code, _line, severity in _findings(tmp_path, source)] == [
-        ("SARJ599", Severity.WARNING)
-    ]
+def test_injected_closes_error(tmp_path: Path, source: str) -> None:
+    assert [(code, severity) for code, _line, severity in _findings(tmp_path, source)] == [("SARJ599", Severity.ERROR)]
 
 
 @pytest.mark.parametrize(
