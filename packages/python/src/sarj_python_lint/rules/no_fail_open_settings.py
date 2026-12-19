@@ -41,7 +41,7 @@ class NoFailOpenSettings(ProjectRule):
     id = "no-fail-open-settings"
     code = "SARJ705"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A settings fallback must not fail open.",
         rationale="A deployment that forgets a variable should fail at startup. Settings loads that return None on a ValidationError, and wildcard allow-list defaults, instead start the service with a feature silently off or every origin allowed.",
         remediation="Let the settings ValidationError stop startup, or add an explicit enabled setting with a validator; declare allow-lists without a default.",
@@ -110,7 +110,7 @@ class NoFailOpenSettings(ProjectRule):
         contracts = DeclaredContracts(context)
         findings = [
             Diagnostic(
-                context.path, node.lineno, node.col_offset + 1, self.code, _SWALLOW_MESSAGE, severity=Severity.WARNING
+                context.path, node.lineno, node.col_offset + 1, self.code, _SWALLOW_MESSAGE, severity=Severity.ERROR
             )
             for node in context.nodes(ast.Try)
             if _swallowed_load(node, contracts)
@@ -122,7 +122,7 @@ class NoFailOpenSettings(ProjectRule):
                 field.col_offset + 1,
                 self.code,
                 _WILDCARD_MESSAGE,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for field in _wildcard_defaults(tree, contracts)
         )
