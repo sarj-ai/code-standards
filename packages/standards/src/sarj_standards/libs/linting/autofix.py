@@ -355,11 +355,14 @@ def _applied_plan(
 
 
 def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: bool, terraform: bool) -> _FixPlan:
-    from sarj_iac_lint.terraform import is_terraform_override  # ruff: ignore[import-outside-top-level] -- reuse Terraform's override-loading boundary.
-
     guarded = _guarded_repository(root, staged=staged) if grouped.iac else False
     module = _declaration_inputs(root, grouped.iac, policy=policy, staged=staged, terraform=terraform)
-    overridden = frozenset(path.parent for path in module.inputs if is_terraform_override(path))
+    if module.inputs:
+        from sarj_iac_lint.terraform import is_terraform_override  # ruff: ignore[import-outside-top-level] -- reuse Terraform's override-loading boundary.
+
+        overridden: frozenset[Path] = frozenset(path.parent for path in module.inputs if is_terraform_override(path))
+    else:
+        overridden = frozenset()
     changes = _native_changes(root, policy, grouped, guarded=guarded, overridden=overridden)
     if module.inputs:
         _preserve_observed_sources(changes, module.inputs)
@@ -378,8 +381,6 @@ def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: b
 def _environment_input_changes(
     root: Path, changes: dict[Path, _Change], module: _ModuleInputs, *, policy: Policy, staged: bool
 ) -> _ModuleInputs:
-    from sarj_iac_lint.rules.no_dead_environment_input import remove_stale_assignments  # ruff: ignore[import-outside-top-level] -- only explicit project fixes may delete proven stale assignments.
-
     selected = tuple(
         path
         for path in changes
@@ -397,6 +398,8 @@ def _environment_input_changes(
     )
     if not selected:
         return module
+    from sarj_iac_lint.rules.no_dead_environment_input import remove_stale_assignments  # ruff: ignore[import-outside-top-level] -- only explicit project fixes may delete proven stale assignments.
+
     context = _environment_inputs(root, staged=staged)
     if context is None:
         return module

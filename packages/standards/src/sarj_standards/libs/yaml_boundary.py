@@ -7,12 +7,18 @@ import yaml
 from yaml.nodes import MappingNode, ScalarNode, SequenceNode
 
 
+try:
+    from yaml import CSafeLoader as _SafeLoader
+except ImportError:
+    from yaml import SafeLoader as _SafeLoader
+
+
 if TYPE_CHECKING:
     from yaml.nodes import Node
 
 
 def parse_yaml(text: str) -> object:
-    return yaml.safe_load(text)  # pyright: ignore[reportAny] -- untyped parser boundary.
+    return yaml.load(text, Loader=_SafeLoader)  # pyright: ignore[reportAny] -- untyped parser boundary.
 
 
 def compose_yaml(text: str) -> Node | None:

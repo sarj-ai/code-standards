@@ -20,6 +20,12 @@ from repo_standards.core.parser import load_manifest as load_repository_manifest
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
+
+try:
+    from yaml import CSafeLoader as _YamlSafeLoader
+except ImportError:
+    from yaml import SafeLoader as _YamlSafeLoader
+
 from sarj_standards._meta import BASEDPYRIGHT_STRICT, CONFIGS_DIR, PYRIGHT_STRICT
 from sarj_standards.libs.filesystem import is_link_like
 from sarj_standards.libs.json_boundary import parse_json, parse_jsonc
@@ -300,27 +306,47 @@ def _git_environment() -> dict[str, str]:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class _ManifestState:
+    adopted: manifest.Manifest | None
+    error: Exception | None = None
+
+
+def _load_manifest_state(root: Path) -> _ManifestState:
+    try:
+        return _ManifestState(manifest.load(root))
+    except (OSError, TypeError, ValueError) as exc:
+        return _ManifestState(None, exc)
+
+
+def _adopted_manifest(root: Path, state: _ManifestState | None) -> manifest.Manifest | None:
+    if state is not None:
+        return state.adopted
+    return _load_manifest_state(root).adopted
+
+
 def diagnose(root: Path) -> list[Finding]:
     installed = manifest.installed_versions()
     installed[_SARJ_PLUGIN] = manifest.typescript_peers()[_SARJ_PLUGIN]
+    state = _load_manifest_state(root)
     files = authored_files(root)
-    findings = [*_check_manifest(root)]
+    findings = [*_check_manifest(root, state=state)]
     if manifest.manifest_path(root).is_file():
         findings.extend(_check_commit_policy_manifest(root))
-    findings.extend(_check_repository_launcher(root))
-    findings.extend(_check_hook_manager(root))
+    findings.extend(_check_repository_launcher(root, state=state))
+    findings.extend(_check_hook_manager(root, state=state))
     findings.extend(_check_pin_files(root, files, installed))
-    findings.extend(_check_legacy_in_project_launcher(root))
-    if not _has_adopted_typescript(root):
+    findings.extend(_check_legacy_in_project_launcher(root, state=state))
+    if not _has_adopted_typescript(root, state=state):
         findings.extend(_check_plugin(root, files))
-    findings.extend(check_retired_rules(root, files))
+    findings.extend(check_retired_rules(root, files, state=state))
     findings.extend(check_ruff_policy_authority(root, files))
-    findings.extend(_check_adoption_wiring(root, files))
-    findings.extend(_check_shellcheck(root, files))
+    findings.extend(_check_adoption_wiring(root, files, state=state))
+    findings.extend(_check_shellcheck(root, files, state=state))
     from . import devops  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
 
     findings.extend(devops.health_findings(root, files))
-    findings.extend(_check_ci_gate(root))
+    findings.extend(_check_ci_gate(root, state=state))
     findings.extend(_check_commit_policy_ci(root))
     unique = dict.fromkeys(findings)
     return sorted(unique, key=lambda finding: (finding.where, finding.id, finding.detail))
@@ -439,34 +465,31 @@ def _path_is_excluded(root: Path, path: Path, exclusions: Sequence[str]) -> bool
 def diagnose_adoption_health(root: Path, selected: Sequence[Path] = ()) -> list[Finding]:
     installed = manifest.installed_versions()
     installed[_SARJ_PLUGIN] = manifest.typescript_peers()[_SARJ_PLUGIN]
-    files = _adoption_health_files(root, selected)
-    findings = [*_check_manifest(root)]
+    state = _load_manifest_state(root)
+    files = _adoption_health_files(root, selected, state=state)
+    findings = [*_check_manifest(root, state=state)]
     if manifest.manifest_path(root).is_file():
         findings.extend(_check_commit_policy_manifest(root))
-    findings.extend(_check_repository_launcher(root))
-    findings.extend(_check_hook_manager(root))
+    findings.extend(_check_repository_launcher(root, state=state))
+    findings.extend(_check_hook_manager(root, state=state))
     findings.extend(_check_pin_files(root, files, installed))
-    findings.extend(_check_legacy_in_project_launcher(root))
-    if not _has_adopted_typescript(root):
+    findings.extend(_check_legacy_in_project_launcher(root, state=state))
+    if not _has_adopted_typescript(root, state=state):
         findings.extend(_check_plugin(root, files))
-    findings.extend(check_retired_rules(root, files))
+    findings.extend(check_retired_rules(root, files, state=state))
     findings.extend(check_ruff_policy_authority(root, files))
-    findings.extend(_check_adoption_wiring(root, files))
-    findings.extend(_check_shellcheck(root, files))
+    findings.extend(_check_adoption_wiring(root, files, state=state))
+    findings.extend(_check_shellcheck(root, files, state=state))
     from . import devops  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
 
     findings.extend(devops.health_findings(root, files))
-    findings.extend(_check_ci_gate(root))
+    findings.extend(_check_ci_gate(root, state=state))
     findings.extend(_check_commit_policy_ci(root))
     return sorted(dict.fromkeys(findings), key=lambda finding: (finding.where, finding.id, finding.detail))
 
 
-def _check_repository_launcher(root: Path) -> Iterator[Finding]:
-    try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
-        return
-    if adopted is None:
+def _check_repository_launcher(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+    if _adopted_manifest(root, state) is None:
         return
     path = root / launcher.RETIRED_REPOSITORY_LAUNCHER
     if not path.exists():
@@ -480,11 +503,8 @@ def _check_repository_launcher(root: Path) -> Iterator[Finding]:
     )
 
 
-def _check_shellcheck(root: Path, files: Sequence[Path]) -> Iterator[Finding]:
-    try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
-        return
+def _check_shellcheck(root: Path, files: Sequence[Path], *, state: _ManifestState | None = None) -> Iterator[Finding]:
+    adopted = _adopted_manifest(root, state)
     if adopted is None or "shellcheck" not in adopted.configs:
         return
     from sarj_standards.libs.linting import textlint  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
@@ -522,7 +542,9 @@ def _check_shellcheck(root: Path, files: Sequence[Path]) -> Iterator[Finding]:
     )
 
 
-def _adoption_health_files(root: Path, selected: Sequence[Path]) -> tuple[Path, ...]:
+def _adoption_health_files(
+    root: Path, selected: Sequence[Path], *, state: _ManifestState | None = None
+) -> tuple[Path, ...]:
     candidates = [
         *(path if path.is_absolute() else root / path for path in selected),
         manifest.manifest_path(root),
@@ -533,14 +555,10 @@ def _adoption_health_files(root: Path, selected: Sequence[Path]) -> tuple[Path, 
     )
     candidates.extend(root.glob("requirements*.txt"))
     candidates.extend(root.glob("requirements*.in"))
-    candidates.extend(root.glob("*/pyproject.toml"))
-    candidates.extend(root.glob("*/*/pyproject.toml"))
+    candidates.extend(_shallow_pyprojects(root))
     candidates.extend((root / ".github" / "workflows").glob("*.yml"))
     candidates.extend((root / ".github" / "workflows").glob("*.yaml"))
-    try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
-        adopted = None
+    adopted = _adopted_manifest(root, state)
     if adopted is not None:
         for destination in (adopted.python_dest, adopted.typescript_dest):
             base = _manifest_destination(root, destination)
@@ -557,11 +575,35 @@ def _adoption_health_files(root: Path, selected: Sequence[Path]) -> tuple[Path, 
     return tuple(dict.fromkeys(contained))
 
 
-def _check_hook_manager(root: Path) -> Iterator[Finding]:
+def _shallow_pyprojects(root: Path) -> Iterator[Path]:
+    for level_one in _scannable_subdirs(root):
+        direct = level_one / "pyproject.toml"
+        if direct.is_file():
+            yield direct
+        for level_two in _scannable_subdirs(level_one):
+            nested = level_two / "pyproject.toml"
+            if nested.is_file():
+                yield nested
+
+
+def _scannable_subdirs(directory: Path) -> Iterator[Path]:
     try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
+        entries = tuple(os.scandir(directory))
+    except OSError:
         return
+    for entry in entries:
+        if entry.name in _SKIP_DIRS:
+            continue
+        try:
+            is_dir = entry.is_dir(follow_symlinks=False)
+        except OSError:
+            continue
+        if is_dir:
+            yield Path(entry.path)
+
+
+def _check_hook_manager(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+    adopted = _adopted_manifest(root, state)
     if adopted is None or adopted.hook_manager == "none":
         return
     if hooks.runs_direct_repo_standards_check(root):
@@ -590,9 +632,11 @@ def _check_hook_manager(root: Path) -> Iterator[Finding]:
             "doctor.hooks.manager-conflict",
             f"rerun `code-standards setup --hooks {adopted.hook_manager}` to keep one hook owner",
         )
-    installed = _installed_hook_managers(root) if _git_worktree(root) else frozenset[str]()
+    in_worktree = _git_worktree(root)
+    hooks_dir = _git_hooks_dir(root) if in_worktree else None
+    installed = _installed_hook_managers(root, hooks_dir=hooks_dir) if in_worktree else frozenset[str]()
     commit_message_installed = (
-        _installed_hook_managers(root, hook_type="commit-msg") if _git_worktree(root) else frozenset[str]()
+        _installed_hook_managers(root, hook_type="commit-msg", hooks_dir=hooks_dir) if in_worktree else frozenset[str]()
     )
     unexpected_installed = installed - {adopted.hook_manager}
     if unexpected_installed:
@@ -609,14 +653,19 @@ def _check_hook_manager(root: Path) -> Iterator[Finding]:
             ),
         )
     if adopted.hook_manager == "pre-commit":
-        yield from _check_precommit_hooks(root, installed, commit_message_installed)
+        yield from _check_precommit_hooks(root, installed, commit_message_installed, in_worktree=in_worktree)
         return
-    yield from _check_lefthook_hooks(root, installed, commit_message_installed)
+    yield from _check_lefthook_hooks(root, installed, commit_message_installed, in_worktree=in_worktree)
 
 
 def _check_precommit_hooks(
-    root: Path, installed: frozenset[str], commit_message_installed: frozenset[str]
+    root: Path,
+    installed: frozenset[str],
+    commit_message_installed: frozenset[str],
+    *,
+    in_worktree: bool | None = None,
 ) -> Iterator[Finding]:
+    worktree = _git_worktree(root) if in_worktree is None else in_worktree
     if hooks.precommit_runs_staged_check(root):
         yield Finding(
             Level.OK,
@@ -624,7 +673,7 @@ def _check_precommit_hooks(
             "runs exactly one canonical staged check",
             "doctor.hooks.precommit",
         )
-        if _git_worktree(root) and "pre-commit" not in installed:
+        if worktree and "pre-commit" not in installed:
             yield Finding(
                 Level.WARN,
                 ".git/hooks/pre-commit",
@@ -647,7 +696,7 @@ def _check_precommit_hooks(
             "runs the canonical managed commit-message check",
             "doctor.hooks.commit-message",
         )
-        if _git_worktree(root) and "pre-commit" not in commit_message_installed:
+        if worktree and "pre-commit" not in commit_message_installed:
             yield Finding(
                 Level.WARN,
                 ".git/hooks/commit-msg",
@@ -666,12 +715,17 @@ def _check_precommit_hooks(
 
 
 def _check_lefthook_hooks(
-    root: Path, installed: frozenset[str], commit_message_installed: frozenset[str]
+    root: Path,
+    installed: frozenset[str],
+    commit_message_installed: frozenset[str],
+    *,
+    in_worktree: bool | None = None,
 ) -> Iterator[Finding]:
+    worktree = _git_worktree(root) if in_worktree is None else in_worktree
     path = hooks.lefthook_config(root)
     if path is not None and hooks.lefthook_runs_staged_check(root):
         yield Finding(Level.OK, path.name, "runs the canonical staged check", "doctor.hooks.lefthook")
-        if _git_worktree(root) and "lefthook" not in installed:
+        if worktree and "lefthook" not in installed:
             yield Finding(
                 Level.WARN,
                 ".git/hooks/pre-commit",
@@ -694,7 +748,7 @@ def _check_lefthook_hooks(
             "runs the canonical managed commit-message check",
             "doctor.hooks.commit-message",
         )
-        if _git_worktree(root) and "lefthook" not in commit_message_installed:
+        if worktree and "lefthook" not in commit_message_installed:
             yield Finding(
                 Level.WARN,
                 ".git/hooks/commit-msg",
@@ -759,6 +813,8 @@ def _embedded_commit_policy_finding(root: Path) -> Finding:
             source = path.read_text(encoding="utf-8")
         except OSError, UnicodeError:
             continue
+        if "repo-standards" not in source:
+            continue
         if any(_reports_commit_policy_status(step, action) for step in _workflow_steps(source)):
             return Finding(
                 Level.OK,
@@ -791,7 +847,7 @@ def _reports_commit_policy_status(step: MappingNode, action: str) -> bool:
 
 def _workflow_steps(source: str) -> Iterator[MappingNode]:
     try:
-        document: object = yaml.compose(source, Loader=yaml.SafeLoader)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType] -- PyYAML parser boundary.
+        document: object = yaml.compose(source, Loader=_YamlSafeLoader)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType] -- PyYAML parser boundary.
     except yaml.YAMLError:
         return
     jobs = _yaml_field(document if isinstance(document, MappingNode) else None, "jobs")
@@ -822,13 +878,13 @@ def _git_worktree(root: Path) -> bool:
     return completed.returncode == 0 and completed.stdout.strip() == "true"
 
 
-def _installed_hook_managers(root: Path, *, hook_type: str = "pre-commit") -> frozenset[str]:
+def _git_hooks_dir(root: Path) -> Path | None:
     git = shutil.which("git")
     if git is None:
-        return frozenset()
+        return None
     try:
         completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed executable and argv.
-            (git, "rev-parse", "--git-path", f"hooks/{hook_type}"),
+            (git, "rev-parse", "--git-path", "hooks"),
             cwd=root,
             check=False,
             capture_output=True,
@@ -837,11 +893,22 @@ def _installed_hook_managers(root: Path, *, hook_type: str = "pre-commit") -> fr
             timeout=_GIT_DISCOVERY_TIMEOUT.total_seconds(),
         )
     except OSError, subprocess.TimeoutExpired:
-        return frozenset()
+        return None
     if completed.returncode:
-        return frozenset()
-    hook = Path(completed.stdout.strip())
-    path = hook if hook.is_absolute() else root / hook
+        return None
+    hooks_path = Path(completed.stdout.strip())
+    return hooks_path if hooks_path.is_absolute() else root / hooks_path
+
+
+def _installed_hook_managers(
+    root: Path, *, hook_type: str = "pre-commit", hooks_dir: Path | None = None
+) -> frozenset[str]:
+    if hooks_dir is not None:
+        path = hooks_dir / hook_type
+    else:
+        if (resolved := _git_hooks_dir(root)) is None:
+            return frozenset()
+        path = resolved / hook_type
     if not path.is_file() or not os.access(path, os.X_OK):
         return frozenset()
     managers: set[str] = set()
@@ -859,11 +926,8 @@ def _installed_hook_managers(root: Path, *, hook_type: str = "pre-commit") -> fr
     return frozenset(managers)
 
 
-def _has_adopted_typescript(root: Path) -> bool:
-    try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
-        return False
+def _has_adopted_typescript(root: Path, *, state: _ManifestState | None = None) -> bool:
+    adopted = _adopted_manifest(root, state)
     return adopted is not None and not set(manifest.TYPESCRIPT_CONFIGS).isdisjoint(adopted.configs)
 
 
@@ -879,11 +943,13 @@ def _doctor_exclusions(root: Path) -> tuple[str, ...]:
     return tuple(value for value in values if isinstance(value, str))
 
 
-def check_retired_rules(root: Path, files: Sequence[Path] | None = None) -> Iterator[Finding]:
+def check_retired_rules(
+    root: Path, files: Sequence[Path] | None = None, *, state: _ManifestState | None = None
+) -> Iterator[Finding]:
     retired = ledger.load().retired
     if not retired:
         return
-    configured_references = _configured_rule_reference_files(root)
+    configured_references = _configured_rule_reference_files(root, state=state)
     for path in _candidate_files(files if files is not None else _walk(root), _REFERENCE_SUFFIXES):
         if path.name in {"rule-ledger.json", "code_ledger.json"}:
             continue
@@ -921,13 +987,10 @@ def retired_rule_counts(
     }
 
 
-def _configured_rule_reference_files(root: Path) -> frozenset[Path]:
+def _configured_rule_reference_files(root: Path, *, state: _ManifestState | None = None) -> frozenset[Path]:
     paths = {(root / name).resolve() for name in _STANDARD_BASELINE_NAMES}
     paths.add(manifest.manifest_path(root).resolve())
-    try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
-        adopted = None
+    adopted = _adopted_manifest(root, state)
     if adopted is not None and adopted.diagnostic_baseline is not None:
         paths.add((root / adopted.diagnostic_baseline).resolve())
     return frozenset(paths)
@@ -1128,18 +1191,18 @@ def _ruff_extend_reaches_canonical(root: Path, source: Path, extended: str) -> b
         value = next_value
 
 
-def _check_manifest(root: Path) -> Iterator[Finding]:
-    try:
-        found = manifest.load(root)
-    except (OSError, TypeError, ValueError) as exc:
+def _check_manifest(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+    loaded = _load_manifest_state(root) if state is None else state
+    if loaded.error is not None:
         yield Finding(
             Level.DRIFT,
             manifest.MANIFEST_NAME,
-            str(exc),
+            str(loaded.error),
             "doctor.manifest.invalid",
             "repair the named manifest field, then run `code-standards doctor` again",
         )
         return
+    found = loaded.adopted
 
     if found is None:
         yield Finding(
@@ -1190,7 +1253,7 @@ def _check_pin_file(root: Path, path: Path, installed: Mapping[str, str]) -> Ite
             "doctor.launcher.legacy",
             "run `code-standards doctor --repair`",
         )
-    for match in _PIN.finditer(_read(path)):
+    for match in _PIN.finditer(original):
         name = match.group("name")
         if name == launcher.BOOTSTRAP_PACKAGE and migration.contents != original:
             continue
@@ -1216,7 +1279,7 @@ def _check_pin_file(root: Path, path: Path, installed: Mapping[str, str]) -> Ite
                 "doctor.version.pin",
                 "run `code-standards update`",
             )
-    for match in _PREAPPROVED_PLUGIN.finditer(_read(path)):
+    for match in _PREAPPROVED_PLUGIN.finditer(original):
         pinned = match.group("version")
         current = installed.get(_SARJ_PLUGIN)
         where = f"{path.relative_to(root)}: {_SARJ_PLUGIN}@{pinned}"
@@ -1239,12 +1302,8 @@ def _check_pin_file(root: Path, path: Path, installed: Mapping[str, str]) -> Ite
             )
 
 
-def _check_legacy_in_project_launcher(root: Path) -> Iterator[Finding]:
-    try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
-        return
-    if adopted is None:
+def _check_legacy_in_project_launcher(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+    if (adopted := _adopted_manifest(root, state)) is None:
         return
     python_root = _manifest_destination(root, adopted.python_dest)
     if python_root is None:
@@ -1561,7 +1620,7 @@ def _rewrite_repo_standards_actions(source: str) -> VersionPinRewrite:
 
 def _workflow_action_nodes(source: str) -> Iterator[ScalarNode]:
     try:
-        document: object = yaml.compose(source, Loader=yaml.SafeLoader)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType] -- PyYAML parser boundary.
+        document: object = yaml.compose(source, Loader=_YamlSafeLoader)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType] -- PyYAML parser boundary.
     except yaml.YAMLError:
         return
     jobs = _yaml_field(document if isinstance(document, MappingNode) else None, "jobs")
@@ -1697,12 +1756,10 @@ def _is_object_table(value: object) -> TypeGuard[dict[str, object]]:
     return is_object_mapping(value) and all(isinstance(key, str) for key in value)
 
 
-def _check_adoption_wiring(root: Path, files: Sequence[Path]) -> Iterator[Finding]:
-    try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
-        adopted = None
-    if adopted is None:
+def _check_adoption_wiring(
+    root: Path, files: Sequence[Path], *, state: _ManifestState | None = None
+) -> Iterator[Finding]:
+    if (adopted := _adopted_manifest(root, state)) is None:
         yield from check_pyright_deprecated(root, files)
         return
 
@@ -2168,12 +2225,8 @@ def _check_companion_configs(
             )
 
 
-def _check_ci_gate(root: Path) -> Iterator[Finding]:
-    try:
-        adopted = manifest.load(root)
-    except OSError, TypeError, ValueError:
-        return
-    if adopted is None:
+def _check_ci_gate(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:
+    if _adopted_manifest(root, state) is None:
         return
     workflows = scaffold.standards_check_workflows(root)
     if workflows:

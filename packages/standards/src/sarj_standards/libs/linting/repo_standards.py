@@ -81,12 +81,13 @@ def analyze(root: Path, *, staged: bool) -> ToolReport | None:
         not staged and not has_committed_tree(root, environment=environment)
     ):
         return None
-    selected_manifest = _selected_path_exists(root, _MANIFEST, staged=staged, environment=environment)
-    selected_adopted = _selected_path_exists(root, _ADOPTED, staged=staged, environment=environment)
-    if not selected_manifest and not selected_adopted:
+    present = _selected_paths_present(root, (_MANIFEST, _ADOPTED, _BASELINE), staged=staged, environment=environment)
+    if _MANIFEST not in present and _ADOPTED not in present:
         return None
-    has_baseline = _selected_path_exists(root, _BASELINE, staged=staged, environment=environment)
-    include_warnings = _baseline_includes_warnings(root, staged=staged) if has_baseline else False
+    has_baseline = _BASELINE in present
+    include_warnings = (
+        _baseline_includes_warnings(root, staged=staged, environment=environment) if has_baseline else False
+    )
     report = analyze_repository(
         RepositoryAnalysisRequest(
             root=root,
@@ -159,7 +160,23 @@ def _rejected_warning_fingerprints(ratchet: RatchetComparison | None) -> frozens
     )
 
 
-def _baseline_includes_warnings(root: Path, *, staged: bool) -> bool:
+def _baseline_includes_warnings(root: Path, *, staged: bool, environment: Mapping[str, str] | None = None) -> bool:
+    git = shutil.which("git")
+    if git is not None:
+        spec = f":{_BASELINE.as_posix()}" if staged else f"HEAD:{_BASELINE.as_posix()}"
+        completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git blob query.
+            (git, *_GIT_READ_OPTIONS, "show", spec),
+            cwd=root,
+            env=isolated_environment() if environment is None else environment,
+            check=False,
+            capture_output=True,
+            timeout=30,
+        )
+        if completed.returncode == 0:
+            try:
+                return parse_baseline_bytes(completed.stdout).include_warnings
+            except TypeError, ValueError:
+                return False
     selected = read_tracked_blob_contents(
         root,
         (_BASELINE.as_posix(),),
@@ -306,16 +323,21 @@ def _validated_revision(value: str) -> str:
     return value
 
 
-def _selected_path_exists(
-    root: Path, path: Path, *, staged: bool, environment: Mapping[str, str] | None = None
-) -> bool:
+def _selected_paths_present(
+    root: Path,
+    paths: tuple[Path, ...],
+    *,
+    staged: bool,
+    environment: Mapping[str, str] | None = None,
+) -> frozenset[Path]:
     git = shutil.which("git")
-    if git is None:
-        return False
+    if git is None or not paths:
+        return frozenset()
+    names = tuple(path.as_posix() for path in paths)
     command = (
-        (git, *_GIT_READ_OPTIONS, "ls-files", "--cached", "--", path.as_posix())
+        (git, *_GIT_READ_OPTIONS, "ls-files", "--cached", "--", *names)
         if staged
-        else (git, *_GIT_READ_OPTIONS, "ls-tree", "--name-only", "HEAD", "--", path.as_posix())
+        else (git, *_GIT_READ_OPTIONS, "ls-tree", "--name-only", "HEAD", "--", *names)
     )
     selected = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- pass the fixed executable as an argv sequence with shell execution disabled.
         command,
@@ -326,4 +348,11 @@ def _selected_path_exists(
         text=True,
         timeout=30,
     )
-    return path.as_posix() in selected.stdout.splitlines()
+    found = frozenset(selected.stdout.splitlines())
+    return frozenset(path for path in paths if path.as_posix() in found)
+
+
+def _selected_path_exists(
+    root: Path, path: Path, *, staged: bool, environment: Mapping[str, str] | None = None
+) -> bool:
+    return path in _selected_paths_present(root, (path,), staged=staged, environment=environment)

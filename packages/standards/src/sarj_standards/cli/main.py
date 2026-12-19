@@ -1409,10 +1409,11 @@ def cmd_validate_slack_automations(args: _Args) -> int:
     return _render_slack_catalog_findings(args, root, path)
 
 
-def _check_conventional_slack_catalog(args: _Args, root: Path) -> int:
-    from sarj_standards.libs.catalogs import CONVENTIONAL_PATH  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.catalogs only when this selected operation executes.
+_CONVENTIONAL_SLACK_CATALOG: Final = Path("catalog/slack-automations.v1.json")
 
-    path = root / CONVENTIONAL_PATH
+
+def _check_conventional_slack_catalog(args: _Args, root: Path) -> int:
+    path = root / _CONVENTIONAL_SLACK_CATALOG
     return _render_slack_catalog_findings(args, root, path) if path.exists() or path.is_symlink() else 0
 
 

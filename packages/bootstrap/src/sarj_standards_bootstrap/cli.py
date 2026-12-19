@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 import os
 from pathlib import Path
+import platform as platform_module
 import re
+import secrets
 import shutil
-import subprocess  # ruff: ignore[suspicious-subprocess-import] -- Windows cannot replace the current process.
+import subprocess  # ruff: ignore[suspicious-subprocess-import] -- Windows cannot replace the current process; cold cache provisioning runs fixed uv argv.
 import sys
+import time
 import tomllib
 from typing import TYPE_CHECKING, Final, NoReturn, TypeIs
 
-from sarj_standards_bootstrap.admission import check_slot
+from sarj_standards_bootstrap.admission import JSON_PARSER, check_slot
 
 
 if TYPE_CHECKING:
@@ -23,6 +28,28 @@ TOOL_PYTHON: Final = "3.15.2"
 _PYTHON315_BUNDLE: Final = (8, 40, 0)
 _PYTHON_DOWNLOADS: Final = "https://raw.githubusercontent.com/astral-sh/uv/4cfccfead462cb297673f397d565449fd187d2e2/crates/uv-python-managed/download-metadata.json"
 _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
+_CACHE_SCHEMA: Final = 1
+_READY_STAMP: Final = ".sarj-ready.json"
+_ENV_KEY_DIGEST_CHARS: Final = 12
+_MAX_CACHED_ENVS: Final = 4
+_TOUCH_INTERVAL_SECONDS: Final = 3600
+_PRUNE_GRACE_SECONDS: Final = 3600
+_CACHE_POLICY_ENV_VARS: Final = (
+    "PIP_EXTRA_INDEX_URL",
+    "PIP_INDEX_URL",
+    "UV_CACHE_DIR",
+    "UV_DEFAULT_INDEX",
+    "UV_EXCLUDE_NEWER",
+    "UV_EXTRA_INDEX_URL",
+    "UV_FIND_LINKS",
+    "UV_INDEX",
+    "UV_INDEX_URL",
+    "UV_NO_INDEX",
+    "UV_PRERELEASE",
+    "UV_PYTHON_INSTALL_DIR",
+    "UV_PYTHON_PREFERENCE",
+    "UV_RESOLUTION",
+)
 
 
 class BootstrapError(ValueError):  # sarj-noqa: SARJ542 -- Preserve the bootstrap CLI failure protocol.
@@ -119,13 +146,17 @@ def bundle(root: Path) -> str:
     return selected_bundle
 
 
+def _python_version(selected_bundle: str) -> str:
+    return TOOL_PYTHON if tuple(int(part) for part in selected_bundle.split(".")) >= _PYTHON315_BUNDLE else "3.14"
+
+
 def command(uvx: str, root: Path, selected_bundle: str, arguments: Sequence[str]) -> tuple[str, ...]:
     return (
         uvx,
         "--no-config",
         "--isolated",
         "--python",
-        TOOL_PYTHON if tuple(int(part) for part in selected_bundle.split(".")) >= _PYTHON315_BUNDLE else "3.14",
+        _python_version(selected_bundle),
         "--from",
         f"code-standards=={selected_bundle}",
         "code-standards",
@@ -166,10 +197,12 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     if (uvx := shutil.which("uvx")) is None:
         message = "uvx is required; install uv and retry"
         raise BootstrapError(message)
-    exact_command = command(uvx, root, selected_bundle, parsed.forwarded)
     environment = os.environ.copy()  # ruff: ignore[banned-api] -- inherit registry, certificate, cache, proxy, and offline policy.
     if tuple(int(part) for part in selected_bundle.split(".")) >= _PYTHON315_BUNDLE:
         environment.setdefault("UV_PYTHON_DOWNLOADS_JSON_URL", _PYTHON_DOWNLOADS)
+    exact_command = _cached_command(uvx, root, selected_bundle, parsed.forwarded, environment) or command(
+        uvx, root, selected_bundle, parsed.forwarded
+    )
     try:
         options = parsed.forwarded[: parsed.forwarded.index("--")] if "--" in parsed.forwarded else parsed.forwarded
         if parsed.forwarded[:1] == ("check",) and {"-h", "--help"}.isdisjoint(options):
@@ -179,6 +212,240 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     except (OSError, ValueError) as exc:
         message = f"could not execute Standards {selected_bundle}: {exc}"
         raise BootstrapError(message) from exc
+
+
+@dataclass(frozen=True, slots=True)
+class _CachedEnvEntry:
+    mtime: float
+    path: Path
+
+
+def _cached_command(
+    uvx: str,
+    root: Path,
+    selected_bundle: str,
+    arguments: Sequence[str],
+    environment: dict[str, str],
+) -> tuple[str, ...] | None:
+    if not _cache_enabled(environment):
+        return None
+    python_version = _python_version(selected_bundle)
+    env_dir = _cache_root(environment) / _env_key(selected_bundle, python_version, environment)
+    executable = _verified_cached_executable(env_dir, selected_bundle, python_version)
+    if executable is not None:
+        _touch_stamp(env_dir)
+    else:
+        if (uv := _sibling_uv(uvx)) is None:
+            return None
+        if (executable := _provision_env(uv, env_dir, selected_bundle, python_version, environment)) is None:
+            return None
+    _prepend_bin_to_path(executable.parent, environment)
+    return (str(executable), "--root", str(root), *arguments)
+
+
+def _cache_enabled(environment: Mapping[str, str]) -> bool:
+    return os.name == "posix" and environment.get("UV_NO_CACHE", "").strip().lower() not in {"1", "true", "yes", "on"}
+
+
+def _cache_root(environment: Mapping[str, str]) -> Path:
+    cache = Path(environment.get("XDG_CACHE_HOME", ""))
+    if not cache.is_absolute():
+        cache = Path.home() / ".cache"
+    return (cache / "sarj" / "standards-envs").resolve()
+
+
+def _machine_tag() -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", platform_module.machine() or "unknown")
+
+
+def _env_key(selected_bundle: str, python_version: str, environment: Mapping[str, str]) -> str:
+    policy = tuple((name, environment[name]) for name in _CACHE_POLICY_ENV_VARS if name in environment)
+    digest = hashlib.sha256(json.dumps(policy).encode("utf-8")).hexdigest()[:_ENV_KEY_DIGEST_CHARS]
+    return f"v{_CACHE_SCHEMA}-{selected_bundle}-py{python_version}-{sys.platform}-{_machine_tag()}-{digest}"
+
+
+def _has_pinned_dist_info(env_dir: Path, selected_bundle: str) -> bool:
+    dist_info = f"code_standards-{selected_bundle}.dist-info"
+    return any(
+        (site / dist_info / "METADATA").is_file() and not (site / dist_info).is_symlink()
+        for site in env_dir.glob("lib/python*/site-packages")
+    )
+
+
+def _verified_cached_executable(env_dir: Path, selected_bundle: str, python_version: str) -> Path | None:
+    if env_dir.is_symlink() or not env_dir.is_dir():
+        return None
+    stamp = env_dir / _READY_STAMP
+    if stamp.is_symlink() or not stamp.is_file():
+        return None
+    try:
+        metadata = JSON_PARSER(stamp.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not _stamp_matches(metadata, selected_bundle, python_version):
+        return None
+    executable = env_dir / "bin" / "code-standards"
+    if executable.is_symlink() or not executable.is_file() or not os.access(executable, os.X_OK):
+        return None
+    return executable if _has_pinned_dist_info(env_dir, selected_bundle) else None
+
+
+def _stamp_matches(metadata: object, selected_bundle: str, python_version: str) -> bool:
+    if not _is_object_mapping(metadata):
+        return False
+    expected: dict[object, object] = {
+        "schema": _CACHE_SCHEMA,
+        "bundle": selected_bundle,
+        "python": python_version,
+        "platform": sys.platform,
+        "machine": _machine_tag(),
+    }
+    return all(metadata.get(key) == value for key, value in expected.items())
+
+
+def _touch_stamp(env_dir: Path) -> None:
+    stamp = env_dir / _READY_STAMP
+    try:
+        if time.time() - stamp.stat().st_mtime >= _TOUCH_INTERVAL_SECONDS:
+            os.utime(stamp, None)
+    except OSError:
+        pass
+
+
+def _sibling_uv(uvx: str) -> Path | None:
+    candidate = Path(uvx).with_name("uv")
+    return candidate if candidate.is_file() and os.access(candidate, os.X_OK) else None
+
+
+def _provision_env(
+    uv: Path,
+    env_dir: Path,
+    selected_bundle: str,
+    python_version: str,
+    environment: Mapping[str, str],
+) -> Path | None:
+    try:
+        return _install_env(uv, env_dir, selected_bundle, python_version, environment)
+    except OSError, subprocess.SubprocessError:
+        shutil.rmtree(env_dir, ignore_errors=True)
+        return None
+
+
+def _install_env(
+    uv: Path,
+    env_dir: Path,
+    selected_bundle: str,
+    python_version: str,
+    environment: Mapping[str, str],
+) -> Path | None:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX cache locking only.
+
+    cache_root = env_dir.parent
+    cache_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (cache_root / f"{env_dir.name}.lock").open("a+", encoding="utf-8") as lock_handle:
+        fcntl.flock(lock_handle, fcntl.LOCK_EX)
+        if (existing := _verified_cached_executable(env_dir, selected_bundle, python_version)) is not None:
+            return existing
+        shutil.rmtree(env_dir, ignore_errors=True)
+        subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
+            (str(uv), "venv", "--no-config", "--python", python_version, "--clear", str(env_dir)),
+            env=environment,
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+        )
+        subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
+            (
+                str(uv),
+                "pip",
+                "install",
+                "--no-config",
+                "--python",
+                str(env_dir / "bin" / "python"),
+                f"code-standards=={selected_bundle}",
+            ),
+            env=environment,
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            shell=False,
+        )
+        executable = env_dir / "bin" / "code-standards"
+        if (
+            executable.is_symlink()
+            or not executable.is_file()
+            or not os.access(executable, os.X_OK)
+            or not _has_pinned_dist_info(env_dir, selected_bundle)
+        ):
+            shutil.rmtree(env_dir, ignore_errors=True)
+            return None
+        _write_stamp(env_dir, selected_bundle, python_version)
+        _prune_old_envs(cache_root, env_dir)
+        return executable
+
+
+def _write_stamp(env_dir: Path, selected_bundle: str, python_version: str) -> None:
+    payload = json.dumps(
+        {
+            "schema": _CACHE_SCHEMA,
+            "bundle": selected_bundle,
+            "python": python_version,
+            "platform": sys.platform,
+            "machine": _machine_tag(),
+        }
+    )
+    temporary = env_dir / f".sarj-ready-{os.getpid()}-{secrets.token_hex(6)}.tmp"
+    try:
+        temporary.write_text(payload, encoding="utf-8")
+        temporary.replace(env_dir / _READY_STAMP)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _prune_old_envs(cache_root: Path, active: Path) -> None:
+    now = time.time()
+    entries: list[_CachedEnvEntry] = []
+    try:
+        candidates = tuple(cache_root.iterdir())
+    except OSError:
+        return
+    for entry in candidates:
+        if entry == active or entry.is_symlink() or not entry.is_dir() or not entry.name.startswith("v"):
+            continue
+        stamp = entry / _READY_STAMP
+        try:
+            mtime = stamp.stat().st_mtime if stamp.is_file() else entry.stat().st_mtime
+        except OSError:
+            continue
+        entries.append(_CachedEnvEntry(mtime, entry))
+    entries.sort(key=lambda item: item.mtime, reverse=True)
+    for item in entries[max(0, _MAX_CACHED_ENVS - 1) :]:
+        if now - item.mtime < _PRUNE_GRACE_SECONDS:
+            continue
+        try:
+            _remove_unlocked_env(cache_root, item.path)
+        except OSError:
+            continue
+
+
+def _remove_unlocked_env(cache_root: Path, entry: Path) -> None:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX cache pruning only.
+
+    lock_path = cache_root / f"{entry.name}.lock"
+    with lock_path.open("a+", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        shutil.rmtree(entry, ignore_errors=True)
+
+
+def _prepend_bin_to_path(bin_dir: Path, environment: dict[str, str]) -> None:
+    prefix = str(bin_dir)
+    current = environment.get("PATH", "")
+    environment["PATH"] = f"{prefix}{os.pathsep}{current}" if current else prefix
 
 
 def main(argv: Sequence[str] | None = None) -> int:

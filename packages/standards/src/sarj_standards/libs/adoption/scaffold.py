@@ -2674,8 +2674,14 @@ def standards_check_workflows(root: Path) -> tuple[Path, ...]:
 
 def _workflow_runs_standards_check(path: Path, *, source_checkout: bool) -> bool:
     try:
-        parsed: object = parse_yaml(path.read_text(encoding="utf-8"))
-    except OSError, yaml.YAMLError:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    if "code-standards" not in text and "sarj-standards" not in text:
+        return False
+    try:
+        parsed: object = parse_yaml(text)
+    except yaml.YAMLError:
         return False
     return any(
         _run_value_executes_standards_check(command, source_checkout=source_checkout)
