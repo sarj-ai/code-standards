@@ -36,6 +36,7 @@ from sarj_python_lint.rules.no_analytical_aggregation_in_postgres_store import (
 )
 from sarj_python_lint.rules.no_any_mapping_types import NoAnyMappingTypes
 from sarj_python_lint.rules.no_async_function_cache import NoAsyncFunctionCache
+from sarj_python_lint.rules.no_base_http_middleware import NoBaseHttpMiddleware
 from sarj_python_lint.rules.no_before_validator_input_mutation import NoBeforeValidatorInputMutation
 from sarj_python_lint.rules.no_blanket_suppression import NoBlanketSuppression
 from sarj_python_lint.rules.no_blob_bytes_response import NoBlobBytesResponse
@@ -151,6 +152,7 @@ from sarj_python_lint.rules.nominal_return_erasure import NoErasedNominalReturn
 from sarj_python_lint.rules.opaque_parametrize_case_needs_id import OpaqueParametrizeCaseNeedsId
 from sarj_python_lint.rules.over_mocked_test import OverMockedTest
 from sarj_python_lint.rules.phase_label_comment import TestPhaseLabelComment
+from sarj_python_lint.rules.prefer_async_dependency_method import PreferAsyncDependencyMethod
 from sarj_python_lint.rules.prefer_autospec_for_callable_mock import PreferAutospecForCallableMock
 from sarj_python_lint.rules.prefer_aware_datetime_input import PreferAwareDatetimeInput
 from sarj_python_lint.rules.prefer_class_row import PreferClassRow
@@ -462,6 +464,8 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoBaseHttpMiddleware.id: NoBaseHttpMiddleware,
+        PreferAsyncDependencyMethod.id: PreferAsyncDependencyMethod,
         RequireFiniteTimedeltaInput.id: RequireFiniteTimedeltaInput,
         NoGuardedFlagPair.id: NoGuardedFlagPair,
         NoStringifiedNominalId.id: NoStringifiedNominalId,
