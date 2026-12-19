@@ -39,6 +39,21 @@ _REBRAND = "def rebrand(organization: OrgId) -> UserId:\n    return UserId(organ
             "class Record:\n    organization: OrgId\n\n    def rebrand(self):\n        return UserId(self.organization)\n",
             1,
         ),
+        (
+            _DECLARATIONS,
+            "class Record:\n    organization: OrgId\n\n    @property\n    def rebrand(self) -> UserId:\n        return UserId(self.organization)\n",
+            1,
+        ),
+        (
+            _DECLARATIONS,
+            "from typing import override\nclass Record:\n    organization: OrgId\n\n    @override\n    def rebrand(self) -> UserId:\n        return UserId(self.organization)\n",
+            1,
+        ),
+        (
+            _DECLARATIONS,
+            "class Record:\n    organization: OrgId\n\ndef rebrand(record: Record | None):\n    return UserId(record.organization) if record else None\n",
+            1,
+        ),
         ("class Carrier: pass\n" + _DECLARATIONS.replace(", str)", ", Carrier)"), _REBRAND, 1),
         (_DECLARATIONS, _REBRAND.replace("OrgId)", "str)"), 0),
         (_DECLARATIONS, _REBRAND.replace("OrgId)", "UserId)"), 1),

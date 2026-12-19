@@ -38,6 +38,17 @@ if TYPE_CHECKING:
 
 _CARRIERS = frozenset({"int", "str", "bytes", "float", "complex", "object"})
 _QUALIFIED_CARRIERS = frozenset({"uuid.UUID", *(f"builtins.{name}" for name in _CARRIERS)})
+_SAFE_INSTANCE_DECORATORS = frozenset(
+    {
+        "functools.cached_property",
+        "pydantic.computed_field",
+        "pydantic.fields.computed_field",
+        "typing.final",
+        "typing.override",
+        "typing_extensions.final",
+        "typing_extensions.override",
+    }
+)
 _EXAMPLE = (
     'from typing import NewType\n\nUserId = NewType("UserId", str)\nOrgId = NewType("OrgId", str)\n\n'
     "def user_key(organization: OrgId) -> UserId:\n    return UserId(organization)\n"
@@ -399,8 +410,14 @@ class _NominalBindings:
 
     def _record_owner(self, receiver: ast.Name) -> ast.AST | None:
         if (annotation := self._value_annotation(receiver)) is not None:
-            parsed = self.context.annotation_semantics.parse(annotation)
-            return self.origins.binding(parsed.id, annotation) if isinstance(parsed, ast.Name) else None
+            members = [
+                member
+                for member in self.context.annotation_semantics.transparent_members(annotation)
+                if not (isinstance(member, ast.Constant) and member.value is None)
+            ]
+            if len(members) == 1 and isinstance(members[0], ast.Name):
+                return self.origins.binding(members[0].id, annotation)
+            return None
         argument = self.origins.provenance.runtime_binding(receiver.id, receiver)
         arguments = self.context.parents.get(argument) if isinstance(argument, ast.arg) else None
         if not isinstance(arguments, ast.arguments):
@@ -411,10 +428,20 @@ class _NominalBindings:
             positional
             and positional[0] is argument
             and isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
-            and not method.decorator_list
+            and all(self._is_safe_instance_decorator(decorator) for decorator in method.decorator_list)
         ):
             return self.context.parents.get(method)
         return None
+
+    def _is_safe_instance_decorator(self, decorator: ast.expr) -> bool:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        if (
+            isinstance(target, ast.Name)
+            and target.id == "property"
+            and self.origins.builtin(target, "property", target)
+        ):
+            return True
+        return self.origins.qualified(target, target) in _SAFE_INSTANCE_DECORATORS
 
 
 def _declared_brand(origins: AnnotationOrigins, binding: ast.Name, declaration_path: Path) -> _Brand | None:
