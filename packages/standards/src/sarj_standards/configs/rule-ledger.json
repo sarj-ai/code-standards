@@ -708,6 +708,7 @@
       "no-zod-presence-refinement",
       "no-zustand-unselected-store",
       "prefer-await-in-async-return",
+      "prefer-cn-class-composition",
       "prefer-coded-error-result",
       "prefer-collection-projection",
       "prefer-configured-cloud-scope",

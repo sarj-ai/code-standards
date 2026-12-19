@@ -197,6 +197,7 @@ import { NO_ZOD_PARSE_TYPED_OBJECT_DOCUMENTATION } from "./no-zod-parse-typed-ob
 import { NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION } from "./no-zod-presence-refinement.js";
 import { NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION } from "./no-zustand-unselected-store.js";
 import { PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION } from "./prefer-await-in-async-return.js";
+import { PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION } from "./prefer-cn-class-composition.js";
 import { PREFER_CODED_ERROR_RESULT_DOCUMENTATION } from "./prefer-coded-error-result.js";
 import { PREFER_COLLECTION_PROJECTION_DOCUMENTATION } from "./prefer-collection-projection.js";
 import { PREFER_CONFIGURED_CLOUD_SCOPE_DOCUMENTATION } from "./prefer-configured-cloud-scope.js";
@@ -498,6 +499,7 @@ export const RULE_DOCUMENTATION = {
   "no-zod-presence-refinement": NO_ZOD_PRESENCE_REFINEMENT_DOCUMENTATION,
   "no-zustand-unselected-store": NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION,
   "prefer-await-in-async-return": PREFER_AWAIT_IN_ASYNC_RETURN_DOCUMENTATION,
+  "prefer-cn-class-composition": PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION,
   "prefer-coded-error-result": PREFER_CODED_ERROR_RESULT_DOCUMENTATION,
   "prefer-collection-projection": PREFER_COLLECTION_PROJECTION_DOCUMENTATION,
   "prefer-configured-cloud-scope": PREFER_CONFIGURED_CLOUD_SCOPE_DOCUMENTATION,

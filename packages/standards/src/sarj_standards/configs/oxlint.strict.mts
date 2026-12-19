@@ -314,6 +314,7 @@ const RULES = {
   "@sarj/no-static-inline-style": "error",
   "@sarj/no-stuck-busy-flag": "error",
   "@sarj/no-tailwind-important": "error",
+  "@sarj/prefer-cn-class-composition": "warn",
   "@sarj/prefer-react-state-machine": "warn",
   "@sarj/no-deprecated-zod-v3-api": "warn",
   "@sarj/no-zod-any-unknown-field": "warn",
