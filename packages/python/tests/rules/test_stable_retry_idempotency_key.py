@@ -50,7 +50,7 @@ def test_local_uuid_reports_at_request_with_warning_and_no_fix() -> None:
     [diagnostic] = _check(source)
 
     assert (diagnostic.code, diagnostic.line, diagnostic.col) == ("SARJ625", 14, 11)
-    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.severity is Severity.ERROR
     assert diagnostic.fixes == ()
 
 
@@ -163,7 +163,7 @@ def test_unkeyed_retried_post_without_idempotency_key_reports() -> None:
     [diagnostic] = _check(source)
 
     assert diagnostic.code == "SARJ625"
-    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.severity is Severity.ERROR
 
 
 def test_method_indirection_replay_and_safe_predicate_fix() -> None:
@@ -215,7 +215,7 @@ def test_method_indirection_replay_and_safe_predicate_fix() -> None:
 
     [diagnostic] = _check(unsafe)
     assert diagnostic.code == "SARJ625"
-    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.severity is Severity.ERROR
     assert _check(safe) == []
 
 
@@ -256,7 +256,7 @@ def test_local_factory_wraps_and_positional_method_replay() -> None:
 
     [diagnostic] = _check(source)
     assert diagnostic.code == "SARJ625"
-    assert diagnostic.severity is Severity.WARNING
+    assert diagnostic.severity is Severity.ERROR
 
 
 def test_imported_write_safe_vs_broad_retry_and_oauth_narrowing(tmp_path: Path) -> None:

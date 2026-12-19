@@ -97,7 +97,7 @@ def test_constructed_collaborator_is_injectable(source: str) -> None:
     findings = _check(source)
     assert len(findings) == 1
     assert findings[0].code == "SARJ564"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert findings[0].fixes == ()
 
 
@@ -320,4 +320,4 @@ class PsqlWebhookStore:
 def test_io_collaborator_constructed_per_call(source: str, expected: list[str]) -> None:
     findings = _check(source, "app/webhooks.py")
     assert [finding.message.split()[1] for finding in findings] == expected
-    assert all(finding.severity is Severity.WARNING for finding in findings)
+    assert all(finding.severity is Severity.ERROR for finding in findings)

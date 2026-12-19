@@ -64,7 +64,7 @@ class NoEagerAsyncioTaskFanout(Rule):
     id = "no-eager-asyncio-task-fanout"
     code = "SARJ624"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Bound task allocation before scheduling semaphore-guarded work.",
         rationale=(
             "Unpacking a comprehension into asyncio.gather consumes the input before gather is awaited. "
@@ -135,7 +135,7 @@ class NoEagerAsyncioTaskFanout(Rule):
                         col=task.col_offset + 1,
                         code=self.code,
                         message=_MESSAGE,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return diagnostics
