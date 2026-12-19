@@ -75,7 +75,7 @@ class NoUnguardedNext(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Flags single-argument builtin `next(it)` and `anext(ait)` calls in production code when not guarded by `try ... except` or `contextlib.suppress` and either: inside a generator function or generator expression (`next()`) or directly awaited inside an async generator (`await anext()`), passed a generator expression without a non-emptiness guard, or passed an unguarded iterator wrapper (`iter`, `aiter`, `filter`, `reversed`, `enumerate`, `map`, `zip`).",
-            "Exempts provably infinite iterators (`itertools.count`, `itertools.cycle` over a provably non-empty iterable, unbounded `itertools.repeat`), non-empty literals and constants, dominating non-emptiness guards (`if x:`, `if len(x) == 1:`, `if not x: return/raise`, `if any(...)` over re-iterable collections), and non-awaited `anext(...)` coroutines scheduled onto tasks/futures.",
+            "Exempts provably infinite iterators (`itertools.count`, `itertools.cycle` over a provably non-empty iterable, unbounded `itertools.repeat`), a single `next(group)` over a fresh `itertools.groupby` group iterator, non-empty literals and constants, dominating non-emptiness guards (`if x:`, `if len(x) == 1:`, `if not x: return/raise`, `if any(...)` over re-iterable collections), and non-awaited `anext(...)` coroutines scheduled onto tasks/futures.",
             "Test files, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -204,14 +204,21 @@ def _sync_next_message(
 def _generator_next_message(arg: ast.expr, call: ast.Call, context: PythonFileContext) -> str | None:
     if (
         in_try_except(call, context, _STOP_ITERATION_EXCEPTIONS)
-        or _is_infinite_iterator(arg, call, context)
-        or (isinstance(arg, ast.GeneratorExp | ast.Call) and is_provably_nonempty(arg, call, context))
+        or _is_guaranteed_next_target(arg, call, context)
         or not is_builtin_call(call, "next", context)
     ):
         return None
     return (
         "Single-argument `next()` inside a generator converts `StopIteration` into `RuntimeError` (PEP 479); "
         "pass an explicit default (`next(it, None)`) or catch `StopIteration`."
+    )
+
+
+def _is_guaranteed_next_target(arg: ast.expr, call: ast.Call, context: PythonFileContext) -> bool:
+    return (
+        _is_infinite_iterator(arg, call, context)
+        or _is_fresh_groupby_iterator(arg, call, context)
+        or (isinstance(arg, ast.GeneratorExp | ast.Call) and is_provably_nonempty(arg, call, context))
     )
 
 
@@ -367,6 +374,57 @@ def _enclosing_generator_kind(
                 pass
         current = parent
     return None
+
+
+def _is_fresh_groupby_iterator(expr: ast.expr, call: ast.Call, context: PythonFileContext) -> bool:
+    if not isinstance(expr, ast.Name) or "groupby" not in context.source:
+        return False
+    name = expr.id
+    current: ast.AST = call
+    while (parent := context.parents.get(current)) is not None:
+        match parent:
+            case (
+                ast.FunctionDef()
+                | ast.AsyncFunctionDef()
+                | ast.Lambda()
+                | ast.While()
+                | ast.AsyncFor()
+                | ast.ListComp()
+                | ast.SetComp()
+                | ast.DictComp()
+            ):
+                return False
+            case ast.GeneratorExp(generators=generators):
+                if any(_binds_groupby_group(gen.target, gen.iter, name, context) for gen in generators):
+                    return _single_name_load_in(parent, name, expr)
+                return False
+            case ast.For(target=target, iter=iter_expr, body=body) if current in body:
+                if _binds_groupby_group(target, iter_expr, name, context):
+                    return _single_name_load_in(parent, name, expr)
+                return False
+            case _:
+                pass
+        current = parent
+    return False
+
+
+def _binds_groupby_group(target: ast.expr, iter_expr: ast.expr, name: str, context: PythonFileContext) -> bool:
+    match target:
+        case ast.Tuple(elts=[_, ast.Name(id=group_name)]) | ast.List(elts=[_, ast.Name(id=group_name)]) if (
+            group_name == name and isinstance(iter_expr, ast.Call)
+        ):
+            return context.imports.resolved_symbol(iter_expr.func, sources=_ITERTOOLS_SOURCES) == "groupby"
+        case _:
+            return False
+
+
+def _single_name_load_in(root: ast.AST, name: str, target_expr: ast.Name) -> bool:
+    loads = [
+        node
+        for node in ast.walk(root)
+        if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)
+    ]
+    return loads == [target_expr]
 
 
 def _is_infinite_iterator(expr: ast.expr, at: ast.AST, context: PythonFileContext) -> bool:

@@ -382,6 +382,25 @@ def literal_iter():
         ),
         pytest.param(
             """
+from itertools import groupby
+
+def dedupe(items):
+    return tuple(next(group) for _, group in groupby(items, key=lambda item: item[0]))
+""",
+            id="single-next-on-fresh-groupby-genexp",
+        ),
+        pytest.param(
+            """
+import itertools
+
+def first_per_group(items):
+    for _, group in itertools.groupby(items):
+        yield next(group)
+""",
+            id="single-next-on-fresh-groupby-generator-loop",
+        ),
+        pytest.param(
+            """
 def custom_next(stream):
     next = lambda it: 0
     return next(x for x in stream if x)
@@ -392,6 +411,29 @@ def custom_next(stream):
 )
 def test_allows_guarded_or_total_next(source: str) -> None:
     assert _check(source) == []
+
+
+def test_flags_second_next_on_groupby_iterator() -> None:
+    source = """
+from itertools import groupby
+
+def pairs(items):
+    for _, group in groupby(items):
+        yield (next(group), next(group))
+"""
+    assert [(d.line, d.code) for d in _check(source)] == [(6, "SARJ717"), (6, "SARJ717")]
+
+
+def test_flags_groupby_next_inside_nested_loop() -> None:
+    source = """
+from itertools import groupby
+
+def repeated(items):
+    for _, group in groupby(items):
+        for _ in range(2):
+            yield next(group)
+"""
+    assert [(d.line, d.code) for d in _check(source)] == [(7, "SARJ717")]
 
 
 def test_skips_tests_generated_and_malformed_files() -> None:
