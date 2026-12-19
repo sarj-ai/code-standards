@@ -23,6 +23,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import nodes
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredClass, DeclaredContracts
+from sarj_python_lint.rules._model_scope import module_config_constants
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._pydantic_field_contract import (
     FIELD_SOURCES,
@@ -35,7 +36,7 @@ from sarj_python_lint.rules._value_models import stable_native
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
@@ -47,6 +48,27 @@ _CONFIG_SOURCES = frozenset({"pydantic", "pydantic.config"})
 _SECRET_SOURCES = frozenset({"pydantic", "pydantic.types"})
 _SECRET_TYPES = frozenset({"SecretStr", "SecretBytes"})
 _TEXT_TYPES = frozenset({"str", "bytes"})
+_PYDANTIC_TEXT_TYPES = frozenset(
+    {
+        "AmqpDsn",
+        "AnyHttpUrl",
+        "AnyUrl",
+        "ClickHouseDsn",
+        "CockroachDsn",
+        "HttpUrl",
+        "KafkaDsn",
+        "MariaDBDsn",
+        "MongoDsn",
+        "MySQLDsn",
+        "NatsDsn",
+        "PostgresDsn",
+        "RedisDsn",
+        "SnowflakeDsn",
+        "StrictBytes",
+        "StrictStr",
+    }
+)
+_DICT_MUTATION_METHODS = frozenset({"clear", "pop", "popitem", "setdefault", "update"})
 _ALIAS_KEYWORDS = frozenset({"alias", "validation_alias"})
 _NEUTRAL_BASES = ((MODEL_SOURCES, "BaseModel"), (TYPING_SOURCES, "Generic"), (frozenset({"abc"}), "ABC"))
 _IMPORTS = "from pydantic import SecretStr\nfrom pydantic_settings import BaseSettings, SettingsConfigDict\n"
@@ -207,6 +229,7 @@ class _SettingsResolver:
         self.contracts = DeclaredContracts(context)
         self._facts: dict[ast.ClassDef, _SettingsFacts | None] = {}
         self._external_config: dict[ast.Module, frozenset[str]] = {}
+        self._module_configs_cache: dict[ast.Module, Mapping[str, ast.expr]] = {}
 
     def facts(self, model: DeclaredClass) -> _SettingsFacts | None:
         declaration = model.declaration
@@ -219,7 +242,12 @@ class _SettingsResolver:
 
     def _resolve(self, model: DeclaredClass) -> _SettingsFacts | None:
         imports = self.contracts.imports_for(model.unit)
-        if not self._plain_declaration(model, imports) or (own_flag := _own_flag(model.declaration, imports)) is None:
+        tree = model.unit.tree
+        if (
+            tree is None
+            or not self._plain_declaration(model, imports)
+            or (own_flag := _own_flag(model.declaration, imports, self._module_configs(tree))) is None
+        ):
             return None
         inherited = self._inherited(model, imports)
         if inherited is None:
@@ -279,8 +307,37 @@ class _SettingsResolver:
             )
         return names
 
+    def _module_configs(self, tree: ast.Module) -> Mapping[str, ast.expr]:
+        cached = self._module_configs_cache.get(tree)
+        if cached is None:
+            candidates = module_config_constants(tree)
+            mutated = _mutated_config_names(tree, candidates) if candidates else frozenset[str]()
+            cached = self._module_configs_cache[tree] = {
+                name: expr for name, expr in candidates.items() if name not in mutated
+            }
+        return cached
 
-def _own_flag(declaration: ast.ClassDef, imports: ImportIndex) -> _Flag | None:
+
+def _mutated_config_names(tree: ast.Module, candidates: Mapping[str, ast.expr]) -> frozenset[str]:
+    mutated: set[str] = set()
+    for node in ast.walk(tree):
+        match node:
+            case ast.Subscript(value=ast.Name(id=name), ctx=ast.Store() | ast.Del()) if name in candidates:
+                mutated.add(name)
+            case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=attr)) if (
+                name in candidates and attr in _DICT_MUTATION_METHODS
+            ):
+                mutated.add(name)
+            case _:
+                pass
+    return frozenset(mutated)
+
+
+def _own_flag(
+    declaration: ast.ClassDef,
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+) -> _Flag | None:
     flag: _Flag | None = _Flag.UNSET
     for statement in declaration.body:
         match statement:
@@ -288,7 +345,7 @@ def _own_flag(declaration: ast.ClassDef, imports: ImportIndex) -> _Flag | None:
                 ast.Assign(targets=[ast.Name(id="model_config")], value=value)
                 | ast.AnnAssign(target=ast.Name(id="model_config"), value=ast.expr() as value)
             ):
-                flag = _config_flag(value, imports)
+                flag = _config_flag(value, imports, module_configs, frozenset())
             case ast.ClassDef(name="Config") | ast.AugAssign(target=ast.Name(id="model_config")):
                 return None
             case _:
@@ -303,8 +360,21 @@ def _own_flag(declaration: ast.ClassDef, imports: ImportIndex) -> _Flag | None:
     return flag
 
 
-def _config_flag(value: ast.expr, imports: ImportIndex) -> _Flag | None:
+def _config_flag(
+    value: ast.expr,
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> _Flag | None:
     match value:
+        case ast.Name(id=name) if name in module_configs and name not in seen:
+            return _config_flag(module_configs[name], imports, module_configs, seen | {name})
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            left_flag = _config_flag(left, imports, module_configs, seen)
+            right_flag = _config_flag(right, imports, module_configs, seen)
+            if left_flag is None or right_flag is None:
+                return None
+            return left_flag if right_flag is _Flag.UNSET else right_flag
         case ast.Call(func=func, args=[], keywords=keywords) if _config_constructor(func, imports):
             entries = [(keyword.arg, keyword.value) for keyword in keywords]
         case ast.Dict(keys=keys, values=values):
@@ -352,17 +422,28 @@ def _neutral_base(base: ast.expr, model: DeclaredClass, imports: ImportIndex) ->
 def _secret_field(name: str, field: ast.AnnAssign, semantics: AnnotationSemantics) -> bool:
     imports = semantics.imports
     members = semantics.transparent_members(field.annotation)
-    if any(imports.resolved_symbol(member, sources=_SECRET_SOURCES) in _SECRET_TYPES for member in members):
+    if any(_is_secret_type(member, imports) for member in members):
         return True
     return _text_valued(members, imports) and any(is_secret_name(label) for label in (name, *_aliases(field, imports)))
 
 
+def _is_secret_type(member: ast.expr, imports: ImportIndex) -> bool:
+    if imports.resolved_symbol(member, sources=_SECRET_SOURCES) in _SECRET_TYPES:
+        return True
+    return isinstance(member, ast.Subscript) and imports.resolves(
+        member.value, sources=_SECRET_SOURCES, symbol="Secret"
+    )
+
+
 def _text_valued(members: Sequence[ast.expr], imports: ImportIndex) -> bool:
     values = [member for member in members if not (isinstance(member, ast.Constant) and member.value is None)]
-    return bool(values) and all(
-        isinstance(member, ast.Name) and member.id in _TEXT_TYPES and imports.builtin_is_unshadowed(member.id)
-        for member in values
-    )
+    return bool(values) and all(_is_text_member(member, imports) for member in values)
+
+
+def _is_text_member(member: ast.expr, imports: ImportIndex) -> bool:
+    if isinstance(member, ast.Name) and member.id in _TEXT_TYPES and imports.builtin_is_unshadowed(member.id):
+        return True
+    return imports.resolved_symbol(member, sources=_SECRET_SOURCES) in _PYDANTIC_TEXT_TYPES
 
 
 def _aliases(field: ast.AnnAssign, imports: ImportIndex) -> Iterator[str]:
@@ -601,7 +682,11 @@ def _insert_config_edit(declaration: ast.ClassDef, layout: _SourceLayout) -> Tex
     if not body:
         return None
     if _is_docstring_statement(body[0]):
-        if len(body) < _MIN_DOCSTRING_BODY_LEN or body[0].lineno <= layout.header_colon_line or body[0].end_lineno is None:
+        if (
+            len(body) < _MIN_DOCSTRING_BODY_LEN
+            or body[0].lineno <= layout.header_colon_line
+            or body[0].end_lineno is None
+        ):
             return None
         prev_end_line = body[0].end_lineno
         anchor = body[1]
