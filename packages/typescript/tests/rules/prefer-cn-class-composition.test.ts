@@ -71,6 +71,16 @@ ruleTester().run("prefer-cn-class-composition", rule, {
       code: "const el = <div className={['flex', extra].join(' ')} />;",
       errors: [{ messageId: "concatClassName" }],
     },
+    {
+      filename: "src/a.tsx",
+      code: "const cls = cn(['flex', ok ? 'p-2 text-sm' : 'text-sm p-2']);",
+      errors: [{ messageId: "identicalClassTernary" }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: "const cls = cn(primary ? 'bg-primary' : secondary ? 'bg-muted' : 'bg-muted');",
+      errors: [{ messageId: "identicalClassTernary" }],
+    },
   ],
 });
 

@@ -82,6 +82,18 @@ ruleTester({ lang: "tsx" }).run("no-static-inline-style", rule, {
       filename: COMPONENT,
       errors: [{ messageId: "staticInlineStyle" }],
     },
+    {
+      name: "flags style object with conditional static property values",
+      code: '<div style={{ opacity: dimmed ? 0.5 : 1, display: open ? "block" : undefined }} />',
+      filename: COMPONENT,
+      errors: [{ messageId: "staticInlineStyle" }],
+    },
+    {
+      name: "flags style object with logical-and static property value",
+      code: '<div style={{ pointerEvents: locked && "none" }} />',
+      filename: COMPONENT,
+      errors: [{ messageId: "staticInlineStyle" }],
+    },
   ],
 });
 
