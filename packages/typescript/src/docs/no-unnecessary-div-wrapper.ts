@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Avoid bare unstyled div wrappers around a single JSX element.",
   rationale: "An unstyled `<div>` with no attributes wrapping a single JSX element adds dead DOM nodes, deepens layout trees, and obscures component hierarchy without carrying layout or semantic meaning.",
   remediation: "Render the inner JSX element directly, or add the `className`, layout, ARIA, or ref attribute that requires the wrapper `<div>`.",
