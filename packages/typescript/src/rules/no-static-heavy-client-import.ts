@@ -21,9 +21,12 @@ const APP_ROUTER_ENTRYPOINT_RE =
 const ALWAYS_LAZY_CLIENT_PACKAGES: readonly string[] = [
   "lexical",
   "react-diff-viewer-continued",
+  "wavesurfer.js",
+];
+
+const CLIENT_ONLY_HEAVY_PACKAGES: readonly string[] = [
   "react-markdown",
   "uqr",
-  "wavesurfer.js",
 ];
 
 const ALWAYS_LAZY_SCOPE_PREFIXES: readonly string[] = ["@lexical/"];
@@ -36,10 +39,17 @@ const ENTRYPOINT_HEAVY_CLIENT_PACKAGES: readonly string[] = [
   "recharts",
 ];
 
-function matchHeavyClientPackage(source: string, isEntrypoint: boolean): string | null {
+function matchHeavyClientPackage(
+  source: string,
+  scope: { readonly isClientModule: boolean; readonly isEntrypoint: boolean },
+): string | null {
   const alwaysLazy = matchAlwaysLazyPackage(source);
   if (alwaysLazy !== null) return alwaysLazy;
-  if (!isEntrypoint) return null;
+  if (scope.isClientModule) {
+    const clientOnly = matchPackageList(source, CLIENT_ONLY_HEAVY_PACKAGES);
+    if (clientOnly !== null) return clientOnly;
+  }
+  if (!scope.isEntrypoint) return null;
   return matchPackageList(source, ENTRYPOINT_HEAVY_CLIENT_PACKAGES);
 }
 
@@ -58,6 +68,12 @@ function hasServerBoundary(program: ESTree.Program): boolean {
     (statement) =>
       (statement.type === "ExpressionStatement" && statement.directive === "use server") ||
       (statement.type === "ImportDeclaration" && statement.source.value === "server-only"),
+  );
+}
+
+function hasClientBoundary(program: ESTree.Program): boolean {
+  return program.body.some(
+    (statement) => statement.type === "ExpressionStatement" && statement.directive === "use client",
   );
 }
 
@@ -91,9 +107,10 @@ export default defineRule({
   },
   createOnce(context) {
     let isEntrypoint = false;
+    let isClientModule = false;
 
     const checkSource = (node: ESTree.Node, source: string): void => {
-      const pkg = matchHeavyClientPackage(source, isEntrypoint);
+      const pkg = matchHeavyClientPackage(source, { isClientModule, isEntrypoint });
       if (pkg === null) return;
       context.report({
         node,
@@ -105,6 +122,7 @@ export default defineRule({
     return {
       before() {
         isEntrypoint = false;
+        isClientModule = false;
         const file = { filename: context.filename, cwd: context.cwd };
         if (
           context.filename.endsWith(".d.ts") ||
@@ -119,6 +137,7 @@ export default defineRule({
         const scoped = scopedFilename(file);
         if (!APP_ROUTER_FILE_RE.test(scoped)) return false;
         isEntrypoint = APP_ROUTER_ENTRYPOINT_RE.test(scoped);
+        isClientModule = hasClientBoundary(context.sourceCode.ast);
         return true;
       },
       ImportDeclaration(node: ESTree.ImportDeclaration) {

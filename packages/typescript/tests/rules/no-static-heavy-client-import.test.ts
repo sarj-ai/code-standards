@@ -75,6 +75,16 @@ ruleTester().run("no-static-heavy-client-import", rule, {
       code: "import WaveSurfer from 'wavesurfer.js'; export const ref = WaveSurfer;",
     },
     {
+      name: "server component rendering react-markdown under app/ (zero client JS)",
+      filename: "src/app/models/benchmarks/_markdown.tsx",
+      code: "import Markdown from 'react-markdown'; export function Doc({ text }: { text: string }) { return <Markdown>{text}</Markdown>; }",
+    },
+    {
+      name: "server component rendering uqr SVG under app/ (zero client JS)",
+      filename: "src/app/share/qr-svg.tsx",
+      code: "import { renderSVG } from 'uqr'; export function Qr({ url }: { url: string }) { return renderSVG(url); }",
+    },
+    {
       name: "unrelated package in page.tsx",
       filename: "src/app/dashboard/page.tsx",
       code: "import { Suspense } from 'react'; export default function Page() { return <Suspense />; }",
@@ -106,21 +116,21 @@ ruleTester().run("no-static-heavy-client-import", rule, {
       errors: flagged,
     },
     {
-      name: "static import of react-markdown inside app/",
+      name: "static import of react-markdown inside use client app/ file",
       filename: "src/app/help/article.tsx",
-      code: "import Markdown from 'react-markdown'; export const Article = Markdown;",
+      code: "'use client'; import Markdown from 'react-markdown'; export const Article = Markdown;",
       errors: flagged,
     },
     {
-      name: "static import of uqr inside app/",
+      name: "static import of uqr inside use client app/ file",
       filename: "src/app/share/qr-modal.tsx",
-      code: "import { renderSVG } from 'uqr'; export const qr = renderSVG;",
+      code: "'use client'; import { renderSVG } from 'uqr'; export const qr = renderSVG;",
       errors: flagged,
     },
     {
-      name: "value re-export from react-markdown inside app/",
+      name: "value re-export from react-markdown inside use client app/ file",
       filename: "src/app/help/markdown.ts",
-      code: "export { default as Markdown } from 'react-markdown';",
+      code: "'use client'; export { default as Markdown } from 'react-markdown';",
       errors: flagged,
     },
     {
