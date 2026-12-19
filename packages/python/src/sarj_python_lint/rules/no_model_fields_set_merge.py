@@ -128,14 +128,16 @@ class NoModelFieldsSetMerge(Rule):
         if "model_fields_set" not in context.symbol_source or context.generated or context.tree is None:
             return []
         return [
-            _diagnostic(context, matches)
+            diagnostic
             for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
             if (matches := _function_matches(function, context))
+            and (diagnostic := _diagnostic(context, matches)) is not None
         ]
 
 
-def _diagnostic(context: PythonFileContext, matches: Mapping[ast.Compare, str]) -> Diagnostic:
-    first = min(matches, key=lambda node: (node.lineno, node.col_offset))
+def _diagnostic(context: PythonFileContext, matches: Mapping[ast.Compare, str]) -> Diagnostic | None:
+    if (first := min(matches, key=lambda node: (node.lineno, node.col_offset), default=None)) is None:
+        return None
     fields = ", ".join(f"`{name}`" for name in sorted(set(matches.values())))
     return Diagnostic(
         context.path,

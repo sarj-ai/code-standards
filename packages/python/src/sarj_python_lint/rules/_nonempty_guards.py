@@ -455,6 +455,10 @@ def _is_constant_nonempty_binding(expr: ast.Name, at: ast.AST, context: PythonFi
             and expr.id not in context.static_resource_provenance.mutated
             and _is_nonempty_enum_class(binding, context)
         )
+    if isinstance(binding, ast.alias) and isinstance(context.parents.get(binding), ast.ImportFrom):
+        return expr.id not in context.static_resource_provenance.mutated and _is_imported_nonempty_symbol(
+            expr, context, depth=depth
+        )
     if (value := assigned_value(context.parents.get(binding), binding)) is None:
         return False
     scope = context.static_resource_provenance.scope(binding)
@@ -467,6 +471,40 @@ def _is_constant_nonempty_binding(expr: ast.Name, at: ast.AST, context: PythonFi
             return False
         return is_provably_nonempty(value, binding, context, depth=depth + 1)
     return False
+
+
+def _is_imported_nonempty_symbol(expr: ast.Name, context: PythonFileContext, *, depth: int) -> bool:
+    project = context.session.project
+    if project is None or (unit := project.unit(context.path)) is None:
+        return False
+    symbol = project.resolve(unit, expr)
+    if symbol is None or symbol.module == unit.module or (target_unit := project.source_unit(symbol.module)) is None:
+        return False
+    target_ctx = type(context)(target_unit.path, target_unit.source, context.session)
+    if (tree := target_ctx.tree) is None or symbol.name in target_ctx.static_resource_provenance.mutated:
+        return False
+    for stmt in tree.body:
+        if isinstance(stmt, ast.ClassDef) and stmt.name == symbol.name:
+            return _is_nonempty_enum_class(stmt, target_ctx)
+        if (target := _module_binding_target(stmt, symbol.name)) is not None and (
+            value := assigned_value(stmt, target)
+        ) is not None:
+            return not _is_exhaustible_iterator(value, target, target_ctx) and is_provably_nonempty(
+                value, target, target_ctx, depth=depth + 1
+            )
+    return False
+
+
+def _module_binding_target(stmt: ast.stmt, name: str) -> ast.Name | None:
+    match stmt:
+        case ast.Assign(targets=[ast.Name(id=target_name) as target]) if target_name == name:
+            return target
+        case ast.AnnAssign(target=ast.Name(id=target_name) as target, value=value) if (
+            target_name == name and value is not None
+        ):
+            return target
+        case _:
+            return None
 
 
 def _local_binding_is_safe(

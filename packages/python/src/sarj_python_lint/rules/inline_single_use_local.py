@@ -322,7 +322,7 @@ def _first_safe_read(
         return None
     ordered = [node for header in headers for node in _evaluation(header)]
     positions = {id(node): index for index, node in enumerate(ordered)}
-    if any(id(read) not in positions for read in reads):
+    if not reads or any(id(read) not in positions for read in reads):
         return None
     first = min(reads, key=lambda read: positions[id(read)])
     before = ordered[: positions[id(first)]]

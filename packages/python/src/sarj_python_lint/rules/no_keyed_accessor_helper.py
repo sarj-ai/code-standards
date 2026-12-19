@@ -337,7 +337,7 @@ def _field_message(function: Function, accessor: _Accessor, facts: MappingShapeF
         groups[group].setdefault(key.value, _field_description(accessor, arguments, function))
         if _in_returned_dictionary(call, caller_facts.context):
             returned_records.add(group)
-    if len(distinct) < _MIN_FIELDS:
+    if len(distinct) < _MIN_FIELDS or not groups:
         return None
     group, fields = max(groups.items(), key=lambda item: len(item[1]))
     label = _group_name(group, returned_record=group in returned_records)
