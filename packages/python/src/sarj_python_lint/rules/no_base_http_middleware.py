@@ -35,7 +35,7 @@ class NoBaseHttpMiddleware(Rule):
     id = "no-base-http-middleware"
     code = "SARJ763"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Write Starlette and FastAPI middleware as pure ASGI classes, not BaseHTTPMiddleware.",
         rationale=(
             "BaseHTTPMiddleware, which also backs the `@app.middleware('http')` decorator, runs the downstream "
