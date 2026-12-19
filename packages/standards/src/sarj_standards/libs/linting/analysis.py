@@ -1061,16 +1061,27 @@ def _iac_file_rules(rule_ids: frozenset[str] | None) -> frozenset[str] | None:
 
 
 def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], required: bool) -> ToolReport | None:
-    from .iac_module_outputs import selected_sources  # ruff: ignore[import-outside-top-level] -- snapshot acquisition runs only when this rule is selected.
+    from .iac_module_outputs import (  # ruff: ignore[import-outside-top-level] -- snapshot acquisition runs only when this rule is selected.
+        inspect_sources,
+        load_cached_project_report,
+        store_cached_project_report,
+    )
 
-    selected = selected_sources(root, staged=staged)
-    if selected is None:
+    snapshot = inspect_sources(root, staged=staged)
+    if snapshot is None:
         if required:
             message = "This rule requires the complete Git HEAD or staged index of the selected repository root"
             raise ValueError(message)
         return None
-    if not selected.sources and not selected.contracts:
+    if not snapshot.paths and not snapshot.has_manifest:
         return ToolReport(_IAC_OUTPUTS_TOOL, Completion.COMPLETE, file_count=0)
+    if (cached := load_cached_project_report(snapshot, rule_ids)) is not None:
+        return cached
+    selected = snapshot.load()
+    if not selected.sources and not selected.contracts:
+        empty_report = ToolReport(_IAC_OUTPUTS_TOOL, Completion.COMPLETE, file_count=0)
+        store_cached_project_report(snapshot, rule_ids, empty_report, evidence_paths=())
+        return empty_report
     from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput  # ruff: ignore[import-outside-top-level] -- selected complete-project assignment analysis.
     from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- selected complete-project input analysis.
     from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs  # ruff: ignore[import-outside-top-level] -- selected complete-project semantic analysis.
@@ -1102,13 +1113,20 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
         )
         for item in native
     )
-    return ToolReport(
+    report = ToolReport(
         _IAC_OUTPUTS_TOOL,
         Completion.PARTIAL if issues else Completion.COMPLETE,
         diagnostics=diagnostics,
         issues=tuple(issues),
         file_count=len(source_text),
     )
+    store_cached_project_report(
+        snapshot,
+        rule_ids,
+        report,
+        evidence_paths=tuple(contract.evidence for contract in selected.contracts),
+    )
+    return report
 
 
 def _iac_consumer_findings(root: Path, selected: ModuleOutputSources, rule_ids: frozenset[str]) -> _ProjectFindings:

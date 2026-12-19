@@ -20,9 +20,15 @@ _BOOTSTRAP_PACKAGE_INDEX = 6
 
 
 if TYPE_CHECKING:
+    from yaml import SafeLoader as _BaseYamlSafeLoader
     from yaml.nodes import MappingNode
 
     from .manifest import HookManager
+else:
+    try:
+        from yaml import CSafeLoader as _BaseYamlSafeLoader
+    except ImportError:
+        from yaml import SafeLoader as _BaseYamlSafeLoader
 
 
 LEFTHOOK_NAMES: Final = ("lefthook.yml", "lefthook.yaml")
@@ -56,7 +62,7 @@ class LefthookWrite(NamedTuple):
     contents: str
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
+class _UniqueKeyLoader(_BaseYamlSafeLoader):
     pass
 
 
@@ -293,6 +299,93 @@ def detect_manager(root: Path) -> HookManager:
     return "lefthook" if lefthook_config(root) is not None else "pre-commit"
 
 
+class HookConfigSnapshot(NamedTuple):
+    direct_repo_standards: bool
+    precommit_runs_staged: bool
+    precommit_runs_commit_message: bool
+    lefthook_path: Path | None
+    lefthook_runs_staged: bool
+    lefthook_runs_commit_message: bool
+
+
+class _ParsedHookFile(NamedTuple):
+    unique: object | None
+    permissive: object | None
+
+
+class _PrecommitSnapshot(NamedTuple):
+    direct_repo_standards: bool = False
+    runs_staged: bool = False
+    runs_commit_message: bool = False
+
+
+class _LefthookSnapshot(NamedTuple):
+    path: Path | None = None
+    direct_repo_standards: bool = False
+    runs_staged: bool = False
+    runs_commit_message: bool = False
+
+
+def inspect_hook_configs(root: Path) -> HookConfigSnapshot:
+    precommit = _inspect_precommit_config(root)
+    lefthook = _inspect_lefthook_config(root, check_direct=not precommit.direct_repo_standards)
+    return HookConfigSnapshot(
+        direct_repo_standards=precommit.direct_repo_standards or lefthook.direct_repo_standards,
+        precommit_runs_staged=precommit.runs_staged,
+        precommit_runs_commit_message=precommit.runs_commit_message,
+        lefthook_path=lefthook.path,
+        lefthook_runs_staged=lefthook.runs_staged,
+        lefthook_runs_commit_message=lefthook.runs_commit_message,
+    )
+
+
+def _inspect_precommit_config(root: Path) -> _PrecommitSnapshot:
+    paths = [root / name for name in PRECOMMIT_NAMES if (root / name).is_file()]
+    if len(paths) != 1:
+        return _PrecommitSnapshot()
+    parsed = _parse_hook_file(paths[0])
+    direct = parsed.permissive is not None and _precommit_has_direct_repository_check(parsed.permissive)
+    if parsed.unique is None:
+        return _PrecommitSnapshot(direct_repo_standards=direct)
+    return _PrecommitSnapshot(
+        direct_repo_standards=direct,
+        runs_staged=_precommit_doc_runs_staged_check(parsed.unique),
+        runs_commit_message=_precommit_doc_runs_commit_message_check(parsed.unique, root=root, runner_prefix=None),
+    )
+
+
+def _inspect_lefthook_config(root: Path, *, check_direct: bool) -> _LefthookSnapshot:
+    if (path := lefthook_config(root)) is None:
+        return _LefthookSnapshot()
+    parsed = _parse_hook_file(path)
+    direct = False
+    commit_message = False
+    if parsed.permissive is not None:
+        if check_direct:
+            pre_commit = manifest.as_table(manifest.as_table(parsed.permissive).get("pre-commit"))
+            direct = any(_runs_direct_repo_standards_check(value) for value in _lefthook_run_values(pre_commit))
+        commit_message = _lefthook_doc_runs_commit_message_check(
+            parsed.permissive, root=root, path=path, runner_prefix=None
+        )
+    staged = parsed.unique is not None and _lefthook_doc_runs_staged_check(parsed.unique, root=root)
+    return _LefthookSnapshot(path, direct, staged, commit_message)
+
+
+def _parse_hook_file(path: Path) -> _ParsedHookFile:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError, UnicodeError:
+        return _ParsedHookFile(None, None)
+    try:
+        unique = _parse_hook_configuration(text)
+    except yaml.YAMLError:
+        try:
+            return _ParsedHookFile(None, parse_yaml(text))
+        except yaml.YAMLError:
+            return _ParsedHookFile(None, None)
+    return _ParsedHookFile(unique, unique)
+
+
 def precommit_runs_staged_check(root: Path) -> bool:
     paths = [root / name for name in PRECOMMIT_NAMES if (root / name).is_file()]
     if len(paths) != 1:
@@ -301,6 +394,12 @@ def precommit_runs_staged_check(root: Path) -> bool:
         parsed = _parse_hook_configuration(paths[0].read_text(encoding="utf-8"))
     except OSError, UnicodeError, yaml.YAMLError:
         return False
+    return _precommit_doc_runs_staged_check(parsed)
+
+
+def _precommit_doc_runs_staged_check(
+    parsed: object,
+) -> bool:
     candidates: list[dict[str, object]] = []
     for raw_repository in manifest.list_field(manifest.as_table(parsed), "repos"):
         repository = manifest.as_table(raw_repository)
@@ -335,6 +434,15 @@ def precommit_runs_commit_message_check(root: Path, *, runner_prefix: str | None
         parsed = _parse_hook_configuration(paths[0].read_text(encoding="utf-8"))
     except OSError, UnicodeError, yaml.YAMLError:
         return False
+    return _precommit_doc_runs_commit_message_check(parsed, root=root, runner_prefix=runner_prefix)
+
+
+def _precommit_doc_runs_commit_message_check(
+    parsed: object,
+    *,
+    root: Path,
+    runner_prefix: str | None,
+) -> bool:
     candidates: list[dict[str, object]] = []
     for raw_repository in manifest.list_field(manifest.as_table(parsed), "repos"):
         repository = manifest.as_table(raw_repository)
@@ -398,6 +506,14 @@ def lefthook_runs_staged_check(root: Path) -> bool:
         parsed = _parse_hook_configuration(path.read_text(encoding="utf-8"))
     except OSError, UnicodeError, yaml.YAMLError:
         return False
+    return _lefthook_doc_runs_staged_check(parsed, root=root)
+
+
+def _lefthook_doc_runs_staged_check(
+    parsed: object,
+    *,
+    root: Path,
+) -> bool:
     document = manifest.as_table(parsed)
     pre_commit = manifest.as_table(document.get("pre-commit"))
     scopes = _staged_job_scopes(pre_commit)
@@ -480,6 +596,16 @@ def lefthook_runs_commit_message_check(root: Path, *, runner_prefix: str | None 
         parsed: object = parse_yaml(path.read_text(encoding="utf-8"))
     except OSError, UnicodeError, yaml.YAMLError:
         return False
+    return _lefthook_doc_runs_commit_message_check(parsed, root=root, path=path, runner_prefix=runner_prefix)
+
+
+def _lefthook_doc_runs_commit_message_check(
+    parsed: object,
+    *,
+    root: Path,
+    path: Path,
+    runner_prefix: str | None,
+) -> bool:
     commit_message = manifest.as_table(manifest.as_table(parsed).get("commit-msg"))
     values = tuple(_lefthook_run_values(commit_message))
     commands = {_canonical_commit_message_command(path.parent, runner_prefix=runner_prefix)}
@@ -525,7 +651,7 @@ def _wire_existing_commit_message(
     root: Path,
     path: Path,
     text: str,
-    document: Mapping[str, object],  # sarj-noqa: SARJ528 -- Preserve native YAML hook extensions.
+    document: Mapping[str, object],
     *,
     runner_prefix: str | None,
 ) -> LefthookWrite:
@@ -573,8 +699,7 @@ def _wire_existing_commit_message(
 
 
 def wire_lefthook_staged_check(root: Path) -> LefthookWrite:
-    path = lefthook_config(root)
-    if path is None:
+    if (path := lefthook_config(root)) is None:
         msg = "--hooks lefthook requires lefthook.yml or lefthook.yaml"
         raise ValueError(msg)
     text, layout, entries, hook = _load_lefthook_entries(path)
@@ -805,7 +930,7 @@ def _canonical_commit_message_command(root: Path | None = None, *, runner_prefix
 
 
 def _lefthook_run_values(
-    value: object,  # sarj-noqa: SARJ528 -- Traverse native YAML with cycle checks.
+    value: object,
     *,
     depth: int = 0,
     seen: set[int] | None = None,
@@ -833,7 +958,7 @@ def _lefthook_run_values(
 
 
 def _lefthook_run_values_from_entries(
-    entries: Mapping[str, object],  # sarj-noqa: SARJ528 -- Forward native YAML entries unchanged.
+    entries: Mapping[str, object],
 ) -> list[str]:
     return _lefthook_run_values(entries)
 

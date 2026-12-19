@@ -118,73 +118,76 @@ def build_plan(root: Path) -> UpgradePlan:  # ruff: ignore[too-many-locals] -- o
     hooks_table = manifest.table_field(manifest.as_table(parsed), "hooks")
     hook_manager = adopted.hook_manager if "manager" in hooks_table else hooks.detect_manager(root)
     adopted = replace(adopted, hook_manager=hook_manager)
-    detected_ecosystems = scaffold.detect_adopted(root, adopted)
-    scaffold_plan = _upgrade_scaffold(root, adopted, detected_ecosystems)
-    ecosystems = scaffold.configured_ecosystems(detected_ecosystems, adopted.configs)
+    with doctor.reuse_walk(root) as walked:
+        authored = walked.authored
+        detected_ecosystems = scaffold.detect_adopted(root, adopted)
+        scaffold_plan = _upgrade_scaffold(root, adopted, detected_ecosystems)
+        ecosystems = scaffold.configured_ecosystems(detected_ecosystems, adopted.configs)
 
-    installed = manifest.installed_versions()
-    pin_updates = doctor.plan_version_pin_updates(root, installed)
-    scaffold_plan.writes = [
-        (
+        installed = manifest.installed_versions()
+        pin_updates = doctor.plan_version_pin_updates(root, installed, files=authored)
+        scaffold_plan.writes = [
+            (
+                target,
+                doctor.rewrite_file_version_pins(
+                    root, target, contents, installed, exclusions=adopted.doctor_excluded_paths
+                ).contents,
+            )
+            for target, contents in scaffold_plan.writes
+        ]
+        scaffold_write_paths = {target for target, _contents in scaffold_plan.writes}
+        pin_writes = [
+            (update.path, update.contents) for update in pin_updates if update.path not in scaffold_write_paths
+        ]
+        lockfiles = _python_lockfiles(pin_updates)
+        javascript_install_roots = _javascript_install_roots(root, ecosystems, pin_updates)
+        javascript_lockfiles = _javascript_lockfiles(javascript_install_roots)
+
+        manifest_text = _updated_manifest_text(path, current_text, adopted, has_manager="manager" in hooks_table)
+        changes: list[Change] = []
+        if manifest_text != current_text:
+            changes.append(Change(path, f"adopt standards {manifest.adopted_version()}"))
+
+        config_writes = _upgrade_config_writes(root, adopted, changes)
+        reserved_paths = {
             path,
-            doctor.rewrite_file_version_pins(
-                root, path, contents, installed, exclusions=adopted.doctor_excluded_paths
-            ).contents,
+            *(target for _source, target in config_writes),
+            *(target for target, _contents in pin_writes),
+            *(target for target, _contents in (*scaffold_plan.writes, *scaffold_plan.edits)),
+            *scaffold_plan.deletes,
+        }
+        suppression_writes = [
+            (rewrite.path, rewrite.contents)
+            for rewrite in retired_suppressions.plan(authored, clean_source_paths=walked.clean_retired_sources)
+            if rewrite.path not in reserved_paths
+        ]
+        plan = UpgradePlan(
+            root,
+            adopted,
+            ecosystems,
+            scaffold_plan,
+            changes,
+            config_writes,
+            pin_writes,
+            lockfiles,
+            javascript_install_roots,
+            javascript_lockfiles,
+            suppression_writes,
+            _diagnostic_baseline_writes(root, adopted),
+            manifest_text,
+            {},
+            frozenset(),
         )
-        for path, contents in scaffold_plan.writes
-    ]
-    scaffold_write_paths = {path for path, _contents in scaffold_plan.writes}
-    pin_writes = [(update.path, update.contents) for update in pin_updates if update.path not in scaffold_write_paths]
-    lockfiles = _python_lockfiles(pin_updates)
-    javascript_install_roots = _javascript_install_roots(root, ecosystems, pin_updates)
-    javascript_lockfiles = _javascript_lockfiles(javascript_install_roots)
-
-    manifest_text = _updated_manifest_text(path, current_text, adopted, has_manager="manager" in hooks_table)
-    changes: list[Change] = []
-    if manifest_text != current_text:
-        changes.append(Change(path, f"adopt standards {manifest.adopted_version()}"))
-
-    config_writes = _upgrade_config_writes(root, adopted, changes)
-    reserved_paths = {
-        path,
-        *(target for _source, target in config_writes),
-        *(target for target, _contents in pin_writes),
-        *(target for target, _contents in (*scaffold_plan.writes, *scaffold_plan.edits)),
-        *scaffold_plan.deletes,
-    }
-    suppression_writes = [
-        (rewrite.path, rewrite.contents)
-        for rewrite in retired_suppressions.plan(doctor.authored_files(root))
-        if rewrite.path not in reserved_paths
-    ]
-    baseline_writes = _diagnostic_baseline_writes(root, adopted)
-    plan = UpgradePlan(
-        root,
-        adopted,
-        ecosystems,
-        scaffold_plan,
-        changes,
-        config_writes,
-        pin_writes,
-        lockfiles,
-        javascript_install_roots,
-        javascript_lockfiles,
-        suppression_writes,
-        baseline_writes,
-        manifest_text,
-        {},
-        frozenset(),
-    )
-    _append_upgrade_changes(plan, path, pin_updates)
-    planned_paths = _upgrade_targets(plan, path)
-    transaction.validate_targets(root, planned_paths)
-    plan.preconditions = {target: target.read_bytes() if target.is_file() else None for target in planned_paths}
-    plan.preflight_findings = tuple(doctor.diagnose(root))
-    plan.preexisting_drift = frozenset(
-        (finding.id, finding.where) for finding in plan.preflight_findings if finding.level is doctor.Level.DRIFT
-    )
-    plan.notes.extend(scaffold_plan.migration_notes)
-    return plan
+        _append_upgrade_changes(plan, path, pin_updates)
+        planned_paths = _upgrade_targets(plan, path)
+        transaction.validate_targets(root, planned_paths)
+        plan.preconditions = {target: target.read_bytes() if target.is_file() else None for target in planned_paths}
+        plan.preflight_findings = tuple(doctor.diagnose(root))
+        plan.preexisting_drift = frozenset(
+            (finding.id, finding.where) for finding in plan.preflight_findings if finding.level is doctor.Level.DRIFT
+        )
+        plan.notes.extend(scaffold_plan.migration_notes)
+        return plan
 
 
 def _load_upgrade_manifest(root: Path) -> manifest.Manifest:

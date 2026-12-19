@@ -910,25 +910,46 @@ def _removed_rule_selector(selector: str) -> bool:
     if not separator or engine not in {*_SARJ_RULE_ENGINES, ledger.OXLINT}:
         return False
     kind = ledger.CODE if engine in _SARJ_RULE_ENGINES and re.fullmatch(r"SARJ[0-9]{3}", rule) else engine
-    return any(
-        entry.kind == kind and entry.id == rule and entry.status is ledger.Status.REMOVED
-        for entry in ledger.load().retired
+    return (kind, rule) in _removed_rule_keys(ledger.load().retired)
+
+
+@cache
+def _removed_rule_keys(retired: tuple[object, ...]) -> frozenset[tuple[str, str]]:
+    from sarj_standards.libs.repository import (  # ruff: ignore[import-outside-top-level] -- avoid a manifest/ledger import cycle.
+        ledger,
     )
+
+    return frozenset(
+        (entry.kind, entry.id)
+        for entry in retired
+        if isinstance(entry, ledger.Retired) and entry.status is ledger.Status.REMOVED
+    )
+
+
+@cache
+def _known_engine_rules(engine: str, rules: tuple[str, ...], codes: tuple[str, ...]) -> frozenset[str]:
+    if engine == "python":
+        from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- avoid a manifest/policy import cycle.
+            library_policy,
+        )
+
+        return frozenset((*rules, *codes, *(item.id for item in library_policy.CATALOG)))
+    return frozenset((*rules, *codes))
+
+
+@cache
+def _known_sarj_oxlint_rules(rules: tuple[str, ...]) -> frozenset[str]:
+    return frozenset(f"@sarj/{name}" for name in rules)
 
 
 def _validate_known_rule(engine: str, rule: str, selector: str) -> None:
-    from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- avoid a manifest/policy import cycle.
-        library_policy,
-    )
     from sarj_standards.libs.repository import (  # ruff: ignore[import-outside-top-level] -- avoid a manifest/ledger import cycle.
         ledger,
     )
 
     shipped = ledger.load()
     if engine in _SARJ_RULE_ENGINES:
-        known = frozenset((*shipped.rules.get(engine, ()), *shipped.codes.get(engine, ())))
-        if engine == "python":
-            known |= frozenset(item.id for item in library_policy.CATALOG)
+        known = _known_engine_rules(engine, shipped.rules.get(engine, ()), shipped.codes.get(engine, ()))
         if rule not in known:
             msg = f"unknown Standards rule exclusion: {selector}"
             raise ValueError(msg)
@@ -941,7 +962,7 @@ def _validate_known_rule(engine: str, rule: str, selector: str) -> None:
         _validate_source_tool_rule(upstream, rule, selector)
         return
     if rule.startswith("@sarj/"):
-        known = frozenset(f"@sarj/{name}" for name in shipped.rules.get(ledger.OXLINT, ()))
+        known = _known_sarj_oxlint_rules(shipped.rules.get(ledger.OXLINT, ()))
     else:
         known = managed_oxlint_rules()
     if rule not in known:
