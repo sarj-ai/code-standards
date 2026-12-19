@@ -47,6 +47,11 @@ ruleTester().run("no-rsc-sequential-data-waterfalls", rule, {
       filename: "src/app/calls/actions.ts",
       code: "'use server';\nexport async function loader() { const a = await getA(); const b = await getB(); return [a, b]; }",
     },
+    {
+      name: "dependent await through pure intermediate const binding is allowed",
+      filename: "src/app/batch-calls/create/page.tsx",
+      code: "export default async function Page({ searchParams }: { searchParams: Promise<{ id?: string }> }) { const { id } = await searchParams; const scenarioId = typeof id === 'string' && id.length > 0 ? id : null; const scenario = await getScenario(scenarioId); return <div>{scenario.name}</div>; }",
+    },
   ],
   invalid: [
     {
@@ -101,6 +106,12 @@ ruleTester().run("no-rsc-sequential-data-waterfalls", rule, {
       name: "independent awaits in App Router parallel route default.tsx",
       filename: "src/app/dashboard/@panel/default.tsx",
       code: "export default async function Default() { const a = await getA(); const b = await getB(); return <div>{a}{b}</div>; }",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+    {
+      name: "independent awaits separated by pure synchronous const binding",
+      filename: "src/app/batch-calls/create/page.tsx",
+      code: "export default async function Page({ searchParams }: { searchParams: Promise<{ id?: string }> }) { const { id } = await searchParams; const currentId = typeof id === 'string' && id.length > 0 ? id : null; const svcs = await Services.forRequest(); return <div data-id={currentId}>{svcs.name}</div>; }",
       errors: [{ messageId: "sequentialWaterfall" }],
     },
   ],

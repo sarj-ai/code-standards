@@ -84,6 +84,9 @@ function inspectBlockStatements(
   for (const statement of statements) {
     const current = extractAwaitedBinding(statement);
     if (current === null) {
+      if (activeBindings !== null && absorbPureSyncConst(statement, activeBindings)) {
+        continue;
+      }
       activeBindings = null;
       reportedRun = false;
       inspectNestedBlocks(statement, report);
@@ -99,6 +102,59 @@ function inspectBlockStatements(
       reportedRun = true;
     }
     for (const name of current.bindings) activeBindings.add(name);
+  }
+}
+
+function absorbPureSyncConst(statement: ESTree.Statement, activeBindings: Set<string>): boolean {
+  if (statement.type !== "VariableDeclaration" || statement.kind !== "const") return false;
+  const derivedBindings: string[] = [];
+  for (const declarator of statement.declarations) {
+    if (declarator.init === null || !isPureSyncExpression(declarator.init)) return false;
+    if (expressionReferencesAny(declarator.init, activeBindings)) {
+      const names = new Set<string>();
+      collectPatternBindings(declarator.id, names);
+      for (const name of names) derivedBindings.push(name);
+    }
+  }
+  for (const name of derivedBindings) activeBindings.add(name);
+  return true;
+}
+
+function isPureSyncExpression(node: Node): boolean {
+  const expr = unwrapExpression(node);
+  switch (expr.type) {
+    case "Literal":
+    case "Identifier":
+    case "ThisExpression":
+      return true;
+    case "TemplateLiteral":
+      return expr.expressions.every((child) => isPureSyncExpression(child));
+    case "UnaryExpression":
+      return expr.operator !== "delete" && isPureSyncExpression(expr.argument);
+    case "BinaryExpression":
+    case "LogicalExpression":
+      return isPureSyncExpression(expr.left) && isPureSyncExpression(expr.right);
+    case "ConditionalExpression":
+      return (
+        isPureSyncExpression(expr.test) &&
+        isPureSyncExpression(expr.consequent) &&
+        isPureSyncExpression(expr.alternate)
+      );
+    case "ChainExpression":
+      return isPureSyncExpression(expr.expression);
+    case "MemberExpression":
+      return isPureSyncExpression(expr.object) && (!expr.computed || isPureSyncExpression(expr.property));
+    case "ArrayExpression":
+      return expr.elements.every((el) => el === null || isPureSyncExpression(el));
+    case "SpreadElement":
+      return isPureSyncExpression(expr.argument);
+    case "ObjectExpression":
+      return expr.properties.every((prop) => {
+        if (prop.type === "SpreadElement") return isPureSyncExpression(prop.argument);
+        return (!prop.computed || isPureSyncExpression(prop.key)) && isPureSyncExpression(prop.value);
+      });
+    default:
+      return false;
   }
 }
 

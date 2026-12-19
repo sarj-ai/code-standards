@@ -85,6 +85,11 @@ ruleTester().run("no-static-heavy-client-import", rule, {
       code: "import { renderSVG } from 'uqr'; export function Qr({ url }: { url: string }) { return renderSVG(url); }",
     },
     {
+      name: "type-only import of papaparse inside app route",
+      filename: "src/app/batch-calls/parse.ts",
+      code: "import type { ParseError } from 'papaparse'; export type CsvError = ParseError;",
+    },
+    {
       name: "unrelated package in page.tsx",
       filename: "src/app/dashboard/page.tsx",
       code: "import { Suspense } from 'react'; export default function Page() { return <Suspense />; }",
@@ -179,6 +184,18 @@ ruleTester().run("no-static-heavy-client-import", rule, {
       name: "static import of rehype-sanitize in a 'use client' app module",
       filename: "src/app/docs/preview.tsx",
       code: "'use client'; import rehypeSanitize from 'rehype-sanitize'; export const plugins = [rehypeSanitize];",
+      errors: flagged,
+    },
+    {
+      name: "static import of papaparse inside app/",
+      filename: "src/app/batch-calls/validate.ts",
+      code: "import Papa from 'papaparse'; export const parse = Papa.parse;",
+      errors: flagged,
+    },
+    {
+      name: "static subpath import of read-excel-file inside app/",
+      filename: "src/app/batch-calls/validate.ts",
+      code: "import readXlsxFile from 'read-excel-file/browser'; export const read = readXlsxFile;",
       errors: flagged,
     },
   ],
