@@ -31,7 +31,7 @@ class MergeConvergingAdjacentGuards(Rule):
     id = "merge-converging-adjacent-guards"
     code = "SARJ615"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Adjacent if statements end in the same exit.",
         rationale="Back-to-back guards that run the same exiting body are one decision split across branches; each copy must be kept in sync without changing behavior.",
         remediation="Join the conditions with `or` in their original order under one guard.",
@@ -79,7 +79,7 @@ class MergeConvergingAdjacentGuards(Rule):
                         line=guard.lineno,
                         col=guard.col_offset + 1,
                         code=self.code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message="Adjacent if statements run the same exit; join their conditions with `or` under one guard.",
                     )
                     for guard in _run_starts(statements, commented)

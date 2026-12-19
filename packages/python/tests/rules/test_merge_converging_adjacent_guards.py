@@ -6,6 +6,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._autofix import fix_source
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
 
 
@@ -39,6 +40,8 @@ _CASES = (
 def test_labeled_cases(case: EvaluationCase) -> None:
     findings = MergeConvergingAdjacentGuards().check(Path("app/service.py"), case.source)
     assert bool(findings) is (case.expected is ExpectedOutcome.MATCH)
+    if findings:
+        assert all(item.severity is Severity.ERROR for item in findings)
 
 
 def test_three_guards_emit_one_finding() -> None:

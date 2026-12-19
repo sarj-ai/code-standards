@@ -59,7 +59,7 @@ class HttpExceptionDetailIsCode(Rule):
     id = "http-exception-detail-is-code"
     code = "SARJ692"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="`HTTPException` detail is a machine code, not a human sentence, and 403 and 500 always carry one.",
         rationale=(
             "A detail written as a sentence ties clients to the exact wording, which then cannot be fixed or "
@@ -124,9 +124,7 @@ class HttpExceptionDetailIsCode(Rule):
             if message is None or context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
             findings.append(
-                Diagnostic(
-                    context.path, call.lineno, call.col_offset + 1, self.code, message, severity=Severity.WARNING
-                )
+                Diagnostic(context.path, call.lineno, call.col_offset + 1, self.code, message, severity=Severity.ERROR)
             )
         return findings
 
