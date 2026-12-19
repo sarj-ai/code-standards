@@ -27,8 +27,11 @@ def test_documented_examples() -> None:
     "expression",
     [
         "BatchId(value) if value is not None else None",
+        "BatchId(value) if None is not value else None",
         "None if value is None else BatchId(value)",
+        "None if None is value else BatchId(value)",
         "BatchId(value) if value else None",
+        "None if not value else BatchId(value)",
         "BatchId(record.fields.value) if record.fields.value is not None else None",
     ],
 )
