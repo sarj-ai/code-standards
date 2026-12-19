@@ -55,7 +55,7 @@ def test_flags_true_or_raise_otp_validator_replay(tmp_path: Path) -> None:
 
     assert len(findings) == 1
     assert findings[0].code == "SARJ798"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert findings[0].line == 4
 
 

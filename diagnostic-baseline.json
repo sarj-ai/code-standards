@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "provenance": {
     "bundleVersion": "9.735.0",
-    "consumerBaseSha": "e8ef6b9ed8575d762ad29d9ff6ef070821370b07",
+    "consumerBaseSha": "ca5f956e61d48c68e962680b19cab0ecb3fcfaf1",
     "catalogDigest": "3191bfd0a733701f330035bacadd7eb29439e0760ba7a0721ad73f8800f1e8da"
   },
   "diagnostics": [
@@ -11876,6 +11876,27 @@
       "source": "sarj-python-lint",
       "ruleId": "require-pydantic-for-mapping-shape",
       "path": "packages/standards/tests/test_smoke.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "d8b70a9e5b9d6b68a4899583b7e3fd68a6fa76ffc4600a9a6e4c3586fdaf85ae",
+      "source": "sarj-python-lint",
+      "ruleId": "validator-returns-witness",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/hooks.py",
+      "count": 3
+    },
+    {
+      "fingerprint": "b1f7c766fe9bf652a5d9676693341ab4ecd0fdffb7d22e364cf5d1ff57342f79",
+      "source": "sarj-python-lint",
+      "ruleId": "validator-returns-witness",
+      "path": "packages/standards/src/sarj_standards/libs/linting/iac_guard_contracts.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1533067fd922ca6765d256f1a700e37952a182170cc3f95ac63d6a61cfdd3c25",
+      "source": "sarj-python-lint",
+      "ruleId": "validator-returns-witness",
+      "path": "packages/standards/src/sarj_standards/libs/rules/corpus_runner.py",
       "count": 1
     }
   ]
