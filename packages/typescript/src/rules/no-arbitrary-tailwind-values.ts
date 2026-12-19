@@ -16,12 +16,26 @@ import {
 const NAME = "no-arbitrary-tailwind-values";
 const DEFAULT_ALLOWED_PREFIXES: readonly string[] = ["grid-cols-", "grid-rows-"];
 const ARBITRARY_UTILITY_RE = /^([a-z][a-z0-9-]*-)\[([^\]]+)\](?:\/[^\s]+)?$/u;
+const ARBITRARY_SCALE_PROP_RE =
+  /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-size|line-height|letter-spacing|border-radius|opacity|z-index|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left):([^\]]+)\]$/iu;
 const CSS_CUSTOM_PROP_RE = /\bvar\(\s*--|\benv\(/u;
 const URL_VALUE_RE = /^(?:url|image):|^url\(/iu;
 
 interface Options {
   readonly allowedPrefixes?: readonly string[];
   readonly allow?: readonly string[];
+}
+
+function matchArbitraryToken(base: string): { readonly prefix: string; readonly inner: string } | null {
+  const utilityMatch = ARBITRARY_UTILITY_RE.exec(base);
+  if (utilityMatch !== null && utilityMatch[1] !== undefined && utilityMatch[2] !== undefined) {
+    return { prefix: utilityMatch[1], inner: utilityMatch[2] };
+  }
+  const propMatch = ARBITRARY_SCALE_PROP_RE.exec(base);
+  if (propMatch !== null && propMatch[1] !== undefined && propMatch[2] !== undefined) {
+    return { prefix: `${propMatch[1].toLowerCase()}:`, inner: propMatch[2] };
+  }
+  return null;
 }
 
 function isAllowedArbitrary(
@@ -94,14 +108,10 @@ export default defineRule({
     const checkFragment = (value: string, node: Node): void => {
       for (const token of classTokens(value)) {
         const base = tailwindBase(token).replace(/^-/u, "");
-        const match = ARBITRARY_UTILITY_RE.exec(base);
-        if (match === null) continue;
-        const prefix = match[1];
-        const inner = match[2];
+        const match = matchArbitraryToken(base);
         if (
-          prefix === undefined ||
-          inner === undefined ||
-          isAllowedArbitrary(token, base, prefix, inner, allowedPrefixes, allow)
+          match === null ||
+          isAllowedArbitrary(token, base, match.prefix, match.inner, allowedPrefixes, allow)
         ) {
           continue;
         }

@@ -13,6 +13,7 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
     { name: "accepts standard scale utilities", code: '<div className="w-30 h-9 text-xs p-3 max-w-xl rounded-md gap-2" />', filename: COMPONENT },
     { name: "allows CSS custom-property bracket tokens", code: '<div className="w-[var(--sidebar-width)] h-[var(--header-height)]" />', filename: COMPONENT },
     { name: "allows Tailwind v4 parenthesized custom properties", code: '<div className="w-(--sidebar-width) h-(--header-height)" />', filename: COMPONENT },
+    { name: "allows custom property declarations and CSS variables in arbitrary CSS properties", code: '<div className="[--panel-width:342px] [width:var(--panel-width)] [content-visibility:auto]" />', filename: COMPONENT },
     { name: "allows data, aria, and child attribute selectors", code: '<div className="data-[state=open]:bg-accent aria-[invalid=true]:border-destructive [&_svg]:size-4 [&>*]:p-2" />', filename: COMPONENT },
     { name: "allows default structural grid track prefixes", code: '<div className="grid grid-cols-[200px_1fr] grid-rows-[auto_1fr_auto]" />', filename: COMPONENT },
     { name: "allows env safe-area expressions", code: '<div className="pb-[max(0.75rem,env(safe-area-inset-bottom))]" />', filename: COMPONENT },
@@ -56,6 +57,17 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
       filename: COMPONENT,
       options: [{ allowedPrefixes: [] }],
       errors: [{ messageId: "arbitraryValue", data: { utility: "grid-cols-[200px_1fr]" } }],
+    },
+    {
+      name: "flags Tailwind v4 arbitrary scale CSS property declarations",
+      code: '<div className="[padding:14px] hover:[font-size:13px] [width:342px] [border-radius:7px]" />',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "arbitraryValue", data: { utility: "[padding:14px]" } },
+        { messageId: "arbitraryValue", data: { utility: "hover:[font-size:13px]" } },
+        { messageId: "arbitraryValue", data: { utility: "[width:342px]" } },
+        { messageId: "arbitraryValue", data: { utility: "[border-radius:7px]" } },
+      ],
     },
   ],
 });
