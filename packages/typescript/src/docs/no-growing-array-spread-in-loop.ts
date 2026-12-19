@@ -10,7 +10,7 @@ export const NO_GROWING_ARRAY_SPREAD_IN_LOOP_DOCUMENTATION = {
   remediation:
     "Append into a fresh locally owned output when snapshot and observation semantics permit it.",
   category: "performance",
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: true,
   references: [
     "https://github.com/dmmulroy/anti-slop/blob/13909c9e07590f5a85d93c62712259fe14a883f7/src/rules/no-reduce-accumulator-copy.ts",
