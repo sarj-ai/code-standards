@@ -108,7 +108,7 @@ describe("managed CSS guidance", () => {
     ],
     [
       "modern CSS",
-      ".a { display: grid; grid-template-columns: subgrid; text-wrap: balance; interpolate-size: allow-keywords; & > p { color: light-dark(black, white); } }",
+      ".a { display: grid; grid-template-columns: subgrid; text-wrap: balance; interpolate-size: allow-keywords; & > p { color: light-dark(var(--ink), var(--paper)); } }",
     ],
     [
       "logical properties and modern viewport/transitions",
@@ -132,7 +132,7 @@ describe("managed CSS guidance", () => {
     ],
     [
       "modern color and media query syntax",
-      "@media (width >= 48rem) { .a { color: hsl(180deg 50% 50% / 50%); } }",
+      "@media (width >= 48rem) { .a { --accent: hsl(180deg 50% 50% / 50%); } }",
     ],
   ])("preserves %s", async (_label, css) => {
     expect(await warnings(css)).toEqual([]);
@@ -198,5 +198,36 @@ describe("managed CSS guidance", () => {
     ["@sarj/require-reduced-motion-guard", ".loader { animation: spin 1s linear infinite; }"],
   ])("uses rule %s for %s", async (id, css) => {
     expect(await warnings(css)).toContain(id);
+  });
+});
+
+describe("@sarj/no-literal-color-outside-token", () => {
+  const RULE = "@sarj/no-literal-color-outside-token";
+  async function count(css: string): Promise<number> {
+    return (await warnings(css)).filter((rule) => rule === RULE).length;
+  }
+
+  it.each([
+    ["hex", ".a { color: #fff; }", 1],
+    ["invalid hex left to color-no-invalid-hex", ".a { color: #12; }", 0],
+    ["named", ".a { background: white; }", 1],
+    ["light-dark literals", ".a { color: light-dark(black, white); }", 2],
+    ["two literals", ".a { border: 1px solid #334fae; background: #3b5bdb; }", 2],
+    ["color function", ".a { box-shadow: 0 1px 2px rgb(0 0 0 / 5%); }", 1],
+    ["literal mixed with a token", ".a { background: color-mix(in oklch, var(--primary) 85%, white); }", 1],
+  ])("reports %s", async (_label, css, expected) => {
+    expect(await count(css)).toBe(expected);
+  });
+
+  it.each([
+    ["token definition", ":root { --brand: #392868; --tint: color-mix(in oklch, #392868 85%, white); }"],
+    ["token read", ".a { color: var(--foreground); background: oklch(from var(--primary) l c h); }"],
+    ["keywords", ".a { color: currentColor; background: transparent; border-color: inherit; }"],
+    ["mask alpha", ".a { mask-image: linear-gradient(to bottom, #000 80%, transparent); -webkit-mask-image: radial-gradient(black 1px, transparent); }"],
+    ["strings and urls", '.a { content: "white #fff"; background-image: url("#red"); }'],
+    ["non-color identifiers", ".a { animation-name: tan; grid-area: navy; }"],
+    ["values the parser rejects", ".a { color: theme(colors.red.500); filter: progid:DXImageTransform.Microsoft.Alpha(opacity=50); }"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await count(css)).toBe(0);
   });
 });
