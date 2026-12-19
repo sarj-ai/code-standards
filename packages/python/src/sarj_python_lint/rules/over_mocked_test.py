@@ -157,7 +157,7 @@ class OverMockedTest(Rule):
     id: str = "over-mocked-test"
     code: str = "SARJ062"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Tests should not use more than five independently rooted test doubles or collaborator substitutions.",
         rationale="Broad double setup obscures the behavior under test and often couples tests to implementation wiring.",
         remediation=(
@@ -168,7 +168,7 @@ class OverMockedTest(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only maintained, collected tests are analyzed; generated files and nested lexical scopes are excluded.",
-            "The warning counts independently rooted doubles and inferred collaborator owners, including mock-named fixtures.",
+            "The rule counts independently rooted doubles and inferred collaborator owners, including mock-named fixtures.",
             (
                 "Class-level patches, configuration and process-state knobs, and identified composition-root or "
                 "documentation harnesses are excluded."
@@ -219,7 +219,7 @@ class OverMockedTest(Rule):
                     "Consider real in-process dependencies, a component harness, or purpose-built fakes, keeping "
                     "mocks at true external boundaries."
                 ),
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for node, count in _over_mocked_tests(path, tree)
         ]

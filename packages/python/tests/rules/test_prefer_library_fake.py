@@ -169,7 +169,7 @@ def test_message_names_the_class_and_the_service():
     assert "`FakeS3Client`" in diag.message
     assert "AWS S3" in diag.message
     assert "mock_aws" in diag.message
-    assert diag.severity is Severity.WARNING
+    assert diag.severity is Severity.ERROR
 
 
 def test_the_exact_message_text():
