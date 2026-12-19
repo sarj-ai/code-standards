@@ -50,6 +50,31 @@ _MODEL_PATH = Path("app/models.py")
             id="standalone-config",
         ),
         pytest.param(
+            "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+            "class LaxSettings(BaseSettings):\n    model_config = SettingsConfigDict(strict=False)\n"
+            "class KwargLaxSettings(BaseSettings, strict=False):\n    value: int\n"
+            "class DictLaxSettings(BaseSettings):\n    model_config = {'strict': False}\n"
+            "class StrictSettings(BaseSettings, strict=True):\n    model_config = SettingsConfigDict(strict=False)\n"
+            "KwargLaxSettings.model_validate({'value': '1'}, strict=False)\n",
+            [4, 5, 8, 11],
+            id="settings-validation-opt-outs",
+        ),
+        pytest.param(
+            "from pydantic import TypeAdapter, validate_call\n"
+            "_LAX_DICT = {'strict': False}\n"
+            "_FROZEN_DICT = {'frozen': True}\n"
+            "_STRICT_DICT = {'strict': True}\n"
+            "class DictRefModel(BaseModel):\n    model_config = _LAX_DICT\n"
+            "class StrictRefModel(BaseModel, strict=True):\n    model_config = _LAX_DICT\n"
+            "class LegacyConfigModel(BaseModel):\n    class Config:\n        strict = False\n"
+            "adapter = TypeAdapter(int, config=_FROZEN_DICT)\n"
+            "strict_adapter = TypeAdapter(int, config=_STRICT_DICT)\n"
+            "@validate_call(config=_FROZEN_DICT)\n"
+            "def parse(value: int) -> int:\n    return value\n",
+            [7, 12, 13, 15],
+            id="module-config-constants-and-inner-config",
+        ),
+        pytest.param(
             "from pydantic import validate_call as checked\n"
             "@checked\ndef first(value: int) -> int:\n    return value\n"
             "@checked()\ndef second(value: int) -> int:\n    return value\n"
@@ -165,6 +190,14 @@ def test_validation_opt_outs(source: str, lines: list[int]) -> None:
             "adapter = TypeAdapter(int, config=options)\n"
             "@validate_call(**options)\ndef parse(value: int) -> int:\n    return value\n",
             id="dynamic-configuration",
+        ),
+        pytest.param(
+            "from pydantic import TypeAdapter, validate_call\n"
+            "_STRICT_CONFIG = ConfigDict(strict=True)\n"
+            "adapter = TypeAdapter(int, config=_STRICT_CONFIG)\n"
+            "@validate_call(config=_STRICT_CONFIG)\ndef parse(value: int) -> int:\n    return value\n"
+            "class Plain:\n    class Config:\n        strict = False\n",
+            id="strict-module-constant-and-non-model-inner-config",
         ),
         pytest.param(
             "from pydantic import TypeAdapter, Field, validate_call\n"
