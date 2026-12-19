@@ -33,20 +33,6 @@ const NEEDS_UNARY_PARENS: ReadonlySet<string> = new Set([
   "YieldExpression",
 ]);
 
-function isStaticStringNode(node: Node): boolean {
-  if (node.type === "Literal") return typeof node.value === "string";
-  return node.type === "TemplateLiteral" && node.expressions.length === 0;
-}
-
-function isEmptyClassAlternate(node: Node): boolean {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped.type === "Literal") {
-    return unwrapped.value === "" || unwrapped.value === null || unwrapped.value === false;
-  }
-  if (unwrapped.type === "Identifier") return unwrapped.name === "undefined";
-  return unwrapped.type === "TemplateLiteral" && unwrapped.expressions.length === 0 && unwrapped.quasis[0]?.value.cooked === "";
-}
-
 const INVERTED_EQUALITY: Readonly<Record<string, string>> = {
   "===": "!==",
   "!==": "===",
@@ -98,6 +84,53 @@ function jsxStringReplacement(call: ESTree.CallExpression, argument: Node, sourc
   return { target: call, text: literalText };
 }
 
+function singleStaticArgument(node: ESTree.CallExpression): Node | null {
+  if (node.arguments.length !== 1) return null;
+  const [only] = node.arguments;
+  if (only === undefined || only.type === "SpreadElement") return null;
+  const unwrapped = unwrapExpression(only);
+  if (isStaticStringNode(unwrapped)) return unwrapped;
+  if (unwrapped.type === "ArrayExpression" && unwrapped.elements.length === 1) {
+    const [element] = unwrapped.elements;
+    if (element !== null && element !== undefined && element.type !== "SpreadElement") {
+      const inner = unwrapExpression(element);
+      if (isStaticStringNode(inner)) return inner;
+    }
+  }
+  return null;
+}
+
+function isStaticStringNode(node: Node): boolean {
+  if (node.type === "Literal") return typeof node.value === "string";
+  return node.type === "TemplateLiteral" && node.expressions.length === 0;
+}
+
+function collectClassArgCandidates(nodes: readonly (Node | null)[], out: ESTree.ConditionalExpression[]): void {
+  for (const raw of nodes) {
+    if (raw === null || raw.type === "SpreadElement") continue;
+    const node = unwrapExpression(raw);
+    if (node.type === "ArrayExpression") {
+      collectClassArgCandidates(node.elements, out);
+      continue;
+    }
+    if (node.type === "ConditionalExpression") {
+      out.push(node);
+      if (!isEmptyClassAlternate(node.consequent) && !isEmptyClassAlternate(node.alternate)) {
+        collectClassArgCandidates([node.consequent, node.alternate], out);
+      }
+    }
+  }
+}
+
+function isEmptyClassAlternate(node: Node): boolean {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "Literal") {
+    return unwrapped.value === "" || unwrapped.value === null || unwrapped.value === false;
+  }
+  if (unwrapped.type === "Identifier") return unwrapped.name === "undefined";
+  return unwrapped.type === "TemplateLiteral" && unwrapped.expressions.length === 0 && unwrapped.quasis[0]?.value.cooked === "";
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -126,21 +159,20 @@ export default defineRule({
       CallExpression(node: ESTree.CallExpression) {
         const callee = unwrapExpression(node.callee);
         if (callee.type !== "Identifier" || !CLASS_MERGE_CALLEES.has(callee.name)) return;
-        if (node.arguments.length === 1) {
-          const [only] = node.arguments;
-          if (only !== undefined && only.type !== "SpreadElement" && isStaticStringNode(only)) {
-            const replacement = jsxStringReplacement(node, only, context.sourceCode);
-            context.report({
-              node,
-              messageId: "singleStaticClass",
-              data: { callee: callee.name },
-              fix: (fixer) => fixer.replaceText(replacement.target, replacement.text),
-            });
-            return;
-          }
+        const onlyStatic = singleStaticArgument(node);
+        if (onlyStatic !== null) {
+          const replacement = jsxStringReplacement(node, onlyStatic, context.sourceCode);
+          context.report({
+            node,
+            messageId: "singleStaticClass",
+            data: { callee: callee.name },
+            fix: (fixer) => fixer.replaceText(replacement.target, replacement.text),
+          });
+          return;
         }
-        for (const arg of node.arguments) {
-          if (arg.type !== "ConditionalExpression") continue;
+        const ternaries: ESTree.ConditionalExpression[] = [];
+        collectClassArgCandidates(node.arguments, ternaries);
+        for (const arg of ternaries) {
           const emptyConsequent = isEmptyClassAlternate(arg.consequent);
           const emptyAlternate = isEmptyClassAlternate(arg.alternate);
           if (emptyConsequent === emptyAlternate) continue;
