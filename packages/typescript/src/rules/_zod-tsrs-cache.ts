@@ -9,6 +9,7 @@
 
 import type { Signature, Symbol as TsSymbol, Type, TypeReference, UnionType } from "tsrs/sync";
 
+import type { Node } from "../types.js";
 import type { NativeTypes, TsNode } from "../utils/checked-native-source.js";
 import type { TsrsFile, TsrsProgram, TsrsRequest } from "../utils/tsrs-services.js";
 
@@ -32,6 +33,12 @@ export interface ObjectMeta {
   readonly indexInfos: IndexInfoList;
 }
 
+export interface RelativeErasure {
+  readonly path: string;
+  readonly domain: string;
+  readonly order: readonly number[];
+}
+
 export interface PairEdge {
   readonly isArray: boolean;
   readonly name: string;
@@ -48,14 +55,17 @@ export interface ProgramZodCache {
   readonly zodContracts: Map<number, ZodContract>;
   readonly isArray: Map<number, boolean>;
   readonly properties: Map<number, readonly TsSymbol[]>;
+  readonly propertyMaps: Map<number, ReadonlyMap<string, TsSymbol>>;
   readonly objectMeta: Map<number, ObjectMeta>;
   readonly numberIndexTypes: Map<number, Type | undefined>;
   readonly typeArguments: Map<number, readonly Type[]>;
   readonly tupleElementFlags: Map<number, readonly number[] | undefined>;
-  readonly propertyLookups: Map<string, TsSymbol | undefined>;
   readonly symbolTypes: Map<number, Type | undefined>;
   readonly assignable: Map<string, boolean>;
   readonly pairEdges: Map<string, readonly PairEdge[]>;
+  readonly erasureResults: Map<string, readonly RelativeErasure[]>;
+  readonly knownValues: Map<number, boolean>;
+  readonly sameShapes: Map<string, boolean>;
 }
 
 export interface ZodTypeCache extends ProgramZodCache {
@@ -73,14 +83,17 @@ export function zodTypeCache(file: TsrsFile): ZodTypeCache {
       zodContracts: new Map(),
       isArray: new Map(),
       properties: new Map(),
+      propertyMaps: new Map(),
       objectMeta: new Map(),
       numberIndexTypes: new Map(),
       typeArguments: new Map(),
       tupleElementFlags: new Map(),
-      propertyLookups: new Map(),
       symbolTypes: new Map(),
       assignable: new Map(),
       pairEdges: new Map(),
+      erasureResults: new Map(),
+      knownValues: new Map(),
+      sameShapes: new Map(),
     };
     PROGRAM_CACHES.set(file.program, programCache);
   }
@@ -155,28 +168,43 @@ export function ensureZodContracts(
   }
   if (unique.length === 0) return;
 
+  const internalsList = native.file.batch(unique.map(({ schema }) => schema.getProperty.gen("_zod")));
+  const v4Entries: { readonly schema: Type; readonly location: TsNode; readonly internals: TsSymbol }[] = [];
+  const nonV4Entries: { readonly schema: Type; readonly location: TsNode }[] = [];
+  unique.forEach((entry, i) => {
+    const internals = internalsList[i];
+    if (internals !== undefined) v4Entries.push({ ...entry, internals });
+    else nonV4Entries.push(entry);
+  });
+
+  const pending: ContractSymbols[] = [];
+  if (nonV4Entries.length > 0) pending.push(...resolveLegacyContractSymbols(native, cache, nonV4Entries));
+  if (v4Entries.length > 0) pending.push(...resolveV4ContractSymbols(native, cache, v4Entries));
+  if (pending.length > 0) populateContractTypes(native, cache, pending);
+}
+
+function resolveLegacyContractSymbols(
+  native: NativeTypes,
+  cache: ZodTypeCache,
+  nonV4Entries: readonly { readonly schema: Type; readonly location: TsNode }[],
+): ContractSymbols[] {
   const { file, sync } = native;
-  const propResults = file.batch<[TsSymbol | undefined, TsSymbol | undefined, TsSymbol | undefined]>(
-    unique.map(({ schema }) =>
-      sync.all(schema.getProperty.gen("_zod"), schema.getProperty.gen("_input"), schema.getProperty.gen("_output")) as
-        TsrsRequest<[TsSymbol | undefined, TsSymbol | undefined, TsSymbol | undefined]>,
+  const legacyResults = file.batch<[TsSymbol | undefined, TsSymbol | undefined]>(
+    nonV4Entries.map(({ schema }) =>
+      sync.all(schema.getProperty.gen("_input"), schema.getProperty.gen("_output")) as
+        TsrsRequest<[TsSymbol | undefined, TsSymbol | undefined]>,
     ),
   );
-  const v4Entries: { readonly schema: Type; readonly location: TsNode; readonly internals: TsSymbol }[] = [];
-  const pending: ContractSymbols[] = [];
-  unique.forEach((entry, i) => {
-    const [internals, legacyInput, legacyOutput] = propResults[i] ?? [undefined, undefined, undefined];
-    if (internals !== undefined) {
-      v4Entries.push({ ...entry, internals });
-    } else if (legacyInput !== undefined && legacyOutput !== undefined) {
-      pending.push({ schemaId: entry.schema.id, location: entry.location, isV4: false, input: legacyInput, output: legacyOutput });
+  const resolved: ContractSymbols[] = [];
+  nonV4Entries.forEach((entry, i) => {
+    const [legacyInput, legacyOutput] = legacyResults[i] ?? [undefined, undefined];
+    if (legacyInput !== undefined && legacyOutput !== undefined) {
+      resolved.push({ schemaId: entry.schema.id, location: entry.location, isV4: false, input: legacyInput, output: legacyOutput });
     } else {
       cache.zodContracts.set(entry.schema.id, EMPTY_CONTRACT);
     }
   });
-
-  if (v4Entries.length > 0) pending.push(...resolveV4ContractSymbols(native, cache, v4Entries));
-  if (pending.length > 0) populateContractTypes(native, cache, pending);
+  return resolved;
 }
 
 function resolveV4ContractSymbols(
@@ -254,38 +282,89 @@ export function ensureProperties(native: NativeTypes, cache: ZodTypeCache, types
   });
 }
 
+/** Syntactically primitive expressions can never have `TypeFlags.Object`. */
+export function isSyntacticallyPrimitive(node: Node): boolean {
+  if (node.type === "Literal") return !("regex" in node);
+  return node.type === "TemplateLiteral" || node.type === "UnaryExpression" ||
+    node.type === "UpdateExpression" || node.type === "BinaryExpression";
+}
+
+export function cachedPropertyMap(cache: ZodTypeCache, type: Type): ReadonlyMap<string, TsSymbol> {
+  let map = cache.propertyMaps.get(type.id);
+  if (map === undefined) {
+    const built = new Map<string, TsSymbol>();
+    for (const property of cache.properties.get(type.id) ?? []) {
+      built.set(property.name, property);
+    }
+    cache.propertyMaps.set(type.id, built);
+    map = built;
+  }
+  return map;
+}
+
+const EMPTY_INDEX_INFOS: IndexInfoList = [];
+
 export function ensureObjectMeta(native: NativeTypes, cache: ZodTypeCache, types: readonly Type[]): void {
-  const missing: Type[] = [];
+  const sequenceTypes: Type[] = [];
+  const regularTypes: Type[] = [];
   const seen = new Set<number>();
   for (const type of types) {
-    if (!cache.objectMeta.has(type.id) && !seen.has(type.id)) {
-      seen.add(type.id);
-      missing.push(type);
-    }
+    if (cache.objectMeta.has(type.id) || seen.has(type.id)) continue;
+    seen.add(type.id);
+    // Tuples and already-known arrays never read `properties` (45+ Array.prototype methods) or `indexInfos`.
+    if (type.isTupleType() || cache.isArray.get(type.id) === true) sequenceTypes.push(type);
+    else regularTypes.push(type);
   }
-  if (missing.length === 0) return;
+  if (sequenceTypes.length > 0) ensureSequenceObjectMeta(native, cache, sequenceTypes);
+  if (regularTypes.length > 0) ensureRegularObjectMeta(native, cache, regularTypes);
+}
+
+function ensureSequenceObjectMeta(native: NativeTypes, cache: ZodTypeCache, sequenceTypes: readonly Type[]): void {
+  const { file, sync } = native;
+  type SeqMeta = [readonly Signature[], readonly Signature[]];
+  const seqResults = file.batch<SeqMeta>(sequenceTypes.map((type) =>
+    sync.all(type.getCallSignatures.gen(), type.getConstructSignatures.gen()) as TsrsRequest<SeqMeta>,
+  ));
+  sequenceTypes.forEach((type, i) => {
+    const raw = seqResults[i];
+    if (raw === undefined) return;
+    const [calls, constructs] = raw;
+    const isTuple = type.isTupleType();
+    const isArray = !isTuple && cache.isArray.get(type.id) === true;
+    if (isTuple) cache.isArray.set(type.id, false);
+    cache.objectMeta.set(type.id, {
+      callCount: calls.length,
+      constructCount: constructs.length,
+      isTuple,
+      isArray,
+      properties: cache.properties.get(type.id) ?? [],
+      indexInfos: EMPTY_INDEX_INFOS,
+    });
+  });
+}
+
+function ensureRegularObjectMeta(native: NativeTypes, cache: ZodTypeCache, regularTypes: readonly Type[]): void {
   const { checker, file, sync } = native;
-  type RawMeta = [readonly Signature[], readonly Signature[], boolean, boolean, readonly TsSymbol[], IndexInfoList];
-  const results = file.batch<RawMeta>(missing.map((type) =>
+  type RawMeta = [readonly Signature[], readonly Signature[], boolean, readonly TsSymbol[], IndexInfoList];
+  const results = file.batch<RawMeta>(regularTypes.map((type) =>
     sync.all(
       type.getCallSignatures.gen(),
       type.getConstructSignatures.gen(),
-      checker.isTupleType.gen(type),
       checker.isArrayType.gen(type),
       type.getProperties.gen(),
       checker.getIndexInfosOfType.gen(type),
     ) as TsrsRequest<RawMeta>,
   ));
-  missing.forEach((type, i) => {
+  regularTypes.forEach((type, i) => {
     const raw = results[i];
     if (raw === undefined) return;
-    const [calls, constructs, isTuple, isArray, properties, indexInfos] = raw;
+    const [calls, constructs, isArray, properties, indexInfos] = raw;
     cache.isArray.set(type.id, isArray);
     cache.properties.set(type.id, properties);
     cache.objectMeta.set(type.id, {
       callCount: calls.length,
       constructCount: constructs.length,
-      isTuple,
+      isTuple: false,
       isArray,
       properties,
       indexInfos,
@@ -338,27 +417,6 @@ export function ensureTupleElementFlags(native: NativeTypes, cache: ZodTypeCache
   const results = native.file.batch(missing.map((type) => (type as TupleTargetType).getTarget.gen()));
   missing.forEach((type, i) => {
     cache.tupleElementFlags.set(type.id, results[i]?.elementFlags);
-  });
-}
-
-export function ensurePropertyLookups(
-  native: NativeTypes,
-  cache: ZodTypeCache,
-  lookups: readonly { readonly type: Type; readonly name: string }[],
-): void {
-  const missing: { readonly key: string; readonly type: Type; readonly name: string }[] = [];
-  const seen = new Set<string>();
-  for (const { type, name } of lookups) {
-    const key = `${String(type.id)}\u0000${name}`;
-    if (!cache.propertyLookups.has(key) && !seen.has(key)) {
-      seen.add(key);
-      missing.push({ key, type, name });
-    }
-  }
-  if (missing.length === 0) return;
-  const results = native.file.batch(missing.map(({ type, name }) => type.getProperty.gen(name)));
-  missing.forEach((entry, i) => {
-    cache.propertyLookups.set(entry.key, results[i]);
   });
 }
 

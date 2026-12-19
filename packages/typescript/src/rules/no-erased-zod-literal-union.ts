@@ -18,15 +18,17 @@ import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 import {
+  cachedPropertyMap,
   cachedUnionMembers,
   ensureIsArray,
   ensureNumberIndexTypes,
   ensureProperties,
-  ensurePropertyLookups,
   ensureSymbolTypes,
   ensureUnions,
   ensureZodContracts,
   getTypesAtLocations,
+  isSyntacticallyPrimitive,
+  type RelativeErasure,
   type PairEdge,
   type ZodTypeCache,
   zodTypeCache,
@@ -45,9 +47,16 @@ interface Erasure {
   readonly domain: string;
 }
 
-interface FrontierItem {
-  readonly idx: number;
+interface RootEntry {
   readonly candidate: Candidate;
+  readonly location: TsNode;
+  readonly from: Type;
+  readonly to: Type;
+  readonly pairKey: string;
+}
+
+interface FrontierItem {
+  readonly pairKey: string;
   readonly location: TsNode;
   readonly from: Type;
   readonly to: Type;
@@ -61,27 +70,40 @@ interface ObjectPair {
   readonly target: Type;
 }
 
-interface OrderedErasure {
-  readonly order: readonly number[];
-  readonly erasure: Erasure;
-}
-
 function resolve(native: NativeTypes, candidates: readonly Candidate[]): Erasure[] {
   const cache = zodTypeCache(native.file);
-  let frontier = initialFrontier(native, cache, candidates);
-  if (frontier.length === 0) return [];
-  const rawErasures: OrderedErasure[] = [];
+  const roots = initialRoots(native, cache, candidates);
+  if (roots.length === 0) return [];
+
+  const uncachedByPair = new Map<string, RelativeErasure[]>();
+  let frontier: FrontierItem[] = [];
+  for (const root of roots) {
+    if (cache.erasureResults.has(root.pairKey) || uncachedByPair.has(root.pairKey)) continue;
+    uncachedByPair.set(root.pairKey, []);
+    frontier.push({ pairKey: root.pairKey, location: root.location, from: root.from, to: root.to, path: "", order: [] });
+  }
+
   for (let depth = 0; depth <= MAX_DEPTH && frontier.length > 0; depth += 1) {
     ensureUnions(native, cache, frontier.flatMap((item) => [item.from, item.to]));
-    const objectPairs = collectObjectPairs(native, cache, frontier, depth, rawErasures);
+    const objectPairs = collectObjectPairs(native, cache, frontier, depth, uncachedByPair);
     if (objectPairs.length === 0) break;
     frontier = expandObjectPairs(native, cache, objectPairs);
   }
-  rawErasures.sort(compareOrder);
-  return rawErasures.map(({ erasure }) => erasure);
+  for (const [pairKey, relativeErasures] of uncachedByPair) {
+    relativeErasures.sort(compareOrder);
+    cache.erasureResults.set(pairKey, relativeErasures);
+  }
+
+  const erasures: Erasure[] = [];
+  for (const root of roots) {
+    for (const { path, domain } of cache.erasureResults.get(root.pairKey) ?? []) {
+      erasures.push({ candidate: root.candidate, path, domain });
+    }
+  }
+  return erasures;
 }
 
-function initialFrontier(native: NativeTypes, cache: ZodTypeCache, candidates: readonly Candidate[]): FrontierItem[] {
+function initialRoots(native: NativeTypes, cache: ZodTypeCache, candidates: readonly Candidate[]): RootEntry[] {
   const flags = native.sync.TypeFlags;
   const located = candidates.flatMap((candidate) => {
     const value = native.outerNode(unwrapExpression(candidate.argument));
@@ -110,14 +132,20 @@ function initialFrontier(native: NativeTypes, cache: ZodTypeCache, candidates: r
   if (withSchema.length === 0) return [];
 
   ensureZodContracts(native, cache, withSchema.map(({ schema, receiver }) => ({ schema, location: receiver })));
-  const frontier: FrontierItem[] = [];
-  withSchema.forEach(({ candidate, receiver, source, schema }, i) => {
+  const roots: RootEntry[] = [];
+  for (const { candidate, receiver, source, schema } of withSchema) {
     const output = cache.zodContracts.get(schema.id)?.v4Output;
     if (output !== undefined && source.id !== output.id) {
-      frontier.push({ idx: i, candidate, location: receiver, from: source, to: output, path: "", order: [i] });
+      roots.push({
+        candidate,
+        location: receiver,
+        from: source,
+        to: output,
+        pairKey: `${String(source.id)}:${String(output.id)}`,
+      });
     }
-  });
-  return frontier;
+  }
+  return roots;
 }
 
 function collectObjectPairs(
@@ -125,7 +153,7 @@ function collectObjectPairs(
   cache: ZodTypeCache,
   frontier: readonly FrontierItem[],
   depth: number,
-  rawErasures: OrderedErasure[],
+  uncachedByPair: Map<string, RelativeErasure[]>,
 ): ObjectPair[] {
   const flags = native.sync.TypeFlags;
   const objectPairs: ObjectPair[] = [];
@@ -136,9 +164,10 @@ function collectObjectPairs(
     if (target.flags === flags.String) {
       const domain = closedDomain(native, cache, item.from);
       if (domain !== null && item.path !== "") {
-        rawErasures.push({
+        uncachedByPair.get(item.pairKey)?.push({
           order: item.order,
-          erasure: { candidate: item.candidate, path: item.path, domain: domain.map((value) => JSON.stringify(value)).join(" | ") },
+          path: item.path,
+          domain: domain.map((value) => JSON.stringify(value)).join(" | "),
         });
       }
       continue;
@@ -188,8 +217,7 @@ function expandObjectPairs(
     const edges = cache.pairEdges.get(`${String(pair.origin.id)}:${String(pair.target.id)}`) ?? [];
     for (const edge of edges) {
       next.push({
-        idx: pair.item.idx,
-        candidate: pair.item.candidate,
+        pairKey: pair.item.pairKey,
         location: pair.item.location,
         from: edge.from,
         to: edge.to,
@@ -256,7 +284,7 @@ function populatePropertyPairEdges(
   cache: ZodTypeCache,
   nonArrayPairs: readonly MissingPairEntry[],
 ): void {
-  ensureProperties(native, cache, nonArrayPairs.map(({ target }) => target));
+  ensureProperties(native, cache, nonArrayPairs.flatMap(({ origin, target }) => [origin, target]));
   const propEntries: { readonly key: string; readonly origin: Type; readonly location: TsNode; readonly properties: readonly TsSymbol[] }[] = [];
   for (const { key, origin, target, location } of nonArrayPairs) {
     const properties = cache.properties.get(target.id) ?? [];
@@ -268,22 +296,18 @@ function populatePropertyPairEdges(
   }
   if (propEntries.length === 0) return;
 
-  ensurePropertyLookups(
-    native,
-    cache,
-    propEntries.flatMap(({ origin, properties }) => properties.map((property) => ({ type: origin, name: property.name }))),
-  );
   ensureSymbolTypes(
     native,
     cache,
-    propEntries.flatMap(({ origin, location, properties }) =>
-      properties.flatMap((property) => {
-        const counterpart = cache.propertyLookups.get(`${String(origin.id)}\u0000${property.name}`);
+    propEntries.flatMap(({ origin, location, properties }) => {
+      const originProps = cachedPropertyMap(cache, origin);
+      return properties.flatMap((property) => {
+        const counterpart = originProps.get(property.name);
         return counterpart !== undefined && counterpart.id !== property.id
           ? [{ symbol: counterpart, location }, { symbol: property, location }]
           : [];
-      }),
-    ),
+      });
+    }),
   );
 
   for (const { key, origin, properties } of propEntries) {
@@ -292,9 +316,10 @@ function populatePropertyPairEdges(
 }
 
 function buildPropertyEdges(cache: ZodTypeCache, origin: Type, properties: readonly TsSymbol[]): PairEdge[] {
+  const originProps = cachedPropertyMap(cache, origin);
   const edges: PairEdge[] = [];
   properties.forEach((property, propIndex) => {
-    const counterpart = cache.propertyLookups.get(`${String(origin.id)}\u0000${property.name}`);
+    const counterpart = originProps.get(property.name);
     if (counterpart === undefined || counterpart.id === property.id) return;
     const fromType = cache.symbolTypes.get(counterpart.id);
     const toType = cache.symbolTypes.get(property.id);
@@ -305,7 +330,7 @@ function buildPropertyEdges(cache: ZodTypeCache, origin: Type, properties: reado
   return edges;
 }
 
-function compareOrder(left: OrderedErasure, right: OrderedErasure): number {
+function compareOrder(left: RelativeErasure, right: RelativeErasure): number {
   const len = Math.min(left.order.length, right.order.length);
   for (let i = 0; i < len; i += 1) {
     const diff = (left.order[i] ?? 0) - (right.order[i] ?? 0);
@@ -342,6 +367,7 @@ export default defineRule({
         const callee = unwrapExpression(node.callee);
         const argument = node.arguments[0];
         if (node.optional || argument === undefined || argument.type === "SpreadElement" ||
+          isSyntacticallyPrimitive(unwrapExpression(argument)) ||
           callee.type !== "MemberExpression" || callee.optional || !PARSE_METHODS.has(getPropertyName(callee) ?? "")) return;
         const receiver = unwrapExpression(callee.object);
         if (receiver.type === "Identifier" && NON_ZOD_GLOBALS.has(receiver.name) &&

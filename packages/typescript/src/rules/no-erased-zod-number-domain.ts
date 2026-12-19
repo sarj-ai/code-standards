@@ -230,7 +230,7 @@ function generatedSource(path: string): GeneratedSource | null {
   if (cached !== undefined) return cached;
   const text = readSmallFile(path);
   let source: GeneratedSource | null = null;
-  if (text !== null && OBJECT_FACTORY_CALL.test(text) && ZOD_IMPORT.test(text)) {
+  if (text !== null && text.includes("zod") && ZOD_IMPORT.test(text) && OBJECT_FACTORY_CALL.test(text)) {
     const hasEscapes = text.includes("\\u") || text.includes("\\x");
     const objectChunks = hasEscapes ? [text] : objectStatementChunks(text);
     if (objectChunks.length > 0) {
