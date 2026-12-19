@@ -724,6 +724,7 @@ def _symbol(value: ast.expr, symbols: Mapping[str, _Symbol]) -> _Symbol:
 
 def _collection_symbols(value: ast.List | ast.Tuple | ast.Set, symbols: Mapping[str, _Symbol]) -> list[_Symbol] | None:
     items: list[_Symbol] = []
+    seen_immutable: set[_Symbol] = set()
     for element in value.elts:
         if not isinstance(element, ast.Starred):
             item = _symbol(element, symbols)
@@ -735,8 +736,11 @@ def _collection_symbols(value: ast.List | ast.Tuple | ast.Set, symbols: Mapping[
             if symbol.item is None:
                 return None
             item = symbol.item
-        if not (isinstance(value, ast.Set) and item.immutable and item in items):
-            items.append(item)
+        if isinstance(value, ast.Set) and item.immutable:
+            if item in seen_immutable:
+                continue
+            seen_immutable.add(item)
+        items.append(item)
     return items
 
 

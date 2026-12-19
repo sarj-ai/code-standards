@@ -140,10 +140,11 @@ def _self_alias_columns(statement: exp.Select) -> list[exp.Column] | None:
         return None
     qualifier = identifier_key(sql_child(alias, "this"))
     labels = [identifier_key(part) for part in sql_children(alias, "columns")]
+    label_set = frozenset(labels)
     if (
         qualifier is None
-        or None in labels
-        or len(set(labels)) != len(labels)
+        or None in label_set
+        or len(label_set) != len(labels)
         or not isinstance(relation, exp.Values)
         or not _literal_rows(relation, len(labels))
     ):
@@ -154,7 +155,7 @@ def _self_alias_columns(statement: exp.Select) -> list[exp.Column] | None:
         if (
             column is None
             or identifier_key(sql_child(column, "table")) != qualifier
-            or identifier_key(sql_child(column, "this")) not in labels
+            or identifier_key(sql_child(column, "this")) not in label_set
         ):
             return None
         columns.append(column)

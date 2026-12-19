@@ -2252,13 +2252,14 @@ def _canonicalize_local_hook_block(
 def _owned_hook_spans(text: str) -> tuple[tuple[int, int], ...]:
     lines = text.splitlines(keepends=True)
     semantic_ids = tuple(str(hook["id"]) for hook in _owned_hook_mappings(text))
+    semantic_id_set = frozenset(semantic_ids)
     textual: list[tuple[str, int, int]] = []
     for index, line in enumerate(lines):
         match = re.match(
             r"^(?P<indent>\s*)-\s+id:\s+['\"]?(?P<id>[^\s'\"#]+)['\"]?\s*(?:#.*)?$",
             line.rstrip("\r\n"),
         )
-        if match is None or match["id"] not in semantic_ids:
+        if match is None or match["id"] not in semantic_id_set:
             continue
         textual.append(
             (

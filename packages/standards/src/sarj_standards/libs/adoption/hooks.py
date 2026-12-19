@@ -615,7 +615,7 @@ def _lefthook_doc_runs_commit_message_check(
                 root, runner_prefix=shlex.join(launcher.argv(version=manifest.adopted_version()))
             )
         )
-    return sum(values.count(command) for command in commands) == 1
+    return sum(1 for value in values if value in commands) == 1
 
 
 def wire_lefthook_commit_message_check(

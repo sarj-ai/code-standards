@@ -27,7 +27,7 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY["no-quadratic-lookup-in-loop"]
     assert rule is NoQuadraticLookupInLoop
     assert rule.documentation is not None
-    assert rule.documentation.default_level is Severity.WARNING
+    assert rule.documentation.default_level is Severity.ERROR
     assert rule.documentation.autofix is AutofixPolicy.NONE
 
 
@@ -58,7 +58,7 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
 )
 def test_reports_linear_scans_repeated_by_a_loop(body: str, line: int) -> None:
     [finding] = _check(body)
-    assert (finding.line, finding.code, finding.severity) == (line, "SARJ657", Severity.WARNING)
+    assert (finding.line, finding.code, finding.severity) == (line, "SARJ657", Severity.ERROR)
     assert "before the loop" in finding.message
 
 

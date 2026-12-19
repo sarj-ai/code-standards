@@ -634,7 +634,7 @@ def _cleanup_type_checking_imports(
 ) -> tuple[TextEdit, ...] | None:
     if not emptied_blocks:
         return ()
-    guards: list[_GuardRef] = []
+    guards: dict[_GuardRef, None] = {}
     for block in emptied_blocks:
         match block.test:
             case ast.Name(id=guard_name):
@@ -643,8 +643,7 @@ def _cleanup_type_checking_imports(
                 guard = _GuardRef(kind="import", symbol=module_name)
             case _:
                 return None
-        if guard not in guards:
-            guards.append(guard)
+        guards[guard] = None
     min_block_line = min((block.lineno for block in emptied_blocks), default=0)
     edits: list[TextEdit] = []
     seen_statement_ids: set[int] = set()

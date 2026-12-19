@@ -204,8 +204,11 @@ def _test_sql_calls(context: PythonFileContext) -> list[ast.Call]:
         value = _execution_sql(node, context)
         if value is not None and _SQL_START.search(strip_sql_noise(value)):
             calls.append(node)
+    matched_calls = set(calls)
     if any(
-        isinstance(node.func, ast.Attribute) and node.func.attr in {"execute", "executemany"} and node not in calls
+        isinstance(node.func, ast.Attribute)
+        and node.func.attr in {"execute", "executemany"}
+        and node not in matched_calls
         for node in candidates
     ):
         calls.extend(psycopg_execution_calls(context, include_injected=True, include_probes=True))

@@ -306,8 +306,9 @@ def _plan_entrypoint(typescript_root: Path, sources: Sequence[Path], changes: _C
     nested = [path for path in sources if path.name in LEGACY_ESLINT_CONFIG_NAMES and path.parent != typescript_root]
     keeps_root = _plan_root_config(typescript_root, configs[0] if configs else None, changes)
     aliases = [path for path in nested if _reexports_deleted_config(path, changes)]
+    alias_set = frozenset(aliases)
     changes.deletes.extend(aliases)
-    nested = [path for path in nested if path not in aliases]
+    nested = [path for path in nested if path not in alias_set]
     changes.errors.extend(
         f"kept nested ESLint config {path.relative_to(typescript_root).as_posix()}: Oxlint does not read it; "
         f"port its overrides into {OXLINT_ENTRYPOINT} and delete it"
@@ -357,12 +358,13 @@ def _kept_note(config: Path, reason: str) -> str:
 
 def _plan_presets(typescript_root: Path, kept: Sequence[Path], changes: _Changes) -> None:
     candidates = [typescript_root / name for name in LEGACY_ESLINT_PRESET_NAMES]
+    candidate_set = frozenset(candidates)
     presets = [preset for preset in candidates if preset.is_file()]
     if not presets:
         return
     importers: dict[Path, list[str]] = {}
     for path in kept:
-        if path in candidates:
+        if path in candidate_set:
             continue
         for target in _local_imports(path):
             importers.setdefault(target, []).append(_relative(path, typescript_root))

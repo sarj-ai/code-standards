@@ -58,7 +58,7 @@ class NoQuadraticLookupInLoop(Rule):
     id = "no-quadratic-lookup-in-loop"
     code = "SARJ657"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Hoist repeated list or tuple lookups out of loops into a set or dict.",
         rationale=(
             "`x in items`, `items.index(x)` and `items.count(x)` scan a list or tuple linearly. Inside a loop or "
@@ -142,7 +142,7 @@ class NoQuadraticLookupInLoop(Rule):
                 node.col_offset + 1,
                 self.code,
                 message,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for function in walk(tree)
             if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))

@@ -750,7 +750,7 @@ def _joint_check(expression: ast.expr, first: str, second: str) -> ast.expr | No
 
 
 def _narrows_twin(values: Sequence[ast.expr], narrowed: str, other: str) -> bool:
-    present = [value for value in values if self_is_not_none(value, frozenset({other})) == other]
+    present = {value for value in values if self_is_not_none(value, frozenset({other})) == other}
     return bool(present) and any(value not in present and _reads_self(value, narrowed) for value in values)
 
 

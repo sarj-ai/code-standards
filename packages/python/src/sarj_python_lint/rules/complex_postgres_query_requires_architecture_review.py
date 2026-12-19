@@ -221,12 +221,13 @@ def _visible_constructors(
             break
         current = _scope(parent, parents)
 
+    scope_indices = {scope_id: index for index, scope_id in enumerate(scope_chain)}
     visible: set[str] = set()
     for constructor_import in imports:
         import_scope, constructor = constructor_import
-        if import_scope not in scope_chain:
+        import_index = scope_indices.get(import_scope)
+        if import_index is None:
             continue
-        import_index = scope_chain.index(import_scope)
         root = constructor.split(".")[0]
         if import_scope in wildcard_scopes or binding_counts.get((import_scope, root)) != 1:
             continue
