@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import has_own_yield
-from sarj_python_lint.rules._httpx_clients import ASYNC_CLIENTS, SYNC_CLIENTS, stable_binding
+from sarj_python_lint.rules._httpx_clients import AIOHTTP_CLIENTS, ASYNC_CLIENTS, SYNC_CLIENTS, stable_binding
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_HTTPX_CLIENTS = ASYNC_CLIENTS | SYNC_CLIENTS
+_HTTPX_CLIENTS = ASYNC_CLIENTS | SYNC_CLIENTS | AIOHTTP_CLIENTS
 _NON_CLIENT_MODULES = stdlib_module_names | frozenset({"anyio", "trio"})
 _PYDANTIC_AI_AGENTS = frozenset({"pydantic_ai.Agent", "pydantic_ai.agent.Agent"})
 _PYDANTIC_AI_RUN_CONTEXTS = frozenset({"iter", "run_stream", "run_stream_events"})
@@ -51,7 +51,7 @@ class NoPerCallClient(Rule):
             "Abstains when a positional, unpacked, base_url, url, endpoint, host, transport, session, http_client, credentials or api_key argument reads a method parameter other than self, directly or through a local assigned from one, because a per-call endpoint or credential cannot be injected as one instance.",
             "Pydantic AI Agent run contexts manage an individual run and are outside the rule's scope.",
             "Generators, module-level functions and nested functions are treated as composition roots.",
-            "Local class definitions, standard-library classes and anyio or trio concurrency primitives are outside the rule's scope, and SARJ620 owns HTTPX clients.",
+            "Local class definitions, standard-library classes and anyio or trio concurrency primitives are outside the rule's scope, and SARJ620 owns HTTPX and aiohttp HTTP clients.",
         ),
         examples={
             "per-call-client": RuleExample(

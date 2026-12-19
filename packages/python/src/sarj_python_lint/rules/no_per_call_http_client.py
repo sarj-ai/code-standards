@@ -14,17 +14,27 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import has_own_yield
-from sarj_python_lint.rules._httpx_clients import ASYNC_CLIENTS, SYNC_CLIENTS, allocates, imports_untouched
+from sarj_python_lint.rules._httpx_clients import (
+    AIOHTTP_CLIENTS,
+    ASYNC_CLIENTS,
+    SYNC_CLIENTS,
+    allocates,
+    imports_untouched,
+)
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _CACHES = frozenset({"functools.cache", "functools.lru_cache", "async_lru.alru_cache"})
 _BAD = "import httpx\nclass Refresher:\n    async def refresh(self, url):\n        async with httpx.AsyncClient() as client:\n            response = await client.post(url)\n        return response.json()\n"
 _GOOD = "import httpx\nclass Refresher:\n    def __init__(self, client: httpx.AsyncClient):\n        self.client = client\n    async def refresh(self, url):\n        response = await self.client.post(url)\n        return response.json()\n"
+_AIOHTTP_BAD = "import aiohttp\nasync def fetch(url):\n    async with aiohttp.ClientSession() as session:\n        async with session.get(url) as response:\n            return await response.text()\n"
+_AIOHTTP_GOOD = "import aiohttp\nasync def fetch(session: aiohttp.ClientSession, url):\n    async with session.get(url) as response:\n        return await response.text()\n"
 
 
 @final
@@ -33,13 +43,13 @@ class NoPerCallHttpClient(Rule):
     code = "SARJ620"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Inject an HTTPX client instead of opening and closing one inside a single call.",
+        summary="Inject an HTTP client instead of opening and closing one inside a single call.",
         rationale="A client opened and closed inside one call builds a new connection pool, TLS handshake and transport configuration on every call, and hides the client from the composition root that should own its settings and lifetime.",
         remediation="Open the client once at the composition root (application lifespan, worker main or a context-manager factory) and inject it through the constructor or a parameter.",
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reports an import-proven httpx AsyncClient or Client opened as a with or async with item bound to a name in a non-generator function, when every read of that name in the function is an attribute access or, in a method, an argument to any call.",
+            "Reports an import-proven httpx AsyncClient/Client or aiohttp ClientSession opened as a with or async with item bound to a name in a non-generator function, when every read of that name in the function is an attribute access or, in a method, an argument to any call.",
             "Outside methods, passing the client to another call exempts it. Clients that are returned, stored or read by a nested scope are also skipped. Generator functions such as lifespans, context-manager factories and fixtures are skipped, as are test and test-support paths.",
             "Functions decorated with functools.cache, functools.lru_cache or async_lru.alru_cache run once per key, so their clients are not per call and are skipped.",
             "SARJ549 owns clients built in __init__ and SARJ577 owns clients hidden in returned objects.",
@@ -61,6 +71,22 @@ class NoPerCallHttpClient(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "per-call-aiohttp-session": RuleExample(
+                title="Do not open an aiohttp ClientSession for one request",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/fetcher.py": _AIOHTTP_BAD},
+                focus_path="app/fetcher.py",
+                expected_count=1,
+                scenario="aiohttp",
+            ),
+            "injected-aiohttp-session": RuleExample(
+                title="Inject an aiohttp ClientSession owned by the composition root",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/fetcher.py": _AIOHTTP_GOOD},
+                focus_path="app/fetcher.py",
+                expected_count=0,
+                scenario="aiohttp",
+            ),
         },
     )
     description = documentation.summary
@@ -68,7 +94,7 @@ class NoPerCallHttpClient(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if (
-            "httpx" not in context.symbol_source
+            not any(module in context.symbol_source for module in ("httpx", "aiohttp"))
             or context.generated
             or context.tree is None
             or is_test_path(context.path)
@@ -76,32 +102,63 @@ class NoPerCallHttpClient(Rule):
         ):
             return []
         candidates = [
-            (item.context_expr, item.optional_vars)
+            item
             for item in context.nodes(ast.withitem)
-            if isinstance(item.context_expr, ast.Call) and isinstance(item.optional_vars, ast.Name)
+            if isinstance(item.context_expr, ast.Call)
+            and isinstance(item.optional_vars, ast.Name)
+            and _used_only_locally(context, item.optional_vars)
+            and not context.suppressions.is_suppressed(item.context_expr.lineno, self.code)
         ]
         if not candidates or context.has_wildcard_import or context.dynamic_namespace:
             return []
-        clients = frozenset[str]().union(
+        diagnostics: list[Diagnostic] = []
+        httpx_clients = frozenset[str]().union(
             *(kind for kind in (ASYNC_CLIENTS, SYNC_CLIENTS) if imports_untouched(context, kind))
         )
-        if not clients:
-            return []
-        factories: dict[ast.FunctionDef | ast.Lambda, bool] = {}
-        return [
-            Diagnostic(
-                path=context.path,
-                line=call.lineno,
-                col=call.col_offset + 1,
-                code=self.code,
-                severity=Severity.ERROR,
-                message="httpx client opened and closed inside one call; inject a client owned by the composition root",
+        if httpx_clients:
+            diagnostics.extend(
+                _diagnostics_for_clients(
+                    context, candidates, clients=httpx_clients, message=_HTTPX_MESSAGE, code=self.code
+                )
             )
-            for call, target in candidates
-            if allocates(context, call, clients=clients, follow_factory=True, factories=factories)
-            and _used_only_locally(context, target)
-            and not context.suppressions.is_suppressed(call.lineno, self.code)
-        ]
+        if imports_untouched(context, AIOHTTP_CLIENTS):
+            diagnostics.extend(
+                _diagnostics_for_clients(
+                    context, candidates, clients=AIOHTTP_CLIENTS, message=_AIOHTTP_MESSAGE, code=self.code
+                )
+            )
+        diagnostics.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
+        return diagnostics
+
+
+_HTTPX_MESSAGE = "httpx client opened and closed inside one call; inject a client owned by the composition root"
+_AIOHTTP_MESSAGE = (
+    "aiohttp ClientSession opened and closed inside one call; inject a session owned by the composition root"
+)
+
+
+def _diagnostics_for_clients(
+    context: PythonFileContext,
+    candidates: Sequence[ast.withitem],
+    *,
+    clients: frozenset[str],
+    message: str,
+    code: str,
+) -> list[Diagnostic]:
+    factories: dict[ast.FunctionDef | ast.Lambda, bool] = {}
+    return [
+        Diagnostic(
+            path=context.path,
+            line=item.context_expr.lineno,
+            col=item.context_expr.col_offset + 1,
+            code=code,
+            severity=Severity.ERROR,
+            message=message,
+        )
+        for item in candidates
+        if isinstance(item.context_expr, ast.Call)
+        and allocates(context, item.context_expr, clients=clients, follow_factory=True, factories=factories)
+    ]
 
 
 def _used_only_locally(context: PythonFileContext, target: ast.Name) -> bool:

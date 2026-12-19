@@ -243,7 +243,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-partial-type-is": RulePrefilter(None, ((False, ("TypeIs",)),)),
         "no-partial-zoneinfo-guard": RulePrefilter(None, ((False, ("ZoneInfo",)), (False, ("try",)))),
         "no-per-call-client": RulePrefilter("prod"),
-        "no-per-call-http-client": RulePrefilter("prod", ((False, ("httpx",)),)),
+        "no-per-call-http-client": RulePrefilter("prod", ((False, ("httpx", "aiohttp")),)),
         "no-per-call-type-adapter": RulePrefilter("prod"),
         "no-permissive-pydantic-input-config": RulePrefilter("prod", ((False, ("pydantic",)),)),
         "no-placeholder-field-default": RulePrefilter("prod"),

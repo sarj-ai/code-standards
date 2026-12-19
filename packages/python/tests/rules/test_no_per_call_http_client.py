@@ -84,3 +84,39 @@ def test_per_call_clients(source: str, count: int) -> None:
 def test_skips_tests() -> None:
     source = "import httpx\ndef fetch(url):\n    with httpx.Client() as http:\n        return http.get(url)\n"
     assert NoPerCallHttpClient().check(Path("tests/test_service.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "count"),
+    [
+        (
+            "import aiohttp\nasync def fetch(url):\n    async with aiohttp.ClientSession() as session:\n        async with session.get(url) as response:\n            return await response.text()\n",
+            1,
+        ),
+        (
+            "from aiohttp import ClientSession\nclass Fetcher:\n    async def get(self, url):\n        async with ClientSession() as session:\n            async with session.get(url) as response:\n                return await response.text()\n",
+            1,
+        ),
+        (
+            "import aiohttp\nasync def lifespan(app):\n    async with aiohttp.ClientSession() as session:\n        app.session = session\n        yield\n",
+            0,
+        ),
+        (
+            "import aiohttp\nasync def run(spec):\n    async with aiohttp.ClientSession() as session:\n        return await provision(session, spec)\n",
+            0,
+        ),
+        (
+            "from mcp import ClientSession\nasync def call(read, write):\n    async with ClientSession(read, write) as session:\n        return await session.initialize()\n",
+            0,
+        ),
+    ],
+    ids=[
+        "aiohttp-function",
+        "aiohttp-method",
+        "aiohttp-lifespan-generator",
+        "aiohttp-passed-to-callee",
+        "mcp-client-session-ignored",
+    ],
+)
+def test_per_call_aiohttp_sessions(source: str, count: int) -> None:
+    assert len(NoPerCallHttpClient().check(Path("app/service.py"), source)) == count

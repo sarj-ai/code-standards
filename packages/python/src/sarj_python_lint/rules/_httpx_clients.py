@@ -15,20 +15,23 @@ ASYNC_CLIENTS = frozenset(
     {"httpx.AsyncClient", "httpx._client.AsyncClient", "httpx2.AsyncClient", "httpx2._client.AsyncClient"}
 )
 SYNC_CLIENTS = frozenset({"httpx.Client", "httpx._client.Client", "httpx2.Client", "httpx2._client.Client"})
+AIOHTTP_CLIENTS = frozenset({"aiohttp.ClientSession", "aiohttp.client.ClientSession"})
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 MAX_ALIAS_DEPTH = 32
-_MODULES = frozenset({"httpx", "httpx._client", "httpx2", "httpx2._client"})
 
 
 def imports_untouched(context: PythonFileContext, clients: frozenset[str]) -> bool:
+    modules = frozenset(client.rpartition(".")[0] for client in clients)
     safe: dict[ast.alias | ast.Name, bool] = {}
     for binding in context.nodes(ast.alias):
         expression = ast.Name(id=binding.asname or binding.name, ctx=ast.Load())
         qualified = import_name_for_binding(expression, binding, context.parents.get(binding))
         if (
             qualified is not None
-            and qualified in _MODULES | clients
-            and not _alias_untouched(context, binding, qualified, clients, safe, remaining=MAX_ALIAS_DEPTH)
+            and qualified in modules | clients
+            and not _alias_untouched(
+                context, binding, qualified, clients, safe, modules=modules, remaining=MAX_ALIAS_DEPTH
+            )
         ):
             return False
     return True
@@ -41,16 +44,17 @@ def _alias_untouched(
     clients: frozenset[str],
     safe: dict[ast.alias | ast.Name, bool],
     *,
+    modules: frozenset[str],
     remaining: int,
 ) -> bool:
-    if binding in safe:
-        return safe[binding]
+    if (cached := safe.get(binding)) is not None:
+        return cached
     safe[binding] = False
     name = binding.id if isinstance(binding, ast.Name) else binding.asname or binding.name.partition(".")[0]
     if remaining == 0 or name in context.binding_inventory.mutated:
         return False
     safe[binding] = all(
-        _reference_untouched(context, read, qualified, clients, safe, remaining=remaining)
+        _reference_untouched(context, read, qualified, clients, safe, modules=modules, remaining=remaining)
         for read in context.nodes(ast.Name)
         if isinstance(read.ctx, ast.Load) and read.id == name and stable_binding(context, name, read) is binding
     )
@@ -64,11 +68,12 @@ def _reference_untouched(
     clients: frozenset[str],
     safe: dict[ast.alias | ast.Name, bool],
     *,
+    modules: frozenset[str],
     remaining: int,
 ) -> bool:
     if not runtime_expression(context, expression):
         return True
-    while qualified in _MODULES:
+    while qualified in modules:
         parent = context.parents.get(expression)
         if not isinstance(parent, ast.Attribute) or parent.value is not expression:
             return False
@@ -81,7 +86,9 @@ def _reference_untouched(
     ):
         return True
     target = _alias_target(context, parent, expression)
-    return target is not None and _alias_untouched(context, target, qualified, clients, safe, remaining=remaining - 1)
+    return target is not None and _alias_untouched(
+        context, target, qualified, clients, safe, modules=modules, remaining=remaining - 1
+    )
 
 
 def _alias_target(context: PythonFileContext, statement: ast.AST | None, value: ast.expr) -> ast.Name | None:
