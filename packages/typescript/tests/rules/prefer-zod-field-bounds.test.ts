@@ -275,5 +275,15 @@ TESTER.run("prefer-zod-field-bounds", rule, {
       code: "import { object, int } from 'zod'; const CountSchema = object({ value: int() }).refine(row => row.value >= 1);",
       errors: [{ messageId: "fieldBounds" }],
     },
+    {
+      name: "Zod v4 strictObject with z.int()",
+      code: "import { z } from 'zod'; const CountSchema = z.strictObject({ value: z.int() }).refine(row => row.value >= 1);",
+      errors: [{ messageId: "fieldBounds" }],
+    },
+    {
+      name: "Zod v4 looseObject with z.int()",
+      code: "import { z } from 'zod'; const CountSchema = z.looseObject({ value: z.int() }).refine(row => row.value >= 1);",
+      errors: [{ messageId: "fieldBounds" }],
+    },
   ],
 });
