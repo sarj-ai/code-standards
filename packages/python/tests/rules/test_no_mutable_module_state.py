@@ -182,7 +182,7 @@ def put(key: str, value: int) -> None:
 def test_flags_mutated_module_containers(source: str, expected_lines: list[int]) -> None:
     findings = _check(source)
     assert [f.line for f in findings] == expected_lines
-    assert all(f.code == "SARJ733" and f.severity is Severity.WARNING for f in findings)
+    assert all(f.code == "SARJ733" and f.severity is Severity.ERROR for f in findings)
 
 
 @pytest.mark.parametrize(
