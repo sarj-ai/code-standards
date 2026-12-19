@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "9164f8f4030ec44732aa6fccb01d6c0b246f88ca68a772fbc7d056402f439160",
+  "catalogSha256": "45b454db8521a0467df7c2f6e0ce4f9d36b2ffc3d99c937f8b8dbd03be54d8ed",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -8358,6 +8358,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Handle missing cost explicitly instead of substituting zero"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-motion-reduced-motion-only": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/reveal.tsx",
+              "source": "import { motion, useReducedMotion } from \"motion/react\";\n\nexport function Reveal() {\n  const reduced = useReducedMotion();\n  return <motion.div animate={{ opacity: reduced ? 1 : 0.9 }} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/reveal.tsx",
+          "id": "motion-animation-with-reduced-motion",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use useReducedMotion alongside motion animation primitives"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/dashboard/period-selector.tsx",
+              "source": "import { useReducedMotion } from \"motion/react\";\n\nexport function useScrollBehavior() {\n  const prefersReducedMotion = useReducedMotion();\n  return prefersReducedMotion ? \"auto\" : \"smooth\";\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/dashboard/period-selector.tsx",
+          "id": "motion-reduced-motion-only-import",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Import only useReducedMotion from motion/react"
         }
       ],
       "optionsSchemaSource": null

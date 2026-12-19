@@ -608,6 +608,7 @@
       "no-message-origin-string-matching",
       "no-mirroring-query-data-in-state",
       "no-missing-money-as-zero",
+      "no-motion-reduced-motion-only",
       "no-mutating-container-transform",
       "no-mutating-input-with-result",
       "no-negative-only-http-status-assertion",
