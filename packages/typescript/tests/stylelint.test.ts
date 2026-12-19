@@ -194,11 +194,15 @@ describe("managed CSS guidance", () => {
     ["custom-property-no-missing-var-function", ".a { --brand: red; color: --brand; }"],
     ["@sarj/no-unsafe-outline-none", ".btn:focus { outline: none; }"],
     ["@sarj/no-unsafe-outline-none", ".btn { outline: 0; }"],
+    ["@sarj/no-unsafe-outline-none", ".btn { outline: 0 none; }"],
+    ["@sarj/no-unsafe-outline-none", ".btn { outline-width: 0rem; }"],
     [
       "@sarj/require-reduced-motion-guard",
       "@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }",
     ],
     ["@sarj/require-reduced-motion-guard", ".loader { animation: spin 1s linear infinite; }"],
+    ["@sarj/require-reduced-motion-guard", ".loader { animation-iteration-count: infinite; }"],
+    ["@sarj/require-reduced-motion-guard", ".loader { animation-iteration-count: 1, infinite; }"],
   ])("uses rule %s for %s", async (id, css) => {
     expect(await warnings(css)).toContain(id);
   });
@@ -218,6 +222,7 @@ describe("@sarj/no-literal-color-outside-token", () => {
     ["two literals", ".a { border: 1px solid #334fae; background: #3b5bdb; }", 2],
     ["color function", ".a { box-shadow: 0 1px 2px rgb(0 0 0 / 5%); }", 1],
     ["literal mixed with a token", ".a { background: color-mix(in oklch, var(--primary) 85%, white); }", 1],
+    ["backdrop-filter named color", ".a { backdrop-filter: drop-shadow(0 2px 4px red); }", 1],
   ])("reports %s", async (_label, css, expected) => {
     expect(await count(css)).toBe(expected);
   });

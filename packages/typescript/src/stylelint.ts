@@ -26,6 +26,7 @@ const SHORTHANDS: ReadonlyMap<string, string> = new Map([
 ]);
 
 const ZERO_OR_NONE: ReadonlySet<string> = new Set(["none", "0", "0px"]);
+const ZERO_LENGTH_RE = /^0+(?:\.0+)?(?:[a-z%]+)?$/i;
 const REDUCED_MOTION_RE = /prefers-reduced-motion\s*:\s*reduce/i;
 const ANY_REDUCED_MOTION_RE = /prefers-reduced-motion/i;
 const INFINITE_ANIMATION_RE = /\binfinite\b/i;
@@ -177,14 +178,19 @@ function isOutlineSuppression(declaration: Declaration): boolean {
   const value = declaration.value.trim().toLowerCase();
   switch (keyword(declaration.prop)) {
     case "outline":
-      return ZERO_OR_NONE.has(value);
+      return isZeroOrNoneOutline(value);
     case "outline-style":
       return value === "none";
     case "outline-width":
-      return value === "0" || value === "0px";
+      return ZERO_LENGTH_RE.test(value);
     default:
       return false;
   }
+}
+
+function isZeroOrNoneOutline(value: string): boolean {
+  const tokens = value.split(/\s+/u).filter((token) => token.length > 0);
+  return tokens.length > 0 && tokens.every((token) => token === "none" || ZERO_LENGTH_RE.test(token));
 }
 
 function hasVisibleFocusReplacement(declarations: readonly Declaration[]): boolean {
@@ -292,7 +298,7 @@ const reducedMotionRule: Rule = (enabled) => (root, result) => {
     });
   });
 
-  root.walkDecls(/^animation$/i, (declaration) => {
+  root.walkDecls(/^animation(?:-iteration-count)?$/i, (declaration) => {
     if (
       !INFINITE_ANIMATION_RE.test(declaration.value) ||
       keyword(declaration.value.trim()) === "none" ||
@@ -338,7 +344,7 @@ const COLOR_FUNCTIONS: ReadonlySet<string> = new Set([
 const VALID_HEX_RE = /^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu;
 const MASK_PROPERTY_RE = /^(?:-webkit-)?mask(?:-|$)/u;
 const COLOR_PROPERTY_RE =
-  /(?:^|-)color$|^(?:background(?:-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline|box-shadow|text-shadow|fill|stroke|text-decoration|text-emphasis|column-rule|filter)$/u;
+  /(?:^|-)color$|^(?:background(?:-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline|box-shadow|text-shadow|fill|stroke|text-decoration|text-emphasis|column-rule|(?:backdrop-)?filter)$/u;
 
 function literalColors(value: string, colorProperty: boolean): readonly string[] {
   const ast = parsedValue(value);

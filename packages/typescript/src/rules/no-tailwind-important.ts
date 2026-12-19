@@ -25,13 +25,26 @@ function hasImportantToken(token: string): boolean {
   return ARBITRARY_PROP_IMPORTANT_RE.test(utility);
 }
 
-function staticStyleString(node: Node): string | null {
+function visitStaticStyleStrings(node: Node, visit: (raw: string) => void): void {
   const value = unwrapExpression(node);
-  if (value.type === "Literal" && typeof value.value === "string") return value.value;
-  if (value.type === "TemplateLiteral" && value.expressions.length === 0) {
-    return value.quasis[0]?.value.cooked ?? null;
+  if (value.type === "Literal" && typeof value.value === "string") {
+    visit(value.value);
+    return;
   }
-  return null;
+  if (value.type === "TemplateLiteral" && value.expressions.length === 0) {
+    const cooked = value.quasis[0]?.value.cooked;
+    if (typeof cooked === "string") visit(cooked);
+    return;
+  }
+  if (value.type === "ConditionalExpression") {
+    visitStaticStyleStrings(value.consequent, visit);
+    visitStaticStyleStrings(value.alternate, visit);
+    return;
+  }
+  if (value.type === "LogicalExpression") {
+    visitStaticStyleStrings(value.left, visit);
+    visitStaticStyleStrings(value.right, visit);
+  }
 }
 
 export default defineRule({
@@ -73,12 +86,13 @@ export default defineRule({
         if (prop.type !== "Property") continue;
         const propName = staticPropertyKey(prop.key, prop.computed);
         if (propName === null || propName.startsWith("--")) continue;
-        const raw = staticStyleString(prop.value);
-        if (raw === null || !INLINE_IMPORTANT_RE.test(raw)) continue;
-        context.report({
-          node: prop,
-          messageId: "importantModifier",
-          data: { utility: `${propName}: ${raw.trim()}` },
+        visitStaticStyleStrings(prop.value, (raw) => {
+          if (!INLINE_IMPORTANT_RE.test(raw)) return;
+          context.report({
+            node: prop,
+            messageId: "importantModifier",
+            data: { utility: `${propName}: ${raw.trim()}` },
+          });
         });
       }
     };
