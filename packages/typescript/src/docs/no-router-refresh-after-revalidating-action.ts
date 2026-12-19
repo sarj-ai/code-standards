@@ -19,7 +19,7 @@ export const NO_ROUTER_REFRESH_AFTER_REVALIDATING_ACTION_DOCUMENTATION = {
     "Reports only a no-argument refresh() on a const useRouter() result from next/navigation when it runs in the same block after the awaited action with no other await between them. A preceding try statement counts when its catch always returns or throws.",
   ],
   examples: [
-    { id: "action-revalidates", title: "Let the action response update the route", outcome: "no-match", files: [{ path: "src/delete-button.tsx", source: client(false) }, { path: "src/actions.ts", source: ACTION }], focusPath: "src/delete-button.tsx", expectedCount: 0, public: true },
-    { id: "refresh-after-revalidation", title: "Do not refresh after a revalidating action", outcome: "match", files: [{ path: "src/delete-button.tsx", source: client(true) }, { path: "src/actions.ts", source: ACTION }], focusPath: "src/delete-button.tsx", expectedCount: 1, public: true },
+    { id: "action-revalidates", title: "Let the action response update the route", outcome: "no-match", files: [{ path: "src/actions.ts", source: ACTION }, { path: "src/delete-button.tsx", source: client(false) }], focusPath: "src/delete-button.tsx", expectedCount: 0, public: true },
+    { id: "refresh-after-revalidation", title: "Do not refresh after a revalidating action", outcome: "match", files: [{ path: "src/actions.ts", source: ACTION }, { path: "src/delete-button.tsx", source: client(true) }], focusPath: "src/delete-button.tsx", expectedCount: 1, public: true },
   ],
 } as const satisfies RuleDocumentation;
