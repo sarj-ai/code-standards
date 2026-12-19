@@ -18,6 +18,8 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
 
@@ -209,7 +211,7 @@ def _record_scalar_assignment(statement: ast.stmt, bindings: dict[str, _ScalarVa
     return False
 
 
-def _scalar_value(node: ast.expr, bindings: dict[str, _ScalarValue]) -> _ScalarValue:
+def _scalar_value(node: ast.expr, bindings: Mapping[str, _ScalarValue]) -> _ScalarValue:
     match node:
         case ast.Name():
             return bindings.get(node.id, _UNKNOWN)
@@ -230,7 +232,7 @@ def _scalar_value(node: ast.expr, bindings: dict[str, _ScalarValue]) -> _ScalarV
     return _UNKNOWN
 
 
-def _scalar_condition(node: ast.expr, bindings: dict[str, _ScalarValue]) -> bool | None:
+def _scalar_condition(node: ast.expr, bindings: Mapping[str, _ScalarValue]) -> bool | None:
     match node:
         case ast.BoolOp():
             values = [_scalar_condition(value, bindings) for value in node.values]

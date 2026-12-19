@@ -455,7 +455,7 @@ def _validator_instance(validator: ast.FunctionDef, context: PythonFileContext) 
 
 
 def _validator_requirements(
-    validator: ast.FunctionDef, fields: dict[str, ast.expr], instance: str, context: PythonFileContext
+    validator: ast.FunctionDef, fields: Mapping[str, ast.expr], instance: str, context: PythonFileContext
 ) -> list[_Requirement] | None:
     if any(index >= _MAX_VALIDATOR_NODES for index, _node in enumerate(ast.walk(validator))):
         return None
@@ -480,7 +480,7 @@ def _validator_requirements(
 
 
 def _advance_path(
-    path: _Path, fields: dict[str, ast.expr], instance: str, context: PythonFileContext
+    path: _Path, fields: Mapping[str, ast.expr], instance: str, context: PythonFileContext
 ) -> tuple[list[_Path], list[_Requirement]] | None:
     first, *remaining = path.statements
     if isinstance(first, ast.Return) and _is_instance(first.value, instance):
@@ -504,7 +504,7 @@ def _branch_paths(
     guard: ast.If,
     remaining: Sequence[ast.stmt],
     path: _Path,
-    fields: dict[str, ast.expr],
+    fields: Mapping[str, ast.expr],
     instance: str,
     *,
     context: PythonFileContext,
@@ -535,7 +535,7 @@ def _region_requirements(regions: Sequence[_Region], guard: ast.If | None) -> li
 
 def _condition_regions(
     node: ast.expr,
-    fields: dict[str, ast.expr],
+    fields: Mapping[str, ast.expr],
     instance: str,
     context: PythonFileContext,
     *,

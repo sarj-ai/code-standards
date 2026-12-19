@@ -17,6 +17,8 @@ from sarj_python_lint.rules._closed_helpers import call_matches, closed_referenc
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
@@ -167,7 +169,7 @@ def _pure_body(function: ast.FunctionDef, context: PythonFileContext) -> bool:
     return body[-1].value is not None and _native_type(body[-1].value, types) == "str"
 
 
-def _native_type(expression: ast.expr, types: dict[str, str]) -> str | None:
+def _native_type(expression: ast.expr, types: Mapping[str, str]) -> str | None:
     match expression:
         case ast.Name():
             return types.get(expression.id)

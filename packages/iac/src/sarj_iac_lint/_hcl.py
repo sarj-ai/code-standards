@@ -721,7 +721,7 @@ def blocks(source: str) -> tuple[Block, ...]:
     return document(source).blocks
 
 
-def _parse_body(toks: list[_Tok], i: int, depth: int, source: str, newlines: tuple[int, ...]) -> _BodyParseResult:
+def _parse_body(toks: Sequence[_Tok], i: int, depth: int, source: str, newlines: tuple[int, ...]) -> _BodyParseResult:
     if depth > _MAX_BLOCK_DEPTH:
         msg = f"HCL nesting exceeds the supported depth of {_MAX_BLOCK_DEPTH}"
         raise ValueError(msg)

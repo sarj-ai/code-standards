@@ -147,7 +147,7 @@ class RequireExplicitPydanticModelConfig(Rule):
         return findings
 
 
-def _all_bases_resolved(node: ast.ClassDef, models: dict[str, ModelClass]) -> bool:
+def _all_bases_resolved(node: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
     for written_base in node.bases:
         match written_base:
             case ast.Subscript(value=base):

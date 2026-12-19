@@ -747,7 +747,7 @@ class _FunctionAnalyzer:
 
         Visitor().visit(node)
 
-    def _expression_origin(self, node: ast.expr | None, state: dict[str, _Origin]) -> _Origin | None:
+    def _expression_origin(self, node: ast.expr | None, state: Mapping[str, _Origin]) -> _Origin | None:
         match node:
             case ast.NamedExpr():
                 return self._expression_origin(node.value, state)
@@ -773,7 +773,7 @@ class _FunctionAnalyzer:
                 pass
         return None
 
-    def _context_origin(self, node: ast.expr, state: dict[str, _Origin]) -> _Origin | None:
+    def _context_origin(self, node: ast.expr, state: Mapping[str, _Origin]) -> _Origin | None:
         if isinstance(node, ast.Await):
             return self._context_origin(node.value, state)
         if _database_creator(node, self._types, self._shadowed):

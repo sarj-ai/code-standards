@@ -24,6 +24,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -339,7 +340,7 @@ def _enum_domain(node: ast.ClassDef, imports: ImportIndex) -> frozenset[str] | N
 
 
 def _closed_domain(
-    node: ast.expr | None, imports: ImportIndex, local_domains: dict[str, frozenset[str]]
+    node: ast.expr | None, imports: ImportIndex, local_domains: Mapping[str, frozenset[str]]
 ) -> frozenset[str] | None:
     if isinstance(node, ast.Name):
         return local_domains.get(node.id)
@@ -356,7 +357,7 @@ def _closed_domain(
 
 
 def _closed_union_domain(
-    node: ast.expr, imports: ImportIndex, local_domains: dict[str, frozenset[str]]
+    node: ast.expr, imports: ImportIndex, local_domains: Mapping[str, frozenset[str]]
 ) -> frozenset[str] | None:
     values: set[str] = set()
     pending = [node]

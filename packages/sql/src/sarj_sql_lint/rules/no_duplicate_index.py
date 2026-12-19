@@ -35,6 +35,7 @@ from sarj_sql_lint.rules.require_fk_index import constraint_index_keys
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -111,7 +112,7 @@ class NoDuplicateIndex(Rule):
         findings.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return findings
 
-    def _check_active(self, path: Path, source: str, indexes: list[IndexDefinition]) -> list[Diagnostic]:
+    def _check_active(self, path: Path, source: str, indexes: Sequence[IndexDefinition]) -> list[Diagnostic]:
         findings: list[Diagnostic] = []
         reported: set[int] = set()
         seen: dict[IndexSignature, IndexDefinition] = {}
@@ -190,7 +191,7 @@ def _normalize_btree_key(key: str) -> str:
 
 def _find_constraint_backed_copies(
     source: str,
-    indexes: list[IndexDefinition],
+    indexes: Sequence[IndexDefinition],
     reported: set[int],
     findings: list[Diagnostic],
     path: Path,
@@ -309,7 +310,7 @@ def _active_indexes_by_direction(path: Path, source: str) -> tuple[list[IndexDef
 
 
 def _find_repeated_access_paths(
-    indexes: list[IndexDefinition], reported: set[int], findings: list[Diagnostic], path: Path, code: str
+    indexes: Sequence[IndexDefinition], reported: set[int], findings: list[Diagnostic], path: Path, code: str
 ) -> None:
     seen: dict[tuple[_IndexAccessSignature, bool], IndexDefinition] = {}
     for index in indexes:

@@ -228,7 +228,7 @@ def _local_class_alias(
 
 def _inherited_methods(
     node: ast.ClassDef,
-    graph: dict[ast.ClassDef, tuple[ast.ClassDef, ...]],
+    graph: Mapping[ast.ClassDef, tuple[ast.ClassDef, ...]],
 ) -> dict[str, _InheritedMethod]:
     inherited: dict[str, _InheritedMethod] = {}
     for base in graph[node]:
@@ -239,7 +239,7 @@ def _inherited_methods(
 
 def _class_methods(
     node: ast.ClassDef,
-    graph: dict[ast.ClassDef, tuple[ast.ClassDef, ...]],
+    graph: Mapping[ast.ClassDef, tuple[ast.ClassDef, ...]],
 ) -> dict[str, _InheritedMethod]:
     resolved = {name: _InheritedMethod(node, method) for name, method in _methods(node).items()}
     for base in graph[node]:

@@ -519,7 +519,7 @@ def _class_index(tree: ast.Module) -> dict[str, ast.ClassDef]:
     return found
 
 
-def _is_test_case_class(node: ast.ClassDef, classes: dict[str, ast.ClassDef], seen: frozenset[str]) -> bool:
+def _is_test_case_class(node: ast.ClassDef, classes: Mapping[str, ast.ClassDef], seen: frozenset[str]) -> bool:
     if node.name in seen:
         return False
     inner = seen | {node.name}
