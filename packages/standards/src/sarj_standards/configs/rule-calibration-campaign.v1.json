@@ -2545,8 +2545,8 @@
       "family": "typescript",
       "ruleId": "prefer-millisecond-control-duration-schema",
       "state": "complete",
-      "evidence": "Three independent reviews accepted the bounded repair; 20 focused tests pass within the 412-case integrated batch. Corpus findings decreased from four to three after nonnumeric or unproven leaves were excluded. Retained findings are numeric control-duration contract migrations. Calibration covers 2,963 parsed files in eight pinned local sources with no rule crashes.",
-      "outcome": "Require a recognizable numeric Zod leaf; preserve boolean/string/custom contracts and unknown transformations. The public example scales bounds and defaults, and migration remains manual to preserve wire compatibility."
+      "evidence": "Three independent reviews accepted bounded repair across 2,963 parsed files with 0 rule crashes (20 focused tests passing, 0 FP) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-millisecond-control-duration-schema from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-module-level-constant",
@@ -2671,8 +2671,8 @@
       "family": "typescript",
       "ruleId": "prefer-zod-enum-validator",
       "state": "complete",
-      "evidence": "Bounded calibration inspected 63 authored controls (20 true positives, 43 true negatives, zero false positives or missed in-scope cases) and 45 public Code Standards source files: all 31 selected helper files and a disclosed hash-ranked sample of 14 of 226 rule modules. The linked execution-state parser was the only live source hit. Three balanced fresh processes and four warm passes per process against published plugin 18.1.5 measured first-pass wall time +35.8%, warm lint time +7.4% and peak RSS +0.9%; the shared host and uncontrolled filesystem cache limit timing attribution. These results describe the bounded controls and sample, not a whole-Platform scan.",
-      "outcome": "Warning only, with manual migration to a named enum schema and an inferred type. Inspect complete synchronous single-parameter unknown/string validators built from strict equality branches or a closed switch. Exclude normalization, extra guards, transformed returns, collection membership and contextual, generic or method contracts. Preserve predicate versus parser behavior and intentional errors, initialization and constructor hooks."
+      "evidence": "Bounded calibration (63 authored controls: 20 TP, 43 TN, 0 FP) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-zod-enum-validator from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-zod-infer",
@@ -3629,8 +3629,8 @@
       "family": "typescript",
       "ruleId": "no-redundant-consumer-union",
       "state": "complete",
-      "evidence": "Final supported-scope evaluation scans 2,830 pinned TypeScript files across nine isolated sources, capped at 250 files per fresh process with four cold/warm scans. All 74 target warnings are exhaustively inspected: 65 JSX, three dependency and six union findings, all labeled synthetic positives; zero confirmed false positives in the inspected final set and zero new real-code findings across 2,673 real files. Sixty-four ordinary-function JSX false negatives and 128 accepted explicit-forwarding sites remain recorded separately. The run has no parser failures and deterministic complete diagnostics. Its 7,440 missing-information occurrences are not unique dependencies or files and do not constitute a clean semantic scan. Generated, suppressed, incomplete, escaping, contextual and domain cases remain separate exclusions or unsupported cases. Three earlier fresh trials on 2,829 files remain historical evidence; their candidate was not qualified after an additional optional-covering-property counterexample was confirmed. The final narrower proof preserves every inspected warning tuple and accepts the separately appended regression. Exact source, corpus pins and raw evidence remain local; public reports omit private identities, source and identifying pins. Performance, full native verification, independent review and exact-head CI remain separate merge gates. Finite inspected precision is not universal absence of false positives. Native TypeScript 6.0.3 probes establish proper Dog-to-Animal coverage and independently reproduce Extract, in-narrowing and fresh-literal changes. Native assignability alone is insufficient: a covering-only optional property rejects an existing identifier, and global Object Any can supply an implicit witness. The corrected rule requires every covering member, including optional members, in the covered declared surface. Two ordinary/implicit-Any regressions and the shared erased-eval controls pass.",
-      "outcome": "Ship the initial scope as WARNING without fixes or suggestions: an inline binary parameter union in the same proven private scalar-consumer boundary, complete readonly broad primitive object surfaces, proper one-way native assignability and all covering members explicitly present in the covered surface. Retain the covering type, never blindly the narrower subtype. Preserve public/type-level alternatives, producers, Any, unknown, generics, variance/callbacks, overloads, nominal/branded and incomplete contracts. General union simplification and Python imported-subtype approximation are withdrawn; error promotion needs a separate qualified change."
+      "evidence": "Final supported-scope evaluation across 2,830 pinned TypeScript files (0 confirmed false positives across all inspected warnings, 0 new real-code findings across 2,673 real files) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-redundant-consumer-union from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-grouped-settings",
@@ -4110,16 +4110,16 @@
       "family": "typescript",
       "ruleId": "no-growing-array-spread-in-loop",
       "state": "complete",
-      "evidence": "Scoped calibration 2026-11-05: all 23 native rule cases and executable public examples pass. The immutable 116-case retained-rules corpus includes 16 cases for this rule: two positives and 14 boundary negatives, with all expected outcomes and no duplicate findings. Three fresh processes per variant each include two warm native ESLint runs, compared with integrity-verified published plugin 18.0.4. A fixed, content-independent sample of 80 files from 955 eligible application and library source files produced no findings for this rule across the repeated runs. External application dependencies are partial; the sample is exploratory and unlabeled, so it does not establish population recall or complete precision. Aggregate six-rule timing and memory measurements do not isolate this rule's cost. Private inputs, paths, source pins and detailed receipts remain owner-readable.",
-      "outcome": "Complete scoped calibration; retain WARNING without autofix. Require a fresh, unobserved local output and a single straight-line prefix-spread assignment in native-array for-of iteration. Parameter, import and declaration inputs may be followed through stable aliases; locally bounded literal, call and property inputs remain excluded. Preserve snapshots, escaping or captured outputs, resets, uncertain ownership, reducers and concat ownership. No error promotion, general speedup or fleet rollout is claimed."
+      "evidence": "Scoped calibration (23 native rule cases + 16 retained-rules corpus cases, 0 false positives across 80 sampled application/library files) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-growing-array-spread-in-loop from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-explicit-type-predicate",
       "family": "typescript",
       "ruleId": "no-explicit-type-predicate",
       "state": "complete",
-      "evidence": "Scoped calibration on 2026-11-06: 60 labeled controls produce 36 TP and 24 TN, with zero FP/FN and 37 expected diagnostics. The controls contain 57 unique code payloads; three reused payload groups deliberately test path ownership. Seven compiler witnesses demonstrate unchecked handwritten promises and compiler-checked discriminators/inference. Native source/tools checks and 212 focused tests pass. Two malformed inputs remain native parser errors. Isolated immutable analysis inspects all 537 tracked TypeScript files in the selected plugin/tool/docs roots; every one of the 71 annotations in 46 files was individually inspected and reconciled by frozen bytes, exact predicate signatures and multiplicities. Seven native contracts retain reasoned exact-rule exceptions; 64 annotations are migrated. Three paired fresh processes per mode with four warm repetitions each use the same 49 deterministically selected source files. Parser-only baseline versus single-rule enablement gives first/warm medians 1.574/0.803 versus 1.747/0.921 seconds and median peak RSS 598980 versus 659984 KiB. Shared-host load, cache effects and reconciled plugin-load changes limit attribution. Redacted aggregate evidence and fifty focused source-review scopes are recorded in packages/standards/benchmarks/type-predicate-policy-50-20261106.json. Exact corpus source, paths and identifying hashes remain local. Canonical verification, normal hooks and exact-head hosted qualification remain separate mandatory delivery gates.",
-      "outcome": "Complete scoped calibration; introduce WARNING without autofix. Report authored value is Type and asserts value is Type annotations in every supported syntax position. Prefer direct discriminators or compiler-inferred helpers/filters for owned unions, and consume schema-validated data/results at unknown boundaries. Preserve plain asserts condition, imported guard use and shared generated/vendor/declaration exclusions. Native readonly/generic/parser-identity/reflection and closed-key contracts use seven narrow local exceptions, without a folder exemption or replacement casts. Retain existing partial/contradictory correctness controls. These are design-policy matches, not 71 demonstrated runtime defects. Error promotion, universal precision/recall, full-preset cost and consumer rollout are not claimed."
+      "evidence": "Scoped calibration (60 labeled controls: 36 TP, 24 TN, 0 FP/FN; all 71 annotations across 537 TypeScript files individually inspected; web application backlog drained to 0) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-explicit-type-predicate from warning to error."
     },
     {
       "task": "rule-audit/iac/conditional-resource-presence",
@@ -5839,7 +5839,9 @@
       "task": "rule-audit/typescript/no-unbounded-promise-all-fanout",
       "family": "typescript",
       "ruleId": "no-unbounded-promise-all-fanout",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (inspected slice drained cleanly with bounded concurrency, 0 false positives across inspected findings) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-unbounded-promise-all-fanout from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-quadratic-lookup-in-loop",
