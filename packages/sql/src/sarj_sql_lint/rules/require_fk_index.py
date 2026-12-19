@@ -27,6 +27,7 @@ from sarj_sql_lint.rule_base import (
     RuleCategory,
     RuleDocumentation,
     RuleExample,
+    dbmate_section_boundaries,
     is_dump_file,
     is_mysql,
     mask_sql_literals_and_comments,
@@ -35,11 +36,12 @@ from sarj_sql_lint.rule_base import (
     sql_code_matches,
     sql_relation_key,
 )
+from sarj_sql_lint.rules._constraint_analysis import alter_table, embedded_alter_tokens, tokenize
 from sarj_sql_lint.rules._index_analysis import parse_indexes
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator, Mapping, Set as AbstractSet
+    from collections.abc import Generator, Iterable, Iterator, Mapping, Set as AbstractSet
 
 
 RESERVED_KEYWORDS = frozenset({"foreign", "key", "constraint", "alter", "table", "create", "add", "column"})
@@ -53,6 +55,17 @@ class _IndexedColumns(NamedTuple):
     columns: tuple[str, ...]
 
 
+class _TableRename(NamedTuple):
+    offset: int
+    table: _TableKey
+    renamed_to: _TableKey
+
+
+class _SourceIndexes(NamedTuple):
+    indexes: frozenset[_IndexedColumns]
+    renames: tuple[_TableRename, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class _FileIdentity:
     device: int
@@ -64,6 +77,7 @@ class _FileIndexes:
     path: Path
     identity: _FileIdentity
     indexes: frozenset[_IndexedColumns]
+    renames: tuple[_TableRename, ...]
 
 
 class _GapKind(StrEnum):
@@ -94,6 +108,7 @@ class _IndexScan:
 class _IndexEvidence:
     indexes: frozenset[_IndexedColumns]
     complete: bool
+    renames: tuple[_TableRename, ...] = ()
 
 
 @dataclass(slots=True)
@@ -160,6 +175,7 @@ _INDEX_REQUIRING_ACTION_RE = re.compile(
     r"\bON\s+(?:DELETE|UPDATE)\s+(?:CASCADE|SET\s+NULL|SET\s+DEFAULT)\b",
     re.IGNORECASE,
 )
+_RENAME_RE = re.compile(r"\bRENAME\b", re.IGNORECASE)
 
 
 def _normalize_name(name: str) -> str:
@@ -186,6 +202,32 @@ def _collect_indexes(source: str) -> dict[_TableKey, set[tuple[str, ...]]]:
     for _, stmt in _segments(masked, _STATEMENT_DELIMITER):
         _collect_constraint_indexes(stmt, indexed_cols)
     return indexed_cols
+
+
+def _table_renames(source: str) -> tuple[_TableRename, ...]:
+    if _RENAME_RE.search(source) is None:
+        return ()
+    sections = dbmate_section_boundaries(source)
+    renames: list[_TableRename] = []
+    for start, stmt in _segments(mask_sql_literals_and_comments(source), _STATEMENT_DELIMITER):
+        if _RENAME_RE.search(stmt) is None or not (tokens := tokenize(stmt)):
+            continue
+        offset = start + tokens[0].start
+        kinds = [directive.group("section") for boundary, directive in sections if boundary <= offset]
+        if kinds and kinds[-1] == "down":
+            continue
+        altered = alter_table(tokens) or alter_table(embedded_alter_tokens(tokens))
+        if altered is not None and altered[3] is not None:
+            renames.append(_TableRename(offset, altered[0], altered[3]))
+    return tuple(renames)
+
+
+def _rename_aliases(tables: tuple[_TableKey, ...], renames: Iterable[_TableRename]) -> tuple[_TableKey, ...]:
+    aliases = list(tables)
+    for rename in renames:
+        if rename.renamed_to not in aliases and any(_same_relation(rename.table, alias) for alias in aliases):
+            aliases.append(rename.renamed_to)
+    return tuple(aliases)
 
 
 def _is_null_only_predicate(predicate: str) -> bool:
@@ -254,14 +296,14 @@ def _tree_indexes(  # sarj-noqa: SARJ023 — bounded tree helpers stay adjacent.
         if snapshots is not None and len(snapshots) < _MAX_SNAPSHOT_ROOTS:
             snapshots[root] = scan
     owners = _snapshot_current_paths(scan.files, current_path, current_file)
-    indexes = frozenset(
-        index
-        for file in scan.files
-        if file.path not in owners and file.identity != current_file
-        for index in file.indexes
-    )
+    siblings = tuple(file for file in scan.files if file.path not in owners and file.identity != current_file)
+    indexes = frozenset(index for file in siblings for index in file.indexes)
     complete = all(_gap_is_current(gap, owners, current_file) for gap in scan.gaps)
-    return _IndexEvidence(indexes, complete)
+    return _IndexEvidence(indexes, complete, _later_renames(siblings, current_path))
+
+
+def _later_renames(files: tuple[_FileIndexes, ...], current_path: Path) -> tuple[_TableRename, ...]:
+    return tuple(rename for file in files if file.renames and file.path > current_path for rename in file.renames)
 
 
 def _gap_is_current(gap: _IndexGap, owners: frozenset[Path], current_file: _FileIdentity) -> bool:
@@ -312,7 +354,8 @@ def _scan_tree_indexes(root: Path) -> _IndexScan:
         except OSError:
             gaps.append(_IndexGap(_GapKind.OWNER, candidate, identity))
             continue
-        files.append(_FileIndexes(owner, identity, _source_indexes(text)))
+        facts = _source_indexes(text)
+        files.append(_FileIndexes(owner, identity, facts.indexes, facts.renames))
     return _IndexScan(tuple(files), tuple(gaps))
 
 
@@ -362,27 +405,28 @@ def _entry_is_directory(entry: os.DirEntry[str], gaps: list[_IndexGap]) -> bool 
         return None
 
 
-def _source_indexes(source: str) -> frozenset[_IndexedColumns]:
+def _source_indexes(source: str) -> _SourceIndexes:
     if len(source) > _MAX_CACHED_SOURCE_LENGTH:
         return _index_entries(source)
     return _cached_source_indexes(source)
 
 
 @lru_cache(maxsize=_MAX_TREE_FILES)
-def _cached_source_indexes(source: str) -> frozenset[_IndexedColumns]:
+def _cached_source_indexes(source: str) -> _SourceIndexes:
     return _index_entries(source)
 
 
-def _index_entries(source: str) -> frozenset[_IndexedColumns]:
-    return frozenset(
+def _index_entries(source: str) -> _SourceIndexes:
+    indexes = frozenset(
         _IndexedColumns(table, columns)
         for table, indexes in _collect_indexes(source).items()
         for columns in indexes
         if columns
     )
+    return _SourceIndexes(indexes, _table_renames(source))
 
 
-def _sibling_indexes(path: Path, table: _TableKey) -> _IndexEvidence:
+def _sibling_indexes(path: Path, *tables: _TableKey) -> _IndexEvidence:
     root = _migration_root(path)
     if root is None:
         return _IndexEvidence(frozenset(), complete=True)
@@ -401,8 +445,10 @@ def _sibling_indexes(path: Path, table: _TableKey) -> _IndexEvidence:
     if not S_ISREG(metadata.st_mode):
         return _IndexEvidence(frozenset(), complete=False)
     evidence = _tree_indexes(root, current_path=path, current_file=_FileIdentity(metadata.st_dev, metadata.st_ino))
+    aliases = _rename_aliases(tables, evidence.renames)
     return _IndexEvidence(
-        frozenset(index for index in evidence.indexes if _same_relation(index.table, table)), evidence.complete
+        frozenset(index for index in evidence.indexes if any(_same_relation(index.table, alias) for alias in aliases)),
+        evidence.complete,
     )
 
 
@@ -456,6 +502,10 @@ class RequireFkIndex(Rule):
             "General predicate implication, migration-time index drops, and runtime index validity are outside the analysis.",
             "Unicode escape identifiers (U&) and server-side identifier truncation are not resolved.",
             (
+                "Indexes may use a later name from ALTER TABLE ... RENAME TO outside dbmate down sections; SET SCHEMA, "
+                "column renames, and renames before the foreign key are not followed."
+            ),
+            (
                 "Sibling discovery classifies at most 12,000 directory entries, with one lookahead to detect exhaustion, "
                 "and parses at most 600 SQL candidates."
             ),
@@ -499,14 +549,18 @@ class RequireFkIndex(Rule):
         diags: list[Diagnostic] = []
         masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
         indexed_cols_by_table = _collect_indexes(source)
+        renames = _table_renames(source)
         is_dump = is_dump_file(source, path)
 
         for char_offset, stmt in _segments(masked, _STATEMENT_DELIMITER):
             if "REFERENCES" in stmt.upper() and (table_match := TABLE_SCOPE_PATTERN.search(stmt)):
                 full_table = normalize_sql_identifier(table_match.group(1))
-                table = sql_relation_key(table_match.group(1))
-                table_indexes = self._local_table_indexes(indexed_cols_by_table, table)
-                siblings = _sibling_indexes(path, table)
+                tables = _rename_aliases(
+                    (sql_relation_key(table_match.group(1)),),
+                    (rename for rename in renames if rename.offset > char_offset),
+                )
+                table_indexes = self._local_table_indexes(indexed_cols_by_table, tables)
+                siblings = _sibling_indexes(path, *tables)
                 table_indexes.update(index.columns for index in siblings.indexes)
 
                 ctx = _StmtContext(path, masked, stmt, char_offset, full_table, table_match.end(), is_dump)
@@ -517,12 +571,12 @@ class RequireFkIndex(Rule):
 
     @staticmethod
     def _local_table_indexes(
-        indexed_cols_by_table: Mapping[_TableKey, set[tuple[str, ...]]], table: _TableKey
+        indexed_cols_by_table: Mapping[_TableKey, set[tuple[str, ...]]], tables: tuple[_TableKey, ...]
     ) -> set[tuple[str, ...]]:
         return {
             columns
             for indexed_table, indexes in indexed_cols_by_table.items()
-            if _same_relation(indexed_table, table)
+            if any(_same_relation(indexed_table, table) for table in tables)
             for columns in indexes
         }
 
