@@ -208,3 +208,205 @@ def test_fake_uvx_receives_arguments_and_owns_exit_status(tmp_path: Path, fake_u
     assert f"cwd={nested}" in completed.stdout
     assert "--from code-standards==9.8.7 code-standards" in completed.stdout
     assert f"--root {repo} check" in completed.stdout
+
+
+_FAKE_UV_SCRIPT = """\
+import os, pathlib, sys
+log = pathlib.Path(os.environ["FAKE_UV_LOG"])
+with log.open("a", encoding="utf-8") as handle:
+    handle.write(" ".join(sys.argv[1:]) + "\\n")
+if os.environ.get("FAKE_UV_FAIL") == "1":
+    raise SystemExit(1)
+if sys.argv[1] == "venv":
+    env_dir = pathlib.Path(sys.argv[-1])
+    (env_dir / "bin").mkdir(parents=True, exist_ok=True)
+    py = env_dir / "bin" / "python"
+    py.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+    py.chmod(0o755)
+elif sys.argv[1] == "pip" and sys.argv[2] == "install":
+    py_path = pathlib.Path(sys.argv[sys.argv.index("--python") + 1])
+    env_dir = py_path.parent.parent
+    version = sys.argv[-1].split("==", 1)[1]
+    dist = env_dir / "lib" / "python3.15" / "site-packages" / f"code_standards-{version}.dist-info"
+    dist.mkdir(parents=True, exist_ok=True)
+    (dist / "METADATA").write_text(f"Name: code-standards\\nVersion: {version}\\n", encoding="utf-8")
+    exe = env_dir / "bin" / "code-standards"
+    exe.write_text(
+        f"#!/bin/sh\\nprintf 'cached=%s path0=%s args=%s\\\\n' {version!r} \\"${{PATH%%:*}}\\" \\"$*\\"\\nexit 11\\n",
+        encoding="utf-8",
+    )
+    exe.chmod(0o755)
+"""
+
+
+def _install_fake_uv_toolchain(tools_dir: Path) -> None:
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    uv = tools_dir / "uv"
+    uv.write_text(f"#!{sys.executable}\n{_FAKE_UV_SCRIPT}", encoding="utf-8")
+    uv.chmod(0o755)
+    uvx = tools_dir / "uvx"
+    uvx.write_text("#!/bin/sh\nprintf 'uvx_fallback=%s\\n' \"$*\"\nexit 13\n", encoding="utf-8")
+    uvx.chmod(0o755)
+
+
+def _run_bootstrap(
+    cwd: Path,
+    *,
+    tools_dir: Path,
+    cache_home: Path,
+    state_dir: Path,
+    uv_log: Path,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    environment = os.environ.copy()  # ruff: ignore[banned-api] -- preserve test runner Python path.
+    environment["PATH"] = f"{tools_dir}{os.pathsep}{environment['PATH']}"
+    environment["XDG_CACHE_HOME"] = str(cache_home)
+    environment["SARJ_LOCAL_CHECK_STATE_DIR"] = str(state_dir)
+    environment["FAKE_UV_LOG"] = str(uv_log)
+    if extra_env:
+        environment.update(extra_env)
+    return subprocess.run(
+        [sys.executable, "-c", "import sarj_standards_bootstrap as b; raise SystemExit(b.main(['check', '--staged']))"],
+        cwd=cwd,
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_cold_cache_provisions_once_and_warm_cache_skips_uv_and_uvx(tmp_path: Path) -> None:
+    repo, tools = tmp_path / "repo", tmp_path / "tools"
+    _manifest(repo, bundle="9.8.7")
+    _install_fake_uv_toolchain(tools)
+    cache_home, state_dir, uv_log = tmp_path / "cache", tmp_path / "state", tmp_path / "uv.log"
+
+    cold = _run_bootstrap(repo, tools_dir=tools, cache_home=cache_home, state_dir=state_dir, uv_log=uv_log)
+    cold_uv_calls = uv_log.read_text(encoding="utf-8").splitlines()
+    warm = _run_bootstrap(
+        repo, tools_dir=tools, cache_home=cache_home, state_dir=state_dir, uv_log=uv_log, extra_env={"UV_OFFLINE": "1"}
+    )
+
+    assert (cold.returncode, warm.returncode) == (11, 11)
+    assert "cached=9.8.7 " in cold.stdout
+    assert f"cached=9.8.7 path0={cache_home / 'sarj' / 'standards-envs'}" in warm.stdout
+    assert f"--root {repo} check --staged" in warm.stdout
+    assert len(cold_uv_calls) == len(uv_log.read_text(encoding="utf-8").splitlines()) == 2
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_cache_isolates_bundle_version_and_index_policy(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _manifest(repo, bundle="9.8.7")
+    tools = tmp_path / "tools"
+    _install_fake_uv_toolchain(tools)
+    cache_home, state_dir, uv_log = tmp_path / "cache", tmp_path / "state", tmp_path / "uv.log"
+
+    first = _run_bootstrap(repo, tools_dir=tools, cache_home=cache_home, state_dir=state_dir, uv_log=uv_log)
+    mirror = _run_bootstrap(
+        repo,
+        tools_dir=tools,
+        cache_home=cache_home,
+        state_dir=state_dir,
+        uv_log=uv_log,
+        extra_env={"UV_INDEX_URL": "https://mirror.example/simple"},
+    )
+    _manifest(repo, bundle="9.8.8")
+    bumped = _run_bootstrap(repo, tools_dir=tools, cache_home=cache_home, state_dir=state_dir, uv_log=uv_log)
+
+    assert first.returncode == 11
+    assert mirror.returncode == 11
+    assert bumped.returncode == 11
+    assert "cached=9.8.8 " in bumped.stdout
+    assert len(uv_log.read_text(encoding="utf-8").splitlines()) == 6
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_cache_reprovisions_when_dist_info_is_missing(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _manifest(repo, bundle="9.8.7")
+    tools = tmp_path / "tools"
+    _install_fake_uv_toolchain(tools)
+    cache_home, state_dir, uv_log = tmp_path / "cache", tmp_path / "state", tmp_path / "uv.log"
+
+    _run_bootstrap(repo, tools_dir=tools, cache_home=cache_home, state_dir=state_dir, uv_log=uv_log)
+    metadata = next((cache_home / "sarj" / "standards-envs").rglob("METADATA"))
+    metadata.unlink()
+    rebuilt = _run_bootstrap(repo, tools_dir=tools, cache_home=cache_home, state_dir=state_dir, uv_log=uv_log)
+
+    assert rebuilt.returncode == 11
+    assert len(uv_log.read_text(encoding="utf-8").splitlines()) == 4
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_uv_no_cache_bypasses_persistent_env_and_uses_uvx(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _manifest(repo, bundle="9.8.7")
+    tools = tmp_path / "tools"
+    _install_fake_uv_toolchain(tools)
+    cache_home, state_dir, uv_log = tmp_path / "cache", tmp_path / "state", tmp_path / "uv.log"
+
+    completed = _run_bootstrap(
+        repo,
+        tools_dir=tools,
+        cache_home=cache_home,
+        state_dir=state_dir,
+        uv_log=uv_log,
+        extra_env={"UV_NO_CACHE": "1"},
+    )
+
+    assert completed.returncode == 13
+    assert "uvx_fallback=" in completed.stdout
+    assert not uv_log.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_provision_failure_cleans_partial_env_and_falls_back_to_uvx(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _manifest(repo, bundle="9.8.7")
+    tools = tmp_path / "tools"
+    _install_fake_uv_toolchain(tools)
+    cache_home, state_dir, uv_log = tmp_path / "cache", tmp_path / "state", tmp_path / "uv.log"
+
+    completed = _run_bootstrap(
+        repo,
+        tools_dir=tools,
+        cache_home=cache_home,
+        state_dir=state_dir,
+        uv_log=uv_log,
+        extra_env={"FAKE_UV_FAIL": "1"},
+    )
+
+    assert completed.returncode == 13
+    assert "uvx_fallback=" in completed.stdout
+    assert not [entry for entry in (cache_home / "sarj" / "standards-envs").glob("v1-*") if entry.is_dir()]
+
+
+def _seed_stale_envs(cache_root: Path, count: int) -> None:
+    stale_time = 1000.0
+    for idx in range(count):
+        entry = cache_root / f"v1-9.0.{idx}-py3.15.2-linux-x86_64-000000000000"
+        entry.mkdir()
+        stamp = entry / ".sarj-ready.json"
+        stamp.write_text("{}", encoding="utf-8")
+        os.utime(stamp, (stale_time + idx, stale_time + idx))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_prune_old_envs_removes_only_stale_entries_beyond_budget(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _manifest(repo, bundle="9.8.7")
+    tools = tmp_path / "tools"
+    _install_fake_uv_toolchain(tools)
+    cache_home, state_dir, uv_log = tmp_path / "cache", tmp_path / "state", tmp_path / "uv.log"
+    envs_root = cache_home / "sarj" / "standards-envs"
+    envs_root.mkdir(parents=True)
+    _seed_stale_envs(envs_root, 5)
+
+    completed = _run_bootstrap(repo, tools_dir=tools, cache_home=cache_home, state_dir=state_dir, uv_log=uv_log)
+
+    remaining = sorted(entry.name for entry in envs_root.iterdir() if entry.is_dir())
+    assert completed.returncode == 11
+    assert "v1-9.0.0-py3.15.2-linux-x86_64-000000000000" not in remaining
+    assert len(remaining) == 4

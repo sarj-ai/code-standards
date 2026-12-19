@@ -259,12 +259,17 @@ def analyze(
         return AnalysisReport(root, Completion.FAILED, Conclusion.INCONCLUSIVE, (tool,))
 
     sources = SourceCatalog() if revision is None else _RevisionSources(revision)
-    iac_contracts = _iac_contracts(root, staged=staged) if use_guard_contracts else _NoGuardContracts()
+    iac_contracts = _iac_contracts(root, staged=staged, enabled=use_guard_contracts and revision is None)
     reports = tuple(
         report
         for report in (
             iac_contracts.report,
-            _iac_outputs_report(root, staged=staged, rule_ids=_selected_ids(rule_selection, RuleEngine.IAC)),
+            _iac_outputs_report(
+                root,
+                staged=staged,
+                rule_ids=_selected_ids(rule_selection, RuleEngine.IAC),
+                revision_only=revision is not None,
+            ),
             _native_report(
                 "sarj-python-lint",
                 "sarj_python_lint",
@@ -1021,7 +1026,9 @@ class _GuardContractsFailed:
 type _PreparedIAC = _NoGuardContracts | _GuardContractsReady | _GuardContractsFailed
 
 
-def _iac_contracts(root: Path, *, staged: bool) -> _PreparedIAC:
+def _iac_contracts(root: Path, *, staged: bool, enabled: bool = True) -> _PreparedIAC:
+    if not enabled:
+        return _NoGuardContracts()
     from .iac_guard_contracts import CoreIAC  # ruff: ignore[import-outside-top-level] -- load the IaC contract adapter only during native analysis.
 
     try:
@@ -1032,8 +1039,10 @@ def _iac_contracts(root: Path, *, staged: bool) -> _PreparedIAC:
         return _GuardContractsFailed(issue)
 
 
-def _iac_outputs_report(root: Path, *, staged: bool, rule_ids: frozenset[str] | None) -> ToolReport | None:
-    if rule_ids is not None and _IAC_PROJECT_RULES.isdisjoint(rule_ids):
+def _iac_outputs_report(
+    root: Path, *, staged: bool, rule_ids: frozenset[str] | None, revision_only: bool = False
+) -> ToolReport | None:
+    if revision_only or (rule_ids is not None and _IAC_PROJECT_RULES.isdisjoint(rule_ids)):
         return None
     try:
         return _iac_project_report(
@@ -1052,10 +1061,6 @@ def _iac_file_rules(rule_ids: frozenset[str] | None) -> frozenset[str] | None:
 
 
 def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], required: bool) -> ToolReport | None:
-    from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput  # ruff: ignore[import-outside-top-level] -- selected complete-project assignment analysis.
-    from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- selected complete-project input analysis.
-    from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs  # ruff: ignore[import-outside-top-level] -- selected complete-project semantic analysis.
-
     from .iac_module_outputs import selected_sources  # ruff: ignore[import-outside-top-level] -- snapshot acquisition runs only when this rule is selected.
 
     selected = selected_sources(root, staged=staged)
@@ -1064,6 +1069,12 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
             message = "This rule requires the complete Git HEAD or staged index of the selected repository root"
             raise ValueError(message)
         return None
+    if not selected.sources and not selected.contracts:
+        return ToolReport(_IAC_OUTPUTS_TOOL, Completion.COMPLETE, file_count=0)
+    from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput  # ruff: ignore[import-outside-top-level] -- selected complete-project assignment analysis.
+    from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- selected complete-project input analysis.
+    from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs  # ruff: ignore[import-outside-top-level] -- selected complete-project semantic analysis.
+
     source_text = selected.sources
     findings = _iac_consumer_findings(root, selected, rule_ids)
     native = list(findings.native)
