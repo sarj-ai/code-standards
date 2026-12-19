@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 import json
 import os
 import select
@@ -595,3 +596,283 @@ def test_shared_capacity_file_overrides_the_host_default(tmp_path: Path, environ
     options = {key: value for key, value in environment.items() if key != "SARJ_LOCAL_CHECK_JOBS"}
     with check_slot(options):
         assert options["SARJ_LOCAL_CHECK_JOBS"] == "3"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _PsiSample:
+    cpu10: float = 1.0
+    cpu60: float = 2.0
+    io10: float = 0.5
+    io60: float = 1.0
+    mem10: float = 0.1
+    mem60: float = 0.2
+
+
+def _write_psi(psi_dir: Path, sample: _PsiSample = _PsiSample()) -> None:
+    psi_dir.mkdir(parents=True, exist_ok=True)
+    (psi_dir / "cpu").write_text(
+        f"some avg10={sample.cpu10:.2f} avg60={sample.cpu60:.2f} avg300=1.00 total=0\n", encoding="utf-8"
+    )
+    (psi_dir / "io").write_text(
+        f"full avg10={sample.io10:.2f} avg60={sample.io60:.2f} avg300=1.00 total=0\n", encoding="utf-8"
+    )
+    (psi_dir / "memory").write_text(
+        f"full avg10={sample.mem10:.2f} avg60={sample.mem60:.2f} avg300=1.00 total=0\n", encoding="utf-8"
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _BurstFixture:
+    state: Path
+    psi: Path
+
+
+def _setup_burst_fixture(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    burst_slots: int = 1,
+    sample: _PsiSample = _PsiSample(),
+    available_gib: int = 16,
+) -> _BurstFixture:
+    state, psi = tmp_path / "state", tmp_path / "psi"
+    state.mkdir()
+    _write_psi(psi, sample)
+    (state / "capacity.json").write_text(json.dumps({"slots": 1, "burst_slots": burst_slots}), encoding="utf-8")
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Point Linux PSI probes at a private fixture directory.
+        admission, "PRESSURE_DIRECTORY", psi
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Control available memory for deterministic burst gating.
+        admission, "_available_memory_bytes", lambda: available_gib * 1024**3
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Isolate burst admission from hook fast-lane detection.
+        admission, "_hook_job", lambda: False
+    )
+    return _BurstFixture(state=state, psi=psi)
+
+
+def test_hook_job_uses_fast_slot_while_non_hook_waits(
+    tmp_path: Path, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "capacity.json").write_text('{"slots": 1, "fast_slots": 1}', encoding="utf-8")
+    with (state / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Simulate a git commit hook ancestor without spawning git.
+            admission, "_hook_job", lambda: True
+        )
+        hook_env = {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}
+        with check_slot(hook_env):
+            lease = admission.JSON_PARSER(hook_env["SARJ_LOCAL_CHECK_LEASE"])
+            assert isinstance(lease, dict)
+            assert lease["path"] == str(state / "fast-slot-0.lock")
+        monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Verify non-hook callers cannot consume fast slots.
+            admission, "_hook_job", lambda: False
+        )
+        with (
+            pytest.raises(TimeoutError, match="within 0s"),
+            check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+        ):
+            pytest.fail("Non-hook job must not claim a fast slot")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
+def test_burst_slot_admits_on_headroom_and_respects_settle_cooldown(
+    tmp_path: Path, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = _setup_burst_fixture(tmp_path, monkeypatch, burst_slots=2)
+    with (fixture.state / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        first_env = {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}
+        with check_slot(first_env):
+            lease = admission.JSON_PARSER(first_env["SARJ_LOCAL_CHECK_LEASE"])
+            assert isinstance(lease, dict)
+            assert lease["path"] == str(fixture.state / "burst-slot-0.lock")
+            with (
+                pytest.raises(TimeoutError, match="within 0s"),
+                check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+            ):
+                pytest.fail("Settle cooldown must block immediate second burst admission")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
+@pytest.mark.parametrize(
+    ("sample", "available_gib"),
+    [
+        (_PsiSample(cpu10=10.0, cpu60=25.0), 16),
+        (_PsiSample(cpu10=35.0, cpu60=10.0), 16),
+        (_PsiSample(io10=5.0, io60=10.0), 16),
+        (_PsiSample(io10=15.0, io60=2.0), 16),
+        (_PsiSample(mem10=2.0, mem60=5.0), 16),
+        (_PsiSample(mem10=10.0, mem60=1.0), 16),
+        (_PsiSample(), 3),
+    ],
+)
+def test_burst_refuses_when_pressure_or_memory_exceeds_bounds(
+    tmp_path: Path,
+    environment: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    sample: _PsiSample,
+    available_gib: int,
+) -> None:
+    fixture = _setup_burst_fixture(tmp_path, monkeypatch, sample=sample, available_gib=available_gib)
+    with (fixture.state / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        with (
+            pytest.raises(TimeoutError, match="within 0s"),
+            check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+        ):
+            pytest.fail("Burst admission must refuse when pressure or memory exceeds bounds")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
+@pytest.mark.parametrize(
+    "corrupted",
+    [
+        pytest.param(b"some 1.0 1.0 total=0\n", id="missing-prefix"),
+        pytest.param(b"some avg10=nan avg60=1.0 total=0\n", id="nan-value"),
+        pytest.param(b"some avg10=-1.0 avg60=1.0 total=0\n", id="negative-value"),
+        pytest.param(b"\xff\xfeinvalid", id="non-utf8"),
+    ],
+)
+def test_burst_fails_closed_on_malformed_psi(
+    tmp_path: Path,
+    environment: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    corrupted: bytes,
+) -> None:
+    fixture = _setup_burst_fixture(tmp_path, monkeypatch)
+    (fixture.psi / "cpu").write_bytes(corrupted)
+    with (fixture.state / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        with (
+            pytest.raises(TimeoutError, match="within 0s"),
+            check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+        ):
+            pytest.fail("Burst admission must fail closed on malformed PSI")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
+def test_burst_fails_closed_on_missing_psi(
+    tmp_path: Path, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = _setup_burst_fixture(tmp_path, monkeypatch)
+    (fixture.psi / "cpu").unlink()
+    with (fixture.state / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        with (
+            pytest.raises(TimeoutError, match="within 0s"),
+            check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+        ):
+            pytest.fail("Burst admission must fail closed on missing PSI")
+
+
+def test_light_slots_and_waiters_do_not_block_heavy_admission(tmp_path: Path, environment: dict[str, str]) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    with (
+        (state / "slot-light-0.lock").open("a+", encoding="utf-8") as light_slot,
+        (state / "wait-00000000000000000001-light-deadbeef.lock").open("a+", encoding="utf-8") as light_waiter,
+    ):
+        fcntl.flock(light_slot, fcntl.LOCK_EX)
+        fcntl.flock(light_waiter, fcntl.LOCK_EX)
+        options = {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}
+        with check_slot(options):
+            lease = admission.JSON_PARSER(options["SARJ_LOCAL_CHECK_LEASE"])
+            assert isinstance(lease, dict)
+            assert lease["path"] == str(state / "slot-0.lock")
+
+
+@pytest.mark.parametrize("slot_name", ["fast-slot-0.lock", "burst-slot-0.lock"])
+def test_inherited_lease_accepts_fast_and_burst_slots(
+    tmp_path: Path, environment: dict[str, str], slot_name: str
+) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    slot = state / slot_name
+    marker = json.dumps({"path": str(slot), "pid": os.getppid(), "token": "tok"})
+    with slot.open("w+", encoding="utf-8") as held, (state / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        held.write(marker)
+        held.flush()
+        fcntl.flock(held, fcntl.LOCK_EX)
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        with check_slot({**environment, "SARJ_LOCAL_CHECK_LEASE": marker, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}):
+            pass
+
+
+def test_inherited_lease_rejects_light_slot(tmp_path: Path, environment: dict[str, str]) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    light = state / "slot-light-0.lock"
+    marker = json.dumps({"path": str(light), "pid": os.getppid(), "token": "tok"})
+    with light.open("w+", encoding="utf-8") as held, (state / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        held.write(marker)
+        held.flush()
+        fcntl.flock(held, fcntl.LOCK_EX)
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        with (
+            pytest.raises(TimeoutError, match="within 0s"),
+            check_slot({**environment, "SARJ_LOCAL_CHECK_LEASE": marker, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+        ):
+            pytest.fail("Light slot lease must not be reused as a heavy lease")
+
+
+@pytest.mark.parametrize(
+    ("key", "bad_value"),
+    [
+        ("fast_slots", True),
+        ("fast_slots", -1),
+        ("fast_slots", 65),
+        ("burst_slots", True),
+        ("burst_slots", -1),
+        ("burst_slots", "2"),
+    ],
+)
+def test_invalid_extra_capacity_fails_even_when_regular_slot_is_free(
+    tmp_path: Path, environment: dict[str, str], key: str, bad_value: object
+) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "capacity.json").write_text(json.dumps({"slots": 1, key: bad_value}), encoding="utf-8")
+    with (
+        pytest.raises(ValueError, match=f"capacity\\.json {key}"),
+        check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+    ):
+        pytest.fail("Invalid extra slot configuration must fail immediately")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
+def test_burst_slot_respects_fifo_queue_order(
+    tmp_path: Path, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = _setup_burst_fixture(tmp_path, monkeypatch, burst_slots=1)
+    with (
+        (fixture.state / "slot-0.lock").open("a+", encoding="utf-8") as occupied,
+        (fixture.state / "wait-00000000000000000001-deadbeef.lock").open("a+", encoding="utf-8") as ahead,
+    ):
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        fcntl.flock(ahead, fcntl.LOCK_EX)
+        with (
+            pytest.raises(TimeoutError, match="within 0s"),
+            check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+        ):
+            pytest.fail("Queued waiter behind an earlier heavy waiter must not burst ahead of FIFO")
+
+
+def test_non_linux_disables_fast_hook_and_burst_headroom(
+    tmp_path: Path, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "capacity.json").write_text('{"slots": 1, "fast_slots": 1, "burst_slots": 1}', encoding="utf-8")
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Exercise non-Linux fail-closed guard on a Linux test runner.
+        sys, "platform", "darwin"
+    )
+    with (state / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        with (
+            pytest.raises(TimeoutError, match="within 0s"),
+            check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+        ):
+            pytest.fail("Non-Linux host must fail closed to regular slots")
