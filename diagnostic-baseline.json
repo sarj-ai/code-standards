@@ -1855,34 +1855,6 @@
       "count": 1
     },
     {
-      "fingerprint": "0fc0a89f1dc6a0817a08a124586c27ae07149c8475204f6dd68e4c818b4ba4e9",
-      "source": "sarj-python-lint",
-      "ruleId": "no-erased-enum-argument",
-      "path": "packages/standards/src/sarj_standards/cli/main.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "25bc8ee71ebb393d49a0a7ea495216ce20b53c1f0d38b31b624de3d0bc954a9a",
-      "source": "sarj-python-lint",
-      "ruleId": "no-erased-enum-argument",
-      "path": "packages/standards/src/sarj_standards/cli/main.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "308ba67803ba1050db9568c352f269be56d1929ecf5f213531d33d5932878bc5",
-      "source": "sarj-python-lint",
-      "ruleId": "no-erased-enum-argument",
-      "path": "packages/standards/src/sarj_standards/cli/main.py",
-      "count": 2
-    },
-    {
-      "fingerprint": "4a2f2317debc358241ff205a366fd65b125604e9563288b502cf0602bb344c26",
-      "source": "sarj-python-lint",
-      "ruleId": "no-erased-enum-argument",
-      "path": "packages/standards/src/sarj_standards/cli/main.py",
-      "count": 1
-    },
-    {
       "fingerprint": "d4aac6171b484e63bd0bffd11c97c95f729123557950ac7987499d20a1142ecf",
       "source": "sarj-python-lint",
       "ruleId": "no-formatted-error-return",
@@ -2671,34 +2643,6 @@
       "source": "sarj-python-lint",
       "ruleId": "no-logical-or-fallback",
       "path": "packages/standards/src/sarj_standards/libs/linting/repo_standards.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "2e9fe8c968b35133a606c2f54d0a657963f8bf58d9ca9e86944d753bf708c8fc",
-      "source": "sarj-python-lint",
-      "ruleId": "no-mutable-field-on-frozen-model",
-      "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "71d56a483e46f1d6d4dae65fcd9bf604766ae32ef79fd94c97c37354c6ffeeac",
-      "source": "sarj-python-lint",
-      "ruleId": "no-mutable-field-on-frozen-model",
-      "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "bb41157e5306df1637b2b68f08c9e0da8b70b18c12fcb114ae1179f6367283d5",
-      "source": "sarj-python-lint",
-      "ruleId": "no-mutable-field-on-frozen-model",
-      "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "e22fce768560869996f72064c136dc89f7273def0aa801f0f6cefdb527766431",
-      "source": "sarj-python-lint",
-      "ruleId": "no-mutable-field-on-frozen-model",
-      "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
       "count": 1
     },
     {
@@ -6622,35 +6566,7 @@
       "count": 3
     },
     {
-      "fingerprint": "3bfa20155bbefa26ff06094946cc5777723d8e78cd238c7f1ab1e5be39334dbd",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-read-only-container-parameter",
-      "path": "packages/python/src/sarj_python_lint/rules/no_broad_keyword_capture.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "d230b5a7352a75aec9e3a7df9e6aba3e9eda3eab54e6aad7b3850eb215751bee",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-read-only-container-parameter",
-      "path": "packages/python/src/sarj_python_lint/rules/no_broad_keyword_capture.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "edacb52b7d40f0f94d1b34bef56c22f4453f359eeeba520f1544c3959ea1a35d",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-read-only-container-parameter",
-      "path": "packages/python/src/sarj_python_lint/rules/no_type_checking_only_model_annotation.py",
-      "count": 1
-    },
-    {
       "fingerprint": "5ca470ed3fcd659f59d88cb6a9a6e48f586c725a93cd701e6f73c9ca5daa472e",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-read-only-container-parameter",
-      "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "d742e8b40d8b832dd4f5ee92be216d3bdb974e4c0234993d6fae38960cff27c6",
       "source": "sarj-python-lint",
       "ruleId": "prefer-read-only-container-parameter",
       "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",

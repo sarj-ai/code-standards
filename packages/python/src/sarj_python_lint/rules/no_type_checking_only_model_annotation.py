@@ -64,7 +64,9 @@ _BAD = (
     "class Invoice(BaseModel):\n"
     "    total: Decimal\n"
 )
-_FIXED = "from pydantic import BaseModel\n\nfrom decimal import Decimal\n\n\nclass Invoice(BaseModel):\n    total: Decimal\n"
+_FIXED = (
+    "from pydantic import BaseModel\n\nfrom decimal import Decimal\n\n\nclass Invoice(BaseModel):\n    total: Decimal\n"
+)
 _GOOD = "from decimal import Decimal\nfrom pydantic import BaseModel\nclass Invoice(BaseModel):\n    total: Decimal\n"
 
 
@@ -280,7 +282,7 @@ def _nested_blocks(statement: ast.If | ast.Try | ast.With) -> Iterator[ast.stmt]
             return
 
 
-def _import_names(statements: list[ast.stmt]) -> Iterator[str]:
+def _import_names(statements: Sequence[ast.stmt]) -> Iterator[str]:
     for statement in statements:
         if isinstance(statement, ast.Import | ast.ImportFrom):
             for alias in statement.names:

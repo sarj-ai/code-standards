@@ -122,7 +122,7 @@ class _Args:
     include_text: Path | None = None
     rules_cmd: str = ""
     repeats: int = 5
-    rule_category: str = ""
+    rule_category: _RuleCategoryChoice | None = None
     rule_summary: str = ""
     apply_rule: bool = False
     reference_cmd: str = ""
@@ -139,7 +139,7 @@ class _Args:
     offline: bool = False
     target_version: str | None = None
     release_cmd: str = ""
-    release_mode: str = ""
+    release_mode: _TypescriptReleaseMode | None = None
     tag: str = ""
     lockfile: Path | None = None
     minimum_age: timedelta | None = None
@@ -155,7 +155,7 @@ class _Args:
     before: str = ""
     after: str = ""
     github_output: Path | None = None
-    release_target: str = ""
+    release_target: _ReleaseTargetChoice | None = None
     release_targets: list[str] = field(default_factory=list)
     wheels: list[Path] = field(default_factory=list)
     hooks: manifest.HookManager | None = None
@@ -163,7 +163,7 @@ class _Args:
     catalog_cmd: str = ""
     typescript_built: bool = False
     exclude_cmd: str = ""
-    exclude_kind: str = ""
+    exclude_kind: _ExcludeKind | None = None
     value: str = ""
     staged: bool = False
     fix: bool = False
@@ -2714,7 +2714,7 @@ def cmd_exclude(args: _Args) -> int:
             print(f"rule  {value}")
         return 0
 
-    kind: exclusions.ExclusionKind = "path" if args.exclude_kind == "path" else "rule"
+    kind: exclusions.ExclusionKind = "path" if args.exclude_kind is _ExcludeKind.PATH else "rule"
     result = (
         exclusions.add(root, kind, args.value)
         if args.exclude_cmd == "add"
@@ -4034,7 +4034,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 dest=_command_root(ctx),
                 cmd="exclude",
                 exclude_cmd="add",
-                exclude_kind=exclude_kind.value,
+                exclude_kind=exclude_kind,
                 value=value,
             )
         )
@@ -4051,7 +4051,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 dest=_command_root(ctx),
                 cmd="exclude",
                 exclude_cmd="remove",
-                exclude_kind=exclude_kind.value,
+                exclude_kind=exclude_kind,
                 value=value,
             )
         )
@@ -4291,7 +4291,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 cmd="maintain",
                 repo_cmd="release",
                 release_cmd="typescript",
-                release_mode=release_mode.value,
+                release_mode=release_mode,
                 output=output if output is not None else None,
             )
         )
@@ -4362,7 +4362,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 cmd="maintain",
                 repo_cmd="release",
                 release_cmd="publish",
-                release_target=release_target.value,
+                release_target=release_target,
             )
         )
 
@@ -4531,7 +4531,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 repo_cmd="rules",
                 rules_cmd="new",
                 selector=selector,
-                rule_category=rule_category.value,
+                rule_category=rule_category,
                 rule_summary=rule_summary,
                 apply_rule=apply_rule,
             )
@@ -5102,14 +5102,10 @@ def _run_repo_release_lock_age(args: _Args, root: Path, lockfile: Path) -> int:
 def _run_repo_release_typescript(args: _Args, root: Path) -> int:
     from sarj_standards.libs import release  # ruff: ignore[import-outside-top-level] -- lazy route
 
-    mode = args.release_mode
-    match mode:
-        case "check" | "pack" | "publish":
-            release_mode = mode
-        case _:
-            return 2
+    if args.release_mode is None:
+        return 2
     artifact = release.run_typescript_release(
-        release_mode,
+        args.release_mode.value,
         root / "packages" / "typescript",
         destination=args.output,
     )
@@ -5121,13 +5117,9 @@ def _run_repo_release_typescript(args: _Args, root: Path) -> int:
 def _run_repo_release_publish(args: _Args, root: Path) -> int:
     from sarj_standards.libs import release  # ruff: ignore[import-outside-top-level] -- lazy route
 
-    target = args.release_target
-    match target:
-        case "typescript" | "bootstrap" | "contracts" | "python" | "sql" | "iac" | "standards" | "tsconfig":
-            publish_target = target
-        case _:
-            return 2
-    release.publish_target(root, publish_target)
+    if args.release_target is None:
+        return 2
+    release.publish_target(root, args.release_target.value)
     return 0
 
 
@@ -5167,12 +5159,12 @@ def _run_repo_rules_changes(args: _Args) -> int:
 def _run_repo_rules_new(args: _Args) -> int:
     from sarj_standards.libs.repository import rule_authoring  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.repository only when this selected operation executes.
 
-    if args.selector is None:  # pragma: no cover - Typer requires the positional value
-        msg = "new requires a rule selector"
+    if args.selector is None or args.rule_category is None:  # pragma: no cover - Typer requires both values
+        msg = "new requires a rule selector and category"
         raise TypeError(msg)
     try:
         plan = rule_authoring.plan_new(
-            _resolve_dest(args.dest), args.selector, category=args.rule_category, summary=args.rule_summary
+            _resolve_dest(args.dest), args.selector, category=args.rule_category.value, summary=args.rule_summary
         )
         if args.apply_rule:
             rule_authoring.apply(plan, _resolve_dest(args.dest))
