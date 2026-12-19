@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from sarj_rule_contracts import RuleId
 
 from sarj_python_lint.rule_metadata import RuleDescriptor
@@ -7,6 +5,24 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
+    RuleDescriptor(
+        rule_id=RuleId("no-base-http-middleware"),
+        module="sarj_python_lint.rules.no_base_http_middleware",
+        class_name="NoBaseHttpMiddleware",
+        code="SARJ763",
+        description="Write Starlette and FastAPI middleware as pure ASGI classes, not BaseHTTPMiddleware.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("prefer-async-dependency-method"),
+        module="sarj_python_lint.rules.prefer_async_dependency_method",
+        class_name="PreferAsyncDependencyMethod",
+        code="SARJ764",
+        description="Declare a FastAPI dependency method async when it does no blocking work.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
     RuleDescriptor(
         rule_id=RuleId("require-finite-timedelta-input"),
         module="sarj_python_lint.rules.require_finite_timedelta_input",

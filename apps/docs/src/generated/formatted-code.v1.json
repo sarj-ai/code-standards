@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "278432c548a1b1f9f87115a2dcf28a6cf7bca8d83a509fd15a185b2e00f4f391",
+  "catalogSha256": "eeca361dfb1a26a3ed7ebf0870166d4249b11ba427852d73e0767d88e749bc3c",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -20510,6 +20510,41 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-base-http-middleware": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/gate.py",
+              "source": "from starlette.middleware.base import BaseHTTPMiddleware\n\n\nclass Gate(BaseHTTPMiddleware):\n    async def dispatch(self, request, call_next):\n        return await call_next(request)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/gate.py",
+          "id": "base-http-subclass",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A gate written as BaseHTTPMiddleware"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/gate.py",
+              "source": "from starlette.types import ASGIApp, Receive, Scope, Send\n\n\nclass Gate:\n    def __init__(self, app: ASGIApp) -> None:\n        self.app = app\n\n    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:\n        await self.app(scope, receive, send)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/gate.py",
+          "id": "pure-asgi",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A pure ASGI gate"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-before-validator-input-mutation": {
       "examples": [
         {
@@ -30316,6 +30351,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A self join does not prove distinct model ownership"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-async-dependency-method": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter, Depends, HTTPException\n\n\nclass Routes:\n    def __init__(self, enabled: bool) -> None:\n        self.enabled = enabled\n\n    async def _require_enabled(self) -> None:\n        if not self.enabled:\n            raise HTTPException(404)\n\n    def build(self) -> APIRouter:\n        return APIRouter(dependencies=[Depends(self._require_enabled)])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "async-flag-gate",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The same gate runs on the event loop"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter, Depends, HTTPException\n\n\nclass Routes:\n    def __init__(self, enabled: bool) -> None:\n        self.enabled = enabled\n\n    def _require_enabled(self) -> None:\n        if not self.enabled:\n            raise HTTPException(404)\n\n    def build(self) -> APIRouter:\n        return APIRouter(dependencies=[Depends(self._require_enabled)])\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "sync-flag-gate",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A synchronous flag gate on a router"
         }
       ],
       "optionsSchemaSource": null

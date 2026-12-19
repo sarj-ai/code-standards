@@ -6287,6 +6287,18 @@
       "state": "pending",
       "evidence": "Flags files that import only useReducedMotion as a runtime value from motion/react, motion, or framer-motion, pulling the animation runtime into route bundles solely to read prefers-reduced-motion. Calibrated against sarj-ai/platform apps/web/src: 2/2 true positives (dashboard/period-selector.tsx, (playground)/voice-transcript.tsx) and 0 false positives across modules that also import motion/AnimatePresence or use type-only imports.",
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
+      "task": "rule-audit/python/no-base-http-middleware",
+      "family": "python",
+      "ruleId": "no-base-http-middleware",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-async-dependency-method",
+      "family": "python",
+      "ruleId": "prefer-async-dependency-method",
+      "state": "pending"
     }
   ]
 }
