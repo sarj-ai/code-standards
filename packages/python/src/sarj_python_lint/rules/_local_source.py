@@ -72,9 +72,6 @@ class LocalSourceFacts:
             return None
         return tuple(self._resolutions.items())
 
-    def resolutions(self) -> tuple[tuple[tuple[Path, str | None, int], Path | None], ...]:
-        return tuple(self._resolutions.items())
-
     def restore_resolutions(self, resolutions: tuple[tuple[tuple[Path, str | None, int], Path | None], ...]) -> None:
         self._resolutions = dict(resolutions)
 

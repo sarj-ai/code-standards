@@ -84,7 +84,6 @@ SKIP_DIR_NAMES = frozenset(
 
 _MAX_FILE_BYTES = 500_000
 FROZEN_HANDOFF_MIN_FILES = 64
-FROZEN_WARMUP_FILES = 64
 
 
 def _checked_size(path: Path, size: int) -> Path:
@@ -226,21 +225,15 @@ def _check_loaded_serial(
 ) -> list[Diagnostic]:
     diags: list[Diagnostic] = []
     pending = list(loaded.items())
-    handoff = warm = jobs > 1
+    handoff = jobs > 1
     for index, (p, source) in enumerate(pending):
         diags.extend(check_source(rules, p, source, session=session))
-        remaining = len(pending) - index - 1
-        if not handoff or remaining < FROZEN_HANDOFF_MIN_FILES:
+        if not handoff or len(pending) - index - 1 < FROZEN_HANDOFF_MIN_FILES:
             continue
         resolutions = session.local_source.saturated_resolutions()
-        handoff = resolutions is None
-        if handoff and warm:
-            resolutions = _warm_resolutions(
-                session, warmed=index + 1 >= FROZEN_WARMUP_FILES, workers=min(jobs, remaining)
-            )
-            warm = resolutions is None
         if resolutions is None:
             continue
+        handoff = False
         frozen = run_frozen(dict(pending[index + 1 :]), resolutions)
         if frozen is not None:
             diags.extend(frozen)
@@ -305,16 +298,6 @@ def _parallel_diagnostics(
     return check_parallel(
         [type(rule) for rule in rules], loaded, session.project, jobs=jobs, source_inputs=source_inputs, session=session
     )
-
-
-def _warm_resolutions(
-    session: AnalysisSession, *, warmed: bool, workers: int
-) -> tuple[tuple[tuple[Path, str | None, int], Path | None], ...] | None:
-    from sarj_python_lint._parallel import warm_handoff_fits  # ruff: ignore[import-outside-top-level] -- serial API users do not need multiprocessing.
-
-    if not warmed or not warm_handoff_fits(workers):
-        return None
-    return session.local_source.resolutions()
 
 
 def _frozen_diagnostics(

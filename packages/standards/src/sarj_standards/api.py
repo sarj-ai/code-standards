@@ -971,9 +971,9 @@ class _Speculation:
         process.start()
         sender.close()
         received: Future[object] = Future()
-        threading.Thread(target=_drain, args=(receiver, received), daemon=True).start()
         speculation = cls(blobs, process, received.result)
         weakref.finalize(speculation, process.terminate)
+        threading.Thread(target=_drain, args=(receiver, received), daemon=True).start()
         return speculation
 
     def take(self, blobs: Mapping[str, bytes]) -> AnalysisReport | None:

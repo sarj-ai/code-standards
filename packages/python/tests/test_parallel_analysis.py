@@ -361,72 +361,20 @@ def test_complete_project_snapshot_preserves_unselected_sources_and_module_ident
     ]
 
 
-_MIB = 1 << 20
-_LARGE_BUDGET = 64 << 10
-_TINY_BUDGET = 1
-_ONE_WORKER_BUDGET = 1200
-
-
-def _fake_memory(
-    monkeypatch: pytest.MonkeyPatch,
-    root: Path,
-    *,
-    available_mib: int,
-    limit_mib: int | None = None,
-    child: bytes | None = None,
-) -> Path:
-    proc, cgroup = root / "proc", root / "cgroup"
-    (proc / "self/task/1").mkdir(parents=True)
-    (proc / "self/status").write_text(f"Name:\tpython\nVmRSS:\t{100 << 10} kB\n")
-    (proc / "meminfo").write_text(f"MemTotal:\t{1 << 30} kB\nMemAvailable:\t{available_mib << 10} kB\n")
-    (proc / "self/cgroup").write_text("0::/runner.slice/job.scope\n")
-    (proc / "self/task/1/children").write_text("" if child is None else "4242 ")
-    if child is not None:
-        (proc / "4242").mkdir()
-        (proc / "4242/cmdline").write_bytes(child)
-    (cgroup / "runner.slice/job.scope").mkdir(parents=True)
-    (cgroup / "cgroup.controllers").write_text("cpu memory\n")
-    for directory in (cgroup / "runner.slice", cgroup / "runner.slice/job.scope"):
-        (directory / "cgroup.controllers").write_text("cpu memory\n")
-        (directory / "memory.max").write_text("max\n")
-        (directory / "memory.current").write_text(f"{_MIB}\n")
-    if limit_mib is not None:
-        (cgroup / "runner.slice/memory.max").write_text(f"{limit_mib * _MIB}\n")
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the engine reads /proc itself; tests must never read the host's memory.
-        parallel_engine, "_PROC", proc
+@pytest.mark.parametrize("count", [512, 513])
+@pytest.mark.parametrize("captured", [False, True])
+def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors_without_workers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, captured: bool
+) -> None:
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise the public registry lifecycle with native quota and failure rules.
+        engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts, _FileFailure.id: _FileFailure}
     )
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the engine reads the cgroup tree itself, alongside /proc.
-        parallel_engine, "_CGROUP", cgroup
-    )
-    return root
-
-
-def _record_pools(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    real = ProcessPoolExecutor
-    sizes: list[int] = []
-
-    def record(
-        *,
-        max_workers: int,
-        mp_context: BaseContext,
-        initializer: Callable[..., None],
-        initargs: tuple[object, ...],
-    ) -> ProcessPoolExecutor:
-        sizes.append(max_workers)
-        return real(max_workers=max_workers, mp_context=mp_context, initializer=initializer, initargs=initargs)
-
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe the real pool size; the pool still runs every worker.
-        parallel_engine, "ProcessPoolExecutor", record
-    )
-    return sizes
-
-
-def _write_large_analysis(tmp_path: Path, count: int, sources: SourceCatalog | None) -> list[Path]:
     (tmp_path / "pyproject.toml").write_text('[project]\nname="large-analysis"\nversion="0.1.0"\n')
     provider = tmp_path / "provider.py"
     provider.write_text("value = 1\n")
     paths = [tmp_path / f"file_{index:04}.py" for index in reversed(range(count - 1))]
     paths.append(tmp_path / "failure.py")
+    sources = SourceCatalog() if captured else None
     for path in paths:
         path.write_text("# resolutions\n# provider.py\n")
         if sources is not None:
@@ -434,23 +382,7 @@ def _write_large_analysis(tmp_path: Path, count: int, sources: SourceCatalog | N
             path.write_text("if broken ==\n")
     if sources is not None:
         sources.capture(provider)
-    return paths
 
-
-@pytest.mark.parametrize("count", [512, 513])
-@pytest.mark.parametrize("captured", [False, True])
-@pytest.mark.parametrize("available_mib", [_TINY_BUDGET, _ONE_WORKER_BUDGET, None])
-def test_large_analysis_without_memory_for_every_worker_stays_serial(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, captured: bool, available_mib: int | None
-) -> None:
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise the public registry lifecycle with native quota and failure rules.
-        engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts, _FileFailure.id: _FileFailure}
-    )
-    sources = SourceCatalog() if captured else None
-    paths = _write_large_analysis(tmp_path, count, sources)
-    memory = _fake_memory(monkeypatch, tmp_path / "memory", available_mib=available_mib or _LARGE_BUDGET)
-    if available_mib is None:
-        (memory / "proc/meminfo").unlink()
     expected = analyze([_RequestFacts.id], paths, sources=sources)
     assert [diagnostic.path for diagnostic in expected] == paths
 
@@ -475,88 +407,6 @@ def test_large_analysis_without_memory_for_every_worker_stays_serial(
         with pytest.raises(RuntimeError, match="fixture file failed"):
             analyze([_RequestFacts.id, _FileFailure.id], paths, jobs=jobs, sources=sources)
     assert {child.pid for child in multiprocessing.active_children()} == before
-
-
-@pytest.mark.parametrize("count", [512, 513])
-@pytest.mark.parametrize("captured", [False, True])
-def test_large_analysis_hands_off_after_warmup_with_serial_order_and_late_errors(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, captured: bool
-) -> None:
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise the public registry lifecycle with native resolution and failure rules.
-        engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts, _FileFailure.id: _FileFailure}
-    )
-    sources = SourceCatalog() if captured else None
-    paths = _write_large_analysis(tmp_path, count, sources)
-    _fake_memory(monkeypatch, tmp_path / "memory", available_mib=_LARGE_BUDGET)
-    expected = analyze([_RequestFacts.id], paths, sources=sources)
-    assert [diagnostic.path for diagnostic in expected] == paths
-    handoffs = _observe_frozen_handoffs(monkeypatch)
-    pools = _record_pools(monkeypatch)
-    before = {child.pid for child in multiprocessing.active_children()}
-    assert analyze([_RequestFacts.id], paths, jobs=2, sources=sources) == expected
-    assert (handoffs, pools) == ([True], [2])
-    for jobs in (1, 2):
-        with pytest.raises(RuntimeError, match="fixture file failed"):
-            analyze([_RequestFacts.id, _FileFailure.id], paths, jobs=jobs, sources=sources)
-    assert {child.pid for child in multiprocessing.active_children()} == before
-
-
-@pytest.mark.parametrize(
-    ("jobs", "child", "expected"),
-    [
-        pytest.param(3, None, [3], id="worker-budget-caps-pool"),
-        pytest.param(2, b"/usr/bin/tsgolint\0", [], id="external-analyzer-running"),
-        pytest.param(2, b"python\0-c\0from multiprocessing.resource_tracker import main;main(5)\0", [2], id="helper"),
-    ],
-)
-def test_warm_handoff_honors_worker_budget_and_running_analyzers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, jobs: int, child: bytes | None, expected: list[int]
-) -> None:
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the registry lookup is under test; injecting rules would bypass it.
-        engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts}
-    )
-    paths = _write_large_analysis(tmp_path, 512, None)
-    _fake_memory(monkeypatch, tmp_path / "memory", available_mib=_LARGE_BUDGET, child=child)
-    expected_diagnostics = analyze([_RequestFacts.id], paths)
-    pools = _record_pools(monkeypatch)
-    assert analyze([_RequestFacts.id], paths, jobs=jobs) == expected_diagnostics
-    assert pools == expected
-
-
-def test_saturated_handoff_keeps_base_workers_without_memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the registry lookup is under test; injecting rules would bypass it.
-        engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts}
-    )
-    paths = _write_saturating_analysis(tmp_path, ["# modules\n# provider.py\n"] * 511)
-    expected = analyze([_RequestFacts.id], paths)
-    handoffs = _observe_frozen_handoffs(monkeypatch)
-    pools = _record_pools(monkeypatch)
-    assert analyze([_RequestFacts.id], paths, jobs=3) == expected
-    assert (handoffs, pools) == ([True], [3])
-
-
-@pytest.mark.parametrize(
-    ("limit_mib", "missing", "expected"),
-    [
-        pytest.param(None, None, (100 * _MIB, 4096 * _MIB, False), id="unlimited-cgroup"),
-        pytest.param(2049, None, (100 * _MIB, 2048 * _MIB, False), id="cgroup-headroom"),
-        pytest.param(None, "proc/meminfo", None, id="unreadable-meminfo"),
-        pytest.param(None, "cgroup/runner.slice/memory.max", None, id="unreadable-cgroup"),
-        pytest.param(None, "proc/self/task/1/children", None, id="unreadable-children"),
-    ],
-)
-def test_memory_reading_uses_the_lower_headroom_and_refuses_unreadable_files(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    limit_mib: int | None,
-    missing: str | None,
-    expected: tuple[int, int, bool] | None,
-) -> None:
-    _fake_memory(monkeypatch, tmp_path, available_mib=4096, limit_mib=limit_mib)
-    if missing is not None:
-        (tmp_path / missing).unlink()
-    reading = parallel_engine.read_memory()
-    assert (None if reading is None else (reading.resident, reading.available, reading.external_processes)) == expected
 
 
 def _write_saturating_analysis(tmp_path: Path, later: list[str]) -> list[Path]:
