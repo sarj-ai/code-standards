@@ -88,7 +88,7 @@ class PreferMatchExceptionDispatch(Rule):
     id: str = "prefer-match-exception-dispatch"
     code: str = "SARJ453"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Prefer guarded match/case for refined exception type dispatch.",
         rationale=(
             "A long exception classifier that repeats isinstance checks and then refines one exception type hides "
@@ -105,7 +105,7 @@ class PreferMatchExceptionDispatch(Rule):
             "Only functions whose dispatch subject is a simple parameter annotated Exception or BaseException are checked.",
             "The classifier must contain at least three adjacent isinstance branches and an immediate return or raise fallback; one or more branches must contain two or more terminating refinement checks.",
             "Type operands must be unshadowed builtin or imported names ending in Error or Exception, including literal tuples and PEP 604 unions. Imported runtime groups with plural or unrelated names are excluded.",
-            "This is an advisory, not a safe automatic rewrite: imported bindings and custom instance checks cannot be proven from syntax, and guarded cases must preserve overlap and fallthrough.",
+            "No automatic rewrite is provided: imported bindings and custom instance checks cannot be proven from syntax, and guarded cases must preserve overlap and fallthrough.",
             "Generated files and projects proven to support Python before 3.10 are excluded.",
         ),
         examples={
@@ -410,7 +410,7 @@ def _diagnostic(path: Path, code: str, node: ast.If, subject: str) -> Diagnostic
         line=node.lineno,
         col=node.col_offset + 1,
         code=code,
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
         message=(
             f"Refined exception type dispatch on '{subject}' — consider guarded match/case while preserving "
             "subclass order, guard evaluation, and fallthrough."

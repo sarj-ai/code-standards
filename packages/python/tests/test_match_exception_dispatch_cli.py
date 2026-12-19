@@ -39,9 +39,9 @@ def category(error: BaseException):
         (_CLASSIFIER.format(suppression="  # sarj-noqa: SARJ080 — unrelated suppression"), 1),
         ("# @generated\n" + _CLASSIFIER.format(suppression=""), 0),
     ],
-    ids=("one-warning", "exact-suppression", "other-suppression", "generated"),
+    ids=("one-error", "exact-suppression", "other-suppression", "generated"),
 )
-def test_match_exception_dispatch_cli_is_advisory(
+def test_match_exception_dispatch_cli_reports_errors(
     tmp_path: Path,
     capsys: CaptureFixture[str],
     source: str,
@@ -52,7 +52,8 @@ def test_match_exception_dispatch_cli_is_advisory(
 
     result = main(["check", "--rule", "prefer-match-exception-dispatch", str(path)])
 
-    assert result == 0
+    assert result == (1 if expected_count else 0)
     output = capsys.readouterr()
     assert not output.err
-    assert output.out.count("SARJ453 warning:") == expected_count
+    assert output.out.count("SARJ453 ") == expected_count
+    assert "SARJ453 warning:" not in output.out
