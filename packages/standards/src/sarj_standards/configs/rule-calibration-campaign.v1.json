@@ -268,8 +268,9 @@
       "task": "rule-audit/typescript/prefer-group-by",
       "family": "typescript",
       "ruleId": "prefer-group-by",
-      "state": "pending",
-      "evidence": "Four fresh-Map findings over two consumer snapshots. All four were actionable and the standard key selector preserves the current group order."
+      "state": "complete",
+      "evidence": "Four fresh-Map findings over two consumer snapshots (4/4 actionable preserving group order), 0 remaining consumer baseline hits, and 0 code-standards dogfood findings on main.",
+      "outcome": "Promoted prefer-group-by from warning to error."
     },
     {
       "task": "rule-audit/python/no-duplicate-type-alias",
@@ -4519,9 +4520,9 @@
       "task": "rule-audit/typescript/no-one-sided-normalized-comparison",
       "family": "typescript",
       "ruleId": "no-one-sided-normalized-comparison",
-      "state": "pending",
-      "evidence": "A consumer corpus of 1,976 frontend files produced 2 hits in the first version, both false positives; two exemptions (comparing with the normalizer's own input, and with a ref's current value) brought it to 0 hits. The repository's own plugin source produced 6 false positives from names and constants in the first version, now 0. Fixtures cover bindings, optional and awaited calls, member operands and custom patterns.",
-      "outcome": "Ship at WARNING with no autofix. Precision beyond the exemptions rests on fixtures; JSON.stringify is not a normalizer unless configured."
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (1,976 frontend files) and code-standards dogfood re-run on main after calibration exemptions: 0 findings (0 false positives); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-one-sided-normalized-comparison from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-placeholder-analytics-id",
@@ -5286,7 +5287,9 @@
       "task": "rule-audit/typescript/no-inverted-type-predicate",
       "family": "typescript",
       "ruleId": "no-inverted-type-predicate",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration and code-standards dogfood re-run on main: 0 findings (0 false positives); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-inverted-type-predicate from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-renamed-default-import",
@@ -5298,7 +5301,9 @@
       "task": "rule-audit/typescript/prefer-strict-request-schema",
       "family": "typescript",
       "ruleId": "prefer-strict-request-schema",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration and code-standards dogfood re-run on main: 0 findings (0 false positives); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-strict-request-schema from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-copied-generated-enum",

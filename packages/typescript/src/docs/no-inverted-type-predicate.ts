@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_INVERTED_TYPE_PREDICATE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not return true from a type predicate on the path where its own schema parse failed.",
   rationale: "TypeScript trusts a `value is T` body without checking it, so `if (!parsed.success) return true` narrows every value the schema rejected into `T`.",
   remediation: "Return false when the check fails, or return the check itself, such as `Schema.safeParse(value).success`.",

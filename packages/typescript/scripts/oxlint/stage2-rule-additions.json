@@ -169,7 +169,7 @@
       "level": "error"
     },
     "@sarj/prefer-group-by": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/route-declares-access": {
       "level": "warn"
@@ -579,7 +579,7 @@
       "level": "warn"
     },
     "@sarj/no-one-sided-normalized-comparison": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-placeholder-analytics-id": {
       "level": "warn"
@@ -878,13 +878,13 @@
       "level": "error"
     },
     "@sarj/no-inverted-type-predicate": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-renamed-default-import": {
       "level": "warn"
     },
     "@sarj/prefer-strict-request-schema": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-imperative-enum-subset-rejection": {
       "level": "warn"
