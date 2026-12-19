@@ -17,7 +17,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Collection, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -95,17 +95,23 @@ type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 class _Scoped(NamedTuple):
     node: ast.AST
-    owner: str | None
+    owner: ast.ClassDef | None
 
 
 class _Method(NamedTuple):
     function: _Function
-    owner: str | None
+    owner: ast.ClassDef | None
 
 
 class _Owner(NamedTuple):
     owner: str
     value: str
+
+
+class _Site(NamedTuple):
+    anchor: ast.stmt
+    key: _Owner
+    subject: str
 
 
 @final
@@ -139,7 +145,12 @@ class NoMutableSharedCacheValue(Rule):
                 "whose `frozen` setting is declared (even `False`) or comes from a shared config object, that "
                 "mutates itself, or whose field names are written, deleted or mutated anywhere in the file is skipped."
             ),
-            "Cached functions assigned to an attribute (a framework callback such as `app.openapi`) are skipped.",
+            (
+                "A method that assigns `<receiver>.<attribute> = alru_cache(...)(<receiver>.<method>)` (or another "
+                "cache function called the same way) is checked against the declared result of that method when it "
+                "is defined in the same class. Other cached callables assigned to an attribute (a framework callback "
+                "such as `app.openapi`) are skipped."
+            ),
             "Tests, test support and generated files are skipped. One diagnostic per cache owner and value type.",
         ),
         examples={
@@ -170,40 +181,90 @@ class NoMutableSharedCacheValue(Rule):
             return []
         records = _mutable_records(context, tree)
         callbacks = _attribute_assigned_names(tree)
+        wrappers = "cache" in context.source
         findings: list[Diagnostic] = []
         seen: set[_Owner] = set()
-        for function, owner in sorted(_functions(tree), key=lambda item: item.function.lineno):
-            if function.returns is None:
-                continue
-            value = _value_type(context, function.returns, records)
-            if value is None:
-                continue
-            if _is_cached(context, function):
-                if function.name in callbacks:
+        for method in sorted(_functions(tree), key=lambda item: item.function.lineno):
+            for anchor, key, subject in _cache_sites(context, method, records, callbacks, wrappers=wrappers):
+                if key in seen:
                     continue
-                anchor: ast.AST = function
-                subject = f"`{function.name}` is cached, so every caller shares the same `{value}`"
-            elif owner is not None and (store := _instance_cache_store(function)) is not None:
-                anchor = store
-                subject = f"`{owner}.{function.name}` caches and returns one shared `{value}`"
-            else:
-                continue
-            key = _Owner(owner or function.name, value)
-            if key in seen:
-                continue
-            seen.add(key)
-            findings.append(
-                Diagnostic(
-                    context.path,
-                    anchor.lineno,
-                    anchor.col_offset + 1,
-                    self.code,
-                    f"{subject}; an in-place change by one caller rewrites what every later caller reads. "
-                    "Freeze the value or return a read-only type (tuple, frozenset, Mapping).",
-                    severity=Severity.ERROR,
+                seen.add(key)
+                findings.append(
+                    Diagnostic(
+                        context.path,
+                        anchor.lineno,
+                        anchor.col_offset + 1,
+                        self.code,
+                        f"{subject}; an in-place change by one caller rewrites what every later caller reads. "
+                        "Freeze the value or return a read-only type (tuple, frozenset, Mapping).",
+                        severity=Severity.ERROR,
+                    )
                 )
-            )
         return findings
+
+
+def _cache_sites(
+    context: PythonFileContext,
+    method: _Method,
+    records: frozenset[str],
+    callbacks: Collection[str],
+    *,
+    wrappers: bool,
+) -> Iterator[_Site]:
+    function, owner = method
+    if wrappers and owner is not None:
+        yield from _wrapped_methods(context, function, owner, records)
+    if function.returns is None or (value := _value_type(context, function.returns, records)) is None:
+        return
+    if _is_cached(context, function):
+        if function.name not in callbacks:
+            subject = f"`{function.name}` is cached, so every caller shares the same `{value}`"
+            yield _Site(function, _Owner(owner.name if owner else function.name, value), subject)
+    elif owner is not None and (store := _instance_cache_store(function)) is not None:
+        subject = f"`{owner.name}.{function.name}` caches and returns one shared `{value}`"
+        yield _Site(store, _Owner(owner.name, value), subject)
+
+
+def _wrapped_methods(
+    context: PythonFileContext, function: _Function, owner: ast.ClassDef, records: frozenset[str]
+) -> Iterator[_Site]:
+    match [*function.args.posonlyargs, *function.args.args]:
+        case [ast.arg(arg=receiver), *_]:
+            pass
+        case _:
+            return
+    for node in ast.walk(function):
+        match node:
+            case (
+                ast.Assign(targets=[ast.Attribute(value=ast.Name(id=target), attr=attribute)], value=value)
+                | ast.AnnAssign(target=ast.Attribute(value=ast.Name(id=target), attr=attribute), value=value)
+            ) if target == receiver:
+                pass
+            case _:
+                continue
+        match value:
+            case ast.Call(func=wrapper, args=[ast.Attribute(value=ast.Name(id=wrapped_receiver), attr=name)]) if (
+                wrapped_receiver == receiver
+                and context.module_imports.resolved_qualified_name(_decorator_target(wrapper)) in _CACHE_DECORATORS
+                and (wrapped := _method(owner, name)) is not None
+                and wrapped.returns is not None
+                and (cached := _value_type(context, wrapped.returns, records)) is not None
+            ):
+                subject = f"`{owner.name}.{attribute}` caches `{owner.name}.{name}`, so every caller shares the same `{cached}`"
+                yield _Site(node, _Owner(owner.name, cached), subject)
+            case _:
+                continue
+
+
+def _method(owner: ast.ClassDef, name: str) -> _Function | None:
+    return next(
+        (
+            statement
+            for statement in owner.body
+            if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef) and statement.name == name
+        ),
+        None,
+    )
 
 
 def _skipped(context: PythonFileContext) -> bool:
@@ -221,8 +282,8 @@ def _functions(tree: ast.Module) -> Iterator[_Method]:
         node, owner = pending.pop()
         for child in ast.iter_child_nodes(node):
             match child:
-                case ast.ClassDef(name=name):
-                    pending.append(_Scoped(child, name))
+                case ast.ClassDef():
+                    pending.append(_Scoped(child, child))
                 case ast.FunctionDef() | ast.AsyncFunctionDef():
                     yield _Method(child, owner)
                     pending.append(_Scoped(child, None))
