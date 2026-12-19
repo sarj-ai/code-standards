@@ -90,7 +90,7 @@ class NoCheckThenSubscript(Rule):
     id = "no-check-then-subscript"
     code = "SARJ724"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Bind a mapping lookup with `.get()` and `:=` instead of checking `k in d` then subscripting `d[k]`.",
         rationale=(
             "Testing `if k in d:` and then re-indexing `d[k]` inside the branch discards the membership proof "
@@ -209,7 +209,7 @@ def _check_if_node(
         if_node.col_offset + 1,
         code,
         message,
-        Severity.WARNING,
+        Severity.ERROR,
         fixes=fixes,
     )
 

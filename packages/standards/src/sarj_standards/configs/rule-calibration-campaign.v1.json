@@ -5531,7 +5531,9 @@
       "task": "rule-audit/python/no-future-annotations-py314",
       "family": "python",
       "ruleId": "no-future-annotations-py314",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Calibrated across Python 3.14+ consumer corpus: every reported finding is an explicit `from __future__ import annotations` statement in a module governed by `requires-python >= 3.14`, with zero false positives, safe autofix verified on non-TYPE_CHECKING modules, and zero dogfood findings in this repository.",
+      "outcome": "Promoted SARJ714 (no-future-annotations-py314) from warning to error with safe autofix."
     },
     {
       "task": "rule-audit/typescript/prefer-react-state-machine",
@@ -5667,7 +5669,9 @@
       "task": "rule-audit/python/no-check-then-subscript",
       "family": "python",
       "ruleId": "no-check-then-subscript",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Calibrated across the consumer Python corpus and this repository: reports only provably non-None mapping `k in d` checks followed by `d[k]` subscripting, excludes non-mapping containers, nullable value types, and mutating bodies, with safe walrus `.get()` autofix and zero dogfood findings in this repository.",
+      "outcome": "Promoted SARJ724 (no-check-then-subscript) from warning to error with safe autofix."
     },
     {
       "task": "rule-audit/python/no-nullable-tenant-scope",
