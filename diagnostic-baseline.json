@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "provenance": {
     "bundleVersion": "9.736.0",
-    "consumerBaseSha": "dca0aedbe03a0d22295040db56b2631160bbdc9c",
+    "consumerBaseSha": "3fbdb8d7fa30b4f98c84ab6f8e170e47864f6c67",
     "catalogDigest": "23a2ece96661c0ae4b03172e5232766effe5c62e2b16ffca009a8acd1a7bf63a"
   },
   "diagnostics": [
@@ -6332,6 +6332,20 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-nominal-id-types",
       "path": "packages/standards/src/sarj_standards/libs/linting/autofix.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1edbae708699c6e0a136f9beb043772712b9634804d533c1635759007aad222a",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-nominal-mapping-keys",
+      "path": "packages/standards/src/sarj_standards/libs/adoption/doctor.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "1bdc15218bd7b0a1387fefb20ca6d7019cbcba32ba735b3b70637148b2134bb2",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-nominal-mapping-keys",
+      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
       "count": 1
     },
     {
