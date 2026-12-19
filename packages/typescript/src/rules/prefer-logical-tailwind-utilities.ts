@@ -59,6 +59,35 @@ const INSET_PREFIX_ENTRIES: readonly (readonly [string, string])[] = [
 ];
 const DIRECTION_VARIANT_RE = /(?:^|:)(?:rtl|ltr):/u;
 
+const ARBITRARY_PHYSICAL_PROP_RE = /^\[([a-z-]+):([^\]]+)\]$/iu;
+const ARBITRARY_PROP_LOGICAL: Readonly<Record<string, string>> = {
+  "margin-left": "margin-inline-start",
+  "margin-right": "margin-inline-end",
+  "padding-left": "padding-inline-start",
+  "padding-right": "padding-inline-end",
+  "border-left": "border-inline-start",
+  "border-right": "border-inline-end",
+  "border-left-width": "border-inline-start-width",
+  "border-right-width": "border-inline-end-width",
+  "border-left-color": "border-inline-start-color",
+  "border-right-color": "border-inline-end-color",
+  "border-left-style": "border-inline-start-style",
+  "border-right-style": "border-inline-end-style",
+  "border-top-left-radius": "border-start-start-radius",
+  "border-top-right-radius": "border-start-end-radius",
+  "border-bottom-left-radius": "border-end-start-radius",
+  "border-bottom-right-radius": "border-end-end-radius",
+  "scroll-margin-left": "scroll-margin-inline-start",
+  "scroll-margin-right": "scroll-margin-inline-end",
+  "scroll-padding-left": "scroll-padding-inline-start",
+  "scroll-padding-right": "scroll-padding-inline-end",
+};
+const ARBITRARY_DIRECTION_VALUE_PROPS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "text-align": { left: "start", right: "end" },
+  float: { left: "inline-start", right: "inline-end" },
+  clear: { left: "inline-start", right: "inline-end" },
+};
+
 function replacementFor(token: string, checkInsets: boolean): string | null {
   const variant = tailwindVariantPrefix(token);
   if (DIRECTION_VARIANT_RE.test(variant)) return null;
@@ -75,7 +104,29 @@ function replacementFor(token: string, checkInsets: boolean): string | null {
       break;
     }
   }
+  logical ??= arbitraryPropReplacement(base, checkInsets);
   return logical === undefined ? null : variant + prefix + sign + logical + suffix;
+}
+
+function arbitraryPropReplacement(base: string, checkInsets: boolean): string | undefined {
+  const match = ARBITRARY_PHYSICAL_PROP_RE.exec(base);
+  if (match === null || match[1] === undefined || match[2] === undefined) return undefined;
+  const prop = match[1].toLowerCase();
+  const value = match[2];
+  if (Object.hasOwn(ARBITRARY_PROP_LOGICAL, prop)) {
+    const logicalProp = ARBITRARY_PROP_LOGICAL[prop];
+    return logicalProp === undefined ? undefined : `[${logicalProp}:${value}]`;
+  }
+  if (checkInsets && (prop === "left" || prop === "right")) {
+    return `[${prop === "left" ? "inset-inline-start" : "inset-inline-end"}:${value}]`;
+  }
+  if (Object.hasOwn(ARBITRARY_DIRECTION_VALUE_PROPS, prop)) {
+    const valueMap = ARBITRARY_DIRECTION_VALUE_PROPS[prop];
+    const normalized = value.toLowerCase();
+    const logicalValue = valueMap !== undefined && Object.hasOwn(valueMap, normalized) ? valueMap[normalized] : undefined;
+    return logicalValue === undefined ? undefined : `[${prop}:${logicalValue}]`;
+  }
+  return undefined;
 }
 
 export default defineRule({

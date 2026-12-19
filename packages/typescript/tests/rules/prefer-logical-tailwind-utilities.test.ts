@@ -26,8 +26,27 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
     },
     '<div className="ml-2" {...props} />',
     '<div className="ml-2" className="ms-2" />',
+    '<div className="[margin-inline-start:1rem] [text-align:start]" />',
   ],
   invalid: [
+    {
+      code: '<div className="[margin-left:1rem] [text-align:right]" />',
+      errors: [
+        {
+          messageId: "physicalUtility",
+          data: {
+            utility: "[margin-left:1rem] [text-align:right]",
+            replacement: "[margin-inline-start:1rem] [text-align:end]",
+          },
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: '<div className="[margin-inline-start:1rem] [text-align:end]" />',
+            },
+          ],
+        },
+      ],
+    },
     {
       code: '<div className="ml-2" />',
       errors: [
