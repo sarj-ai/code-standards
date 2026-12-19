@@ -11,44 +11,67 @@ import { classTokens, tailwindVariantPrefix } from "../utils/tailwind.js";
 
 import { fileFingerprint, parseModuleSource, readSmallRegularFile } from "./_shadcn-project.js";
 
-interface ShapeSignature {
+export interface ShapeSignature {
   readonly classes: readonly string[];
   readonly names: readonly string[];
 }
 
-interface ModuleShapes {
+export interface UiFileEntry {
+  readonly path: string;
   readonly fingerprint: string;
-  readonly shapes: readonly ShapeSignature[];
+  readonly source: string | null;
+  readonly canHaveShapes: boolean;
+  readonly hasDynamic: boolean;
+  readonly rawTokens: ReadonlySet<string> | null;
+  shapes: readonly ShapeSignature[] | null;
 }
 
-const MODULE_SHAPES = new Map<string, ModuleShapes>();
-const ROOT_SIGNATURES = new Map<string, { readonly fingerprint: string; readonly signatures: readonly ShapeSignature[] }>();
+const UI_FILE_ENTRIES = new Map<string, UiFileEntry>();
+const UI_ROOT_ENTRIES = new Map<string, { readonly fingerprint: string; readonly entries: readonly UiFileEntry[] }>();
 const SHAPE_TOKEN = /^(?:rounded(?:-.+)?|border(?:-(?:\d+|[trblxyse](?:-\d+)?))?|p[xytrblse]?-\d+(?:\.\d+)?|shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|none|inner))?)$/u;
-const POSSIBLE_SHAPE_TOKEN = /(?:rounded(?:-[^\s"'`{}()]+)?|border(?:-(?:\d+|[trblxyse](?:-\d+)?))?|p[xytrblse]?-\d+(?:\.\d+)?|shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|none|inner))?)/gu;
+const POSSIBLE_SHAPE_TOKEN = /(?:rounded(?:-(?:[^\s"'`{}()[\]]|\[[^\s"'`]+\])+)?|border(?:-(?:\d+|[trblxyse](?:-\d+)?))?|p[xytrblse]?-\d+(?:\.\d+)?|shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|none|inner))?)/gu;
+const DYNAMIC_CLASS_SYNTAX = /["'`]\s*\+|\+\s*["'`]|\\(?:u|x|\r?\n)/u;
 
 export function shapeTokens(classes: Iterable<string>): readonly string[] {
   return [...new Set([...classes].filter((token) => tailwindVariantPrefix(token) === "" && SHAPE_TOKEN.test(token)))].sort();
 }
 
-export function componentShapeSignatures(uiRoot: string): readonly ShapeSignature[] {
+export function uiRootEntries(uiRoot: string): readonly UiFileEntry[] {
   const files = componentFiles(uiRoot);
   const fingerprint = files.map(fileFingerprint).join("|");
-  const cached = ROOT_SIGNATURES.get(uiRoot);
-  if (cached?.fingerprint === fingerprint) return cached.signatures;
+  const cached = UI_ROOT_ENTRIES.get(uiRoot);
+  if (cached?.fingerprint === fingerprint) return cached.entries;
 
-  const groups = new Map<string, { classes: readonly string[]; names: Set<string> }>();
-  for (const path of files) {
-    for (const { classes, names } of moduleShapes(path)) {
-      const key = classes.join(" ");
-      const group = groups.get(key) ?? { classes, names: new Set<string>() };
+  const entries = files.map(uiFileEntry);
+  UI_ROOT_ENTRIES.set(uiRoot, { fingerprint, entries });
+  return entries;
+}
+
+export function findMatchingShapeSignature(
+  entries: readonly UiFileEntry[],
+  classes: ReadonlySet<string>,
+  elemShapeTokens: readonly string[],
+): ShapeSignature | null {
+  if (elemShapeTokens.length < 3) return null;
+  const groups = new Map<string, { readonly classes: readonly string[]; readonly names: Set<string> }>();
+  for (const entry of entries) {
+    if (!entry.canHaveShapes ||
+      (entry.shapes === null && !entry.hasDynamic && entry.rawTokens !== null && !hasThreeOverlappingTokens(entry.rawTokens, elemShapeTokens))) {
+      continue;
+    }
+    for (const { classes: sigClasses, names } of parsedEntryShapes(entry)) {
+      if (!sigClasses.every((token) => classes.has(token))) continue;
+      const key = sigClasses.join(" ");
+      const group = groups.get(key) ?? { classes: sigClasses, names: new Set<string>() };
       for (const name of names) group.names.add(name);
       groups.set(key, group);
     }
   }
-  const signatures = [...groups.values()].map(({ classes, names }) => ({ classes, names: [...names].sort() }))
-    .sort((left, right) => right.classes.length - left.classes.length);
-  ROOT_SIGNATURES.set(uiRoot, { fingerprint, signatures });
-  return signatures;
+  let best: { readonly classes: readonly string[]; readonly names: Set<string> } | null = null;
+  for (const group of groups.values()) {
+    if (best === null || group.classes.length > best.classes.length) best = group;
+  }
+  return best === null ? null : { classes: best.classes, names: [...best.names].sort() };
 }
 
 function componentFiles(uiRoot: string): readonly string[] {
@@ -63,28 +86,54 @@ function componentFiles(uiRoot: string): readonly string[] {
   }
 }
 
-function moduleShapes(path: string): readonly ShapeSignature[] {
+function uiFileEntry(path: string): UiFileEntry {
   const fingerprint = fileFingerprint(path);
-  const cached = MODULE_SHAPES.get(path);
-  if (cached?.fingerprint === fingerprint) return cached.shapes;
+  const cached = UI_FILE_ENTRIES.get(path);
+  if (cached?.fingerprint === fingerprint) return cached;
+
   const source = readSmallRegularFile(path);
-  // Formatting can parenthesize a component's root expression.
-  const program = source === null || (!source.includes("className") && !source.includes("cva")) || !mayHaveThreeShapeTokens(source)
-    ? null
-    : parseModuleSource({ path, source, options: { preserveParens: false } });
-  const shapes = program === null ? [] : shapesFromModule(program);
-  MODULE_SHAPES.set(path, { fingerprint, shapes });
-  return shapes;
+  let canHaveShapes = source !== null && (source.includes("className") || source.includes("cva"));
+  const hasDynamic = canHaveShapes && DYNAMIC_CLASS_SYNTAX.test(source ?? "");
+  let rawTokens: ReadonlySet<string> | null = null;
+  if (canHaveShapes && !hasDynamic && source !== null) {
+    const tokens = new Set<string>();
+    for (const match of source.matchAll(POSSIBLE_SHAPE_TOKEN)) tokens.add(match[0]);
+    if (tokens.size < 3) canHaveShapes = false;
+    else rawTokens = tokens;
+  }
+  const entry: UiFileEntry = {
+    path,
+    fingerprint,
+    source: canHaveShapes ? source : null,
+    canHaveShapes,
+    hasDynamic,
+    rawTokens,
+    shapes: canHaveShapes ? null : [],
+  };
+  UI_FILE_ENTRIES.set(path, entry);
+  return entry;
 }
 
-function mayHaveThreeShapeTokens(source: string): boolean {
-  if (source.includes("+") || source.includes("${") || source.includes("\\u")) return true;
-  const seen = new Set<string>();
-  for (const match of source.matchAll(POSSIBLE_SHAPE_TOKEN)) {
-    seen.add(match[0]);
-    if (seen.size >= 3) return true;
+function hasThreeOverlappingTokens(rawTokens: ReadonlySet<string>, elemShapeTokens: readonly string[]): boolean {
+  let overlap = 0;
+  for (const token of elemShapeTokens) {
+    if (rawTokens.has(token)) {
+      overlap += 1;
+      if (overlap >= 3) return true;
+    }
   }
   return false;
+}
+
+function parsedEntryShapes(entry: UiFileEntry): readonly ShapeSignature[] {
+  if (entry.shapes !== null) return entry.shapes;
+  // Formatting can parenthesize a component's root expression.
+  const program = entry.source === null
+    ? null
+    : parseModuleSource({ path: entry.path, source: entry.source, options: { preserveParens: false } });
+  const shapes = program === null ? [] : shapesFromModule(program);
+  entry.shapes = shapes;
+  return shapes;
 }
 
 function shapesFromModule(program: ESTree.Program): readonly ShapeSignature[] {

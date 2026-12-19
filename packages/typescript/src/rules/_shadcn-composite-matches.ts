@@ -7,7 +7,7 @@ import { parentOf } from "../utils/ast.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 
 import { componentModuleCandidates, fileFingerprint, findShadcnProject, isWithin, moduleExports, realpathOrOriginal } from "./_shadcn-project.js";
-import { componentShapeSignatures, shapeTokens } from "./_shadcn-shapes.js";
+import { findMatchingShapeSignature, shapeTokens, type UiFileEntry, uiRootEntries } from "./_shadcn-shapes.js";
 
 export function shadcnConsumerUiRoot(context: Context): string | null {
   const file = { filename: context.filename, cwd: context.cwd };
@@ -21,7 +21,7 @@ type CompositeMatch =
   | { readonly messageId: "skeleton" | "separator" }
   | { readonly messageId: "baseClassCopy"; readonly data: { readonly component: string; readonly classes: string } };
 
-const SIGNATURES_PER_FILE = new WeakMap<ESTree.Program, Map<string, ReturnType<typeof componentShapeSignatures>>>();
+const ENTRIES_PER_FILE = new WeakMap<ESTree.Program, Map<string, readonly UiFileEntry[]>>();
 
 export function matchShadcnComposite(
   uiRoot: string,
@@ -36,24 +36,25 @@ export function matchShadcnComposite(
   if (isSeparator(node, tag, classes) && hasShadcnComponent(uiRoot, "separator", "Separator")) {
     return { messageId: "separator" };
   }
-  if (shapeTokens(classes).length < 3) return null;
-  const match = signaturesForFile(uiRoot, program).find((signature) => signature.classes.every((token) => classes.has(token)));
-  return match === undefined ? null : {
+  const tokens = shapeTokens(classes);
+  if (tokens.length < 3) return null;
+  const match = findMatchingShapeSignature(entriesForFile(uiRoot, program), classes, tokens);
+  return match === null ? null : {
     messageId: "baseClassCopy",
     data: { component: match.names.join(" or "), classes: match.classes.join(" ") },
   };
 }
 
-function signaturesForFile(uiRoot: string, program?: ESTree.Program): ReturnType<typeof componentShapeSignatures> {
-  if (program === undefined) return componentShapeSignatures(uiRoot);
-  let byRoot = SIGNATURES_PER_FILE.get(program);
+function entriesForFile(uiRoot: string, program?: ESTree.Program): readonly UiFileEntry[] {
+  if (program === undefined) return uiRootEntries(uiRoot);
+  let byRoot = ENTRIES_PER_FILE.get(program);
   if (byRoot === undefined) {
     byRoot = new Map();
-    SIGNATURES_PER_FILE.set(program, byRoot);
+    ENTRIES_PER_FILE.set(program, byRoot);
   }
   let cached = byRoot.get(uiRoot);
   if (cached === undefined) {
-    cached = componentShapeSignatures(uiRoot);
+    cached = uiRootEntries(uiRoot);
     byRoot.set(uiRoot, cached);
   }
   return cached;

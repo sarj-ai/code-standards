@@ -1,6 +1,6 @@
 /** @fileoverview no-copied-generated-enum — import a generated enum instead of re-spelling its members. */
 
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import type { Node } from "../types.js";
@@ -13,6 +13,8 @@ import { zodSchemaChain } from "./_zod-schema.js";
 const NAME = "no-copied-generated-enum";
 const MAX_GENERATED_BYTES = 8_388_608;
 const GENERATED_FILE = /\.gen\.ts$/u;
+const GENERATED_SUBDIR = /^(?:generated|__generated__|openapi-gen)$/iu;
+const LOCAL_DEP_SPEC = /^(?:workspace|file|link|portal):/u;
 // A named enum: `export type Language = 'en' | 'ar';` (hey-api) or a schema `Language: "en" | "ar";` (openapi-typescript).
 const GENERATED_ENUM = /^(?:export type ([A-Z]\w*) =|\s+([A-Z]\w*):) *((?:['"][^'"\n]+['"](?: \| )?){2,});$/gmu;
 const ENUMS = new Map<string, ReadonlyMap<string, string>>();
@@ -62,7 +64,8 @@ function generatedEnums(file: string): ReadonlyMap<string, string> {
 }
 
 function mayContainGeneratedEnum(text: string): boolean {
-  return (text.includes(" | ") || text.includes("''") || text.includes('""') || text.includes("'\"") || text.includes("\"'")) &&
+  return (text.includes("' | '") || text.includes('" | "') || text.includes("' | \"") || text.includes('" | \'') ||
+    text.includes("''") || text.includes('""') || text.includes("'\"") || text.includes("\"'")) &&
     (text.includes("export type ") || text.includes(":"));
 }
 
@@ -79,22 +82,59 @@ export function packageGeneratedFiles(filename: string): readonly string[] {
   if (cached !== undefined) return cached;
   const files: string[] = [];
   collectGeneratedFilesUnder(join(root, "src"), 4, files);
+  collectDependencyGeneratedFiles(root, files);
+  PACKAGE_FILES.set(root, files);
+  return files;
+}
+
+function collectDependencyGeneratedFiles(root: string, files: string[]): void {
   try {
     const manifest: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     const dependencies = typeof manifest === "object" && manifest !== null && "dependencies" in manifest &&
-      typeof manifest.dependencies === "object" && manifest.dependencies !== null ? Object.keys(manifest.dependencies) : [];
-    if (dependencies.length > 0) {
-      const nodeModulesDirs = ancestorNodeModules(root);
-      for (const name of dependencies) {
-        const installed = installedPackageWithSrc(nodeModulesDirs, name);
-        if (installed !== null) collectGeneratedFilesUnder(join(installed, "src"), 3, files);
-      }
+      typeof manifest.dependencies === "object" && manifest.dependencies !== null
+      ? Object.entries(manifest.dependencies as Record<string, unknown>)
+      : [];
+    if (dependencies.length === 0) return;
+    const scope = packageScope(manifest);
+    const nodeModulesDirs = ancestorNodeModules(root);
+    for (const [name, spec] of dependencies) {
+      const installed = installedPackageSrc(nodeModulesDirs, name);
+      if (installed === null) continue;
+      const isFirstParty = installed.isSymlink ||
+        (typeof spec === "string" && LOCAL_DEP_SPEC.test(spec)) ||
+        (scope !== null && name.startsWith(scope));
+      if (isFirstParty) collectGeneratedFilesUnder(installed.srcDir, 3, files);
+      else collectThirdPartyGeneratedFiles(installed.srcDir, files);
     }
   } catch {
     // An unreadable manifest adds no dependency files.
   }
-  PACKAGE_FILES.set(root, files);
-  return files;
+}
+
+function packageScope(manifest: unknown): string | null {
+  if (typeof manifest !== "object" || manifest === null || !("name" in manifest) || typeof manifest.name !== "string") {
+    return null;
+  }
+  const slash = manifest.name.indexOf("/");
+  return manifest.name.startsWith("@") && slash > 1 ? manifest.name.slice(0, slash + 1) : null;
+}
+
+/** For non-workspace third-party packages, inspect only top-level `*.gen.ts` and explicit generated subdirectories. */
+function collectThirdPartyGeneratedFiles(srcDir: string, out: string[]): void {
+  let entries;
+  try {
+    entries = readdirSync(srcDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const name = entry.name;
+    if (entry.isFile()) {
+      if (name.endsWith(".gen.ts") && GENERATED_FILE.test(name)) out.push(join(srcDir, name));
+    } else if (entry.isDirectory() && GENERATED_SUBDIR.test(name)) {
+      collectGeneratedFilesUnder(join(srcDir, name), 2, out);
+    }
+  }
 }
 
 function collectGeneratedFilesUnder(directory: string, depth: number, out: string[]): void {
@@ -105,11 +145,11 @@ function collectGeneratedFilesUnder(directory: string, depth: number, out: strin
     return;
   }
   for (const entry of entries) {
-    const path = join(directory, entry.name);
+    const name = entry.name;
     if (entry.isFile()) {
-      if (GENERATED_FILE.test(entry.name)) out.push(path);
-    } else if (depth > 0 && entry.isDirectory() && entry.name !== "node_modules" && !entry.name.startsWith(".")) {
-      collectGeneratedFilesUnder(path, depth - 1, out);
+      if (name.endsWith(".gen.ts") && GENERATED_FILE.test(name)) out.push(join(directory, name));
+    } else if (depth > 0 && entry.isDirectory() && name !== "node_modules" && !name.startsWith(".")) {
+      collectGeneratedFilesUnder(join(directory, name), depth - 1, out);
     }
   }
 }
@@ -124,11 +164,17 @@ function ancestorNodeModules(from: string): string[] {
   return dirs;
 }
 
-function installedPackageWithSrc(nodeModulesDirs: readonly string[], name: string): string | null {
+function installedPackageSrc(
+  nodeModulesDirs: readonly string[],
+  name: string,
+): { readonly srcDir: string; readonly isSymlink: boolean } | null {
   for (const nodeModules of nodeModulesDirs) {
     const installed = join(nodeModules, name);
     if (!existsSync(join(installed, "package.json"))) continue;
-    return existsSync(join(installed, "src")) ? realpathSync(installed) : null;
+    const srcDir = join(installed, "src");
+    if (!existsSync(srcDir)) return null;
+    const isSymlink = lstatSync(installed).isSymbolicLink();
+    return { srcDir: isSymlink ? join(realpathSync(installed), "src") : srcDir, isSymlink };
   }
   return null;
 }
@@ -174,22 +220,23 @@ export default defineRule({
       },
       CallExpression(node) {
         const [values] = node.arguments;
-        if (values?.type !== "ArrayExpression") return;
+        if (values?.type !== "ArrayExpression" || node.callee.type !== "MemberExpression") return;
         const chain = zodSchemaChain(node, context.sourceCode);
         if (chain?.base !== node || chain.factory !== "enum") return;
         const members = stringMembers(values.elements);
-        if (members !== null) candidates.push({ node, members });
+        if (members !== null && members.length > 0) candidates.push({ node, members });
       },
       TSAsExpression(node) {
         const array = unwrapExpression(node.expression);
         if (node.typeAnnotation.type !== "TSTypeReference" || node.typeAnnotation.typeName.type !== "Identifier" ||
           node.typeAnnotation.typeName.name !== "const" || array.type !== "ArrayExpression" || isTied(node)) return;
         const members = stringMembers(array.elements);
-        if (members !== null && parentOf(node)?.type === "VariableDeclarator") candidates.push({ node, members });
+        if (members !== null && members.length > 0 && parentOf(node)?.type === "VariableDeclarator") candidates.push({ node, members });
       },
       VariableDeclarator(node) {
         const init = node.init === null || node.init === undefined ? null : unwrapExpression(node.init);
-        if (node.id.type !== "Identifier" || init?.type !== "ObjectExpression" || !isStringRecord(node.id.typeAnnotation?.typeAnnotation)) return;
+        if (node.id.type !== "Identifier" || init?.type !== "ObjectExpression" || init.properties.length === 0 ||
+          !isStringRecord(node.id.typeAnnotation?.typeAnnotation)) return;
         const keys = init.properties.map((property) => property.type === "Property" && !property.computed
           ? property.key.type === "Identifier" ? property.key.name : property.key.type === "Literal" && typeof property.key.value === "string" ? property.key.value : null
           : null);
@@ -197,7 +244,7 @@ export default defineRule({
       },
       TSTypeAliasDeclaration(node) {
         const union = node.typeAnnotation;
-        if (union.type !== "TSUnionType") return;
+        if (union.type !== "TSUnionType" || union.types.length === 0) return;
         const members = union.types.map((type) => type.type === "TSLiteralType" && type.literal.type === "Literal" && typeof type.literal.value === "string" ? type.literal.value : null);
         if (members.every((member) => member !== null)) candidates.push({ node, members });
       },

@@ -83,14 +83,33 @@ let lastHeaderGenerated = false;
 
 function generatedHeader(sourceText: string): boolean {
   if (sourceText === lastHeaderText) return lastHeaderGenerated;
-  const headerBodies = leadingCommentBodies(sourceText.slice(0, 2048));
-  const nonAi = headerBodies.filter((body) => !AI_ATTRIBUTION_RE.test(body));
-  lastHeaderGenerated = nonAi.some((body) => GENERATED_MARKER_RE.test(body)) || (
-    !headerBodies.some((body) => AI_ATTRIBUTION_RE.test(body)) &&
-    headerBodies.some((body) => DO_NOT_EDIT_RE.test(body))
-  );
+  let result = false;
+  if (mayStartWithComment(sourceText)) {
+    const headerBodies = leadingCommentBodies(sourceText.slice(0, 2048));
+    const nonAi = headerBodies.filter((body) => !AI_ATTRIBUTION_RE.test(body));
+    result = nonAi.some((body) => GENERATED_MARKER_RE.test(body)) || (
+      !headerBodies.some((body) => AI_ATTRIBUTION_RE.test(body)) &&
+      headerBodies.some((body) => DO_NOT_EDIT_RE.test(body))
+    );
+  }
+  lastHeaderGenerated = result;
   lastHeaderText = sourceText;
-  return lastHeaderGenerated;
+  return result;
+}
+
+/** Fast check avoiding slices and regexes for files that begin directly with code. */
+function mayStartWithComment(sourceText: string): boolean {
+  const len = Math.min(sourceText.length, 2048);
+  let i = 0;
+  while (i < len) {
+    const code = sourceText.charCodeAt(i);
+    if (code === 32 || code === 9 || code === 10 || code === 13) {
+      i += 1;
+      continue;
+    }
+    return code === 47 || code === 35 || code === 42 || code >= 128;
+  }
+  return false;
 }
 
 /** Read only leading comment trivia, so strings and comments after code cannot claim ownership. */

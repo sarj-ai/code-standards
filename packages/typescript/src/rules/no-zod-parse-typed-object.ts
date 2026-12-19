@@ -25,17 +25,18 @@ import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 import { hasDirective } from "./_import-binding.js";
 import {
   cachedIsAssignable,
+  cachedPropertyMap,
   cachedUnionMembers,
   ensureAssignable,
   ensureNumberIndexTypes,
   ensureObjectMeta,
-  ensurePropertyLookups,
   ensureSymbolTypes,
   ensureTupleElementFlags,
   ensureTypeArguments,
   ensureUnions,
   ensureZodContracts,
   getTypesAtLocations,
+  isSyntacticallyPrimitive,
   type ObjectMeta,
   type ZodTypeCache,
   zodTypeCache,
@@ -93,6 +94,57 @@ interface PrefetchEntry {
   readonly location: TsNode;
 }
 
+function resolveKnownValues(
+  env: Env,
+  assignable: readonly { readonly parse: ObjectParse; readonly inputType: Type; readonly outputType: Type }[],
+): { readonly parse: ObjectParse; readonly inputType: Type; readonly outputType: Type }[] {
+  const uncached: PrefetchEntry[] = [];
+  const seen = new Set<number>();
+  for (const { parse } of assignable) {
+    if (!env.cache.knownValues.has(parse.actual.id) && !seen.has(parse.actual.id)) {
+      seen.add(parse.actual.id);
+      uncached.push({ type: parse.actual, location: parse.value });
+    }
+  }
+  if (uncached.length > 0) {
+    prefetchTypeGraph(env, uncached, true);
+    for (const { type, location } of uncached) {
+      env.cache.knownValues.set(type.id, knownValue(env, type, location, new Set()));
+    }
+  }
+  return assignable.filter(({ parse }) => env.cache.knownValues.get(parse.actual.id) === true);
+}
+
+function resolveSameShapes(
+  env: Env,
+  known: readonly { readonly parse: ObjectParse; readonly inputType: Type; readonly outputType: Type }[],
+): { readonly parse: ObjectParse; readonly inputType: Type; readonly outputType: Type }[] {
+  const uncached: { readonly key: string; readonly inputType: Type; readonly outputType: Type; readonly location: TsNode }[] = [];
+  const seen = new Set<string>();
+  for (const { parse, inputType, outputType } of known) {
+    const key = `${String(inputType.id)}:${String(outputType.id)}`;
+    if (!env.cache.sameShapes.has(key) && !seen.has(key)) {
+      seen.add(key);
+      uncached.push({ key, inputType, outputType, location: parse.receiver });
+    }
+  }
+  if (uncached.length > 0) {
+    prefetchTypeGraph(
+      env,
+      uncached.flatMap(({ inputType, outputType, location }) =>
+        inputType.id === outputType.id
+          ? [{ type: inputType, location }]
+          : [{ type: inputType, location }, { type: outputType, location }],
+      ),
+      false,
+    );
+    for (const { key, inputType, outputType, location } of uncached) {
+      env.cache.sameShapes.set(key, sameShape(env, inputType, outputType, location));
+    }
+  }
+  return known.filter(({ inputType, outputType }) => env.cache.sameShapes.get(`${String(inputType.id)}:${String(outputType.id)}`) === true);
+}
+
 /** Prefetch object metadata, unions, element types and property types in BFS waves to avoid serial IPC. */
 function prefetchTypeGraph(env: Env, roots: readonly PrefetchEntry[], rejectConstructable: boolean): void {
   const visited = new Set<number>();
@@ -131,6 +183,7 @@ function isExpandableObjectProps(meta: ObjectMeta, rejectConstructable: boolean)
 
 function fetchWaveDetails(env: Env, objectEntries: readonly PrefetchEntry[], rejectConstructable: boolean): void {
   const { native, cache } = env;
+  const methodFlag = native.sync.SymbolFlags.Method;
   ensureObjectMeta(native, cache, objectEntries.map(({ type }) => type));
   const tuples: Type[] = [];
   const arrays: Type[] = [];
@@ -141,7 +194,7 @@ function fetchWaveDetails(env: Env, objectEntries: readonly PrefetchEntry[], rej
     if (meta.isTuple) tuples.push(type);
     else if (meta.isArray) arrays.push(type);
     else if (isExpandableObjectProps(meta, rejectConstructable)) {
-      for (const property of meta.properties) propRequests.push({ symbol: property, location });
+      appendObjectPropRequests(meta.properties, location, methodFlag, propRequests);
     }
   }
   if (tuples.length > 0) {
@@ -150,6 +203,21 @@ function fetchWaveDetails(env: Env, objectEntries: readonly PrefetchEntry[], rej
   }
   if (arrays.length > 0) ensureNumberIndexTypes(native, cache, arrays);
   if (propRequests.length > 0) ensureSymbolTypes(native, cache, propRequests);
+}
+
+/** Built-in/class instances (Date, URL, Map, etc.) carry dozens of methods and fail on the first one. */
+function appendObjectPropRequests(
+  properties: readonly TsSymbol[],
+  location: TsNode,
+  methodFlag: number,
+  out: { readonly symbol: TsSymbol; readonly location: TsNode }[],
+): void {
+  const firstMethod = properties.find((property) => (property.flags & methodFlag) !== 0);
+  if (firstMethod !== undefined) {
+    out.push({ symbol: firstMethod, location });
+    return;
+  }
+  for (const property of properties) out.push({ symbol: property, location });
 }
 
 function collectNextWave(env: Env, objectEntries: readonly PrefetchEntry[], rejectConstructable: boolean): PrefetchEntry[] {
@@ -229,7 +297,6 @@ function getNumberIndexType(env: Env, type: Type): Type | undefined {
 /** A parse call whose argument has an object type, with its tsrs nodes. */
 interface ObjectParse {
   readonly candidate: Candidate;
-  readonly call: TsNode;
   readonly value: TsNode;
   readonly receiver: TsNode;
   readonly actual: Type;
@@ -303,10 +370,10 @@ function sameShape(env: Env, input: Type, output: Type, location: TsNode): boole
       }
       return true;
     }
-    ensurePropertyLookups(env.native, env.cache, properties.map((property) => ({ type: right, name: property.name })));
+    const rightProps = cachedPropertyMap(env.cache, right);
     const matched: [TsSymbol, TsSymbol][] = [];
     for (const property of properties) {
-      const other = env.cache.propertyLookups.get(`${String(right.id)}\u0000${property.name}`);
+      const other = rightProps.get(property.name);
       if (other === undefined) break;
       matched.push([property, other]);
     }
@@ -389,13 +456,12 @@ export default defineRule({
         opaque: flags.Any | flags.Unknown | flags.Never | flags.TypeParameter | flags.Conditional | flags.IndexedAccess |
           flags.Intersection | flags.NonPrimitive,
       };
-      // The original resolves every call's signature first. Every check must pass, so this asks for all
-      // argument types in one request and resolves signatures only for calls with an object argument.
+      // Check argument types, Zod schema contracts, assignability, known-value, and same-shape before
+      // calling `getResolvedSignature`, so incompatible/transforming adapter parses skip signature IPC.
       const located = candidates.flatMap((candidate) => {
-        const call = native.node(candidate.node);
         const value = native.node(unwrapExpression(candidate.argument));
         const receiver = native.node(candidate.callee.object);
-        return call === undefined || value === undefined || receiver === undefined ? [] : [{ candidate, call, value, receiver }];
+        return value === undefined || receiver === undefined ? [] : [{ candidate, value, receiver }];
       });
       const actuals = located.length === 0 ? [] : getTypesAtLocations(native, cache, located.map(({ value }) => value));
       ensureUnions(native, cache, actuals);
@@ -407,12 +473,8 @@ export default defineRule({
       });
       if (objects.length === 0) return candidates.map(() => false);
 
-      const signatures = native.file.batch(objects.map(({ call }) => native.checker.getResolvedSignature.gen(call)));
-      const zodObjects = objects.filter((_, i) => isZodDeclaration(signatures[i]));
-      if (zodObjects.length === 0) return candidates.map(() => false);
-
-      const schemas = getTypesAtLocations(native, cache, zodObjects.map(({ receiver }) => receiver));
-      const withSchema = zodObjects.flatMap((parse, i) => {
+      const schemas = getTypesAtLocations(native, cache, objects.map(({ receiver }) => receiver));
+      const withSchema = objects.flatMap((parse, i) => {
         const schema = schemas[i];
         return schema === undefined ? [] : [{ parse, schema }];
       });
@@ -436,28 +498,23 @@ export default defineRule({
       );
       if (assignable.length === 0) return candidates.map(() => false);
 
-      prefetchTypeGraph(
-        env,
-        assignable.map(({ parse }) => ({ type: parse.actual, location: parse.value })),
-        true,
-      );
-      const known = assignable.filter(({ parse }) => knownValue(env, parse.actual, parse.value, new Set()));
+      const known = resolveKnownValues(env, assignable);
       if (known.length === 0) return candidates.map(() => false);
 
-      prefetchTypeGraph(
-        env,
-        known.flatMap(({ parse, inputType, outputType }) =>
-          inputType.id === outputType.id
-            ? [{ type: inputType, location: parse.receiver }]
-            : [{ type: inputType, location: parse.receiver }, { type: outputType, location: parse.receiver }],
-        ),
-        false,
-      );
+      const matching = resolveSameShapes(env, known);
+      if (matching.length === 0) return candidates.map(() => false);
 
+      const withCalls = matching.flatMap(({ parse }) => {
+        const call = native.node(parse.candidate.node);
+        return call === undefined ? [] : [{ candidate: parse.candidate, call }];
+      });
+      if (withCalls.length === 0) return candidates.map(() => false);
+
+      const signatures = native.file.batch(withCalls.map(({ call }) => native.checker.getResolvedSignature.gen(call)));
       const found = new Set(
-        known
-          .filter(({ parse, inputType, outputType }) => sameShape(env, inputType, outputType, parse.receiver))
-          .map(({ parse }) => parse.candidate),
+        withCalls
+          .filter((_, i) => isZodDeclaration(signatures[i]))
+          .map(({ candidate }) => candidate),
       );
       return candidates.map((candidate) => found.has(candidate));
     }
@@ -479,6 +536,7 @@ export default defineRule({
         const callee = unwrapExpression(node.callee);
         const argument = node.arguments[0];
         if (node.optional || argument === undefined || argument.type === "SpreadElement" ||
+          isSyntacticallyPrimitive(unwrapExpression(argument)) ||
           callee.type !== "MemberExpression" || callee.optional || !PARSE_METHODS.has(getPropertyName(callee) ?? "")) return;
         const receiver = unwrapExpression(callee.object);
         if (receiver.type === "Identifier" && NON_ZOD_GLOBALS.has(receiver.name) &&
