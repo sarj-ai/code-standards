@@ -146,7 +146,7 @@ class StableRetryIdempotencyKey(ProjectRule):
     id = "stable-retry-idempotency-key"
     code = "SARJ625"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Retry only idempotent HTTP writes or unsent failures, and reuse any idempotency key across attempts.",
         rationale=(
             "A server can apply a POST or PATCH before the client loses the response. Resending after a read-phase "
@@ -249,7 +249,7 @@ class StableRetryIdempotencyKey(ProjectRule):
                 )
             if retrying[function]:
                 findings[call.lineno, call.col_offset + 1] = Diagnostic(
-                    context.path, call.lineno, call.col_offset + 1, self.code, _FRESH_KEY_MESSAGE, Severity.WARNING
+                    context.path, call.lineno, call.col_offset + 1, self.code, _FRESH_KEY_MESSAGE, Severity.ERROR
                 )
 
     def _collect_unkeyed_write_findings(
@@ -292,7 +292,7 @@ class StableRetryIdempotencyKey(ProjectRule):
                         fn.col_offset + 1,
                         self.code,
                         _UNKEYED_WRITE_MESSAGE,
-                        Severity.WARNING,
+                        Severity.ERROR,
                     ),
                 )
 
@@ -329,7 +329,7 @@ class StableRetryIdempotencyKey(ProjectRule):
                         call.col_offset + 1,
                         self.code,
                         _UNKEYED_WRITE_MESSAGE,
-                        Severity.WARNING,
+                        Severity.ERROR,
                     ),
                 )
 
@@ -358,7 +358,7 @@ class StableRetryIdempotencyKey(ProjectRule):
                         loop.col_offset + 1,
                         self.code,
                         _UNKEYED_WRITE_MESSAGE,
-                        Severity.WARNING,
+                        Severity.ERROR,
                     ),
                 )
 

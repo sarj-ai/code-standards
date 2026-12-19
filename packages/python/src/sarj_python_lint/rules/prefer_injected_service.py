@@ -48,7 +48,7 @@ class PreferInjectedService(ProjectRule):
     id = "prefer-injected-service"
     code = "SARJ564"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Inject a service instead of constructing it from dependencies already available to the consumer.",
         rationale="Hardwired collaborator construction hides its lifetime and prevents callers from substituting the service directly.",
         remediation="Construct the collaborator at the application's composition boundary with the appropriate lifetime and inject it into the consumer. Do not introduce a global singleton or share request-specific state.",
@@ -115,7 +115,7 @@ class PreferInjectedService(ProjectRule):
                     line=call.lineno,
                     col=call.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=message,
                 )
             )
