@@ -208,3 +208,79 @@ def test_ignores_access_service_token_secret_outside_stored_secret_data(tmp_path
     (tmp_path / "main.tf").write_text(body + "\n")
 
     assert analyze([PreferWriteOnlySecret.id], [tmp_path / "main.tf"]) == []
+
+
+_TUNNEL = "data.cloudflare_zero_trust_tunnel_cloudflared_token.relay"
+
+
+def test_reports_tunnel_token_with_its_data_source(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        f'resource "google_secret_manager_secret_version" "v" {{\n  secret_data = {_TUNNEL}[0].token\n}}\n'
+    )
+
+    (message,) = [d.message for d in analyze([PreferWriteOnlySecret.id], [tmp_path / "main.tf"])]
+
+    assert message == (
+        f"{_TUNNEL}[0].token is already kept in Terraform state by its data source, and secret_data saves another "
+        "copy; write it with secret_data_wo and secret_data_wo_version instead"
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (f"{_TUNNEL}[0].token", f"{_TUNNEL}[0].token is already kept in Terraform state by its data source"),
+        (f"{_TUNNEL}.token", "by its data source"),
+        (f"(({_TUNNEL}.token))", "by its data source"),
+        (f'jsonencode({{ host = "h", "k" = {_TUNNEL}[0].token }})', "by its data source"),
+        (f"jsonencode(merge(local.base, {{ k = ({_TUNNEL}.token) }}))", "by its data source"),
+        (f"jsonencode({{ k = {_TUNNEL}.token, sa = google_service_account_key.k.private_key }})", "keyless"),
+    ],
+)
+def test_reports_tunnel_token_once(tmp_path: Path, value: str, expected: str) -> None:
+    ((line, col, message),) = _regional_secret_findings(tmp_path, value)
+
+    assert (line, col) == (4, 3)
+    assert expected in message
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "cloudflare_zero_trust_tunnel_cloudflared_token.relay.token",
+        f"{_TUNNEL}.token_id",
+        f"{_TUNNEL}.tunnel_id",
+        f"{_TUNNEL}.tokens",
+        f'"{_TUNNEL}.token"',
+        f'"x" # {_TUNNEL}.token',
+        f"length({_TUNNEL}.token)",
+        f"base64encode({_TUNNEL}.token)",
+        f"yamlencode({{ k = {_TUNNEL}.token }})",
+        f'templatefile("t.tpl", {{ k = {_TUNNEL}.token }})',
+        f"{_TUNNEL}[count.index].token",
+        f"jsonencode(merge({{ k = {_TUNNEL}.token }}, {{ k = 1 }}))",
+        f"jsonencode({{ k = {_TUNNEL}.token, k = 1 }})",
+    ],
+)
+def test_ignores_tunnel_token_lookalikes(tmp_path: Path, value: str) -> None:
+    assert _regional_secret_findings(tmp_path, value) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f'resource "google_secret_manager_secret_version" "v" {{\n  secret_data_wo = {_TUNNEL}.token\n}}',
+        *(
+            f'resource "google_secret_manager_secret_version" "v" {{\n  secret_data = {_TUNNEL}.token\n'
+            f"  lifecycle {{ ignore_changes = [{ignored}] }}\n}}"
+            for ignored in ("secret_data", "all")
+        ),
+        f'output "relay" {{\n  value = {_TUNNEL}.token\n  sensitive = true\n}}',
+        f'module "relay" {{\n  source = "./relay"\n  tunnel_token = {_TUNNEL}.token\n}}',
+        f'resource "kubernetes_secret_v1" "relay" {{\n  data = {{ token = {_TUNNEL}.token }}\n}}',
+    ],
+)
+def test_ignores_tunnel_token_outside_stored_secret_data(tmp_path: Path, body: str) -> None:
+    (tmp_path / "main.tf").write_text(body + "\n")
+
+    assert analyze([PreferWriteOnlySecret.id], [tmp_path / "main.tf"]) == []
