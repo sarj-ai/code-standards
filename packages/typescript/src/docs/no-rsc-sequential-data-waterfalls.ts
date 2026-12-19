@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_RSC_SEQUENTIAL_DATA_WATERFALLS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Run independent awaited reads concurrently with Promise.all in Server Components and route loaders.",
   rationale: "Awaiting independent server reads one after another serializes network and database round-trips, inflating Time to First Byte on every navigation.",
   remediation: "Group independent async reads into a single `await Promise.all([...])` call and only sequence awaits that depend on an earlier result.",
