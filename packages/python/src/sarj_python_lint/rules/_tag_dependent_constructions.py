@@ -6,7 +6,7 @@ from sarj_python_lint.rules._ast_names import is_none
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
 
 _MIN_CONSTRUCTIONS: Final = 2
@@ -260,8 +260,41 @@ def _dependents(
         for label, arguments in zip(labels, bound, strict=True):
             value = arguments.get(field.name)
             (absent if value is None or _is_placeholder(value) else supplied).add(label)
-        if supplied and absent and not supplied & absent:
+        if (
+            supplied
+            and absent
+            and not supplied & absent
+            and not _keyed_by_constant(fields, {tag, field.name}, labels, bound)
+        ):
             yield _Dependent(field.name, tuple(sorted(supplied)))
+
+
+def _keyed_by_constant(
+    fields: Sequence[_Field], skipped: AbstractSet[str], labels: Sequence[str], bound: Sequence[Mapping[str, ast.expr]]
+) -> bool:
+    for key in fields:
+        if key.name in skipped:
+            continue
+        constants = [_constant(arguments.get(key.name)) for arguments in bound]
+        tags: dict[str, str] = {}
+        if all(
+            constant is not None and tags.setdefault(constant, label) == label
+            for constant, label in zip(constants, labels, strict=True)
+        ):
+            return True
+    return False
+
+
+def _constant(value: ast.expr | None) -> str | None:
+    match value:
+        case ast.Constant(value=str() | int()) if not isinstance(value.value, bool):
+            return repr(value.value)
+        case ast.Name(id=name) if name.lstrip("_").isupper():
+            return name
+        case ast.Attribute() if (member := _member(value)) is not None:
+            return member
+        case _:
+            return None
 
 
 def _is_placeholder_default(value: ast.expr) -> bool:

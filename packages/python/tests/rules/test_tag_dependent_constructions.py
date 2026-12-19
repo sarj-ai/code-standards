@@ -303,6 +303,20 @@ def test_bool_groups_report_once_with_other_rules(tmp_path: Path, config: str, c
             "    return Plain(Step.ADD) if ok else Plain(Step.REFUSE, 'no')\n",
             id="not-a-record",
         ),
+        pytest.param(
+            "FAST = 'fast-1'\nDEEP = 'deep-2'\n"
+            "@dataclass(frozen=True)\n"
+            "class Engine:\n"
+            "    step: Step\n"
+            "    name: str\n"
+            "    effort: str | None = None\n"
+            "PLAIN = Engine(Step.KEEP, FAST)\n"
+            "def deep(effort: str) -> Engine:\n"
+            "    return Engine(Step.ADD, DEEP, effort=effort)\n"
+            "def other(effort: str) -> Engine:\n"
+            "    return Engine(Step.REFUSE, 'other-3', effort)\n",
+            id="catalog-keyed-by-constant",
+        ),
     ],
 )
 def test_stays_silent(body: str) -> None:

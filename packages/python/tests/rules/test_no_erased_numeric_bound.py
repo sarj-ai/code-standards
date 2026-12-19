@@ -150,6 +150,43 @@ def test_resolves_imported_function_results(tmp_path: Path) -> None:
     assert "`Plan.seats`" in messages[0]
 
 
+@pytest.mark.parametrize(
+    "use",
+    [
+        pytest.param(
+            "from app import plans\ndef book() -> Booking:\n    return Booking(seats=plans.load().seats)\n",
+            id="module-attribute",
+        ),
+        pytest.param(
+            "from app.plans import load_all\ndef book() -> Booking:\n    return Booking(seats=load_all()[0].seats)\n",
+            id="subscript",
+        ),
+        pytest.param(
+            "from app.plans import load_all\ndef book() -> list[Booking]:\n    return [Booking(seats=plan.seats) for plan in load_all()]\n",
+            id="iteration",
+        ),
+        pytest.param(
+            "from app.plans import by_name\ndef book() -> list[Booking]:\n"
+            "    return [Booking(seats=plan.seats) for plan in by_name().values()]\n",
+            id="mapping-values",
+        ),
+    ],
+)
+def test_resolves_imported_function_result_elements(tmp_path: Path, use: str) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/plans.py": _IMPORTS
+        + "class Plan(BaseModel):\n    seats: NonNegativeInt\n"
+        + "def load() -> Plan:\n    return Plan(seats=0)\n"
+        + "def load_all() -> list[Plan]:\n    return []\n"
+        + "def by_name() -> dict[str, Plan]:\n    return {}\n",
+        "app/service.py": "from dataclasses import dataclass\n@dataclass\nclass Booking:\n    seats: int\n" + use,
+    }
+    messages = _analyze(tmp_path, files)
+    assert len(messages) == 1
+    assert "`Plan.seats`" in messages[0]
+
+
 def test_reports_len_count(tmp_path: Path) -> None:
     source = (
         _IMPORTS
