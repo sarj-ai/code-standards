@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from typing import TYPE_CHECKING, final, override
 
@@ -15,9 +13,11 @@ from sarj_python_lint.rule_base import (
     is_suppressed,
 )
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._pydantic_field_contract import immutable_module_configs
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -30,7 +30,27 @@ _PYDANTIC_CONFIG_SOURCES = frozenset({"pydantic", "pydantic.config"})
 _NODECODE_SOURCES = frozenset({"pydantic_settings", "pydantic_settings.sources", "pydantic_settings.sources.types"})
 _PYDANTIC_SOURCES = frozenset({"pydantic", "pydantic.functional_validators"})
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
+_COLLECTIONS_ABC_SOURCES = frozenset({"collections.abc"})
 _COMPLEX_BUILTINS = frozenset({"dict", "frozenset", "list", "set", "tuple"})
+_COMPLEX_TYPING = frozenset(
+    {
+        "AbstractSet",
+        "Collection",
+        "Dict",
+        "FrozenSet",
+        "List",
+        "Mapping",
+        "MutableMapping",
+        "MutableSequence",
+        "MutableSet",
+        "Sequence",
+        "Set",
+        "Tuple",
+    }
+)
+_COMPLEX_COLLECTIONS_ABC = frozenset(
+    {"AbstractSet", "Collection", "Mapping", "MutableMapping", "MutableSequence", "MutableSet", "Sequence", "Set"}
+)
 
 
 @final
@@ -98,25 +118,41 @@ class RequireNoDecodeForSplittingSettingsField(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        signals = context.symbol_source
         if (
             is_test_path(path)
             or context.generated
-            or "pydantic_settings" not in signals
-            or "field_validator" not in signals
-            or "split" not in signals
+            or context.tree is None
+            or not _has_split_signals(context.symbol_source)
         ):
-            return []
-        if context.tree is None:
             return []
         imports = context.imports
         source_lines = context.source_lines
+        module_configs = immutable_module_configs(context)
+        splitters = _module_splitter_functions(context.tree)
         diagnostics: list[Diagnostic] = []
         for model in context.nodes(ast.ClassDef):
             if not _is_direct_settings(model, imports) or _customises_settings_sources(model):
                 continue
-            diagnostics.extend(_settings_split_findings(model, imports, source_lines, path, self.code))
+            diagnostics.extend(
+                _settings_split_findings(
+                    model,
+                    imports,
+                    source_lines,
+                    path,
+                    self.code,
+                    module_configs=module_configs,
+                    splitters=splitters,
+                )
+            )
         return diagnostics
+
+
+def _has_split_signals(signals: str) -> bool:
+    return (
+        "pydantic_settings" in signals
+        and "split" in signals
+        and ("field_validator" in signals or "BeforeValidator" in signals)
+    )
 
 
 def _is_direct_settings(node: ast.ClassDef, imports: ImportIndex) -> bool:
@@ -136,10 +172,17 @@ def _is_literal_false(node: ast.expr | None) -> bool:
 
 
 def _settings_split_findings(
-    model: ast.ClassDef, imports: ImportIndex, source_lines: list[str], path: Path, code: str
+    model: ast.ClassDef,
+    imports: ImportIndex,
+    source_lines: list[str],
+    path: Path,
+    code: str,
+    *,
+    module_configs: Mapping[str, ast.expr],
+    splitters: frozenset[str],
 ) -> list[Diagnostic]:
     diagnostics: list[Diagnostic] = []
-    decoding_disabled = _disables_decoding(model, imports)
+    decoding_disabled = _disables_decoding(model, imports, module_configs)
     fields = {
         statement.target.id: statement
         for statement in model.body
@@ -149,6 +192,12 @@ def _settings_split_findings(
         and (not decoding_disabled or _has_force_decode(statement.annotation, imports))
     }
     reported_fields: set[str] = set()
+    for field_name, field in fields.items():
+        splitter_name = _annotated_before_splitter(field.annotation, imports, splitters)
+        if splitter_name is None or _node_is_suppressed(field, source_lines, code):
+            continue
+        reported_fields.add(field_name)
+        diagnostics.append(_split_diagnostic(path, field, field_name, splitter_name, code))
     for function in (
         statement for statement in model.body if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef))
     ):
@@ -167,22 +216,96 @@ def _settings_split_findings(
         ):
             continue
         reported_fields.add(field_name)
-        diagnostics.append(
-            Diagnostic(
-                path=path,
-                line=field.annotation.lineno,
-                col=field.annotation.col_offset + 1,
-                code=code,
-                severity=Severity.ERROR,
-                message=(
-                    f"Complex setting `{field_name}` is unconditionally split by `{function.name}` but "
-                    "environment sources may JSON-decode it first; if the input contract is raw text, "
-                    "import `Annotated` and `NoDecode` and add `NoDecode` metadata, or disable settings "
-                    "decoding for the class."
-                ),
-            )
-        )
+        diagnostics.append(_split_diagnostic(path, field, field_name, function.name, code))
     return diagnostics
+
+
+def _split_diagnostic(path: Path, field: ast.AnnAssign, field_name: str, validator_name: str, code: str) -> Diagnostic:
+    return Diagnostic(
+        path=path,
+        line=field.annotation.lineno,
+        col=field.annotation.col_offset + 1,
+        code=code,
+        severity=Severity.ERROR,
+        message=(
+            f"Complex setting `{field_name}` is unconditionally split by `{validator_name}` but "
+            "environment sources may JSON-decode it first; if the input contract is raw text, "
+            "import `Annotated` and `NoDecode` and add `NoDecode` metadata, or disable settings "
+            "decoding for the class."
+        ),
+    )
+
+
+def _module_splitter_functions(tree: ast.Module) -> frozenset[str]:
+    counts: dict[str, int] = {}
+    candidates: dict[str, ast.FunctionDef] = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.FunctionDef) and not stmt.decorator_list:
+            counts[stmt.name] = counts.get(stmt.name, 0) + 1
+            candidates[stmt.name] = stmt
+    return frozenset(
+        name for name, func in candidates.items() if counts[name] == 1 and _single_arg_unconditional_splitter(func)
+    )
+
+
+def _single_arg_unconditional_splitter(func: ast.FunctionDef) -> bool:
+    positional = [*func.args.posonlyargs, *func.args.args]
+    if len(positional) != 1 or func.args.kwonlyargs or func.args.vararg or func.args.kwarg:
+        return False
+    body = func.body[1:] if ast.get_docstring(func, clean=False) is not None else func.body
+    return (
+        len(body) == 1
+        and isinstance(body[0], ast.Return)
+        and body[0].value is not None
+        and _contains_unconditional_split(body[0].value, positional[0].arg)
+    )
+
+
+def _annotated_before_splitter(node: ast.expr, imports: ImportIndex, splitters: frozenset[str]) -> str | None:
+    pending = [node]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, ast.BinOp) and isinstance(current.op, ast.BitOr):
+            pending.extend((current.right, current.left))
+            continue
+        if not isinstance(current, ast.Subscript):
+            continue
+        members = current.slice.elts if isinstance(current.slice, ast.Tuple) else (current.slice,)
+        wrapper = imports.resolved_symbol(current.value, sources=_TYPING_SOURCES)
+        if wrapper == "Annotated" and members:
+            for item in members[1:]:
+                if (name := _before_validator_splitter(item, imports, splitters)) is not None:
+                    return name
+            pending.append(members[0])
+        elif wrapper in {"Optional", "Union"}:
+            pending.extend(reversed(members))
+    return None
+
+
+def _before_validator_splitter(item: ast.expr, imports: ImportIndex, splitters: frozenset[str]) -> str | None:
+    if (
+        not isinstance(item, ast.Call)
+        or not imports.resolves(item.func, sources=_PYDANTIC_SOURCES, symbol="BeforeValidator")
+        or len(item.args) != 1
+        or item.keywords
+    ):
+        return None
+    match item.args[0]:
+        case ast.Name(id=name) if name in splitters:
+            return name
+        case ast.Lambda(args=args, body=body):
+            positional = [*args.posonlyargs, *args.args]
+            if (
+                len(positional) == 1
+                and not args.kwonlyargs
+                and not args.vararg
+                and not args.kwarg
+                and _contains_unconditional_split(body, positional[0].arg)
+            ):
+                return "BeforeValidator"
+        case _:
+            pass
+    return None
 
 
 def _node_is_suppressed(
@@ -269,34 +392,44 @@ def _single_before_validated_field(
 
 
 def _has_force_decode(node: ast.expr, imports: ImportIndex) -> bool:
-    if not isinstance(node, ast.Subscript) or not imports.resolves(
-        node.value, sources=_TYPING_SOURCES, symbol="Annotated"
-    ):
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return _has_force_decode(node.left, imports) or _has_force_decode(node.right, imports)
+    if not isinstance(node, ast.Subscript):
         return False
-    members = node.slice.elts if isinstance(node.slice, ast.Tuple) else (node.slice,)
-    return any(imports.resolves(item, sources=_NODECODE_SOURCES, symbol="ForceDecode") for item in members[1:]) or (
-        bool(members) and _has_force_decode(members[0], imports)
-    )
+    if imports.resolves(node.value, sources=_TYPING_SOURCES, symbol="Annotated"):
+        members = node.slice.elts if isinstance(node.slice, ast.Tuple) else (node.slice,)
+        return any(imports.resolves(item, sources=_NODECODE_SOURCES, symbol="ForceDecode") for item in members[1:]) or (
+            bool(members) and _has_force_decode(members[0], imports)
+        )
+    if imports.resolved_symbol(node.value, sources=_TYPING_SOURCES) in {"Optional", "Union"}:
+        members = node.slice.elts if isinstance(node.slice, ast.Tuple) else (node.slice,)
+        return any(_has_force_decode(member, imports) for member in members)
+    return False
 
 
 def _is_complex_without_nodecode(node: ast.expr, imports: ImportIndex) -> bool:
-    if isinstance(node, ast.Subscript) and imports.resolves(node.value, sources=_TYPING_SOURCES, symbol="Annotated"):
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return _is_complex_without_nodecode(node.left, imports) or _is_complex_without_nodecode(node.right, imports)
+    if not isinstance(node, ast.Subscript):
+        return False
+    if imports.resolves(node.value, sources=_TYPING_SOURCES, symbol="Annotated"):
         members = node.slice.elts if isinstance(node.slice, ast.Tuple) else (node.slice,)
         if any(imports.resolves(item, sources=_NODECODE_SOURCES, symbol="NoDecode") for item in members[1:]):
             return False
         return bool(members) and _is_complex_without_nodecode(members[0], imports)
-    if isinstance(node, ast.Subscript):
-        value = node.value
-        if isinstance(value, ast.Name) and value.id in _COMPLEX_BUILTINS and imports.builtin_is_unshadowed(value.id):
-            return True
-        return any(
-            imports.resolves(value, sources=_TYPING_SOURCES, symbol=name)
-            for name in ("Dict", "FrozenSet", "List", "Set", "Tuple")
-        )
-    return False
+    if imports.resolved_symbol(node.value, sources=_TYPING_SOURCES) in {"Optional", "Union"}:
+        members = node.slice.elts if isinstance(node.slice, ast.Tuple) else (node.slice,)
+        return any(_is_complex_without_nodecode(member, imports) for member in members)
+    value = node.value
+    if isinstance(value, ast.Name) and value.id in _COMPLEX_BUILTINS and imports.builtin_is_unshadowed(value.id):
+        return True
+    return (
+        imports.resolved_symbol(value, sources=_TYPING_SOURCES) in _COMPLEX_TYPING
+        or imports.resolved_symbol(value, sources=_COLLECTIONS_ABC_SOURCES) in _COMPLEX_COLLECTIONS_ABC
+    )
 
 
-def _disables_decoding(node: ast.ClassDef, imports: ImportIndex) -> bool:
+def _disables_decoding(node: ast.ClassDef, imports: ImportIndex, module_configs: Mapping[str, ast.expr]) -> bool:
     if any(keyword.arg == "enable_decoding" and _is_literal_false(keyword.value) for keyword in node.keywords):
         return True
     model_config: ast.expr | None = None
@@ -313,7 +446,10 @@ def _disables_decoding(node: ast.ClassDef, imports: ImportIndex) -> bool:
                 legacy_config = statement
             case _:
                 pass
-    if model_config is not None and _config_value_disables_decoding(model_config, imports):
+    if (
+        model_config is not None
+        and _config_decoding_setting(model_config, imports, module_configs, frozenset()) is False
+    ):
         return True
     return legacy_config is not None and _legacy_config_disables_decoding(legacy_config)
 
@@ -333,27 +469,49 @@ def _legacy_config_disables_decoding(node: ast.ClassDef) -> bool:
     return _is_literal_false(setting)
 
 
-def _config_value_disables_decoding(node: ast.expr, imports: ImportIndex) -> bool:
-    if isinstance(node, ast.Dict):
-        setting: ast.expr | None = None
-        for key, value in zip(node.keys, node.values, strict=True):
-            if key is None:
-                setting = None
-                continue
-            if isinstance(key, ast.Constant) and key.value == "enable_decoding":
-                setting = value
-        return _is_literal_false(setting)
-    if not isinstance(node, ast.Call) or node.args or any(keyword.arg is None for keyword in node.keywords):
-        return False
+def _config_decoding_setting(
+    node: ast.expr,
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool | None:
+    match node:
+        case ast.Name(id=name) if name in module_configs and name not in seen:
+            return _config_decoding_setting(module_configs[name], imports, module_configs, seen | {name})
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            right_val = _config_decoding_setting(right, imports, module_configs, seen)
+            return right_val if right_val is not None else _config_decoding_setting(left, imports, module_configs, seen)
+        case ast.Dict():
+            return _dict_decoding_setting(node)
+        case ast.Call():
+            return _call_decoding_setting(node, imports)
+        case _:
+            return None
+
+
+def _dict_decoding_setting(node: ast.Dict) -> bool | None:
+    setting: ast.expr | None = None
+    for key, value in zip(node.keys, node.values, strict=True):
+        if key is None:
+            setting = None
+            continue
+        if isinstance(key, ast.Constant) and key.value == "enable_decoding":
+            setting = value
+    return setting.value if isinstance(setting, ast.Constant) and type(setting.value) is bool else None
+
+
+def _call_decoding_setting(node: ast.Call, imports: ImportIndex) -> bool | None:
+    if node.args or any(keyword.arg is None for keyword in node.keywords):
+        return None
     is_settings_config = imports.resolves(node.func, sources=_SETTINGS_CONFIG_SOURCES, symbol="SettingsConfigDict")
     is_pydantic_config = imports.resolves(node.func, sources=_PYDANTIC_CONFIG_SOURCES, symbol="ConfigDict")
     is_builtin_dict = (
         isinstance(node.func, ast.Name) and node.func.id == "dict" and imports.builtin_is_unshadowed("dict")
     )
     if not is_settings_config and not is_pydantic_config and not is_builtin_dict:
-        return False
+        return None
     setting = next((keyword.value for keyword in reversed(node.keywords) if keyword.arg == "enable_decoding"), None)
-    return _is_literal_false(setting)
+    return setting.value if isinstance(setting, ast.Constant) and type(setting.value) is bool else None
 
 
 def _eager_expressions(node: ast.expr) -> list[ast.expr]:

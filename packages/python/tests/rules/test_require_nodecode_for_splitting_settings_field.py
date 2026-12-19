@@ -452,3 +452,125 @@ def test_exact_suppression(
                 return value.split(",")
     """
     assert len(_check(source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            """
+            from collections.abc import Sequence
+            from pydantic import field_validator
+            from pydantic_settings import BaseSettings
+            class Settings(BaseSettings):
+                emails: Sequence[str]
+                @field_validator("emails", mode="before")
+                @classmethod
+                def split_emails(cls, value):
+                    return value.split(",")
+            """,
+            1,
+            id="collections-abc-sequence",
+        ),
+        pytest.param(
+            """
+            from collections.abc import Mapping
+            from pydantic import field_validator
+            from pydantic_settings import BaseSettings
+            class Settings(BaseSettings):
+                pairs: Mapping[str, str] | None = None
+                @field_validator("pairs", mode="before")
+                @classmethod
+                def split_pairs(cls, value):
+                    return dict(item.split("=") for item in value.split(","))
+            """,
+            1,
+            id="optional-mapping-union",
+        ),
+        pytest.param(
+            """
+            from typing import Annotated
+            from pydantic import BeforeValidator
+            from pydantic_settings import BaseSettings
+            def _split_csv(raw: str) -> tuple[str, ...]:
+                return tuple(raw.split(","))
+            class Settings(BaseSettings):
+                emails: Annotated[tuple[str, ...], BeforeValidator(_split_csv)]
+            """,
+            1,
+            id="annotated-before-validator-helper-without-nodecode",
+        ),
+        pytest.param(
+            """
+            from collections.abc import Sequence
+            from typing import Annotated
+            from pydantic import BeforeValidator
+            from pydantic_settings import BaseSettings
+            class Settings(BaseSettings):
+                emails: Annotated[Sequence[str], BeforeValidator(lambda v: v.split(","))]
+            """,
+            1,
+            id="annotated-before-validator-lambda-without-nodecode",
+        ),
+        pytest.param(
+            """
+            from typing import Annotated
+            from pydantic import BeforeValidator
+            from pydantic_settings import BaseSettings, NoDecode
+            def _split_csv(raw: str) -> tuple[str, ...]:
+                return tuple(raw.split(","))
+            class Settings(BaseSettings):
+                emails: Annotated[tuple[str, ...], NoDecode, BeforeValidator(_split_csv)]
+            """,
+            0,
+            id="annotated-before-validator-with-nodecode",
+        ),
+        pytest.param(
+            """
+            from typing import Annotated
+            from pydantic import BeforeValidator
+            from pydantic_settings import BaseSettings
+            def _split_csv(raw: object) -> object:
+                return tuple(raw.split(",")) if isinstance(raw, str) else raw
+            class Settings(BaseSettings):
+                emails: Annotated[tuple[str, ...], BeforeValidator(_split_csv)]
+            """,
+            0,
+            id="annotated-before-validator-guarded-isinstance",
+        ),
+        pytest.param(
+            """
+            from pydantic import field_validator
+            from pydantic_settings import BaseSettings, SettingsConfigDict
+            _NO_DECODE = SettingsConfigDict(enable_decoding=False)
+            class Settings(BaseSettings):
+                model_config = _NO_DECODE
+                emails: list[str]
+                @field_validator("emails", mode="before")
+                @classmethod
+                def split_emails(cls, value):
+                    return value.split(",")
+            """,
+            0,
+            id="module-config-constant-disables-decoding",
+        ),
+        pytest.param(
+            """
+            from pydantic import field_validator
+            from pydantic_settings import BaseSettings, SettingsConfigDict
+            _NO_DECODE = SettingsConfigDict(enable_decoding=False)
+            class Settings(BaseSettings):
+                model_config = _NO_DECODE | {"enable_decoding": True}
+                emails: list[str]
+                @field_validator("emails", mode="before")
+                @classmethod
+                def split_emails(cls, value):
+                    return value.split(",")
+            """,
+            1,
+            id="dict-union-reenables-decoding",
+        ),
+    ],
+)
+def test_abstract_collections_before_validator_and_module_configs(source: str, expected: int) -> None:
+    assert len(_check(source)) == expected
