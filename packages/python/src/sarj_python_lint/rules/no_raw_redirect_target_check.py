@@ -54,7 +54,7 @@ class NoRawRedirectTargetCheck(Rule):
     id = "no-raw-redirect-target-check"
     code = "SARJ641"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not validate a redirect target with a raw `startswith('/')` or `netloc` comparison.",
         rationale=(
             "A same-site redirect check written as `target.startswith('/')` accepts `//evil.example` and "
@@ -131,7 +131,7 @@ class NoRawRedirectTargetCheck(Rule):
                         redirect.col + 1,
                         self.code,
                         _MESSAGE.format(name=redirect.name, check=check),
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return sorted(findings, key=lambda item: (item.line, item.col))
