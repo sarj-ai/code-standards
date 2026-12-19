@@ -58,6 +58,18 @@ def test_documented_examples() -> None:
             _IMPORT + "\n@dataclass(frozen=True)\nclass _Idle:\n    pass\n",
             _IMPORT + "\n@dataclass(frozen=True, slots=True)\nclass _Idle:\n    pass\n",
         ),
+        (
+            _IMPORT
+            + "\n@dataclass(\n    frozen=True,\n    kw_only=True,\n)\nclass _MultilineTrailing:\n    name: str\n",
+            _IMPORT
+            + "\n@dataclass(\n    frozen=True,\n    kw_only=True,\n    slots=True,\n)\nclass _MultilineTrailing:\n    name: str\n",
+        ),
+        (
+            _IMPORT
+            + "\n@dataclass(\n    frozen=True,\n    kw_only=True\n)\nclass _MultilineNoTrailing:\n    name: str\n",
+            _IMPORT
+            + "\n@dataclass(\n    frozen=True,\n    kw_only=True,\n    slots=True\n)\nclass _MultilineNoTrailing:\n    name: str\n",
+        ),
     ],
 )
 def test_reports_and_safely_fixes_private_and_final_dataclasses(module: Path, source: str, expected_fixed: str) -> None:
@@ -75,6 +87,14 @@ def test_reports_and_safely_fixes_private_and_final_dataclasses(module: Path, so
 
 def test_reports_public_dataclass_without_autofix(module: Path) -> None:
     module.write_text(_IMPORT + "\n@dataclass(frozen=True)\nclass Item:\n    name: str\n", encoding="utf-8")
+    (finding,) = analyze([_RULE], [module])
+    assert finding.severity == Severity.ERROR
+    assert finding.fixes == ()
+
+
+def test_skips_autofix_when_multiline_decorator_tail_has_comment(module: Path) -> None:
+    source = _IMPORT + "\n@dataclass(\n    frozen=True,  # keep frozen\n)\nclass _Commented:\n    name: str\n"
+    module.write_text(source, encoding="utf-8")
     (finding,) = analyze([_RULE], [module])
     assert finding.severity == Severity.ERROR
     assert finding.fixes == ()

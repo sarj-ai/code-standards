@@ -109,8 +109,8 @@ class PreferDataclassSlots(ProjectRule):
             ),
             (
                 "Safe autofixes are emitted for private (`_Name`) or `@final` dataclasses with single-line "
-                "decorators in modules without reflective attribute access (`__dict__`, `vars`, `setattr`, `delattr`) "
-                "or `weakref`."
+                "or comment-free multi-line decorators in modules without reflective attribute access "
+                "(`__dict__`, `vars`, `setattr`, `delattr`) or `weakref`."
             ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
@@ -465,27 +465,42 @@ def _build_fix(decorator: ast.expr, context: PythonFileContext) -> tuple[Fix, ..
 
 
 def _call_decorator_edit(decorator: ast.Call, source: str) -> TextEdit | None:
-    if decorator.end_lineno is None or decorator.end_col_offset is None or decorator.lineno != decorator.end_lineno:
+    if decorator.end_lineno is None or decorator.end_col_offset is None:
         return None
     lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    if decorator.lineno - 1 >= len(lines):
+    if decorator.end_lineno - 1 >= len(lines):
         return None
-    line_text = lines[decorator.lineno - 1]
-    if decorator.end_col_offset > len(line_text) or line_text[decorator.end_col_offset - 1] != ")":
+    end_line = lines[decorator.end_lineno - 1]
+    if decorator.end_col_offset > len(end_line) or end_line[decorator.end_col_offset - 1] != ")":
         return None
     if not decorator.keywords:
-        func_end = decorator.func.end_col_offset
-        if func_end is None or line_text[func_end : decorator.end_col_offset].strip() != "()":
-            return None
-        return TextEdit(
-            decorator.end_lineno,
-            decorator.end_col_offset,
-            decorator.end_lineno,
-            decorator.end_col_offset,
-            "slots=True",
-        )
+        return _empty_call_decorator_edit(decorator, lines)
     last_kw = decorator.keywords[-1]
-    if last_kw.end_lineno != decorator.end_lineno or last_kw.end_col_offset is None:
+    if last_kw.end_lineno is None or last_kw.end_col_offset is None or last_kw.end_lineno > decorator.end_lineno:
+        return None
+    if decorator.lineno == decorator.end_lineno:
+        return _single_line_keyword_edit(decorator, last_kw, end_line)
+    return _multiline_keyword_edit(decorator, last_kw, lines)
+
+
+def _empty_call_decorator_edit(decorator: ast.Call, lines: Sequence[str]) -> TextEdit | None:
+    if decorator.end_lineno is None or decorator.end_col_offset is None or decorator.lineno != decorator.end_lineno:
+        return None
+    line_text = lines[decorator.lineno - 1]
+    func_end = decorator.func.end_col_offset
+    if func_end is None or line_text[func_end : decorator.end_col_offset].strip() != "()":
+        return None
+    return TextEdit(
+        decorator.end_lineno,
+        decorator.end_col_offset,
+        decorator.end_lineno,
+        decorator.end_col_offset,
+        "slots=True",
+    )
+
+
+def _single_line_keyword_edit(decorator: ast.Call, last_kw: ast.keyword, line_text: str) -> TextEdit | None:
+    if decorator.end_lineno is None or decorator.end_col_offset is None or last_kw.end_col_offset is None:
         return None
     between = line_text[last_kw.end_col_offset : decorator.end_col_offset - 1]
     if "#" in between:
@@ -504,4 +519,56 @@ def _call_decorator_edit(decorator: ast.Call, source: str) -> TextEdit | None:
         decorator.end_lineno,
         last_kw.end_col_offset + 1,
         ", slots=True",
+    )
+
+
+def _multiline_keyword_edit(decorator: ast.Call, last_kw: ast.keyword, lines: Sequence[str]) -> TextEdit | None:
+    if (
+        decorator.end_lineno is None
+        or decorator.end_col_offset is None
+        or last_kw.end_lineno is None
+        or last_kw.end_col_offset is None
+    ):
+        return None
+    if last_kw.end_lineno == decorator.end_lineno:
+        return _single_line_keyword_edit(decorator, last_kw, lines[decorator.end_lineno - 1])
+    span_tail = _tail_between_last_keyword_and_close(last_kw, decorator, lines)
+    if "#" in span_tail:
+        return None
+    last_kw_line = lines[last_kw.lineno - 1]
+    indent = last_kw_line[: len(last_kw_line) - len(last_kw_line.lstrip(" \t"))]
+    if "," in span_tail:
+        comma_offset = lines[last_kw.end_lineno - 1].find(",", last_kw.end_col_offset)
+        if comma_offset == -1:
+            return None
+        return TextEdit(
+            last_kw.end_lineno,
+            comma_offset + 2,
+            last_kw.end_lineno,
+            comma_offset + 2,
+            f"\n{indent}slots=True,",
+        )
+    return TextEdit(
+        last_kw.end_lineno,
+        last_kw.end_col_offset + 1,
+        last_kw.end_lineno,
+        last_kw.end_col_offset + 1,
+        f",\n{indent}slots=True",
+    )
+
+
+def _tail_between_last_keyword_and_close(last_kw: ast.keyword, decorator: ast.Call, lines: Sequence[str]) -> str:
+    if (
+        last_kw.end_lineno is None
+        or last_kw.end_col_offset is None
+        or decorator.end_lineno is None
+        or decorator.end_col_offset is None
+    ):
+        return "#"
+    return "\n".join(
+        [
+            lines[last_kw.end_lineno - 1][last_kw.end_col_offset :],
+            *lines[last_kw.end_lineno : decorator.end_lineno - 1],
+            lines[decorator.end_lineno - 1][: decorator.end_col_offset - 1],
+        ]
     )
