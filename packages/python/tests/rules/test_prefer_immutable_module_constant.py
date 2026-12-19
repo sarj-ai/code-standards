@@ -481,3 +481,28 @@ def test_deep_class_union_preserves_actual_module_constant_mutation(mutated: boo
     if mutated:
         source += "LABELS['b'] = 'B'\n"
     assert len(PreferImmutableModuleConstant().check(Path("service.py"), source)) == int(not mutated)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("MERGED = {'a': 1} | {'b': 2}", 1),
+        ("MERGED = {} | {'b': 2}", 1),
+        ("MERGED = {} | {}", 0),
+        ("ROLES = {'a'} | {'b'}", 1),
+        ("ROLES = {'a', 'b'} - {'b'}", 1),
+        ("ROLES = {'a', 'b'} & {'b'}", 1),
+        ("ROLES = {'a'} ^ {'b'}", 1),
+        ("ITEMS = ['a'] + ['b']", 1),
+        ("ITEMS = [] + ['b']", 1),
+        ("ITEMS = [] + []", 0),
+        ("ZEROS = [0] * 4", 1),
+        ("ZEROS = 4 * [0]", 1),
+        ("ZEROS = [0] * 0", 0),
+        ("ZEROS = [] * 4", 0),
+        ("from typing import Final\nMERGED: Final = {'a': 1} | {'b': 2}", 0),
+        ("MERGED = {'a': 1} | {'b': 2}\nMERGED['c'] = 3", 0),
+    ],
+)
+def test_mutable_binary_collection_expressions(source: str, expected: int) -> None:
+    assert len(PreferImmutableModuleConstant().check(Path("service.py"), source)) == expected

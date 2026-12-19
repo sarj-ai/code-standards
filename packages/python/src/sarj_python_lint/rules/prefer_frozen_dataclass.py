@@ -132,10 +132,14 @@ class PreferFrozenDataclass(ProjectRule):
         tree = context.tree
         if tree is None or context.has_wildcard_import:
             return []
-        candidates = [node for node in tree.body if isinstance(node, ast.ClassDef) and _unfrozen_decorator(node)]
+        candidates = [node for node in tree.body if isinstance(node, ast.ClassDef) and _has_candidate_decorators(node)]
         project = context.session.project
         if project is None:
-            candidates = [node for node in candidates if _fixes(node, node.decorator_list[0], context)]
+            candidates = [
+                node
+                for node in candidates
+                if not node.bases and len(node.decorator_list) == 1 and _fixes(node, node.decorator_list[0], context)
+            ]
         if not candidates:
             return []
         if project is None:
@@ -158,9 +162,8 @@ class PreferFrozenDataclass(ProjectRule):
         rebound = module_rebindings(unit.tree)
         findings: list[Diagnostic] = []
         for node in candidates:
-            decorator = node.decorator_list[0]
-            target = decorator.func if isinstance(decorator, ast.Call) else decorator
-            if node.name in rebound or origins.qualified(target, node) != "dataclasses.dataclass":
+            decorator = _unfrozen_dataclass_decorator(node, origins)
+            if node.name in rebound or decorator is None or not _has_only_neutral_bases(node, origins):
                 continue
             fields = _fields(node, context)
             if not fields or not fields.isdisjoint(writes):
@@ -169,6 +172,7 @@ class PreferFrozenDataclass(ProjectRule):
                 continue
             if project.may_be_subclassed(unit, node.name):
                 continue
+            allow_fix = not writes and not node.bases and len(node.decorator_list) == 1
             findings.append(
                 Diagnostic(
                     context.path,
@@ -177,7 +181,7 @@ class PreferFrozenDataclass(ProjectRule):
                     self.code,
                     f"Set frozen=True on {node.name} to protect its field bindings after construction.",
                     severity=Severity.ERROR,
-                    fixes=() if writes else _fixes(node, decorator, context),
+                    fixes=_fixes(node, decorator, context) if allow_fix else (),
                 )
             )
         return findings
@@ -192,10 +196,25 @@ class PreferFrozenDataclass(ProjectRule):
         return writes is None or not fields.isdisjoint(writes)
 
 
-def _unfrozen_decorator(node: ast.ClassDef) -> bool:
-    if node.bases or node.keywords or len(node.decorator_list) != 1:
-        return False
-    decorator = node.decorator_list[0]
+def _has_candidate_decorators(node: ast.ClassDef) -> bool:
+    return not node.keywords and bool(node.decorator_list)
+
+
+def _unfrozen_dataclass_decorator(node: ast.ClassDef, origins: AnnotationOrigins) -> ast.expr | None:
+    dataclass_decorator: ast.expr | None = None
+    for decorator in node.decorator_list:
+        target = decorator.func if isinstance(decorator, ast.Call) else decorator
+        qualified = origins.qualified(target, node)
+        if qualified == "dataclasses.dataclass":
+            if dataclass_decorator is not None or not _unfrozen_dataclass_options(decorator):
+                return None
+            dataclass_decorator = decorator
+        elif qualified not in {"typing.final", "typing_extensions.final"} or isinstance(decorator, ast.Call):
+            return None
+    return dataclass_decorator
+
+
+def _unfrozen_dataclass_options(decorator: ast.expr) -> bool:
     if not isinstance(decorator, ast.Call):
         return True
     return not decorator.args and all(
@@ -206,6 +225,18 @@ def _unfrozen_decorator(node: ast.ClassDef) -> bool:
         and (keyword.arg != "init" or keyword.value.value is True)
         for keyword in decorator.keywords
     )
+
+
+def _has_only_neutral_bases(node: ast.ClassDef, origins: AnnotationOrigins) -> bool:
+    for base in node.bases:
+        target = base.value if isinstance(base, ast.Subscript) else base
+        if (origins.builtin(target, "object", node) and not isinstance(base, ast.Subscript)) or (
+            isinstance(base, ast.Subscript)
+            and origins.qualified(target, node) in {"typing.Generic", "typing_extensions.Generic"}
+        ):
+            continue
+        return False
+    return True
 
 
 def _attribute_writes(tree: ast.AST) -> set[str] | None:
@@ -259,11 +290,17 @@ def _fields(node: ast.ClassDef, context: PythonFileContext) -> set[str] | None:
             continue
         members = context.annotation_semantics.transparent_members(annotation)
         types = {_type_name(member, context) for member in members}
-        if not members or "dataclasses.InitVar" in types or not types.isdisjoint(_MUTABLE_TYPES):
-            return None
-        if isinstance(statement.value, ast.Call) and any(
-            keyword.arg == "default_factory" and _type_name(keyword.value, context) in _MUTABLE_TYPES
-            for keyword in statement.value.keywords
+        if (
+            not members
+            or "dataclasses.InitVar" in types
+            or not types.isdisjoint(_MUTABLE_TYPES)
+            or (
+                isinstance(statement.value, ast.Call)
+                and any(
+                    keyword.arg == "default_factory" and _type_name(keyword.value, context) in _MUTABLE_TYPES
+                    for keyword in statement.value.keywords
+                )
+            )
         ):
             return None
         names.add(statement.target.id)
