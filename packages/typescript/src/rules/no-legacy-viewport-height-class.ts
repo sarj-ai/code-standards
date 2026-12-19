@@ -2,9 +2,10 @@
  * @fileoverview no-legacy-viewport-height-class — Prefer dynamic or small viewport height utilities (dvh/svh) over legacy vh/h-screen classes.
  */
 
-import { defineRule, type ESTree } from "../types.js";
+import { defineRule, type ESTree, type Node } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { staticPropertyKey } from "../utils/tailwind.js";
 import {
   classTokens,
   collectClassFragments,
@@ -48,6 +49,22 @@ const EXACT_SVH_REPLACEMENTS: Readonly<Record<string, string>> = {
 const ARBITRARY_HEIGHT_RE =
   /^(?:(?:min-|max-)?h-\[|\[(?:min-|max-)?(?:height|block-size):)[^[\]]+\]$/iu;
 const VAR_OR_VH_100_RE = /--[a-zA-Z0-9_-]+|(?<![0-9a-zA-Z.])100vh(?![a-zA-Z0-9])/giu;
+const INLINE_HEIGHT_PROPS: ReadonlySet<string> = new Set([
+  "height",
+  "minHeight",
+  "maxHeight",
+  "blockSize",
+  "minBlockSize",
+  "maxBlockSize",
+]);
+
+function staticStringValue(node: Node): string | null {
+  if (node.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? null;
+  }
+  return null;
+}
 
 interface ReplacementPair {
   readonly dvh: string;
@@ -258,6 +275,36 @@ export default defineRule({
       CallExpression(node: ESTree.CallExpression) {
         if (!isClassFnCall(node) || isNestedInsideClassContext(node)) return;
         for (const fragment of collectClassFragments(node)) inspectFragment(fragment);
+      },
+      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {
+        const key = staticPropertyKey(node.key, node.computed);
+        if (key === null || !INLINE_HEIGHT_PROPS.has(key)) return;
+        const value = staticStringValue(node.value);
+        if (value === null || !hasLegacyHeightSubstring(value)) return;
+        const dvh = replace100Vh(value, "100dvh");
+        const svh = replace100Vh(value, "100svh");
+        if (dvh === null || svh === null) return;
+        const replaceable = isDirectlyReplaceableString(node.value, value, context.sourceCode);
+        const raw = replaceable ? context.sourceCode.getText(node.value) : "";
+        context.report({
+          node: node.value,
+          messageId: "noLegacyViewportHeightClass",
+          data: { utility: `${key}: ${value}`, replacement: `${key}: ${dvh}` },
+          suggest: replaceable
+            ? [
+                {
+                  messageId: "replaceWithDvh",
+                  fix: (fixer) =>
+                    fixer.replaceText(node.value, `${raw.slice(0, 1)}${dvh}${raw.slice(-1)}`),
+                },
+                {
+                  messageId: "replaceWithSvh",
+                  fix: (fixer) =>
+                    fixer.replaceText(node.value, `${raw.slice(0, 1)}${svh}${raw.slice(-1)}`),
+                },
+              ]
+            : [],
+        });
       },
     };
   },
