@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "provenance": {
     "bundleVersion": "9.735.0",
-    "consumerBaseSha": "ca5f956e61d48c68e962680b19cab0ecb3fcfaf1",
+    "consumerBaseSha": "0859fe22ff6bc92644d806eef64f88a31219e0e7",
     "catalogDigest": "3191bfd0a733701f330035bacadd7eb29439e0760ba7a0721ad73f8800f1e8da"
   },
   "diagnostics": [
@@ -1852,6 +1852,34 @@
       "source": "sarj-python-lint",
       "ruleId": "no-enum-value-bridge",
       "path": "packages/standards/src/sarj_standards/libs/repository/rule_examples.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "0fc0a89f1dc6a0817a08a124586c27ae07149c8475204f6dd68e4c818b4ba4e9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-erased-enum-argument",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "25bc8ee71ebb393d49a0a7ea495216ce20b53c1f0d38b31b624de3d0bc954a9a",
+      "source": "sarj-python-lint",
+      "ruleId": "no-erased-enum-argument",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "308ba67803ba1050db9568c352f269be56d1929ecf5f213531d33d5932878bc5",
+      "source": "sarj-python-lint",
+      "ruleId": "no-erased-enum-argument",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
+      "count": 2
+    },
+    {
+      "fingerprint": "4a2f2317debc358241ff205a366fd65b125604e9563288b502cf0602bb344c26",
+      "source": "sarj-python-lint",
+      "ruleId": "no-erased-enum-argument",
+      "path": "packages/standards/src/sarj_standards/cli/main.py",
       "count": 1
     },
     {
