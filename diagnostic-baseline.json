@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "provenance": {
     "bundleVersion": "9.736.0",
-    "consumerBaseSha": "caa19e4f349ab98ac988c9d549fbdbb5b37bb184",
+    "consumerBaseSha": "dca0aedbe03a0d22295040db56b2631160bbdc9c",
     "catalogDigest": "23a2ece96661c0ae4b03172e5232766effe5c62e2b16ffca009a8acd1a7bf63a"
   },
   "diagnostics": [
@@ -2664,6 +2664,13 @@
       "source": "sarj-python-lint",
       "ruleId": "no-literal-flag-argument",
       "path": "packages/standards/src/sarj_standards/libs/repository/rule_lifecycle.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "2639333479218bde0e55f5ba1e2b16268652485b0d61a7f1c9b0523f0d667617",
+      "source": "sarj-python-lint",
+      "ruleId": "no-logical-or-fallback",
+      "path": "packages/standards/src/sarj_standards/libs/linting/repo_standards.py",
       "count": 1
     },
     {
