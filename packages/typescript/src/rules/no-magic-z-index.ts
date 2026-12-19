@@ -25,6 +25,28 @@ interface Options {
   readonly maxZIndex?: number;
 }
 
+function collectInlineZIndices(node: Node, out: { readonly node: Node; readonly value: number }[]): void {
+  if (node.type === "ConditionalExpression") {
+    collectInlineZIndices(node.consequent, out);
+    collectInlineZIndices(node.alternate, out);
+    return;
+  }
+  if (node.type === "LogicalExpression") {
+    collectInlineZIndices(node.right, out);
+    return;
+  }
+  if (
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSNonNullExpression"
+  ) {
+    collectInlineZIndices(node.expression, out);
+    return;
+  }
+  const numeric = parseNumericZIndex(node);
+  if (numeric !== null) out.push({ node, value: numeric });
+}
+
 function parseNumericZIndex(node: Node): number | null {
   if (node.type === "Literal") {
     if (typeof node.value === "number" && Number.isFinite(node.value)) return node.value;
@@ -131,13 +153,16 @@ export default defineRule({
       },
       "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {
         if (staticPropertyKey(node.key, node.computed) !== "zIndex") return;
-        const numeric = parseNumericZIndex(node.value);
-        if (numeric !== null && numeric > maxZIndex) {
-          context.report({
-            node,
-            messageId: "highInlineZIndex",
-            data: { value: String(numeric), maxZIndex: String(maxZIndex) },
-          });
+        const values: { readonly node: Node; readonly value: number }[] = [];
+        collectInlineZIndices(node.value, values);
+        for (const entry of values) {
+          if (entry.value > maxZIndex) {
+            context.report({
+              node: values.length === 1 ? node : entry.node,
+              messageId: "highInlineZIndex",
+              data: { value: String(entry.value), maxZIndex: String(maxZIndex) },
+            });
+          }
         }
       },
     };

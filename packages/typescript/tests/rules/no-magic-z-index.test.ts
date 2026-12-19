@@ -59,6 +59,15 @@ ruleTester({ lang: "tsx" }).run("no-magic-z-index", rule, {
       errors: [{ messageId: "highInlineZIndex", data: { value: "100", maxZIndex: "50" } }],
     },
     {
+      name: "flags high conditional and logical inline zIndex values",
+      code: "<><div style={{ zIndex: isOpen ? 9999 : 1 }} /><span style={{ zIndex: isPinned && 120 }} /></>",
+      filename: COMPONENT,
+      errors: [
+        { messageId: "highInlineZIndex", data: { value: "9999", maxZIndex: "50" } },
+        { messageId: "highInlineZIndex", data: { value: "120", maxZIndex: "50" } },
+      ],
+    },
+    {
       name: "respects custom maxZIndex option",
       code: "<div style={{ zIndex: 30 }} />",
       filename: COMPONENT,
