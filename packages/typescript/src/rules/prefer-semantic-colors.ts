@@ -39,6 +39,13 @@ const ARBITRARY_COLOR_RE = new RegExp(
   `^(?:${COLOR_PREFIXES})-\\[(?:color:)?(?:#[0-9a-fA-F]{3,8}|(?:${COLOR_FN})\\([^\\]]*\\))\\]${OPACITY_MODIFIER}$`,
   "i",
 );
+const ARBITRARY_COLOR_PROPS =
+  "color|background(?:-color)?|border(?:-(?:top|right|bottom|left|inline(?:-start|-end)?|block(?:-start|-end)?))?-color|accent-color|outline-color|caret-color|text-decoration-color|column-rule-color|fill|stroke|stop-color|flood-color|lighting-color";
+const ARBITRARY_COLOR_PROP_RE = new RegExp(
+  `^\\[(?:${ARBITRARY_COLOR_PROPS}):[^\\]]*(?:#[0-9a-fA-F]{3,8}\\b|(?<![a-zA-Z0-9-])(?:${COLOR_FN})\\s*\\()[^\\]]*\\]$`,
+  "i",
+);
+const CSS_URL_RE = /url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/giu;
 
 /** Call expressions whose string args are className fragments. */
 const CLASS_FNS: ReadonlySet<string> = new Set(["cn", "clsx", "cva", "tv", "cx", "twMerge", "classnames", "classNames"]);
@@ -560,7 +567,7 @@ export default defineRule({
         const base = tailwindBase(token);
         if (RAW_PALETTE_RE.test(base)) {
           report(node, "rawPalette", { class: token });
-        } else if (ARBITRARY_COLOR_RE.test(base) && !CSS_VAR_REFERENCE_RE.test(base)) {
+        } else if (isArbitraryColorClass(base)) {
           report(node, "arbitraryColor", { class: token });
         }
       }
@@ -603,6 +610,23 @@ export default defineRule({
     }
 
     const checkColorValueNode = (node: Node): void => {
+      if (node.type === "ConditionalExpression") {
+        checkColorValueNode(node.consequent);
+        checkColorValueNode(node.alternate);
+        return;
+      }
+      if (node.type === "LogicalExpression") {
+        checkColorValueNode(node.right);
+        return;
+      }
+      if (
+        node.type === "TSAsExpression" ||
+        node.type === "TSSatisfiesExpression" ||
+        node.type === "TSNonNullExpression"
+      ) {
+        checkColorValueNode(node.expression);
+        return;
+      }
       let value: string | null = null;
       if (node.type === "Literal" && typeof node.value === "string") {
         value = node.value;
@@ -611,7 +635,7 @@ export default defineRule({
       }
       if (
         value !== null &&
-        RAW_COLOR_VALUE_RE.test(value.replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/giu, "")) &&
+        RAW_COLOR_VALUE_RE.test(value.replace(CSS_URL_RE, "")) &&
         !CSS_VAR_REFERENCE_RE.test(value)
       ) {
         report(node, "inlineColor", { value });
@@ -700,6 +724,13 @@ export default defineRule({
   },
 });
 
+
+function isArbitraryColorClass(base: string): boolean {
+  return (
+    !CSS_VAR_REFERENCE_RE.test(base) &&
+    (ARBITRARY_COLOR_RE.test(base) || ARBITRARY_COLOR_PROP_RE.test(base.replace(CSS_URL_RE, "")))
+  );
+}
 
 function packageWorkspaceGlobs(parsed: unknown): string[] {
   const globs: string[] = [];
