@@ -27,6 +27,7 @@ RULE_TESTER.run("prefer-semantic-colors", rule, {
     },
     { code: `const x = <circle fill="hsl(var(--chart-selection))" />;` },
     { code: `const x = <div className="bg-[rgb(var(--content-error))]" />;` },
+    { code: `const x = <div className="bg-[color:var(--primary)]/50 text-[rgb(var(--content-error))]/[0.5]" />;` },
 
     { code: `const x = <SomeIcon><circle fill="#1877F2" /><path stroke="#7c3aed" /></SomeIcon>;` },
     {
@@ -131,6 +132,21 @@ RULE_TESTER.run("prefer-semantic-colors", rule, {
     {
       code: `const x = <div className="bg-[oklch(0.7_0.1_200)]" />;`,
       errors: [{ messageId: "arbitraryColor" }],
+    },
+    {
+      name: "reports arbitrary opacity modifiers, arbitrary color opacity, and Tailwind v4 color hints",
+      code: `const x = <div className="bg-slate-200/[0.5] bg-[#fff]/80 text-[color:#392868] border-[oklch(0.7_0.1_200)]/[20%]" />;`,
+      errors: [
+        { messageId: "rawPalette" },
+        { messageId: "arbitraryColor" },
+        { messageId: "arbitraryColor" },
+        { messageId: "arbitraryColor" },
+      ],
+    },
+    {
+      name: "reports logical border color, accentColor, and static template literal inline styles",
+      code: "const x = <div style={{ borderInlineStartColor: '#111827', accentColor: `oklch(0.5 0.2 290)` }} />;",
+      errors: [{ messageId: "inlineColor" }, { messageId: "inlineColor" }],
     },
 
     {

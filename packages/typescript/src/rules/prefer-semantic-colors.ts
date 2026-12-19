@@ -33,9 +33,10 @@ const PALETTE =
 const COLOR_FN = "rgba?|hsla?|hwb|oklch|oklab|lab|lch|color";
 
 const PALETTE_STEP = "50|[1-9]00|950";
-const RAW_PALETTE_RE = new RegExp(`^(?:${COLOR_PREFIXES})-(?:${PALETTE})-(?:${PALETTE_STEP})(?:/\\d{1,3})?$`);
+const OPACITY_MODIFIER = "(?:/(?:\\d{1,3}|\\[[^\\]]+\\]))?";
+const RAW_PALETTE_RE = new RegExp(`^(?:${COLOR_PREFIXES})-(?:${PALETTE})-(?:${PALETTE_STEP})${OPACITY_MODIFIER}$`);
 const ARBITRARY_COLOR_RE = new RegExp(
-  `^(?:${COLOR_PREFIXES})-\\[(?:#[0-9a-fA-F]{3,8}|(?:${COLOR_FN})\\([^\\]]*\\))\\]$`,
+  `^(?:${COLOR_PREFIXES})-\\[(?:color:)?(?:#[0-9a-fA-F]{3,8}|(?:${COLOR_FN})\\([^\\]]*\\))\\]${OPACITY_MODIFIER}$`,
   "i",
 );
 
@@ -53,6 +54,13 @@ const STYLE_COLOR_PROPS: ReadonlySet<string> = new Set([
   "borderRightColor",
   "borderBottomColor",
   "borderLeftColor",
+  "borderInlineColor",
+  "borderInlineStartColor",
+  "borderInlineEndColor",
+  "borderBlockColor",
+  "borderBlockStartColor",
+  "borderBlockEndColor",
+  "accentColor",
   "outlineColor",
   "caretColor",
   "textDecorationColor",
@@ -595,13 +603,18 @@ export default defineRule({
     }
 
     const checkColorValueNode = (node: Node): void => {
+      let value: string | null = null;
+      if (node.type === "Literal" && typeof node.value === "string") {
+        value = node.value;
+      } else if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+        value = node.quasis[0]?.value.cooked ?? null;
+      }
       if (
-        node.type === "Literal" &&
-        typeof node.value === "string" &&
-        RAW_COLOR_VALUE_RE.test(node.value.replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/giu, "")) &&
-        !CSS_VAR_REFERENCE_RE.test(node.value)
+        value !== null &&
+        RAW_COLOR_VALUE_RE.test(value.replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/giu, "")) &&
+        !CSS_VAR_REFERENCE_RE.test(value)
       ) {
-        report(node, "inlineColor", { value: node.value });
+        report(node, "inlineColor", { value });
       }
     };
 
