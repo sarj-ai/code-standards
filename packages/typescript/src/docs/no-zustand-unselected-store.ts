@@ -12,7 +12,7 @@ export const NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION = {
   category: "performance",
   requiresTypeInformation: false,
   limitations: [
-    "Detects zero-argument calls to hooks initialized in the same file via `create` or `createWithEqualityFn` from `zustand` / `zustand/traditional`, as well as `use*Store` hooks imported from local `store`/`stores` modules.",
+    "Detects zero-argument calls and single-argument selectors returning a fresh object or array literal without `useShallow` on hooks initialized via `create`/`createWithEqualityFn` or `use*Store` hooks imported from local `store`/`stores` modules.",
     "Non-reactive static reads such as `useAuthStore.getState()` and test files are ignored.",
   ],
   examples: [

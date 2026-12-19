@@ -45,6 +45,31 @@ function isZustandStoreInit(sourceCode: SourceCode, init: Node | null | undefine
   return inner.type === "CallExpression" && isImportedCall(sourceCode, inner, ZUSTAND_CREATORS, ZUSTAND_MODULES);
 }
 
+function selectorReturnsFreshContainer(selector: Node): boolean {
+  const unwrapped = unwrapExpression(selector);
+  if (
+    (unwrapped.type !== "ArrowFunctionExpression" && unwrapped.type !== "FunctionExpression") ||
+    unwrapped.body === null
+  ) {
+    return false;
+  }
+  if (unwrapped.body.type !== "BlockStatement") {
+    return isFreshContainerLiteral(unwrapped.body);
+  }
+  for (const statement of unwrapped.body.body) {
+    if (statement.type === "ReturnStatement" && isFreshContainerLiteral(statement.argument)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isFreshContainerLiteral(node: Node | null | undefined): boolean {
+  if (node === null || node === undefined) return false;
+  const unwrapped = unwrapExpression(node);
+  return unwrapped.type === "ObjectExpression" || unwrapped.type === "ArrayExpression";
+}
+
 export default defineRule({
   meta: {
     type: "problem",
@@ -56,6 +81,8 @@ export default defineRule({
     messages: {
       noZustandUnselectedStore:
         "Calling Zustand store '{{name}}()' without a selector subscribes this component to the entire store and re-renders on every unrelated update. Pass an atomic selector like `{{name}}((state) => state.field)` or wrap multi-field picks with `useShallow`.",
+      noZustandUnmemoizedSelector:
+        "Zustand selector in '{{name}}(...)' returns a new object or array literal on every store snapshot, causing re-renders or infinite loops under React 19. Use atomic selectors or wrap the selector with `useShallow` from `zustand/react/shallow`.",
     },
   },
   createOnce(context) {
@@ -68,10 +95,16 @@ export default defineRule({
         return !(isTestFile(file) || isGeneratedFile(file, sourceCode.text));
       },
       CallExpression(node: ESTree.CallExpression) {
-        if (node.arguments.length > 0) return;
+        if (node.arguments.length > 1) return;
         const callee = unwrapExpression(node.callee);
-        if (callee.type === "Identifier" && isZustandStoreHook(sourceCode, callee)) {
+        if (callee.type !== "Identifier" || !isZustandStoreHook(sourceCode, callee)) return;
+        const [selector] = node.arguments;
+        if (selector === undefined) {
           context.report({ node, messageId: "noZustandUnselectedStore", data: { name: callee.name } });
+          return;
+        }
+        if (selector.type !== "SpreadElement" && selectorReturnsFreshContainer(selector)) {
+          context.report({ node: selector, messageId: "noZustandUnmemoizedSelector", data: { name: callee.name } });
         }
       },
     };
