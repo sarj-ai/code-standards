@@ -42,12 +42,29 @@ ruleTester({ lang: "tsx" }).run("no-outline-none-without-focus-visible", rule, {
     '<div className="**:data-[slot=link]:focus:outline-none" />',
     '<button className="outline-none" className="outline-none focus-visible:ring-2" />',
     '<button className={clsx({ "outline-none": false })} />',
+    '<button style={{ outline: "none" }} className="focus-visible:ring-2" />',
+    '<div tabIndex={-1} style={{ outline: 0 }} />',
+    '<button style={{ outline: "2px solid currentColor" }} />',
   ],
   invalid: [
     {
       code: '<button className="outline-none rounded-md" />',
       errors: [
         { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
+      ],
+    },
+    {
+      code: '<button style={{ transform: x, outline: "none" }} />',
+      errors: [
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline: none" } },
+      ],
+    },
+    {
+      code: '<input style={{ outline: 0, outlineStyle: "none", outlineWidth: "0px" }} className="px-2" />',
+      errors: [
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline: 0" } },
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outlineStyle: none" } },
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outlineWidth: 0px" } },
       ],
     },
     {
