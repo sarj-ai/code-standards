@@ -111,7 +111,7 @@ class StoreGetDelegatesToBulkRead(Rule):
     id = "store-get-delegates-to-bulk-read"
     code = "SARJ421"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="A store singleton operation should reuse its equivalent bulk implementation.",
         rationale=(
             "Independent singleton and bulk queries can drift in filtering, mutation semantics, row conversion, "
@@ -133,6 +133,7 @@ class StoreGetDelegatesToBulkRead(Rule):
             "Signature compatibility is advisory: dynamic helpers and behavior not visible in the two method bodies require review.",
             "Closed literal starred collection expansions preserve singleton delegation; unknown iterable expansion or additional keys do not prove the singleton contract.",
             "Straight-line command and singleton-collection aliases preserve delegation; reassigned inputs and unsupported alias mutations do not prove that the original command reaches the bulk primitive.",
+            "Pure single-statement pass-through proxies that forward both the singleton and bulk methods to the same `self.<delegate>` attribute are excluded because the wrapped store owns delegation.",
             "Rebound or duplicate class members and visible instance member writes, including source-proven literal builtin setattr/delattr, defer advisory pairs; receiver __class__ writes defer the whole API. Same-file ancestor mutation discovery stops at 64 classes; opaque calls and imported constructor effects are not inferred. Unknown or rewriting class/method decorators defer body equivalence; supported abc and typing markers must retain their declaration-time binding.",
         ),
         aliases=("get-delegates-to-get-many",),
@@ -235,7 +236,7 @@ class StoreGetDelegatesToBulkRead(Rule):
                             "implementation when observable semantics match; otherwise suppress SARJ421 with the "
                             "concrete difference. Implement batch SQL before delegating; the bulk method must not loop back through the singleton."
                         ),
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return diagnostics
@@ -309,13 +310,50 @@ def _already_canonical(
 ) -> bool:
     if singleton.name == "upsert" and _calls_method(singleton, bulk.name) and _calls_method(bulk, "upsert"):
         return False
-    if _has_distinct_access_semantics(singleton, bulk):
+    if _has_distinct_access_semantics(singleton, bulk) or _forwards_pair_to_same_delegate(singleton, bulk):
         return True
     if is_read:
         return (
             _calls_method(singleton, bulk.name) or _shares_private_helper(singleton, bulk) or _calls_method(bulk, "get")
         )
     return _has_unsupported_write_control_flow(singleton) or _valid_write_delegation(singleton, bulk, methods)
+
+
+def _forwards_pair_to_same_delegate(
+    singleton: ast.FunctionDef | ast.AsyncFunctionDef,
+    bulk: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> bool:
+    delegate = _forwarded_delegate_attr(singleton)
+    return delegate is not None and delegate == _forwarded_delegate_attr(bulk)
+
+
+def _forwarded_delegate_attr(method: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
+    statements = [
+        stmt
+        for stmt in method.body
+        if not (
+            isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, str)
+        )
+    ]
+    if len(statements) != 1 or not isinstance(statements[0], ast.Return) or statements[0].value is None:
+        return None
+    expr = statements[0].value
+    if isinstance(method, ast.AsyncFunctionDef):
+        if not isinstance(expr, ast.Await):
+            return None
+        expr = expr.value
+    elif isinstance(expr, ast.Await):
+        return None
+    match expr:
+        case ast.Call(
+            func=ast.Attribute(
+                value=ast.Attribute(value=ast.Name(id="self"), attr=delegate),
+                attr=called,
+            )
+        ) if called == method.name:
+            return delegate
+        case _:
+            return None
 
 
 def _has_unsupported_write_control_flow(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
