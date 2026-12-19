@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from typing import TYPE_CHECKING, final, override
 
@@ -13,16 +11,20 @@ from sarj_python_lint.rule_base import (
     RuleExample,
 )
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._pydantic_field_contract import immutable_module_configs
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
 
 
-_PYDANTIC_SOURCES = frozenset({"pydantic"})
+_PYDANTIC_VALIDATOR_SOURCES = frozenset({"pydantic", "pydantic.functional_validators"})
 _PYDANTIC_BASE_MODEL_SOURCES = frozenset({"pydantic", "pydantic.main"})
 _PYDANTIC_CONFIG_SOURCES = frozenset({"pydantic", "pydantic.config"})
+_SETTINGS_SOURCES = frozenset({"pydantic_settings", "pydantic_settings.main"})
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
 
 
@@ -96,11 +98,10 @@ class NoFrozenAfterValidatorFieldWrite(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
-        if is_test_path(path) or context.generated:
-            return []
-        if context.tree is None:
+        if is_test_path(path) or context.generated or context.tree is None:
             return []
         imports = context.imports
+        module_configs = immutable_module_configs(context)
         diagnostics: list[Diagnostic] = []
 
         def collect_validator_writes(class_node: ast.ClassDef, fields: frozenset[str]) -> None:
@@ -125,7 +126,7 @@ class NoFrozenAfterValidatorFieldWrite(Rule):
                 )
 
         for class_node in context.nodes(ast.ClassDef):
-            if not _is_frozen_direct_model(class_node, imports):
+            if not _is_frozen_direct_model(class_node, imports, module_configs):
                 continue
             fields = _direct_public_fields(class_node, imports)
             if not fields:
@@ -134,9 +135,10 @@ class NoFrozenAfterValidatorFieldWrite(Rule):
         return diagnostics
 
 
-def _is_frozen_direct_model(node: ast.ClassDef, imports: ImportIndex) -> bool:
-    if len(node.bases) != 1 or not imports.resolves(
-        node.bases[0], sources=_PYDANTIC_BASE_MODEL_SOURCES, symbol="BaseModel"
+def _is_frozen_direct_model(node: ast.ClassDef, imports: ImportIndex, module_configs: Mapping[str, ast.expr]) -> bool:
+    if len(node.bases) != 1 or not (
+        imports.resolves(node.bases[0], sources=_PYDANTIC_BASE_MODEL_SOURCES, symbol="BaseModel")
+        or imports.resolves(node.bases[0], sources=_SETTINGS_SOURCES, symbol="BaseSettings")
     ):
         return False
     configs: list[ast.expr] = []
@@ -155,26 +157,43 @@ def _is_frozen_direct_model(node: ast.ClassDef, imports: ImportIndex) -> bool:
         if keyword.arg == "frozen"
         if (value := _literal_bool(keyword.value)) is not None
     }
-    if configs and (value := _model_config_frozen(configs[0], imports)) is not None:
+    if configs and (value := _model_config_frozen(configs[0], imports, module_configs, frozenset())) is not None:
         values.add(value)
     return values == {True}
 
 
-def _model_config_frozen(node: ast.expr, imports: ImportIndex) -> bool | None:
+def _model_config_frozen(
+    node: ast.expr,
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool | None:
     match node:
-        case ast.Call() if imports.resolves(node.func, sources=_PYDANTIC_CONFIG_SOURCES, symbol="ConfigDict"):
-            values = [
-                value
-                for keyword in node.keywords
-                if keyword.arg == "frozen"
-                if (value := _literal_bool(keyword.value)) is not None
-            ]
-            return values[0] if len(values) == 1 else None
+        case ast.Name(id=name) if name in module_configs and name not in seen:
+            return _model_config_frozen(module_configs[name], imports, module_configs, seen | {name})
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            right_val = _model_config_frozen(right, imports, module_configs, seen)
+            return right_val if right_val is not None else _model_config_frozen(left, imports, module_configs, seen)
+        case ast.Call() if _is_config_dict_call(node.func, imports):
+            return _call_frozen_value(node.keywords)
         case ast.Dict() if all(key is not None for key in node.keys):
             return _dictionary_frozen_value(node)
         case _:
             pass
     return None
+
+
+def _is_config_dict_call(func: ast.expr, imports: ImportIndex) -> bool:
+    return imports.resolves(func, sources=_PYDANTIC_CONFIG_SOURCES, symbol="ConfigDict") or imports.resolves(
+        func, sources=_SETTINGS_SOURCES, symbol="SettingsConfigDict"
+    )
+
+
+def _call_frozen_value(keywords: Sequence[ast.keyword]) -> bool | None:
+    values = [
+        value for keyword in keywords if keyword.arg == "frozen" if (value := _literal_bool(keyword.value)) is not None
+    ]
+    return values[0] if len(values) == 1 else None
 
 
 def _literal_bool(node: ast.expr) -> bool | None:
@@ -205,10 +224,10 @@ def _after_validator_receiver(node: ast.FunctionDef | ast.AsyncFunctionDef, impo
     is_after = False
     for decorator in node.decorator_list:
         if not isinstance(decorator, ast.Call) or not imports.resolves(
-            decorator.func, sources=_PYDANTIC_SOURCES, symbol="model_validator"
+            decorator.func, sources=_PYDANTIC_VALIDATOR_SOURCES, symbol="model_validator"
         ):
             continue
-        is_after = any(
+        is_after = is_after or any(
             keyword.arg == "mode" and isinstance(keyword.value, ast.Constant) and keyword.value.value == "after"
             for keyword in decorator.keywords
         )
@@ -240,10 +259,12 @@ def _declared_field_writes(
             continue
         targets: tuple[ast.expr, ...] = ()
         match current:
-            case ast.Assign():
+            case ast.Assign() | ast.Delete():
                 targets = tuple(current.targets)
-            case ast.AnnAssign() | ast.AugAssign():
+            case ast.AnnAssign() | ast.AugAssign() | ast.For() | ast.AsyncFor():
                 targets = (current.target,)
+            case ast.With() | ast.AsyncWith():
+                targets = tuple(item.optional_vars for item in current.items if item.optional_vars is not None)
             case _:
                 pass
         for target in targets:

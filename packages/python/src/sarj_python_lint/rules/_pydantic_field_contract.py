@@ -99,7 +99,7 @@ def direct_models(
     if tree is None or context.generated or model_namespace_hazards(context, include_settings=include_settings):
         return ()
     provenance = context.static_resource_provenance
-    module_configs = _immutable_module_configs(context, tree)
+    module_configs = immutable_module_configs(context)
     return tuple(
         node
         for node in tree.body
@@ -122,8 +122,10 @@ def direct_models(
     )
 
 
-def _immutable_module_configs(context: PythonFileContext, tree: ast.Module) -> dict[str, ast.expr]:
-    configs = module_config_constants(tree)
+def immutable_module_configs(context: PythonFileContext) -> dict[str, ast.expr]:
+    if context.tree is None:
+        return {}
+    configs = module_config_constants(context.tree)
     if not configs:
         return {}
     mutated: set[str] = set()
@@ -182,13 +184,20 @@ def _inert_config_ref(
     provenance: ResourceProvenance,
     module_configs: Mapping[str, ast.expr],
     seen: frozenset[str],
+    *,
+    allow_direct: bool = False,
 ) -> bool:
-    if not isinstance(value, ast.Name) or value.id not in module_configs or value.id in seen:
-        return False
-    target = module_configs[value.id]
-    if isinstance(target, ast.Name):
-        return _inert_config_ref(context, target, provenance, module_configs, seen | {value.id})
-    return inert_class_value(context, target, provenance, pydantic_fields=True)
+    match value:
+        case ast.Name(id=name) if name in module_configs and name not in seen:
+            return _inert_config_ref(
+                context, module_configs[name], provenance, module_configs, seen | {name}, allow_direct=True
+            )
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _inert_config_ref(
+                context, left, provenance, module_configs, seen, allow_direct=True
+            ) and _inert_config_ref(context, right, provenance, module_configs, seen, allow_direct=True)
+        case _:
+            return allow_direct and inert_class_value(context, value, provenance, pydantic_fields=True)
 
 
 def inert_annotation(node: ast.expr, context: PythonFileContext) -> bool:
