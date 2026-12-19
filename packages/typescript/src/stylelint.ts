@@ -5,6 +5,7 @@ import { ident, parse, walk, type Value } from "@eslint/css-tree";
 const SHORTHAND_RESET_NAME = "@sarj/no-modern-shorthand-reset";
 const UNSAFE_OUTLINE_NAME = "@sarj/no-unsafe-outline-none";
 const REDUCED_MOTION_NAME = "@sarj/require-reduced-motion-guard";
+const LITERAL_COLOR_NAME = "@sarj/no-literal-color-outside-token";
 const DOCS_URL =
   "https://github.com/sarj-ai/code-standards/tree/main/plugins/sarj-skills/skills/lint-rule-generator/references/modern-web-guidance.md";
 
@@ -313,8 +314,94 @@ reducedMotionRule.messages = {
 };
 reducedMotionRule.meta = { url: DOCS_URL };
 
+const NAMED_COLORS: ReadonlySet<string> = new Set(
+  (
+    "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood " +
+    "cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray " +
+    "darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen " +
+    "darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue " +
+    "firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew " +
+    "hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan " +
+    "lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray " +
+    "lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue " +
+    "mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred " +
+    "midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid " +
+    "palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple " +
+    "rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue " +
+    "slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white " +
+    "whitesmoke yellow yellowgreen"
+  ).split(" "),
+);
+const COLOR_FUNCTIONS: ReadonlySet<string> = new Set([
+  "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color",
+]);
+const VALID_HEX_RE = /^(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iu;
+const MASK_PROPERTY_RE = /^(?:-webkit-)?mask(?:-|$)/u;
+const COLOR_PROPERTY_RE =
+  /(?:^|-)color$|^(?:background(?:-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-(?:start|end))?)?|outline|box-shadow|text-shadow|fill|stroke|text-decoration|text-emphasis|column-rule|filter)$/u;
+
+function literalColors(value: string, colorProperty: boolean): readonly string[] {
+  const ast = parsedValue(value);
+  if (ast === undefined) return [];
+  const found: string[] = [];
+  walk(ast, {
+    enter(node) {
+      if (node.type === "Url" || node.type === "String" || (node.type === "Function" && keyword(node.name) === "var")) {
+        return walk.skip;
+      }
+      if (node.type === "Hash" && VALID_HEX_RE.test(node.value)) found.push(`#${node.value}`);
+      else if (colorProperty && node.type === "Identifier" && NAMED_COLORS.has(keyword(node.name))) found.push(node.name);
+      else if (node.type === "Function" && COLOR_FUNCTIONS.has(keyword(node.name))) {
+        let dynamic = false;
+        walk(node, {
+          enter(child) {
+            if (child.type === "Function" && keyword(child.name) === "var") dynamic = true;
+          },
+        });
+        if (!dynamic) found.push(`${node.name}()`);
+        return walk.skip;
+      }
+      return undefined;
+    },
+  });
+  return found;
+}
+
+function parsedValue(value: string): Value | undefined {
+  try {
+    const parsed = parse(value, { context: "value" });
+    if (parsed.type !== "Value") return undefined;
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+const literalColorRule: Rule = (enabled) => (root, result) => {
+  if (!stylelint.utils.validateOptions(result, LITERAL_COLOR_NAME, { actual: enabled })) return;
+  root.walkDecls((declaration) => {
+    const property = keyword(declaration.prop);
+    if (property.startsWith("--") || MASK_PROPERTY_RE.test(property)) return;
+    for (const color of literalColors(declaration.value, COLOR_PROPERTY_RE.test(property))) {
+      stylelint.utils.report({
+        ruleName: LITERAL_COLOR_NAME,
+        result,
+        node: declaration,
+        word: color,
+        message: `Use a theme token (a custom property or token utility) instead of the literal color '${color}' in '${declaration.prop}'.`,
+      });
+    }
+  });
+};
+literalColorRule.ruleName = LITERAL_COLOR_NAME;
+literalColorRule.messages = {
+  literal: "Use a theme token instead of a literal color outside custom-property definitions.",
+};
+literalColorRule.meta = { url: DOCS_URL };
+
 export default [
   stylelint.createPlugin(SHORTHAND_RESET_NAME, shorthandResetRule),
   stylelint.createPlugin(UNSAFE_OUTLINE_NAME, unsafeOutlineRule),
   stylelint.createPlugin(REDUCED_MOTION_NAME, reducedMotionRule),
+  stylelint.createPlugin(LITERAL_COLOR_NAME, literalColorRule),
 ];

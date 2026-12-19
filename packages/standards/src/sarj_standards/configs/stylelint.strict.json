@@ -7,6 +7,7 @@
     "@sarj/no-modern-shorthand-reset": [true, {"severity": "error"}],
     "@sarj/no-unsafe-outline-none": [true, {"severity": "error"}],
     "@sarj/require-reduced-motion-guard": [true, {"severity": "warning"}],
+    "@sarj/no-literal-color-outside-token": [true, {"severity": "warning"}],
     "alpha-value-notation": [
       "percentage",
       {
