@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_SILENT_ZOD_RECOVERY_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not recover from a Zod parse failure with a value that is also legal data.",
   rationale: "A list schema that drops rows failing `safeParse` hides records the producer sent, and `.catch(value)` on a configuration key turns a typo into the fallback, so drift is indistinguishable from real data.",
   remediation: "Parse rows with `z.array(RowSchema)` (or keep a failed row as an explicit unreadable entry), and let configuration parsing fail on an invalid value.",

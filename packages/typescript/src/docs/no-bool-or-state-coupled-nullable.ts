@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_BOOL_OR_STATE_COUPLED_NULLABLE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Model boolean or state-coupled nullable fields as a discriminated union.",
   rationale:
     "Flat object types that combine a boolean outcome flag (`success`, `ok`, `isError`, `isValid`) with optional or nullable payload fields (`data`, `error`, `result`), or a finite `status`/`state`/`phase` union with multiple lifecycle-specific nullable fields (`activatedAt`, `revokedAt`, `error`), allow impossible combinations such as `{ ok: true, error: 'failed' }` or `{ status: 'pending', revokedAt: new Date() }`.",

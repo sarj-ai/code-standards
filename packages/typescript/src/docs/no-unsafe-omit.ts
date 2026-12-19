@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_UNSAFE_OMIT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Ensure every key omitted by Omit or excluded by Exclude exists in the target contract.",
   rationale: "Built-in `Omit<T, K>` accepts any property key (`keyof any`), and `Exclude<U, V>` accepts any type `V` even when nothing in `U` matches it. Misspelled or stale renamed keys silently become no-ops and preserve fields or variants you intended to remove.",
   remediation: "Correct the omitted key or excluded variant to match a real member of the target contract, or remove the dead key.",

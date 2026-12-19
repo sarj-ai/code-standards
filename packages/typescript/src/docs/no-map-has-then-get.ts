@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_MAP_HAS_THEN_GET_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Read a collection entry once with get() and check the result instead of calling has() then get().",
   rationale:
     "Testing `map.has(key)` discards the looked-up entry and returns only a boolean, forcing a second `map.get(key)` lookup and an extra non-null assertion or fallback (`!`, `??`). Reading once with `get()` preserves the witness and lets TypeScript narrow the value directly.",

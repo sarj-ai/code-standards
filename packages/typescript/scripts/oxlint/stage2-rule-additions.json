@@ -600,7 +600,7 @@
       "level": "error"
     },
     "@sarj/no-silent-zod-recovery": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-barrel-icon-import": {
       "level": "error",
@@ -893,7 +893,7 @@
       "level": "error"
     },
     "@sarj/no-unsafe-omit": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-arbitrary-tailwind-values": {
       "level": "error",
@@ -942,7 +942,7 @@
       "level": "warn"
     },
     "@sarj/no-bool-or-state-coupled-nullable": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-erased-zod-literal-union": {
       "level": "error"
@@ -960,7 +960,7 @@
       "level": "warn"
     },
     "@sarj/no-map-has-then-get": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-missing-money-as-zero": {
       "level": "warn"
