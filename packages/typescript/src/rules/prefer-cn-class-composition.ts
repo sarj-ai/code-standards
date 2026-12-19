@@ -136,8 +136,31 @@ export default defineRule({
   createOnce(context) {
     function reportDeadTernaries(expressions: readonly Node[]): void {
       for (const expression of expressions) {
-        if (isIdenticalClassTernary(expression)) {
-          context.report({ node: expression, messageId: "identicalClassTernary" });
+        inspectDeadTernaryNode(expression);
+      }
+    }
+
+    function inspectDeadTernaryNode(node: Node): void {
+      const unwrapped = unwrapExpression(node);
+      if (unwrapped.type === "ConditionalExpression") {
+        if (isIdenticalClassTernary(unwrapped)) {
+          context.report({ node: unwrapped, messageId: "identicalClassTernary" });
+          return;
+        }
+        inspectDeadTernaryNode(unwrapped.consequent);
+        inspectDeadTernaryNode(unwrapped.alternate);
+        return;
+      }
+      if (unwrapped.type === "LogicalExpression") {
+        inspectDeadTernaryNode(unwrapped.left);
+        inspectDeadTernaryNode(unwrapped.right);
+        return;
+      }
+      if (unwrapped.type === "ArrayExpression") {
+        for (const element of unwrapped.elements) {
+          if (element !== null && element.type !== "SpreadElement") {
+            inspectDeadTernaryNode(element);
+          }
         }
       }
     }

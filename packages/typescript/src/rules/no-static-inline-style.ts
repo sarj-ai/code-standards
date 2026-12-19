@@ -41,23 +41,30 @@ function isStaticStyleObject(node: ESTree.ObjectExpression): boolean {
 }
 
 function isStaticStyleValue(node: Node): boolean {
-  switch (node.type) {
-    case "Literal":
-      return typeof node.value === "string" || typeof node.value === "number";
-    case "TemplateLiteral":
-      return node.expressions.length === 0;
-    case "UnaryExpression":
-      return (
-        (node.operator === "-" || node.operator === "+") &&
-        node.argument.type === "Literal" &&
-        typeof node.argument.value === "number"
-      );
-    case "TSAsExpression":
-    case "TSSatisfiesExpression":
-      return isStaticStyleValue(node.expression);
-    default:
-      return false;
+  const expr = unwrapTypeAssertion(node);
+  if (expr.type === "Literal") {
+    return typeof expr.value === "string" || typeof expr.value === "number";
   }
+  if (expr.type === "TemplateLiteral") return expr.expressions.length === 0;
+  if (expr.type === "UnaryExpression") {
+    return (
+      (expr.operator === "-" || expr.operator === "+") &&
+      expr.argument.type === "Literal" &&
+      typeof expr.argument.value === "number"
+    );
+  }
+  if (expr.type === "LogicalExpression" && expr.operator === "&&") {
+    return isStaticStyleValue(expr.right);
+  }
+  if (expr.type === "ConditionalExpression") {
+    const leftStatic = isStaticStyleValue(expr.consequent);
+    const rightStatic = isStaticStyleValue(expr.alternate);
+    return (
+      (leftStatic && (rightStatic || isNullishOrFalsyStyle(expr.alternate))) ||
+      (rightStatic && isNullishOrFalsyStyle(expr.consequent))
+    );
+  }
+  return false;
 }
 
 function isNullishOrFalsyStyle(node: Node): boolean {
