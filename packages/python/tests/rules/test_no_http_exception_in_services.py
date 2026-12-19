@@ -17,17 +17,31 @@ def test_documented_examples() -> None:
 
 
 @pytest.mark.parametrize(
-    "source",
+    ("source", "expected"),
     [
-        pytest.param("import fastapi\n\nraise fastapi.HTTPException(404)\n", id="module-attribute"),
-        pytest.param("from starlette.exceptions import HTTPException as E\n\nraise E(404)\n", id="starlette-alias"),
-        pytest.param("from fastapi import HTTPException\n\nraise HTTPException\n", id="bare-class"),
+        pytest.param("import fastapi\n\nraise fastapi.HTTPException(404)\n", [3], id="module-attribute"),
+        pytest.param(
+            "from starlette.exceptions import HTTPException as E\n\nraise E(404)\n", [3], id="starlette-alias"
+        ),
+        pytest.param("from fastapi import HTTPException\n\nraise HTTPException\n", [3], id="bare-class"),
+        pytest.param(
+            "from fastapi import HTTPException\n\nclass ServiceHttpError(HTTPException):\n    pass\n\n"
+            "raise ServiceHttpError(409)\n",
+            [6],
+            id="same-file-subclass-call",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\n\nclass BaseServiceError(HTTPException):\n    pass\n\n"
+            "class ConflictError(BaseServiceError):\n    pass\n\nraise ConflictError\n",
+            [9],
+            id="transitive-subclass-bare",
+        ),
     ],
 )
-def test_reports_http_exception_raised_in_a_service(source: str) -> None:
+def test_reports_http_exception_raised_in_a_service(source: str, expected: list[int]) -> None:
     findings = NoHttpExceptionInServices().check(Path("app/services/orders.py"), source)
 
-    assert [finding.line for finding in findings] == [3]
+    assert [finding.line for finding in findings] == expected
     assert findings[0].severity is Severity.ERROR
 
 
@@ -45,6 +59,11 @@ def test_reports_http_exception_raised_in_a_service(source: str) -> None:
         ),
         pytest.param(
             "from errors import HTTPException\n\nraise HTTPException(404)\n", "app/services/orders.py", id="local"
+        ),
+        pytest.param(
+            "from errors import HTTPException\n\nclass LocalError(HTTPException):\n    pass\n\nraise LocalError(404)\n",
+            "app/services/orders.py",
+            id="local-subclass",
         ),
         pytest.param(
             "from fastapi import HTTPException\n\ntry:\n    run()\nexcept HTTPException:\n    raise\n",

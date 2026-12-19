@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -13,14 +13,19 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._api_contract import (
+    HTTP_EXCEPTION_MODULES,
+    http_exception_subclasses,
+    in_service_module,
+    is_checkable,
+)
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
 
 
-_HTTP_EXCEPTION_MODULES: Final = frozenset({"fastapi", "fastapi.exceptions", "starlette.exceptions"})
 _MESSAGE = (
     "This service module raises `HTTPException`, which couples it to HTTP. Raise a domain exception and map it to a "
     "status in the router or an exception handler."
@@ -49,8 +54,8 @@ class NoHttpExceptionInServices(Rule):
         limitations=(
             "Checks modules below a directory named `services`; tests and generated files are excluded.",
             (
-                "Reports a `raise` of FastAPI or Starlette `HTTPException` only. Subclasses, re-raised variables "
-                "and `except HTTPException` handlers are not reported."
+                "Reports a `raise` of FastAPI or Starlette `HTTPException` or a same-file subclass. Cross-file "
+                "subclasses, re-raised variables and `except HTTPException` handlers are not reported."
             ),
         ),
         examples={
@@ -78,18 +83,23 @@ class NoHttpExceptionInServices(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if "services" not in context.path.parts[:-1] or "HTTPException" not in context.symbol_source:
-            return []
-        if context.tree is None or context.generated or is_test_path(context.path):
+        if not in_service_module(context) or "HTTPException" not in context.symbol_source or not is_checkable(context):
             return []
         imports = context.imports
+        subclasses = http_exception_subclasses(context)
         return [
             Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
             for node in context.nodes(ast.Raise)
-            if node.exc is not None
-            and imports.resolves(
-                node.exc.func if isinstance(node.exc, ast.Call) else node.exc,
-                sources=_HTTP_EXCEPTION_MODULES,
-                symbol="HTTPException",
-            )
+            if node.exc is not None and _raises_http_exception(node.exc, imports, subclasses)
         ]
+
+
+def _raises_http_exception(
+    exc: ast.expr,
+    imports: ImportIndex,
+    subclasses: frozenset[str],
+) -> bool:
+    target = exc.func if isinstance(exc, ast.Call) else exc
+    return imports.resolves(target, sources=HTTP_EXCEPTION_MODULES, symbol="HTTPException") or (
+        isinstance(target, ast.Name) and target.id in subclasses
+    )

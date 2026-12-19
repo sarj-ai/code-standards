@@ -16,10 +16,12 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._api_contract import call_argument as _argument
+from sarj_python_lint.rules._api_contract import (
+    call_argument as _argument,
+    http_exception_calls,
+    resolved_http_status,
+)
 from sarj_python_lint.rules._first_party import is_first_party_module
-from sarj_python_lint.rules._paths import is_test_path
-from sarj_python_lint.rules._route_shapes import http_status
 
 
 if TYPE_CHECKING:
@@ -29,7 +31,6 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._imports import ImportIndex
 
 
-_HTTP_EXCEPTION_MODULES: Final = frozenset({"fastapi", "fastapi.exceptions", "starlette.exceptions"})
 _TRACEBACK_RENDERERS: Final = frozenset(
     {"format_exc", "format_exception", "format_exception_only", "format_tb", "format_stack"}
 )
@@ -65,8 +66,9 @@ class NoExceptionTextIn500Detail(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Checks `HTTPException` from FastAPI or Starlette with a status resolved to 500-599 (integer, "
-                "Starlette `status.HTTP_5xx_*` or `HTTPStatus` member). Above 500 the handler must catch `Exception`, "
+                "Checks `HTTPException` from FastAPI or Starlette (and same-file subclasses) with a status resolved "
+                "to 500-599 (integer, import-resolved Starlette/FastAPI `status.HTTP_5xx_*` or `HTTPStatus` member "
+                "including `.value`). Above 500 the handler must catch `Exception`, "
                 "a builtin exception or a class imported from a standard-library or third-party module; a repo-defined "
                 "domain error usually carries an authored message. Above 500, routes whose app or router adds "
                 "`TrustedHostMiddleware` with only loopback hosts are skipped as local tools; the bind address is "
@@ -112,21 +114,15 @@ class NoExceptionTextIn500Detail(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.tree is None or context.generated or is_test_path(context.path):
-            return []
-        if "HTTPException" not in context.symbol_source:
-            return []
-        imports = context.imports
         return [
             Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
-            for node in context.nodes(ast.Call)
-            if imports.resolved_symbol(node.func, sources=_HTTP_EXCEPTION_MODULES) == "HTTPException"
-            and exposes_exception_text(node, context)
+            for node in http_exception_calls(context)
+            if exposes_exception_text(node, context)
         ]
 
 
 def exposes_exception_text(call: ast.Call, context: PythonFileContext) -> bool:
-    status = http_status(_argument(call, 0, "status_code"))
+    status = resolved_http_status(_argument(call, 0, "status_code"), context.imports)
     if status not in _SERVER_ERRORS or (status != _SERVER_ERROR and _loopback_route(call, context)):
         return False
     names = frozenset(

@@ -64,7 +64,7 @@ def http_exception_calls(context: PythonFileContext) -> Iterator[ast.Call]:
     if not is_checkable(context) or "HTTPException" not in context.symbol_source:
         return
     imports = context.imports
-    subclasses = _local_subclasses(context)
+    subclasses = http_exception_subclasses(context)
     for call in context.nodes(ast.Call):
         if imports.resolved_symbol(call.func, sources=HTTP_EXCEPTION_MODULES) == "HTTPException" or (
             isinstance(call.func, ast.Name) and call.func.id in subclasses
@@ -72,7 +72,7 @@ def http_exception_calls(context: PythonFileContext) -> Iterator[ast.Call]:
             yield call
 
 
-def _local_subclasses(context: PythonFileContext) -> frozenset[str]:
+def http_exception_subclasses(context: PythonFileContext) -> frozenset[str]:
     imports = context.imports
     found: set[str] = set()
     classes = list(context.nodes(ast.ClassDef))

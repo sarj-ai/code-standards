@@ -199,3 +199,49 @@ def test_aliases_remain_unresolved(declarations: str, annotation: str) -> None:
 )
 def test_quoted_annotations_preserve_shadowing_boundaries(source: str) -> None:
     assert DeleteRouteReturnsNoContent().check(Path("api.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("header", "decorator", "expected"),
+    [
+        pytest.param(
+            "from fastapi import APIRouter\nfrom fastapi.status import HTTP_200_OK\n\nrouter = APIRouter()\n\n",
+            "@router.delete('/{item_id}', status_code=HTTP_200_OK)",
+            [6],
+            id="direct-starlette-200",
+        ),
+        pytest.param(
+            "from fastapi import APIRouter\nfrom fastapi.status import HTTP_204_NO_CONTENT\n\nrouter = APIRouter()\n\n",
+            "@router.delete('/{item_id}', status_code=HTTP_204_NO_CONTENT)",
+            [],
+            id="direct-starlette-204",
+        ),
+        pytest.param(
+            "from fastapi import APIRouter, status as http_status\n\nrouter = APIRouter()\n\n",
+            "@router.delete('/{item_id}', status_code=http_status.HTTP_200_OK)",
+            [5],
+            id="aliased-starlette-200",
+        ),
+        pytest.param(
+            "from http import HTTPStatus as Code\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n",
+            "@router.delete('/{item_id}', status_code=Code.OK.value)",
+            [6],
+            id="aliased-http-status-value-200",
+        ),
+        pytest.param(
+            "from http import HTTPStatus as Code\nfrom fastapi import APIRouter\n\nrouter = APIRouter()\n\n",
+            "@router.delete('/{item_id}', status_code=Code.NO_CONTENT.value)",
+            [],
+            id="aliased-http-status-value-204",
+        ),
+        pytest.param(
+            "from fastapi import APIRouter\nfrom . import status\n\nrouter = APIRouter()\n\n",
+            "@router.delete('/{item_id}', status_code=status.HTTP_200_OK)",
+            [],
+            id="local-non-http-status-unresolved",
+        ),
+    ],
+)
+def test_resolves_imported_and_aliased_statuses(header: str, decorator: str, expected: list[int]) -> None:
+    source = f"{header}{decorator}\nasync def handler() -> None:\n    return None\n"
+    assert [finding.line for finding in DeleteRouteReturnsNoContent().check(Path("api.py"), source)] == expected

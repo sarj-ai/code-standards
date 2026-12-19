@@ -14,13 +14,15 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
-from sarj_python_lint.rules._route_shapes import RouteDecorator, http_status, route_decorators
+from sarj_python_lint.rules._api_contract import resolved_http_status
+from sarj_python_lint.rules._route_shapes import RouteDecorator, route_decorators
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
 
 
 _NO_CONTENT: Final = 204
@@ -44,7 +46,8 @@ class DeleteRouteReturnsNoContent(Rule):
         limitations=(
             "Only DELETE-only decorators on a FastAPI or APIRouter receiver created in the same file are checked.",
             (
-                "A status written as an integer, a Starlette `status.HTTP_*` name or an `HTTPStatus` member is resolved; "
+                "A status written as an integer, an import-resolved Starlette/FastAPI `status.HTTP_*` constant "
+                "(including direct or aliased imports) or an `HTTPStatus` member (including `.value`) is resolved; "
                 "any other status expression and decorators with `**` keyword unpacking are accepted."
             ),
             "Tests and generated files are excluded.",
@@ -89,7 +92,9 @@ class DeleteRouteReturnsNoContent(Rule):
                 severity=Severity.ERROR,
             )
             for route in route_decorators(context)
-            if route.methods == {"delete"} and _lacks_no_content(route) and not _declares_body(route, context.parents)
+            if route.methods == {"delete"}
+            and _lacks_no_content(route, context.imports)
+            and not _declares_body(route, context.parents)
         ]
 
 
@@ -107,9 +112,9 @@ def _declares_body(route: RouteDecorator, parents: Mapping[ast.AST, ast.AST]) ->
     return not (isinstance(annotation, ast.Constant) and annotation.value is None)
 
 
-def _lacks_no_content(route: RouteDecorator) -> bool:
+def _lacks_no_content(route: RouteDecorator, imports: ImportIndex) -> bool:
     status = next((keyword.value for keyword in route.decorator.keywords if keyword.arg == "status_code"), None)
     if status is None:
         return True
-    resolved = http_status(status)
+    resolved = resolved_http_status(status, imports)
     return resolved is not None and resolved != _NO_CONTENT
