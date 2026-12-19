@@ -94,10 +94,14 @@ export default defineRule({
     let startingOn = new Map<number, Comment>();
 
     function documentingComment(member: Node): Comment | undefined {
-      const beforeMember = sourceCode.getTokenBefore(member, { includeComments: false });
-      const ownsItsLine =
-        beforeMember === null || beforeMember.loc.end.line < member.loc.start.line;
-      const lead = ownsItsLine ? endingOn.get(member.loc.start.line - 1) : undefined;
+      const candidateLead = endingOn.get(member.loc.start.line - 1);
+      let lead: Comment | undefined;
+      if (candidateLead !== undefined) {
+        const beforeMember = sourceCode.getTokenBefore(member, { includeComments: false });
+        if (beforeMember === null || beforeMember.loc.end.line < member.loc.start.line) {
+          lead = candidateLead;
+        }
+      }
       if (lead !== undefined) {
         const before = sourceCode.getTokenBefore(lead, { includeComments: false });
         if (before === null || before.loc.end.line < lead.loc.start.line) {
@@ -247,20 +251,24 @@ export default defineRule({
     return {
       before() {
         sourceCode = context.sourceCode;
+        const text = sourceCode.text;
+        if (!text.includes("//") && !text.includes("/*")) return false;
         const file = { filename: context.filename, cwd: context.cwd };
         // Generated or vendored, a test fixture, or a demo story: member comments there are output rather than commentary.
-        declarationsApply = !(isGeneratedFile(file, sourceCode.text) || isTestFile(file) || isStoryFile(file));
+        declarationsApply = !(isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file));
         typeMembersApply = !(
-          isGeneratedFile(file, sourceCode.text, ["externalTree"]) ||
+          isGeneratedFile(file, text, ["externalTree"]) ||
           isTestFile(file, ["fixtureTree"]) ||
           isStoryFile(file, ["storyTree"])
         );
         if (!declarationsApply && !typeMembersApply) return false;
         const [provided] = context.options as unknown as readonly [Partial<WallOptions>?];
         options = { ...WALL_DEFAULTS, ...provided };
+        const comments = sourceCode.getAllComments();
+        if (comments.length < options.minCommentedMembers) return false;
         endingOn = new Map();
         startingOn = new Map();
-        for (const comment of sourceCode.getAllComments()) {
+        for (const comment of comments) {
           endingOn.set(comment.loc.end.line, comment);
           if (!startingOn.has(comment.loc.start.line)) startingOn.set(comment.loc.start.line, comment);
         }

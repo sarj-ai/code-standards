@@ -22,16 +22,36 @@ function memberKey(members: readonly string[]): string {
   return [...new Set(members)].sort().join("\u0000");
 }
 
+const MERGED_ENUMS = new Map<string, ReadonlyMap<string, string>>();
+
+function packageGeneratedEnums(filename: string): ReadonlyMap<string, string> {
+  const files = packageGeneratedFiles(filename);
+  const key = files.join("\u0000");
+  const cached = MERGED_ENUMS.get(key);
+  if (cached !== undefined) return cached;
+  const merged = new Map<string, string>();
+  for (const file of files) {
+    for (const [enumKey, name] of generatedEnums(file)) {
+      if (!merged.has(enumKey)) merged.set(enumKey, name);
+    }
+  }
+  MERGED_ENUMS.set(key, merged);
+  return merged;
+}
+
 function generatedEnums(file: string): ReadonlyMap<string, string> {
   const cached = ENUMS.get(file);
   if (cached !== undefined) return cached;
   const enums = new Map<string, string>();
   try {
     if (statSync(file).size <= MAX_GENERATED_BYTES) {
-      for (const match of readFileSync(file, "utf8").matchAll(GENERATED_ENUM)) {
-        const members = [...(match[3] ?? "").matchAll(/['"]([^'"]+)['"]/gu)].map((member) => member[1] ?? "");
-        const name = match[1] ?? match[2] ?? "";
-        if (!enums.has(memberKey(members))) enums.set(memberKey(members), name);
+      const text = readFileSync(file, "utf8");
+      if (text.includes("|") && (text.includes("'") || text.includes('"'))) {
+        for (const match of text.matchAll(GENERATED_ENUM)) {
+          const members = [...(match[3] ?? "").matchAll(/['"]([^'"]+)['"]/gu)].map((member) => member[1] ?? "");
+          const name = match[1] ?? match[2] ?? "";
+          if (!enums.has(memberKey(members))) enums.set(memberKey(members), name);
+        }
       }
     }
   } catch {
@@ -125,9 +145,10 @@ export default defineRule({
         return !isTestFile(context) && !isGeneratedFile(context, context.sourceCode.text);
       },
       CallExpression(node) {
-        const chain = zodSchemaChain(node, context.sourceCode);
         const [values] = node.arguments;
-        if (chain?.base !== node || chain.factory !== "enum" || values?.type !== "ArrayExpression") return;
+        if (values?.type !== "ArrayExpression") return;
+        const chain = zodSchemaChain(node, context.sourceCode);
+        if (chain?.base !== node || chain.factory !== "enum") return;
         const members = stringMembers(values.elements);
         if (members !== null) candidates.push({ node, members });
       },
@@ -154,10 +175,10 @@ export default defineRule({
       },
       "Program:exit"() {
         if (candidates.length === 0) return;
-        const generated = packageGeneratedFiles(context.filename);
+        const enums = packageGeneratedEnums(context.filename);
+        if (enums.size === 0) return;
         for (const { node, members } of candidates) {
-          const key = memberKey(members);
-          const name = generated.map((file) => generatedEnums(file).get(key)).find((found) => found !== undefined);
+          const name = enums.get(memberKey(members));
           if (name !== undefined) context.report({ node, messageId: "copiedEnum", data: { generated: name } });
         }
       },

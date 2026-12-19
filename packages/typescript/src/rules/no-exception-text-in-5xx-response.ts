@@ -287,8 +287,10 @@ export default defineRule({
     return {
       before() {
         const sourceCode = context.sourceCode;
-        if (isTestFile({ filename: context.filename, cwd: context.cwd }) ||
-          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, sourceCode.text)) return false;
+        const text = sourceCode.text;
+        if ((!text.includes("catch") && !text.includes("onError")) ||
+          isTestFile({ filename: context.filename, cwd: context.cwd }) ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         candidates = [];
         changedErrors = new Set();
         aliasOrigin = new Map();

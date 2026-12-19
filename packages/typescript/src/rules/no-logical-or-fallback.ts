@@ -190,10 +190,10 @@ export default defineRule({
       before() {
         tsrs = null;
         candidates = [];
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if (!text.includes("||") || isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         tsrs = tsrsServices(context)?.forReferencedProject() ?? null;
-        const options = tsrs?.compilerOptions;
-        return options !== undefined && Boolean(options.strictNullChecks ?? options.strict ?? false);
+        return tsrs !== null;
       },
       LogicalExpression(node) {
         if (node.operator !== "||") return;
@@ -202,6 +202,8 @@ export default defineRule({
       },
       "Program:exit"() {
         if (tsrs === null || candidates.length === 0) return;
+        const options = tsrs.compilerOptions;
+        if (!(options.strictNullChecks ?? options.strict ?? false)) return;
         const found = tsrs.run(resolve);
         if (found === null) return;
         candidates.forEach((candidate, i) => {

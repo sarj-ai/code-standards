@@ -42,6 +42,7 @@ const ICON_PACKAGE_PREFIXES: readonly string[] = [
   "react-icons/",
   "@fortawesome/",
 ];
+const ICON_PACKAGE_HINT_RE = /lucide-react|@tabler\/icons-react|@radix-ui\/react-icons|react-icons|phosphor-react|@phosphor-icons\/react|@hugeicons\/|@heroicons\/|@fortawesome\//u;
 const FORBIDDEN_MEMBER_NAMES: ReadonlySet<string> = new Set([
   "default",
   "__esModule",
@@ -370,8 +371,10 @@ export default defineRule({
     const claimedImportNames = new Set<string>();
     return {
       before() {
+        const text = context.sourceCode.text;
+        if (!ICON_PACKAGE_HINT_RE.test(text)) return false;
         const file = { filename: context.filename, cwd: context.cwd };
-        if (isGeneratedFile(file, context.sourceCode.text)) return false;
+        if (isGeneratedFile(file, text)) return false;
         clientModule = isClientModule(context.sourceCode.ast);
         claimedImportNames.clear();
         return true;

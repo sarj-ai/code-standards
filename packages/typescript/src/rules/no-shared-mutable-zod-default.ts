@@ -228,9 +228,11 @@ export default defineRule({
       before() {
         const [options] = context.options as unknown as readonly [{ zodMajorVersion?: 4 }?];
         major = options?.zodMajorVersion;
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text) ||
-          hasIdentifierNamed(context.sourceCode, "eval") || hasIdentifierNamed(context.sourceCode, "Function") ||
+        const text = context.sourceCode.text;
+        if (!text.includes("zod") || !text.includes("default") ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text) ||
           !context.sourceCode.ast.body.some(statement => statement.type === "ImportDeclaration" && isZodModule(statement.source.value)) ||
+          hasIdentifierNamed(context.sourceCode, "eval") || hasIdentifierNamed(context.sourceCode, "Function") ||
           !namespaceStable(context.sourceCode, major)) return false;
         return undefined;
       },

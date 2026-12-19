@@ -156,12 +156,14 @@ export default defineRule({
 
     return {
       before() {
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if (!text.includes("//") || isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         return undefined;
       },
       Program(): void {
         const sourceCode = context.sourceCode;
         const comments = sourceCode.getAllComments();
+        if (comments.length === 0) return;
         // Only standalone `//` comments can label a statement, join a paragraph or form a narration wall.
         const standalone = comments.map((comment) => comment.type === "Line" && isStandalone(comment));
         const bodies = comments.map((comment) => comment.value.replace(/^\/*/, "").trim());

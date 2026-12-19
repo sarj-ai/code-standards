@@ -41,6 +41,9 @@ export default defineRule({
     let uiRoot: string | null = null;
     return {
       before() {
+        uiRoot = null;
+        const text = context.sourceCode.text;
+        if (!text.includes("border") || !/<[a-z]/u.test(text)) return false;
         uiRoot = shadcnConsumerUiRoot(context);
         if (uiRoot === null) return false;
         return undefined;
@@ -51,7 +54,7 @@ export default defineRule({
         if (uiRoot === null || name.type !== "JSXIdentifier" || !SURFACE_TAGS.has(name.name)) return;
         const classes = new Set(unconditionalClasses(jsxClassName(opening)));
         const candidates = surfaceComponents(uiRoot, classes);
-        if (candidates.length === 0 || matchShadcnComposite(uiRoot, node, name.name, classes) !== null) return;
+        if (candidates.length === 0 || matchShadcnComposite(uiRoot, node, name.name, classes, context.sourceCode.ast) !== null) return;
         context.report({ node: opening, messageId: "surface", data: { candidates: candidates.join(" or ") } });
       },
     };

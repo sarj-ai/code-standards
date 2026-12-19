@@ -19,13 +19,14 @@ import { unwrapExpression } from "../utils/ast.js";
 import { type NativeTypes, nativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { type TsrsFile, type TsrsRequest, type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 import { hasDirective } from "./_import-binding.js";
 
 const NAME = "no-zod-parse-typed-object";
 const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
+const NON_ZOD_GLOBALS: ReadonlySet<string> = new Set(["JSON", "Date"]);
 const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
 
 export interface Candidate {
@@ -103,17 +104,26 @@ interface ObjectParse {
  * walks the value's type before the schema's; both must pass, so this checks the cheaper
  * schema assignability first.
  */
-function typedObjectParse(env: Env, { value, receiver, actual }: ObjectParse): boolean {
-  const { checker } = env.native;
-  const schema = checker.getTypeAtLocation(receiver);
-  const internals = schema.getProperty("_zod");
-  const contracts = internals === undefined ? schema : checker.getTypeOfSymbolAtLocation(internals, receiver);
-  const input = contracts.getProperty(internals === undefined ? "_input" : "input");
-  const output = contracts.getProperty(internals === undefined ? "_output" : "output");
+function typedObjectParse(env: Env, { value, receiver, actual }: ObjectParse, schema: Type): boolean {
+  const { checker, file, sync } = env.native;
+  const [internals, legacyInput, legacyOutput] = ask(file, sync.all(
+    schema.getProperty.gen("_zod"),
+    schema.getProperty.gen("_input"),
+    schema.getProperty.gen("_output"),
+  ));
+  let input: TsSymbol | undefined = legacyInput;
+  let output: TsSymbol | undefined = legacyOutput;
+  if (internals !== undefined) {
+    const contracts = checker.getTypeOfSymbolAtLocation(internals, receiver);
+    [input, output] = ask(file, sync.all(contracts.getProperty.gen("input"), contracts.getProperty.gen("output")));
+  }
   if (input === undefined || output === undefined) return false;
-  const inputType = checker.getTypeOfSymbolAtLocation(input, receiver);
+  const [inputType, outputType] = ask(file, sync.all(
+    checker.getTypeOfSymbolAtLocation.gen(input, receiver),
+    checker.getTypeOfSymbolAtLocation.gen(output, receiver),
+  ));
   if (!isAssignable(env, actual, inputType) || !knownValue(env, actual, value, new Set())) return false;
-  return sameShape(env, inputType, checker.getTypeOfSymbolAtLocation(output, receiver), receiver);
+  return sameShape(env, inputType, outputType, receiver);
 }
 
 function sameShape(env: Env, input: Type, output: Type, location: TsNode): boolean {
@@ -254,12 +264,22 @@ export default defineRule({
         return call === undefined || value === undefined || receiver === undefined ? [] : [{ candidate, call, value, receiver }];
       });
       const actuals = located.length === 0 ? [] : native.checker.getTypeAtLocation(located.map(({ value }) => value));
+      const unionActuals = actuals.filter((type) => type.isUnionType());
+      const unionLists = native.file.batch(unionActuals.map((type) => type.getTypes.gen()));
+      const unionMap = new Map(unionActuals.map((type, i) => [type, unionLists[i] ?? []]));
       const objects = located.flatMap((parse, i): ObjectParse[] => {
         const actual = actuals[i];
-        return actual !== undefined && unionMembers(actual).every((type) => (type.flags & flags.Object) !== 0) ? [{ ...parse, actual }] : [];
+        if (actual === undefined) return [];
+        const members = actual.isUnionType() ? (unionMap.get(actual) ?? []) : [actual];
+        return members.every((type) => (type.flags & flags.Object) !== 0) ? [{ ...parse, actual }] : [];
       });
       const signatures = native.file.batch(objects.map(({ call }) => native.checker.getResolvedSignature.gen(call)));
-      const found = new Set(objects.filter((parse, i) => isZodDeclaration(signatures[i]) && typedObjectParse(env, parse)).map(({ candidate }) => candidate));
+      const zodObjects = objects.filter((_, i) => isZodDeclaration(signatures[i]));
+      const schemas = zodObjects.length === 0 ? [] : native.checker.getTypeAtLocation(zodObjects.map(({ receiver }) => receiver));
+      const found = new Set(zodObjects.filter((parse, i) => {
+        const schema = schemas[i];
+        return schema !== undefined && typedObjectParse(env, parse, schema);
+      }).map(({ candidate }) => candidate));
       return candidates.map((candidate) => found.has(candidate));
     }
 
@@ -268,23 +288,28 @@ export default defineRule({
         tsrs = null;
         candidates = [];
         const file = { filename: context.filename, cwd: context.cwd };
+        const text = context.sourceCode.text;
         // A "use server" module exports Server Actions: their typed parameters are client-controlled input,
         // which require-schema-for-server-action-input asks to parse.
-        if (isGeneratedFile(file, context.sourceCode.text) || isTestFile(file) || isStoryFile(file) ||
+        if ((!text.includes("parse") && !text.includes("Parse")) || isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file) ||
           hasDirective(context.sourceCode.ast, "use server")) return false;
         tsrs = tsrsServices(context);
-        const options = tsrs?.compilerOptions;
-        return options !== undefined && Boolean(options.strictNullChecks ?? options.strict ?? false);
+        return tsrs !== null;
       },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
         const argument = node.arguments[0];
         if (node.optional || argument === undefined || argument.type === "SpreadElement" ||
           callee.type !== "MemberExpression" || callee.optional || !PARSE_METHODS.has(getPropertyName(callee) ?? "")) return;
+        const receiver = unwrapExpression(callee.object);
+        if (receiver.type === "Identifier" && NON_ZOD_GLOBALS.has(receiver.name) &&
+          (findVariable(context.sourceCode.getScope(receiver), receiver.name)?.defs.length ?? 0) === 0) return;
         candidates.push({ node, callee, argument });
       },
       "Program:exit"() {
         if (candidates.length === 0 || tsrs === null) return;
+        const options = tsrs.compilerOptions;
+        if (!(options.strictNullChecks ?? options.strict ?? false)) return;
         const found = tsrs.run((file) => resolve(nativeTypes(file)));
         if (found === null) return;
         candidates.forEach((candidate, i) => {

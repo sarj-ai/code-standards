@@ -87,8 +87,10 @@ export default defineRule({
         const [options] = context.options as unknown as Options;
         prefixes = options.prefixes ?? DEFAULT_PREFIXES;
         minimum = options.minimumIds ?? 2;
+        const text = context.sourceCode.text;
+        if (!prefixes.some((prefix) => text.includes(prefix))) return false;
         const file = { filename: context.filename, cwd: context.cwd };
-        if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
+        if (isTestFile(file) || isGeneratedFile(file, text)) return false;
         return !matchesAnyPattern(scopedFilename(file).replace(/^\.\//u, ""), [...BUILT_IN_ALLOWED_PATHS, ...(options.allowedPaths ?? [])]);
       },
       ArrayExpression(node: ESTree.ArrayExpression) {

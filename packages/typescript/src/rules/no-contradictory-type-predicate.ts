@@ -142,7 +142,8 @@ export default defineRule({
         tsrs = null;
         candidates = [];
         uncheckedArray = null;
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if (!/\bis\b/u.test(text) || isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         tsrs = tsrsServices(context);
         if (tsrs === null) return false;
         uncheckedArray = contradictoryArrayPredicate(context.sourceCode);

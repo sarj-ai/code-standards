@@ -24,8 +24,10 @@ export default defineRule({
   createOnce(context) {
     return {
       before(): boolean | void {
+        const text = context.sourceCode.text;
         if (
-          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)
+          !text.includes("onPaste") ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)
         )
           return false;
       },

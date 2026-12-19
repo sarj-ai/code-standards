@@ -15,6 +15,12 @@ export default defineConfig({
   sourcemap: false,
   clean: true,
   target: "node22",
+  esbuildOptions(options) {
+    // Strip whitespace and fold syntax to speed up V8 parse/load on every staged run
+    // while keeping identifier names intact for readable error stack traces.
+    options.minifyWhitespace = true;
+    options.minifySyntax = true;
+  },
   // tsrs loads lazily, only when type-aware rules are on; oxlint and
   // oxc-parser come from the linting process's installation.
   external: ["tsrs", "oxlint", "oxc-parser", "stylelint"],

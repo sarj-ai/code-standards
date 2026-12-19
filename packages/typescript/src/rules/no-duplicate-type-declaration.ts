@@ -14,19 +14,23 @@ import { defineRule, type ESTree } from "../types.js";
 import { forEachOwnAstChild } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { parsedProjectModule } from "./_shadcn-project.js";
+import { parseModuleSource } from "./_shadcn-project.js";
 
 const NAME = "no-duplicate-type-declaration";
 const SOURCE_FILE = /\.[cm]?tsx?$/u;
 const DECLARATION_FILE = /\.d\.[cm]?tsx?$/u;
-const SKIPPED_DIRECTORY = /^(?:node_modules|dist|build|coverage|out|\.\w.*)$/u;
-const DECLARED_NAME = /\b(?:interface|type|const)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*)+([A-Za-z_$][\w$]*)/gu;
+const SKIPPED_DIRECTORY = /^(?:node_modules|dist|build|coverage|out|tests?|__tests__|__mocks__|fixtures|__fixtures__|__testfixtures__|e2e|integration|generated|__generated__|openapi-gen|vendor|vendored|third[-_]?party|\.\w.*)$/u;
+const TYPE_OR_INTERFACE_NAME = /\b(interface|type)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*)+([A-Za-z_$][\w$]*)/gu;
+const CONST_NAME = /\bconst(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*)+([A-Za-z_$][\w$]*)/gu;
+const HAS_ZOD_SHAPE = /\bz(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*\.\s*(?:object|strictObject|looseObject|discriminatedUnion|union|enum|tuple)\b/u;
 const ZOD_SHAPES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject", "discriminatedUnion", "union", "enum", "tuple"]);
 const MAX_FILE_BYTES = 1_048_576;
 const MIN_MEMBERS = 2;
 
 interface Declaration {
   readonly path: string;
+  readonly kind: string;
+  readonly name: string;
   readonly key: string;
   readonly exported: boolean;
   readonly line: number;
@@ -34,7 +38,7 @@ interface Declaration {
 }
 
 interface DeclarationIndex {
-  readonly pathsByName: ReadonlyMap<string, readonly string[]>;
+  readonly pathsByKindName: ReadonlyMap<string, readonly string[]>;
   readonly parsed: Map<string, readonly Declaration[]>;
 }
 
@@ -45,7 +49,7 @@ function declarations(
   program: ESTree.Program,
   text: string,
   path: string,
-  include?: (name: string) => boolean,
+  include?: (kind: string, name: string) => boolean,
 ): Declaration[] {
   let localExports: Set<string> | undefined;
   for (const statement of program.body) {
@@ -61,9 +65,11 @@ function declarations(
     const declaration = exported ? statement.declaration : statement;
     if (declaration === null) continue;
     for (const [name, kind, body, node] of shapes(declaration)) {
-      if (include?.(name) === false) continue;
+      if (include?.(kind, name) === false) continue;
       found.push({
         path,
+        kind,
+        name,
         key: JSON.stringify([kind, name, normalize(body, text)]),
         exported: exported || localExports?.has(name) === true,
         line: lineOf(text, node.start),
@@ -157,25 +163,44 @@ function lineOf(text: string, offset: number): number {
 function declarationIndex(root: string): DeclarationIndex {
   const cached = indexes.get(root);
   if (cached !== undefined) return cached;
-  const index: DeclarationIndex = { pathsByName: namedSources(root), parsed: new Map() };
+  const index: DeclarationIndex = { pathsByKindName: namedSources(root), parsed: new Map() };
   indexes.set(root, index);
   return index;
 }
 
 function namedSources(root: string): Map<string, string[]> {
-  const pathsByName = new Map<string, string[]>();
+  const pathsByKindName = new Map<string, string[]>();
   for (const path of sourceFiles(root, root)) {
     const text = readSmallFile(path);
     if (text === null || isGeneratedFile({ filename: path, cwd: root }, text)) continue;
-    for (const match of text.matchAll(DECLARED_NAME)) {
-      const name = match[1];
-      if (name === undefined) continue;
-      const paths = pathsByName.get(name);
-      if (paths === undefined) pathsByName.set(name, [path]);
-      else if (paths.at(-1) !== path) paths.push(path);
+    indexFileDeclarations(pathsByKindName, { path, text });
+  }
+  return pathsByKindName;
+}
+
+function indexFileDeclarations(
+  pathsByKindName: Map<string, string[]>,
+  file: { readonly path: string; readonly text: string },
+): void {
+  if (file.text.includes("interface") || file.text.includes("type")) {
+    for (const match of file.text.matchAll(TYPE_OR_INTERFACE_NAME)) {
+      const kind = match[1];
+      const name = match[2];
+      if (kind !== undefined && name !== undefined) recordNamedPath(pathsByKindName, { key: `${kind}:${name}`, path: file.path });
     }
   }
-  return pathsByName;
+  if (file.text.includes("const") && HAS_ZOD_SHAPE.test(file.text)) {
+    for (const match of file.text.matchAll(CONST_NAME)) {
+      const name = match[1];
+      if (name !== undefined) recordNamedPath(pathsByKindName, { key: `schema:${name}`, path: file.path });
+    }
+  }
+}
+
+function recordNamedPath(pathsByKindName: Map<string, string[]>, entry: { readonly key: string; readonly path: string }): void {
+  const paths = pathsByKindName.get(entry.key);
+  if (paths === undefined) pathsByKindName.set(entry.key, [entry.path]);
+  else if (paths.at(-1) !== entry.path) paths.push(entry.path);
 }
 
 /** Non-test, non-declaration TypeScript files under `directory`. */
@@ -201,15 +226,15 @@ function parsedDeclarations(index: DeclarationIndex, path: string): readonly Dec
   const cached = index.parsed.get(path);
   if (cached !== undefined) return cached;
   const text = readSmallFile(path);
-  const program = text === null ? null : parsedProjectModule(path);
+  const program = text === null ? null : parseModuleSource({ path, source: text });
   const found = program === null || text === null ? [] : declarations(program, text, path);
   index.parsed.set(path, found);
   return found;
 }
 
 /** Other files' declarations with the same name and body, unless `own` is the one exported copy. */
-function copies(own: Declaration, name: string, index: DeclarationIndex): Declaration[] {
-  const others = (index.pathsByName.get(name) ?? [])
+function copies(own: Declaration, index: DeclarationIndex): Declaration[] {
+  const others = (index.pathsByKindName.get(`${own.kind}:${own.name}`) ?? [])
     .filter((path) => path !== own.path)
     .flatMap((path) => parsedDeclarations(index, path).filter((other) => other.key === own.key));
   return own.exported && others.every((other) => !other.exported) ? [] : others;
@@ -226,22 +251,27 @@ export default defineRule({
   },
   createOnce(context) {
     return {
-      Program(program: ESTree.Program) {
+      before() {
         const file = { filename: context.filename, cwd: context.cwd };
         const text = context.sourceCode.text;
-        if (relative(context.cwd, context.filename).startsWith("..") || !SOURCE_FILE.test(context.filename) || DECLARATION_FILE.test(context.filename) || isTestFile(file) || isGeneratedFile(file, text)) return;
-        const own = declarations(program, text, context.filename, (name) => {
-          const paths = declarationIndex(context.cwd).pathsByName.get(name);
+        if (relative(context.cwd, context.filename).startsWith("..") || !SOURCE_FILE.test(context.filename) ||
+          DECLARATION_FILE.test(context.filename) || isTestFile(file) || isGeneratedFile(file, text) ||
+          (!text.includes("interface") && !text.includes("type") && !text.includes("const"))) return false;
+        return undefined;
+      },
+      Program(program: ESTree.Program) {
+        const text = context.sourceCode.text;
+        const own = declarations(program, text, context.filename, (kind, name) => {
+          const paths = declarationIndex(context.cwd).pathsByKindName.get(`${kind}:${name}`);
           return paths !== undefined && (paths.length > 1 || paths[0] !== context.filename);
         });
         if (own.length === 0) return;
         const index = declarationIndex(context.cwd);
         for (const declaration of own) {
-          const name = declaration.node.type === "Identifier" ? declaration.node.name : "";
-          const others = copies(declaration, name, index);
+          const others = copies(declaration, index);
           const other = others.find((item) => item.exported) ?? others[0];
           if (other === undefined) continue;
-          context.report({ node: declaration.node, messageId: "duplicateType", data: { name, other: `${relative(context.cwd, other.path)}:${other.line}` } });
+          context.report({ node: declaration.node, messageId: "duplicateType", data: { name: declaration.name, other: `${relative(context.cwd, other.path)}:${other.line}` } });
         }
       },
     };
