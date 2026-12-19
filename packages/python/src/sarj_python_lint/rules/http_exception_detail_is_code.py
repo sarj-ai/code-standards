@@ -76,8 +76,9 @@ class HttpExceptionDetailIsCode(Rule):
         limitations=(
             (
                 "Reports a FastAPI or Starlette `HTTPException` whose `detail` is a string literal, f-string, "
-                "`%` format, `+` concatenation or `.format()` on a literal whose text contains whitespace, or that is a whole literal "
-                "other than a whitespace-free code. Codes in snake case, UPPER_SNAKE, camelCase, dotted or path-like "
+                "`%` format, `+` concatenation (including multi-term chains), `.format()` on a literal, or conditional "
+                "expression whose text contains whitespace, or that is a whole literal other than a whitespace-free code. "
+                "Codes in snake case, UPPER_SNAKE, camelCase, dotted or path-like "
                 "form (`ticket_closed`, `TICKET_CLOSED`, `ticketClosed`, `tickets/closed`) are accepted, although a "
                 "`StrEnum` member is the target form. A single capitalized word such as `Forbidden` is prose."
             ),
@@ -148,12 +149,26 @@ def _is_human_text(node: ast.expr) -> bool:
             return _CODE_LITERAL.fullmatch(text) is None or _SINGLE_WORD.fullmatch(text) is not None
         case ast.JoinedStr(values=parts):
             return any(_has_prose(part) for part in parts)
-        case ast.BinOp(op=ast.Mod() | ast.Add(), left=left, right=right):
-            return _has_prose(left) or (isinstance(node.op, ast.Add) and _has_prose(right))
+        case ast.BinOp(op=ast.Mod(), left=left):
+            return _has_prose(left)
+        case ast.BinOp(op=ast.Add(), left=left, right=right):
+            return _has_prose_in_concat(left) or _has_prose_in_concat(right)
         case ast.Call(func=ast.Attribute(value=ast.Constant(value=str()) as literal, attr="format")):
             return _has_prose(literal)
+        case ast.IfExp(body=body, orelse=orelse):
+            return _is_human_text(body) or _is_human_text(orelse)
         case _:
             return False
+
+
+def _has_prose_in_concat(node: ast.expr) -> bool:
+    match node:
+        case ast.BinOp(op=ast.Add(), left=left, right=right):
+            return _has_prose_in_concat(left) or _has_prose_in_concat(right)
+        case ast.JoinedStr(values=parts):
+            return any(_has_prose(part) for part in parts)
+        case _:
+            return _has_prose(node)
 
 
 def _has_prose(node: ast.expr) -> bool:
