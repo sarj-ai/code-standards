@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_IMPERATIVE_ENUM_SUBSET_REJECTION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Narrow finite-union parameter types instead of rejecting unsupported variants at runtime.",
   rationale: "Accepting a full finite string-literal or discriminated union on a function parameter and immediately throwing on specific variants hides the supported subset from callers until runtime.",
   remediation: "Narrow the parameter type with `Exclude<Union, Rejected>` or `Extract<Union, Supported>` so unsupported calls become compile-time errors.",

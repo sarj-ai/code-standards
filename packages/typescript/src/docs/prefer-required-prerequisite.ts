@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_REQUIRED_PREREQUISITE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Encode a required execution prerequisite in its parameter type.",
   rationale: "A nullable execution parameter admits calls that fail immediately. A required annotation lets typed callers satisfy the prerequisite before invoking the operation.",
   remediation: "Require the prerequisite in the execution helper. Preserve runtime validation where values enter from untyped or external callers and preserve any additional falsy-value constraints.",

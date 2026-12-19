@@ -5,7 +5,7 @@ import type { RuleDocumentation } from "../documentation.js";
 const FOCUS = "src/clients/rpc-client.ts";
 
 export const NO_DEFAULT_RETRY_ON_POST_CLIENT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not default retry to true in a POST-only HTTP client.",
   rationale:
     "RPC APIs that send both reads and mutations over POST cannot safely retry every call after a timeout or 5xx response. Defaulting retry to true causes mutating POST requests to be replayed and applied twice.",

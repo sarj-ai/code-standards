@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Branch on a missing monetary value instead of coalescing it to zero.",
   rationale:
     "Coalescing a nullable or optional monetary field (`costUsd ?? 0`, `price ?? 0`, `usage?.cost?.total ?? 0`) turns an unreported or missing figure into a measured zero, silently understating totals, deltas, and financial checks.",

@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   autofix: "safe",
   summary: "Use Zod v4 native top-level formats, `z.int()`, object factories, `.min(1)`, and `error` instead of deprecated Zod v3 APIs.",
   rationale:
