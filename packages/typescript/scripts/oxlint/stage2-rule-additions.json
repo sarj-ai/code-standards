@@ -215,7 +215,7 @@
       "level": "warn"
     },
     "effects/no-derived-state": {
-      "level": "warn",
+      "level": "error",
       "note": "Review state written through a synchronous helper declared and called inside the effect."
     },
     "react/iframe-missing-sandbox": {
@@ -768,19 +768,15 @@
       "note": "Adjust derived state during render or via key instead of in useEffect."
     },
     "effects/no-chain-state-updates": {
-      "level": "warn",
+      "level": "error",
       "note": "Avoid chaining dependent state updates across effects."
     },
-    "effects/no-event-handler": {
-      "level": "warn",
-      "note": "Run event-triggered logic in event handlers, not useEffect."
-    },
     "effects/no-initialize-state": {
-      "level": "warn",
+      "level": "error",
       "note": "Pass initial values directly to useState instead of setting in useEffect."
     },
     "effects/no-reset-all-state-on-prop-change": {
-      "level": "warn",
+      "level": "error",
       "note": "Reset component state via React key instead of an effect."
     },
     "@sarj/prefer-react-state-machine": {
@@ -1024,6 +1020,9 @@
     },
     "@sarj/no-motion-reduced-motion-only": {
       "level": "error"
+    },
+    "@sarj/prefer-effect-event-over-latest-ref": {
+      "level": "warn"
     }
   },
   "later": {}
