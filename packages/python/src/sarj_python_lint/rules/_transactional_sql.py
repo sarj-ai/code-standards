@@ -254,7 +254,8 @@ def transactional_queries(context: PythonFileContext) -> Iterator[TransactionalQ
             sql = candidate.sql
             if dialect == "postgres" and "{" in sql:
                 sql = _psycopg_fields(candidate.node, sql, context)
-            yield TransactionalQuery(candidate.node, sql, dialect)
+            if _SELECT.search(sql) is not None:
+                yield TransactionalQuery(candidate.node, sql, dialect)
 
 
 def _psycopg_format_call(node: ast.expr, context: PythonFileContext) -> ast.Call | None:
@@ -498,7 +499,7 @@ def _recover_queries(context: PythonFileContext) -> Iterator[_RecoveredQuery]:
             continue
         if isinstance(node, ast.BinOp | ast.JoinedStr):
             consumed.update(id(child) for child in walk(node))
-        if _SELECT.search(sql) is None:
+        if _SELECT.search(sql) is None and ("{" not in sql or _psycopg_format_call(node, context) is None):
             continue
         yield _RecoveredQuery(node, sql)
 

@@ -1090,6 +1090,127 @@ def test_composed_pattern_fragment_reports_once_at_fragment() -> None:
     assert "LIKE pattern matching" in findings[0].message
 
 
+_RETURNED = '_FIELDS = "id, (SELECT MAX(n) FROM t WHERE t.k = item.k) AS top"'
+_RETURNING_UPDATE = (
+    '    conn.execute(SQL("UPDATE item SET n = n + 1 WHERE id = %s RETURNING {fields}").format(fields=SQL(_FIELDS)))'
+)
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        ((_SQL_IMPORT, _RETURNED, _PICK, _RETURNING_UPDATE), [4]),
+        (
+            (
+                _SQL_IMPORT,
+                _RETURNED,
+                _PICK,
+                '    conn.execute(SQL("DELETE FROM item WHERE id = %s RETURNING {fields}").format(fields=SQL(_FIELDS)))',
+            ),
+            [4],
+        ),
+        (
+            (
+                _SQL_IMPORT,
+                _RETURNED,
+                _PICK,
+                "    conn.execute(SQL(",
+                '        "INSERT INTO item (id) VALUES (%s) ON CONFLICT (id) DO NOTHING RETURNING {fields}"',
+                "    ).format(fields=SQL(_FIELDS)))",
+            ),
+            [5],
+        ),
+        (
+            (
+                _SQL_IMPORT,
+                '_SUB = "SELECT MAX(n) FROM t"',
+                _PICK,
+                '    conn.execute(SQL("UPDATE item SET n = ({sub}) WHERE id = %s").format(sub=SQL(_SUB)))',
+            ),
+            [2],
+        ),
+        (
+            (
+                _SQL_IMPORT,
+                '_FIELDS = "id, (SELECT n FROM t WHERE t.k = item.k LIMIT 1) AS top"',
+                _PICK,
+                _RETURNING_UPDATE,
+            ),
+            [],
+        ),
+        (
+            (
+                "from psycopg.sql import SQL, Identifier",
+                _RETURNED,
+                _PICK,
+                '    conn.execute(SQL("UPDATE item SET n = 1 WHERE id = %s RETURNING {fields}").format(fields=Identifier(_FIELDS)))',
+            ),
+            [],
+        ),
+        ((_SQL_IMPORT, _RETURNED, "_FIELDS += ''", _PICK, _RETURNING_UPDATE), []),
+        ((_SQL_IMPORT, _RETURNED, "def pick(conn, _FIELDS):", _RETURNING_UPDATE), []),
+        (
+            (
+                _SQL_IMPORT,
+                _RETURNED,
+                "def pick(conn, mapping):",
+                '    conn.execute(SQL("UPDATE item SET n = 1 WHERE id = %s RETURNING {fields}").format(**mapping))',
+            ),
+            [],
+        ),
+        (
+            (
+                "import clickhouse_connect",
+                _SQL_IMPORT,
+                _RETURNED,
+                "def pick():",
+                "    clickhouse_connect.get_client().query(",
+                '        SQL("UPDATE item SET n = 1 WHERE id = 1 RETURNING {fields}").format(fields=SQL(_FIELDS))',
+                "    )",
+            ),
+            [],
+        ),
+        (("import psycopg", "from app.sql import SQL", _RETURNED, _PICK, _RETURNING_UPDATE), []),
+        (
+            (
+                _SQL_IMPORT,
+                '_COND = "k IN (SELECT k FROM t WHERE t.n > 0)"',
+                _PICK,
+                '    conn.execute(SQL("UPDATE item SET n = 1 WHERE {cond}").format(cond=SQL(_COND)))',
+            ),
+            [],
+        ),
+        ((_SQL_IMPORT, _PICK, '    conn.execute(SQL("UPDATE item SET n = 1 WHERE id = %s"))'), []),
+        (
+            (
+                _SQL_IMPORT,
+                "def pick(conn, extra):",
+                '    conn.execute(SQL("UPDATE item SET n = 1 RETURNING {fields}").format(fields=SQL(", ").join(extra)))',
+            ),
+            [],
+        ),
+    ],
+    ids=[
+        "update-returning",
+        "delete-returning",
+        "upsert-returning",
+        "standalone-fragment-once",
+        "no-aggregate",
+        "identifier",
+        "mutated-fragment",
+        "parameter-fragment",
+        "keyword-unpacking",
+        "clickhouse-receiver",
+        "foreign-sql",
+        "aggregate-free-subselect",
+        "no-braces",
+        "unfilled-field",
+    ],
+)
+def test_filled_psycopg_write_template(lines: tuple[str, ...], expected: list[int]) -> None:
+    assert [finding.line for finding in _check("\n".join(lines))] == expected
+
+
 @pytest.mark.parametrize(
     ("sql", "count"),
     [
