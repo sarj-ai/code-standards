@@ -1,7 +1,7 @@
 /** @fileoverview prefer-zod-discriminated-union — Use a shared discriminator in Zod object unions. */
 
 import { defineRule, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
@@ -127,9 +127,10 @@ function staticTag(node: Node): Tag | undefined {
   return staticString(value) ?? undefined;
 }
 
-function commonTag(variants: readonly Fields[]): string | undefined {
+function commonTags(variants: readonly Fields[]): readonly string[] {
   const [first] = variants;
-  if (first === undefined) return undefined;
+  if (first === undefined) return [];
+  const tagsFound: string[] = [];
   for (const key of first.keys()) {
     const seen = new Set<Tag>();
     const disjoint = variants.every(variant => {
@@ -138,15 +139,31 @@ function commonTag(variants: readonly Fields[]): string | undefined {
       for (const tag of tags) seen.add(tag);
       return true;
     });
-    if (disjoint) return key;
+    if (disjoint) tagsFound.push(key);
   }
-  return undefined;
+  return tagsFound;
+}
+
+function hasExplicitTypeAnnotation(node: Node): boolean {
+  let current: Node = outerExpression(node);
+  for (;;) {
+    const parent = parentOf(current);
+    if (parent?.type === "MemberExpression" && parent.object === current) {
+      const call = parentOf(outerExpression(parent));
+      if (call?.type === "CallExpression" && call.callee === outerExpression(parent)) {
+        current = outerExpression(call);
+        continue;
+      }
+    }
+    return parent?.type === "VariableDeclarator" && parent.init === current && parent.id.typeAnnotation !== null;
+  }
 }
 
 export default defineRule({
   meta: {
     type: "suggestion",
     docs: { description: SUMMARY, url: docsUrl(NAME) },
+    fixable: "code",
     schema: [],
     messages: {
       reuseTag: "Use z.discriminatedUnion with the shared literal {{tag}} field.",
@@ -173,8 +190,28 @@ export default defineRule({
           if (fields === undefined) return;
           variants.push(fields);
         }
-        const tag = commonTag(variants);
-        if (tag !== undefined) context.report({ node, messageId: "reuseTag", data: { tag } });
+        const tags = commonTags(variants);
+        const [tag] = tags;
+        if (tag === undefined) return;
+        const canFix =
+          tags.length === 1 &&
+          !callee.computed &&
+          (node.typeArguments === null || node.typeArguments === undefined) &&
+          input !== undefined &&
+          !hasExplicitTypeAnnotation(node);
+        if (canFix) {
+          context.report({
+            node,
+            messageId: "reuseTag",
+            data: { tag },
+            fix: (fixer) => [
+              fixer.replaceText(callee.property, "discriminatedUnion"),
+              fixer.insertTextBefore(input, `${JSON.stringify(tag)}, `),
+            ],
+          });
+          return;
+        }
+        context.report({ node, messageId: "reuseTag", data: { tag } });
       },
     };
   },
