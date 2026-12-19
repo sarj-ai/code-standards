@@ -1252,7 +1252,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_per_call_http_client",
         class_name="NoPerCallHttpClient",
         code="SARJ620",
-        description="Inject an HTTPX client instead of opening and closing one inside a single call.",
+        description="Inject an HTTP client instead of opening and closing one inside a single call.",
         aliases=(),
         enabled_by_default=True,
     ),
