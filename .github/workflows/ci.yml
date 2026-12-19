@@ -60,6 +60,7 @@ jobs:
       docs: ${{ steps.scope.outputs.docs }}
       docs-site: ${{ steps.site.outputs.build }}
       docs-artifacts: ${{ steps.site.outputs.artifacts }}
+      rule-local: ${{ steps.rule-local.outputs.rule-local }}
       mobile: ${{ steps.reviewed.outputs.reviewed-ci == 'true' && 'false' || steps.scope.outputs.mobile }}
       codeql-python: ${{ github.event_name != 'pull_request' && steps.scope.outputs.codeql-python || 'false' }}
       codeql-javascript-typescript: ${{ github.event_name != 'pull_request' && steps.scope.outputs.codeql-javascript-typescript || 'false' }}
@@ -99,6 +100,13 @@ jobs:
           DOCS_SITE_BASE: ${{ github.event.pull_request.base.sha }}
           DOCS_SITE_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash .github/scripts/ci-docs-site-scope.sh
+      - name: Decide whether this pull request is rule-local
+        id: rule-local
+        env:
+          RULE_LOCAL_EVENT: ${{ steps.scope.outputs.test-event }}
+          RULE_LOCAL_BASE: ${{ github.event.pull_request.base.sha }}
+          RULE_LOCAL_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/ci-rule-local-scope.sh
       - if: github.event_name == 'push'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -484,30 +492,31 @@ jobs:
         env:
           REVIEWED_RUN: ${{ needs.changes.outputs.reviewed-run }}
         run: echo "Identical checked Git tree; this lane already passed in CI $REVIEWED_RUN." >>"$GITHUB_STEP_SUMMARY"
+      - name: Skip portability smoke on rule-local pull requests
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local == 'true'
+        working-directory: .
+        run: echo "Rule-local pull request; main pushes and the nightly audit run portability smoke." >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         with:
           version: '0.13.14'
           enable-cache: false
       - run: uv python install 3.14 3.15
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
       - run: uv sync --locked --dev
-        if: needs.changes.outputs.reviewed-ci != 'true'
-      - name: CLI, adoption, paths, and package-manager smoke
-        if: needs.changes.outputs.reviewed-ci != 'true'
-        run: uv run pytest -q tests/test_cli_startup.py tests/test_lifecycle.py tests/test_package_managers.py tests/test_consumer_cli.py
-      - name: Revision-local pre-commit bundle installs and reuses its environment
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
+      - name: Run CLI, adoption, and pre-commit portability smoke in parallel
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         shell: bash
         timeout-minutes: 6
         env:
           PRE_COMMIT_HOME: ${{ runner.temp }}/sarj-pre-commit
-        run: bash ../../.github/scripts/ci-precommit-smoke.sh
+        run: bash ../../.github/scripts/ci-portability-smoke.sh
   mobile-kotlin-smoke:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.mobile != 'false')
@@ -634,6 +643,8 @@ jobs:
         run: uv run python -m sarj_standards.libs.adoption.native_bootstrap
       - name: Install and attest applicable native tools
         if: needs.changes.outputs.reviewed-static != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: uv run code-standards --root ../.. setup --tools-only
 
       # The global root selects the adopted repository for every command.
@@ -848,45 +859,51 @@ jobs:
         env:
           REVIEWED_RUN: ${{ needs.changes.outputs.reviewed-run }}
         run: echo "Identical checked Git tree; this lane already passed in CI $REVIEWED_RUN." >>"$GITHUB_STEP_SUMMARY"
+      - name: Skip adoption smoke on rule-local pull requests
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local == 'true'
+        working-directory: .
+        run: echo "Rule-local pull request; main pushes and the nightly audit run adoption smoke." >>"$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         with:
           version: '0.13.14'
           enable-cache: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         with:
           node-version: '24'
       - run: uv python install 3.14 3.15
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
       - name: Install pinned formatter used by generated manifests
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         run: bash ../../.github/scripts/ci-install-taplo.sh
       - name: Build wheel
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         run: bash ../../.github/scripts/ci-build-adoption-wheels.sh
       - name: Install built wheel into a fresh venv
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         run: bash ../../.github/scripts/ci-install-adoption-wheels.sh
       - name: Install the pinned native tool bootstrap
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         run: uv run --no-project python -m sarj_standards.libs.adoption.native_bootstrap
       - name: Install and attest applicable native tools
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: uv run --no-project code-standards --root ../.. setup --tools-only
 
       - name: CLI smoke
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         run: bash ../../.github/scripts/ci-cli-smoke.sh
       - name: Adoption smoke -- setup a fresh repo, then prove convergence
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         run: bash ../../.github/scripts/ci-python-adoption-smoke.sh
       - name: Adoption smoke -- a TypeScript repo installs the peer set with no ERESOLVE
-        if: needs.changes.outputs.reviewed-ci != 'true'
+        if: needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'
         # The failure this catches: setup used to only PRINT the npm `overrides`,
         # so every consumer's first `npm install` died with `npm error code
         # ERESOLVE` (eslint-plugin-react peers eslint <=9.7; the unicorn floor
@@ -1343,16 +1360,16 @@ jobs:
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
       - name: Check out the exact reviewed tree
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.rule-local != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
       - name: Record successful complete validation of the reviewed tree
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.rule-local != 'true'
         run: bash .github/scripts/ci-record-analysis.sh ci "$RUNNER_TEMP/reviewed-ci"
       - name: Keep immutable complete CI proof
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.rule-local != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reviewed-ci-${{ github.run_attempt }}

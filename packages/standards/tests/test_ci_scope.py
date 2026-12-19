@@ -151,6 +151,11 @@ def route(root: Path, base: str, head: str, *, event: str = "pull_request") -> f
             id="oxlint-consumer-config",
         ),
         pytest.param(
+            "packages/standards/src/sarj_standards/configs/stylelint.strict.json",
+            {"typescript", "standards", "docs"},
+            id="stylelint-consumer-config",
+        ),
+        pytest.param(
             "packages/standards/oxlint.config.mts",
             {"typescript", "standards", "docs", "mobile", "codeql-javascript-typescript"},
             id="standards-oxlint-config",
@@ -458,8 +463,6 @@ def test_required_matrix_checks_keep_their_names_when_unaffected() -> None:
 @pytest.mark.parametrize("job_name", ["portability-smoke", "adoption-smoke"])
 def test_smoke_reuse_requires_complete_reviewed_ci_and_keeps_fresh_fallback(job_name: str) -> None:
     job = workflow("ci.yml").jobs[job_name]
-    # Routing failure is rejected before any proof can be reused. Job success
-    # still participates in both required aggregates, including the PR proof.
     assert job.steps[1].condition == "needs.changes.result != 'success'"
     assert job.steps[1].run == "exit 1"
     summary = job.steps[2]
@@ -467,9 +470,18 @@ def test_smoke_reuse_requires_complete_reviewed_ci_and_keeps_fresh_fallback(job_
     assert summary.env == {"REVIEWED_RUN": "${{ needs.changes.outputs.reviewed-run }}"}
     assert "$REVIEWED_RUN" in summary.run
     assert summary.run.endswith('>>"$GITHUB_STEP_SUMMARY"')
-    for step in job.steps[3:]:
-        assert step.condition == "needs.changes.outputs.reviewed-ci != 'true'"
-    assert any(step.run for step in job.steps[3:])
+    rule_local_summary = job.steps[3]
+    assert (
+        rule_local_summary.condition
+        == "needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local == 'true'"
+    )
+    assert rule_local_summary.run.endswith('>>"$GITHUB_STEP_SUMMARY"')
+    for step in job.steps[4:]:
+        assert (
+            step.condition
+            == "needs.changes.outputs.reviewed-ci != 'true' && needs.changes.outputs.rule-local != 'true'"
+        )
+    assert any(step.run for step in job.steps[4:])
 
 
 def test_minimum_runtime_and_codeql_run_fresh_after_merge_instead_of_on_pull_requests() -> None:
@@ -1041,3 +1053,95 @@ def test_documentation_site_builds_when_a_pull_request_changes_site_sources(
         timeout=30,
     )
     assert output.read_text() == f"build={build}\nartifacts={artifacts}\n"
+
+
+@pytest.mark.parametrize(
+    ("event", "path", "expected"),
+    [
+        pytest.param("pull_request", "packages/python/src/sarj_python_lint/rules/rule.py", "true", id="python-rule"),
+        pytest.param("pull_request", "packages/typescript/src/rules/rule.ts", "true", id="typescript-rule"),
+        pytest.param(
+            "pull_request", "packages/standards/src/sarj_standards/configs/rule-ledger.json", "true", id="rule-ledger"
+        ),
+        pytest.param("pull_request", "packages/standards/src/sarj_standards/api.py", "false", id="standards-runtime"),
+        pytest.param("pull_request", "packages/typescript/package.json", "false", id="typescript-manifest"),
+        pytest.param("push", "packages/python/src/sarj_python_lint/rules/rule.py", "false", id="main-push"),
+        pytest.param(
+            "release-stamp", "packages/python/src/sarj_python_lint/rules/rule.py", "false", id="release-stamp"
+        ),
+    ],
+)
+def test_rule_local_smoke_scope_only_skips_rule_local_pull_requests(
+    repository: Path, event: str, path: str, expected: str
+) -> None:
+    base = git(repository, "rev-parse", "HEAD")
+    (repository / path).parent.mkdir(parents=True, exist_ok=True)
+    (repository / path).write_text("changed\n")
+    git(repository, "add", path)
+    git(repository, "commit", "-qm", "change")
+    output = repository / "rule-local-output"
+    environment = credential_free_environment()
+    environment.update(
+        {
+            "RULE_LOCAL_EVENT": event,
+            "RULE_LOCAL_BASE": base,
+            "RULE_LOCAL_HEAD": git(repository, "rev-parse", "HEAD"),
+            "GITHUB_OUTPUT": str(output),
+        }
+    )
+    subprocess.run(
+        ("bash", str(SCRIPT.with_name("ci-rule-local-scope.sh"))),
+        cwd=repository,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert output.read_text() == f"rule-local={expected}\n"
+
+
+@pytest.mark.parametrize("failed", ["none", "pytest", "precommit"])
+def test_parallel_portability_smoke_propagates_every_failure(tmp_path: Path, failed: str) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_uv = bin_dir / "uv"
+    fake_uv.write_text('#!/usr/bin/env bash\n[[ "$FAILED" != pytest ]]\n')
+    fake_uv.chmod(0o755)
+    scripts = tmp_path / ".github/scripts"
+    scripts.mkdir(parents=True)
+    scripts.joinpath("ci-portability-smoke.sh").write_text(SCRIPT.with_name("ci-portability-smoke.sh").read_text())
+    scripts.joinpath("ci-precommit-smoke.sh").write_text('#!/usr/bin/env bash\n[[ "$FAILED" != precommit ]]\n')
+    workdir = tmp_path / "packages/standards"
+    workdir.mkdir(parents=True)
+    environment = credential_free_environment()
+    environment.update(
+        {
+            "PATH": str(bin_dir) + os.pathsep + environment.get("PATH", os.defpath),
+            "FAILED": failed,
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        }
+    )
+    result = subprocess.run(
+        ("bash", "../../.github/scripts/ci-portability-smoke.sh"),
+        cwd=workdir,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert result.returncode == (0 if failed == "none" else 1), result.stderr
+
+
+def test_native_tool_setup_passes_github_token_and_complete_guards_reviewed_ci() -> None:
+    ci = workflow("ci.yml")
+    assert all(
+        any(
+            step.name == "Install and attest applicable native tools"
+            and step.env.get("GITHUB_TOKEN") == "${{ github.token }}"
+            for step in ci.jobs[job_name].steps
+        )
+        for job_name in ("static-analysis", "adoption-smoke")
+    )
+    assert all("needs.changes.outputs.rule-local != 'true'" in step.condition for step in ci.jobs["complete"].steps[2:])
