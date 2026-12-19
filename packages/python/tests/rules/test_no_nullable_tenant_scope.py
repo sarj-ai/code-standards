@@ -90,7 +90,7 @@ def test_flags_nullable_tenant_scopes(tmp_path: Path, source: str, rel: str) -> 
     findings = analyze([_RULE], [path])
     assert len(findings) == 1
     assert findings[0].code == "SARJ725"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(
@@ -141,6 +141,22 @@ def test_flags_nullable_tenant_scopes(tmp_path: Path, source: str, rel: str) -> 
             ),
             "app/auth_service.py",
         ),
+        (
+            (
+                'from typing import NewType\n\nOrganizationId = NewType("OrganizationId", str)\n\n'
+                "def feature_available(environment: str, organization_id: OrganizationId | None) -> bool:\n"
+                '    return environment == "dev" or organization_id == "org_1"\n'
+            ),
+            "app/feature_service.py",
+        ),
+        (
+            (
+                'from typing import NewType\nfrom pydantic import BaseModel\n\nOrganizationId = NewType("OrganizationId", str)\n\n'
+                "class ListProfilesRequest(BaseModel):\n"
+                "    organization_id: OrganizationId | None = None\n"
+            ),
+            "app/routers/profile_router.py",
+        ),
     ],
     ids=[
         "entity-model-unowned-record",
@@ -148,6 +164,8 @@ def test_flags_nullable_tenant_scopes(tmp_path: Path, source: str, rel: str) -> 
         "row-mapper-helper",
         "require-scope-guard",
         "fastapi-query-adapter",
+        "sync-bool-eligibility-predicate",
+        "http-router-request-dto",
     ],
 )
 def test_allows_entities_mappers_and_non_nullable_scopes(tmp_path: Path, source: str, rel: str) -> None:

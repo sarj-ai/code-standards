@@ -35,7 +35,7 @@ _CURATED_PAIRS: Final[tuple[tuple[str, str], ...]] = (
     ("since", "until"),
 )
 _TEMPORAL_TYPES: Final = frozenset(
-    {"date", "datetime", "time", "AwareDatetime", "NaiveDatetime", "PastDatetime", "FutureDatetime", "Timestamp"}
+    {"date", "datetime", "AwareDatetime", "NaiveDatetime", "PastDatetime", "FutureDatetime", "Timestamp"}
 )
 _NUMERIC_TYPES: Final = frozenset({"int", "float", "Decimal"})
 _ORDERED_TYPES: Final = _TEMPORAL_TYPES | _NUMERIC_TYPES
@@ -85,8 +85,21 @@ class _BoundPair(NamedTuple):
 class _FieldInfo(NamedTuple):
     name: str
     base_type: str | None
+    is_optional: bool
     lineno: int
     col: int
+
+
+@dataclass(frozen=True, slots=True)
+class _TypeInfo:
+    base_type: str | None
+    is_optional: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _UnionParts:
+    non_none: tuple[ast.expr, ...]
+    has_none: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,13 +131,14 @@ class PreferTypedRangeObject(Rule):
                 "Reports functions, methods, Pydantic models, and dataclasses that declare curated paired bounds "
                 "(`start_at`/`end_at`, `starts_at`/`ends_at`, `start_date`/`end_date`, `from_date`/`to_date`, "
                 "`date_from`/`date_to`, `start_time`/`end_time`, `valid_from`/`valid_to`, `since`/`until`, "
-                "`min_<stem>`/`max_<stem>`, or temporal `start`/`end`) with matching temporal or numeric annotations."
+                "`min_<stem>`/`max_<stem>`, or temporal `start`/`end`) with matching non-cyclic temporal or numeric "
+                "annotations and matching optionality."
             ),
             (
-                "Exempts dedicated range value objects whose fields are only the bound pair (plus an optional "
-                "kind/inclusivity discriminator) and that declare a cross-field ordering check, range constructor "
-                "factories that enforce bound ordering, and FastAPI HTTP route handlers whose flat query parameters "
-                "are fixed by an external HTTP wire contract."
+                "Exempts classes that already declare a cross-field ordering invariant in `__post_init__` or a "
+                "`@model_validator`, dedicated range constructor factories that enforce bound ordering, cyclic "
+                "wall-clock `time` pairs, asymmetric optional pairs such as an in-flight `(start_at, end_at | None)`, "
+                "and FastAPI HTTP route handlers whose flat query parameters are fixed by an external HTTP wire contract."
             ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
@@ -177,11 +191,13 @@ def _check_class(cls: ast.ClassDef, context: PythonFileContext, code: str) -> _C
     if not pairs:
         return _ClassCheckResult(is_dedicated_range=False, diagnostics=())
     is_dedicated = len(pairs) == 1 and _only_range_fields(fields, pairs[0])
-    has_ordering = _class_validates_ordering(cls, pairs[0].low, pairs[0].high) if is_dedicated else False
-    if is_dedicated and has_ordering:
-        return _ClassCheckResult(is_dedicated_range=True, diagnostics=())
     diagnostics: list[Diagnostic] = []
+    dedicated_validated = False
     for pair in pairs:
+        if _class_validates_ordering(cls, pair.low, pair.high):
+            if is_dedicated:
+                dedicated_validated = True
+            continue
         if context.suppressions.is_suppressed(pair.lineno, code) or context.suppressions.is_suppressed(
             cls.lineno, code
         ):
@@ -197,7 +213,7 @@ def _check_class(cls: ast.ClassDef, context: PythonFileContext, code: str) -> _C
                 f"object that enforces `{pair.low} <= {pair.high}`."
             )
         diagnostics.append(Diagnostic(context.path, pair.lineno, pair.col, code, message, Severity.WARNING))
-    return _ClassCheckResult(is_dedicated_range=is_dedicated, diagnostics=tuple(diagnostics))
+    return _ClassCheckResult(is_dedicated_range=dedicated_validated, diagnostics=tuple(diagnostics))
 
 
 def _check_function(
@@ -268,7 +284,8 @@ def _extract_class_fields(cls: ast.ClassDef) -> dict[str, _FieldInfo]:
         name = stmt.target.id
         if name.startswith("_") or name == "model_config" or _is_classvar_or_final(stmt.annotation):
             continue
-        fields[name] = _FieldInfo(name, _base_type_name(stmt.annotation), stmt.lineno, stmt.col_offset + 1)
+        info = _type_info(stmt.annotation)
+        fields[name] = _FieldInfo(name, info.base_type, info.is_optional, stmt.lineno, stmt.col_offset + 1)
     return fields
 
 
@@ -277,8 +294,8 @@ def _extract_function_params(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> dict
     for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs):
         if arg.arg in {"self", "cls"}:
             continue
-        base_type = _base_type_name(arg.annotation) if arg.annotation is not None else None
-        params[arg.arg] = _FieldInfo(arg.arg, base_type, arg.lineno, arg.col_offset + 1)
+        info = _type_info(arg.annotation) if arg.annotation is not None else _TypeInfo(None, is_optional=False)
+        params[arg.arg] = _FieldInfo(arg.arg, info.base_type, info.is_optional, arg.lineno, arg.col_offset + 1)
     return params
 
 
@@ -288,7 +305,7 @@ def _find_pairs(items: Mapping[str, _FieldInfo]) -> Iterator[_BoundPair]:
         if (
             (low := items.get(low_name)) is not None
             and (high := items.get(high_name)) is not None
-            and _matching_ordered_types(low.base_type, high.base_type)
+            and _matching_ordered_types(low, high)
         ):
             matched.update((low_name, high_name))
             yield _BoundPair(low_name, high_name, low.lineno, low.col)
@@ -297,7 +314,7 @@ def _find_pairs(items: Mapping[str, _FieldInfo]) -> Iterator[_BoundPair]:
         and "end" not in matched
         and (low := items.get("start")) is not None
         and (high := items.get("end")) is not None
-        and _matching_temporal_types(low.base_type, high.base_type)
+        and _matching_temporal_types(low, high)
     ):
         matched.update(("start", "end"))
         yield _BoundPair("start", "end", low.lineno, low.col)
@@ -307,17 +324,27 @@ def _find_pairs(items: Mapping[str, _FieldInfo]) -> Iterator[_BoundPair]:
         high_name = f"{_MAX_PREFIX}{name[len(_MIN_PREFIX) :]}"
         if high_name in matched or (high := items.get(high_name)) is None:
             continue
-        if _matching_ordered_types(low.base_type, high.base_type):
+        if _matching_ordered_types(low, high):
             matched.update((name, high_name))
             yield _BoundPair(name, high_name, low.lineno, low.col)
 
 
-def _matching_ordered_types(low: str | None, high: str | None) -> bool:
-    return low is not None and low == high and low in _ORDERED_TYPES
+def _matching_ordered_types(low: _FieldInfo, high: _FieldInfo) -> bool:
+    return (
+        low.base_type is not None
+        and low.base_type == high.base_type
+        and low.is_optional == high.is_optional
+        and low.base_type in _ORDERED_TYPES
+    )
 
 
-def _matching_temporal_types(low: str | None, high: str | None) -> bool:
-    return low is not None and low == high and low in _TEMPORAL_TYPES
+def _matching_temporal_types(low: _FieldInfo, high: _FieldInfo) -> bool:
+    return (
+        low.base_type is not None
+        and low.base_type == high.base_type
+        and low.is_optional == high.is_optional
+        and low.base_type in _TEMPORAL_TYPES
+    )
 
 
 def _only_range_fields(fields: Mapping[str, _FieldInfo], pair: _BoundPair) -> bool:
@@ -339,16 +366,47 @@ def _class_validates_ordering(cls: ast.ClassDef, low: str, high: str) -> bool:
 
 
 def _body_validates_ordering(body: Sequence[ast.stmt], low: str, high: str) -> bool:
+    diff_vars = _collect_difference_vars(body, low, high)
+    return any(
+        isinstance(node, ast.Compare) and _compare_validates_ordering(node, low, high, diff_vars)
+        for stmt in body
+        for node in ast.walk(stmt)
+    )
+
+
+def _collect_difference_vars(body: Sequence[ast.stmt], low: str, high: str) -> set[str]:
+    diff_vars: set[str] = set()
     for stmt in body:
         for node in ast.walk(stmt):
-            if not isinstance(node, ast.Compare):
-                continue
-            if not any(isinstance(op, _ORDER_OPS) for op in node.ops):
-                continue
-            names = {_bound_ref_name(operand) for operand in (node.left, *node.comparators)}
-            if low in names and high in names:
-                return True
-    return False
+            match node:
+                case ast.Assign(targets=[ast.Name(id=target_name)], value=value) if _is_bound_difference(
+                    value, low, high
+                ):
+                    diff_vars.add(target_name)
+                case ast.AnnAssign(target=ast.Name(id=target_name), value=value) if (
+                    value is not None and _is_bound_difference(value, low, high)
+                ):
+                    diff_vars.add(target_name)
+                case _:
+                    continue
+    return diff_vars
+
+
+def _compare_validates_ordering(node: ast.Compare, low: str, high: str, diff_vars: AbstractSet[str]) -> bool:
+    if not any(isinstance(op, _ORDER_OPS) for op in node.ops):
+        return False
+    operands = (node.left, *node.comparators)
+    names = {_bound_ref_name(operand) for operand in operands}
+    return (low in names and high in names) or any(
+        _is_bound_difference(operand, low, high) or (isinstance(operand, ast.Name) and operand.id in diff_vars)
+        for operand in operands
+    )
+
+
+def _is_bound_difference(node: ast.expr, low: str, high: str) -> bool:
+    if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.Sub):
+        return False
+    return {_bound_ref_name(node.left), _bound_ref_name(node.right)} == {low, high}
 
 
 def _bound_ref_name(node: ast.expr) -> str | None:
@@ -367,46 +425,56 @@ def _is_classvar_or_final(annotation: ast.expr) -> bool:
     return terminal_name(annotation) in {"ClassVar", "Final"}
 
 
-def _base_type_name(annotation: ast.expr) -> str | None:
+def _type_info(annotation: ast.expr) -> _TypeInfo:
     match annotation:
         case ast.BinOp(op=ast.BitOr()):
-            non_none = _non_none_union_parts(annotation)
-            return _base_type_name(non_none[0]) if len(non_none) == 1 else None
+            union_parts = _split_union_parts(annotation)
+            if len(union_parts.non_none) != 1:
+                return _TypeInfo(None, union_parts.has_none)
+            inner = _type_info(union_parts.non_none[0])
+            return _TypeInfo(inner.base_type, union_parts.has_none or inner.is_optional)
         case ast.Subscript():
-            return _subscript_base_type_name(annotation)
+            return _subscript_type_info(annotation)
         case _:
-            return terminal_name(annotation)
+            return _TypeInfo(terminal_name(annotation), is_optional=False)
 
 
-def _subscript_base_type_name(annotation: ast.Subscript) -> str | None:
+def _subscript_type_info(annotation: ast.Subscript) -> _TypeInfo:
     match terminal_name(annotation.value):
         case "Optional":
-            return _base_type_name(annotation.slice)
+            inner = _type_info(annotation.slice)
+            return _TypeInfo(inner.base_type, is_optional=True)
         case "Annotated":
             inner = (
                 annotation.slice.elts[0]
                 if isinstance(annotation.slice, ast.Tuple) and annotation.slice.elts
                 else annotation.slice
             )
-            return _base_type_name(inner)
+            return _type_info(inner)
         case "Union" if isinstance(annotation.slice, ast.Tuple):
+            has_none = any(isinstance(elt, ast.Constant) and elt.value is None for elt in annotation.slice.elts)
             non_none = [
                 elt for elt in annotation.slice.elts if not (isinstance(elt, ast.Constant) and elt.value is None)
             ]
-            return _base_type_name(non_none[0]) if len(non_none) == 1 else None
+            if len(non_none) != 1:
+                return _TypeInfo(None, is_optional=has_none)
+            inner = _type_info(non_none[0])
+            return _TypeInfo(inner.base_type, is_optional=has_none or inner.is_optional)
         case _:
-            return None
+            return _TypeInfo(None, is_optional=False)
 
 
-def _non_none_union_parts(node: ast.BinOp) -> list[ast.expr]:
+def _split_union_parts(node: ast.BinOp) -> _UnionParts:
     parts: list[ast.expr] = []
+    has_none = False
     stack: list[ast.expr] = [node]
     while stack:
         current = stack.pop()
-        if isinstance(current, ast.BinOp) and isinstance(current.op, ast.BitOr):
-            stack.extend((current.right, current.left))
-        elif isinstance(current, ast.Constant) and current.value is None:
-            continue
-        else:
-            parts.append(current)
-    return parts
+        match current:
+            case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+                stack.extend((right, left))
+            case ast.Constant(value=None):
+                has_none = True
+            case _:
+                parts.append(current)
+    return _UnionParts(tuple(parts), has_none)

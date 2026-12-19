@@ -102,7 +102,7 @@ class NoNullableTenantScope(Rule):
     id = "no-nullable-tenant-scope"
     code = "SARJ725"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Use an explicit tenant scope sum type instead of a nullable tenant identifier in stores and filters.",
         rationale=(
             "Accepting `organization_id: OrganizationId | None` or `tenant_id: TenantId | None` in a store, "
@@ -124,8 +124,9 @@ class NoNullableTenantScope(Rule):
             ),
             (
                 "Exempts domain entity and row models where an unowned record legitimately has no tenant, pure row "
-                "mappers, scope-requirement guards (`require_*`), Pydantic validators, and FastAPI HTTP boundary "
-                "parameter adapters."
+                "mappers, scope-requirement guards (`require_*`), synchronous `-> bool` feature/eligibility predicates, "
+                "Pydantic validators, FastAPI HTTP boundary parameter adapters, and HTTP `*Request` DTOs defined in "
+                "router modules."
             ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
@@ -159,10 +160,12 @@ class NoNullableTenantScope(Rule):
             or is_test_support_path(context.path)
         ):
             return []
-        is_owner_file = PurePosixPath(str(context.path)).name.endswith(_OWNER_FILE_SUFFIXES)
+        posix_path = PurePosixPath(str(context.path))
+        is_owner_file = posix_path.name.endswith(_OWNER_FILE_SUFFIXES)
+        is_router_module = _is_router_module(posix_path, context)
         diagnostics: list[Diagnostic] = []
         for cls in context.nodes(ast.ClassDef):
-            if _is_filter_model(cls):
+            if _is_filter_model(cls, is_router_module=is_router_module):
                 diagnostics.extend(_check_filter_class(cls, context, self.code))
         for fn in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             diagnostics.extend(_check_scope_function(fn, context, is_owner_file=is_owner_file, code=self.code))
@@ -187,7 +190,7 @@ def _check_filter_class(cls: ast.ClassDef, context: PythonFileContext, code: str
             f"Filter model `{cls.name}` uses nullable tenant scope `{field_name}: {nominal} | None`; "
             "replace it with an explicit scope sum type (e.g. `SingleOrganizationScope | AllOrganizationsScope`)."
         )
-        diagnostics.append(Diagnostic(context.path, stmt.lineno, stmt.col_offset + 1, code, message, Severity.WARNING))
+        diagnostics.append(Diagnostic(context.path, stmt.lineno, stmt.col_offset + 1, code, message, Severity.ERROR))
     return diagnostics
 
 
@@ -220,7 +223,7 @@ def _check_scope_function(
             f"`{target_label}` accepts nullable tenant scope `{arg.arg}: {nominal} | None`, which risks fail-open "
             "cross-tenant access; use an explicit scope sum type (e.g. `SingleOrganizationScope | AllOrganizationsScope`)."
         )
-        diagnostics.append(Diagnostic(context.path, arg.lineno, arg.col_offset + 1, code, message, Severity.WARNING))
+        diagnostics.append(Diagnostic(context.path, arg.lineno, arg.col_offset + 1, code, message, Severity.ERROR))
     return diagnostics
 
 
@@ -228,33 +231,53 @@ def _is_owner_class(name: str) -> bool:
     return name.endswith(_OWNER_CLASS_SUFFIXES)
 
 
-def _is_filter_model(cls: ast.ClassDef) -> bool:
+def _is_router_module(path: PurePosixPath, context: PythonFileContext) -> bool:
+    if path.name.endswith("_router.py") or "routers" in path.parts:
+        return True
+    return any(_is_http_route_handler(fn) for fn in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef))
+
+
+def _is_filter_model(cls: ast.ClassDef, *, is_router_module: bool) -> bool:
     if not is_model_or_dataclass(cls):
         return False
     name = cls.name.lstrip("_")
-    if "Webhook" in name:
+    if "Webhook" in name or (is_router_module and name.endswith("Request")):
         return False
-    if name.endswith(_FILTER_CLASS_SUFFIXES):
-        return True
-    return name.startswith(_FILTER_ACTION_PREFIXES) and name.endswith(_FILTER_ACTION_SUFFIXES)
+    return name.endswith(_FILTER_CLASS_SUFFIXES) or (
+        name.startswith(_FILTER_ACTION_PREFIXES) and name.endswith(_FILTER_ACTION_SUFFIXES)
+    )
+
+
+def _is_http_route_handler(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(
+        isinstance(decorator, ast.Call)
+        and isinstance(decorator.func, ast.Attribute)
+        and decorator.func.attr in _HTTP_ROUTE_METHODS
+        for decorator in fn.decorator_list
+    )
 
 
 def _is_exempt_function(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    if fn.name.startswith("__") and fn.name.endswith("__"):
-        return True
-    if fn.name.startswith(_EXEMPT_FUNCTION_PREFIXES) or fn.name.endswith(_EXEMPT_FUNCTION_SUFFIXES):
+    if (
+        (fn.name.startswith("__") and fn.name.endswith("__"))
+        or fn.name.startswith(_EXEMPT_FUNCTION_PREFIXES)
+        or fn.name.endswith(_EXEMPT_FUNCTION_SUFFIXES)
+        or _is_sync_bool_predicate(fn)
+    ):
         return True
     for decorator in fn.decorator_list:
         target = decorator.func if isinstance(decorator, ast.Call) else decorator
         if terminal_name(target) in _VALIDATOR_DECORATORS:
             return True
-        if (
-            isinstance(decorator, ast.Call)
-            and isinstance(decorator.func, ast.Attribute)
-            and decorator.func.attr in _HTTP_ROUTE_METHODS
-        ):
-            return True
-    return False
+    return _is_http_route_handler(fn)
+
+
+def _is_sync_bool_predicate(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return (
+        isinstance(fn, ast.FunctionDef)
+        and fn.returns is not None
+        and terminal_name(_unwrap_annotated(fn.returns)) == "bool"
+    )
 
 
 def _has_fastapi_marker(annotation: ast.expr) -> bool:

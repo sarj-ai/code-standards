@@ -48,7 +48,7 @@ def test_documented_examples() -> None:
             "class TimedStep:\n"
             "    name: str\n"
             "    start_at: float\n"
-            "    end_at: float | None = None\n"
+            "    end_at: float\n"
         ),
         (
             "from dataclasses import dataclass\nfrom datetime import date\n\n"
@@ -117,6 +117,49 @@ def test_flags_loose_range_bounds(tmp_path: Path, source: str) -> None:
         ),
         "def slice_text(text: str, start: int, end: int) -> str:\n    return text[start:end]\n",
         "def mismatched(start_date: str, end_date: str) -> tuple[str, str]:\n    return start_date, end_date\n",
+        (
+            "from datetime import time\n\n"
+            "def in_daily_window(current: time, start: time, end: time) -> bool:\n"
+            "    return start <= current < end if start < end else current >= start or current < end\n"
+        ),
+        (
+            "from dataclasses import dataclass\n\n"
+            "@dataclass(frozen=True, slots=True)\n"
+            "class InFlightStep:\n"
+            "    name: str\n"
+            "    start_at: float\n"
+            "    end_at: float | None = None\n"
+        ),
+        (
+            "from datetime import datetime\n\n"
+            "def elapsed_seconds(start: datetime | None, end: datetime) -> float | None:\n"
+            "    return None if start is None else (end - start).total_seconds()\n"
+        ),
+        (
+            "from datetime import datetime\nfrom typing import Self\nfrom pydantic import BaseModel, model_validator\n\n"
+            "class ScheduledNotice(BaseModel):\n"
+            "    title: str\n"
+            "    starts_at: datetime\n"
+            "    ends_at: datetime\n\n"
+            "    @model_validator(mode='after')\n"
+            "    def validate_window(self) -> Self:\n"
+            "        if self.starts_at >= self.ends_at:\n"
+            "            raise ValueError('inverted')\n"
+            "        return self\n"
+        ),
+        (
+            "from datetime import datetime, timedelta\nfrom typing import Self\nfrom pydantic import BaseModel, model_validator\n\n"
+            "class DashboardQuery(BaseModel):\n"
+            "    start: datetime\n"
+            "    end: datetime\n"
+            "    granularity: str = 'day'\n\n"
+            "    @model_validator(mode='after')\n"
+            "    def _bounded(self) -> Self:\n"
+            "        window = self.end - self.start\n"
+            "        if window <= timedelta():\n"
+            "            raise ValueError('inverted')\n"
+            "        return self\n"
+        ),
     ],
     ids=[
         "validated-dataclass-range-and-factory",
@@ -124,6 +167,11 @@ def test_flags_loose_range_bounds(tmp_path: Path, source: str) -> None:
         "fastapi-http-route-handler",
         "numeric-start-end-slice",
         "untyped-string-bounds",
+        "cyclic-wall-clock-time-window",
+        "asymmetric-optional-dataclass-bounds",
+        "asymmetric-optional-function-bounds",
+        "non-dedicated-model-with-ordering-validator",
+        "non-dedicated-model-with-difference-validator",
     ],
 )
 def test_allows_validated_ranges_and_exemptions(tmp_path: Path, source: str) -> None:
