@@ -149,7 +149,7 @@ class NoLogicalOrFallback(Rule):
     id = "no-logical-or-fallback"
     code = "SARJ729"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Avoid logical-or fallbacks on optional numeric or boolean values.",
         rationale=(
             "Using `x or default` when `x` is `int | None`, `float | None`, `Decimal | None`, or `bool | None` "
@@ -276,7 +276,7 @@ def _build_diagnostic(node: ast.BoolOp, lhs: ast.expr, scalar_kind: _ScalarKind,
         line=node.lineno,
         col=node.col_offset + 1,
         code=code,
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
         message=message,
     )
 

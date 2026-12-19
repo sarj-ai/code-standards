@@ -39,7 +39,7 @@ def choose(value: {annotation}, default_limit: int = 5) -> object:
     findings = _check(source)
     assert len(findings) == 1
     assert findings[0].code == "SARJ729"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert expected_falsy in findings[0].message
 
 
