@@ -43,7 +43,7 @@ import {
 } from "./_zod-tsrs-cache.js";
 
 const NAME = "no-zod-parse-typed-object";
-const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
+const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
 const NON_ZOD_GLOBALS: ReadonlySet<string> = new Set(["JSON", "Date"]);
 const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
 const PREFETCH_MAX_WAVES = 6;
@@ -527,7 +527,7 @@ export default defineRule({
         const text = context.sourceCode.text;
         // A "use server" module exports Server Actions: their typed parameters are client-controlled input,
         // which require-schema-for-server-action-input asks to parse.
-        if ((!text.includes("parse") && !text.includes("Parse")) || isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file) ||
+        if ((!text.includes("parse") && !text.includes("Parse") && !text.includes(".spa") && !text.includes("[\"spa\"]")) || isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file) ||
           (text.includes("use server") && hasDirective(context.sourceCode.ast, "use server"))) return false;
         tsrs = tsrsServices(context);
         return tsrs !== null;

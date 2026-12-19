@@ -36,7 +36,7 @@ import {
 import type { Candidate } from "./no-zod-parse-typed-object.js";
 
 const NAME = "no-erased-zod-literal-union";
-const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
+const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
 const NON_ZOD_GLOBALS: ReadonlySet<string> = new Set(["JSON", "Date"]);
 const MAX_DEPTH = 4;
 const MAX_PROPERTIES = 128;
@@ -359,7 +359,7 @@ export default defineRule({
         candidates = [];
         const file = { filename: context.filename, cwd: context.cwd };
         const text = context.sourceCode.text;
-        if ((!text.includes("parse") && !text.includes("Parse")) || isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file)) return false;
+        if ((!text.includes("parse") && !text.includes("Parse") && !text.includes(".spa") && !text.includes("[\"spa\"]")) || isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file)) return false;
         tsrs = tsrsServices(context);
         return tsrs !== null;
       },
