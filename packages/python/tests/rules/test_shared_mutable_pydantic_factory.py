@@ -44,6 +44,48 @@ CASES = (
         _source("SHARED = []\ndef factory():\n    return SHARED\nmake = factory", "make"),
         ExpectedOutcome.MATCH,
     ),
+    EvaluationCase(
+        "collections-deque",
+        Language.PYTHON,
+        _source("from collections import deque\nSHARED = deque()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "dict-fromkeys",
+        Language.PYTHON,
+        _source("SHARED = dict.fromkeys(('a', 'b'))"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "bytearray-fromhex",
+        Language.PYTHON,
+        _source("SHARED = bytearray.fromhex('ff')"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "dict-union-binding",
+        Language.PYTHON,
+        _source("BASE = {'a': 1}\nSHARED = BASE | {'b': 2}"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "copied-binding",
+        Language.PYTHON,
+        _source("BASE = [1]\nSHARED = BASE.copy()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "copy-module-binding",
+        Language.PYTHON,
+        _source("import copy\nBASE = {'a': 1}\nSHARED = copy.deepcopy(BASE)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "frozenset-union-immutable",
+        Language.PYTHON,
+        _source("BASE = frozenset({1})\nSHARED = BASE | {2}"),
+        ExpectedOutcome.NO_MATCH,
+    ),
     EvaluationCase("fresh-literal", Language.PYTHON, _source("SHARED = []", "lambda: []")),
     EvaluationCase("fresh-constructor", Language.PYTHON, _source("SHARED = []", "list")),
     EvaluationCase(

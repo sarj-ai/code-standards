@@ -62,19 +62,28 @@ def config_strictness(
             and (resolved := module_config_constants(context.tree).get(name)) is not None
         ):
             return config_strictness(resolved, context, seen=seen | {name})
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            right_strict = config_strictness(right, context, seen=seen)
+            if right_strict is None or right_strict is not Strict.UNSET:
+                return right_strict
+            return config_strictness(left, context, seen=seen)
         case ast.Call(args=[], func=func, keywords=keywords) if all(keyword.arg is not None for keyword in keywords):
             factory = context.static_resource_provenance.runtime_import_name(func)
             return keyword_strictness(keywords) if factory in _CONFIG_FACTORIES else None
         case ast.Dict(keys=keys, values=values):
-            setting = Strict.UNSET
-            for key, item in zip(keys, values, strict=True):
-                if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-                    return None
-                if key.value == "strict":
-                    setting = _literal_strictness(item)
-            return setting
+            return _dict_strictness(keys, values)
         case _:
             return None
+
+
+def _dict_strictness(keys: Sequence[ast.expr | None], values: Sequence[ast.expr]) -> Strict | None:
+    setting = Strict.UNSET
+    for key, item in zip(keys, values, strict=True):
+        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
+            return None
+        if key.value == "strict":
+            setting = _literal_strictness(item)
+    return setting
 
 
 def keyword_strictness(keywords: Sequence[ast.keyword]) -> Strict | None:
@@ -261,15 +270,12 @@ def _explicit_model_opt_out(model: ast.ClassDef, context: PythonFileContext) -> 
                 ) as assignment if name is target and context.parents.get(assignment) is model:
                     return _lax_dict_option(config)
                 case (
-                    ast.Assign(targets=[name], value=ast.Name(id=const_name) as ref)
-                    | ast.AnnAssign(target=name, value=ast.Name(id=const_name) as ref)
+                    ast.Assign(targets=[name], value=ast.Name() | ast.BinOp(op=ast.BitOr()) as ref)
+                    | ast.AnnAssign(target=name, value=ast.Name() | ast.BinOp(op=ast.BitOr()) as ref)
                 ) as assignment if (
                     name is target
                     and context.parents.get(assignment) is model
-                    and context.tree is not None
-                    and const_name not in context.binding_inventory.mutated
-                    and isinstance(resolved := _resolve_module_dict(const_name, context.tree), ast.Dict)
-                    and _lax_dict_option(resolved) is not None
+                    and _has_dict_lax_opt_out(ref, context, frozenset())
                 ):
                     return ref
                 case _:
@@ -279,20 +285,26 @@ def _explicit_model_opt_out(model: ast.ClassDef, context: PythonFileContext) -> 
     return None
 
 
-def _resolve_module_dict(name: str, tree: ast.Module) -> ast.Dict | None:
-    constants = module_config_constants(tree)
-    seen: set[str] = set()
-    current: str | None = name
-    while current is not None and current not in seen and current in constants:
-        seen.add(current)
-        match constants[current]:
-            case ast.Dict() as mapping:
-                return mapping
-            case ast.Name(id=next_name):
-                current = next_name
-            case _:
-                return None
-    return None
+def _has_dict_lax_opt_out(value: ast.expr, context: PythonFileContext, seen: frozenset[str]) -> bool:
+    match value:
+        case ast.Dict():
+            return _lax_dict_option(value) is not None
+        case ast.Name(id=name) if (
+            context.tree is not None
+            and name not in seen
+            and name not in context.binding_inventory.mutated
+            and (resolved := module_config_constants(context.tree).get(name)) is not None
+        ):
+            return _has_dict_lax_opt_out(resolved, context, seen | {name})
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            right_strict = config_strictness(right, context, seen=seen)
+            if right_strict is None or right_strict is Strict.ENABLED:
+                return False
+            if right_strict is Strict.DISABLED:
+                return _has_dict_lax_opt_out(right, context, seen)
+            return _has_dict_lax_opt_out(left, context, seen)
+        case _:
+            return False
 
 
 def _inner_config_opt_out(model: ast.ClassDef) -> ast.expr | None:
