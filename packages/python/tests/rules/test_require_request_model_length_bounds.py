@@ -96,7 +96,7 @@ def test_follows_nested_and_base_models() -> None:
     diagnostics = RequireRequestModelLengthBounds().check(_PATH, _HEADER + model + _ROUTE)
 
     assert sorted(issue.line for issue in diagnostics) == [9, 11]
-    assert all(issue.severity is Severity.WARNING and not issue.fixes for issue in diagnostics)
+    assert all(issue.severity is Severity.ERROR and not issue.fixes for issue in diagnostics)
 
 
 @pytest.mark.parametrize(

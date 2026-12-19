@@ -76,7 +76,7 @@ class RequireRequestModelLengthBounds(ProjectRule):
     id = "require-request-model-length-bounds"
     code = "SARJ642"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="String and list fields of FastAPI request models declare max_length.",
         rationale=(
             "A request model field typed `str` or `list[...]` without an upper bound accepts a value of any size, "
@@ -160,7 +160,7 @@ class RequireRequestModelLengthBounds(ProjectRule):
                         statement.col_offset + 1,
                         self.code,
                         message,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return findings
