@@ -10,8 +10,8 @@ const COMPONENT = "/repo/src/components/sticky-header.tsx";
 
 ruleTester({ lang: "tsx" }).run("no-magic-z-index", rule, {
   valid: [
-    { name: "accepts standard Tailwind z-index scale", code: '<header className="sticky top-0 z-20" />', filename: COMPONENT },
-    { name: "accepts z-index backed by CSS custom property", code: '<header className="z-[var(--z-sticky)]" />', filename: COMPONENT },
+    { name: "accepts standard Tailwind z-index scale", code: '<header className="sticky top-0 z-20 z-50" />', filename: COMPONENT },
+    { name: "accepts z-index backed by CSS custom property", code: '<header className="z-[var(--z-sticky)] [z-index:var(--z-sticky)]" />', filename: COMPONENT },
     { name: "accepts inline zIndex within default maxZIndex", code: "<div style={{ zIndex: 50 }} />", filename: COMPONENT },
     { name: "excludes components/ui overlay primitives", code: '<div className="z-[9999]" style={{ zIndex: 1000 }} />', filename: "/repo/src/components/ui/dialog.tsx" },
     { name: "excludes design-system overlay primitives", code: '<div className="z-[100]" />', filename: "/repo/src/design-system/modal.tsx" },
@@ -39,6 +39,22 @@ ruleTester({ lang: "tsx" }).run("no-magic-z-index", rule, {
     {
       name: "flags high string-encoded inline zIndex",
       code: '<div style={{ zIndex: "100" }} />',
+      filename: COMPONENT,
+      errors: [{ messageId: "highInlineZIndex", data: { value: "100", maxZIndex: "50" } }],
+    },
+    {
+      name: "flags Tailwind v4 dynamic numeric z-index above maxZIndex and arbitrary z-index property",
+      code: '<div className="z-999 sm:z-100 [z-index:9999]" />',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "arbitraryZIndex", data: { utility: "z-999" } },
+        { messageId: "arbitraryZIndex", data: { utility: "sm:z-100" } },
+        { messageId: "arbitraryZIndex", data: { utility: "[z-index:9999]" } },
+      ],
+    },
+    {
+      name: "flags high template-literal inline zIndex",
+      code: "const x = <div style={{ zIndex: `100` }} />;",
       filename: COMPONENT,
       errors: [{ messageId: "highInlineZIndex", data: { value: "100", maxZIndex: "50" } }],
     },
