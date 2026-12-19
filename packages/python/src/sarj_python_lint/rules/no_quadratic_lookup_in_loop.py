@@ -1,0 +1,400 @@
+import ast
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Final, final, override
+
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+)
+from sarj_python_lint.rules._ast_index import children, walk
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._runtime_names import RuntimeNames
+
+
+if TYPE_CHECKING:
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+type _Loop = ast.For | ast.AsyncFor | ast.While
+
+_SMALL_ITERATION: Final = 8
+_SEQUENCE_BUILDERS: Final = frozenset({"list", "sorted", "tuple"})
+_GROWTH_METHODS: Final = frozenset({"append", "extend", "insert"})
+_SCAN_METHODS: Final = frozenset({"count", "index"})
+_NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+_EXITS: Final = (ast.Return, ast.Raise, ast.Break)
+
+_BAD_EXAMPLE = """\
+def allowed(items: list[str], names: list[str]) -> list[str]:
+    known = [name.lower() for name in names]
+    return [item for item in items if item in known]
+"""
+_GOOD_EXAMPLE = """\
+def allowed(items: list[str], names: list[str]) -> list[str]:
+    known = {name.lower() for name in names}
+    return [item for item in items if item in known]
+"""
+_COUNT_EXAMPLE = """\
+def duplicates(names: list[str]) -> list[str]:
+    seen = list(names)
+    return [name for name in seen if seen.count(name) > 1]
+"""
+_SMALL_LOOP_EXAMPLE = """\
+def tagged(names: list[str]) -> list[str]:
+    known = [name.lower() for name in names]
+    return [tag for tag in ("a", "b") if tag in known]
+"""
+
+
+@final
+class NoQuadraticLookupInLoop(Rule):
+    id = "no-quadratic-lookup-in-loop"
+    code = "SARJ657"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Hoist repeated list or tuple lookups out of loops into a set or dict.",
+        rationale=(
+            "`x in items`, `items.index(x)` and `items.count(x)` scan a list or tuple linearly. Inside a loop or "
+            "comprehension over another collection that scan runs on every iteration, turning a join, filter or "
+            "duplicate check into O(n*m) work."
+        ),
+        remediation=(
+            "Build a `set`/`frozenset` once for membership, a `dict` index for positions or keyed lookups, or a "
+            "`collections.Counter` for counts, before the loop; `dict.fromkeys()` keeps first-seen order."
+        ),
+        category=RuleCategory.PERFORMANCE,
+        autofix=AutofixPolicy.NONE,
+        limitations=(
+            (
+                "The container must be a local name whose every binding in the enclosing function is a list "
+                "comprehension, a `list()`/`tuple()`/`sorted()` call, a display with a starred element, or an "
+                "empty list grown with `append`/`extend`/`insert`/`+=`. Parameters, attributes, globals and "
+                "literal displays are bounded or unknown and are not reported."
+            ),
+            (
+                "Loops and comprehensions whose every iteration source is a literal display or `range()` of at most "
+                "eight items, loops that rebind the container, and lookups whose statement unconditionally leaves "
+                "the loop are not reported."
+            ),
+            "Tests, test-support modules, and generated files are excluded.",
+        ),
+        examples={
+            "membership-in-list-inside-comprehension": RuleExample(
+                title="A list built once is scanned for every item",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/allowed.py": _BAD_EXAMPLE},
+                focus_path="app/allowed.py",
+                expected_count=1,
+                public=True,
+            ),
+            "membership-in-set-inside-comprehension": RuleExample(
+                title="A set built once answers each membership test in constant time",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/allowed.py": _GOOD_EXAMPLE},
+                focus_path="app/allowed.py",
+                expected_count=0,
+                public=True,
+            ),
+            "count-inside-comprehension": RuleExample(
+                title="Counting each item against the whole list is quadratic",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/duplicates.py": _COUNT_EXAMPLE},
+                focus_path="app/duplicates.py",
+                expected_count=1,
+                scenario="count",
+            ),
+            "small-literal-iteration": RuleExample(
+                title="Iterating a two-item literal scans the list at most twice",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/tagged.py": _SMALL_LOOP_EXAMPLE},
+                focus_path="app/tagged.py",
+                expected_count=0,
+                scenario="count",
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        tree = context.tree
+        if (
+            tree is None
+            or context.generated
+            or is_test_path(context.path)
+            or is_test_support_path(context.path)
+            or not any(token in context.source for token in (" in ", ".index(", ".count("))
+        ):
+            return []
+        names = RuntimeNames(context)
+        constants = _small_module_constants(tree)
+        return [
+            Diagnostic(
+                context.path,
+                node.lineno,
+                node.col_offset + 1,
+                self.code,
+                message,
+                severity=Severity.WARNING,
+            )
+            for function in walk(tree)
+            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+            for node, message in _FunctionScan(function, names, constants).findings()
+        ]
+
+
+@final
+class _FunctionScan:
+    def __init__(self, function: _Function, names: RuntimeNames, constants: frozenset[str]) -> None:
+        self._function = function
+        self._constants = constants
+        self._sequences = _proven_sequences(function, names)
+        self._rebound: dict[ast.AST, frozenset[str]] = {}
+
+    def findings(self) -> Iterator[tuple[ast.expr, str]]:
+        if not self._sequences:
+            return
+        pending: list[tuple[ast.AST, tuple[ast.AST, ...]]] = [(statement, ()) for statement in self._function.body]
+        while pending:
+            node, loops = pending.pop()
+            if isinstance(node, _NESTED_SCOPES):
+                continue
+            if loops and (finding := self._lookup(node, loops)) is not None:
+                yield finding
+            pending.extend(self._scoped_children(node, loops))
+
+    def _scoped_children(
+        self, node: ast.AST, loops: tuple[ast.AST, ...]
+    ) -> Iterator[tuple[ast.AST, tuple[ast.AST, ...]]]:
+        match node:
+            case ast.For() | ast.AsyncFor() | ast.While():
+                return self._loop_children(node, loops)
+            case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
+                return self._comprehension_children(node, loops)
+            case _:
+                return ((child, loops) for child in children(node))
+
+    def _loop_children(self, node: _Loop, loops: tuple[ast.AST, ...]) -> Iterator[tuple[ast.AST, tuple[ast.AST, ...]]]:
+        header = (node.target, node.iter) if isinstance(node, (ast.For, ast.AsyncFor)) else (node.test,)
+        repeats = not _small_iteration(node, self._constants)
+        inner = (*loops, node) if repeats else loops
+        yield from ((expression, loops) for expression in header)
+        yield from ((statement, inner) for statement in node.body if not (repeats and isinstance(statement, _EXITS)))
+        yield from ((statement, loops) for statement in node.orelse)
+
+    def _comprehension_children(
+        self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp, loops: tuple[ast.AST, ...]
+    ) -> Iterator[tuple[ast.AST, tuple[ast.AST, ...]]]:
+        first, *rest = node.generators
+        small = all(_small_iterable(generator.iter, self._constants) for generator in node.generators)
+        inner = loops if small else (*loops, node)
+        elements = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+        yield (first.iter, loops)
+        yield from ((generator.iter, inner) for generator in rest)
+        yield from ((condition, inner) for generator in node.generators for condition in generator.ifs)
+        yield from ((element, inner) for element in elements)
+
+    def _lookup(self, node: ast.AST, loops: tuple[ast.AST, ...]) -> tuple[ast.expr, str] | None:
+        match node:
+            case ast.Compare(ops=ops, comparators=comparators):
+                for operator, container in zip(ops, comparators, strict=True):
+                    if isinstance(operator, (ast.In, ast.NotIn)) and self._scanned(container, loops):
+                        return node, (
+                            f"`in` scans the sequence `{ast.unparse(container)}` on every iteration; "
+                            "build a set (or frozenset) once before the loop."
+                        )
+            case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=[_]) if (
+                method in _SCAN_METHODS and self._scanned(receiver, loops)
+            ):
+                remedy = "a `collections.Counter`" if method == "count" else "a dict index"
+                return node, (
+                    f"`{ast.unparse(receiver)}.{method}()` scans the whole sequence on every iteration; "
+                    f"build {remedy} once before the loop."
+                )
+            case _:
+                pass
+        return None
+
+    def _scanned(self, container: ast.expr, loops: tuple[ast.AST, ...]) -> bool:
+        return (
+            isinstance(container, ast.Name)
+            and container.id in self._sequences
+            and not any(container.id in self._rebound_in(loop) for loop in loops)
+        )
+
+    def _rebound_in(self, loop: ast.AST) -> frozenset[str]:
+        if (rebound := self._rebound.get(loop)) is None:
+            rebound = self._rebound[loop] = _rebound_names(loop)
+        return rebound
+
+
+def _proven_sequences(function: _Function, names: RuntimeNames) -> frozenset[str]:
+    parameters = function.args
+    proven: set[str] = set()
+    grown: set[str] = set()
+    empty: set[str] = set()
+    disproven = {
+        argument.arg
+        for argument in (
+            *parameters.posonlyargs,
+            *parameters.args,
+            *parameters.kwonlyargs,
+            parameters.vararg,
+            parameters.kwarg,
+        )
+        if argument is not None
+    }
+    for node in _scope_nodes(function):
+        match node:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ):
+                fresh = isinstance(value, ast.List) and not value.elts
+                (proven if fresh or _unbounded_sequence(value, names) else disproven).add(name)
+                empty.update([name] if fresh else ())
+            case ast.AugAssign(target=ast.Name(id=name), op=ast.Add()):
+                grown.add(name)
+            case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=method)) if method in _GROWTH_METHODS:
+                grown.add(name)
+            case ast.Global(names=declared) | ast.Nonlocal(names=declared):
+                disproven.update(declared)
+            case _:
+                disproven.update(_other_bindings(node))
+    return frozenset(proven - disproven - (empty - grown))
+
+
+def _scope_nodes(function: _Function) -> Iterator[ast.AST]:
+    pending: list[ast.AST] = list(function.body)
+    while pending:
+        node = pending.pop()
+        yield node
+        if not isinstance(node, _NESTED_SCOPES):
+            pending.extend(children(node))
+
+
+def _other_bindings(node: ast.AST) -> Iterator[str]:
+    match node:
+        case ast.Assign(targets=targets):
+            for target in targets:
+                if not isinstance(target, ast.Name):
+                    yield from _target_names(target)
+                elif len(targets) > 1:
+                    yield target.id
+        case ast.AugAssign(target=ast.Name(id=name)) | ast.NamedExpr(target=ast.Name(id=name)):
+            yield name
+        case ast.For(target=target) | ast.AsyncFor(target=target) | ast.comprehension(target=target):
+            yield from _target_names(target)
+        case ast.With(items=items) | ast.AsyncWith(items=items):
+            for item in items:
+                if item.optional_vars is not None:
+                    yield from _target_names(item.optional_vars)
+        case (
+            ast.ExceptHandler(name=str() as name) | ast.MatchAs(name=str() as name) | ast.MatchStar(name=str() as name)
+        ):
+            yield name
+        case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
+            yield name
+        case ast.Import(names=aliases) | ast.ImportFrom(names=aliases):
+            for alias in aliases:
+                yield alias.asname or alias.name.split(".")[0]
+        case ast.Delete(targets=targets):
+            for target in targets:
+                yield from _target_names(target)
+        case _:
+            pass
+
+
+def _target_names(target: ast.expr) -> Iterator[str]:
+    for node in walk(target):
+        if isinstance(node, ast.Name):
+            yield node.id
+
+
+def _unbounded_sequence(value: ast.expr, names: RuntimeNames) -> bool:
+    match value:
+        case ast.ListComp():
+            return True
+        case ast.List(elts=elements) | ast.Tuple(elts=elements):
+            return any(isinstance(element, ast.Starred) for element in elements)
+        case ast.Call(func=ast.Name(id=builtin) as function, args=[argument], keywords=keywords):
+            return (
+                builtin in _SEQUENCE_BUILDERS
+                and names.builtin(function)
+                and not isinstance(argument, ast.Constant)
+                and not _small_iterable(argument, frozenset())
+                and (builtin == "sorted" or not keywords)
+            )
+        case _:
+            return False
+
+
+def _small_module_constants(tree: ast.Module) -> frozenset[str]:
+    bindings: dict[str, list[bool]] = {}
+    for statement in tree.body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ):
+                bindings.setdefault(name, []).append(_small_display(value))
+            case _:
+                for name in _other_bindings(statement):
+                    bindings.setdefault(name, []).append(False)
+    return frozenset(name for name, proofs in bindings.items() if proofs == [True])
+
+
+def _small_display(value: ast.expr) -> bool:
+    match value:
+        case ast.List(elts=elements) | ast.Tuple(elts=elements) | ast.Set(elts=elements):
+            return len(elements) <= _SMALL_ITERATION and not any(
+                isinstance(element, ast.Starred) for element in elements
+            )
+        case _:
+            return False
+
+
+def _small_iterable(iterable: ast.expr, constants: frozenset[str]) -> bool:
+    match iterable:
+        case ast.List() | ast.Tuple() | ast.Set():
+            return _small_display(iterable)
+        case ast.Name(id=name):
+            return name in constants
+        case ast.Call(func=ast.Name(id="range"), args=[ast.Constant(value=int() as stop)]):
+            return stop <= _SMALL_ITERATION
+        case _:
+            return False
+
+
+def _small_iteration(loop: _Loop, constants: frozenset[str]) -> bool:
+    if isinstance(loop, (ast.For, ast.AsyncFor)) and _small_iterable(loop.iter, constants):
+        return True
+    return (
+        bool(loop.body)
+        and isinstance(loop.body[-1], _EXITS)
+        and not any(isinstance(node, ast.Continue) for statement in loop.body[:-1] for node in walk(statement))
+    )
+
+
+def _rebound_names(loop: ast.AST) -> frozenset[str]:
+    body = loop.body if isinstance(loop, (ast.For, ast.AsyncFor, ast.While)) else ()
+    return frozenset(
+        target
+        for statement in body
+        for node in walk(statement)
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
+        for target in _assigned(node)
+    )
+
+
+def _assigned(node: ast.Assign | ast.AnnAssign | ast.NamedExpr) -> Iterator[str]:
+    targets = node.targets if isinstance(node, ast.Assign) else (node.target,)
+    for target in targets:
+        yield from _target_names(target)

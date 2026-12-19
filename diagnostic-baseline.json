@@ -2,8 +2,8 @@
   "schemaVersion": 2,
   "provenance": {
     "bundleVersion": "9.736.0",
-    "consumerBaseSha": "371f9f255d8f0f762d8d4346324c362925f0292f",
-    "catalogDigest": "13c516e841de6fe91cce63fb81da23e00bcf88500527cb3c408a80d8033aaa1a"
+    "consumerBaseSha": "1198365aa94d7d572698aa6b8119940b9cc9b0e5",
+    "catalogDigest": "9a5982b0b6bb4bd317011cab80035326e3ad43045ebb2edb0f77a7a75ea7872a"
   },
   "diagnostics": [
     {
@@ -3175,6 +3175,27 @@
       "source": "sarj-python-lint",
       "ruleId": "no-nullable-collaborator",
       "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "6508acea2cea38c42ad5d13aafbddd3cfd4194020a44e66b1e1ab720e1f7eece",
+      "source": "sarj-python-lint",
+      "ruleId": "no-positional-tuple-record",
+      "path": "packages/python/src/sarj_python_lint/rules/no_quadratic_lookup_in_loop.py",
+      "count": 4
+    },
+    {
+      "fingerprint": "7a8c04f68cbb618bcef512ea3190f2c69f0d726cac383ddb1b3a99c95d46f8e8",
+      "source": "sarj-python-lint",
+      "ruleId": "no-positional-tuple-record",
+      "path": "packages/python/src/sarj_python_lint/rules/no_quadratic_lookup_in_loop.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "af36a3051669d9a28219020089ee10bcf89467a385142d2753c27b0c37fd1dee",
+      "source": "sarj-python-lint",
+      "ruleId": "no-positional-tuple-record",
+      "path": "packages/python/src/sarj_python_lint/rules/no_quadratic_lookup_in_loop.py",
       "count": 1
     },
     {
