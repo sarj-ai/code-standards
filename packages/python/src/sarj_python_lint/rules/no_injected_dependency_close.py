@@ -49,7 +49,7 @@ class NoInjectedDependencyClose(Rule):
     id = "no-injected-dependency-close"
     code = "SARJ599"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Leave closing an injected dependency to the owner that constructed it.",
         rationale=(
             "The code that constructs a resource owns its lifetime. When a consumer closes a client it received "
@@ -135,7 +135,7 @@ class NoInjectedDependencyClose(Rule):
                 col=site.col_offset + 1,
                 code=self.code,
                 message=_MESSAGE.format(owner=owner.name, method=method.name, attribute=attribute),
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for owner in context.nodes(ast.ClassDef)
             for method, attribute, site in _injected_closes(owner)
