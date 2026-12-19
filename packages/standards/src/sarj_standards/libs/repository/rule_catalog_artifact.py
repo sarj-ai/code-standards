@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
+from functools import lru_cache
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -9,7 +10,6 @@ import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed local build commands generate the committed catalog.
 import tempfile
-import threading
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Protocol, TypeGuard
 
@@ -187,11 +187,6 @@ class _CatalogDerivedCache:
     index: SelectorIndex
 
 
-_DERIVED_CACHE_LOCK: Final = threading.Lock()
-_WARNING_CACHE: Final[dict[_CatalogStatKey, frozenset[RuleSelector]]] = {}
-_SELECTOR_INDEX_CACHE: Final[dict[_CatalogStatKey, SelectorIndex]] = {}
-
-
 def _catalog_stat_key(path: Path) -> _CatalogStatKey | None:
     try:
         resolved = path.resolve(strict=True)
@@ -349,52 +344,42 @@ def _selector_index_from_rules(rules: Sequence[JsonValue]) -> SelectorIndex:
 
 
 def warning_selectors(path: Path = RULE_CATALOG) -> frozenset[RuleSelector]:
-    stat_key = _catalog_stat_key(path)
-    if stat_key is not None:
-        with _DERIVED_CACHE_LOCK:
-            cached = _WARNING_CACHE.get(stat_key)
-        if cached is not None:
-            return cached
-        if _is_shipped_catalog(stat_key) and (disk := _read_disk_cache(stat_key)) is not None:
-            with _DERIVED_CACHE_LOCK:
-                _WARNING_CACHE[stat_key] = disk.warnings
-                _SELECTOR_INDEX_CACHE[stat_key] = disk.index
-            return disk.warnings
-    rules = _catalog_rules(load(path)["rules"])
-    warnings = _warnings_from_rules(rules)
-    if stat_key is not None:
-        with _DERIVED_CACHE_LOCK:
-            _WARNING_CACHE[stat_key] = warnings
-        if _is_shipped_catalog(stat_key):
-            index = _selector_index_from_rules(rules)
-            with _DERIVED_CACHE_LOCK:
-                _SELECTOR_INDEX_CACHE[stat_key] = index
-            _write_disk_cache(stat_key, _CatalogDerivedCache(warnings=warnings, index=index))
-    return warnings
+    if (stat_key := _catalog_stat_key(path)) is not None:
+        return _cached_warning_selectors(stat_key)
+    return _warnings_from_rules(_catalog_rules(load(path)["rules"]))
 
 
 def selector_index(path: Path = RULE_CATALOG) -> SelectorIndex:
-    stat_key = _catalog_stat_key(path)
-    if stat_key is not None:
-        with _DERIVED_CACHE_LOCK:
-            cached = _SELECTOR_INDEX_CACHE.get(stat_key)
-        if cached is not None:
-            return cached
-        if _is_shipped_catalog(stat_key) and (disk := _read_disk_cache(stat_key)) is not None:
-            with _DERIVED_CACHE_LOCK:
-                _WARNING_CACHE[stat_key] = disk.warnings
-                _SELECTOR_INDEX_CACHE[stat_key] = disk.index
-            return disk.index
-    rules = _catalog_rules(load(path).get("rules"))
+    if (stat_key := _catalog_stat_key(path)) is not None:
+        return _cached_selector_index(stat_key)
+    return _selector_index_from_rules(_catalog_rules(load(path).get("rules")))
+
+
+@lru_cache(maxsize=8)
+def _cached_warning_selectors(stat_key: _CatalogStatKey) -> frozenset[RuleSelector]:
+    if _is_shipped_catalog(stat_key) and (disk := _read_disk_cache(stat_key)) is not None:
+        return disk.warnings
+    rules = _catalog_rules(load(Path(stat_key.path))["rules"])
+    warnings = _warnings_from_rules(rules)
+    if _is_shipped_catalog(stat_key):
+        _write_disk_cache(
+            stat_key,
+            _CatalogDerivedCache(warnings=warnings, index=_selector_index_from_rules(rules)),
+        )
+    return warnings
+
+
+@lru_cache(maxsize=8)
+def _cached_selector_index(stat_key: _CatalogStatKey) -> SelectorIndex:
+    if _is_shipped_catalog(stat_key) and (disk := _read_disk_cache(stat_key)) is not None:
+        return disk.index
+    rules = _catalog_rules(load(Path(stat_key.path)).get("rules"))
     index = _selector_index_from_rules(rules)
-    if stat_key is not None:
-        with _DERIVED_CACHE_LOCK:
-            _SELECTOR_INDEX_CACHE[stat_key] = index
-        if _is_shipped_catalog(stat_key):
-            warnings = _warnings_from_rules(rules)
-            with _DERIVED_CACHE_LOCK:
-                _WARNING_CACHE[stat_key] = warnings
-            _write_disk_cache(stat_key, _CatalogDerivedCache(warnings=warnings, index=index))
+    if _is_shipped_catalog(stat_key):
+        _write_disk_cache(
+            stat_key,
+            _CatalogDerivedCache(warnings=_warnings_from_rules(rules), index=index),
+        )
     return index
 
 

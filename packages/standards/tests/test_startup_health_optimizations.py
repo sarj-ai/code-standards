@@ -36,14 +36,16 @@ def test_rule_catalog_disk_cache_matches_uncached_parse_and_recovers_from_corrup
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    rule_catalog_artifact._cached_warning_selectors.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- ensure cold start writes the isolated disk cache.
+    rule_catalog_artifact._cached_selector_index.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- ensure cold start writes the isolated disk cache.
     expected_warnings = rule_catalog_artifact.warning_selectors(RULE_CATALOG)
     expected_index = rule_catalog_artifact.selector_index(RULE_CATALOG)
 
     cache_file = tmp_path / "cache" / "sarj-standards" / "rule-catalog-index-v1.json"
     assert cache_file.is_file()
 
-    rule_catalog_artifact._WARNING_CACHE.clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise disk cache hit path directly.
-    rule_catalog_artifact._SELECTOR_INDEX_CACHE.clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise disk cache hit path directly.
+    rule_catalog_artifact._cached_warning_selectors.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise disk cache hit path directly.
+    rule_catalog_artifact._cached_selector_index.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise disk cache hit path directly.
 
     def fail_load(path: Path = RULE_CATALOG) -> dict[str, object]:
         msg = f"unexpected cold parse of {path}"
@@ -58,7 +60,8 @@ def test_rule_catalog_disk_cache_matches_uncached_parse_and_recovers_from_corrup
     monkeypatch.undo()
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     cache_file.write_text("{corrupt", encoding="utf-8")
-    rule_catalog_artifact._WARNING_CACHE.clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise corrupt cache fallback.
+    rule_catalog_artifact._cached_warning_selectors.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise corrupt cache fallback.
+    rule_catalog_artifact._cached_selector_index.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise corrupt cache fallback.
     assert rule_catalog_artifact.warning_selectors(RULE_CATALOG) == expected_warnings
 
 
