@@ -718,6 +718,7 @@
       "prefer-dependency-interface",
       "prefer-discriminated-union",
       "prefer-ecmascript-private-members",
+      "prefer-effect-event-over-latest-ref",
       "prefer-group-by",
       "prefer-immutable-module-constant",
       "prefer-injected-collaborator",
