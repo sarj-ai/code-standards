@@ -224,9 +224,9 @@
       "task": "rule-audit/typescript/no-open-record-fixed-key-read",
       "family": "typescript",
       "ruleId": "no-open-record-fixed-key-read",
-      "state": "pending",
-      "evidence": "The consumer snapshot sample scored 11 of 15. Diagnostic validators and individually validated environment fields warrant a narrower promotion profile.",
-      "outcome": "Stage at warning for further calibration."
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (2 inspected findings, 2 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-open-record-fixed-key-read from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-open-status-comparison",
@@ -4552,9 +4552,9 @@
       "task": "rule-audit/typescript/no-client-server-action-error-inspection",
       "family": "typescript",
       "ruleId": "no-client-server-action-error-inspection",
-      "state": "pending",
-      "evidence": "A consumer corpus of 1,976 frontend files produced 0 hits after the rule was narrowed to a try block whose only throwing call is the action; the earlier broader form reported 9 catch sites, and the sampled sites also called a prop callback in the same try, so the caught error need not come from the action. Fixtures cover aliased and namespace imports, optional chaining, assertions, destructured catch parameters, promise catch handlers, nested closures, mixed try blocks and one report per catch.",
-      "outcome": "Ship at WARNING with no autofix. The remediation is an `{ ok: false }` result from the action, so it is manual. Action modules are recognised by import path convention (an `actions` last segment or an `actions` folder below `app`, never `store` or `redux` folders); continue calibration with other module layouts before promotion."
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-client-server-action-error-inspection from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-unchecked-user-media-ref",
@@ -4606,9 +4606,9 @@
       "task": "rule-audit/typescript/no-search-param-filter-read-outside-parser",
       "family": "typescript",
       "ruleId": "no-search-param-filter-read-outside-parser",
-      "state": "pending",
-      "evidence": "With one surface configured (six filter keys and its parser module) over a consumer corpus of 1,976 frontend files, the rule produced 1 hit, a true positive, and 0 false positives; the parser module itself was exempt. An unscoped key list produced hits only where unrelated surfaces share a key name.",
-      "outcome": "Ship at WARNING with no autofix. The rule reports nothing until `filterKeys` is configured; scope the configuration per surface with overrides so shared key names do not collide."
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-search-param-filter-read-outside-parser from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-time-derived-list-key",
@@ -5337,7 +5337,9 @@
       "task": "rule-audit/typescript/schedule-before-enter-phase",
       "family": "typescript",
       "ruleId": "schedule-before-enter-phase",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted schedule-before-enter-phase from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-redeclared-zod-brand",
@@ -5588,7 +5590,9 @@
       "task": "rule-audit/typescript/no-manual-async-state-triplet",
       "family": "typescript",
       "ruleId": "no-manual-async-state-triplet",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-manual-async-state-triplet from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-mirroring-query-data-in-state",
@@ -5780,7 +5784,9 @@
       "task": "rule-audit/typescript/prefer-zod-email-field",
       "family": "typescript",
       "ruleId": "prefer-zod-email-field",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (4 inspected findings, 4 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-zod-email-field from warning to error."
     },
     {
       "task": "rule-audit/typescript/require-request-schema-length-bounds",

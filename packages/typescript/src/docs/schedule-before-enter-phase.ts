@@ -5,7 +5,7 @@ import type { RuleDocumentation } from "../documentation.js";
 const FOCUS = "src/bug-run/lifecycle.ts";
 
 export const SCHEDULE_BEFORE_ENTER_PHASE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Schedule a run step's exit before calling run.enter(...).",
   rationale:
     "If a process resets after run.enter(...) writes a waiting phase but before the follow-up step is scheduled, the run remains stuck in that phase with nothing queued to advance it.",

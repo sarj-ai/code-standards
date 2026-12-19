@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_OPEN_RECORD_FIXED_KEY_READ_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare named contracts for fixed fields read from open records.",
   rationale: "Reading a fixed set of fields through an open map leaves the application shape implicit. A named record makes the contract available to the compiler and a schema can validate untrusted fields at the boundary.",
   remediation: "Use a named TypeScript record for a trusted value. For raw input, declare a focused Zod object schema and read its parsed output. Preserve existing optional fields, defaults and rejection behavior.",

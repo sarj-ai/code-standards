@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_ZOD_EMAIL_FIELD_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Validate email-named Zod fields with z.email() or a named email schema.",
   rationale:
     "Accepting an arbitrary `z.string()` for an email field lets malformed addresses cross the validation boundary and fail later during delivery, lookup, or identity matching.",

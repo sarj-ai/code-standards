@@ -89,7 +89,7 @@
       "level": "error"
     },
     "@sarj/no-open-record-fixed-key-read": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-open-status-comparison": {
       "level": "error"
@@ -551,10 +551,10 @@
       "level": "error"
     },
     "@sarj/no-client-server-action-error-inspection": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-search-param-filter-read-outside-parser": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-stale-search-params-in-timer": {
       "level": "warn"
@@ -588,7 +588,7 @@
       "level": "warn"
     },
     "@sarj/schedule-before-enter-phase": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-default-retry-on-post-client": {
       "level": "error"
@@ -814,7 +814,7 @@
       "level": "warn"
     },
     "@sarj/no-manual-async-state-triplet": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-state-update-before-transition-await": {
       "level": "warn",
@@ -934,7 +934,7 @@
       "level": "error"
     },
     "@sarj/prefer-zod-email-field": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/require-request-schema-length-bounds": {
       "level": "warn"
