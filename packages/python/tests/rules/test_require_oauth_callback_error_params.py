@@ -44,7 +44,7 @@ def test_reports_callbacks(signature: str, fragment: str) -> None:
 
     assert [issue.line for issue in diagnostics] == [5]
     assert fragment in diagnostics[0].message
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
     assert not diagnostics[0].fixes
 
 

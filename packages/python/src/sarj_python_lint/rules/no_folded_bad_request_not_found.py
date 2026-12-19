@@ -43,7 +43,7 @@ class NoFoldedBadRequestNotFound(Rule):
     id = "no-folded-bad-request-not-found"
     code = "SARJ498"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not handle HTTP 400 and 404 statuses in one branch.",
         rationale=(
             "A 400 means the request or its configuration is wrong; folding it into the not-found path makes a "
@@ -108,7 +108,7 @@ class NoFoldedBadRequestNotFound(Rule):
             (node.lineno, node.col_offset + 1) for node in context.nodes(ast.MatchOr) if _is_folded_pattern(node)
         )
         return [
-            Diagnostic(context.path, line, column, self.code, _MESSAGE, severity=Severity.WARNING)
+            Diagnostic(context.path, line, column, self.code, _MESSAGE, severity=Severity.ERROR)
             for line, column in sorted(locations)
         ]
 

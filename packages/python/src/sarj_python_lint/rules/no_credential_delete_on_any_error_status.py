@@ -76,7 +76,7 @@ class NoCredentialDeleteOnAnyErrorStatus(Rule):
     id = "no-credential-delete-on-any-error-status"
     code = "SARJ661"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not delete a stored credential on every error response.",
         rationale=(
             "A token endpoint answers 429 and 5xx during rate limiting and outages. A branch that deletes or revokes "
@@ -144,7 +144,7 @@ class NoCredentialDeleteOnAnyErrorStatus(Rule):
                 call.col_offset + 1,
                 self.code,
                 _MESSAGE.format(name=_callee_name(call)),
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for call in ordered
             if not context.suppressions.is_suppressed(call.lineno, self.code)

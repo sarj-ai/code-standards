@@ -61,7 +61,7 @@ class ExitStackRequiresLifecycleOwner(Rule):
     id = "exit-stack-requires-lifecycle-owner"
     code = "SARJ588"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Own exit stacks only where resource lifetime is handed to the caller or the process root.",
         rationale=(
             "An ExitStack inside ordinary application code hides resource ownership in a dynamic callback list: "
@@ -130,7 +130,7 @@ class ExitStackRequiresLifecycleOwner(Rule):
                     line=call.lineno,
                     col=call.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=_message(function),
                 )
             )
