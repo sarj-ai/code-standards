@@ -138,3 +138,33 @@ def test_uncertain_decorator_imports(replacement: str) -> None:
         + "\nclass Model(BaseModel):\n    value: int\n    @field_validator('missing')\n    def check(cls, value): return value\n"
     )
     assert not NoUnknownPydanticValidatorField().check(Path("app/models.py"), source)
+
+
+def test_passive_methods_computed_fields_and_classvars() -> None:
+    source = (
+        "from typing import ClassVar\n"
+        "from pydantic import BaseModel, ConfigDict, computed_field, field_validator, model_validator\n"
+        "class Model(BaseModel):\n"
+        "    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)\n"
+        "    value: int\n"
+        "    @property\n"
+        "    def doubled(self) -> int:\n"
+        "        return self.value * 2\n"
+        "    @computed_field\n"
+        "    @property\n"
+        "    def tripled(self) -> int:\n"
+        "        return self.value * 3\n"
+        "    @model_validator(mode='after')\n"
+        "    def check_model(self) -> 'Model':\n"
+        "        return self\n"
+        "    @field_validator('missing')\n"
+        "    @classmethod\n"
+        "    def bad_missing(cls, value: int) -> int:\n"
+        "        return value\n"
+        "    @field_validator('model_config')\n"
+        "    @classmethod\n"
+        "    def bad_classvar(cls, value: object) -> object:\n"
+        "        return value\n"
+    )
+    findings = NoUnknownPydanticValidatorField().check(Path("app/models.py"), source)
+    assert [(f.line, f.code) for f in findings] == [(16, "SARJ492"), (20, "SARJ492")]

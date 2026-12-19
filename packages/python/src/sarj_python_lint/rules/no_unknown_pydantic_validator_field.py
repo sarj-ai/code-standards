@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from typing import TYPE_CHECKING, final, override
 
@@ -13,15 +11,34 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._model_scope import is_classvar
 from sarj_python_lint.rules._pydantic_field_contract import DECORATOR_SOURCES, direct_models, unique_members
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _FIELD_DECORATORS = frozenset({"field_validator", "field_serializer"})
+_COMPUTED_FIELD_DECORATORS = frozenset({"pydantic.computed_field", "pydantic.fields.computed_field"})
 _DESCRIPTOR_STACK_SIZE = 2
+_PASSIVE_METHOD_DECORATORS = frozenset(
+    {
+        "abc.abstractmethod",
+        "builtins.classmethod",
+        "builtins.property",
+        "builtins.staticmethod",
+        "functools.cached_property",
+        "pydantic.functional_validators.model_validator",
+        "pydantic.model_validator",
+        "typing.final",
+        "typing.override",
+        "typing_extensions.final",
+        "typing_extensions.override",
+    }
+)
 
 
 @final
@@ -90,21 +107,54 @@ class NoUnknownPydanticValidatorField(Rule):
 
 def _missing_decorators(model: ast.ClassDef, context: PythonFileContext) -> list[tuple[ast.expr, frozenset[str]]]:
     methods = [node for node in model.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    if any(not _known_stack(method, context) for method in methods):
+    if any(not _is_recognized_method(method, context) for method in methods):
         return []
+    has_computed_field = any(_has_computed_field_decorator(method, context) for method in methods)
     fields = frozenset(
-        node.target.id for node in model.body if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+        node.target.id
+        for node in model.body
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and not is_classvar(node.annotation)
     )
     unique = unique_members(model)
     result: list[tuple[ast.expr, frozenset[str]]] = []
     for method in methods:
-        if method.name not in unique or not method.decorator_list:
+        if method.name not in unique or not method.decorator_list or not _known_stack(method, context):
             continue
         decorator = method.decorator_list[0]
+        if _decorator_kind(decorator, context) == "field_serializer" and has_computed_field:
+            continue
         targets = _field_targets(decorator, context)
         if targets is not None and (missing := targets - fields):
             result.append((decorator, missing))
     return result
+
+
+def _is_recognized_method(method: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    if _known_stack(method, context):
+        return True
+    return all(_is_passive_or_computed_decorator(decorator, context) for decorator in method.decorator_list)
+
+
+def _is_passive_or_computed_decorator(decorator: ast.expr, context: PythonFileContext) -> bool:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if isinstance(target, ast.Name) and target.id in {"classmethod", "property", "staticmethod"}:
+        return context.imports.builtin_is_unshadowed(target.id)
+    return context.imports.resolved_qualified_name(target) in _PASSIVE_METHOD_DECORATORS | _COMPUTED_FIELD_DECORATORS
+
+
+def _has_computed_field_decorator(method: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    return any(
+        context.imports.resolved_qualified_name(decorator.func if isinstance(decorator, ast.Call) else decorator)
+        in _COMPUTED_FIELD_DECORATORS
+        for decorator in method.decorator_list
+    )
+
+
+def _decorator_kind(node: ast.expr, context: PythonFileContext) -> str | None:
+    if not isinstance(node, ast.Call):
+        return None
+    symbol = context.imports.resolved_symbol(node.func, sources=DECORATOR_SOURCES)
+    return symbol if symbol in _FIELD_DECORATORS else None
 
 
 def _known_stack(method: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
@@ -133,11 +183,8 @@ def _field_targets(node: ast.expr, context: PythonFileContext) -> frozenset[str]
     if (
         not isinstance(node, ast.Call)
         or context.imports.resolved_symbol(node.func, sources=DECORATOR_SOURCES) not in _FIELD_DECORATORS
+        or _has_opaque_decorator_keywords(node.keywords)
     ):
-        return None
-    if any(keyword.arg is None for keyword in node.keywords):
-        return None
-    if any(not isinstance(keyword.value, (ast.Constant, ast.Name, ast.Attribute)) for keyword in node.keywords):
         return None
     for keyword in node.keywords:
         if keyword.arg == "check_fields" and not (
@@ -150,3 +197,10 @@ def _field_targets(node: ast.expr, context: PythonFileContext) -> frozenset[str]
             return None
         targets.add(argument.value)
     return frozenset(targets)
+
+
+def _has_opaque_decorator_keywords(keywords: Sequence[ast.keyword]) -> bool:
+    return any(
+        keyword.arg is None or not isinstance(keyword.value, (ast.Constant, ast.Name, ast.Attribute))
+        for keyword in keywords
+    )

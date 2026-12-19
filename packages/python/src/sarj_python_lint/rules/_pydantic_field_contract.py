@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from collections import Counter
 from dataclasses import dataclass
@@ -384,14 +382,18 @@ def _escaped_imports(
         if not isinstance(node.ctx, ast.Load) or not _sensitive_import_root(node, context, modules):
             continue
         parent = context.parents.get(node)
-        if isinstance(parent, ast.Attribute) and parent.value is node:
-            continue
-        if symbols is not None and not _escape_in_scope(node, context, symbols):
-            continue
-        if (isinstance(node, ast.Name) and node.id == "TYPE_CHECKING") or _type_reference(node, context.parents):
+        if (
+            (isinstance(parent, ast.Attribute) and parent.value is node)
+            or (symbols is not None and not _escape_in_scope(node, context, symbols))
+            or _is_safe_escape_reference(node, context.parents)
+        ):
             continue
         return True
     return False
+
+
+def _is_safe_escape_reference(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    return (isinstance(node, ast.Name) and node.id == "TYPE_CHECKING") or _type_reference(node, parents)
 
 
 def _escape_in_scope(node: ast.expr, context: PythonFileContext, symbols: frozenset[str]) -> bool:
@@ -407,6 +409,12 @@ def _type_reference(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
                 return func is node
             case ast.ClassDef(bases=bases) if current is node:
                 return node in bases
+            case (
+                ast.FunctionDef(decorator_list=decorators)
+                | ast.AsyncFunctionDef(decorator_list=decorators)
+                | ast.ClassDef(decorator_list=decorators)
+            ) if current is node and node in decorators:
+                return True
             case ast.Subscript(value=value) if current is node and value is node:
                 return True
             case ast.Subscript() | ast.Tuple() | ast.BinOp(op=ast.BitOr()):
@@ -449,10 +457,9 @@ def _ambiguous_import(node: ast.Import | ast.ImportFrom, context: PythonFileCont
         binding = context.module_imports.bindings.get(name)
         if binding is None or binding.module.partition(".")[0] not in modules - {"builtins"}:
             continue
-        if context.parents.get(node) is not context.tree:
-            return True
-        if isinstance(node, ast.ImportFrom) and (
-            node.level != 0 or node.module != binding.module or alias.name != binding.symbol
+        if context.parents.get(node) is not context.tree or (
+            isinstance(node, ast.ImportFrom)
+            and (node.level != 0 or node.module != binding.module or alias.name != binding.symbol)
         ):
             return True
     return False

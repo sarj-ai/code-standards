@@ -66,3 +66,27 @@ def test_generic_base_inherits_forbid_and_flags_permissive_defaulted_subclass() 
     )
     findings = NoPermissivePydanticInputConfig().check(Path("app/envelope.py"), permissive_child)
     assert [(f.line, f.code) for f in findings] == [(4, "SARJ708")]
+
+
+def test_unwraps_nullable_union_batch_and_annotated_route_bodies() -> None:
+    source = (
+        "from typing import Annotated, Sequence\n"
+        "from fastapi import APIRouter, Body, Depends\n"
+        "from pydantic import BaseModel\n"
+        "router = APIRouter()\n"
+        "class CreateA(BaseModel):\n    name: str = 'a'\n"
+        "class CreateB(BaseModel):\n    name: str = 'b'\n"
+        "class BatchItem(BaseModel):\n    name: str = 'c'\n"
+        "class NullableItem(BaseModel):\n    name: str = 'd'\n"
+        "class InjectedContext(BaseModel):\n    tenant: str = 't'\n"
+        "@router.post('/items')\n"
+        "async def create(\n"
+        "    union_body: CreateA | CreateB,\n"
+        "    batch_body: Sequence[BatchItem],\n"
+        "    dep_ann: Annotated[InjectedContext, Depends(get_ctx)],\n"
+        "    optional_body: Annotated[NullableItem | None, Body(), 'meta'] = None,\n"
+        "    ctx: InjectedContext = Depends(get_ctx),\n"
+        ") -> None: ...\n"
+    )
+    findings = NoPermissivePydanticInputConfig().check(Path("app/routes.py"), source)
+    assert [(f.line, f.code) for f in findings] == [(5, "SARJ708"), (7, "SARJ708"), (9, "SARJ708"), (11, "SARJ708")]
