@@ -200,6 +200,15 @@ def test_validation_opt_outs(source: str, lines: list[int]) -> None:
             id="strict-module-constant-and-non-model-inner-config",
         ),
         pytest.param(
+            "from pydantic import TypeAdapter, validate_call\n"
+            "_BASE = {'frozen': True}\n"
+            "_STRICT_UNION = _BASE | {'strict': True}\n"
+            "adapter = TypeAdapter(int, config=_STRICT_UNION)\n"
+            "@validate_call(config=_BASE | {'strict': True})\ndef parse(value: int) -> int:\n    return value\n"
+            "class Model(BaseModel):\n    model_config = {'strict': False} | {'strict': True}\n    count: int\n",
+            id="strict-dict-union-overrides-lax",
+        ),
+        pytest.param(
             "from pydantic import TypeAdapter, Field, validate_call\n"
             "def run(TypeAdapter, Field, validate_call, receiver):\n"
             "    TypeAdapter(int)\n    Field(strict=False)\n    validate_call()\n"
@@ -329,3 +338,24 @@ def test_wire_form_from_a_declared_dependency(tmp_path: Path) -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(NoPydanticValidationOptOut, analyze)
+
+
+def test_dict_union_config_opt_outs() -> None:
+    source = (
+        _IMPORTS
+        + "from pydantic import TypeAdapter, validate_call\n"
+        + "_STRICT = ConfigDict(frozen=True, strict=True)\n"
+        + "_LAX_UNION = _STRICT | {'strict': False}\n"
+        + "class InlineUnion(BaseModel):\n"
+        + "    model_config = _STRICT | {'strict': False}\n"
+        + "    count: int\n"
+        + "class NamedUnion(BaseModel):\n"
+        + "    model_config = _LAX_UNION\n"
+        + "    count: int\n"
+        + "adapter = TypeAdapter(int, config=_STRICT | {'strict': False})\n"
+        + "@validate_call(config=_LAX_UNION)\n"
+        + "def parse(value: int) -> int:\n"
+        + "    return value\n"
+    )
+    findings = NoPydanticValidationOptOut().check(_MODEL_PATH, source)
+    assert [finding.line for finding in findings] == [6, 9, 11, 12]

@@ -1,8 +1,5 @@
-from __future__ import annotations
-
 import ast
 from collections import Counter
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -19,6 +16,7 @@ from sarj_python_lint.rules._inert_model_annotation import inert_model_annotatio
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -28,7 +26,12 @@ if TYPE_CHECKING:
 _MODEL_SOURCES = frozenset({"pydantic", "pydantic.main"})
 _FIELD_SOURCES = frozenset({"pydantic", "pydantic.fields"})
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
+_COLLECTIONS_SOURCES = frozenset({"collections"})
 _MUTABLE_BUILTINS = frozenset({"list", "dict", "set", "bytearray"})
+_MUTABLE_COLLECTIONS = frozenset({"deque", "defaultdict", "Counter", "OrderedDict", "ChainMap", "UserList", "UserDict"})
+_COPY_SOURCES = frozenset({"copy"})
+_COPY_SYMBOLS = frozenset({"copy", "deepcopy"})
+_FROMKEYS_COLLECTIONS = frozenset({"OrderedDict", "UserDict", "defaultdict", "Counter"})
 _MESSAGE = (
     "This default factory returns a shared mutable object, so separate model instances share its state. "
     "Construct a fresh value inside the factory or explicitly copy the intended initial state."
@@ -102,9 +105,11 @@ class SharedMutablePydanticFactory(Rule):
             if factory is None:
                 continue
             result = _factory_result(factory, bindings)
-            if not isinstance(result, ast.Name) or not _shared_mutable(result, bindings, imports):
-                continue
-            if context.suppressions.is_suppressed(field.lineno, self.code):
+            if (
+                not isinstance(result, ast.Name)
+                or not _shared_mutable(result, bindings, imports)
+                or context.suppressions.is_suppressed(field.lineno, self.code)
+            ):
                 continue
             diagnostics.append(
                 _factory_diagnostic(
@@ -199,12 +204,14 @@ def _inert_factory_model(node: ast.AST, imports: ImportIndex) -> bool:
             case ast.AnnAssign(target=ast.Name(), annotation=annotation, value=value):
                 if not inert_model_annotation(annotation, imports):
                     return False
-                if value is None or isinstance(value, ast.Constant):
-                    continue
                 if (
-                    isinstance(value, ast.Call)
-                    and imports.resolves(value.func, sources=_FIELD_SOURCES, symbol="Field")
-                    and _inert_field_arguments(value)
+                    value is None
+                    or isinstance(value, ast.Constant)
+                    or (
+                        isinstance(value, ast.Call)
+                        and imports.resolves(value.func, sources=_FIELD_SOURCES, symbol="Field")
+                        and _inert_field_arguments(value)
+                    )
                 ):
                     continue
                 return False
@@ -220,9 +227,9 @@ def _inert_field_arguments(call: ast.Call) -> bool:
         if keyword.arg is None:
             return False
         if keyword.arg == "default_factory":
-            if isinstance(keyword.value, ast.Name):
-                continue
-            if isinstance(keyword.value, ast.Lambda) and _no_arguments(keyword.value.args):
+            if isinstance(keyword.value, ast.Name) or (
+                isinstance(keyword.value, ast.Lambda) and _no_arguments(keyword.value.args)
+            ):
                 continue
             return False
         if not isinstance(keyword.value, ast.Constant):
@@ -231,22 +238,24 @@ def _inert_field_arguments(call: ast.Call) -> bool:
 
 
 def _field_factory(node: ast.stmt, imports: ImportIndex) -> ast.expr | None:
-    if not isinstance(node, ast.AnnAssign) or not isinstance(node.target, ast.Name):
-        return None
-    if node.target.id.startswith("_") or node.target.id == "model_config":
+    if (
+        not isinstance(node, ast.AnnAssign)
+        or not isinstance(node.target, ast.Name)
+        or node.target.id.startswith("_")
+        or node.target.id == "model_config"
+    ):
         return None
     annotation = node.annotation.value if isinstance(node.annotation, ast.Subscript) else node.annotation
-    if imports.resolves(annotation, sources=_TYPING_SOURCES, symbol="ClassVar"):
-        return None
-    if not isinstance(node.value, ast.Call) or not imports.resolves(
-        node.value.func, sources=_FIELD_SOURCES, symbol="Field"
+    if (
+        imports.resolves(annotation, sources=_TYPING_SOURCES, symbol="ClassVar")
+        or not isinstance(node.value, ast.Call)
+        or not imports.resolves(node.value.func, sources=_FIELD_SOURCES, symbol="Field")
     ):
         return None
     for keyword in node.value.keywords:
-        if keyword.arg is None:
-            return None
-        if keyword.arg == "validate_default" and not (
-            isinstance(keyword.value, ast.Constant) and keyword.value.value is False
+        if keyword.arg is None or (
+            keyword.arg == "validate_default"
+            and not (isinstance(keyword.value, ast.Constant) and keyword.value.value is False)
         ):
             return None
     return next((keyword.value for keyword in node.value.keywords if keyword.arg == "default_factory"), None)
@@ -278,19 +287,83 @@ def _no_arguments(arguments: ast.arguments) -> bool:
 
 
 def _shared_mutable(reference: ast.Name, bindings: Mapping[str, ast.AST], imports: ImportIndex) -> bool:
-    value = _resolve(reference, bindings)
-    if isinstance(value, ast.List | ast.Dict | ast.Set | ast.ListComp | ast.DictComp | ast.SetComp):
-        return True
-    if not isinstance(value, ast.Call):
-        return False
+    return _mutable_expr(reference, bindings, imports, frozenset())
+
+
+def _mutable_expr(
+    node: ast.AST | None,
+    bindings: Mapping[str, ast.AST],
+    imports: ImportIndex,
+    seen: frozenset[str],
+) -> bool:
+    if isinstance(node, ast.Name):
+        if node.id in seen or (target := bindings.get(node.id)) is None:
+            return False
+        return _mutable_expr(target, bindings, imports, seen | {node.id})
+    match node:
+        case ast.List() | ast.Dict() | ast.Set() | ast.ListComp() | ast.DictComp() | ast.SetComp():
+            return True
+        case ast.BinOp(op=ast.Add() | ast.BitOr() | ast.BitAnd() | ast.Sub() | ast.BitXor()):
+            return _mutable_expr(node.left, bindings, imports, seen) and _mutable_expr(
+                node.right, bindings, imports, seen
+            )
+        case ast.BinOp(op=ast.Mult()):
+            return (_mutable_expr(node.left, bindings, imports, seen) and _is_int(node.right)) or (
+                _is_int(node.left) and _mutable_expr(node.right, bindings, imports, seen)
+            )
+        case ast.Call():
+            return _mutable_call(node, bindings, imports, seen)
+        case _:
+            return False
+
+
+def _mutable_call(
+    call: ast.Call,
+    bindings: Mapping[str, ast.AST],
+    imports: ImportIndex,
+    seen: frozenset[str],
+) -> bool:
+    callee = call.func.value if isinstance(call.func, ast.Subscript) else call.func
     if (
-        isinstance(value.func, ast.Name)
-        and value.func.id in _MUTABLE_BUILTINS
-        and imports.builtin_is_unshadowed(value.func.id)
-    ):
+        isinstance(callee, ast.Name) and callee.id in _MUTABLE_BUILTINS and imports.builtin_is_unshadowed(callee.id)
+    ) or imports.resolved_symbol(callee, sources=_COLLECTIONS_SOURCES) in _MUTABLE_COLLECTIONS:
         return True
-    model = _resolve(value.func, bindings)
+    if (
+        imports.resolved_symbol(call.func, sources=_COPY_SOURCES) in _COPY_SYMBOLS
+        and len(call.args) == 1
+        and not call.keywords
+    ):
+        return _mutable_expr(call.args[0], bindings, imports, seen)
+    if isinstance(call.func, ast.Attribute) and _mutable_method_call(call.func, call, bindings, imports, seen):
+        return True
+    model = _resolve(call.func, bindings)
     return isinstance(model, ast.ClassDef) and _unconfigured_model(model, imports)
+
+
+def _mutable_method_call(
+    func: ast.Attribute,
+    call: ast.Call,
+    bindings: Mapping[str, ast.AST],
+    imports: ImportIndex,
+    seen: frozenset[str],
+) -> bool:
+    owner = func.value.value if isinstance(func.value, ast.Subscript) else func.value
+    if func.attr == "copy" and not call.args and not call.keywords:
+        return _mutable_expr(func.value, bindings, imports, seen)
+    if func.attr == "fromkeys":
+        return (
+            isinstance(owner, ast.Name) and owner.id == "dict" and imports.builtin_is_unshadowed("dict")
+        ) or imports.resolved_symbol(owner, sources=_COLLECTIONS_SOURCES) in _FROMKEYS_COLLECTIONS
+    return (
+        func.attr == "fromhex"
+        and isinstance(owner, ast.Name)
+        and owner.id == "bytearray"
+        and imports.builtin_is_unshadowed("bytearray")
+    )
+
+
+def _is_int(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and type(node.value) is int
 
 
 def _customizes_model(statement: ast.stmt) -> bool:
