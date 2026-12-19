@@ -742,6 +742,11 @@ def _bounded_subscript(node: ast.Subscript, unit: SourceUnit, contracts: Declare
             )
         case "Optional", [member]:
             return _bounded_annotation(member, unit, contracts, depth + 1)
+        case "Union", members:
+            non_none = [member for member in members if not is_none(member)]
+            return bool(non_none) and all(
+                _bounded_annotation(member, unit, contracts, depth + 1) for member in non_none
+            )
         case _:
             return False
 
