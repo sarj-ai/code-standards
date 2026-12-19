@@ -615,7 +615,7 @@
       "note": "Ban legacy React.FC/FunctionComponent annotations in favor of typed props parameters."
     },
     "@sarj/no-zustand-unselected-store": {
-      "level": "warn",
+      "level": "error",
       "note": "Require selector arguments on Zustand store hooks to prevent whole-store re-renders."
     },
     "@sarj/require-hook-memo-justification": {
@@ -834,7 +834,7 @@
       "level": "warn"
     },
     "@sarj/no-use-client-in-page-or-layout": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-url-search-params-for-view-state": {
       "level": "warn"

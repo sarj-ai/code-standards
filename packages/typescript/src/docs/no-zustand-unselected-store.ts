@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_ZUSTAND_UNSELECTED_STORE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Require a selector argument when calling Zustand store hooks.",
   rationale:
     "Calling a Zustand store hook with zero arguments subscribes the component to every key in the store, causing cascading re-renders whenever unrelated state changes.",

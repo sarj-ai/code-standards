@@ -973,7 +973,7 @@ const RULES = {
   "@sarj/no-barrel-icon-import": "error",
   "@sarj/no-browser-blocking-dialogs": "error",
   "@sarj/no-react-fc": "error",
-  "@sarj/no-zustand-unselected-store": "warn",
+  "@sarj/no-zustand-unselected-store": "error",
   "@sarj/require-hook-memo-justification": "warn",
   "@sarj/no-bare-return-from-test-catch": "error",
   "@sarj/no-bespoke-api-case-conversion": "error",
@@ -1186,7 +1186,7 @@ const RULES = {
   "@sarj/no-mirroring-query-data-in-state": "warn",
   "@sarj/no-raw-history-search-manipulation": "warn",
   "@sarj/no-rsc-sequential-data-waterfalls": "warn",
-  "@sarj/no-use-client-in-page-or-layout": "warn",
+  "@sarj/no-use-client-in-page-or-layout": "error",
   "@sarj/prefer-url-search-params-for-view-state": "warn",
   "@sarj/prefer-use-over-promise-effect": "warn",
   "no-restricted-imports": [
