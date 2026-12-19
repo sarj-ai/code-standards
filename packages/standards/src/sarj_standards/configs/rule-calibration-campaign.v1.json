@@ -273,6 +273,12 @@
       "outcome": "Promoted prefer-group-by from warning to error."
     },
     {
+      "task": "rule-audit/python/no-duplicate-test-record-factory",
+      "family": "python",
+      "ruleId": "no-duplicate-test-record-factory",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/python/no-duplicate-type-alias",
       "family": "python",
       "ruleId": "no-duplicate-type-alias",

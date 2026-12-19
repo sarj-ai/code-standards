@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "26a25caf8004985b98c79e107df5b4587d2d16943d529fd5cf78e12f2a593e08",
+  "catalogSha256": "80ab3d0066cc3cb56a5093f12f046998b523667038b3015a82ea4e2794a2e991",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -22731,6 +22731,93 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The second record declares a different field set"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-duplicate-test-record-factory": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/orders.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass\nclass Order:\n    id: str\n    customer: str\n    total: int\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/test_1.py",
+              "source": "from app.orders import Order\n\n\ndef _order() -> Order:\n    return Order(id=\"1\", customer=\"c-1\", total=1)\n\n\ndef test_total_1() -> None:\n    assert _order().total == 1\n"
+            },
+            {
+              "path": "tests/test_2.py",
+              "source": "from app.orders import Order\n\n\ndef _order() -> Order:\n    return Order(id=\"2\", customer=\"c-2\", total=2)\n\n\ndef test_total_2() -> None:\n    assert _order().total == 2\n"
+            },
+            {
+              "path": "tests/test_3.py",
+              "source": "from app.orders import Order\n\n\ndef _order() -> Order:\n    return Order(id=\"3\", customer=\"c-3\", total=3)\n\n\ndef test_total_3() -> None:\n    assert _order().total == 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_1.py",
+          "id": "private-copies",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Three test modules each keep a private factory for one record"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "\"\"\"Application.\"\"\"\n"
+            },
+            {
+              "path": "app/orders.py",
+              "source": "from dataclasses import dataclass\n\n\n@dataclass\nclass Order:\n    id: str\n    customer: str\n    total: int\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            },
+            {
+              "path": "tests/__init__.py",
+              "source": "\"\"\"Tests.\"\"\"\n"
+            },
+            {
+              "path": "tests/factories.py",
+              "source": "from app.orders import Order\n\n\ndef make_order(total: int = 1) -> Order:\n    return Order(id=\"o\", customer=\"c\", total=total)\n"
+            },
+            {
+              "path": "tests/test_1.py",
+              "source": "from tests.factories import make_order\n\n\ndef test_total_1() -> None:\n    assert make_order(1).total == 1\n"
+            },
+            {
+              "path": "tests/test_2.py",
+              "source": "from tests.factories import make_order\n\n\ndef test_total_2() -> None:\n    assert make_order(2).total == 2\n"
+            },
+            {
+              "path": "tests/test_3.py",
+              "source": "from tests.factories import make_order\n\n\ndef test_total_3() -> None:\n    assert make_order(3).total == 3\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_1.py",
+          "id": "shared-factory",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Test modules import one shared factory"
         }
       ],
       "optionsSchemaSource": null

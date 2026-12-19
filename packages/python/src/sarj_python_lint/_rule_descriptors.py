@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from sarj_rule_contracts import RuleId
 
 from sarj_python_lint.rule_metadata import RuleDescriptor
@@ -130,6 +128,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="NoDuplicateProtocol",
         code="SARJ737",
         description="Import one shared Protocol instead of redeclaring the same interface in another module.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-duplicate-test-record-factory"),
+        module="sarj_python_lint.rules.no_duplicate_test_record_factory",
+        class_name="NoDuplicateTestRecordFactory",
+        code="SARJ755",
+        description="Share one test factory for a first-party record instead of a private copy in each test module.",
         aliases=(),
         enabled_by_default=True,
     ),
