@@ -616,6 +616,7 @@
       "no-mutating-container-transform",
       "no-mutating-input-with-result",
       "no-negative-only-http-status-assertion",
+      "no-nested-next-dynamic",
       "no-non-exhaustive-union-branch",
       "no-none-passthrough-parameter",
       "no-nullable-dependency-fallback",

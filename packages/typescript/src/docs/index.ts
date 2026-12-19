@@ -101,6 +101,7 @@ import { NO_MOTION_REDUCED_MOTION_ONLY_DOCUMENTATION } from "./no-motion-reduced
 import { NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION } from "./no-mutating-container-transform.js";
 import { NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION } from "./no-mutating-input-with-result.js";
 import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negative-only-http-status-assertion.js";
+import { NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION } from "./no-nested-next-dynamic.js";
 import { NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION } from "./no-non-exhaustive-union-branch.js";
 import { NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION } from "./no-none-passthrough-parameter.js";
 import { NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION } from "./no-nullable-dependency-fallback.js";
@@ -405,6 +406,7 @@ export const RULE_DOCUMENTATION = {
   "no-mutating-container-transform": NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION,
   "no-mutating-input-with-result": NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION,
   "no-negative-only-http-status-assertion": NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION,
+  "no-nested-next-dynamic": NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION,
   "no-non-exhaustive-union-branch": NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION,
   "no-none-passthrough-parameter": NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION,
   "no-nullable-dependency-fallback": NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION,

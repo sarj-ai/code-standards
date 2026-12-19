@@ -105,6 +105,7 @@ import noMotionReducedMotionOnly from "./rules/no-motion-reduced-motion-only.js"
 import noMutatingContainerTransform from "./rules/no-mutating-container-transform.js";
 import noMutatingInputWithResult from "./rules/no-mutating-input-with-result.js";
 import noNegativeOnlyHttpStatusAssertion from "./rules/no-negative-only-http-status-assertion.js";
+import noNestedNextDynamic from "./rules/no-nested-next-dynamic.js";
 import noNonExhaustiveUnionBranch from "./rules/no-non-exhaustive-union-branch.js";
 import noNonePassthroughParameter from "./rules/no-none-passthrough-parameter.js";
 import noNullableDependencyFallback from "./rules/no-nullable-dependency-fallback.js";
@@ -409,6 +410,7 @@ const RULES = {
   "no-mutating-container-transform": noMutatingContainerTransform,
   "no-mutating-input-with-result": noMutatingInputWithResult,
   "no-negative-only-http-status-assertion": noNegativeOnlyHttpStatusAssertion,
+  "no-nested-next-dynamic": noNestedNextDynamic,
   "no-non-exhaustive-union-branch": noNonExhaustiveUnionBranch,
   "no-none-passthrough-parameter": noNonePassthroughParameter,
   "no-nullable-dependency-fallback": noNullableDependencyFallback,
