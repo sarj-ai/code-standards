@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -195,11 +193,12 @@ class NoInvalidPydanticBypass(Rule):
         if is_test_path(context.path) or context.generated:
             return []
         signals = context.symbol_source
-        if not any(base in signals for base in ("BaseModel", "BaseSettings")) or not any(
-            api in signals for api in ("model_construct", "model_copy")
+        if (
+            not any(base in signals for base in ("BaseModel", "BaseSettings"))
+            or not any(api in signals for api in ("model_construct", "model_copy"))
+            or context.tree is None
+            or not _bounded_model_annotations(context)
         ):
-            return []
-        if context.tree is None or not _bounded_model_annotations(context):
             return []
         provenance = context.static_resource_provenance
         models = _models(context, provenance)
@@ -302,16 +301,68 @@ def _safe_class_use(read: ast.Name, context: PythonFileContext) -> bool:
     match parent:
         case ast.Call() if parent.func is read:
             return True
-        case ast.arg() | ast.AnnAssign() if parent.annotation is read:
-            return True
-        case ast.FunctionDef() | ast.AsyncFunctionDef() if parent.returns is read:
-            return True
         case ast.Attribute() if parent.value is read and parent.attr in _MODEL_APIS:
             owner = context.parents.get(parent)
             return isinstance(owner, ast.Call) and owner.func is parent
         case _:
-            pass
+            return _in_inert_annotation_slot(read, context)
+
+
+def _in_inert_annotation_slot(node: ast.AST, context: PythonFileContext) -> bool:
+    current = node
+    parents = context.parents
+    while (parent := parents.get(current)) is not None:
+        match parent:
+            case ast.Subscript(value=wrapper) if _is_inert_generic_wrapper(wrapper, context):
+                current = parent
+            case ast.Tuple() | ast.BinOp(op=ast.BitOr()):
+                current = parent
+            case (
+                ast.arg(annotation=annotation)
+                | ast.AnnAssign(annotation=annotation)
+                | ast.FunctionDef(returns=annotation)
+                | ast.AsyncFunctionDef(returns=annotation)
+                | ast.TypeAlias(value=annotation)
+            ):
+                return annotation is current
+            case _:
+                return False
     return False
+
+
+_INERT_TYPING_WRAPPERS = frozenset(
+    {
+        "Annotated",
+        "ClassVar",
+        "Collection",
+        "Dict",
+        "Final",
+        "FrozenSet",
+        "Iterable",
+        "List",
+        "Mapping",
+        "Optional",
+        "Sequence",
+        "Set",
+        "Tuple",
+        "Union",
+    }
+)
+_INERT_ABC_WRAPPERS = frozenset(
+    {"Collection", "Iterable", "Mapping", "MutableMapping", "MutableSequence", "MutableSet", "Sequence", "Set"}
+)
+
+
+def _is_inert_generic_wrapper(wrapper: ast.expr, context: PythonFileContext) -> bool:
+    return (
+        (
+            isinstance(wrapper, ast.Name)
+            and wrapper.id in _GENERICS
+            and context.imports.builtin_is_unshadowed(wrapper.id)
+        )
+        or context.imports.resolved_symbol(wrapper, sources=TYPING_SOURCES) in _INERT_TYPING_WRAPPERS
+        or context.imports.resolved_symbol(wrapper, sources=frozenset({"collections.abc"})) in _INERT_ABC_WRAPPERS
+    )
 
 
 def _passive_configuration(node: ast.ClassDef, context: PythonFileContext) -> bool:
@@ -550,9 +601,7 @@ def _invalid_field_value(
     model: _Model, name: str, annotation: ast.expr, value: ast.expr, context: PythonFileContext
 ) -> Diagnostic | None:
     literal = _literal_value(value)
-    if literal is _UNKNOWN_LITERAL:
-        return None
-    if not _bounded_literal_text(annotation, value):
+    if literal is _UNKNOWN_LITERAL or not _bounded_literal_text(annotation, value):
         return None
     domain = _string_domain(annotation, context)
     if domain is not None and not any(literal == member for member in domain):
