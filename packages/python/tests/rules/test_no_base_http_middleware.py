@@ -1,0 +1,58 @@
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+from sarj_python_lint.rules.no_base_http_middleware import NoBaseHttpMiddleware
+
+
+if TYPE_CHECKING:
+    from sarj_python_lint.rule_base import Diagnostic, RuleExample
+
+
+def _check(source: str, path: str = "app/middleware.py") -> list[Diagnostic]:
+    return NoBaseHttpMiddleware().check(Path(path), source)
+
+
+@pytest.mark.parametrize(
+    "example",
+    tuple(NoBaseHttpMiddleware.public_examples().values()),
+    ids=tuple(NoBaseHttpMiddleware.public_examples()),
+)
+def test_public_documentation_examples_are_executable(example: RuleExample) -> None:
+    assert len(NoBaseHttpMiddleware().check(Path(example.focus_path), example.focus_source)) == example.expected_count
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from starlette.middleware.base import BaseHTTPMiddleware as Base\nclass Gate(Base):\n    pass\n",
+        "import starlette.middleware.base\nclass Gate(starlette.middleware.base.BaseHTTPMiddleware):\n    pass\n",
+        "from starlette.middleware.base import BaseHTTPMiddleware\nclass Gate(Mixin, BaseHTTPMiddleware):\n    pass\n",
+        'def build(app):\n    @app.middleware("http")\n    def tag(request, call_next):\n        return call_next(request)\n',
+    ],
+    ids=["aliased", "qualified", "second-base", "nested-sync-decorator"],
+)
+def test_reports_base_http_middleware_shapes(source: str) -> None:
+    [finding] = _check(source)
+    assert finding.code == "SARJ763"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "class BaseHTTPMiddleware:\n    pass\nclass Gate(BaseHTTPMiddleware):\n    pass\n",
+        "from fastmcp.server.middleware import Middleware\nclass Guard(Middleware):\n    pass\n",
+        "from starlette.middleware.gzip import GZipMiddleware\napp.add_middleware(GZipMiddleware, minimum_size=1000)\n",
+        '@mcp.middleware("tool")\nasync def tool(context, call_next):\n    return await call_next(context)\n',
+        "@app.middleware\nasync def tag(request, call_next):\n    return await call_next(request)\n",
+    ],
+    ids=["local-name", "other-framework-base", "add-middleware", "other-kind", "bare-decorator"],
+)
+def test_ignores_look_alike_shapes(source: str) -> None:
+    assert _check(source) == []
+
+
+def test_ignores_test_files() -> None:
+    source = 'from fastapi import FastAPI\napp = FastAPI()\n@app.middleware("http")\nasync def tag(request, call_next):\n    return await call_next(request)\n'
+    assert _check(source, "tests/test_app.py") == []
