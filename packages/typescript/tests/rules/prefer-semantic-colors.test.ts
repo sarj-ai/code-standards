@@ -97,6 +97,14 @@ RULE_TESTER.run("prefer-semantic-colors", rule, {
     { code: `expect(el).toHaveClass("bg-red-500");` },
     { code: `const msg = "apply the bg-red-500 class for errors";` },
     { code: `const COLOR_MAP = { connectivity: "bg-red-500", flow: "bg-blue-500" };` },
+    {
+      name: "allows CSS variable and URL values in Tailwind v4 arbitrary CSS properties",
+      code: `const x = <div className="[color:var(--foreground)] [background:url(/sprite.svg#icon)]" />;`,
+    },
+    {
+      name: "allows conditional inline style color values using CSS variables",
+      code: `const x = <div style={{ color: active ? "var(--primary)" : "var(--muted-foreground)" }} />;`,
+    },
   ],
   invalid: [
     { name: "URL followed by a real color remains checked", code: '<div style={{ background: "url(#abc) #ff0000" }} />', errors: [{ messageId: "inlineColor" }] },
@@ -258,6 +266,20 @@ RULE_TESTER.run("prefer-semantic-colors", rule, {
       name: "does not skip a file that only mentions a renderer module",
       code: `const renderer = "@react-pdf/renderer";\nconst x = <div className="text-neutral-800" />;`,
       errors: [{ messageId: "rawPalette" }],
+    },
+    {
+      name: "flags Tailwind v4 arbitrary CSS property hex and color-function literals",
+      code: `const x = <div className="[color:#ff0000] hover:[background-color:rgb(255,0,0)] [border-color:hsl(210,40%,98%)]" />;`,
+      errors: [
+        { messageId: "arbitraryColor" },
+        { messageId: "arbitraryColor" },
+        { messageId: "arbitraryColor" },
+      ],
+    },
+    {
+      name: "flags conditional and logical inline style color literals",
+      code: `const x = <div style={{ color: active ? "#ff0000" : "var(--foreground)", backgroundColor: isError && "rgb(255, 0, 0)" }} />;`,
+      errors: [{ messageId: "inlineColor" }, { messageId: "inlineColor" }],
     },
   ],
 });
