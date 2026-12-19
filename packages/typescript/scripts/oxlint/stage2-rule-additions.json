@@ -44,7 +44,7 @@
       "level": "error"
     },
     "@sarj/prefer-msw-over-fetch-stub": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/prefer-stub-env-in-tests": {
       "level": "error"
@@ -954,7 +954,7 @@
       "level": "error"
     },
     "@sarj/no-error-message-dispatch": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-length-guard-index-zero": {
       "level": "error"
@@ -1013,7 +1013,7 @@
       "level": "error"
     },
     "@sarj/no-open-record-in-domain-model": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-static-file-parser-import": {
       "level": "error"

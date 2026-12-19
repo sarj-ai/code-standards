@@ -7,7 +7,7 @@ export const PREFER_MSW_OVER_FETCH_STUB_DOCUMENTATION = {
   rationale: "Routing and response behavior embedded in a fetch replacement can drift from real requests. MSW models interactions at the HTTP boundary and lets production code call the real fetch API.",
   remediation: "Move the response branches into MSW handlers and reset the handlers in teardown.",
   category: "testing",
-  defaultLevel: "warning",
+  defaultLevel: "error",
   limitations: ["Checks direct global fetch replacements with inline implementations, an explicit branch, and at least two statically recognizable native Response returns. A single-response stub used as a thin seam, an injected fetch argument, or an opaque function reference is excluded."],
   examples: [
     { id: "fetch-protocol-branch", title: "Do not reimplement request routing in a global fetch double", outcome: "match", files: [{ path: "client.test.ts", source: "import { vi } from 'vitest'; vi.stubGlobal('fetch', vi.fn((url: string) => { if (url.endsWith('/health')) return Response.json({ ok: true }); return new Response(null, { status: 404 }); }));" }], focusPath: "client.test.ts", expectedCount: 1, public: true },

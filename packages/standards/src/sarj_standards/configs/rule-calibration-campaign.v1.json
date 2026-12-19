@@ -114,7 +114,9 @@
       "task": "rule-audit/typescript/prefer-msw-over-fetch-stub",
       "family": "typescript",
       "ruleId": "prefer-msw-over-fetch-stub",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (3 inspected findings across 2 test files, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-msw-over-fetch-stub from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-stub-env-in-tests",
@@ -5898,7 +5900,9 @@
       "task": "rule-audit/typescript/no-error-message-dispatch",
       "family": "typescript",
       "ruleId": "no-error-message-dispatch",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (16 inspected findings across 4 files, 16 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-error-message-dispatch from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-length-guard-index-zero",
@@ -5994,7 +5998,9 @@
       "task": "rule-audit/typescript/no-open-record-in-domain-model",
       "family": "typescript",
       "ruleId": "no-open-record-in-domain-model",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (6/6 inspected findings after exempting single-parameter unknown-to-record narrowing helpers, 6 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Exempted single-parameter unknown-narrowing helpers returning Record<string, unknown> | null | undefined and promoted no-open-record-in-domain-model from warning to error."
     },
     {
       "task": "rule-audit/text/no-tsconfig-strictness-relaxation",

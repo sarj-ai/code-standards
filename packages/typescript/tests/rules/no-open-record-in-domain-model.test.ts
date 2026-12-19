@@ -50,6 +50,14 @@ ruleTester().run("no-open-record-in-domain-model", rule, {
       code: "export const isReadonlyRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === \"object\" && value !== null;",
     },
     {
+      name: "exempts single-parameter unknown-narrowing helper returning Record<string, unknown> | null",
+      code: "export function asRecord(value: unknown): null | Record<string, unknown> { return typeof value === \"object\" && value !== null ? (value as Record<string, unknown>) : null; }",
+    },
+    {
+      name: "exempts single-parameter unknown-narrowing arrow returning Readonly<Record<string, unknown>> | undefined",
+      code: "export const asReadonlyRecord = (value: unknown): Readonly<Record<string, unknown>> | undefined => undefined;",
+    },
+    {
       name: "skips script files under scripts/",
       filename: "scripts/sync-catalog.ts",
       code: "export function runSync(env: Readonly<Record<string, unknown>>): void {}",
@@ -138,6 +146,16 @@ ruleTester().run("no-open-record-in-domain-model", rule, {
       name: "reports non-unknown intersection type guard parameter and predicate",
       code: "export function isStructured(result: null | Record<string, unknown>): result is Record<string, unknown> & { readonly ok: boolean } { return result !== null; }",
       errors: [{ messageId: "openRecordInDomainModel" }, { messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports unknown-narrowing helper returning Record<string, any> | null",
+      code: "export function asAnyRecord(value: unknown): null | Record<string, any> { return null; }",
+      errors: [{ messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports multi-parameter function returning Record<string, unknown> | null",
+      code: "export function parseRecord(value: unknown, label: string): null | Record<string, unknown> { return null; }",
+      errors: [{ messageId: "openRecordInDomainModel" }],
     },
   ],
 });

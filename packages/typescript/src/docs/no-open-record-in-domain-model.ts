@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_OPEN_RECORD_IN_DOMAIN_MODEL_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: false,
   summary:
     "Disallow open Record<string, unknown> or Record<string, any> index bags in exported domain models and API contracts.",
@@ -14,7 +14,7 @@ export const NO_OPEN_RECORD_IN_DOMAIN_MODEL_DOCUMENTATION = {
   category: "correctness",
   limitations: [
     "Checks exported interfaces (including `extends` clauses and open index signatures), exported type aliases, exported functions, exported overload signatures, and directly exported arrow or function expressions.",
-    "Named metadata/schema helper aliases (`JsonObject`, `JsonRecord`, `JsonMap`, `JsonSchema`, `JSONSchema`, `MetadataBag`, `*Metadata`, `*MetadataBag`) and single-parameter `unknown`-narrowing type guards (`(value: unknown): value is Record<string, unknown>`) are exempt.",
+    "Named metadata/schema helper aliases (`JsonObject`, `JsonRecord`, `JsonMap`, `JsonSchema`, `JSONSchema`, `MetadataBag`, `*Metadata`, `*MetadataBag`), single-parameter `unknown`-narrowing type guards (`(value: unknown): value is Record<string, unknown>`), and single-parameter `unknown`-narrowing helpers (`(value: unknown): Record<string, unknown> | null | undefined`) are exempt.",
     "Declaration files (`.d.ts`), test files, script files (`scripts/`, `*.mjs`), and generated files are excluded.",
   ],
   examples: [

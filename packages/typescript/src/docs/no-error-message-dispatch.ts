@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_ERROR_MESSAGE_DISPATCH_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Branch on structured error types or codes instead of matching substrings in error.message.",
   rationale:
     "Error message prose is uncontracted and can change across library versions, runtimes, or locales. Dispatching control flow on `err.message` via string search methods (`.includes()`, `.startsWith()`, `.endsWith()`, `.match()`, `.indexOf()`, `.lastIndexOf()`, `.search()`), `RegExp.test()`/`RegExp.exec()`, exact string equality, `switch (err.message)`, or static string collection lookups silently breaks when wording changes.",
