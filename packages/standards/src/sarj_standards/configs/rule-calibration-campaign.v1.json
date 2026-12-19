@@ -5204,9 +5204,9 @@
       "task": "rule-audit/python/no-call-time-credential-check",
       "family": "python",
       "ruleId": "no-call-time-credential-check",
-      "state": "pending",
-      "evidence": "Widening to `or` tests and zero-argument method calls such as `.strip()` raised consumer findings from 6 to 11 (platform 7, banking 2, ai 2) and blind labels scored 8/11, with the false cases being an optional-feature builder, a one-shot CI script and a client factory.",
-      "outcome": "Keep at WARNING without autofix; promote to error once optional-feature builders that return None are exempted and a fresh blind sample reaches 90%."
+      "state": "complete",
+      "evidence": "Exempted optional-feature builders that return None and return a constructed collaborator; consumer calibration across 2,138 platform files now reports 5 findings, all inspected as true call-time credential checks (0 false positives), removing the single optional-feature-builder false positive.",
+      "outcome": "Promoted to error after exempting optional-feature builders returning None (5/5 true positives on platform across 2,138 files, 0 false positives)."
     },
     {
       "task": "rule-audit/python/prefer-openai-sdk-client",

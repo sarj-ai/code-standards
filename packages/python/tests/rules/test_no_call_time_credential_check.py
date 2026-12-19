@@ -71,6 +71,12 @@ def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
             "from pydantic import BaseModel, field_validator as check\ndef f():\n    pass\n@check('x')\ndef validate(cls, settings):\n"
             "    if not settings.groq_api_key:\n        raise ValueError\n    return settings\n"
         ),
+        (
+            "def build_verifier(settings, clients):\n"
+            "    if settings.zoho_test_lead_id is None or settings.zoho_canary_api_key is None:\n"
+            "        return None\n"
+            "    return ZohoVerifier(http_client=clients['zoho'])\n"
+        ),
     ],
     ids=[
         "no-exit",
@@ -88,6 +94,7 @@ def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
         "cls-factory",
         "settings-class",
         "validator",
+        "optional-feature-builder",
     ],
 )
 def test_accepts(tmp_path: Path, source: str) -> None:
@@ -100,6 +107,16 @@ def test_reports_a_client_that_is_only_used(tmp_path: Path) -> None:
         "    client = AsyncElevenLabs(api_key=api_key.get_secret_value())\n    return await client.convert(text)\n"
     )
     assert _lines(tmp_path, source) == [3]
+
+
+def test_reports_raising_builder_that_does_not_pass_secret(tmp_path: Path) -> None:
+    source = (
+        "def run_feature(settings, clients):\n"
+        "    if settings.zoho_canary_api_key is None:\n"
+        "        raise RuntimeError('missing')\n"
+        "    return ZohoVerifier(http_client=clients['zoho'])\n"
+    )
+    assert _lines(tmp_path, source) == [2]
 
 
 def test_test_modules_are_ignored(tmp_path: Path) -> None:
