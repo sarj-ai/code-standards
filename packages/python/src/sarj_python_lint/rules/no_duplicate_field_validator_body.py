@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 import copy
 from typing import TYPE_CHECKING, final, override
@@ -18,6 +16,8 @@ from sarj_python_lint.rules._pydantic_field_contract import DECORATOR_SOURCES
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -131,12 +131,32 @@ def _validator_key(method: ast.FunctionDef | ast.AsyncFunctionDef, context: Pyth
         or context.imports.resolved_symbol(outer.func, sources=DECORATOR_SOURCES) != "field_validator"
     ):
         return None
-    keywords = sorted(ast.dump(keyword) for keyword in outer.keywords)
+    keywords = _normalized_keywords(outer.keywords)
     stack = [ast.dump(decorator) for decorator in decorators[1:]]
     body = _normalized_body(method)
     if not body:
         return None
     return repr((type(method).__name__, keywords, stack, body))
+
+
+def _normalized_keywords(keywords: Sequence[ast.keyword]) -> list[str]:
+    normalized: list[str] = []
+    for keyword in keywords:
+        if _is_default_keyword(keyword):
+            continue
+        normalized.append(ast.dump(keyword))
+    return sorted(normalized)
+
+
+def _is_default_keyword(keyword: ast.keyword) -> bool:
+    match keyword:
+        case (
+            ast.keyword(arg="mode", value=ast.Constant(value="after"))
+            | ast.keyword(arg="check_fields", value=ast.Constant(value=True))
+        ):
+            return True
+        case _:
+            return False
 
 
 def _normalized_body(method: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
@@ -153,7 +173,37 @@ def _normalized_body(method: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     parameters = [*method.args.posonlyargs, *method.args.args, *method.args.kwonlyargs]
     renames = {parameter.arg: f"__parameter_{index}" for index, parameter in enumerate(parameters)}
     module = ast.Module(body=[copy.deepcopy(statement) for statement in statements], type_ignores=[])
+    all_renames = {**renames, **_local_renames(module, frozenset(renames))}
     for node in ast.walk(module):
-        if isinstance(node, ast.Name) and node.id in renames:
-            node.id = renames[node.id]
+        if isinstance(node, ast.Name) and node.id in all_renames:
+            node.id = all_renames[node.id]
     return ast.dump(module, annotate_fields=False)
+
+
+def _local_renames(module: ast.Module, excluded: frozenset[str]) -> dict[str, str]:
+    non_locals: set[str] = set()
+    assigned: dict[str, None] = {}
+    pending: list[ast.AST] = list(reversed(module.body))
+    while pending:
+        node = pending.pop()
+        if isinstance(
+            node,
+            ast.FunctionDef
+            | ast.AsyncFunctionDef
+            | ast.ClassDef
+            | ast.Lambda
+            | ast.ListComp
+            | ast.SetComp
+            | ast.DictComp
+            | ast.GeneratorExp,
+        ):
+            return {}
+        match node:
+            case ast.Global(names=names) | ast.Nonlocal(names=names):
+                non_locals.update(names)
+            case ast.Name(id=name, ctx=ast.Store()) if name not in excluded:
+                assigned.setdefault(name, None)
+            case _:
+                pass
+        pending.extend(reversed(tuple(ast.iter_child_nodes(node))))
+    return {name: f"__local_{index}" for index, name in enumerate(name for name in assigned if name not in non_locals)}

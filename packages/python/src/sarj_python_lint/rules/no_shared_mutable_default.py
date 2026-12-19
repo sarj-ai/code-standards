@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from typing import TYPE_CHECKING, final, override
 
@@ -35,6 +33,17 @@ _MUTABLE_CONSTRUCTORS = frozenset(
         "collections.UserDict",
     }
 )
+_MUTABLE_CLASSMETHODS = frozenset(
+    {
+        "builtins.dict.fromkeys",
+        "builtins.bytearray.fromhex",
+        "collections.OrderedDict.fromkeys",
+        "collections.UserDict.fromkeys",
+        "collections.defaultdict.fromkeys",
+        "collections.Counter.fromkeys",
+    }
+)
+_COPY_FUNCTIONS = frozenset({"copy.copy", "copy.deepcopy"})
 _READONLY_BUILTINS = frozenset(
     {
         "builtins.bool",
@@ -142,25 +151,40 @@ def _requires_diagnostic(
 def _mutable(value: ast.expr, names: RuntimeNames, seen: frozenset[ast.AST]) -> bool:
     if value in seen:
         return False
+    next_seen = seen | {value}
     match value:
         case ast.List() | ast.Dict() | ast.Set() | ast.ListComp() | ast.DictComp() | ast.SetComp():
             return True
         case ast.Call():
-            return names.qualified(_constructor(value.func)) in _MUTABLE_CONSTRUCTORS
+            return _mutable_call(value, names, next_seen)
         case ast.NamedExpr():
-            return _mutable(value.value, names, seen | {value})
+            return _mutable(value.value, names, next_seen)
         case ast.IfExp():
-            return _mutable(value.body, names, seen | {value}) and _mutable(value.orelse, names, seen | {value})
-        case ast.BinOp(op=ast.Add()):
-            return _mutable(value.left, names, seen | {value}) and _mutable(value.right, names, seen | {value})
+            return _mutable(value.body, names, next_seen) and _mutable(value.orelse, names, next_seen)
+        case ast.BinOp(op=ast.Add() | ast.BitOr() | ast.BitAnd() | ast.Sub() | ast.BitXor()):
+            return _mutable(value.left, names, next_seen) and _mutable(value.right, names, next_seen)
         case ast.BinOp(op=ast.Mult()):
-            return (_mutable(value.left, names, seen | {value}) and _integer(value.right)) or (
-                _integer(value.left) and _mutable(value.right, names, seen | {value})
+            return (_mutable(value.left, names, next_seen) and _integer(value.right)) or (
+                _integer(value.left) and _mutable(value.right, names, next_seen)
             )
         case ast.Name() if (origin := names.assigned_value(value)) is not None:
-            return _mutable(origin, names, seen | {value})
+            return _mutable(origin, names, next_seen)
         case _:
             return False
+
+
+def _mutable_call(call: ast.Call, names: RuntimeNames, seen: frozenset[ast.AST]) -> bool:
+    if names.qualified(_constructor(call.func)) in _MUTABLE_CONSTRUCTORS:
+        return True
+    if names.qualified(call.func) in _COPY_FUNCTIONS and len(call.args) == 1 and not call.keywords:
+        return _mutable(call.args[0], names, seen)
+    if not isinstance(call.func, ast.Attribute):
+        return False
+    owner = call.func.value
+    if call.func.attr == "copy" and not call.args and not call.keywords:
+        return _mutable(owner, names, seen)
+    owner_qualified = names.qualified(_constructor(owner))
+    return owner_qualified is not None and f"{owner_qualified}.{call.func.attr}" in _MUTABLE_CLASSMETHODS
 
 
 def _constructor(expression: ast.expr) -> ast.expr:
