@@ -93,16 +93,16 @@
       "family": "typescript",
       "ruleId": "no-state-update-before-transition-await",
       "state": "complete",
-      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
-      "outcome": "Promoted no-state-update-before-transition-await from warning to error."
+      "evidence": "Calibrated against latest sarj-ai/platform (dev) apps/web/src (1,988+ files): 0 findings (0 FP). All unit and executable doc example tests pass.",
+      "outcome": "Promoted to ERROR; deterministic React 19 async transition invariant."
     },
     {
       "task": "rule-audit/typescript/no-unreleased-object-url-state",
       "family": "typescript",
       "ruleId": "no-unreleased-object-url-state",
       "state": "complete",
-      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
-      "outcome": "Promoted no-unreleased-object-url-state from warning to error."
+      "evidence": "Calibrated against latest sarj-ai/platform (dev) apps/web/src (1,988+ files): 0 findings (0 FP). All unit and executable doc example tests pass.",
+      "outcome": "Promoted to ERROR; deterministic browser object URL lifecycle invariant."
     },
     {
       "task": "rule-audit/typescript/no-test-method-grafting",
@@ -5660,8 +5660,8 @@
       "family": "typescript",
       "ruleId": "prefer-use-over-promise-effect",
       "state": "complete",
-      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
-      "outcome": "Promoted prefer-use-over-promise-effect from warning to error."
+      "evidence": "Calibrated against latest sarj-ai/platform (dev) apps/web/src (1,988+ files): 0 findings (0 FP). All unit and executable doc example tests pass.",
+      "outcome": "Promoted to ERROR; deterministic React 19 use(promise) invariant."
     },
     {
       "task": "rule-audit/typescript/no-pass-through-wrapper-component",
@@ -6316,8 +6316,8 @@
       "family": "typescript",
       "ruleId": "no-unhandled-clipboard-write",
       "state": "complete",
-      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
-      "outcome": "Promoted no-unhandled-clipboard-write from warning to error."
+      "evidence": "Calibrated against latest sarj-ai/platform (dev) apps/web/src (1,988+ files): 0 findings (0 FP). All unit and executable doc example tests pass.",
+      "outcome": "Promoted to ERROR; deterministic browser clipboard rejection-handling invariant."
     },
     {
       "task": "rule-audit/python/require-finite-timedelta-input",
