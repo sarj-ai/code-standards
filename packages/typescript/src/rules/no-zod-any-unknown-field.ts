@@ -9,7 +9,7 @@ import { isZodModule } from "../utils/zod.js";
 import { ZOD_FIELD_WRAPPERS, zodFactory, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-zod-any-unknown-field";
-const CHECKED_OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject"]);
+const CHECKED_OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const REFINING_METHODS: ReadonlySet<string> = new Set(["pipe", "refine", "superRefine", "transform"]);
 
 export default defineRule({
@@ -47,7 +47,7 @@ export default defineRule({
         const shape = zodObjectShape(node, context.sourceCode);
         if (shape === null) return;
         const fields = zodObjectFields(shape);
-        const allowsUnknownMeta = hasCatchallModifier(node) || isJsonSchemaMetaObject(fields);
+        const allowsUnknownMeta = factory === "looseObject" || hasCatchallModifier(node) || isJsonSchemaMetaObject(fields);
         for (const field of fields) {
           const kind = classifyWeakFieldSchema(field.property.value, context.sourceCode);
           if (kind === null || (kind === "unknown" && allowsUnknownMeta)) continue;
@@ -92,8 +92,11 @@ function classifyWeakFieldSchema(expression: ESTree.Expression, source: Readonly
     return isUnrefined ? "unknown" : null;
   }
   if (
-    (chain.factory === "array" && isZodAnyArg(chain.base.arguments[0], source)) ||
-    (chain.factory === "record" && isZodAnyArg(chain.base.arguments[1], source))
+    ((chain.factory === "array" || chain.factory === "set") && isZodAnyArg(chain.base.arguments[0], source)) ||
+    (chain.factory === "record" &&
+      (isZodAnyArg(chain.base.arguments[1], source) ||
+        (chain.base.arguments.length === 1 && isZodAnyArg(chain.base.arguments[0], source)))) ||
+    ((chain.factory === "partialRecord" || chain.factory === "map") && isZodAnyArg(chain.base.arguments[1], source))
   ) {
     return "any";
   }

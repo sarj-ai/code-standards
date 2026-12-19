@@ -13,12 +13,28 @@ import { type ZodMethod, zodSchemaChain } from "./_zod-schema.js";
 const NAME = "no-zod-empty-string-default";
 const SUMMARY = "Avoid empty-string defaults on Zod string schemas; model absence with optional() or nullable().";
 const STRING_FACTORIES: ReadonlySet<string> = new Set(["string", "coerce.string"]);
+const DEFAULT_METHODS: ReadonlySet<string> = new Set(["default", "prefault"]);
 /** Zod 4 top-level string formats: `""` never satisfies them, and `.default()` skips validation. */
 const STRING_FORMAT_FACTORIES: ReadonlySet<string> = new Set([
+  "cidrv4",
+  "cidrv6",
+  "cuid",
+  "cuid2",
+  "e164",
   "email",
+  "emoji",
+  "guid",
+  "hostname",
   "httpUrl",
+  "ipv4",
+  "ipv6",
+  "jwt",
+  "ksuid",
+  "nanoid",
+  "ulid",
   "url",
   "uuid",
+  "xid",
   "iso.date",
   "iso.datetime",
   "iso.duration",
@@ -79,7 +95,7 @@ export default defineRule({
       before() {
         hasZodImport = false;
         const text = context.sourceCode.text;
-        if (!text.includes("zod") || !text.includes("default")) return false;
+        if (!text.includes("zod") || (!text.includes("default") && !text.includes("prefault"))) return false;
         const file = { filename: context.filename, cwd: context.cwd };
         return !isTestFile(file) && !isGeneratedFile(file, text);
       },
@@ -94,7 +110,7 @@ export default defineRule({
         if (
           callee.type !== "MemberExpression" ||
           callee.optional ||
-          getPropertyName(callee) !== "default" ||
+          !DEFAULT_METHODS.has(getPropertyName(callee) ?? "") ||
           !isEmptyStringDefaultArg(node) ||
           hasOuterTypeChange(node)
         ) {

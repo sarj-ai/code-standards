@@ -63,5 +63,25 @@ ruleTester().run("no-zod-any-unknown-field", rule, {
       `,
       errors: [{ messageId: "noZodAnyField" }],
     },
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        export const LooseEventSchema = z.looseObject({ payload: z.any() });
+      `,
+      errors: [{ messageId: "noZodAnyField" }],
+    },
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        export const CollectionEventSchema = z.object({
+          tags: z.set(z.any()),
+          entries: z.map(z.string(), z.any()),
+          extras: z.partialRecord(z.enum(["a", "b"]), z.any()),
+        });
+      `,
+      errors: [{ messageId: "noZodAnyField" }, { messageId: "noZodAnyField" }, { messageId: "noZodAnyField" }],
+    },
   ],
 });

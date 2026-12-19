@@ -14,7 +14,7 @@ import { isZodModule } from "../utils/zod.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
 const NAME = "no-shared-mutable-zod-default";
-const FACTORIES: ReadonlySet<string> = new Set(["array", "object", "strictObject", "looseObject", "record", "tuple", "map", "set", "date", "string", "number", "boolean", "bigint", "literal", "enum", "union", "discriminatedUnion", "intersection", "custom", "any", "unknown"]);
+const FACTORIES: ReadonlySet<string> = new Set(["array", "object", "strictObject", "looseObject", "record", "partialRecord", "tuple", "map", "set", "date", "string", "number", "boolean", "bigint", "literal", "enum", "union", "discriminatedUnion", "intersection", "custom", "json", "any", "unknown"]);
 const CHAINS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "default", "prefault", "catch", "refine", "superRefine", "transform", "pipe", "describe", "brand", "readonly", "strict", "loose", "passthrough", "strip", "partial", "required", "extend", "safeExtend", "pick", "omit", "merge", "array", "nonempty", "min", "max", "length", "check"]);
 type Factory = ESTree.ArrowFunctionExpression | ESTree.Function;
 const SCHEMA_READS = new WeakMap<ESTree.Program, WeakMap<TsVariable, boolean>>();

@@ -142,6 +142,22 @@ ruleTester().run("no-shared-mutable-zod-default", rule, {
         "messageId": "noSharedMutableZodDefault"
       }
     ]
+  },
+  {
+    "code": "import { z } from 'zod/v4'; const shared = {}; z.partialRecord(z.enum(['a', 'b']), z.string()).default(() => shared);",
+    "errors": [
+      {
+        "messageId": "noSharedMutableZodDefault"
+      }
+    ]
+  },
+  {
+    "code": "import { z } from 'zod/v4'; const shared = {}; z.json().default(() => shared);",
+    "errors": [
+      {
+        "messageId": "noSharedMutableZodDefault"
+      }
+    ]
   }
 ],
 });

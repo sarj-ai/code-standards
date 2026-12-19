@@ -81,5 +81,15 @@ ruleTester().run("no-zod-empty-string-default", rule, {
         { messageId: "noZodEmptyFormatDefault", data: { factory: "iso.datetime" } },
       ],
     },
+    {
+      name: "prefault empty string and additional Zod v4 string formats",
+      code: "import { z } from 'zod'; const S = z.object({ note: z.string().prefault(''), id: z.ulid().default(''), host: z.hostname().prefault(''), phone: z.e164().default('') });",
+      errors: [
+        { messageId: "noZodEmptyStringDefault" },
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "ulid" } },
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "hostname" } },
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "e164" } },
+      ],
+    },
   ],
 });
