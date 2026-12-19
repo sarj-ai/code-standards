@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "cf79f3280ba73a990aa3063dd0bd9a265d85f8a8db541f2e04a90d3de74e5b9c",
+  "catalogSha256": "1943a752b99b87e933c748b1959183ab977a04c215d2aac7e9490528f7b41596",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -26917,6 +26917,41 @@
           "title": "Implementations inherit an ABC with abstract methods"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/lifecycle.py",
+              "source": "from typing import Protocol\n\n\nclass _ConnectionPool(Protocol):\n    async def open(self) -> None: ...\n\n    def stats(self) -> dict[str, int]: ...\n\n\nasync def warm(pool: _ConnectionPool) -> None:\n    await pool.open()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/lifecycle.py",
+          "id": "private-protocol-ellipsis",
+          "outcome": "accept",
+          "scenarioId": "private-protocol",
+          "title": "The private Protocol method uses an ellipsis body"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/lifecycle.py",
+              "source": "from typing import Protocol\n\n\nclass _ConnectionPool(Protocol):\n    async def open(self) -> None:\n        raise NotImplementedError\n\n    def stats(self) -> dict[str, int]: ...\n\n\nasync def warm(pool: _ConnectionPool) -> None:\n    await pool.open()\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/lifecycle.py",
+              "source": "from typing import Protocol\n\n\nclass _ConnectionPool(Protocol):\n    async def open(self) -> None: ...\n\n    def stats(self) -> dict[str, int]: ...\n\n\nasync def warm(pool: _ConnectionPool) -> None:\n    await pool.open()\n"
+            }
+          ],
+          "focusPath": "app/lifecycle.py",
+          "id": "private-raising-protocol-method",
+          "outcome": "reject",
+          "scenarioId": "private-protocol",
+          "title": "A private annotation-only Protocol method raises NotImplementedError"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -26929,7 +26964,7 @@
           "id": "raising-protocol-method",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "A Protocol method raises NotImplementedError"
+          "title": "A public Protocol method raises NotImplementedError"
         }
       ],
       "optionsSchemaSource": null
