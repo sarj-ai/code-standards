@@ -86,7 +86,7 @@ class PreferDataclassSlots(ProjectRule):
     id = "prefer-dataclass-slots"
     code = "SARJ712"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare slots=True on compatible dataclasses to forbid dynamic attributes and cut per-instance memory.",
         rationale=(
             "Without `slots=True`, every dataclass instance allocates a mutable `__dict__`. That increases memory "
@@ -192,7 +192,7 @@ class PreferDataclassSlots(ProjectRule):
                         f"Add `slots=True` to dataclass `{node.name}` to prevent dynamic attributes "
                         "and reduce per-instance memory."
                     ),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     fixes=fixes,
                 )
             )

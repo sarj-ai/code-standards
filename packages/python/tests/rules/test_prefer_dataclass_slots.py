@@ -64,7 +64,7 @@ def test_reports_and_safely_fixes_private_and_final_dataclasses(module: Path, so
     module.write_text(source, encoding="utf-8")
     findings = analyze([_RULE], [module])
     assert len(findings) == 1
-    assert findings[0].severity == Severity.WARNING
+    assert findings[0].severity == Severity.ERROR
     assert findings[0].code == "SARJ712"
     assert len(findings[0].fixes) == 1
     fixed = fix_source(module, source, rule_ids=[_RULE])
@@ -76,7 +76,7 @@ def test_reports_and_safely_fixes_private_and_final_dataclasses(module: Path, so
 def test_reports_public_dataclass_without_autofix(module: Path) -> None:
     module.write_text(_IMPORT + "\n@dataclass(frozen=True)\nclass Item:\n    name: str\n", encoding="utf-8")
     (finding,) = analyze([_RULE], [module])
-    assert finding.severity == Severity.WARNING
+    assert finding.severity == Severity.ERROR
     assert finding.fixes == ()
 
 
