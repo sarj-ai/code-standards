@@ -44,7 +44,7 @@ def _analyze(tmp_path: Path, files: dict[str, str]) -> list[str]:
         path.write_text(source)
         paths.append(path)
     diagnostics = analyze([NoErasedEnumArgument.id], paths)
-    assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
+    assert all(diagnostic.severity is Severity.ERROR for diagnostic in diagnostics)
     return [f"{diagnostic.path.name}:{diagnostic.line}" for diagnostic in diagnostics]
 
 

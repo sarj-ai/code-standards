@@ -217,7 +217,7 @@ class NoErasedEnumArgument(ProjectRule):
     id = "no-erased-enum-argument"
     code = "SARJ776"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Type a `str` field or parameter with the enum it receives instead of erasing the enum to text.",
         rationale=(
             "When a first-party model field, constructor or function parameter is annotated `str` but a caller "
@@ -318,7 +318,7 @@ class NoErasedEnumArgument(ProjectRule):
                         line=argument.lineno,
                         col=argument.col_offset + 1,
                         code=self.code,
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                         message=(
                             f"`{slot.owner}` parameter `{slot.name}` is `str` but receives `{enum.node.name}` "
                             f"here; annotate it `{enum.node.name}` and pass the member so the closed set survives."
