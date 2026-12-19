@@ -210,7 +210,7 @@ class PreferResultOverCaughtBuiltinError(ProjectRule):
         raised = _raised_outcomes(facts)
         if not raised:
             return []
-        evidence = caught_builtin_calls(context)
+        evidence = caught_builtin_calls(context, targets=frozenset(function.name for function in raised))
         return [
             Diagnostic(
                 context.path,
@@ -221,8 +221,8 @@ class PreferResultOverCaughtBuiltinError(ProjectRule):
                 severity=Severity.ERROR,
             )
             for function, messages in raised.items()
-            if function not in evidence.validators
-            and (matches := evidence.caught.get(function, set()) & messages.keys())
+            if (matches := evidence.caught.get(function, set()) & messages.keys())
+            and function not in evidence.validators
             and not context.suppressions.is_suppressed(function.lineno, self.code)
         ]
 

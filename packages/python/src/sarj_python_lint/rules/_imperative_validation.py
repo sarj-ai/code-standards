@@ -66,10 +66,13 @@ def constructor_argument_rejections(context: PythonFileContext, rejection_branch
 def unhandled_exception_classes(context: PythonFileContext, reported: set[int]) -> list[Diagnostic]:
     if context.tree is None or context.session.project is None:
         return []
+    classes = [node for node in context.tree.body if isinstance(node, ast.ClassDef)]
+    if not classes:
+        return []
     facts = exception_class_facts(context)
     findings: list[Diagnostic] = []
-    for node in context.tree.body:
-        if not isinstance(node, ast.ClassDef) or not _unnamed_candidate(node, facts, context, reported):
+    for node in classes:
+        if not _unnamed_candidate(node, facts, context, reported):
             continue
         handled = [base for base in facts.ancestors(node.name) if base in facts.named]
         message = _unnamed_message(node, handled)
@@ -83,6 +86,9 @@ def unhandled_exception_classes(context: PythonFileContext, reported: set[int]) 
 def framework_mapped_outcomes(context: PythonFileContext, reported: AbstractSet[int]) -> list[Diagnostic]:
     if context.tree is None or context.session.project is None:
         return []
+    classes = [node for node in context.tree.body if isinstance(node, ast.ClassDef)]
+    if not classes:
+        return []
     facts = exception_class_facts(context)
     return [
         Diagnostic(
@@ -95,13 +101,13 @@ def framework_mapped_outcomes(context: PythonFileContext, reported: AbstractSet[
             "map that variant to the response at the route instead of raising it.",
             severity=Severity.WARNING,
         )
-        for node in context.tree.body
-        if isinstance(node, ast.ClassDef)
-        and node.name in facts.framework_mapped & facts.guard_raised
-        and (known := facts.exception_class(node.name)) is not None
+        for node in classes
+        if (known := facts.exception_class(node.name)) is not None
         and known.node is node
         and node.lineno not in reported
         and not _unexpected_failure(node.name, facts)
+        and node.name in facts.framework_mapped
+        and node.name in facts.guard_raised
         and not context.suppressions.is_suppressed(node.lineno, CODE)
     ]
 

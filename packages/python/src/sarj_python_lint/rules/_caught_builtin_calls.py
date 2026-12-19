@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
+import re
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
@@ -14,9 +16,11 @@ from sarj_python_lint.rules._test_composition import direct_nodes
 
 
 if TYPE_CHECKING:
+    from collections.abc import Set as AbstractSet
     from pathlib import Path
 
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint._analysis_session import AnalysisSession
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
     from sarj_python_lint.rules._store_writes import Function
 
 
@@ -45,40 +49,94 @@ _VALIDATOR_DECORATORS = frozenset(
 )
 
 
-@dataclass(slots=True)
+@dataclass
 class CaughtBuiltinCalls:
     caught: dict[Function, set[str]] = field(default_factory=dict)
-    validators: set[Function] = field(default_factory=set)
+    _eager_validators: set[Function] | None = None
+    _project: ProjectIndexSet | None = None
+    _session: AnalysisSession | None = None
+    _indexer: _CallerIndex | None = None
+    _scanned_catches: set[Path] = field(default_factory=set)
+
+    @cached_property
+    def validators(self) -> set[Function]:
+        if self._eager_validators is not None:
+            return self._eager_validators
+        if self._project is None or self._session is None or self._indexer is None:
+            return set()
+        return self._indexer.collect_validators(
+            [
+                PythonFileContext(unit.path, unit.source, self._session)
+                for unit in self._project.source_units
+                if unit.tree is not None
+                and not is_test_path(unit.path)
+                and not is_test_support_path(unit.path)
+                and _has_validator_evidence(unit.source)
+            ]
+        )
+
+    def scan_catches(self, *, target: SourceUnit | None, targets: AbstractSet[str] | None) -> None:
+        if self._project is None or self._session is None or self._indexer is None:
+            return
+        pattern = _name_pattern(targets)
+        contexts: list[PythonFileContext] = []
+        for unit in self._project.source_units:
+            if unit.path in self._scanned_catches or not _is_candidate_caller(unit, target=target, pattern=pattern):
+                continue
+            self._scanned_catches.add(unit.path)
+            contexts.append(PythonFileContext(unit.path, unit.source, self._session))
+        if contexts:
+            self._indexer.collect_catches(contexts, self.caught)
+
+
+def _name_pattern(targets: AbstractSet[str] | None) -> re.Pattern[str] | None:
+    if not targets or not all(name.isascii() for name in targets):
+        return None
+    return re.compile("|".join(re.escape(name) for name in sorted(targets)))
+
+
+def _is_candidate_caller(unit: SourceUnit, *, target: SourceUnit | None, pattern: re.Pattern[str] | None) -> bool:
+    if (
+        unit.tree is None
+        or is_test_path(unit.path)
+        or is_test_support_path(unit.path)
+        or not _has_catch_evidence(unit.source)
+        or not _imports_target(unit, target)
+    ):
+        return False
+    return pattern is None or pattern.search(unit.source) is not None
+
+
+def _imports_target(unit: SourceUnit, target: SourceUnit | None) -> bool:
+    if target is None or unit.path == target.path:
+        return True
+    return target.module is not None and any(imported.module == target.module for imported in unit.imports.values())
 
 
 _CACHE: WeakKeyDictionary[ProjectIndexSet, CaughtBuiltinCalls] = WeakKeyDictionary()
 
 
-def caught_builtin_calls(context: PythonFileContext) -> CaughtBuiltinCalls:
+def caught_builtin_calls(context: PythonFileContext, *, targets: AbstractSet[str] | None = None) -> CaughtBuiltinCalls:
     project = context.session.project
     if project is None:
-        return _CallerIndex(context).collect([context])
+        return _CallerIndex(context.session).collect([context])
     if (cached := _CACHE.get(project)) is None:
-        cached = _CallerIndex(context).collect(
-            [
-                PythonFileContext(unit.path, unit.source, context.session)
-                for unit in project.source_units
-                if unit.tree is not None
-                and not is_test_path(unit.path)
-                and not is_test_support_path(unit.path)
-                and _has_caller_evidence(unit.source)
-            ]
+        cached = CaughtBuiltinCalls(
+            _project=project,
+            _session=context.session,
+            _indexer=_CallerIndex(context.session),
         )
         _CACHE[project] = cached
+    cached.scan_catches(target=project.unit(context.path), targets=targets)
     return cached
 
 
-def _has_caller_evidence(source: str) -> bool:
-    return (
-        "validator" in source
-        or "Validator" in source
-        or ("except" in source and any(error in source for error in BUILTIN_ERRORS))
-    )
+def _has_catch_evidence(source: str) -> bool:
+    return "except" in source and any(error in source for error in BUILTIN_ERRORS)
+
+
+def _has_validator_evidence(source: str) -> bool:
+    return "validator" in source or "Validator" in source
 
 
 def builtin_error_name(node: ast.expr, facts: AnnotationOrigins) -> str | None:
@@ -97,29 +155,41 @@ def _validator_decorator(decorator: ast.expr, facts: AnnotationOrigins) -> bool:
 
 
 class _CallerIndex:
-    def __init__(self, context: PythonFileContext) -> None:
-        self._session = context.session
+    def __init__(self, session: AnalysisSession) -> None:
+        self._session: AnalysisSession = session
         self._origins: dict[Path, AnnotationOrigins] = {}
 
     def collect(self, contexts: Sequence[PythonFileContext]) -> CaughtBuiltinCalls:
-        result = CaughtBuiltinCalls()
-        callbacks: dict[Function, AnnotationOrigins] = {}
+        caught: dict[Function, set[str]] = {}
+        self.collect_catches(contexts, caught)
+        return CaughtBuiltinCalls(caught=caught, _eager_validators=self.collect_validators(contexts))
+
+    def collect_catches(self, contexts: Sequence[PythonFileContext], caught: dict[Function, set[str]]) -> None:
         for context in contexts:
-            if context.tree is None or context.generated or not _has_caller_evidence(context.source):
+            if context.tree is None or context.generated or not _has_catch_evidence(context.source):
                 continue
             facts = self._facts(context)
             if facts.provenance.wildcard or facts.provenance.dynamic_namespace:
                 continue
-            self._record_catches(facts, result)
+            self._record_catches(facts, caught)
+
+    def collect_validators(self, contexts: Sequence[PythonFileContext]) -> set[Function]:
+        callbacks: dict[Function, AnnotationOrigins] = {}
+        for context in contexts:
+            if context.tree is None or context.generated or not _has_validator_evidence(context.source):
+                continue
+            facts = self._facts(context)
+            if facts.provenance.wildcard or facts.provenance.dynamic_namespace:
+                continue
             callbacks.update(self._validator_callbacks(facts))
-        result.validators.update(callbacks)
+        validators = set(callbacks)
         for function, facts in callbacks.items():
-            result.validators.update(
+            validators.update(
                 callee
                 for call in direct_nodes(function)
                 if isinstance(call, ast.Call) and (callee := self._resolve(call.func, facts)) is not None
             )
-        return result
+        return validators
 
     def _facts(self, context: PythonFileContext) -> AnnotationOrigins:
         if (found := self._origins.get(context.path)) is None:
@@ -127,7 +197,7 @@ class _CallerIndex:
             self._origins[context.path] = found
         return found
 
-    def _record_catches(self, facts: AnnotationOrigins, result: CaughtBuiltinCalls) -> None:
+    def _record_catches(self, facts: AnnotationOrigins, caught_map: dict[Function, set[str]]) -> None:
         for statement in facts.context.nodes(ast.Try):
             caught = _caught_classes(statement, facts)
             if not caught:
@@ -136,7 +206,7 @@ class _CallerIndex:
                 callee = self._resolve(call.func, facts)
                 if callee is not None and _executes_call(call, callee, facts):
                     discharged = _discharged_membership_error(statement, call, callee, facts)
-                    result.caught.setdefault(callee, set()).update(caught - {discharged})
+                    caught_map.setdefault(callee, set()).update(caught - {discharged})
 
     def _validator_callbacks(self, facts: AnnotationOrigins) -> dict[Function, AnnotationOrigins]:
         if "validator" not in facts.context.source and "Validator" not in facts.context.source:

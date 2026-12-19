@@ -4,6 +4,7 @@ import ast
 from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, TypeGuard, final
+from weakref import WeakKeyDictionary
 
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
@@ -33,6 +34,8 @@ _PASSIVE_FIELDS = frozenset({"default", "description", "title", "examples", "rep
 _REPLACE = frozenset({"copy.replace", "dataclasses.replace"})
 _REPLACE_MODULES = frozenset(name.rpartition(".")[0] for name in _REPLACE)
 _VALUE_CALLS = frozenset({"str", "int", "float", "bool", "bytes", "len", "list", "dict", "tuple", "set", "frozenset"})
+_MODULE_BATCH_THRESHOLD = 8
+_REPLACED_CACHE: WeakKeyDictionary[ProjectIndexSet, frozenset[SymbolRef]] = WeakKeyDictionary()
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,14 +73,17 @@ class ProducerCorrelations:
         self._session = AnalysisSession()
         self._session.project = project
         self._owned: dict[Path, tuple[_Record, ...]] = {}
+        self._module_findings: dict[str, list[tuple[ast.ClassDef, str]]] = {}
+        self._module_groups: dict[str, list[_GroupFinding]] = {}
 
     def diagnostics(self, context: PythonFileContext, code: str) -> list[Diagnostic]:
         unit = self.project.unit(context.path)
         if unit is None or unit.module is None or unit.source != context.source or not self._has_records(unit.module):
             return []
+        entries = self._diagnostics_for_module(unit.module)
         return [
             Diagnostic(context.path, model.lineno, model.col_offset + 1, code, message, severity=Severity.ERROR)
-            for model, message in self._findings.get(unit.module, ())
+            for model, message in entries
             if not context.suppressions.is_suppressed(model.lineno, code)
         ]
 
@@ -85,6 +91,7 @@ class ProducerCorrelations:
         unit = self.project.unit(context.path)
         if unit is None or unit.module is None or unit.source != context.source or not self._has_records(unit.module):
             return []
+        entries = self._groups_for_module(unit.module)
         return [
             Diagnostic(
                 context.path,
@@ -94,9 +101,48 @@ class ProducerCorrelations:
                 finding.message,
                 severity=finding.severity,
             )
-            for finding in self._groups.get(unit.module, ())
+            for finding in entries
             if not context.suppressions.is_suppressed(finding.model.lineno, code)
         ]
+
+    def _diagnostics_for_module(self, module: str) -> Sequence[tuple[ast.ClassDef, str]]:
+        if "_findings" in self.__dict__:
+            return self._findings.get(module, ())
+        if (cached := self._module_findings.get(module)) is not None:
+            return cached
+        if len(self._module_findings) >= _MODULE_BATCH_THRESHOLD:
+            return self._findings.get(module, ())
+        records = self._module_records(module)
+        produced = self._producers(frozenset(records))
+        entries = [
+            (records[symbol].model, message)
+            for symbol, producers in produced.items()
+            if (message := _message(records[symbol], producers)) is not None
+        ]
+        self._module_findings[module] = entries
+        return entries
+
+    def _groups_for_module(self, module: str) -> Sequence[_GroupFinding]:
+        if "_groups" in self.__dict__:
+            return self._groups.get(module, ())
+        if (cached := self._module_groups.get(module)) is not None:
+            return cached
+        if len(self._module_groups) >= _MODULE_BATCH_THRESHOLD:
+            return self._groups.get(module, ())
+        records = self._module_records(module)
+        produced = self._producers(frozenset(records))
+        entries = [
+            finding
+            for symbol, producers in produced.items()
+            for finding in self._groups_for_record(symbol, records[symbol], producers)
+        ]
+        self._module_groups[module] = entries
+        return entries
+
+    def _module_records(self, module: str) -> dict[SymbolRef, _Record]:
+        if (unit := self.project.source_unit(module)) is None:
+            return {}
+        return {SymbolRef(module, record.model.name): record for record in self._owned_records(unit)}
 
     @cached_property
     def _produced(self) -> list[tuple[SymbolRef, _Record, list[_Producer]]]:
@@ -292,10 +338,21 @@ class ProducerCorrelations:
                 blocked.update(targets)
             else:
                 calls.setdefault(target, []).append(producer)
-        if not self.project.value_origins_complete:
+        return self._finalize_producers(calls, blocked)
+
+    def _finalize_producers(
+        self, calls: Mapping[SymbolRef, list[_Producer]], blocked: set[SymbolRef]
+    ) -> dict[SymbolRef, list[_Producer]]:
+        if not self.project.value_origins_complete or not (calls.keys() - blocked):
             return {}
-        blocked.update(self._replaced_records())
+        blocked.update(self._all_replaced_records())
         return {symbol: producers for symbol, producers in calls.items() if symbol not in blocked}
+
+    def _all_replaced_records(self) -> frozenset[SymbolRef]:
+        if (cached := _REPLACED_CACHE.get(self.project)) is None:
+            cached = frozenset(self._replaced_records())
+            _REPLACED_CACHE[self.project] = cached
+        return cached
 
     def _replaced_records(self) -> Iterator[SymbolRef]:
         for unit in self.project.source_units:
