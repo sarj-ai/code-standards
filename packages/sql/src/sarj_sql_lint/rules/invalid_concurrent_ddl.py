@@ -85,7 +85,7 @@ class _TransactionContext(StrEnum):
     )
     DBMATE_BUILD_BATCH = (
         "must run alone in its dbmate `transaction:false` section. "
-        "Another concurrent index build in the same section puts the SQL batch in an implicit transaction."
+        "Another concurrent index command in the same section puts the SQL batch in an implicit transaction."
     )
 
 
@@ -116,7 +116,7 @@ class InvalidConcurrentDdl(Rule):
         summary="Keep concurrent PostgreSQL DDL in supported execution contexts.",
         rationale=(
             "PostgreSQL rejects concurrent index creation and removal inside a transaction block. "
-            "dbmate sends each section as one query, so a timeout statement or another concurrent index build "
+            "dbmate sends each section as one query, so a timeout statement or another concurrent index command "
             "alongside a concurrent index command starts an implicit transaction even with transaction:false. "
             "Concurrent index removal also rejects multiple targets and CASCADE, and a concurrent "
             "materialized-view refresh cannot request WITH NO DATA."
@@ -133,7 +133,7 @@ class InvalidConcurrentDdl(Rule):
         limitations=(
             "Only authored PostgreSQL migrations are checked; tests, fixtures, dumps and recognized generator-owned migrations are excluded.",
             "Transaction proof comes from explicit BEGIN/START TRANSACTION or a valid dbmate up/down directive. COMMIT/END/ROLLBACK/ABORT, AND [NO] CHAIN and section boundaries are tracked; ROLLBACK TO a savepoint keeps the transaction active. Unknown caller transactions and other migration runners are not inferred.",
-            "For complete, unambiguous dbmate sections with transaction:false, the rule detects SET or RESET of lock_timeout or statement_timeout, or a second parseable concurrent index build, in the same section as a concurrent index command. Other companion statements are not inferred.",
+            "For complete, unambiguous dbmate sections with transaction:false, the rule detects SET or RESET of lock_timeout or statement_timeout, or a second parseable concurrent index build or complete concurrent index drop, in the same section as a concurrent index command. Other companion statements are not inferred.",
             "Only parseable CREATE INDEX CONCURRENTLY statements and complete DROP INDEX or REFRESH MATERIALIZED VIEW command forms are inspected. Dollar-quoted procedural and scalar bodies are ignored; SQL-standard BEGIN ATOMIC routine bodies cause file-level abstention. Dynamic SQL, REINDEX and external catalog restrictions are not inferred.",
             "A parsed COPY FROM STDIN command ends analysis, preserving earlier findings while ignoring inline native input and all later commands.",
             "One finding per command combines all demonstrated restrictions. No automatic transaction or DDL rewrite is safe.",
@@ -180,6 +180,19 @@ class InvalidConcurrentDdl(Rule):
                     "migrations/001_index.sql": "-- migrate:up transaction:false\n"
                     "CREATE INDEX CONCURRENTLY account_id ON account(id);\n"
                     "CREATE UNIQUE INDEX CONCURRENTLY account_email ON account(email);\n"
+                    "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY account_email;\n"
+                },
+                focus_path="migrations/001_index.sql",
+                expected_count=2,
+                public=False,
+            ),
+            "batched-concurrent-index-drop": RuleExample(
+                title="A concurrent index drop beside a concurrent build puts one dbmate section in a transaction",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "migrations/001_index.sql": "-- migrate:up transaction:false\n"
+                    "CREATE INDEX CONCURRENTLY account_email ON account(email);\n"
+                    "DROP INDEX CONCURRENTLY IF EXISTS account_old_email;\n"
                     "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY account_email;\n"
                 },
                 focus_path="migrations/001_index.sql",
@@ -325,11 +338,19 @@ def _dbmate_build_batches(
     builds: defaultdict[int, list[str]] = defaultdict(list)
     for statement in statements:
         section = bisect_right(boundaries, statement.start) - 1
-        if section >= 0 and not directives[section].transactional and _CREATE_HEAD.match(statement.text):
+        if (
+            section >= 0
+            and not directives[section].transactional
+            and (_DROP.fullmatch(statement.text) is not None or _CREATE_HEAD.match(statement.text))
+        ):
             builds[section].append(statement.text)
     return frozenset(
-        section for section, texts in builds.items() if len(texts) > 1 and sum(map(_is_concurrent_create, texts)) > 1
+        section for section, texts in builds.items() if len(texts) > 1 and sum(map(_is_concurrent_index, texts)) > 1
     )
+
+
+def _is_concurrent_index(text: str) -> bool:
+    return _DROP.fullmatch(text) is not None or _is_concurrent_create(text)
 
 
 def _statements(source: str, *, section_starts: tuple[int, ...] = ()) -> Iterator[_Statement]:

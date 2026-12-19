@@ -152,7 +152,67 @@ _SECOND = "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS account_id ON account(
 def test_dbmate_sections_with_two_concurrent_builds_are_implicit_transactions(section: str, lines: list[int]) -> None:
     findings = _check(section)
     assert [finding.line for finding in findings] == lines
-    assert all("Another concurrent index build" in finding.message for finding in findings)
+    assert all("Another concurrent index command" in finding.message for finding in findings)
+
+
+_OTHER_DROP = "DROP INDEX CONCURRENTLY public.account_id;"
+
+
+@pytest.mark.parametrize(
+    ("section", "lines"),
+    [
+        (f"{_UP}\n{_CREATE}\n{_DROP}\n{_DOWN}\n{_DROP}\n", [2, 3]),
+        (f"{_UP}\n{_DROP}\n{_CREATE}\n{_DOWN}\n{_DROP}\n", [2, 3]),
+        (f"{_UP}\n{_CREATE}\n{_DOWN}\n{_DROP}\n{_OTHER_DROP}\n", [4, 5]),
+        (f"{_UP}\n{_CREATE}\n{_DOWN}\n{_DROP}\ndrop index /* ; */ concurrently\naccount_id;\n", [4, 5]),
+    ],
+)
+def test_dbmate_sections_with_concurrent_drops_are_implicit_transactions(section: str, lines: list[int]) -> None:
+    findings = _check(section)
+    assert [finding.line for finding in findings] == lines
+    assert all("Another concurrent index command" in finding.message for finding in findings)
+
+
+def test_batched_cascade_drop_reports_all_restrictions_once() -> None:
+    create, drop = _check(f"{_UP}\n{_CREATE}\nDROP INDEX CONCURRENTLY a, b CASCADE;\n{_DOWN}\n{_DROP}\n")
+    assert (create.line, drop.line) == (2, 3)
+    assert drop.message == (
+        "`DROP INDEX CONCURRENTLY` must run alone in its dbmate `transaction:false` section. "
+        "Another concurrent index command in the same section puts the SQL batch in an implicit transaction. "
+        "`DROP INDEX CONCURRENTLY` accepts only one index per statement. "
+        "`DROP INDEX CONCURRENTLY` does not support `CASCADE`."
+    )
+
+
+@pytest.mark.parametrize(
+    "companion",
+    [
+        "SELECT 1;",
+        "DROP INDEX account_id;",
+        "REFRESH MATERIALIZED VIEW CONCURRENTLY account_summary;",
+        f"-- {_OTHER_DROP}",
+        f"/* {_OTHER_DROP} */",
+        f"SELECT '{_OTHER_DROP}';",
+        f"SELECT $body${_OTHER_DROP}$body$;",
+        f"DO $$ BEGIN EXECUTE '{_OTHER_DROP}'; END $$;",
+        "DROP INDEX CONCURRENTLY;",
+        "DROP INDEX CONCURRENTLY account_id,;",
+    ],
+)
+def test_single_concurrent_drop_keeps_its_own_section(companion: str) -> None:
+    assert _check(f"{_UP}\n{_CREATE}\n{_DOWN}\n{companion}\n{_DROP}\n") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"{_CREATE}\n{_DROP}\n{_OTHER_DROP}\n",
+        f"{_UP}\n{_DROP}\n{_OTHER_DROP}",
+        f"{_UP}\n{_DROP}\n{_DOWN}\n{_DOWN}\n{_DROP}\n{_OTHER_DROP}",
+    ],
+)
+def test_drop_batch_proof_requires_complete_dbmate_boundaries(source: str) -> None:
+    assert _check(source) == []
 
 
 @pytest.mark.parametrize(
