@@ -12,6 +12,8 @@ const NAME = "prefer-strict-request-schema";
 const REQUEST_PARTS: ReadonlySet<string> = new Set(["query", "params", "headers", "cookies"]);
 const VALIDATOR_TARGETS: ReadonlySet<string> = new Set(["query", "json", "param", "form", "header", "cookie"]);
 const OPTIONAL_METHODS: ReadonlySet<string> = new Set(["optional", "default", "nullish", "prefault", "catch"]);
+const OPTIONAL_WRAPPER_FACTORIES: ReadonlySet<string> = new Set(["optional", "nullish"]);
+const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
 const MODE_METHODS: ReadonlySet<string> = new Set(["strict", "loose", "passthrough", "catchall", "strip"]);
 
 type Mode = "strict" | "strip" | "other";
@@ -30,10 +32,13 @@ function requestSchemaReferences(node: ESTree.ObjectExpression, inBody = false):
 /** The unknown-key mode of a const's `z.object` / `z.strictObject` chain; null when the value is not one. */
 function objectMode(declaration: ESTree.VariableDeclarator, source: SourceCode): Mode | null {
   const methods: string[] = [];
+  const extensionCalls: ESTree.CallExpression[] = [];
   let root: ESTree.CallExpression | null = null;
   let node = declaration.init === null ? null : unwrapExpression(declaration.init);
   while (node?.type === "CallExpression" && node.callee.type === "MemberExpression") {
-    methods.push(getPropertyName(node.callee) ?? "");
+    const method = getPropertyName(node.callee) ?? "";
+    methods.push(method);
+    if (EXTENSION_METHODS.has(method)) extensionCalls.push(node);
     root = node;
     node = unwrapExpression(node.callee.object);
   }
@@ -41,16 +46,18 @@ function objectMode(declaration: ESTree.VariableDeclarator, source: SourceCode):
   if (root === null || node === null || typeShapesZodImport(node, source) === undefined || (factory !== "object" && factory !== "strictObject")) return null;
   const modifier = methods.find((method) => MODE_METHODS.has(method));
   if (modifier !== undefined) return modifier === "strict" ? "strict" : "other";
-  return factory === "strictObject" ? "strict" : hasOptionalKey(root) ? "strip" : "other";
+  if (factory === "strictObject") return "strict";
+  return [root, ...extensionCalls].some((call) => hasOptionalKey(call, source)) ? "strip" : "other";
 }
 
 /** A key whose own chain makes it optional or defaulted: its absence, or a misspelling of it, selects a different value. */
-function hasOptionalKey(call: ESTree.CallExpression): boolean {
+function hasOptionalKey(call: ESTree.CallExpression, source: SourceCode): boolean {
   const shape = call.arguments[0] === undefined ? null : unwrapExpression(call.arguments[0]);
   return shape?.type === "ObjectExpression" && shape.properties.some((property) => {
     let value = property.type === "Property" ? unwrapExpression(property.value) : null;
     while (value?.type === "CallExpression" && value.callee.type === "MemberExpression") {
-      if (OPTIONAL_METHODS.has(getPropertyName(value.callee) ?? "")) return true;
+      const method = getPropertyName(value.callee) ?? "";
+      if (OPTIONAL_METHODS.has(method) || (OPTIONAL_WRAPPER_FACTORIES.has(method) && typeShapesZodImport(unwrapExpression(value.callee.object), source) !== undefined)) return true;
       value = unwrapExpression(value.callee.object);
     }
     return false;
