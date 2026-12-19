@@ -107,7 +107,7 @@ class NoRetainedFeatureFlag(Rule):
     id = "no-retained-feature-flag"
     code = "SARJ594"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Resolve feature flags once per unit of work instead of retaining them in process-lifetime state",
         rationale=(
             "A flag provider refreshes its definitions while the process runs, so a changed flag is expected to "
@@ -211,7 +211,7 @@ class NoRetainedFeatureFlag(Rule):
                     col=finding.node.col_offset + 1,
                     code=self.code,
                     message=_MESSAGES[finding.retention] + _ADVICE,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 ),
             )
         return [found[line] for line in sorted(found)]
