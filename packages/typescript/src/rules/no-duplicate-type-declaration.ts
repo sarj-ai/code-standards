@@ -19,13 +19,20 @@ import { parseModuleSource } from "./_shadcn-project.js";
 const NAME = "no-duplicate-type-declaration";
 const SOURCE_FILE = /\.[cm]?tsx?$/u;
 const DECLARATION_FILE = /\.d\.[cm]?tsx?$/u;
-const SKIPPED_DIRECTORY = /^(?:node_modules|dist|build|coverage|out|tests?|__tests__|__mocks__|fixtures|__fixtures__|__testfixtures__|e2e|integration|generated|__generated__|openapi-gen|vendor|vendored|third[-_]?party|\.\w.*)$/u;
+const SKIPPED_DIRECTORY = /^(?:node_modules|dist|build|coverage|out|tests?|__tests__|__mocks__|fixtures|__fixtures__|__testfixtures__|e2e|integration|generated|__generated__|openapi-gen|vendor|vendored|third[-_]?party|__pycache__|\.\w.*)$/u;
 const TYPE_OR_INTERFACE_NAME = /\b(interface|type)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*)+([A-Za-z_$][\w$]*)/gu;
 const CONST_NAME = /\bconst(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*)+([A-Za-z_$][\w$]*)/gu;
 const HAS_ZOD_SHAPE = /\bz(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*\.\s*(?:object|strictObject|looseObject|discriminatedUnion|union|enum|tuple)\b/u;
+const COMMENT_RE = /\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*/gu;
+const IDENTIFIER_TOKEN = /[A-Za-z_$][\w$]*/gu;
 const ZOD_SHAPES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject", "discriminatedUnion", "union", "enum", "tuple"]);
 const MAX_FILE_BYTES = 1_048_576;
 const MIN_MEMBERS = 2;
+
+interface BodyTokens {
+  readonly identifiers: readonly string[];
+  readonly strings: readonly string[];
+}
 
 interface Declaration {
   readonly path: string;
@@ -35,10 +42,12 @@ interface Declaration {
   readonly exported: boolean;
   readonly line: number;
   readonly node: ESTree.Node;
+  readonly body: ESTree.Node;
 }
 
 interface DeclarationIndex {
   readonly pathsByKindName: ReadonlyMap<string, readonly string[]>;
+  readonly textByPath: ReadonlyMap<string, string>;
   readonly parsed: Map<string, readonly Declaration[]>;
 }
 
@@ -74,6 +83,7 @@ function declarations(
         exported: exported || localExports?.has(name) === true,
         line: lineOf(text, node.start),
         node,
+        body,
       });
     }
   }
@@ -163,38 +173,61 @@ function lineOf(text: string, offset: number): number {
 function declarationIndex(root: string): DeclarationIndex {
   const cached = indexes.get(root);
   if (cached !== undefined) return cached;
-  const index: DeclarationIndex = { pathsByKindName: namedSources(root), parsed: new Map() };
+  const { pathsByKindName, textByPath } = namedSources(root);
+  const index: DeclarationIndex = { pathsByKindName, textByPath, parsed: new Map() };
   indexes.set(root, index);
   return index;
 }
 
-function namedSources(root: string): Map<string, string[]> {
+function namedSources(root: string): { readonly pathsByKindName: Map<string, string[]>; readonly textByPath: Map<string, string> } {
   const pathsByKindName = new Map<string, string[]>();
-  for (const path of sourceFiles(root, root)) {
+  const allTexts = new Map<string, string>();
+  const files: string[] = [];
+  collectSourceFiles(root, root, files);
+  for (const path of files) {
     const text = readSmallFile(path);
     if (text === null || isGeneratedFile({ filename: path, cwd: root }, text)) continue;
-    indexFileDeclarations(pathsByKindName, { path, text });
+    if (indexFileDeclarations(pathsByKindName, { path, text })) allTexts.set(path, text);
   }
-  return pathsByKindName;
+  // Retain source text only for files that share a `kind:name` with at least one other file.
+  const textByPath = new Map<string, string>();
+  for (const paths of pathsByKindName.values()) {
+    if (paths.length < 2) continue;
+    for (const path of paths) {
+      if (!textByPath.has(path)) {
+        const text = allTexts.get(path);
+        if (text !== undefined) textByPath.set(path, text);
+      }
+    }
+  }
+  return { pathsByKindName, textByPath };
 }
 
 function indexFileDeclarations(
   pathsByKindName: Map<string, string[]>,
   file: { readonly path: string; readonly text: string },
-): void {
+): boolean {
+  let recorded = false;
   if (file.text.includes("interface") || file.text.includes("type")) {
     for (const match of file.text.matchAll(TYPE_OR_INTERFACE_NAME)) {
       const kind = match[1];
       const name = match[2];
-      if (kind !== undefined && name !== undefined) recordNamedPath(pathsByKindName, { key: `${kind}:${name}`, path: file.path });
+      if (kind !== undefined && name !== undefined) {
+        recordNamedPath(pathsByKindName, { key: `${kind}:${name}`, path: file.path });
+        recorded = true;
+      }
     }
   }
   if (file.text.includes("const") && HAS_ZOD_SHAPE.test(file.text)) {
     for (const match of file.text.matchAll(CONST_NAME)) {
       const name = match[1];
-      if (name !== undefined) recordNamedPath(pathsByKindName, { key: `schema:${name}`, path: file.path });
+      if (name !== undefined) {
+        recordNamedPath(pathsByKindName, { key: `schema:${name}`, path: file.path });
+        recorded = true;
+      }
     }
   }
+  return recorded;
 }
 
 function recordNamedPath(pathsByKindName: Map<string, string[]>, entry: { readonly key: string; readonly path: string }): void {
@@ -204,14 +237,15 @@ function recordNamedPath(pathsByKindName: Map<string, string[]>, entry: { readon
 }
 
 /** Non-test, non-declaration TypeScript files under `directory`. */
-function sourceFiles(root: string, directory: string): string[] {
-  const files: string[] = [];
+function collectSourceFiles(root: string, directory: string, files: string[]): void {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
-    if (entry.isDirectory() && !SKIPPED_DIRECTORY.test(entry.name)) files.push(...sourceFiles(root, path));
-    if (entry.isFile() && SOURCE_FILE.test(entry.name) && !DECLARATION_FILE.test(entry.name) && !isTestFile({ filename: path, cwd: root })) files.push(path);
+    if (entry.isDirectory()) {
+      if (!SKIPPED_DIRECTORY.test(entry.name)) collectSourceFiles(root, path, files);
+    } else if (entry.isFile() && SOURCE_FILE.test(entry.name) && !DECLARATION_FILE.test(entry.name) && !isTestFile({ filename: path, cwd: root })) {
+      files.push(path);
+    }
   }
-  return files;
 }
 
 function readSmallFile(path: string): string | null {
@@ -222,22 +256,74 @@ function readSmallFile(path: string): string | null {
   }
 }
 
-function parsedDeclarations(index: DeclarationIndex, path: string): readonly Declaration[] {
+/** Other files' declarations with the same name and body, unless `own` is the one exported copy. */
+function copies(own: Declaration, ownSource: string, index: DeclarationIndex): Declaration[] {
+  const otherPaths = (index.pathsByKindName.get(`${own.kind}:${own.name}`) ?? []).filter((path) => path !== own.path);
+  if (otherPaths.length === 0) return [];
+  const tokens = bodyTokens(own.body, ownSource);
+  const others = otherPaths.flatMap((path) => matchingDeclarationsInFile(own, tokens, path, index));
+  return own.exported && others.every((other) => !other.exported) ? [] : others;
+}
+
+function matchingDeclarationsInFile(own: Declaration, tokens: BodyTokens, path: string, index: DeclarationIndex): Declaration[] {
+  const cached = index.parsed.get(path);
+  if (cached !== undefined) return cached.filter((other) => other.key === own.key);
+  const text = index.textByPath.get(path) ?? readSmallFile(path);
+  if (text === null || !mayContainBody(text, tokens)) return [];
+  return parsedDeclarations(index, path, text).filter((other) => other.key === own.key);
+}
+
+function parsedDeclarations(index: DeclarationIndex, path: string, knownText: string): readonly Declaration[] {
   const cached = index.parsed.get(path);
   if (cached !== undefined) return cached;
-  const text = readSmallFile(path);
-  const program = text === null ? null : parseModuleSource({ path, source: text });
-  const found = program === null || text === null ? [] : declarations(program, text, path);
+  const program = parseModuleSource({ path, source: knownText });
+  const found = program === null ? [] : declarations(program, knownText, path);
   index.parsed.set(path, found);
   return found;
 }
 
-/** Other files' declarations with the same name and body, unless `own` is the one exported copy. */
-function copies(own: Declaration, index: DeclarationIndex): Declaration[] {
-  const others = (index.pathsByKindName.get(`${own.kind}:${own.name}`) ?? [])
-    .filter((path) => path !== own.path)
-    .flatMap((path) => parsedDeclarations(index, path).filter((other) => other.key === own.key));
-  return own.exported && others.every((other) => !other.exported) ? [] : others;
+/** Required identifier and string tokens of `body` that any structurally identical declaration must contain. */
+function bodyTokens(body: ESTree.Node, source: string): BodyTokens {
+  const literals: { readonly start: number; readonly end: number; readonly stringValue: string | null }[] = [];
+  const pending: ESTree.Node[] = [body];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === "Literal" && "regex" in node) {
+      literals.push({ start: node.start, end: node.end, stringValue: null });
+    } else if (node.type === "Literal" && typeof node.value === "string") {
+      literals.push({ start: node.start, end: node.end, stringValue: node.value });
+    } else if (node.type === "TemplateElement" || node.type === "JSXText") {
+      literals.push({ start: node.start, end: node.end, stringValue: null });
+    } else {
+      forEachOwnAstChild(node, (child) => { pending.push(child); });
+    }
+  }
+  literals.sort((left, right) => left.start - right.start);
+  const identifiers = new Set<string>();
+  const strings = new Set<string>();
+  const addGapIdentifiers = (raw: string): void => {
+    const cleaned = raw.replaceAll(COMMENT_RE, " ");
+    for (const match of cleaned.matchAll(IDENTIFIER_TOKEN)) {
+      identifiers.add(match[0]);
+    }
+  };
+  let offset = body.start;
+  for (const { start, end, stringValue } of literals) {
+    addGapIdentifiers(source.slice(offset, start));
+    if (stringValue !== null && stringValue.length > 0) strings.add(stringValue);
+    offset = end;
+  }
+  addGapIdentifiers(source.slice(offset, body.end));
+  // Check longest/rarest tokens first so mismatches fail on the first check.
+  const sortLongest = (left: string, right: string): number => right.length - left.length;
+  return {
+    identifiers: [...identifiers].sort(sortLongest),
+    strings: [...strings].sort(sortLongest),
+  };
+}
+
+function mayContainBody(text: string, tokens: BodyTokens): boolean {
+  if (!text.includes("\\u") && tokens.identifiers.some((identifier) => !text.includes(identifier))) return false;
+  return text.includes("\\") || tokens.strings.every((value) => text.includes(value));
 }
 
 export default defineRule({
@@ -268,7 +354,7 @@ export default defineRule({
         if (own.length === 0) return;
         const index = declarationIndex(context.cwd);
         for (const declaration of own) {
-          const others = copies(declaration, index);
+          const others = copies(declaration, text, index);
           const other = others.find((item) => item.exported) ?? others[0];
           if (other === undefined) continue;
           context.report({ node: declaration.node, messageId: "duplicateType", data: { name: declaration.name, other: `${relative(context.cwd, other.path)}:${other.line}` } });

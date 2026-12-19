@@ -6,7 +6,7 @@ import type { Context, ESTree } from "../types.js";
 import { parentOf } from "../utils/ast.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 
-import { componentModuleCandidates, findShadcnProject, isWithin, moduleExports, realpathOrOriginal } from "./_shadcn-project.js";
+import { componentModuleCandidates, fileFingerprint, findShadcnProject, isWithin, moduleExports, realpathOrOriginal } from "./_shadcn-project.js";
 import { componentShapeSignatures, shapeTokens } from "./_shadcn-shapes.js";
 
 export function shadcnConsumerUiRoot(context: Context): string | null {
@@ -62,8 +62,11 @@ function signaturesForFile(uiRoot: string, program?: ESTree.Program): ReturnType
 const INLINE_PARENTS: ReadonlySet<string> = new Set(["a", "button", "Button", "label", "p", "span", "strong", "em", "small"]);
 
 export function hasShadcnComponent(uiRoot: string, moduleName: string, exportName: string): boolean {
-  return componentModuleCandidates(uiRoot, moduleName).some((path) =>
-    isWithin(uiRoot, realpathOrOriginal(path)) && moduleExports(path, exportName));
+  return componentModuleCandidates(uiRoot, moduleName).some((path) => {
+    const fingerprint = fileFingerprint(path);
+    return !fingerprint.endsWith(":missing") && !fingerprint.endsWith(":excluded") &&
+      isWithin(uiRoot, realpathOrOriginal(path)) && moduleExports(path, exportName);
+  });
 }
 
 function isSkeleton(classes: ReadonlySet<string>): boolean {

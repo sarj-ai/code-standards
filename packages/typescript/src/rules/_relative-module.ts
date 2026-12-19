@@ -6,7 +6,7 @@ import { dirname, resolve } from "node:path";
 import type { ESTree, Node } from "../types.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isZodModule } from "../utils/zod.js";
-import { fileFingerprint, parsedProjectModule } from "./_shadcn-project.js";
+import { fileFingerprint, parseModuleSource, parsedProjectModule, readSmallRegularFile } from "./_shadcn-project.js";
 
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs"] as const;
 
@@ -30,6 +30,7 @@ export interface RelativeModule {
 }
 
 const modules = new Map<string, { readonly fingerprint: string; readonly module: RelativeModule | null }>();
+const defaultNames = new Map<string, { readonly fingerprint: string; readonly name: string | null }>();
 
 /** The source file a relative specifier names, trying TypeScript sources for `.js` specifiers and `index` files. */
 export function relativeModulePath(fromFile: string, specifier: string): string | null {
@@ -52,6 +53,27 @@ export function relativeModule(path: string): RelativeModule | null {
   const module = program === null ? null : readModule(path, program);
   modules.set(path, { fingerprint, module });
   return module;
+}
+
+/** Fast lookup of a module's named default export without resolving its imports or loading `oxc-parser` unnecessarily. */
+export function relativeModuleDefaultName(path: string): string | null {
+  const fingerprint = fileFingerprint(path);
+  const fullCached = modules.get(path);
+  if (fullCached?.fingerprint === fingerprint) return fullCached.module?.defaultName ?? null;
+  const cached = defaultNames.get(path);
+  if (cached?.fingerprint === fingerprint) return cached.name;
+  const source = readSmallRegularFile(path);
+  let name: string | null = null;
+  if (source !== null && source.includes("default") && (source.includes("function") || source.includes("class"))) {
+    const program = parseModuleSource({ path, source });
+    if (program !== null) {
+      for (const statement of program.body) {
+        if (statement.type === "ExportDefaultDeclaration") name = declaredName(statement.declaration);
+      }
+    }
+  }
+  defaultNames.set(path, { fingerprint, name });
+  return name;
 }
 
 interface MutableModule {

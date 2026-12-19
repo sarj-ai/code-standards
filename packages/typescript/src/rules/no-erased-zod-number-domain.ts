@@ -23,6 +23,8 @@ import { zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.j
 
 const NAME = "no-erased-zod-number-domain";
 const ZOD_IMPORT = /\bfrom\s*["']zod(?:\/[\w-]+)?["']/u;
+const OBJECT_FACTORY_CALL = /\.(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*(?:object|strictObject|looseObject)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*\(/u;
+const EXPORT_CONST_SPLIT = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|'(?:\\[\s\S]|[^'\\\r\n])*'|"(?:\\[\s\S]|[^"\\\r\n])*"|`(?:\\[\s\S]|[^`\\])*`|(\r?\n)(?=export const )/gu;
 const MAX_FILE_BYTES = 8_388_608;
 const MIN_KEYS = 3;
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
@@ -46,8 +48,16 @@ interface GeneratedObject {
   readonly fields: ReadonlyMap<string, Domain | null>;
 }
 
+interface GeneratedSource {
+  readonly path: string;
+  readonly text: string;
+  readonly hasEscapes: boolean;
+  readonly objectChunks: readonly string[];
+  objectsByKey: Map<string, GeneratedObject[]> | null;
+}
+
 interface GeneratedIndex {
-  readonly objectsByKey: ReadonlyMap<string, readonly GeneratedObject[]>;
+  readonly sources: readonly GeneratedSource[];
 }
 
 const indexes = new Map<string, GeneratedIndex>();
@@ -196,51 +206,61 @@ function renameMap(object: ESTree.ObjectExpression): Map<string, string> | null 
   return renames.size === 0 ? null : renames;
 }
 
-const OBJECTS = new Map<string, readonly GeneratedObject[]>();
+const SOURCES = new Map<string, GeneratedSource | null>();
 
-/** Object schemas of one generated Zod module, parsed once per process. */
-function generatedObjects(path: string): readonly GeneratedObject[] {
-  const cached = OBJECTS.get(path);
-  if (cached !== undefined) return cached;
-  const text = readSmallFile(path);
-  const hasObjectFactory = text !== null && (text.includes("object") || text.includes("strictObject") || text.includes("looseObject"));
-  const program = !hasObjectFactory || !ZOD_IMPORT.test(text) ? null : parseModuleSource({ path, source: text });
-  const zod = program === null ? null : zodLocalName(program);
-  const objects = program === null || zod === null ? [] : new GeneratedModule(program, zod).objects();
-  OBJECTS.set(path, objects);
-  return objects;
-}
-
-function zodLocalName(program: ESTree.Program): string | null {
-  for (const statement of program.body) {
-    if (statement.type !== "ImportDeclaration" || statement.importKind === "type" || !isZodModule(statement.source.value)) continue;
-    for (const specifier of statement.specifiers) {
-      if (specifier.type !== "ImportSpecifier" || importSpecifierName(specifier) === "z") return specifier.local.name;
-    }
-  }
-  return null;
-}
-
-/** Generated object schemas of the module's package and its installed dependencies, indexed by field name. */
+/** Generated Zod object sources of the module's package and its installed dependencies. */
 function generatedIndex(filename: string): GeneratedIndex {
   const files = packageGeneratedFiles(filename);
   const key = files.join("\u0000");
   const cached = indexes.get(key);
   if (cached !== undefined) return cached;
-  const objectsByKey = new Map<string, GeneratedObject[]>();
-  for (const object of files.flatMap(generatedObjects)) {
-    for (const field of object.fields.keys()) {
-      let bucket = objectsByKey.get(field);
-      if (bucket === undefined) {
-        bucket = [];
-        objectsByKey.set(field, bucket);
-      }
-      bucket.push(object);
-    }
+  const sources: GeneratedSource[] = [];
+  for (const file of files) {
+    const source = generatedSource(file);
+    if (source !== null) sources.push(source);
   }
-  const index = { objectsByKey };
+  const index: GeneratedIndex = { sources };
   indexes.set(key, index);
   return index;
+}
+
+/** Lightweight text entry for one generated Zod module; full `oxc-parser` AST parse waits until candidate keys match. */
+function generatedSource(path: string): GeneratedSource | null {
+  const cached = SOURCES.get(path);
+  if (cached !== undefined) return cached;
+  const text = readSmallFile(path);
+  let source: GeneratedSource | null = null;
+  if (text !== null && OBJECT_FACTORY_CALL.test(text) && ZOD_IMPORT.test(text)) {
+    const hasEscapes = text.includes("\\u") || text.includes("\\x");
+    const objectChunks = hasEscapes ? [text] : objectStatementChunks(text);
+    if (objectChunks.length > 0) {
+      source = { path, text, hasEscapes, objectChunks, objectsByKey: null };
+    }
+  }
+  SOURCES.set(path, source);
+  return source;
+}
+
+/**
+ * Split a generated module at top-level `export const ` boundaries (outside comments, strings,
+ * and template literals) and retain only chunks that contain an object factory call.
+ * Conservative on interpolated template literals: falls back to `[text]`.
+ */
+function objectStatementChunks(text: string): readonly string[] {
+  const chunks: string[] = [];
+  let start = 0;
+  for (const match of text.matchAll(EXPORT_CONST_SPLIT)) {
+    if (match[1] !== undefined) {
+      const chunk = text.slice(start, match.index);
+      if (OBJECT_FACTORY_CALL.test(chunk)) chunks.push(chunk);
+      start = match.index + match[1].length;
+    } else if (match[0].startsWith("`") && match[0].includes("${")) {
+      return [text];
+    }
+  }
+  const tail = text.slice(start);
+  if (OBJECT_FACTORY_CALL.test(tail)) chunks.push(tail);
+  return chunks;
 }
 
 function readSmallFile(path: string): string | null {
@@ -255,7 +275,49 @@ function readSmallFile(path: string): string | null {
 function matchingObjects(index: GeneratedIndex, keys: readonly string[]): readonly GeneratedObject[] {
   const [first, ...rest] = keys;
   if (first === undefined) return [];
-  return (index.objectsByKey.get(first) ?? []).filter((object) => rest.every((key) => object.fields.has(key)));
+  const matches: GeneratedObject[] = [];
+  for (const source of index.sources) {
+    if (source.objectsByKey === null && !source.hasEscapes &&
+      !source.objectChunks.some((chunk) => keys.every((key) => chunk.includes(key)))) {
+      continue;
+    }
+    const candidates = sourceObjectsByKey(source).get(first);
+    if (candidates === undefined) continue;
+    for (const object of candidates) {
+      if (rest.every((key) => object.fields.has(key))) matches.push(object);
+    }
+  }
+  return matches;
+}
+
+function sourceObjectsByKey(source: GeneratedSource): ReadonlyMap<string, readonly GeneratedObject[]> {
+  if (source.objectsByKey !== null) return source.objectsByKey;
+  const program = parseModuleSource({ path: source.path, source: source.text });
+  const zod = program === null ? null : zodLocalName(program);
+  const objects = program === null || zod === null ? [] : new GeneratedModule(program, zod).objects();
+  const objectsByKey = new Map<string, GeneratedObject[]>();
+  for (const object of objects) {
+    for (const field of object.fields.keys()) {
+      let bucket = objectsByKey.get(field);
+      if (bucket === undefined) {
+        bucket = [];
+        objectsByKey.set(field, bucket);
+      }
+      bucket.push(object);
+    }
+  }
+  source.objectsByKey = objectsByKey;
+  return objectsByKey;
+}
+
+function zodLocalName(program: ESTree.Program): string | null {
+  for (const statement of program.body) {
+    if (statement.type !== "ImportDeclaration" || statement.importKind === "type" || !isZodModule(statement.source.value)) continue;
+    for (const specifier of statement.specifiers) {
+      if (specifier.type !== "ImportSpecifier" || importSpecifierName(specifier) === "z") return specifier.local.name;
+    }
+  }
+  return null;
 }
 
 /** What every matching generated object declares for `key`. */
@@ -322,7 +384,7 @@ export default defineRule({
         }
         if (numericFields.length === 0) return;
         index ??= generatedIndex(context.filename);
-        if (index.objectsByKey.size === 0) return;
+        if (index.sources.length === 0) return;
         const objects = matchingObjects(index, fields.map((field) => field.name));
         if (objects.length === 0) return;
         const schema = objects.map((object) => object.name).sort()[0] ?? "";

@@ -46,7 +46,7 @@ function generatedEnums(file: string): ReadonlyMap<string, string> {
   try {
     if (statSync(file).size <= MAX_GENERATED_BYTES) {
       const text = readFileSync(file, "utf8");
-      if (text.includes("|") && (text.includes("'") || text.includes('"'))) {
+      if (mayContainGeneratedEnum(text)) {
         for (const match of text.matchAll(GENERATED_ENUM)) {
           const members = [...(match[3] ?? "").matchAll(/['"]([^'"]+)['"]/gu)].map((member) => member[1] ?? "");
           const name = match[1] ?? match[2] ?? "";
@@ -61,13 +61,9 @@ function generatedEnums(file: string): ReadonlyMap<string, string> {
   return enums;
 }
 
-function generatedFilesUnder(directory: string, depth: number): string[] {
-  if (!existsSync(directory)) return [];
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isFile() && GENERATED_FILE.test(entry.name)) return [path];
-    return depth > 0 && entry.isDirectory() && entry.name !== "node_modules" && !entry.name.startsWith(".") ? generatedFilesUnder(path, depth - 1) : [];
-  });
+function mayContainGeneratedEnum(text: string): boolean {
+  return (text.includes(" | ") || text.includes("''") || text.includes('""') || text.includes("'\"") || text.includes("\"'")) &&
+    (text.includes("export type ") || text.includes(":"));
 }
 
 const PACKAGE_FILES = new Map<string, readonly string[]>();
@@ -81,14 +77,18 @@ export function packageGeneratedFiles(filename: string): readonly string[] {
   }
   const cached = PACKAGE_FILES.get(root);
   if (cached !== undefined) return cached;
-  const files = generatedFilesUnder(join(root, "src"), 4);
+  const files: string[] = [];
+  collectGeneratedFilesUnder(join(root, "src"), 4, files);
   try {
     const manifest: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     const dependencies = typeof manifest === "object" && manifest !== null && "dependencies" in manifest &&
       typeof manifest.dependencies === "object" && manifest.dependencies !== null ? Object.keys(manifest.dependencies) : [];
-    for (const name of dependencies) {
-      const installed = installedPackage(root, name);
-      if (installed !== null) files.push(...generatedFilesUnder(join(installed, "src"), 3));
+    if (dependencies.length > 0) {
+      const nodeModulesDirs = ancestorNodeModules(root);
+      for (const name of dependencies) {
+        const installed = installedPackageWithSrc(nodeModulesDirs, name);
+        if (installed !== null) collectGeneratedFilesUnder(join(installed, "src"), 3, files);
+      }
     }
   } catch {
     // An unreadable manifest adds no dependency files.
@@ -97,12 +97,40 @@ export function packageGeneratedFiles(filename: string): readonly string[] {
   return files;
 }
 
-function installedPackage(from: string, name: string): string | null {
-  for (let directory = from; ; directory = dirname(directory)) {
-    const installed = join(directory, "node_modules", name);
-    if (existsSync(join(installed, "package.json"))) return realpathSync(installed);
-    if (dirname(directory) === directory) return null;
+function collectGeneratedFilesUnder(directory: string, depth: number, out: string[]): void {
+  let entries;
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return;
   }
+  for (const entry of entries) {
+    const path = join(directory, entry.name);
+    if (entry.isFile()) {
+      if (GENERATED_FILE.test(entry.name)) out.push(path);
+    } else if (depth > 0 && entry.isDirectory() && entry.name !== "node_modules" && !entry.name.startsWith(".")) {
+      collectGeneratedFilesUnder(path, depth - 1, out);
+    }
+  }
+}
+
+function ancestorNodeModules(from: string): string[] {
+  const dirs: string[] = [];
+  for (let directory = from; ; directory = dirname(directory)) {
+    const candidate = join(directory, "node_modules");
+    if (existsSync(candidate)) dirs.push(candidate);
+    if (dirname(directory) === directory) break;
+  }
+  return dirs;
+}
+
+function installedPackageWithSrc(nodeModulesDirs: readonly string[], name: string): string | null {
+  for (const nodeModules of nodeModulesDirs) {
+    const installed = join(nodeModules, name);
+    if (!existsSync(join(installed, "package.json"))) continue;
+    return existsSync(join(installed, "src")) ? realpathSync(installed) : null;
+  }
+  return null;
 }
 
 function stringMembers(elements: readonly (Node | null)[]): string[] | null {

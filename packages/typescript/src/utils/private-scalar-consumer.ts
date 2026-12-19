@@ -51,6 +51,64 @@ export function optionalMember(ast: NativeAst, member: TsAstNode): boolean {
   return (member as { readonly postfixToken?: TsAstNode }).postfixToken?.kind === ast.SyntaxKind.QuestionToken;
 }
 
+const ESTREE_PRIMITIVE_KEYWORDS: ReadonlySet<string> = new Set([
+  "TSStringKeyword",
+  "TSNumberKeyword",
+  "TSBooleanKeyword",
+  "TSBigIntKeyword",
+]);
+
+/** Pure ESTree equivalent of `primitiveKeyword`: broad scalar keyword without wrappers. */
+export function estreePrimitiveKeyword(node: Node | undefined): boolean {
+  return node !== undefined && ESTREE_PRIMITIVE_KEYWORDS.has(node.type);
+}
+
+/** Pure ESTree equivalent of `nullishPrimitiveUnion`: a 2-member union of primitive keyword and null/undefined. */
+export function estreeNullishPrimitiveUnion(node: Node | undefined): boolean {
+  if (node?.type !== "TSUnionType" || node.types.length !== 2) return false;
+  return node.types.some(estreePrimitiveKeyword) &&
+    node.types.some((part) => part.type === "TSUndefinedKeyword" || part.type === "TSNullKeyword");
+}
+
+/**
+ * Sound pure-ESTree pre-check matching `privateScalarConsumer`'s syntactic requirements
+ * (top-level private binding, direct calls, primitive return type, strict parameter shape)
+ * so rules skip `tsrs.run()` and avoid opening a TypeScript project for non-qualifying functions.
+ */
+export function canBePrivateScalarConsumer(
+  node: ScalarConsumerNode,
+  sourceCode: SourceCode,
+  auxiliaryScalars = false,
+): boolean {
+  if (
+    (node.type !== "FunctionDeclaration" && node.type !== "ArrowFunctionExpression") ||
+    !node.body || node.generator || node.async || (node.typeParameters?.params.length ?? 0) > 0 ||
+    (node.type === "FunctionDeclaration" && node.declare === true) ||
+    !estreePrimitiveKeyword(node.returnType?.typeAnnotation)
+  ) return false;
+
+  const selected = consumerAnnotation(node, auxiliaryScalars);
+  if (
+    selected === undefined ||
+    (!auxiliaryScalars && node.params.length !== 1) ||
+    !node.params.every((parameter) => isValidConsumerParameter(parameter, selected))
+  ) return false;
+
+  const binding = callableBinding(node, sourceCode);
+  return binding !== undefined && binding.defs.length === 1 && directCalls(binding, node.params.length);
+}
+
+function isValidConsumerParameter(parameter: Node, selected: Node): boolean {
+  if (
+    (parameter.type !== "Identifier" && parameter.type !== "ObjectPattern") ||
+    (parameter as { optional?: boolean }).optional === true ||
+    (parameter.type === "Identifier" && parameter.name === "this")
+  ) return false;
+  const annotation = annotationOf(parameter);
+  return annotation !== undefined &&
+    (annotation === selected || (parameter.type === "Identifier" && estreePrimitiveKeyword(annotation)));
+}
+
 export function consumerAnnotation(node: ScalarConsumerNode, auxiliaryScalars = false): Node | undefined {
   const [parameter, extraParameter] = node.params;
   if (parameter === undefined || extraParameter !== undefined) {

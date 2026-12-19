@@ -8,7 +8,7 @@
  * branded string, so its output is a union rather than plain `string` and is not reported.
  */
 
-import type { Symbol as TsSymbol, Type, UnionType } from "tsrs/sync";
+import type { Symbol as TsSymbol, Type } from "tsrs/sync";
 
 import { defineRule } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
@@ -16,8 +16,22 @@ import { type NativeTypes, nativeTypes, type TsNode } from "../utils/checked-nat
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
+import {
+  cachedUnionMembers,
+  ensureIsArray,
+  ensureNumberIndexTypes,
+  ensureProperties,
+  ensurePropertyLookups,
+  ensureSymbolTypes,
+  ensureUnions,
+  ensureZodContracts,
+  getTypesAtLocations,
+  type PairEdge,
+  type ZodTypeCache,
+  zodTypeCache,
+} from "./_zod-tsrs-cache.js";
 import type { Candidate } from "./no-zod-parse-typed-object.js";
-import { type TsrsRequest, type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "no-erased-zod-literal-union";
 const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
@@ -47,85 +61,68 @@ interface ObjectPair {
   readonly target: Type;
 }
 
-interface PropertyLookup {
-  readonly item: FrontierItem;
-  readonly origin: Type;
-  readonly property: TsSymbol;
-  readonly propIndex: number;
-}
-
 interface OrderedErasure {
   readonly order: readonly number[];
   readonly erasure: Erasure;
 }
 
 function resolve(native: NativeTypes, candidates: readonly Candidate[]): Erasure[] {
-  let frontier = initialFrontier(native, candidates);
+  const cache = zodTypeCache(native.file);
+  let frontier = initialFrontier(native, cache, candidates);
   if (frontier.length === 0) return [];
-  const unionCache = new Map<number, readonly Type[]>();
   const rawErasures: OrderedErasure[] = [];
   for (let depth = 0; depth <= MAX_DEPTH && frontier.length > 0; depth += 1) {
-    ensureUnions(native, unionCache, frontier.flatMap((item) => [item.from, item.to]));
-    const objectPairs = collectObjectPairs(native, unionCache, frontier, depth, rawErasures);
+    ensureUnions(native, cache, frontier.flatMap((item) => [item.from, item.to]));
+    const objectPairs = collectObjectPairs(native, cache, frontier, depth, rawErasures);
     if (objectPairs.length === 0) break;
-    frontier = expandObjectPairs(native, objectPairs);
+    frontier = expandObjectPairs(native, cache, objectPairs);
   }
   rawErasures.sort(compareOrder);
   return rawErasures.map(({ erasure }) => erasure);
 }
 
-function initialFrontier(native: NativeTypes, candidates: readonly Candidate[]): FrontierItem[] {
-  const { checker, file } = native;
+function initialFrontier(native: NativeTypes, cache: ZodTypeCache, candidates: readonly Candidate[]): FrontierItem[] {
+  const flags = native.sync.TypeFlags;
   const located = candidates.flatMap((candidate) => {
     const value = native.outerNode(unwrapExpression(candidate.argument));
     const receiver = native.outerNode(candidate.callee.object);
     return value === undefined || receiver === undefined ? [] : [{ candidate, value, receiver }];
   });
   if (located.length === 0) return [];
-  const schemas = checker.getTypeAtLocation(located.map(({ receiver }) => receiver));
-  const internalsList = file.batch(schemas.map((schema) => schema.getProperty.gen("_zod")));
-  const withZod = located.flatMap((entry, i) => {
-    const internals = internalsList[i];
-    return internals === undefined ? [] : [{ ...entry, internals }];
-  });
-  if (withZod.length === 0) return [];
-  const zodObjects = file.batch(withZod.map(({ internals, receiver }) => checker.getTypeOfSymbolAtLocation.gen(internals, receiver)));
-  const outputSyms = file.batch(zodObjects.map((zodObject) => zodObject.getProperty.gen("output")));
-  const withOutput = withZod.flatMap((entry, i) => {
-    const outputSym = outputSyms[i];
-    return outputSym === undefined ? [] : [{ ...entry, outputSym }];
-  });
-  if (withOutput.length === 0) return [];
-  const outputs = file.batch(withOutput.map(({ outputSym, receiver }) => checker.getTypeOfSymbolAtLocation.gen(outputSym, receiver)));
-  const sources = checker.getTypeAtLocation(withOutput.map(({ value }) => value));
-  return withOutput.flatMap(({ candidate, receiver }, i) => {
-    const source = sources[i];
-    const output = outputs[i];
-    return source === undefined || output === undefined
-      ? []
-      : [{ idx: i, candidate, location: receiver, from: source, to: output, path: "", order: [i] }];
-  });
-}
 
-function ensureUnions(native: NativeTypes, unionCache: Map<number, readonly Type[]>, types: readonly Type[]): void {
-  const missing: UnionType[] = [];
-  const seen = new Set<number>();
-  for (const type of types) {
-    if (type.isUnionType() && !unionCache.has(type.id) && !seen.has(type.id)) {
-      seen.add(type.id);
-      missing.push(type);
-    }
-  }
-  if (missing.length === 0) return;
-  const memberLists = native.file.batch(missing.map((type) => type.getTypes.gen() as TsrsRequest<readonly Type[] | undefined>));
-  missing.forEach((type, i) => {
-    unionCache.set(type.id, memberLists[i] ?? []);
+  // At depth 0 (empty path), only a non-nullish Object argument can descend into object/array properties.
+  // Checking argument types first skips all schema._zod.output IPC queries for unknown/any/primitive inputs.
+  const sources = getTypesAtLocations(native, cache, located.map(({ value }) => value));
+  ensureUnions(native, cache, sources);
+  const withObjectSource = located.flatMap((entry, i) => {
+    const source = sources[i];
+    if (source === undefined) return [];
+    const origin = presentType(native, cache, source);
+    return origin !== undefined && (origin.flags & flags.Object) !== 0 ? [{ ...entry, source }] : [];
   });
+  if (withObjectSource.length === 0) return [];
+
+  const schemas = getTypesAtLocations(native, cache, withObjectSource.map(({ receiver }) => receiver));
+  const withSchema = withObjectSource.flatMap((entry, i) => {
+    const schema = schemas[i];
+    return schema === undefined ? [] : [{ ...entry, schema }];
+  });
+  if (withSchema.length === 0) return [];
+
+  ensureZodContracts(native, cache, withSchema.map(({ schema, receiver }) => ({ schema, location: receiver })));
+  const frontier: FrontierItem[] = [];
+  withSchema.forEach(({ candidate, receiver, source, schema }, i) => {
+    const output = cache.zodContracts.get(schema.id)?.v4Output;
+    if (output !== undefined && source.id !== output.id) {
+      frontier.push({ idx: i, candidate, location: receiver, from: source, to: output, path: "", order: [i] });
+    }
+  });
+  return frontier;
 }
 
 function collectObjectPairs(
   native: NativeTypes,
-  unionCache: ReadonlyMap<number, readonly Type[]>,
+  cache: ZodTypeCache,
   frontier: readonly FrontierItem[],
   depth: number,
   rawErasures: OrderedErasure[],
@@ -133,10 +130,11 @@ function collectObjectPairs(
   const flags = native.sync.TypeFlags;
   const objectPairs: ObjectPair[] = [];
   for (const item of frontier) {
-    const target = presentType(native, unionCache, item.to);
+    if (item.from.id === item.to.id) continue;
+    const target = presentType(native, cache, item.to);
     if (target === undefined) continue;
     if (target.flags === flags.String) {
-      const domain = closedDomain(native, unionCache, item.from);
+      const domain = closedDomain(native, cache, item.from);
       if (domain !== null && item.path !== "") {
         rawErasures.push({
           order: item.order,
@@ -146,110 +144,165 @@ function collectObjectPairs(
       continue;
     }
     if (depth === MAX_DEPTH) continue;
-    const origin = presentType(native, unionCache, item.from);
-    if (origin !== undefined && (origin.flags & flags.Object) !== 0 && (target.flags & flags.Object) !== 0) {
+    const origin = presentType(native, cache, item.from);
+    if (origin !== undefined && origin.id !== target.id && (origin.flags & flags.Object) !== 0 && (target.flags & flags.Object) !== 0) {
       objectPairs.push({ item, origin, target });
     }
   }
   return objectPairs;
 }
 
-function presentType(native: NativeTypes, unionCache: ReadonlyMap<number, readonly Type[]>, type: Type): Type | undefined {
-  const members = presentMembers(native, unionCache, type);
+function presentType(native: NativeTypes, cache: ZodTypeCache, type: Type): Type | undefined {
+  const members = presentMembers(native, cache, type);
   return members.length === 1 ? members[0] : undefined;
 }
 
-function closedDomain(native: NativeTypes, unionCache: ReadonlyMap<number, readonly Type[]>, type: Type): readonly string[] | null {
-  const members = presentMembers(native, unionCache, type);
+function closedDomain(native: NativeTypes, cache: ZodTypeCache, type: Type): readonly string[] | null {
+  const members = presentMembers(native, cache, type);
   if (members.length < 2 || !members.every((member) => member.isStringLiteralType())) return null;
   return members.map((member) => String(member.value)).toSorted();
 }
 
-function presentMembers(native: NativeTypes, unionCache: ReadonlyMap<number, readonly Type[]>, type: Type): readonly Type[] {
+function presentMembers(native: NativeTypes, cache: ZodTypeCache, type: Type): readonly Type[] {
   const flags = native.sync.TypeFlags;
-  const members = type.isUnionType() ? (unionCache.get(type.id) ?? []) : [type];
+  const members = cachedUnionMembers(cache, type);
   return members.filter((member) => (member.flags & (flags.Null | flags.Undefined)) === 0);
 }
 
-function expandObjectPairs(native: NativeTypes, objectPairs: readonly ObjectPair[]): FrontierItem[] {
-  const { checker, file, sync } = native;
-  const infoResults = file.batch<[boolean, boolean, readonly TsSymbol[]]>(objectPairs.map(({ origin, target }) =>
-    sync.all(checker.isArrayType.gen(target), checker.isArrayType.gen(origin), target.getProperties.gen()) as TsrsRequest<[boolean, boolean, readonly TsSymbol[]]>,
-  ));
-  const arrayPairs: ObjectPair[] = [];
-  const propLookups: PropertyLookup[] = [];
-  objectPairs.forEach((pair, i) => {
-    const info = infoResults[i];
-    if (info === undefined) return;
-    const [isTargetArray, isOriginArray, properties] = info;
-    if (isTargetArray) {
-      if (isOriginArray) arrayPairs.push(pair);
-      return;
+function expandObjectPairs(
+  native: NativeTypes,
+  cache: ZodTypeCache,
+  objectPairs: readonly ObjectPair[],
+): FrontierItem[] {
+  const missingPairs = new Map<string, { readonly origin: Type; readonly target: Type; readonly location: TsNode }>();
+  for (const pair of objectPairs) {
+    const key = `${String(pair.origin.id)}:${String(pair.target.id)}`;
+    if (!cache.pairEdges.has(key) && !missingPairs.has(key)) {
+      missingPairs.set(key, { origin: pair.origin, target: pair.target, location: pair.item.location });
     }
-    if (properties.length === 0 || properties.length > MAX_PROPERTIES) return;
-    properties.forEach((property, propIndex) => {
-      propLookups.push({ item: pair.item, origin: pair.origin, property, propIndex });
-    });
-  });
-  return [...expandArrayPairs(native, arrayPairs), ...expandPropertyLookups(native, propLookups)];
-}
+  }
+  if (missingPairs.size > 0) populatePairEdges(native, cache, missingPairs);
 
-function expandArrayPairs(native: NativeTypes, arrayPairs: readonly ObjectPair[]): FrontierItem[] {
-  if (arrayPairs.length === 0) return [];
-  type NumberIndexType = Type & { readonly getNumberIndexType: { gen(): TsrsRequest<Type | undefined> } };
-  const elemTypes = native.file.batch(arrayPairs.flatMap(({ origin, target }) => [
-    (origin as NumberIndexType).getNumberIndexType.gen(),
-    (target as NumberIndexType).getNumberIndexType.gen(),
-  ]));
   const next: FrontierItem[] = [];
-  arrayPairs.forEach((pair, i) => {
-    const sourceElement = elemTypes[2 * i];
-    const targetElement = elemTypes[2 * i + 1];
-    if (sourceElement !== undefined && targetElement !== undefined) {
+  for (const pair of objectPairs) {
+    const edges = cache.pairEdges.get(`${String(pair.origin.id)}:${String(pair.target.id)}`) ?? [];
+    for (const edge of edges) {
       next.push({
         idx: pair.item.idx,
         candidate: pair.item.candidate,
         location: pair.item.location,
-        from: sourceElement,
-        to: targetElement,
-        path: `${pair.item.path}[]`,
-        order: [...pair.item.order, 0],
+        from: edge.from,
+        to: edge.to,
+        path: edge.isArray ? `${pair.item.path}[]` : pair.item.path === "" ? edge.name : `${pair.item.path}.${edge.name}`,
+        order: [...pair.item.order, edge.propIndex],
       });
     }
-  });
+  }
   return next;
 }
 
-function expandPropertyLookups(native: NativeTypes, propLookups: readonly PropertyLookup[]): FrontierItem[] {
-  if (propLookups.length === 0) return [];
-  const { checker, file } = native;
-  const counterparts = file.batch(propLookups.map(({ origin, property }) => origin.getProperty.gen(property.name)));
-  const matched = propLookups.flatMap((lookup, i) => {
-    const counterpart = counterparts[i];
-    return counterpart === undefined ? [] : [{ ...lookup, counterpart }];
-  });
-  if (matched.length === 0) return [];
-  const propTypes = file.batch(matched.flatMap(({ item, counterpart, property }) => [
-    checker.getTypeOfSymbolAtLocation.gen(counterpart, item.location),
-    checker.getTypeOfSymbolAtLocation.gen(property, item.location),
-  ]));
-  const next: FrontierItem[] = [];
-  matched.forEach((entry, i) => {
-    const fromType = propTypes[2 * i];
-    const toType = propTypes[2 * i + 1];
-    if (fromType !== undefined && toType !== undefined) {
-      next.push({
-        idx: entry.item.idx,
-        candidate: entry.item.candidate,
-        location: entry.item.location,
-        from: fromType,
-        to: toType,
-        path: entry.item.path === "" ? entry.property.name : `${entry.item.path}.${entry.property.name}`,
-        order: [...entry.item.order, entry.propIndex],
-      });
+interface MissingPairEntry {
+  readonly key: string;
+  readonly origin: Type;
+  readonly target: Type;
+  readonly location: TsNode;
+}
+
+function populatePairEdges(
+  native: NativeTypes,
+  cache: ZodTypeCache,
+  missingPairs: ReadonlyMap<string, { readonly origin: Type; readonly target: Type; readonly location: TsNode }>,
+): void {
+  const allTypes: Type[] = [];
+  for (const { origin, target } of missingPairs.values()) allTypes.push(origin, target);
+  ensureIsArray(native, cache, allTypes);
+
+  const arrayEntries: MissingPairEntry[] = [];
+  const nonArrayPairs: MissingPairEntry[] = [];
+  for (const [key, entry] of missingPairs) {
+    const isTargetArray = cache.isArray.get(entry.target.id) === true;
+    if (isTargetArray) {
+      if (cache.isArray.get(entry.origin.id) === true) arrayEntries.push({ key, ...entry });
+      else cache.pairEdges.set(key, []);
+    } else {
+      nonArrayPairs.push({ key, ...entry });
+    }
+  }
+
+  if (arrayEntries.length > 0) populateArrayPairEdges(native, cache, arrayEntries);
+  if (nonArrayPairs.length > 0) populatePropertyPairEdges(native, cache, nonArrayPairs);
+}
+
+function populateArrayPairEdges(
+  native: NativeTypes,
+  cache: ZodTypeCache,
+  arrayEntries: readonly MissingPairEntry[],
+): void {
+  ensureNumberIndexTypes(native, cache, arrayEntries.flatMap(({ origin, target }) => [origin, target]));
+  for (const { key, origin, target } of arrayEntries) {
+    const sourceElement = cache.numberIndexTypes.get(origin.id);
+    const targetElement = cache.numberIndexTypes.get(target.id);
+    cache.pairEdges.set(
+      key,
+      sourceElement !== undefined && targetElement !== undefined && sourceElement.id !== targetElement.id
+        ? [{ isArray: true, name: "", from: sourceElement, to: targetElement, propIndex: 0 }]
+        : [],
+    );
+  }
+}
+
+function populatePropertyPairEdges(
+  native: NativeTypes,
+  cache: ZodTypeCache,
+  nonArrayPairs: readonly MissingPairEntry[],
+): void {
+  ensureProperties(native, cache, nonArrayPairs.map(({ target }) => target));
+  const propEntries: { readonly key: string; readonly origin: Type; readonly location: TsNode; readonly properties: readonly TsSymbol[] }[] = [];
+  for (const { key, origin, target, location } of nonArrayPairs) {
+    const properties = cache.properties.get(target.id) ?? [];
+    if (properties.length === 0 || properties.length > MAX_PROPERTIES) {
+      cache.pairEdges.set(key, []);
+    } else {
+      propEntries.push({ key, origin, location, properties });
+    }
+  }
+  if (propEntries.length === 0) return;
+
+  ensurePropertyLookups(
+    native,
+    cache,
+    propEntries.flatMap(({ origin, properties }) => properties.map((property) => ({ type: origin, name: property.name }))),
+  );
+  ensureSymbolTypes(
+    native,
+    cache,
+    propEntries.flatMap(({ origin, location, properties }) =>
+      properties.flatMap((property) => {
+        const counterpart = cache.propertyLookups.get(`${String(origin.id)}\u0000${property.name}`);
+        return counterpart !== undefined && counterpart.id !== property.id
+          ? [{ symbol: counterpart, location }, { symbol: property, location }]
+          : [];
+      }),
+    ),
+  );
+
+  for (const { key, origin, properties } of propEntries) {
+    cache.pairEdges.set(key, buildPropertyEdges(cache, origin, properties));
+  }
+}
+
+function buildPropertyEdges(cache: ZodTypeCache, origin: Type, properties: readonly TsSymbol[]): PairEdge[] {
+  const edges: PairEdge[] = [];
+  properties.forEach((property, propIndex) => {
+    const counterpart = cache.propertyLookups.get(`${String(origin.id)}\u0000${property.name}`);
+    if (counterpart === undefined || counterpart.id === property.id) return;
+    const fromType = cache.symbolTypes.get(counterpart.id);
+    const toType = cache.symbolTypes.get(property.id);
+    if (fromType !== undefined && toType !== undefined && fromType.id !== toType.id) {
+      edges.push({ isArray: false, name: property.name, from: fromType, to: toType, propIndex });
     }
   });
-  return next;
+  return edges;
 }
 
 function compareOrder(left: OrderedErasure, right: OrderedErasure): number {

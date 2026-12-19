@@ -19,7 +19,7 @@ import { findVariable } from "../utils/static-string.js";
 import { findTypeBinding } from "../utils/type-binding.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 import { isFrameworkEntrypoint } from "./_is-framework-entrypoint.js";
-import { relativeModule, relativeModulePath } from "./_relative-module.js";
+import { relativeModuleDefaultName, relativeModulePath } from "./_relative-module.js";
 
 const NAME = "no-renamed-default-import";
 const VALID_IDENTIFIER_RE = /^[$_\p{ID_Start}][$\u200c\u200d\p{ID_Continue}]*$/u;
@@ -498,14 +498,16 @@ export default defineRule({
       before() {
         hazards = null;
         claimedTargets.clear();
-        return !isGeneratedFile(context, context.sourceCode.text);
+        const text = context.sourceCode.text;
+        return text.includes("import") && !isGeneratedFile(context, text);
       },
       ImportDefaultSpecifier(node) {
         const declaration = node.parent;
         if (declaration.type !== "ImportDeclaration" || declaration.importKind === "type") return;
         const path = relativeModulePath(context.filename, declaration.source.value);
-        const declared = path === null ? null : relativeModule(path)?.defaultName ?? null;
-        if (path === null || declared === null || declared === node.local.name || isFrameworkEntrypoint(path, "default")) return;
+        if (path === null || isFrameworkEntrypoint(path, "default")) return;
+        const declared = relativeModuleDefaultName(path);
+        if (declared === null || declared === node.local.name) return;
 
         hazards ??= collectFileHazards(context.sourceCode);
         const fix = buildSafeFix(node, declaration, declared, context.sourceCode, hazards, claimedTargets);
