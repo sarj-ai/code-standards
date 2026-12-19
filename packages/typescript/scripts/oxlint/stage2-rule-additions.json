@@ -603,7 +603,7 @@
       "level": "warn"
     },
     "@sarj/no-barrel-icon-import": {
-      "level": "warn",
+      "level": "error",
       "note": "Ban wildcard namespace imports from icon libraries to preserve tree-shaking."
     },
     "@sarj/no-browser-blocking-dialogs": {
@@ -611,7 +611,7 @@
       "note": "Ban blocking window.alert/confirm/prompt dialogs in favor of accessible AlertDialog primitives."
     },
     "@sarj/no-react-fc": {
-      "level": "warn",
+      "level": "error",
       "note": "Ban legacy React.FC/FunctionComponent annotations in favor of typed props parameters."
     },
     "@sarj/no-zustand-unselected-store": {
@@ -900,7 +900,7 @@
       "note": "Disallow unscaled arbitrary bracket Tailwind utility values outside design tokens."
     },
     "@sarj/no-bloated-classname": {
-      "level": "warn",
+      "level": "error",
       "note": "Warn when a single className string grows overly long or dense outside design-system primitives."
     },
     "@sarj/no-magic-z-index": {
@@ -912,7 +912,7 @@
       "note": "Disallow duplicate or mutually conflicting Tailwind utility classes on the same variant."
     },
     "@sarj/no-space-between-utilities": {
-      "level": "warn",
+      "level": "error",
       "note": "Prefer flex/grid gap utilities over legacy space-x-* and space-y-* margin utilities."
     },
     "@sarj/no-static-inline-style": {
@@ -920,7 +920,7 @@
       "note": "Disallow JSX style objects containing only static literal values."
     },
     "@sarj/no-tailwind-important": {
-      "level": "warn",
+      "level": "error",
       "note": "Disallow Tailwind important modifiers (!utility and utility!) overriding design-system primitives."
     },
     "@sarj/no-zod-empty-string-default": {
@@ -986,7 +986,7 @@
       "note": "Avoid transition-all in Tailwind classes; transition specific properties instead."
     },
     "@sarj/no-outline-none-without-focus-visible": {
-      "level": "warn",
+      "level": "error",
       "note": "Pair outline-none/outline-0 with a visible focus-visible indicator."
     },
     "jsx-a11y/click-events-have-key-events": {

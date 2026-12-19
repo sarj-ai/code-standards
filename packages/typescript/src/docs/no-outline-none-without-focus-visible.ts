@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_OUTLINE_NONE_WITHOUT_FOCUS_VISIBLE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Pair outline-none or outline-0 with a visible focus-visible indicator.",
   rationale:
     "Removing the browser focus outline without providing an explicit focus-visible replacement leaves keyboard users unable to tell which control has focus.",

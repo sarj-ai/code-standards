@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_BARREL_ICON_IMPORT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Disallow wildcard namespace imports from icon libraries.",
   rationale:
     "Namespace wildcard imports such as `import * as Icons from 'lucide-react'` prevent bundlers from tree-shaking unused icons, pulling thousands of SVG components into client JavaScript bundles. In a `\"use client\"` module, `Object.entries(await import(...))` of an icon library also compiles the whole library into the server bundle, even when only an event handler calls it.",

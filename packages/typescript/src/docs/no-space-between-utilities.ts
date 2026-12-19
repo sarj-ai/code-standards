@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_SPACE_BETWEEN_UTILITIES_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: false,
   autofix: "suggestion",
   summary: "Disallow legacy `space-y-*` and `space-x-*` margin child-combinator utilities in favor of flex or grid `gap-*`.",

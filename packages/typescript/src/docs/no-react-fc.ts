@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_REACT_FC_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Disallow legacy React.FC and React.FunctionComponent type annotations on components.",
   rationale:
     "`React.FC` and `React.FunctionComponent` are verbose React 17/18 idioms that break generic function components, obscure return types, and add no safety over typing the props parameter directly.",

@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_BLOATED_CLASSNAME_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: false,
   summary: "Disallow overly complex inline className strings outside design-system primitives and variant definitions.",
   rationale: "Utility soups spanning dozens of classes hide visual intent, duplicate styling across screens, and resist consistent refactoring.",

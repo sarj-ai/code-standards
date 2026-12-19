@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_TAILWIND_IMPORTANT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: false,
   summary: "Disallow Tailwind important modifiers (`!utility` and `utility!`) that override design-system primitives.",
   rationale: "Important overrides fight shared component variants and create brittle specificity wars across layouts.",
