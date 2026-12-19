@@ -1029,6 +1029,26 @@
     },
     "@sarj/no-static-heavy-client-import": {
       "level": "error"
+    },
+    "zod/no-duplicate-union-members": {
+      "level": "error",
+      "note": "Disallows duplicate members in z.union(), z.discriminatedUnion(), z.enum(), and z.literal() (safe autofix)."
+    },
+    "zod/no-empty-custom-schema": {
+      "level": "error",
+      "note": "Disallows z.custom() without a type guard or refinement predicate, which silently accepts any value."
+    },
+    "zod/no-number-schema-with-finite": {
+      "level": "error",
+      "note": "Disallows redundant Zod 3 z.number().finite(); Zod 4 number schemas reject infinite values by default (safe autofix)."
+    },
+    "zod/prefer-trim-before-string-length-checks": {
+      "level": "error",
+      "note": "Requires .trim() before .min()/.max()/.length() string checks so whitespace-only inputs cannot bypass length bounds (safe autofix)."
+    },
+    "zod/require-brand-type-parameter": {
+      "level": "error",
+      "note": "Requires an explicit nominal brand type parameter on .brand<\"...\">() calls."
     }
   },
   "later": {}
