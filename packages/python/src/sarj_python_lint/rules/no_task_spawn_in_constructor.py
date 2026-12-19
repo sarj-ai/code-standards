@@ -66,7 +66,7 @@ class NoTaskSpawnInConstructor(Rule):
     id = "no-task-spawn-in-constructor"
     code = "SARJ650"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Do not spawn an unowned background task from a constructor.",
         rationale=(
             "A task created in a constructor or init function starts before the caller can finish building the "
@@ -129,7 +129,7 @@ class NoTaskSpawnInConstructor(Rule):
                 col=call.col_offset + 1,
                 code=self.code,
                 message=_MESSAGE,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for call in context.nodes(ast.Call)
             if _owner_name(call, context) in _CONSTRUCTORS
