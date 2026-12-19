@@ -6364,6 +6364,18 @@
       "family": "typescript",
       "ruleId": "prefer-effect-event-over-latest-ref",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-base-http-middleware",
+      "family": "python",
+      "ruleId": "no-base-http-middleware",
+      "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/prefer-async-dependency-method",
+      "family": "python",
+      "ruleId": "prefer-async-dependency-method",
+      "state": "pending"
     }
   ]
 }
