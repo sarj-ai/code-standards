@@ -3,11 +3,12 @@
 import { defineRule } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { ZOD_FIELD_WRAPPERS, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import { ZOD_FIELD_WRAPPERS, zodExtensionShape, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "prefer-zod-instant-schema";
 const SUMMARY = "Declare a datetime format or explicit time unit on Zod instant fields.";
 const INSTANT_FIELD = /(?:At|Timestamp|_at|_timestamp)$|^timestamp$/u;
+const STRING_FACTORIES: ReadonlySet<string> = new Set(["string", "coerce.string"]);
 const NUMERIC_FACTORIES: ReadonlySet<string> = new Set(["number", "coerce.number", "int", "int32", "uint32", "float32", "float64"]);
 const NUMERIC_CHECKS: ReadonlySet<string> = new Set([
   ...ZOD_FIELD_WRAPPERS, "finite", "gt", "gte", "int", "lt", "lte", "max", "min", "multipleOf",
@@ -33,13 +34,13 @@ export default defineRule({
         return undefined;
       },
       CallExpression(node) {
-        const shape = zodObjectShape(node, context.sourceCode);
+        const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
         if (shape === null) return;
         for (const { name, property } of zodObjectFields(shape)) {
           if (!INSTANT_FIELD.test(name)) continue;
           const chain = zodSchemaChain(property.value, context.sourceCode);
           if (chain === null) continue;
-          if (chain.factory === "string" && chain.methods.every(({ name: method }) => method !== "brand" && ZOD_FIELD_WRAPPERS.has(method))) {
+          if (STRING_FACTORIES.has(chain.factory) && chain.methods.every(({ name: method }) => method !== "brand" && ZOD_FIELD_WRAPPERS.has(method))) {
             context.report({ node: property, messageId: "stringInstant", data: { field: name } });
           } else if (NUMERIC_FACTORIES.has(chain.factory) &&
             chain.methods.every(({ name: method }) => method !== "brand" && NUMERIC_CHECKS.has(method))) {
