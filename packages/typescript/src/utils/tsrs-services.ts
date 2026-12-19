@@ -242,11 +242,11 @@ if (process.env["SARJ_TYPE_AWARE"] === "1") {
 
 /** tsrs type services for the current file, or null when off, unavailable, or failed. */
 export function tsrsServices(context: Context): TsrsProjectServices | null {
-  if (failed) return null;
+  if (failed || !typeAwareEnabled(context)) return null;
   const sourceCode = context.sourceCode;
   if (sourceCode.ast !== servicesAst) {
     servicesAst = sourceCode.ast;
-    servicesValue = typeAwareEnabled(context) ? openServices(context) : null;
+    servicesValue = openServices(context);
   }
   return servicesValue;
 }
@@ -588,6 +588,22 @@ function tsNodeAt(tsrs: TsrsModules, source: TsrsSourceFile, start: number, end:
   return exact ?? modified;
 }
 
+const DEFAULT_LIB_BY_PROGRAM = new WeakMap<TsrsProgram, Map<string, boolean>>();
+
+function isDefaultLibPath(program: TsrsProgram, path: string): boolean {
+  let cache = DEFAULT_LIB_BY_PROGRAM.get(program);
+  if (cache === undefined) {
+    cache = new Map();
+    DEFAULT_LIB_BY_PROGRAM.set(program, cache);
+  }
+  let known = cache.get(path);
+  if (known === undefined) {
+    known = program.getSourceFileMetadataByPath(path)?.isDefaultLibrary === true;
+    cache.set(path, known);
+  }
+  return known;
+}
+
 function createFile(tsrs: TsrsModules, program: TsrsProgram, sourceFile: TsrsSourceFile, sourceCode: SourceCode): TsrsFile {
   const checker = program.getProject().checker;
   const toTs = new Map<Node, TsrsNode | undefined>();
@@ -631,11 +647,10 @@ function createFile(tsrs: TsrsModules, program: TsrsProgram, sourceFile: TsrsSou
     },
     typesOf: (nodes) => query(nodes, (found) => checker.getTypeAtLocation(found)),
     symbolsOf: (nodes) => query(nodes, (found) => checker.getSymbolAtLocation(found)),
-    // tsrs caches source file metadata on the Program, so each path costs one request per program.
     isDefaultLibrarySymbol(symbol) {
       const declarations = symbol?.declarations ?? [];
       return declarations.length > 0 &&
-        declarations.every(({ path }) => program.getSourceFileMetadataByPath(path)?.isDefaultLibrary === true);
+        declarations.every(({ path }) => isDefaultLibPath(program, path));
     },
     batch: <T>(requests: readonly TsrsRequest<T>[]) => requests.length === 0 ? [] : tsrs.api.batch(...requests) as T[],
   };

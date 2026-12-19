@@ -17,6 +17,7 @@ import { declarationNode, nativeTypes, type NativeTypes } from "../utils/checked
 import { closedObjectContract } from "../utils/closed-object-contract.js";
 import { coveringConsumerFix, retainedConsumerTypeUses, validConsumerFixCalls } from "../utils/private-consumer-fix.js";
 import {
+  canBePrivateScalarConsumer,
   consumerAnnotation,
   directEval,
   exportedSymbols,
@@ -205,14 +206,19 @@ export default defineRule({
     let dynamic = false;
     const remember = (node: ScalarConsumerNode): void => {
       const annotation = consumerAnnotation(node);
-      if (annotation?.type === "TSUnionType" && annotation.types.length === 2) candidates.push(node);
+      if (annotation?.type === "TSUnionType" && annotation.types.length === 2 &&
+        canBePrivateScalarConsumer(node, context.sourceCode, false)) {
+        candidates.push(node);
+      }
     };
     return {
       before() {
         tsrs = null;
         candidates = [];
         dynamic = false;
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if ((!text.includes("function") && !text.includes("=>")) || !text.includes("|") ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         tsrs = tsrsServices(context);
         return tsrs !== null;
       },

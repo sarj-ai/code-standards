@@ -16,18 +16,37 @@ import type { Signature, Symbol as TsSymbol, Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
-import { type NativeTypes, nativeTypes, unionMembers } from "../utils/checked-native-source.js";
+import { type NativeTypes, nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
-import { type TsrsFile, type TsrsRequest, type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
+import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 import { hasDirective } from "./_import-binding.js";
+import {
+  cachedIsAssignable,
+  cachedUnionMembers,
+  ensureAssignable,
+  ensureNumberIndexTypes,
+  ensureObjectMeta,
+  ensurePropertyLookups,
+  ensureSymbolTypes,
+  ensureTupleElementFlags,
+  ensureTypeArguments,
+  ensureUnions,
+  ensureZodContracts,
+  getTypesAtLocations,
+  type ObjectMeta,
+  type ZodTypeCache,
+  zodTypeCache,
+} from "./_zod-tsrs-cache.js";
 
 const NAME = "no-zod-parse-typed-object";
 const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
 const NON_ZOD_GLOBALS: ReadonlySet<string> = new Set(["JSON", "Date"]);
 const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
+const PREFETCH_MAX_WAVES = 6;
+const PREFETCH_MAX_TYPES = 512;
 
 export interface Candidate {
   readonly node: ESTree.CallExpression;
@@ -37,57 +56,174 @@ export interface Candidate {
 
 interface Env {
   readonly native: NativeTypes;
+  readonly cache: ZodTypeCache;
   readonly opaque: number;
-  /** `checker.isTypeAssignableTo` answers for this file, by source and target type id. */
-  readonly assignable: Map<string, boolean>;
 }
 
-/** `checker.isTypeAssignableTo`, asked once per type pair: a type is assignable to itself, as TypeScript's relation check starts. */
-function isAssignable(env: Env, source: Type, target: Type): boolean {
-  if (source.id === target.id) return true;
-  const key = `${String(source.id)}:${String(target.id)}`;
-  let answer = env.assignable.get(key);
-  if (answer === undefined) {
-    answer = env.native.checker.isTypeAssignableTo(source, target);
-    env.assignable.set(key, answer);
+function getUnionMembers(env: Env, type: Type): readonly Type[] {
+  if (!type.isUnionType()) return [type];
+  let members = env.cache.unionMembers.get(type.id);
+  if (members === undefined) {
+    ensureUnions(env.native, env.cache, [type]);
+    members = env.cache.unionMembers.get(type.id) ?? [];
   }
-  return answer;
+  return members;
 }
 
-function elementFlags(type: Type): readonly number[] {
-  return (type as Type & { getTarget(): { readonly elementFlags: readonly number[] } }).getTarget().elementFlags;
+function getTypeArguments(env: Env, type: Type): readonly Type[] {
+  let args = env.cache.typeArguments.get(type.id);
+  if (args === undefined) {
+    ensureTypeArguments(env.native, env.cache, [type]);
+    args = env.cache.typeArguments.get(type.id) ?? [];
+  }
+  return args;
+}
+
+function getTupleElementFlags(env: Env, type: Type): readonly number[] {
+  let flags = env.cache.tupleElementFlags.get(type.id);
+  if (flags === undefined) {
+    ensureTupleElementFlags(env.native, env.cache, [type]);
+    flags = env.cache.tupleElementFlags.get(type.id) ?? [];
+  }
+  return flags;
+}
+
+interface PrefetchEntry {
+  readonly type: Type;
+  readonly location: TsNode;
+}
+
+/** Prefetch object metadata, unions, element types and property types in BFS waves to avoid serial IPC. */
+function prefetchTypeGraph(env: Env, roots: readonly PrefetchEntry[], rejectConstructable: boolean): void {
+  const visited = new Set<number>();
+  let frontier: PrefetchEntry[] = [...roots];
+  for (let wave = 0; wave < PREFETCH_MAX_WAVES && frontier.length > 0 && visited.size < PREFETCH_MAX_TYPES; wave += 1) {
+    const objectEntries = collectWaveObjects(env, frontier, visited);
+    if (objectEntries.length === 0) break;
+    fetchWaveDetails(env, objectEntries, rejectConstructable);
+    frontier = collectNextWave(env, objectEntries, rejectConstructable);
+  }
+}
+
+function collectWaveObjects(env: Env, frontier: readonly PrefetchEntry[], visited: Set<number>): PrefetchEntry[] {
+  const { native, cache, opaque } = env;
+  const objectFlag = native.sync.TypeFlags.Object;
+  ensureUnions(native, cache, frontier.map(({ type }) => type));
+  const objectEntries: PrefetchEntry[] = [];
+  for (const { type, location } of frontier) {
+    for (const member of cachedUnionMembers(cache, type)) {
+      if ((member.flags & opaque) !== 0 || (member.flags & objectFlag) === 0 || visited.has(member.id)) continue;
+      visited.add(member.id);
+      objectEntries.push({ type: member, location });
+      if (visited.size >= PREFETCH_MAX_TYPES) return objectEntries;
+    }
+  }
+  return objectEntries;
+}
+
+function isExpandableMeta(meta: ObjectMeta, rejectConstructable: boolean): boolean {
+  return meta.callCount === 0 && (!rejectConstructable || meta.constructCount === 0);
+}
+
+function isExpandableObjectProps(meta: ObjectMeta, rejectConstructable: boolean): boolean {
+  return meta.properties.length <= 128 && (!rejectConstructable || meta.properties.length + meta.indexInfos.length > 0);
+}
+
+function fetchWaveDetails(env: Env, objectEntries: readonly PrefetchEntry[], rejectConstructable: boolean): void {
+  const { native, cache } = env;
+  ensureObjectMeta(native, cache, objectEntries.map(({ type }) => type));
+  const tuples: Type[] = [];
+  const arrays: Type[] = [];
+  const propRequests: { readonly symbol: TsSymbol; readonly location: TsNode }[] = [];
+  for (const { type, location } of objectEntries) {
+    const meta = cache.objectMeta.get(type.id);
+    if (meta === undefined || !isExpandableMeta(meta, rejectConstructable)) continue;
+    if (meta.isTuple) tuples.push(type);
+    else if (meta.isArray) arrays.push(type);
+    else if (isExpandableObjectProps(meta, rejectConstructable)) {
+      for (const property of meta.properties) propRequests.push({ symbol: property, location });
+    }
+  }
+  if (tuples.length > 0) {
+    ensureTypeArguments(native, cache, tuples);
+    if (!rejectConstructable) ensureTupleElementFlags(native, cache, tuples);
+  }
+  if (arrays.length > 0) ensureNumberIndexTypes(native, cache, arrays);
+  if (propRequests.length > 0) ensureSymbolTypes(native, cache, propRequests);
+}
+
+function collectNextWave(env: Env, objectEntries: readonly PrefetchEntry[], rejectConstructable: boolean): PrefetchEntry[] {
+  const nextFrontier: PrefetchEntry[] = [];
+  for (const entry of objectEntries) {
+    const meta = env.cache.objectMeta.get(entry.type.id);
+    if (meta !== undefined && isExpandableMeta(meta, rejectConstructable)) {
+      appendNextWaveEntries(env.cache, entry, meta, rejectConstructable, nextFrontier);
+    }
+  }
+  return nextFrontier;
+}
+
+function appendNextWaveEntries(
+  cache: ZodTypeCache,
+  { type, location }: PrefetchEntry,
+  meta: ObjectMeta,
+  rejectConstructable: boolean,
+  out: PrefetchEntry[],
+): void {
+  if (meta.isTuple) {
+    for (const element of cache.typeArguments.get(type.id) ?? []) out.push({ type: element, location });
+    return;
+  }
+  if (meta.isArray) {
+    const element = cache.numberIndexTypes.get(type.id);
+    if (element !== undefined) out.push({ type: element, location });
+    return;
+  }
+  if (!isExpandableObjectProps(meta, rejectConstructable)) return;
+  for (const property of meta.properties) {
+    const propType = cache.symbolTypes.get(property.id);
+    if (propType !== undefined) out.push({ type: propType, location });
+  }
+  for (const index of meta.indexInfos) out.push({ type: index.valueType, location });
 }
 
 function knownValue(env: Env, type: Type, location: TsNode, seen: Set<number>): boolean {
-  const { checker, file, sync } = env.native;
-  const flags = sync.TypeFlags;
+  const flags = env.native.sync.TypeFlags;
   if ((type.flags & env.opaque) !== 0) return false;
-  if (type.isUnionType()) return type.getTypes().every((member) => knownValue(env, member, location, seen));
+  if (type.isUnionType()) return getUnionMembers(env, type).every((member) => knownValue(env, member, location, seen));
   if ((type.flags & flags.Object) === 0 || seen.has(type.id)) return true;
   if (seen.size >= 128) return false;
-  // The original asks for each of these in turn; one round trip asks for all of them.
-  const [calls, constructs, array, properties, indexes] = ask(file, sync.all(
-    type.getCallSignatures.gen(), type.getConstructSignatures.gen(), checker.isArrayType.gen(type),
-    type.getProperties.gen(), checker.getIndexInfosOfType.gen(type)));
-  if (calls.length > 0 || constructs.length > 0) return false;
+  const meta = getObjectMeta(env, type);
+  if (meta === undefined || meta.callCount > 0 || meta.constructCount > 0) return false;
   seen.add(type.id);
   if (type.isTupleType()) {
-    const elements = checker.getTypeArguments(type);
+    const elements = getTypeArguments(env, type);
     return elements.length <= 128 && elements.every((element) => knownValue(env, element, location, seen));
   }
-  if (array) {
-    const element = type.getNumberIndexType();
+  if (meta.isArray) {
+    const element = getNumberIndexType(env, type);
     return element !== undefined && knownValue(env, element, location, seen);
   }
-  if (properties.length + indexes.length === 0 || properties.length > 128) return false;
-  const types = file.batch(properties.map((property) => checker.getTypeOfSymbolAtLocation.gen(property, location)));
-  return types.every((member) => knownValue(env, member, location, seen)) &&
-    indexes.every((index) => knownValue(env, index.valueType, location, seen));
+  if (meta.properties.length + meta.indexInfos.length === 0 || meta.properties.length > 128) return false;
+  ensureSymbolTypes(env.native, env.cache, meta.properties.map((property) => ({ symbol: property, location })));
+  return meta.properties.every((property) => {
+    const member = env.cache.symbolTypes.get(property.id);
+    return member !== undefined && knownValue(env, member, location, seen);
+  }) && meta.indexInfos.every((index) => knownValue(env, index.valueType, location, seen));
 }
 
-/** One request generator's answer, in one round trip. */
-function ask<T>(file: TsrsFile, request: TsrsRequest<T>): T {
-  return file.batch([request])[0] as T;
+function getObjectMeta(env: Env, type: Type): ObjectMeta | undefined {
+  let meta = env.cache.objectMeta.get(type.id);
+  if (meta === undefined) {
+    ensureObjectMeta(env.native, env.cache, [type]);
+    meta = env.cache.objectMeta.get(type.id);
+  }
+  return meta;
+}
+
+function getNumberIndexType(env: Env, type: Type): Type | undefined {
+  if (!env.cache.numberIndexTypes.has(type.id)) ensureNumberIndexTypes(env.native, env.cache, [type]);
+  return env.cache.numberIndexTypes.get(type.id);
 }
 
 /** A parse call whose argument has an object type, with its tsrs nodes. */
@@ -99,51 +235,24 @@ interface ObjectParse {
   readonly actual: Type;
 }
 
-/**
- * The original's checks after the native zod signature check, for one call. The original
- * walks the value's type before the schema's; both must pass, so this checks the cheaper
- * schema assignability first.
- */
-function typedObjectParse(env: Env, { value, receiver, actual }: ObjectParse, schema: Type): boolean {
-  const { checker, file, sync } = env.native;
-  const [internals, legacyInput, legacyOutput] = ask(file, sync.all(
-    schema.getProperty.gen("_zod"),
-    schema.getProperty.gen("_input"),
-    schema.getProperty.gen("_output"),
-  ));
-  let input: TsSymbol | undefined = legacyInput;
-  let output: TsSymbol | undefined = legacyOutput;
-  if (internals !== undefined) {
-    const contracts = checker.getTypeOfSymbolAtLocation(internals, receiver);
-    [input, output] = ask(file, sync.all(contracts.getProperty.gen("input"), contracts.getProperty.gen("output")));
-  }
-  if (input === undefined || output === undefined) return false;
-  const [inputType, outputType] = ask(file, sync.all(
-    checker.getTypeOfSymbolAtLocation.gen(input, receiver),
-    checker.getTypeOfSymbolAtLocation.gen(output, receiver),
-  ));
-  if (!isAssignable(env, actual, inputType) || !knownValue(env, actual, value, new Set())) return false;
-  return sameShape(env, inputType, outputType, receiver);
-}
-
 function sameShape(env: Env, input: Type, output: Type, location: TsNode): boolean {
-  const { checker, file, sync } = env.native;
-  const flags = sync.TypeFlags;
+  const flags = env.native.sync.TypeFlags;
   const opaque = env.opaque;
   let remaining = 128;
   const pairs = new Map<number, Map<number, boolean>>();
+
   function compare(left: Type, right: Type): boolean {
     if (((left.flags | right.flags) & opaque) !== 0) return false;
     if (left.isUnionType() || right.isUnionType()) return sameUnion(left, right);
     if ((left.flags & flags.Object) === 0 || (right.flags & flags.Object) === 0) {
-      return isAssignable(env, left, right) && isAssignable(env, right, left);
+      return cachedIsAssignable(env.native, env.cache, left, right) && cachedIsAssignable(env.native, env.cache, right, left);
     }
     return memoizedObjectShape(left, right);
   }
 
   function sameUnion(left: Type, right: Type): boolean {
-    const a = unionMembers(left).filter((member) => (member.flags & flags.Undefined) === 0);
-    const b = unionMembers(right).filter((member) => (member.flags & flags.Undefined) === 0);
+    const a = getUnionMembers(env, left).filter((member) => (member.flags & flags.Undefined) === 0);
+    const b = getUnionMembers(env, right).filter((member) => (member.flags & flags.Undefined) === 0);
     const limit = [...a, ...b].every((member) => (member.flags & (flags.Object | opaque)) === 0) ? 128 : 16;
     return a.length > 0 && a.length === b.length && a.length <= limit &&
       a.every((member) => identicalPrimitive(member, b) || b.some((other) => compare(member, other))) &&
@@ -154,71 +263,95 @@ function sameShape(env: Env, input: Type, output: Type, location: TsNode): boole
   function memoizedObjectShape(left: Type, right: Type): boolean {
     const previous = pairs.get(left.id)?.get(right.id);
     if (previous !== undefined) return previous;
-    if (remaining-- <= 0 || left.getCallSignatures().length > 0 || right.getCallSignatures().length > 0) return false;
+    if (remaining-- <= 0) return false;
+    ensureObjectMeta(env.native, env.cache, left.id === right.id ? [left] : [left, right]);
+    const leftMeta = env.cache.objectMeta.get(left.id);
+    const rightMeta = env.cache.objectMeta.get(right.id);
+    if (leftMeta === undefined || rightMeta === undefined || leftMeta.callCount > 0 || rightMeta.callCount > 0) return false;
     const matches = pairs.get(left.id) ?? new Map<number, boolean>();
     matches.set(right.id, true);
     pairs.set(left.id, matches);
-    const result = sameObjectShape(left, right);
+    const result = sameObjectShape(left, right, leftMeta, rightMeta);
     matches.set(right.id, result);
     return result;
   }
 
-  // Comparing a non-object member reads only assignability, which holds between identical types, so an
-  // identical alternative settles it without asking tsrs.
   function identicalPrimitive(member: Type, others: readonly Type[]): boolean {
     return (member.flags & (flags.Object | opaque)) === 0 && others.some((other) => other.id === member.id);
   }
 
-  // The original asks for each type fact in turn; these ask for the facts a step needs in one round trip, then compare in the original's order.
-  function sameObjectShape(left: Type, right: Type): boolean {
-    const [leftTuple, rightTuple, leftArray, rightArray, properties, rightProperties] = ask(file, sync.all(
-      checker.isTupleType.gen(left), checker.isTupleType.gen(right), checker.isArrayType.gen(left), checker.isArrayType.gen(right),
-      left.getProperties.gen(), right.getProperties.gen()));
-    if (leftTuple || rightTuple) return leftTuple && rightTuple && sameTuplePositions(left, right);
-    if (leftArray) return rightArray && sameArrayElements(left, right);
-    return properties.length === rightProperties.length && properties.length <= 128 &&
-      sameProperties(right, properties) && sameIndexInfos(left, right);
+  function sameObjectShape(left: Type, right: Type, leftMeta: ObjectMeta, rightMeta: ObjectMeta): boolean {
+    if (leftMeta.isTuple || rightMeta.isTuple) return leftMeta.isTuple && rightMeta.isTuple && sameTuplePositions(left, right);
+    if (leftMeta.isArray) return rightMeta.isArray && sameArrayElements(left, right);
+    return leftMeta.properties.length === rightMeta.properties.length && leftMeta.properties.length <= 128 &&
+      sameProperties(left, right, leftMeta.properties) && sameIndexInfos(left, right, leftMeta, rightMeta);
   }
 
   function sameArrayElements(left: Type, right: Type): boolean {
-    const a = left.getNumberIndexType();
-    const b = right.getNumberIndexType();
+    ensureNumberIndexTypes(env.native, env.cache, left.id === right.id ? [left] : [left, right]);
+    const a = env.cache.numberIndexTypes.get(left.id);
+    const b = env.cache.numberIndexTypes.get(right.id);
     return a !== undefined && b !== undefined && compare(a, b);
   }
 
-  function sameProperties(right: Type, properties: readonly TsSymbol[]): boolean {
-    const others = file.batch(properties.map((property) => right.getProperty.gen(property.name)));
-    // The original stops at the first property the right side lacks.
+  function sameProperties(left: Type, right: Type, properties: readonly TsSymbol[]): boolean {
+    if (left.id === right.id) {
+      ensureSymbolTypes(env.native, env.cache, properties.map((property) => ({ symbol: property, location })));
+      for (const property of properties) {
+        const a = env.cache.symbolTypes.get(property.id);
+        if (a === undefined || !compare(a, a)) return false;
+      }
+      return true;
+    }
+    ensurePropertyLookups(env.native, env.cache, properties.map((property) => ({ type: right, name: property.name })));
     const matched: [TsSymbol, TsSymbol][] = [];
-    for (const [i, property] of properties.entries()) {
-      const other = others[i];
+    for (const property of properties) {
+      const other = env.cache.propertyLookups.get(`${String(right.id)}\u0000${property.name}`);
       if (other === undefined) break;
       matched.push([property, other]);
     }
-    const types = file.batch(matched.flatMap(([property, other]) =>
-      [checker.getTypeOfSymbolAtLocation.gen(property, location), checker.getTypeOfSymbolAtLocation.gen(other, location)]));
-    for (let i = 0; i < matched.length; i++) {
-      const a = types[2 * i];
-      const b = types[2 * i + 1];
+    ensureSymbolTypes(
+      env.native,
+      env.cache,
+      matched.flatMap(([property, other]) => [{ symbol: property, location }, { symbol: other, location }]),
+    );
+    for (const [property, other] of matched) {
+      const a = env.cache.symbolTypes.get(property.id);
+      const b = env.cache.symbolTypes.get(other.id);
       if (a === undefined || b === undefined || !compare(a, b)) return false;
     }
     return matched.length === properties.length;
   }
 
-  function sameIndexInfos(left: Type, right: Type): boolean {
-    const a = checker.getIndexInfosOfType(left);
-    const b = checker.getIndexInfosOfType(right);
-    return a.length === b.length && a.every((index) => b.some((other) =>
-      isAssignable(env, index.keyType, other.keyType) && isAssignable(env, other.keyType, index.keyType) &&
+  function sameIndexInfos(left: Type, right: Type, leftMeta: ObjectMeta, rightMeta: ObjectMeta): boolean {
+    const a = leftMeta.indexInfos;
+    const b = rightMeta.indexInfos;
+    if (a.length !== b.length) return false;
+    if (left.id === right.id) {
+      return a.every((index) => compare(index.valueType, index.valueType));
+    }
+    if (a.length > 0) {
+      const keyPairs = a.flatMap((index) => b.flatMap((other) => [
+        { source: index.keyType, target: other.keyType },
+        { source: other.keyType, target: index.keyType },
+      ]));
+      ensureAssignable(env.native, env.cache, keyPairs);
+    }
+    return a.every((index) => b.some((other) =>
+      cachedIsAssignable(env.native, env.cache, index.keyType, other.keyType) &&
+      cachedIsAssignable(env.native, env.cache, other.keyType, index.keyType) &&
       compare(index.valueType, other.valueType)));
   }
 
   function sameTuplePositions(left: Type, right: Type): boolean {
     if (!left.isTupleType() || !right.isTupleType()) return false;
-    const a = checker.getTypeArguments(left);
-    const b = checker.getTypeArguments(right);
-    const rightFlags = elementFlags(right);
-    return a.length <= 128 && a.length === b.length && elementFlags(left).every((flag, index) => flag === rightFlags[index]) &&
+    const tupleTypes = left.id === right.id ? [left] : [left, right];
+    ensureTypeArguments(env.native, env.cache, tupleTypes);
+    ensureTupleElementFlags(env.native, env.cache, tupleTypes);
+    const a = getTypeArguments(env, left);
+    const b = getTypeArguments(env, right);
+    const rightFlags = getTupleElementFlags(env, right);
+    return a.length <= 128 && a.length === b.length && getTupleElementFlags(env, left).every((flag, index) => flag === rightFlags[index]) &&
       a.every((element, index) => {
         const other = b[index];
         return other !== undefined && compare(element, other);
@@ -249,11 +382,12 @@ export default defineRule({
 
     function resolve(native: NativeTypes): boolean[] {
       const flags = native.sync.TypeFlags;
+      const cache = zodTypeCache(native.file);
       const env: Env = {
         native,
+        cache,
         opaque: flags.Any | flags.Unknown | flags.Never | flags.TypeParameter | flags.Conditional | flags.IndexedAccess |
           flags.Intersection | flags.NonPrimitive,
-        assignable: new Map(),
       };
       // The original resolves every call's signature first. Every check must pass, so this asks for all
       // argument types in one request and resolves signatures only for calls with an object argument.
@@ -263,23 +397,68 @@ export default defineRule({
         const receiver = native.node(candidate.callee.object);
         return call === undefined || value === undefined || receiver === undefined ? [] : [{ candidate, call, value, receiver }];
       });
-      const actuals = located.length === 0 ? [] : native.checker.getTypeAtLocation(located.map(({ value }) => value));
-      const unionActuals = actuals.filter((type) => type.isUnionType());
-      const unionLists = native.file.batch(unionActuals.map((type) => type.getTypes.gen()));
-      const unionMap = new Map(unionActuals.map((type, i) => [type, unionLists[i] ?? []]));
+      const actuals = located.length === 0 ? [] : getTypesAtLocations(native, cache, located.map(({ value }) => value));
+      ensureUnions(native, cache, actuals);
       const objects = located.flatMap((parse, i): ObjectParse[] => {
         const actual = actuals[i];
         if (actual === undefined) return [];
-        const members = actual.isUnionType() ? (unionMap.get(actual) ?? []) : [actual];
+        const members = cachedUnionMembers(cache, actual);
         return members.every((type) => (type.flags & flags.Object) !== 0) ? [{ ...parse, actual }] : [];
       });
+      if (objects.length === 0) return candidates.map(() => false);
+
       const signatures = native.file.batch(objects.map(({ call }) => native.checker.getResolvedSignature.gen(call)));
       const zodObjects = objects.filter((_, i) => isZodDeclaration(signatures[i]));
-      const schemas = zodObjects.length === 0 ? [] : native.checker.getTypeAtLocation(zodObjects.map(({ receiver }) => receiver));
-      const found = new Set(zodObjects.filter((parse, i) => {
+      if (zodObjects.length === 0) return candidates.map(() => false);
+
+      const schemas = getTypesAtLocations(native, cache, zodObjects.map(({ receiver }) => receiver));
+      const withSchema = zodObjects.flatMap((parse, i) => {
         const schema = schemas[i];
-        return schema !== undefined && typedObjectParse(env, parse, schema);
-      }).map(({ candidate }) => candidate));
+        return schema === undefined ? [] : [{ parse, schema }];
+      });
+      ensureZodContracts(native, cache, withSchema.map(({ parse, schema }) => ({ schema, location: parse.receiver })));
+
+      const withContracts = withSchema.flatMap(({ parse, schema }) => {
+        const contract = cache.zodContracts.get(schema.id);
+        return contract?.input !== undefined && contract.output !== undefined
+          ? [{ parse, inputType: contract.input, outputType: contract.output }]
+          : [];
+      });
+      if (withContracts.length === 0) return candidates.map(() => false);
+
+      ensureAssignable(
+        native,
+        cache,
+        withContracts.map(({ parse, inputType }) => ({ source: parse.actual, target: inputType })),
+      );
+      const assignable = withContracts.filter(({ parse, inputType }) =>
+        cachedIsAssignable(native, cache, parse.actual, inputType),
+      );
+      if (assignable.length === 0) return candidates.map(() => false);
+
+      prefetchTypeGraph(
+        env,
+        assignable.map(({ parse }) => ({ type: parse.actual, location: parse.value })),
+        true,
+      );
+      const known = assignable.filter(({ parse }) => knownValue(env, parse.actual, parse.value, new Set()));
+      if (known.length === 0) return candidates.map(() => false);
+
+      prefetchTypeGraph(
+        env,
+        known.flatMap(({ parse, inputType, outputType }) =>
+          inputType.id === outputType.id
+            ? [{ type: inputType, location: parse.receiver }]
+            : [{ type: inputType, location: parse.receiver }, { type: outputType, location: parse.receiver }],
+        ),
+        false,
+      );
+
+      const found = new Set(
+        known
+          .filter(({ parse, inputType, outputType }) => sameShape(env, inputType, outputType, parse.receiver))
+          .map(({ parse }) => parse.candidate),
+      );
       return candidates.map((candidate) => found.has(candidate));
     }
 
@@ -292,7 +471,7 @@ export default defineRule({
         // A "use server" module exports Server Actions: their typed parameters are client-controlled input,
         // which require-schema-for-server-action-input asks to parse.
         if ((!text.includes("parse") && !text.includes("Parse")) || isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file) ||
-          hasDirective(context.sourceCode.ast, "use server")) return false;
+          (text.includes("use server") && hasDirective(context.sourceCode.ast, "use server"))) return false;
         tsrs = tsrsServices(context);
         return tsrs !== null;
       },

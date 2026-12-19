@@ -22,15 +22,22 @@ interface ModuleShapes {
 }
 
 const MODULE_SHAPES = new Map<string, ModuleShapes>();
+const ROOT_SIGNATURES = new Map<string, { readonly fingerprint: string; readonly signatures: readonly ShapeSignature[] }>();
 const SHAPE_TOKEN = /^(?:rounded(?:-.+)?|border(?:-(?:\d+|[trblxyse](?:-\d+)?))?|p[xytrblse]?-\d+(?:\.\d+)?|shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|none|inner))?)$/u;
+const POSSIBLE_SHAPE_TOKEN = /(?:rounded(?:-[^\s"'`{}()]+)?|border(?:-(?:\d+|[trblxyse](?:-\d+)?))?|p[xytrblse]?-\d+(?:\.\d+)?|shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|none|inner))?)/gu;
 
 export function shapeTokens(classes: Iterable<string>): readonly string[] {
   return [...new Set([...classes].filter((token) => tailwindVariantPrefix(token) === "" && SHAPE_TOKEN.test(token)))].sort();
 }
 
 export function componentShapeSignatures(uiRoot: string): readonly ShapeSignature[] {
+  const files = componentFiles(uiRoot);
+  const fingerprint = files.map(fileFingerprint).join("|");
+  const cached = ROOT_SIGNATURES.get(uiRoot);
+  if (cached?.fingerprint === fingerprint) return cached.signatures;
+
   const groups = new Map<string, { classes: readonly string[]; names: Set<string> }>();
-  for (const path of componentFiles(uiRoot)) {
+  for (const path of files) {
     for (const { classes, names } of moduleShapes(path)) {
       const key = classes.join(" ");
       const group = groups.get(key) ?? { classes, names: new Set<string>() };
@@ -38,8 +45,10 @@ export function componentShapeSignatures(uiRoot: string): readonly ShapeSignatur
       groups.set(key, group);
     }
   }
-  return [...groups.values()].map(({ classes, names }) => ({ classes, names: [...names].sort() }))
+  const signatures = [...groups.values()].map(({ classes, names }) => ({ classes, names: [...names].sort() }))
     .sort((left, right) => right.classes.length - left.classes.length);
+  ROOT_SIGNATURES.set(uiRoot, { fingerprint, signatures });
+  return signatures;
 }
 
 function componentFiles(uiRoot: string): readonly string[] {
@@ -60,12 +69,22 @@ function moduleShapes(path: string): readonly ShapeSignature[] {
   if (cached?.fingerprint === fingerprint) return cached.shapes;
   const source = readSmallRegularFile(path);
   // Formatting can parenthesize a component's root expression.
-  const program = source === null || (!source.includes("className") && !source.includes("cva"))
+  const program = source === null || (!source.includes("className") && !source.includes("cva")) || !mayHaveThreeShapeTokens(source)
     ? null
     : parseModuleSource({ path, source, options: { preserveParens: false } });
   const shapes = program === null ? [] : shapesFromModule(program);
   MODULE_SHAPES.set(path, { fingerprint, shapes });
   return shapes;
+}
+
+function mayHaveThreeShapeTokens(source: string): boolean {
+  if (source.includes("+") || source.includes("${") || source.includes("\\u")) return true;
+  const seen = new Set<string>();
+  for (const match of source.matchAll(POSSIBLE_SHAPE_TOKEN)) {
+    seen.add(match[0]);
+    if (seen.size >= 3) return true;
+  }
+  return false;
 }
 
 function shapesFromModule(program: ESTree.Program): readonly ShapeSignature[] {

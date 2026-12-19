@@ -14,8 +14,11 @@ import { defineRule, type Node } from "../types.js";
 import { nativeTypes, type NativeAst } from "../utils/checked-native-source.js";
 import { minimalConsumerFix, validConsumerFixCalls } from "../utils/private-consumer-fix.js";
 import {
+  canBePrivateScalarConsumer,
   consumerAnnotation,
   directEval,
+  estreeNullishPrimitiveUnion,
+  estreePrimitiveKeyword,
   exportedSymbols,
   nullishPrimitiveUnion,
   optionalMember,
@@ -28,6 +31,27 @@ import { isGeneratedFile } from "../utils/paths.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "prefer-minimal-parameter-contract";
+
+/** Sound pure-ESTree pre-check matching `inlineFields` + at least 2 required fields (1 read + 1 unused). */
+function canHaveUnusedInlineField(annotation: Node): boolean {
+  if (annotation.type !== "TSTypeLiteral" || annotation.members.length < 2) return false;
+  const seen = new Set<string>();
+  let required = 0;
+  for (const member of annotation.members) {
+    if (member.type !== "TSPropertySignature" || member.computed) return false;
+    const key = member.key.type === "Identifier"
+      ? member.key.name
+      : member.key.type === "Literal" && typeof member.key.value === "string"
+        ? member.key.value
+        : null;
+    if (key === null || seen.has(key)) return false;
+    const type = member.typeAnnotation?.typeAnnotation;
+    if (!estreePrimitiveKeyword(type) && !estreeNullishPrimitiveUnion(type)) return false;
+    seen.add(key);
+    if (!member.optional) required += 1;
+  }
+  return required >= 2;
+}
 
 function inlineFields(ast: NativeAst, node: TypeLiteralNode, reads: ReadonlySet<string>): ReadonlyMap<string, boolean> | null {
   const fields = new Map<string, boolean>();
@@ -68,14 +92,20 @@ export default defineRule({
     let candidates: ScalarConsumerNode[] = [];
     let dynamic = false;
     const remember = (node: ScalarConsumerNode): void => {
-      if (consumerAnnotation(node, true)?.type === "TSTypeLiteral") candidates.push(node);
+      const annotation = consumerAnnotation(node, true);
+      if (annotation !== undefined && canHaveUnusedInlineField(annotation) &&
+        canBePrivateScalarConsumer(node, context.sourceCode, true)) {
+        candidates.push(node);
+      }
     };
     return {
       before() {
         tsrs = null;
         candidates = [];
         dynamic = false;
-        if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const text = context.sourceCode.text;
+        if ((!text.includes("function") && !text.includes("=>")) ||
+          isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         tsrs = tsrsServices(context);
         return tsrs !== null;
       },

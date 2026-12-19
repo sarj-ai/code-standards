@@ -315,7 +315,7 @@ export default defineRule({
     return {
       before(): boolean | void {
         const text = context.sourceCode.text;
-        if (!text.includes("class")) return false;
+        if (!/\bclass\b/u.test(text)) return false;
         const file = { filename: context.filename, cwd: context.cwd };
         portApplies = !(isTestFile(file) || isStoryFile(file) || isScriptFile(file) ||
           isGeneratedFile(file, text));

@@ -165,10 +165,12 @@ export function componentModuleCandidates(uiRoot: string, moduleName: string): r
 
 export function moduleExports(path: string, exportName: string): boolean {
   const fingerprint = fileFingerprint(path);
+  if (fingerprint.endsWith(":missing") || fingerprint.endsWith(":excluded")) return false;
   const cached = MODULE_EXPORT_NAMES.get(path);
   if (cached?.fingerprint === fingerprint) return cached.names.has(exportName);
   const names = new Set<string>();
-  const program = parsedProjectModule(path);
+  const source = readSmallRegularFile(path);
+  const program = source === null || !source.includes("export") ? null : parseModuleSource({ path, source });
   if (program !== null) {
     for (const statement of program.body) collectExportedNames(statement, names);
   }
