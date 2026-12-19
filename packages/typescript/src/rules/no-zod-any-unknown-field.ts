@@ -6,7 +6,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
-import { ZOD_FIELD_WRAPPERS, zodFactory, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import { ZOD_FIELD_WRAPPERS, zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-zod-any-unknown-field";
 const CHECKED_OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
@@ -43,8 +43,10 @@ export default defineRule({
       CallExpression(node: Node) {
         if (!hasZodImport || node.type !== "CallExpression") return;
         const factory = zodFactory(node.callee, context.sourceCode);
-        if (factory === null || !CHECKED_OBJECT_FACTORIES.has(factory)) return;
-        const shape = zodObjectShape(node, context.sourceCode);
+        const shape =
+          factory !== null && CHECKED_OBJECT_FACTORIES.has(factory)
+            ? zodObjectShape(node, context.sourceCode)
+            : zodExtensionShape(node);
         if (shape === null) return;
         const fields = zodObjectFields(shape);
         const allowsUnknownMeta = factory === "looseObject" || hasCatchallModifier(node) || isJsonSchemaMetaObject(fields);

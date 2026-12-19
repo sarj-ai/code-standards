@@ -15,5 +15,7 @@ ruleTester().run("prefer-zod-url-field", rule, {
     { code: "import { z } from 'zod';\nconst WebhookSchema = z.object({ callbackUrl: z.string().min(1) });\n", errors: [{"messageId":"urlField"}] },
     { name: "named imports and quoted field", code: "import { strictObject, string as text } from 'zod/v4'; const S = strictObject({ 'service_uri': text().nullable() });", errors: [{ messageId: "urlField" }] },
     { name: "unconstrained resource URL", code: "import z from 'zod'; const S = z.object({ downloadURL: z.string().trim().optional() });", errors: [{ messageId: "urlField" }] },
+    { name: "extended schema and coerced URL string", code: "import { z } from 'zod'; const Base = z.object({ id: z.uuid() }); const S = Base.extend({ webhookUrl: z.string(), assetUrl: z.coerce.string() });", errors: [{ messageId: "urlField" }, { messageId: "urlField" }] },
+    { name: "safeExtend URL field", code: "import { z } from 'zod/v4'; const Base = z.strictObject({ id: z.uuid() }); const S = Base.safeExtend({ iconUrl: z.string().min(1) });", errors: [{ messageId: "urlField" }] },
   ],
 });

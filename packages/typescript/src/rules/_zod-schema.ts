@@ -8,6 +8,7 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
+const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
 const NAMESPACED_FACTORIES: ReadonlySet<string> = new Set(["coerce", "iso"]);
 const SCHEMA_FACTORIES: ReadonlySet<string> = new Set([
   "any", "array", "base64", "base64url", "bigint", "boolean", "catch", "cidrv4", "cidrv6", "codec", "cuid",
@@ -88,6 +89,19 @@ export function zodSchemaChain(input: Node, source: Readonly<SourceCode>): ZodSc
 
 export function zodObjectShape(call: ESTree.CallExpression, source: Readonly<SourceCode>): ESTree.ObjectExpression | null {
   if (call.optional || !OBJECT_FACTORIES.has(zodFactory(call.callee, source) ?? "")) return null;
+  const [argument] = call.arguments;
+  if (argument === undefined || argument.type === "SpreadElement") return null;
+  const shape = unwrapExpression(argument);
+  return shape.type === "ObjectExpression" ? shape : null;
+}
+
+/** The shape object literal of a `.extend({...})` or `.safeExtend({...})` call. */
+export function zodExtensionShape(call: ESTree.CallExpression): ESTree.ObjectExpression | null {
+  if (call.optional) return null;
+  const callee = unwrapExpression(call.callee);
+  if (callee.type !== "MemberExpression" || callee.optional) return null;
+  const method = getPropertyName(callee);
+  if (method === null || !EXTENSION_METHODS.has(method)) return null;
   const [argument] = call.arguments;
   if (argument === undefined || argument.type === "SpreadElement") return null;
   const shape = unwrapExpression(argument);

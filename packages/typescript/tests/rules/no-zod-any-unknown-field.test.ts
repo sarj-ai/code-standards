@@ -83,5 +83,15 @@ ruleTester().run("no-zod-any-unknown-field", rule, {
       `,
       errors: [{ messageId: "noZodAnyField" }, { messageId: "noZodAnyField" }, { messageId: "noZodAnyField" }],
     },
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        const Base = z.strictObject({ id: z.uuid() });
+        export const ExtendedEventSchema = Base.extend({ payload: z.any() });
+        export const SafeExtendedEventSchema = Base.safeExtend({ meta: z.unknown().optional() });
+      `,
+      errors: [{ messageId: "noZodAnyField" }, { messageId: "noZodUnknownField" }],
+    },
   ],
 });
