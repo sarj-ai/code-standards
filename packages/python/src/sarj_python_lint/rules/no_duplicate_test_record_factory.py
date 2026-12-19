@@ -53,7 +53,7 @@ class NoDuplicateTestRecordFactory(ProjectRule):
     id = "no-duplicate-test-record-factory"
     code = "SARJ755"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Share one test factory for a first-party record instead of a private copy in each test module.",
         rationale=(
             "When several test modules each keep a private helper that only builds the same record from keyword "
@@ -120,7 +120,7 @@ class NoDuplicateTestRecordFactory(ProjectRule):
                     self.code,
                     f"`{factory.node.name}` privately builds `{factory.record.name}`, like {len(owners) - 1} other "
                     f"test modules ({others}); keep one shared factory with defaults in test support and import it.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings

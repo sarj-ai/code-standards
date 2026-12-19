@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
@@ -201,14 +199,18 @@ class NoSingletonStoreCallInLoop(ProjectRule):
         ):
             return None
         name = call.func.attr
-        if name.startswith(_COLLECTION_PREFIXES) or name.endswith(_COLLECTION_SUFFIXES):
-            return None
-        if not candidate.effect_only_or_collected and name.partition("_")[0] not in _READ_VERBS:
+        if (
+            name.startswith(_COLLECTION_PREFIXES)
+            or name.endswith(_COLLECTION_SUFFIXES)
+            or (not candidate.effect_only_or_collected and name.partition("_")[0] not in _READ_VERBS)
+        ):
             return None
         arguments = [*call.args, *(keyword.value for keyword in call.keywords)]
-        if not any(depends_on_target(argument, candidate.target) for argument in arguments):
-            return None
-        if _bounded(candidate.iterable, owners) or _loop_carried(candidate, arguments):
+        if (
+            not any(depends_on_target(argument, candidate.target) for argument in arguments)
+            or _bounded(candidate.iterable, owners)
+            or _loop_carried(candidate, arguments)
+        ):
             return None
         owner = owners.receiver(call.func.value, call)
         if owner is None or not _declares_singleton(owners, owner[0], owner[1], name):
@@ -350,9 +352,9 @@ def _local_parents(
     parents: list[ast.ClassDef] = []
     for base in owner.bases:
         target = base.value if isinstance(base, ast.Subscript) else base
-        if imports.resolved_qualified_name(target) in _MARKER_BASES:
-            continue
-        if isinstance(target, ast.Name) and target.id == "object" and imports.builtin_is_unshadowed("object"):
+        if imports.resolved_qualified_name(target) in _MARKER_BASES or (
+            isinstance(target, ast.Name) and target.id == "object" and imports.builtin_is_unshadowed("object")
+        ):
             continue
         parent = classes.get(target.id) if isinstance(target, ast.Name) else None
         if parent is None or parent.lineno >= owner.lineno:
@@ -363,11 +365,14 @@ def _local_parents(
 
 def _is_async_singleton(owner: ast.ClassDef, name: str, imports: ImportIndex) -> bool:
     method = methods(owner).get(name)
-    if not isinstance(method, ast.AsyncFunctionDef) or method.args.vararg or method.args.kwarg:
-        return False
-    if any(
-        decorator_name(decorator, method, owner, imports) not in _METHOD_DECORATORS
-        for decorator in method.decorator_list
+    if (
+        not isinstance(method, ast.AsyncFunctionDef)
+        or method.args.vararg
+        or method.args.kwarg
+        or any(
+            decorator_name(decorator, method, owner, imports) not in _METHOD_DECORATORS
+            for decorator in method.decorator_list
+        )
     ):
         return False
     positional = [*method.args.posonlyargs, *method.args.args]
@@ -424,16 +429,18 @@ def _bounded_call(call: ast.Call, owners: StoreOwners, depth: int) -> bool:
 
 
 def _stable_local_iterable(name: str, binding: ast.AST | None, owners: StoreOwners) -> ast.expr | None:
-    if not isinstance(binding, ast.Name):
-        return None
-    if owners.provenance.bindings.get(owners.provenance.scope(binding), {}).get(name) != (binding,):
+    if not isinstance(binding, ast.Name) or owners.provenance.bindings.get(owners.provenance.scope(binding), {}).get(
+        name
+    ) != (binding,):
         return None
     for read in owners.provenance.binding_reads(name, binding):
-        parent = owners.context.parents.get(read)
-        if isinstance(parent, ast.Attribute) and parent.value is read and parent.attr in _GROWING_METHODS:
-            return None
-        if isinstance(parent, ast.Subscript) and parent.value is read and isinstance(parent.ctx, ast.Store | ast.Del):
-            return None
+        match owners.context.parents.get(read):
+            case ast.Attribute(value=value, attr=attr) if value is read and attr in _GROWING_METHODS:
+                return None
+            case ast.Subscript(value=value, ctx=ast.Store() | ast.Del()) if value is read:
+                return None
+            case _:
+                pass
     match owners.context.parents.get(binding):
         case ast.Assign(targets=[target], value=value) | ast.AnnAssign(target=target, value=value) if target is binding:
             return value

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 from typing import TYPE_CHECKING, NamedTuple, TypeGuard, Unpack
 
@@ -22,6 +23,7 @@ from sarj_standards.libs.diagnostics import (
 from sarj_standards.libs.linting import policy as lint_policy
 from sarj_standards.libs.rules import RuleSelector
 from sarj_standards.libs.typed_containers import is_object_mapping
+from tests.manifests import make_manifest
 
 
 if TYPE_CHECKING:
@@ -51,11 +53,9 @@ def _source(root: Path) -> Path:
 
 
 def _manifest(*, excluded: bool = False, baseline: str | None = None) -> Manifest:
-    return Manifest(
-        version=__version__,
+    return replace(
+        make_manifest(__version__),
         configs=("ruff", "pyright"),
-        python_dest=".",
-        typescript_dest=".",
         excluded_rules=(_SELECTOR,) if excluded else (),
         diagnostic_baseline=baseline,
     )

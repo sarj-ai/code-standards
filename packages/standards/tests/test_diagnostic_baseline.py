@@ -42,6 +42,7 @@ from sarj_standards.libs.linting import external
 from sarj_standards.libs.linting.analysis import analyze, native_metadata, normalize_native, report_from_tools
 from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.rules import oxlint_ids
+from tests.manifests import make_manifest
 
 
 if TYPE_CHECKING:
@@ -63,14 +64,8 @@ def _manifest(
     *,
     verify_paths: tuple[str, ...] = (".",),
 ) -> Manifest:
-    return Manifest(
-        version=api.__version__,
-        configs=(),
-        python_dest=".",
-        typescript_dest=".",
-        hook_manager="none",
-        verify_paths=verify_paths,
-        diagnostic_baseline=path,
+    return replace(
+        make_manifest(api.__version__), hook_manager="none", verify_paths=verify_paths, diagnostic_baseline=path
     )
 
 

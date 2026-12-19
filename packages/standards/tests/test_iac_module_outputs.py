@@ -20,6 +20,7 @@ from sarj_standards.libs.diagnostics import Completion
 from sarj_standards.libs.linting.analysis import analyze
 from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.rules import RuleSelection
+from tests.manifests import make_manifest
 
 
 if TYPE_CHECKING:
@@ -37,13 +38,7 @@ def _git(root: Path, *arguments: str) -> None:
 
 
 def _manifest() -> Manifest:
-    return Manifest(
-        version=adopted_version(),
-        configs=(),
-        python_dest=".",
-        typescript_dest=".",
-        terraform_internal_modules=("infra/child",),
-    )
+    return replace(make_manifest(adopted_version()), terraform_internal_modules=("infra/child",))
 
 
 def _repository(tmp_path: Path) -> Path:

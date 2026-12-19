@@ -292,7 +292,9 @@
       "task": "rule-audit/python/no-duplicate-test-record-factory",
       "family": "python",
       "ruleId": "no-duplicate-test-record-factory",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Random sample of 30 from 242 findings on an internal consumer repository: 29 true (private per-module factories rebuilding one first-party record with shared fixed values), 1 borderline (a record built from scenario-local values); 96.7%. Re-measured on its latest default branch: 214 findings (helpers already converted by a shared-factory refactor stay silent). code-standards dogfood: 3 findings (one manifest built privately in three test modules), fixed with a shared factory; 0 after.",
+      "outcome": "Promoted SARJ755 from warning to error."
     },
     {
       "task": "rule-audit/python/no-duplicate-type-alias",
@@ -4021,9 +4023,9 @@
       "task": "rule-audit/python/no-singleton-store-call-in-loop",
       "family": "python",
       "ruleId": "no-singleton-store-call-in-loop",
-      "state": "pending",
-      "evidence": "Executable examples and focused controls cover typed first-party store calls, inherited contracts, bounded inputs, declared bulk peers, exception isolation, used write results and asyncio gather provenance. The initial pinned Platform corpus provides the first field review. Calibrate precision, recall and cost across additional immutable consumers.",
-      "outcome": "Introduce SARJ710 at WARNING without autofix. Review whether repeated singleton calls can share a bounded bulk operation while preserving ordering, authorization, transaction and per-item durability semantics."
+      "state": "complete",
+      "evidence": "Labelled all 7 findings on an internal consumer repository's latest default branch: 7/7 true under the rule contract (5 bulkable per-item store reads or writes, 2 deliberate per-item isolation or durability loops that need a justified suppression). A list_* widening measured +1 true, 0 false and was not shipped, keeping list methods excluded by design. code-standards dogfood: 0 findings.",
+      "outcome": "Promoted SARJ710 from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-single-psycopg-cursor",
