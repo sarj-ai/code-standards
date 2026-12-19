@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_UNRELEASED_OBJECT_URL_STATE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Release Blob URLs kept in React state when the state is replaced or unmounted",
   rationale:
     "A Blob URL keeps its Blob in memory until `URL.revokeObjectURL` runs. When the URL is stored in `useState`, recording again, clearing the state, a failed save that swaps the view or leaving the page drops the last reference without releasing the Blob, so every take stays alive until the tab closes. Revoking only on the success path leaves the other paths leaking.",

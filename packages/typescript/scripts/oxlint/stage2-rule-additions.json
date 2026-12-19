@@ -498,7 +498,7 @@
       "note": "Modern Web Guidance: source-semantic gap."
     },
     "@sarj/no-unhandled-clipboard-write": {
-      "level": "warn",
+      "level": "error",
       "note": "Modern Web Guidance: handle browser clipboard rejections at proven button click boundaries."
     },
     "@sarj/no-message-origin-string-matching": {
@@ -560,7 +560,7 @@
       "level": "error"
     },
     "@sarj/no-unchecked-user-media-ref": {
-      "level": "warn",
+      "level": "error",
       "note": "A microphone stream stored in a ref after an unchecked await stays live when stop or unmount cleanup ran while permission was pending."
     },
     "@sarj/no-time-derived-list-key": {
@@ -807,7 +807,7 @@
       "level": "error"
     },
     "@sarj/no-boolean-state-soup": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-manual-async-state-triplet": {
       "level": "error"
@@ -817,7 +817,7 @@
       "note": "Async Transition Actions hold pre-await state updates until they settle, leaving stale results beside the pending indicator."
     },
     "@sarj/no-unreleased-object-url-state": {
-      "level": "warn",
+      "level": "error",
       "note": "Blob URLs kept in React state without an effect that revokes them keep each Blob alive after the state is replaced or unmounted."
     },
     "@sarj/no-mirroring-query-data-in-state": {
@@ -924,7 +924,7 @@
       "note": "Compose whole-token className pieces with cn() instead of templates or concatenation; flag string ternaries whose branches yield the same classes."
     },
     "@sarj/no-zod-empty-string-default": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-zod-presence-refinement": {
       "level": "error"
@@ -957,7 +957,7 @@
       "level": "warn"
     },
     "@sarj/no-length-guard-index-zero": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-map-has-then-get": {
       "level": "error"

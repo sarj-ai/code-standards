@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_BOOLEAN_STATE_SOUP_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Consolidate four or more independent boolean useState flags into a discriminated union or reducer.",
   rationale: "Multiple independent boolean useState flags create 2^N combinations where impossible states (such as loading and succeeded simultaneously) can occur and drift out of sync across handlers.",
   remediation: "Replace overlapping boolean flags with a single discriminated-union state (`{ kind: 'idle' } | { kind: 'submitting' } | ...`), `useReducer`, or `useActionState`.",
