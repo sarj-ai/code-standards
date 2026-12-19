@@ -688,10 +688,11 @@ class PreferNominalIdTypes(ProjectRule):
                     continue
                 old_roles = _qualifying_roles(_boundary_roles(node, imports, original_facts))
                 diagnostic_roles = old_roles or roles
-                if ownership.redundant(node, diagnostic_roles, has_original=bool(old_roles)):
-                    continue
-                first_raw = next(role for role in diagnostic_roles if role.carrier.raw)
-                if is_suppressed(context.source_lines, first_raw.annotation.lineno, self.code):
+                if (
+                    ownership.redundant(node, diagnostic_roles, has_original=bool(old_roles))
+                    or (first_raw := next((role for role in diagnostic_roles if role.carrier.raw), None)) is None
+                    or is_suppressed(context.source_lines, first_raw.annotation.lineno, self.code)
+                ):
                     continue
                 diagnostics.append(
                     Diagnostic(

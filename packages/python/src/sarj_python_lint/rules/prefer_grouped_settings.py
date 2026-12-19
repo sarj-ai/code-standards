@@ -136,10 +136,11 @@ class PreferGroupedSettings(ProjectRule):
         namespaces = self._namespaces(contracts, model)
         findings: list[Diagnostic] = []
         for prefix, members in groups.items():
-            if _already_grouped(prefix, fields, namespaces, nested_fields=nested_fields):
-                continue
-            first = next(iter(members.values()))
-            if context.suppressions.is_suppressed(first.lineno, self.code):
+            if (
+                _already_grouped(prefix, fields, namespaces, nested_fields=nested_fields)
+                or (first := next(iter(members.values()), None)) is None
+                or context.suppressions.is_suppressed(first.lineno, self.code)
+            ):
                 continue
             names = ", ".join(f"`{name}`" for name in members)
             findings.append(

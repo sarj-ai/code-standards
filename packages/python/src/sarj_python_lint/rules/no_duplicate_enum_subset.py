@@ -237,7 +237,8 @@ def _named_repeats(named: Sequence[_Subset], owner: _Subset | None, enum: Symbol
     advice = "Import that constant." if owner else f"Declare the subset once beside `{enum.name}` and import it."
     for copy in named:
         if copy is not owner:
-            other = owner or next(item for item in named if item is not copy)
+            if (other := owner or next((item for item in named if item is not copy), None)) is None:
+                continue
             yield _warning(
                 copy,
                 f"Constant `{copy.name}` repeats `{other.module}.{other.name}`: the same `{enum.name}` members. {advice}",
