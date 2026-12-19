@@ -7,7 +7,6 @@ import {
   thirdPartyRulePolicySignature,
   type ThirdPartyAutofix,
   type ThirdPartyContext,
-  type ThirdPartyLevel,
   type ThirdPartyProfile,
   type ThirdPartyRule,
 } from '../lib/third-party-catalog';
@@ -73,9 +72,10 @@ const sameContexts = (left: readonly ThirdPartyContext[], right: readonly ThirdP
   left.length === right.length
   && left.every((context, index) => context.id === right[index]?.id && context.level === right[index]?.level);
 const groupedContexts = (contexts: readonly ThirdPartyContext[]) => {
-  const levels = new Map<ThirdPartyLevel, string[]>();
-  for (const context of contexts) levels.set(context.level, [...(levels.get(context.level) ?? []), context.label]);
-  return [...levels].map(([level, labels]) => ({ level, labels }));
+  return [...Map.groupBy(contexts, (context) => context.level)].map(([level, grouped]) => ({
+    level,
+    labels: grouped.map((context) => context.label),
+  }));
 };
 ---
 
