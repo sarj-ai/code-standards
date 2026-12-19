@@ -43,5 +43,9 @@ ruleTester().run("no-zod-presence-refinement", rule, {
       code: "import { z } from 'zod';\nexport const EnvSchema = z.object({ PREVIEW_URL: z.url().optional(), PREVIEW_KEY: z.string().min(1).optional(), PORT: z.coerce.number().default(80) }).superRefine((value, context) => {\n  if (Boolean(value.PREVIEW_URL) !== Boolean(value.PREVIEW_KEY)) {\n    context.addIssue({ code: 'custom', message: 'Configure both' });\n  }\n});\n",
       errors: [error],
     },
+    {
+      code: "import { z } from 'zod/v4';\nconst Base = z.strictObject({ id: z.uuid(), mood: z.enum(['calm', 'bright']).optional() });\nexport const ExtendedStyleSchema = Base.extend({ voice: z.enum(['soft', 'loud']).optional() }).readonly().refine((style) => !(style.mood && style.voice));\n",
+      errors: [error],
+    },
   ],
 });

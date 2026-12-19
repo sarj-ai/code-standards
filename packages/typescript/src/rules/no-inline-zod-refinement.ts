@@ -5,11 +5,14 @@ import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
-import { zodFactory, zodImportName, zodObjectFields, zodObjectShape, zodSchemaChain, type ZodMethod } from "./_zod-schema.js";
+import { zodExtensionShape, zodFactory, zodImportName, zodObjectFields, zodObjectShape, zodSchemaChain, type ZodMethod } from "./_zod-schema.js";
 import { buildsLocalizedText, closesOverNothing, outermostEnclosingFunction, readsReceiver } from "./prefer-module-level-schema.js";
 
 const NAME = "no-inline-zod-refinement";
 const SUMMARY = "Use declarative constraints or a named schema for inline Zod refinements.";
+const SINGLE_VALUE_COLLECTIONS: ReadonlySet<string> = new Set(["array", "set"]);
+const VALUE_SECOND_COLLECTIONS: ReadonlySet<string> = new Set(["map", "partialRecord", "record"]);
+const CHECK_REFINEMENT_FACTORIES: ReadonlySet<string> = new Set(["refine", "superRefine"]);
 
 function schemaTail(node: ESTree.CallExpression): Node {
   let current = outerExpression(node);
@@ -24,14 +27,22 @@ function schemaTail(node: ESTree.CallExpression): Node {
 
 function usedInline(value: Node, source: Readonly<SourceCode>): boolean {
   const parent = parentOf(value);
-  if (parent?.type === "CallExpression" && parent.arguments[0] === value) {
-    return !parent.optional && zodFactory(parent.callee, source) === "array";
+  if (parent?.type === "CallExpression" && !parent.optional) {
+    const factory = zodFactory(parent.callee, source);
+    if (
+      factory !== null &&
+      ((parent.arguments[0] === value && (SINGLE_VALUE_COLLECTIONS.has(factory) || (factory === "record" && parent.arguments.length === 1))) ||
+        (parent.arguments[1] === value && VALUE_SECOND_COLLECTIONS.has(factory)))
+    ) {
+      return true;
+    }
   }
   if (parent?.type !== "Property" || parent.value !== value) return false;
   const shape = parentOf(parent);
   if (shape?.type !== "ObjectExpression") return false;
   const object = parentOf(outerExpression(shape));
-  return object?.type === "CallExpression" && zodObjectShape(object, source) === shape &&
+  return object?.type === "CallExpression" &&
+    (zodObjectShape(object, source) === shape || zodExtensionShape(object) === shape) &&
     zodObjectFields(shape).some(({ property }) => property === parent);
 }
 
@@ -41,7 +52,7 @@ function refinement(method: ZodMethod, source: Readonly<SourceCode>): boolean {
     if (argument.type === "SpreadElement") return false;
     const check = unwrapExpression(argument);
     return check.type === "ArrowFunctionExpression" || check.type === "FunctionExpression" ||
-      check.type === "CallExpression" && zodFactory(check.callee, source) === "refine";
+      (check.type === "CallExpression" && CHECK_REFINEMENT_FACTORIES.has(zodFactory(check.callee, source) ?? ""));
   });
 }
 
