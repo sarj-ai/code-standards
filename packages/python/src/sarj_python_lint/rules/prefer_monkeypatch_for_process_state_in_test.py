@@ -46,7 +46,7 @@ class PreferMonkeypatchForProcessStateInTest(Rule):
     id = "prefer-monkeypatch-for-process-state-in-test"
     code = "SARJ446"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Test mutates process-wide state without a restoring test scope.",
         rationale=(
             "The working directory and Python import registries are shared by every test in the process. A direct "
@@ -120,7 +120,7 @@ class PreferMonkeypatchForProcessStateInTest(Rule):
                     f"Establish restoration before the setup mutation using {mutation.remedy}, or explicitly restore "
                     "the original state. Teardown-only monkeypatch use can undo intended cleanup."
                 ),
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for mutation in mutations
         ]

@@ -363,7 +363,7 @@ def test_documented_examples() -> None:
 def test_finding_points_at_the_decorator_and_names_the_route() -> None:
     [finding] = _check(_ROUTER + "\n@router.delete('/items/{item_id}')\ndef delete(item_id: str): ...\n")
 
-    assert (finding.code, finding.line, finding.col, finding.severity) == ("SARJ563", 4, 2, Severity.WARNING)
+    assert (finding.code, finding.line, finding.col, finding.severity) == ("SARJ563", 4, 2, Severity.ERROR)
     assert finding.message.startswith("`DELETE /items/{item_id}` declares no `Security()` dependency")
 
 
@@ -472,7 +472,7 @@ def test_imported_router_inherits_application_dependencies(tmp_path: Path, *, gu
     findings = analyze([FastapiRouteDeclaresSecurity.id], [route], jobs=1)
 
     assert len(findings) == (0 if guarded else 1)
-    assert all(finding.severity is Severity.WARNING for finding in findings)
+    assert all(finding.severity is Severity.ERROR for finding in findings)
 
 
 @pytest.mark.parametrize(

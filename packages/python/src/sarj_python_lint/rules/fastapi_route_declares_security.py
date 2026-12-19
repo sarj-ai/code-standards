@@ -47,7 +47,7 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
     id = "fastapi-route-declares-security"
     code = "SARJ563"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare an access decision on each state-changing FastAPI route.",
         rationale=(
             "A POST, PUT, PATCH or DELETE route that no check reaches lets any caller write: a public seeding "
@@ -239,7 +239,7 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
                         self.code,
                         f"{_label(routes)} declares no `Security()` dependency; wrap the dependency that admits callers "
                         "in `Security(...)`, or declare the route public with an explicit `Security(...)` marker",
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return sorted(findings, key=lambda finding: (finding.line, finding.col))

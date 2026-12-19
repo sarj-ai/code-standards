@@ -51,7 +51,7 @@ def test_fixture_teardown_does_not_prove_process_state_restoration(case: Evaluat
     diagnostics = _check(case.source, case.path)
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ446"
-    assert diagnostics[0].severity.value == "warning"
+    assert diagnostics[0].severity.value == "error"
     assert diagnostics[0].line == 7
 
 
@@ -116,7 +116,7 @@ def test_reports_supported_direct_process_state_mutations(statement: str, messag
     """)
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ446"
-    assert diagnostics[0].severity.value == "warning"
+    assert diagnostics[0].severity.value == "error"
     assert message_part in diagnostics[0].message
 
 

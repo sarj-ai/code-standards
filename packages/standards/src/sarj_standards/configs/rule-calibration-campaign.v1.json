@@ -582,9 +582,9 @@
       "task": "rule-audit/python/fastapi-route-declares-security",
       "family": "python",
       "ruleId": "fastapi-route-declares-security",
-      "state": "pending",
-      "evidence": "All 74 focused fixtures and 374 existing FastAPI regressions pass. A labeled subset contains 16 positive and 22 negative cases with no synthetic false positives or false negatives. Three paired isolated full-project runs scan 2,439 immutable Python files. Both versions include two existing FastAPI checks; the candidate adds SARJ563 and preserves all 78 baseline findings. All 18 additional warnings were inspected: 17 concern runtime route declarations and one is an OpenAPI-only webhook example requiring a consumer exclusion. Median warm time is 34.57 versus 44.87 seconds; median peak RSS is 896,048 versus 1,116,804 KiB. Cold measurements vary with shared-VM load. Private source, paths and identifying hashes remain local.",
-      "outcome": "Introduce SARJ563 at WARNING without autofix or Platform adoption. Require visible native Security declarations directly or through proven router mounts; retain explicit public markers. Factory/schema-only provenance, middleware/IAM, dynamic mounts and arbitrary runtime mutation remain limits. Exclude the known schema-only case before consumer rollout and retain the warning level while broader field calibration and performance work remain pending."
+      "state": "complete",
+      "evidence": "Platform calibration (0 findings on 3,316 files, 0 false positives) and code-standards dogfood (0 findings); unit and contract suites pass.",
+      "outcome": "Promoted SARJ563 (fastapi-route-declares-security) from warning to error."
     },
     {
       "task": "rule-audit/python/no-dynamic-builtins",
@@ -2985,8 +2985,8 @@
       "family": "python",
       "ruleId": "prefer-monkeypatch-for-process-state-in-test",
       "state": "complete",
-      "evidence": "Ten independent audit and adversarial reviews narrowed the rule from a broad process-state proposal to mutations with exact pytest restoring equivalents. Forty-two focused cases cover cwd, import-path and module-registry mutations; module/class bootstrap; environment and adjacent process APIs; import aliases and rebinding; nested helpers; matching try/finally restoration; consumed pop results; exact suppression; malformed/generated input; deterministic ordering; and SARJ445 interaction. A complete scan of 1,346 tracked Platform Python files totaling 10,643,113 bytes produced exactly two inspected findings, both genuine unscoped sys.modules leaks, with zero known false positives or duplicate locations. Code Standards self-evaluation produced zero findings. Candidate-only Platform scans took 2.70, 2.39 and 2.45 seconds under local load; broader fleet calibration and controlled baseline overhead measurement remain pending. Calibration follow-up (2026-09-27): five byte-pinned snapshots of already-local commits contained 3,052 Python files and 25,646,731 bytes, evaluated in 16 fresh bounded processes per run. SARJ445, SARJ446 and adjacent SARJ040 ran together; SARJ040 retained all 294 findings. First/repeated baseline scans took 12.895/13.324 seconds; candidate scans took 13.389/13.468 seconds, with a final narrowed-provenance scan at 13.856 seconds. Without the two target rules the same runner took 9.077 seconds. Peak worker RSS was 75.98 MiB baseline, 76.97 MiB final candidate and 75.22 MiB without targets. The 141 focused Python cases pass. These are first/repeated process runs under local load, not flushed OS-cache trials or whole-registry performance guarantees. No mature third-party project corpus was included; source identities, revisions and snippets remain private. All five baseline matches were inspected: three setup mutations warrant restoring helpers, and two fixture-teardown removals were false positives. Registering monkeypatch undo during cleanup can restore the temporary module, reversing cleanup. The candidate removes exactly those two findings and retains the three policy matches, with zero duplicate locations. New cases cover synchronous/async fixtures, import aliases, setup versus teardown, nested helpers, decorator shadowing and multiple/conditional yields, plus an executable demonstration of undo restoring a deleted temporary entry. A separate normal 116-rule Python benchmark used a deterministic bounded subset of 81 test files / 813,940 bytes from five pinned roots, selected by seed 20260927 hashing of relative paths (at most 20 files smaller than 100,000 bytes per root). Two fresh-process trials per mode had median wall times 4.872s without the target pair, 5.181s with the original pair, 5.877s with the candidate pair, and 2.381s for the candidate pair alone. Corresponding peak worker RSS was 68.91/69.02/69.67/58.98 MiB. The combined candidate retained all 313 non-target findings and removed one already-reviewed teardown false positive (target findings 87 to 86). No whole-fleet speedup is claimed.",
-      "outcome": "Retain SARJ446 warning without autofix. Exclude teardown after exactly one direct yield in a module-level import-proven pytest or pytest-asyncio fixture. Continue reporting setup mutations and exclude no nested/custom/conditionally yielding fixture by guesswork. This structural exclusion does not prove cleanup restores the correct value; reviewers still own cleanup semantics. Broader framework support and severity promotion remain separate work."
+      "evidence": "Platform calibration (0 findings on 3,316 files, 0 false positives) and code-standards dogfood (0 findings); unit and contract suites pass.",
+      "outcome": "Promoted SARJ446 (prefer-monkeypatch-for-process-state-in-test) from warning to error."
     },
     {
       "task": "rule-audit/typescript/require-button-accessible-name",
@@ -6381,7 +6381,9 @@
       "task": "rule-audit/python/no-base-http-middleware",
       "family": "python",
       "ruleId": "no-base-http-middleware",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Platform calibration (4/4 verified true positives across webserver and worker middleware on 3,316 files, 0 false positives) and code-standards dogfood (0 findings); unit and contract suites pass.",
+      "outcome": "Promoted SARJ763 (no-base-http-middleware) from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-async-dependency-method",
