@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "provenance": {
     "bundleVersion": "9.736.0",
-    "consumerBaseSha": "79dcb570523ac9218d7a0f5703db087c1843425e",
+    "consumerBaseSha": "30eeb1f705814d817b2e88bf22d1b499a6bb927f",
     "catalogDigest": "23a2ece96661c0ae4b03172e5232766effe5c62e2b16ffca009a8acd1a7bf63a"
   },
   "diagnostics": [
@@ -2699,6 +2699,20 @@
       "source": "sarj-python-lint",
       "ruleId": "no-mutable-field-on-frozen-model",
       "path": "packages/standards/src/sarj_standards/libs/diagnostics/baseline.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "82c939b0e00d201795ead7f0363524968209264614f6ac938ddb7797172c8ab9",
+      "source": "sarj-python-lint",
+      "ruleId": "no-mutable-module-state",
+      "path": "packages/standards/src/sarj_standards/libs/linting/devops_tools.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "80c63f4303f3e011d6353942f216b921317951e579e2582d974bd3752e81439e",
+      "source": "sarj-python-lint",
+      "ruleId": "no-mutable-module-state",
+      "path": "packages/standards/src/sarj_standards/libs/linting/result_cache.py",
       "count": 1
     },
     {

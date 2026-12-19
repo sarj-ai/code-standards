@@ -115,7 +115,7 @@ class NoMutableModuleState(Rule):
     id = "no-mutable-module-state"
     code = "SARJ733"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Disallow module-level mutable containers that are mutated inside callables.",
         rationale=(
             "Mutating module-level containers (`dict`, `list`, `set`, `bytearray`, `defaultdict`, `deque`, "
@@ -201,7 +201,7 @@ class NoMutableModuleState(Rule):
                 line=statement.lineno,
                 col=statement.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=(
                     f"Module-level mutable container `{name}` is mutated inside a callable; own this state "
                     "on an injected collaborator or use a bounded/weak cache."
