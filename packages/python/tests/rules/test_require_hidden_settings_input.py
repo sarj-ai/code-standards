@@ -498,3 +498,102 @@ def test_autofix_is_noop_when_settings_config_dict_is_type_checking_only() -> No
         "    api_token: SecretStr\n"
     )
     assert fix_source(_PATH, source, rule_ids=[_RULE]) == source
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            (
+                "BASE = SettingsConfigDict(env_prefix='APP_')\n"
+                "class Settings(BaseSettings):\n"
+                "    model_config = BASE\n"
+                "    api_token: SecretStr\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "BASE = SettingsConfigDict(env_prefix='APP_', hide_input_in_errors=True)\n"
+                "class Settings(BaseSettings):\n"
+                "    model_config = BASE\n"
+                "    api_token: SecretStr\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "BASE = SettingsConfigDict(hide_input_in_errors=True)\n"
+                "class Settings(BaseSettings):\n"
+                "    model_config = BASE | {'env_prefix': 'APP_'}\n"
+                "    api_token: SecretStr\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "BASE = SettingsConfigDict(hide_input_in_errors=True)\n"
+                "class Settings(BaseSettings):\n"
+                "    model_config = BASE | {'hide_input_in_errors': False}\n"
+                "    api_token: SecretStr\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "BASE = SettingsConfigDict(env_prefix='APP_')\n"
+                "class Settings(BaseSettings):\n"
+                "    model_config = BASE | {'hide_input_in_errors': True}\n"
+                "    api_token: SecretStr\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "BASE = SettingsConfigDict(env_prefix='APP_')\n"
+                "BASE['hide_input_in_errors'] = True\n"
+                "class Settings(BaseSettings):\n"
+                "    model_config = BASE\n"
+                "    api_token: SecretStr\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "BASE = SettingsConfigDict(env_prefix='APP_')\n"
+                "BASE.update({'hide_input_in_errors': True})\n"
+                "class Settings(BaseSettings):\n"
+                "    model_config = BASE\n"
+                "    api_token: SecretStr\n"
+            ),
+            0,
+        ),
+    ],
+)
+def test_module_config_constants_and_dict_unions(body: str, expected: int) -> None:
+    source = _HEADER + body
+    findings = RequireHiddenSettingsInput().check(_PATH, source)
+    assert len(findings) == expected
+    assert fix_source(_PATH, source, rule_ids=[_RULE]) == source
+
+
+@pytest.mark.parametrize(
+    ("declaration", "expected"),
+    [
+        ("api_token: Secret[str]", 1),
+        ("signing_key: Secret[bytes] | None = None", 1),
+        ("api_token: StrictStr", 1),
+        ("client_secret: StrictBytes", 1),
+        ("webhook_secret_url: AnyHttpUrl", 1),
+        ("db_password_dsn: PostgresDsn", 1),
+        ("public_base_url: HttpUrl", 0),
+        ("database_url: PostgresDsn", 0),
+    ],
+)
+def test_generic_secret_and_pydantic_text_types(declaration: str, expected: int) -> None:
+    source = (
+        "from pydantic import AnyHttpUrl, HttpUrl, PostgresDsn, Secret, StrictBytes, StrictStr\n"
+        "from pydantic_settings import BaseSettings\n"
+        f"class Settings(BaseSettings):\n    {declaration}\n"
+    )
+    assert len(RequireHiddenSettingsInput().check(_PATH, source)) == expected
