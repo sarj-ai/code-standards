@@ -5340,7 +5340,9 @@
       "task": "rule-audit/typescript/no-silent-zod-recovery",
       "family": "typescript",
       "ruleId": "no-silent-zod-recovery",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-silent-zod-recovery from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-digest-field-type",
@@ -5668,7 +5670,9 @@
       "task": "rule-audit/typescript/no-unsafe-omit",
       "family": "typescript",
       "ruleId": "no-unsafe-omit",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (3 inspected findings, 3 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-unsafe-omit from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-typed-range-object",
@@ -5831,7 +5835,9 @@
       "task": "rule-audit/typescript/no-bool-or-state-coupled-nullable",
       "family": "typescript",
       "ruleId": "no-bool-or-state-coupled-nullable",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (4 inspected findings, 4 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-bool-or-state-coupled-nullable from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-error-message-dispatch",
@@ -5849,7 +5855,9 @@
       "task": "rule-audit/typescript/no-map-has-then-get",
       "family": "typescript",
       "ruleId": "no-map-has-then-get",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (2 inspected findings, 2 true positives, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit, autofix, and executable example suites pass.",
+      "outcome": "Promoted no-map-has-then-get from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-missing-money-as-zero",
