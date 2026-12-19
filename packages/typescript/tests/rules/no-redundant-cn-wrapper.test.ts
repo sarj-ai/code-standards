@@ -99,6 +99,27 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
     },
     {
       filename: "src/badge.tsx",
+      code: "const el = <div className={cn(['flex items-center'])} />;",
+      output: 'const el = <div className="flex items-center" />;',
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = clsx(['base', cond ? 'foo' : '', isHidden ? null : 'block']);",
+      output: "const cls = clsx(['base', cond && 'foo', !isHidden && 'block']);",
+      errors: [
+        { messageId: "redundantEmptyTernary" },
+        { messageId: "redundantEmptyTernary" },
+      ],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn(primary ? 'bg-primary' : secondary ? 'bg-secondary' : '');",
+      output: "const cls = cn(primary ? 'bg-primary' : secondary && 'bg-secondary');",
+      errors: [{ messageId: "redundantEmptyTernary" }],
+    },
+    {
+      filename: "src/badge.tsx",
       code: redundantCnAndBooleanTernary.files[0].source,
       output: "import { cn } from './cn';\nexport function Badge({ active, disabled }: { active: boolean; disabled: boolean }) {\n  return <button className=\"flex items-center\" disabled={disabled} data-cls={cn(active && 'font-bold')}>Save</button>;\n}\n",
       errors: [
