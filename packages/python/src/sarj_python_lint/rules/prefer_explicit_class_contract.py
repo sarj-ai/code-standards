@@ -37,7 +37,7 @@ class PreferExplicitClassContract(Rule):
     id = "prefer-explicit-class-contract"
     code = "SARJ569"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare a contract for a stateful behavior class.",
         rationale="A class coordinating mutable state and multiple operations exposes a concrete implementation without declaring its substitution or inheritance contract.",
         remediation="Declare a focused shared ABC or Protocol for the execution behavior and type consumers against it. If the class is intentionally concrete with no substitution boundary, declare it final instead of inventing an unused abstraction.",
@@ -105,9 +105,7 @@ class PreferExplicitClassContract(Rule):
                     "for it and type the contract against that. Marking it final does not help: the contract already exposes it."
                 )
             findings.append(
-                Diagnostic(
-                    context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.WARNING
-                )
+                Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=Severity.ERROR)
             )
         return findings
 
