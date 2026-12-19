@@ -100,13 +100,19 @@ function buildIndex(root: string): BrandIndex {
     const found = declarations(text, path);
     const exported = exportAliases(text);
     for (const declaration of found) {
-      byBrand.set(declaration.name, [...(byBrand.get(declaration.name) ?? []), declaration]);
+      append(byBrand, declaration.name, declaration);
       const names = exported.filter(([, local]) => local === declaration.binding).map(([name]) => name);
       if (declaration.exported && declaration.binding !== null) names.push(declaration.binding);
-      for (const name of names) byExport.set(name, [...(byExport.get(name) ?? []), declaration]);
+      for (const name of names) append(byExport, name, declaration);
     }
   }
   return { byBrand, byExport };
+}
+
+function append<T>(groups: Map<string, T[]>, key: string, value: T): void {
+  const bucket = groups.get(key);
+  if (bucket === undefined) groups.set(key, [value]);
+  else bucket.push(value);
 }
 
 /** Path and text of every non-test, non-generated TypeScript file under `directory` that mentions `.brand<`. */
