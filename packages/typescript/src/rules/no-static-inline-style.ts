@@ -9,6 +9,37 @@ import { staticPropertyKey } from "../utils/tailwind.js";
 
 const NAME = "no-static-inline-style";
 
+function isStaticStyleExpression(node: Node): boolean {
+  const expr = unwrapTypeAssertion(node);
+  if (expr.type === "ObjectExpression") return isStaticStyleObject(expr);
+  if (expr.type === "LogicalExpression" && expr.operator === "&&") {
+    return isStaticStyleExpression(expr.right);
+  }
+  if (expr.type === "ConditionalExpression") {
+    const leftStatic = isStaticStyleExpression(expr.consequent);
+    const rightStatic = isStaticStyleExpression(expr.alternate);
+    return (
+      (leftStatic && (rightStatic || isNullishOrFalsyStyle(expr.alternate))) ||
+      (rightStatic && isNullishOrFalsyStyle(expr.consequent))
+    );
+  }
+  return false;
+}
+
+function isStaticStyleObject(node: ESTree.ObjectExpression): boolean {
+  if (node.properties.length === 0) return false;
+  let checkedProperties = 0;
+  for (const entry of node.properties) {
+    if (entry.type !== "Property") return false;
+    const key = staticPropertyKey(entry.key, entry.computed);
+    if (key === null) return false;
+    if (key.startsWith("--")) continue;
+    checkedProperties += 1;
+    if (!isStaticStyleValue(entry.value)) return false;
+  }
+  return checkedProperties > 0;
+}
+
 function isStaticStyleValue(node: Node): boolean {
   switch (node.type) {
     case "Literal":
@@ -29,13 +60,19 @@ function isStaticStyleValue(node: Node): boolean {
   }
 }
 
-function unwrapStyleObject(node: ESTree.JSXAttribute): ESTree.ObjectExpression | null {
-  if (node.value?.type !== "JSXExpressionContainer") return null;
-  let expression: Node = node.value.expression;
+function isNullishOrFalsyStyle(node: Node): boolean {
+  const expr = unwrapTypeAssertion(node);
+  if (expr.type === "Identifier") return expr.name === "undefined";
+  if (expr.type === "Literal") return expr.value === null || expr.value === false;
+  return expr.type === "UnaryExpression" && expr.operator === "void";
+}
+
+function unwrapTypeAssertion(node: Node): Node {
+  let expression: Node = node;
   while (expression.type === "TSAsExpression" || expression.type === "TSSatisfiesExpression") {
     expression = expression.expression;
   }
-  return expression.type === "ObjectExpression" ? expression : null;
+  return expression;
 }
 
 export default defineRule({
@@ -62,19 +99,8 @@ export default defineRule({
         return undefined;
       },
       "JSXAttribute[name.name='style']"(node: ESTree.JSXAttribute): void {
-        const styleObject = unwrapStyleObject(node);
-        if (styleObject === null || styleObject.properties.length === 0) return;
-
-        let checkedProperties = 0;
-        for (const entry of styleObject.properties) {
-          if (entry.type !== "Property") return;
-          const key = staticPropertyKey(entry.key, entry.computed);
-          if (key === null) return;
-          if (key.startsWith("--")) continue;
-          checkedProperties += 1;
-          if (!isStaticStyleValue(entry.value)) return;
-        }
-        if (checkedProperties > 0) {
+        if (node.value?.type !== "JSXExpressionContainer") return;
+        if (isStaticStyleExpression(node.value.expression)) {
           context.report({ node, messageId: "staticInlineStyle" });
         }
       },
