@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "1db147d23f787de3fdc2b73e8d0aa9caafe983a757f82f36421191914a6c6dd0",
+  "catalogSha256": "54f32c61008769faf8ab9bc971263f1527cdd56bb02ac2520fa223dd2687489d",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -22162,6 +22162,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The typed constructor exposes field names and value types"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-dict-row-cursor-boundary": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/version_store.py",
+              "source": "from psycopg import AsyncCursor\n\n\nasync def latest(cursor: AsyncCursor[dict[str, object]]) -> dict[str, object] | None:\n    await cursor.execute(\"SELECT id, number FROM version ORDER BY number DESC LIMIT 1\")\n    return await cursor.fetchone()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/version_store.py",
+          "id": "dict-row-cursor-parameter",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A dictionary-row cursor is passed to a helper"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/version_store.py",
+              "source": "from psycopg import AsyncCursor\n\n\nasync def latest(cursor: AsyncCursor[Version]) -> Version | None:\n    await cursor.execute(\"SELECT id, number FROM version ORDER BY number DESC LIMIT 1\")\n    return await cursor.fetchone()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/version_store.py",
+          "id": "typed-row-cursor-parameter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The cursor yields typed records"
         }
       ],
       "optionsSchemaSource": null

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from sarj_rule_contracts import RuleId
 
 from sarj_python_lint.rule_metadata import RuleDescriptor
@@ -1093,6 +1091,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         class_name="NoDictLiteralFromDict",
         code="SARJ633",
         description="Construct typed objects directly instead of validating a field-by-field dict literal.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-dict-row-cursor-boundary"),
+        module="sarj_python_lint.rules.no_dict_row_cursor_boundary",
+        class_name="NoDictRowCursorBoundary",
+        code="SARJ756",
+        description="Do not pass a dictionary-row Psycopg cursor between functions.",
         aliases=(),
         enabled_by_default=True,
     ),
