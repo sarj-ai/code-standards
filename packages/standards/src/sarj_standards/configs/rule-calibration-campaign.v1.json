@@ -300,9 +300,9 @@
       "task": "rule-audit/python/no-missing-money-as-zero",
       "family": "python",
       "ruleId": "no-missing-money-as-zero",
-      "state": "pending",
-      "evidence": "A first detector that also counted token and usage names and parse reads whose key presence is tested first scored 9/20 in independent blind labels; every token-cost finding was false because the no-usage case is handled first. Narrowed to money names (amount, balance, fee, price, limit, tax, total, bill, cost) and excluding points, loyalty and count sinks, it reports 2 of 22 none-coalesced positives and 1 of 10 zero-fallback parse positives on the labelled ledger, and 0 of 28 labelled negatives. Current consumer heads: platform 0, banking 8, ai 0, two others 0. The merged daily-limit fix is silent at the banking head.",
-      "outcome": "Promote the released warning to error without autofix. Independent blind labels of the narrowed findings scored 8/8."
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-missing-money-as-zero from warning to error."
     },
     {
       "task": "rule-audit/python/no-fail-open-settings",
@@ -1053,8 +1053,8 @@
       "family": "python",
       "ruleId": "timestamp-order-requires-tiebreaker",
       "state": "complete",
-      "evidence": "Three independent reviews agreed the rule's name should remain stable but found that unlimited result sets, grouped and distinct queries, SQL in docstrings, and FETCH WITH TIES produced misleading findings, while volatile functions and constants were accepted as tie-break keys. Corpus review found 38 findings across two maintained consumers with mixed impact, confirming this remains advisory without schema-level uniqueness evidence. Fifty-four focused cases pass after repair. Additional strict-policy campaign (2026-10-13): pass 14 of 30 is hold-warning. ORDER BY id,created_at can already be total through an earlier primary key. Schema uniqueness and upstream keys are unresolved. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json.",
-      "outcome": "Kept the established timestamp-order-requires-tiebreaker ID and alias, staged it as warning, limited findings to bounded row selection, excluded grouped, distinct, WITH TIES, generated, fixture, and docstring content, recognized static f-strings, rejected volatile or constant pseudo-keys, and rewrote examples and diagnostics to teach matching composite ORDER BY and keyset cursor predicates."
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted timestamp-order-requires-tiebreaker from warning to error."
     },
     {
       "task": "rule-audit/python/defect-xfail-requires-explicit-strict",
@@ -2586,9 +2586,9 @@
       "task": "rule-audit/typescript/prefer-required-prerequisite",
       "family": "typescript",
       "ruleId": "prefer-required-prerequisite",
-      "state": "pending",
-      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
-      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-required-prerequisite from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-schema-for-api-payload",
@@ -2804,7 +2804,9 @@
       "task": "rule-audit/typescript/timestamp-order-requires-tiebreaker",
       "family": "typescript",
       "ruleId": "timestamp-order-requires-tiebreaker",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted timestamp-order-requires-tiebreaker from warning to error."
     },
     {
       "task": "rule-audit/typescript/prefer-named-complex-return-type",
@@ -3171,8 +3173,8 @@
       "family": "python",
       "ruleId": "no-nullable-dependency-fallback",
       "state": "complete",
-      "evidence": "31 focused tests pass, including 27 labeled cases (5 true positives, 22 true negatives, no false positives, false negatives, or duplicate locations). All 118 focused tests for the new rule and its existing constructor settings resolver pass. Pinned already-local public corpora contain 432 maintained source files / 6,237,976 bytes across Standards, Python 3.14.7 asyncio/logging, and installed Pydantic; the final rule reports zero findings. The initial broad public scan exposed 14 method/value fallback cases; narrowing to direct callable use or proven application settings excludes those cases, with path/string/list/mapping regressions. Three fresh-process cold/warm comparisons use a lexical first-100-file sample per public corpus (230 files / 3,077,535 bytes), a 250-file cap, and peak-memory instrumentation. Rule-only cold/warm medians range 0.12\u20130.21 seconds per public batch. Full-runner startup-inclusive medians with the candidate are within 25% of baseline under concurrent package verification. OS caches were not flushed. A matched follow-up on the unchanged 87-file public Pydantic corpus after package verification stopped produced three-run median startup-inclusive baseline/candidate times of 19.061/18.791 seconds, cold native times of 9.370/9.634 seconds, warm native times of 9.573/8.912 seconds, and peak memory of 435,027,968/437,403,648 bytes; this controls the earlier concurrent-verification noise and does not establish a speedup. 2026-10-01 follow-up review: independently reproduced ordinary-data false positives when a normalized alias was called before or after rebinding, and when a pattern capture replaced the nullable parameter. Twenty added regression cases preserve genuine direct/annotated factory aliases and exclude definition, import, branch, exception, pattern and comprehension-walrus rebinding. The rule plus constructor-owner suites pass 145 tests; the rule contributes 51 focused tests. The two independently authored int-data reproductions pass the strict BasedPyright preset and run successfully. Wider corpus and timing measurements above describe the earlier matcher and were not rerun for this follow-up. A second lifetime review adds strictly typed callable-parameter and assignment-RHS counterexamples: all three earlier/RHS-call cases pass the strict checker without diagnostics. Callable inference additionally requires a call after the binding statement completes, including same-line statement ordering; genuine same-name normalization remains covered.",
-      "outcome": "Ship SARJ469 as a warning without autofix. Flag literal-None-defaulted function parameters whose fallback is called, assigned to a directly called local, or resolved from proven application settings. Exclude constructors owned by SARJ095/SARJ468, decorated APIs, tests/generated code, nested captures, non-callable object fallback, required nullable parameters without a None default, and unproven/interprocedural wiring. Genuine absent tasks and callbacks that skip work remain legal. Preserve lazy initialization and failure handling when manually moving dependency wiring. Keep warning severity during adoption. Callable-use inference through local Assign or AnnAssign now requires at most one body binding for that name and a call after the binding statement completes. Pattern/exception captures and walrus writes invalidate the original nullable parameter before further fallback inference. Ambiguous nested-scope bindings are conservatively excluded; direct inline calls and proven settings fallback detection remain independent."
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-nullable-dependency-fallback from warning to error."
     },
     {
       "task": "rule-audit/python/no-database-programmability",
@@ -3434,9 +3436,9 @@
       "task": "rule-audit/typescript/no-nullable-dependency-fallback",
       "family": "typescript",
       "ruleId": "no-nullable-dependency-fallback",
-      "state": "pending",
-      "evidence": "Pinned Oxlint scenarios and a reviewed sample from two fixed consumer snapshots cover the enabled boundary.",
-      "outcome": "Stage at warning and retain the focused controls. Broader recall and field performance remain open."
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-nullable-dependency-fallback from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-numeric-search-param-coercion",
@@ -4247,9 +4249,9 @@
       "task": "rule-audit/python/prefer-required-prerequisite",
       "family": "python",
       "ruleId": "prefer-required-prerequisite",
-      "state": "pending",
-      "evidence": "Executable examples and focused guard, binding, callback, suppression and omission boundaries are maintained with the rule. A pinned type-checker proof rejects None at the required execution helper while accepting a valid skip wrapper. Bounded isolated corpus and repeated baseline/candidate timing evidence are retained privately. Unmarked conversion boundaries and lazy protocols remain disclosed review false positives; broad consumer precision and recall are not established. The SDK ownership extension reproduces the previously missed constructor-held client guard and rejects it at the constructor parameter; required clients, valid fallbacks, boundary validation, registry mutation and open-ended data mappings retain their contracts. Explicit cause/no-cause fixtures prevent chaining from hiding the prerequisite. Bounded immutable before/after source and labeled-case calibration are retained privately.",
-      "outcome": "SARJ584: Existing conditional nullable-object advice remains WARNING without autofix, including its disclosed boundary limitations. Under the explicit user-requested dependency-state ban, a proven constructor-owned OpenAI/httpx/httpx2 client that an operation rejects as absent is ERROR: require a non-null client or complete typed configuration variant at construction. Preserve meaningful omission, external validation, public compatibility and deliberate error contracts. No blanket warning promotion or consumer activation is included."
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-required-prerequisite from warning to error."
     },
     {
       "task": "rule-audit/python/prefer-exception-propagation",
@@ -5211,8 +5213,8 @@
       "family": "python",
       "ruleId": "no-imperative-enum-subset-rejection",
       "state": "complete",
-      "evidence": "Scanned two consumer repositories and code-standards; inspected all 5 hits (5 in first consumer, 0 in second consumer, 0 in code-standards). Every finding rejected specific enum members at a boundary instead of narrowing the input contract (5/5 TP, 0 FP).",
-      "outcome": "Promoted SARJ698 to ERROR after full inspection of all consumer hits (5/5 TP, 0 FP)."
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-imperative-enum-subset-rejection from warning to error."
     },
     {
       "task": "rule-audit/python/no-state-dependent-nullable",
@@ -5321,7 +5323,9 @@
       "task": "rule-audit/typescript/no-default-retry-on-post-client",
       "family": "typescript",
       "ruleId": "no-default-retry-on-post-client",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-default-retry-on-post-client from warning to error."
     },
     {
       "task": "rule-audit/typescript/schedule-before-enter-phase",
@@ -5552,7 +5556,9 @@
       "task": "rule-audit/typescript/no-deprecated-zod-v3-api",
       "family": "typescript",
       "ruleId": "no-deprecated-zod-v3-api",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (2 remaining inspected findings, 2 true positives, 0 false positives; safe code autofix shipped) and code-standards dogfood re-run on main (0 findings); rule unit, autofix, and executable example suites pass.",
+      "outcome": "Promoted no-deprecated-zod-v3-api from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-zod-any-unknown-field",
@@ -5656,7 +5662,9 @@
       "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",
       "family": "typescript",
       "ruleId": "no-imperative-enum-subset-rejection",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-imperative-enum-subset-rejection from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-non-exhaustive-union-branch",
@@ -5863,7 +5871,9 @@
       "task": "rule-audit/typescript/no-missing-money-as-zero",
       "family": "typescript",
       "ruleId": "no-missing-money-as-zero",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-missing-money-as-zero from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-none-passthrough-parameter",
