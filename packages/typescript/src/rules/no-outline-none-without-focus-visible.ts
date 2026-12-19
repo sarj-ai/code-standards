@@ -28,7 +28,7 @@ const OUTLINE_SUPPRESSION_BASES: ReadonlySet<string> = new Set([
   "outline-hidden",
 ]);
 const ARBITRARY_OUTLINE_SUPPRESSION_RE =
-  /^(?:outline-\[(?:none|0(?:px|rem|em)?)\]|\[outline:(?:none|0(?:px|rem|em)?)\]|\[outline-style:none\]|\[outline-width:0(?:px|rem|em)?\])$/iu;
+  /^(?:outline-\[(?:none|0(?:px|rem|em)?)\]|\[outline:(?:(?:none|0(?:px|rem|em)?)(?:_(?:none|0(?:px|rem|em)?))*)\]|\[outline-style:none\]|\[outline-width:0(?:px|rem|em)?\])$/iu;
 
 const EXEMPT_VARIANT_RE = /(?:^|:)(?:disabled|print):/u;
 const DESCENDANT_VARIANT_RE = /(?:^|:)(?:\*\*?|\[\s*&[^[\]]*[\s_>~+][^[\]]*\]):/u;
@@ -88,8 +88,7 @@ interface OutlineSuppression {
   readonly token: string;
 }
 
-const INLINE_OUTLINE_NONE_RE = /^(?:none|0(?:px|rem|em)?)$/iu;
-const INLINE_OUTLINE_ZERO_RE = /^0(?:px|rem|em)?$/iu;
+const INLINE_OUTLINE_ZERO_RE = /^0+(?:\.0+)?(?:[a-z%]+)?$/iu;
 
 function mayContainOutline(text: string): boolean {
   if (
@@ -116,30 +115,47 @@ function collectInlineOutlineSuppressions(
     if (prop.type !== "Property") continue;
     const key = staticPropertyKey(prop.key, prop.computed);
     if (key === null) continue;
-    const raw = staticInlineOutlineValue(prop.value);
-    if (raw !== null && isInlineOutlineSuppressed(key, raw)) {
-      suppressions.push({ node: prop, token: `${key}: ${raw}` });
-    }
+    visitInlineOutlineValues(prop.value, (raw) => {
+      if (isInlineOutlineSuppressed(key, raw)) {
+        suppressions.push({ node: prop, token: `${key}: ${raw}` });
+      }
+    });
   }
   return suppressions;
 }
 
-function staticInlineOutlineValue(node: Node): string | null {
+function visitInlineOutlineValues(node: Node, visit: (raw: string) => void): void {
   const value = unwrapExpression(node);
   if (value.type === "Literal") {
-    if (value.value === 0) return "0";
-    return typeof value.value === "string" ? value.value.trim() : null;
+    if (value.value === 0) visit("0");
+    else if (typeof value.value === "string") visit(value.value.trim());
+    return;
   }
   if (value.type === "TemplateLiteral" && value.expressions.length === 0) {
-    return (value.quasis[0]?.value.cooked ?? "").trim();
+    const cooked = value.quasis[0]?.value.cooked;
+    if (typeof cooked === "string") visit(cooked.trim());
+    return;
   }
-  return null;
+  if (value.type === "ConditionalExpression") {
+    visitInlineOutlineValues(value.consequent, visit);
+    visitInlineOutlineValues(value.alternate, visit);
+    return;
+  }
+  if (value.type === "LogicalExpression") {
+    visitInlineOutlineValues(value.left, visit);
+    visitInlineOutlineValues(value.right, visit);
+  }
 }
 
 function isInlineOutlineSuppressed(key: string, raw: string): boolean {
-  if (key === "outline") return INLINE_OUTLINE_NONE_RE.test(raw);
+  if (key === "outline") return isZeroOrNoneShorthand(raw);
   if (key === "outlineStyle") return raw.toLowerCase() === "none";
   return key === "outlineWidth" && INLINE_OUTLINE_ZERO_RE.test(raw);
+}
+
+function isZeroOrNoneShorthand(raw: string): boolean {
+  const tokens = raw.toLowerCase().split(/\s+/u).filter(Boolean);
+  return tokens.length > 0 && tokens.every((token) => token === "none" || INLINE_OUTLINE_ZERO_RE.test(token));
 }
 
 function collectFragmentOutlineSuppressions(

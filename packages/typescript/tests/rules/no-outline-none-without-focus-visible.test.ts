@@ -283,6 +283,24 @@ ruleTester({ lang: "tsx" }).run("no-outline-none-without-focus-visible", rule, {
         { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
       ],
     },
+    {
+      code: '<button className="[outline:0_none]" />',
+      errors: [
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "[outline:0_none]" } },
+      ],
+    },
+    {
+      code: '<button style={{ outline: focused ? "0 none" : undefined }} />',
+      errors: [
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline: 0 none" } },
+      ],
+    },
+    {
+      code: "<button style={{ outlineWidth: hidden && 0 }} />",
+      errors: [
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outlineWidth: 0" } },
+      ],
+    },
   ],
 });
 

@@ -52,5 +52,10 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
       code: "const el = <div className={undefined}><Card /></div>;",
       errors: [{ messageId: "unnecessaryDiv" }],
     },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <div className={cn('', undefined, false)} style={null}><Card /></div>;",
+      errors: [{ messageId: "unnecessaryDiv" }],
+    },
   ],
 });
