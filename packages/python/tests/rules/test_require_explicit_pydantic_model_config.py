@@ -132,3 +132,87 @@ def test_reports_implicit_frozen_or_extra(module: Path, source: str, expected_fr
 def test_skips_explicit_config_settings_bases_and_imported_parents(module: Path, source: str) -> None:
     module.write_text(source, encoding="utf-8")
     assert analyze([_RULE], [module]) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_fragment"),
+    [
+        (
+            (
+                "from pydantic import BaseModel, ConfigDict\n"
+                "_FROZEN = ConfigDict(frozen=True)\n\n"
+                "class Order(BaseModel):\n"
+                "    model_config = _FROZEN\n"
+                "    order_id: str\n"
+            ),
+            "leaves `extra` implicit",
+        ),
+        (
+            (
+                "from pydantic import BaseModel, ConfigDict\n"
+                "_BASE = ConfigDict(strict=True)\n\n"
+                "class Order(BaseModel):\n"
+                "    model_config = ConfigDict(**_BASE, extra='forbid')\n"
+                "    order_id: str\n"
+            ),
+            "leaves `frozen` implicit",
+        ),
+        (
+            (
+                "from pydantic import BaseModel, ConfigDict\n"
+                "_REDACTED: ConfigDict = {'hide_input_in_errors': True}\n\n"
+                "class Document(BaseModel):\n"
+                "    model_config = _REDACTED\n"
+                "    name: str\n"
+            ),
+            "leaves `frozen` and `extra` implicit",
+        ),
+    ],
+    ids=["constant-missing-extra", "spread-missing-frozen", "dict-constant-missing-both"],
+)
+def test_flags_incomplete_module_level_config_constants(module: Path, source: str, expected_fragment: str) -> None:
+    module.write_text(source, encoding="utf-8")
+    findings = analyze([_RULE], [module])
+    assert len(findings) == 1
+    assert expected_fragment in findings[0].message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        (
+            "from pydantic import BaseModel, ConfigDict\n"
+            "_VALUE = ConfigDict(frozen=True, extra='forbid')\n\n"
+            "class Order(BaseModel):\n"
+            "    model_config = _VALUE\n"
+            "    order_id: str\n"
+        ),
+        (
+            "from pydantic import BaseModel, ConfigDict\n"
+            "_REDACTED: ConfigDict = {'hide_input_in_errors': True}\n\n"
+            "class Document(BaseModel):\n"
+            "    model_config = ConfigDict(**_REDACTED, frozen=True, extra='forbid')\n"
+            "    name: str\n"
+        ),
+        (
+            "from pydantic import BaseModel, ConfigDict\n"
+            "_DYNAMIC = ConfigDict(frozen=True)\n"
+            "_DYNAMIC = ConfigDict(frozen=True, extra='forbid')\n\n"
+            "class Order(BaseModel):\n"
+            "    model_config = _DYNAMIC\n"
+            "    order_id: str\n"
+        ),
+        (
+            "from pydantic import BaseModel\n"
+            "A = B\n"
+            "B = A\n\n"
+            "class Order(BaseModel):\n"
+            "    model_config = A\n"
+            "    order_id: str\n"
+        ),
+    ],
+    ids=["complete-constant", "complete-spread-override", "rebound-constant-abstains", "cyclic-constant-abstains"],
+)
+def test_handles_complete_rebound_and_cyclic_module_config_constants(module: Path, source: str) -> None:
+    module.write_text(source, encoding="utf-8")
+    assert analyze([_RULE], [module]) == []

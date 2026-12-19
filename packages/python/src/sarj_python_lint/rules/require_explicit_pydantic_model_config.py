@@ -14,7 +14,13 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
-from sarj_python_lint.rules._model_scope import SPREAD, config_entries, mutates_itself, pydantic_models
+from sarj_python_lint.rules._model_scope import (
+    SPREAD,
+    config_entries,
+    module_config_constants,
+    mutates_itself,
+    pydantic_models,
+)
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -117,6 +123,7 @@ class RequireExplicitPydanticModelConfig(Rule):
         ):
             return []
         models = pydantic_models(context)
+        module_configs = module_config_constants(context.tree)
         findings: list[Diagnostic] = []
         for model in models.values():
             node = model.node
@@ -128,7 +135,7 @@ class RequireExplicitPydanticModelConfig(Rule):
                 or context.suppressions.is_suppressed(node.lineno, self.code)
             ):
                 continue
-            entries = config_entries(node, models)
+            entries = config_entries(node, models, module_configs=module_configs)
             if SPREAD in entries:
                 continue
             missing = _missing_keys(node, entries, is_root=_is_root_model(node, context, models))

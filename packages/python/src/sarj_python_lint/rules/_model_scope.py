@@ -4,6 +4,7 @@ import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
+from sarj_python_lint.rules._annotation_semantics import module_rebindings
 from sarj_python_lint.rules._ast_names import terminal_name
 
 
@@ -152,16 +153,48 @@ def _is_ellipsis(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and node.value is Ellipsis
 
 
-def config_entries(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> dict[str, ast.expr]:
+def module_config_constants(tree: ast.Module) -> dict[str, ast.expr]:
+    candidates: dict[str, ast.expr] = {}
+    ambiguous: set[str] = set()
+    for statement in tree.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                pass
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
+                pass
+            case _:
+                continue
+        if not (
+            isinstance(value, ast.Dict | ast.Name)
+            or (isinstance(value, ast.Call) and terminal_name(value.func) in _CONFIG_CALLS)
+        ):
+            continue
+        if name in candidates:
+            ambiguous.add(name)
+        else:
+            candidates[name] = value
+    if not candidates:
+        return {}
+    rebound = module_rebindings(tree)
+    return {name: expr for name, expr in candidates.items() if name not in ambiguous and name not in rebound}
+
+
+def config_entries(
+    model: ast.ClassDef,
+    models: Mapping[str, ModelClass],
+    *,
+    module_configs: Mapping[str, ast.expr] | None = None,
+) -> dict[str, ast.expr]:
     entries: dict[str, ast.expr] = {}
     seen: set[str] = set()
     pending = [model]
+    configs = module_configs or {}
     while pending:
         current = pending.pop()
         if current.name in seen:
             continue
         seen.add(current.name)
-        for key, value in _own_config(current):
+        for key, value in _own_config(current, configs):
             entries.setdefault(key, value)
         pending.extend(
             models[base.id].node for base in current.bases if isinstance(base, ast.Name) and base.id in models
@@ -169,18 +202,22 @@ def config_entries(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> dic
     return entries
 
 
-def declared_config_keys(model: ast.ClassDef) -> frozenset[str]:
-    return frozenset(key for key, _ in _own_config(model))
+def declared_config_keys(
+    model: ast.ClassDef,
+    *,
+    module_configs: Mapping[str, ast.expr] | None = None,
+) -> frozenset[str]:
+    return frozenset(key for key, _ in _own_config(model, module_configs or {}))
 
 
-def _own_config(model: ast.ClassDef) -> Iterator[tuple[str, ast.expr]]:
+def _own_config(model: ast.ClassDef, module_configs: Mapping[str, ast.expr]) -> Iterator[tuple[str, ast.expr]]:
     for keyword in model.keywords:
         if keyword.arg is not None:
             yield keyword.arg, keyword.value
     for statement in model.body:
         value = _config_value(statement)
         if value is not None:
-            yield from _entries(value)
+            yield from _resolve_entries(value, module_configs, frozenset()).items()
         elif isinstance(statement, ast.ClassDef) and statement.name == "Config":
             yield from _inner_config(statement)
 
@@ -208,22 +245,35 @@ def _config_value(statement: ast.stmt) -> ast.expr | None:
             return None
 
 
-def _entries(value: ast.expr) -> Iterator[tuple[str, ast.expr]]:
+def _resolve_entries(
+    value: ast.expr,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> dict[str, ast.expr]:
     match value:
+        case ast.Name(id=name) if name in module_configs and name not in seen:
+            return _resolve_entries(module_configs[name], module_configs, seen | {name})
         case ast.Call(func=function, keywords=keywords) if terminal_name(function) in _CONFIG_CALLS:
+            resolved: dict[str, ast.expr] = {}
             for keyword in keywords:
-                yield SPREAD if keyword.arg is None else keyword.arg, keyword.value
+                if keyword.arg is None:
+                    resolved.update(_resolve_entries(keyword.value, module_configs, seen))
+                else:
+                    resolved[keyword.arg] = keyword.value
+            return resolved
         case ast.Dict(keys=keys, values=values):
+            resolved = {}
             for key, item in zip(keys, values, strict=True):
                 match key:
                     case ast.Constant(value=str() as name):
-                        yield name, item
+                        resolved[name] = item
                     case None:
-                        yield SPREAD, item
+                        resolved.update(_resolve_entries(item, module_configs, seen))
                     case _:
                         continue
+            return resolved
         case _:
-            yield SPREAD, value
+            return {SPREAD: value}
 
 
 def mutates_itself(model: ast.ClassDef) -> bool:

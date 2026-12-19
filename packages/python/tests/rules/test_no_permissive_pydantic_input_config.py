@@ -21,3 +21,24 @@ def test_reports_error_severity() -> None:
     assert len(findings) == 1
     assert findings[0].code == "SARJ708"
     assert findings[0].severity is Severity.ERROR
+
+
+def test_resolves_module_config_constants_and_spread_overrides() -> None:
+    flagged = (
+        "from pydantic import BaseModel, ConfigDict\n"
+        "_BASE = ConfigDict(use_enum_values=True)\n"
+        "class Payload(BaseModel):\n"
+        "    model_config = _BASE\n"
+        "    name: str\n"
+    )
+    findings = NoPermissivePydanticInputConfig().check(Path("app/payload.py"), flagged)
+    assert [(f.line, f.code) for f in findings] == [(3, "SARJ708")]
+
+    overridden = (
+        "from pydantic import BaseModel, ConfigDict\n"
+        "_BASE = ConfigDict(use_enum_values=True)\n"
+        "class Payload(BaseModel):\n"
+        "    model_config = ConfigDict(**_BASE, use_enum_values=False)\n"
+        "    name: str\n"
+    )
+    assert NoPermissivePydanticInputConfig().check(Path("app/payload.py"), overridden) == []

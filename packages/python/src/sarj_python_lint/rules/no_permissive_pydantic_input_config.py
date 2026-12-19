@@ -20,6 +20,7 @@ from sarj_python_lint.rules._model_scope import (
     field_default,
     field_statements,
     has_default_factory,
+    module_config_constants,
     pydantic_models,
 )
 from sarj_python_lint.rules._paths import is_test_path
@@ -104,9 +105,10 @@ class NoPermissivePydanticInputConfig(Rule):
         if context.tree is None or context.generated or is_test_path(context.path) or "pydantic" not in context.source:
             return []
         models = pydantic_models(context)
+        module_configs = module_config_constants(context.tree)
         inputs = _input_models(context, models)
         findings = [
-            *_config_findings(context.tree, models),
+            *_config_findings(context.tree, models, module_configs),
             *(
                 (
                     model.node,
@@ -116,7 +118,7 @@ class NoPermissivePydanticInputConfig(Rule):
                     ),
                 )
                 for name, model in models.items()
-                if name in inputs and _ignores_extra(model, models)
+                if name in inputs and _ignores_extra(model, models, module_configs)
             ),
         ]
         return [
@@ -126,16 +128,20 @@ class NoPermissivePydanticInputConfig(Rule):
         ]
 
 
-def _config_findings(tree: ast.Module, models: Mapping[str, ModelClass]) -> Iterator[tuple[ast.expr | ast.stmt, str]]:
+def _config_findings(
+    tree: ast.Module,
+    models: Mapping[str, ModelClass],
+    module_configs: Mapping[str, ast.expr],
+) -> Iterator[tuple[ast.expr | ast.stmt, str]]:
     for declaration in tree.body:
         if not isinstance(declaration, ast.ClassDef):
             continue
         model = models.get(declaration.name)
-        config = config_entries(declaration, {})
+        config = config_entries(declaration, {}, module_configs=module_configs)
         enum_values = config.get("use_enum_values")
         if model is not None and _true(enum_values):
             yield (
-                config["use_enum_values"],
+                _config_finding_node(declaration, config["use_enum_values"]),
                 (
                     f"`{declaration.name}` sets `use_enum_values=True`, which stores enum fields as plain strings; keep "
                     "the members and dump with `mode='json'` at the wire."
@@ -144,12 +150,17 @@ def _config_findings(tree: ast.Module, models: Mapping[str, ModelClass]) -> Iter
         settings = (model is not None and model.settings) or _settings_config(declaration)
         if settings and _text(config.get("extra")) == "allow":
             yield (
-                config["extra"],
+                _config_finding_node(declaration, config["extra"]),
                 (
                     f"`{declaration.name}` is settings with `extra='allow'`, so every unrelated environment or dotenv "
                     "key is kept on it; use `extra='ignore'`."
                 ),
             )
+
+
+def _config_finding_node(declaration: ast.ClassDef, value: ast.expr) -> ast.expr | ast.stmt:
+    end_line = declaration.end_lineno or declaration.lineno
+    return value if declaration.lineno <= value.lineno <= end_line else declaration
 
 
 def _settings_config(declaration: ast.ClassDef) -> bool:
@@ -161,8 +172,12 @@ def _settings_config(declaration: ast.ClassDef) -> bool:
     )
 
 
-def _ignores_extra(model: ModelClass, models: Mapping[str, ModelClass]) -> bool:
-    entries = config_entries(model.node, models)
+def _ignores_extra(
+    model: ModelClass,
+    models: Mapping[str, ModelClass],
+    module_configs: Mapping[str, ast.expr],
+) -> bool:
+    entries = config_entries(model.node, models, module_configs=module_configs)
     if model.settings or SPREAD in entries or not _resolved(model.node, models):
         return False
     return ("extra" not in entries or _text(entries["extra"]) == "ignore") and _defaulted(model.node, models)

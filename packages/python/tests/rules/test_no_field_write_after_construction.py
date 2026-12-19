@@ -182,3 +182,19 @@ def test_message_names_every_patched_field(project: Path) -> None:
 def test_skips_tests(project: Path) -> None:
     body = "def test_row(at):\n    row = ExportRow(created_at=at)\n    row.started_at = at\n"
     assert _check(project, _HEADER + body, "tests/test_rows.py") == []
+
+
+def test_respects_module_level_mutable_config_constant(project: Path) -> None:
+    source = (
+        "from pydantic import BaseModel, ConfigDict\n\n"
+        "_MUTABLE = ConfigDict(frozen=False)\n\n"
+        "class ExportRow(BaseModel):\n"
+        "    model_config = _MUTABLE\n"
+        "    created_at: str\n"
+        "    started_at: str | None = None\n\n"
+        "def make(at: str) -> ExportRow:\n"
+        "    row = ExportRow(created_at=at)\n"
+        "    row.started_at = at\n"
+        "    return row\n"
+    )
+    assert _check(project, source) == []

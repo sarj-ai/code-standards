@@ -86,7 +86,7 @@ class CorpusManifest:
 
 
 class _Document(BaseModel):
-    model_config = _REDACTED
+    model_config = ConfigDict(hide_input_in_errors=True, frozen=True, extra="forbid")
     corpus: tuple[CorpusSource, ...] = ()
     private: StrictBool = False
     schema_version: _SchemaVersion = Field(default=1, alias="schema")
