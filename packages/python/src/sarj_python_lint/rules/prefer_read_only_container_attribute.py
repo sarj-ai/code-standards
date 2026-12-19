@@ -1,25 +1,33 @@
 import ast
 from dataclasses import dataclass
+from io import StringIO
+import tokenize
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._annotation_semantics import module_rebindings, scope_bound_names
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
@@ -88,9 +96,45 @@ _READ_ONLY_RETURNS: Final = frozenset(
     }
 )
 
+_FINAL_DECORATORS: Final = frozenset({"typing.final", "typing_extensions.final"})
+_FINAL_ANNOTATIONS: Final = frozenset({"typing.Final", "typing_extensions.Final"})
+_TYPE_CHECKING_ORIGINS: Final = frozenset({"typing.TYPE_CHECKING", "typing_extensions.TYPE_CHECKING"})
+_ANNOTATION_INTROSPECTION: Final = frozenset(
+    {"__annotations__", "__annotate__", "__annotate_func__", "get_type_hints", "get_annotations", "annotationlib"}
+)
+_ORDERING_OPS: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+_MUTABLE_TYPING_ORIGINS: Final[Mapping[_ContainerKind, frozenset[str]]] = {
+    "dict": frozenset({"typing.Dict", "typing_extensions.Dict"}),
+    "list": frozenset({"typing.List", "typing_extensions.List"}),
+    "set": frozenset({"typing.Set", "typing_extensions.Set"}),
+}
+_TARGET_ABC_QUALIFIED: Final[Mapping[_ContainerKind, frozenset[str]]] = {
+    "dict": frozenset({"collections.abc.Mapping", "typing.Mapping", "typing_extensions.Mapping"}),
+    "list": frozenset({"collections.abc.Sequence", "typing.Sequence", "typing_extensions.Sequence"}),
+    "set": frozenset({"collections.abc.Set", "typing.AbstractSet", "typing_extensions.AbstractSet"}),
+}
+_CANONICAL_ABC_NAMES: Final[Mapping[_ContainerKind, str]] = {
+    "dict": "Mapping",
+    "list": "Sequence",
+    "set": "AbstractSet",
+}
+_MODULE_ABC_ATTR: Final[Mapping[str, Mapping[_ContainerKind, str]]] = {
+    "collections.abc": {"dict": "Mapping", "list": "Sequence", "set": "Set"},
+    "typing": {"dict": "Mapping", "list": "Sequence", "set": "AbstractSet"},
+    "typing_extensions": {"dict": "Mapping", "list": "Sequence", "set": "AbstractSet"},
+}
+_PRIORITY_CANONICAL_ABC: Final = 0
+_PRIORITY_CANONICAL_TYPING: Final = 1
+_PRIORITY_ALIASED_DIRECT: Final = 2
+_PRIORITY_MODULE_ABC: Final = 3
+_PRIORITY_MODULE_TYPING: Final = 4
+
 _BAD = """\
+from collections.abc import Mapping
+
+
 class Router:
-    def __init__(self, routes: list[tuple[str, str]]) -> None:
+    def __init__(self, routes: Mapping[str, str]) -> None:
         self._routes: dict[str, str] = dict(routes)
 
     def target(self, path: str) -> str | None:
@@ -101,7 +145,7 @@ from collections.abc import Mapping
 
 
 class Router:
-    def __init__(self, routes: list[tuple[str, str]]) -> None:
+    def __init__(self, routes: Mapping[str, str]) -> None:
         self._routes: Mapping[str, str] = dict(routes)
 
     def target(self, path: str) -> str | None:
@@ -127,7 +171,7 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
             "Keep the concrete type when code needs its API, or store a tuple or frozenset where compatible."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "Reports `self._name = ...` in a production class's `__init__` when the value is a list, dict or "
@@ -151,7 +195,17 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
                 "`defaultdict`, `Counter`, `OrderedDict` and `deque` values are not reported: a `defaultdict` "
                 "lookup inserts. Dunder and public attributes and attributes never read are not reported."
             ),
-            "Tests, test support and generated files are excluded. The replacement annotation needs an import.",
+            "Tests, test support and generated files are excluded.",
+            (
+                "The safe autofix rewrites an explicitly annotated `dict`, `list` or `set` container head (in "
+                "`__init__` or in the class body of a plain class with no bases other than `object` and no "
+                "decorators other than `@final`) to an already-bound, unshadowed read-only ABC (`Mapping`, "
+                "`Sequence`, `AbstractSet`, or an alias of `collections.abc.Set`) imported at runtime or under "
+                "`if TYPE_CHECKING:` with `from __future__ import annotations`. It bails out on unannotated "
+                "assignments, locally or project-subclassed classes, ordering comparisons (`<`, `<=`, `>`, `>=`) "
+                "on lists, comments inside the replaced span, `__annotations__`/`get_type_hints` inspection, and "
+                "`typing.Dict`/`List`/`Set` imports with no retained use."
+            ),
         ),
         examples={
             "read-only-route-table": RuleExample(
@@ -161,6 +215,7 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
                 focus_path="router.py",
                 expected_count=1,
                 public=True,
+                fixed_files={"router.py": _GOOD},
             ),
             "mapping-route-table": RuleExample(
                 title="The route table is declared as a read-only Mapping",
@@ -193,16 +248,20 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
         kinds: dict[str, _ContainerKind] = {attribute.name: attribute.kind for attribute in declared}
         written = _written_names([context], kinds, declarations=1)
         read = _loaded_names(tree, frozenset(kinds))
-        return [
-            self._diagnostic(context, attribute)
+        reported = [
+            attribute
             for attribute in declared
             if attribute.name not in written
             and attribute.name in read
             and not self._written_elsewhere(context, attribute)
             and not context.suppressions.is_suppressed(attribute.node.lineno, self.code)
         ]
+        if not reported:
+            return []
+        fixes_by_attr = self._fixes_for_attributes(context, tree, reported)
+        return [self._diagnostic(context, attribute, fixes_by_attr.get(id(attribute), ())) for attribute in reported]
 
-    def _diagnostic(self, context: PythonFileContext, attribute: _Attribute) -> Diagnostic:
+    def _diagnostic(self, context: PythonFileContext, attribute: _Attribute, fixes: tuple[Fix, ...] = ()) -> Diagnostic:
         return Diagnostic(
             path=context.path,
             line=attribute.node.lineno,
@@ -214,23 +273,17 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
                 f"afterwards; annotate it `{_READ_ONLY[attribute.kind]}` (or store a tuple/frozenset) so the "
                 "type checker rejects in-place writes."
             ),
+            fixes=fixes,
         )
 
     def _written_elsewhere(self, context: PythonFileContext, attribute: _Attribute) -> bool:
-        project = self.project_indexes
-        if project is None:
+        units = self._project_units(context)
+        if not units:
             return False
-        root = context.session.first_party.project_root(context.path)
-        if root not in self._units:
-            self._units[root] = tuple(
-                unit
-                for unit in project.source_units
-                if unit.tree is not None and (root is None or root in unit.path.parents)
-            )
         own = context.path.resolve()
         contexts = (
             PythonFileContext(unit.path, unit.source, context.session)
-            for unit in self._units[root]
+            for unit in units
             if unit.tree is not None
             and attribute.owner in unit.source
             and attribute.name in unit.source
@@ -238,13 +291,158 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
         )
         return attribute.name in _written_names(contexts, {attribute.name: attribute.kind}, declarations=0)
 
+    def _fixes_for_attributes(
+        self, context: PythonFileContext, tree: ast.Module, reported: Sequence[_Attribute]
+    ) -> dict[int, tuple[Fix, ...]]:
+        if context.has_wildcard_import or context.dynamic_namespace or _has_annotation_introspection(context):
+            return {}
+        origins = AnnotationOrigins(context)
+        has_future = _has_future_annotations(tree)
+        fix_context = _FixContext(
+            context=context,
+            tree=tree,
+            origins=origins,
+            rebound=frozenset(module_rebindings(tree)),
+            local_bases=_local_base_names(tree),
+            physical_lines=tuple(StringIO(context.source, newline="").readlines()),
+            abc_imports=_collect_abc_imports(tree, origins, has_future_annotations=has_future),
+            has_future_annotations=has_future,
+        )
+        pending = [
+            rewrite for attribute in reported if (rewrite := self._pending_rewrite(attribute, fix_context)) is not None
+        ]
+        if not pending:
+            return {}
+        return _materialize_fixes(pending, context, origins)
+
+    def _pending_rewrite(self, attribute: _Attribute, fix_context: _FixContext) -> _PendingRewrite | None:
+        annotation_node = attribute.annotation_node
+        context = fix_context.context
+        if annotation_node is None or not self._rewrite_guards_pass(attribute, annotation_node, fix_context):
+            return None
+        head = _mutable_container_head(annotation_node.annotation, attribute.kind, fix_context.origins)
+        if (
+            head is None
+            or not _head_span_rewritable(head, context.source, fix_context.physical_lines)
+            or (replacement := _resolve_target_abc(attribute, annotation_node, fix_context)) is None
+        ):
+            return None
+        return _PendingRewrite(attribute, head, replacement)
+
+    def _rewrite_guards_pass(
+        self, attribute: _Attribute, annotation_node: ast.AnnAssign, fix_context: _FixContext
+    ) -> bool:
+        context = fix_context.context
+        if (
+            context.suppressions.is_suppressed(annotation_node.lineno, self.code)
+            or not _subclassing_safe(
+                attribute.owner_node, context, fix_context.origins, fix_context.local_bases, fix_context.rebound
+            )
+            or (attribute.from_class_body and not self._class_body_safe(attribute, fix_context))
+        ):
+            return False
+        return not (
+            attribute.kind == "list"
+            and (
+                _has_ordering_comparison(fix_context.tree, attribute.name, context.parents)
+                or self._ordered_elsewhere(context, attribute)
+            )
+        )
+
+    def _class_body_safe(self, attribute: _Attribute, fix_context: _FixContext) -> bool:
+        return _is_plain_class_body_owner(attribute.owner_node, fix_context.origins) and not self._inspected_elsewhere(
+            fix_context.context, attribute
+        )
+
+    def _ordered_elsewhere(self, context: PythonFileContext, attribute: _Attribute) -> bool:
+        units = self._project_units(context)
+        if not units:
+            return False
+        own = context.path.resolve()
+        for unit in units:
+            if (
+                unit.tree is None
+                or attribute.owner not in unit.source
+                or attribute.name not in unit.source
+                or unit.path.resolve() == own
+            ):
+                continue
+            other = PythonFileContext(unit.path, unit.source, context.session)
+            if _has_ordering_comparison(unit.tree, attribute.name, other.parents):
+                return True
+        return False
+
+    def _inspected_elsewhere(self, context: PythonFileContext, attribute: _Attribute) -> bool:
+        units = self._project_units(context)
+        if not units:
+            return False
+        own = context.path.resolve()
+        return any(
+            attribute.owner in unit.source
+            and unit.path.resolve() != own
+            and any(token in unit.source for token in _ANNOTATION_INTROSPECTION)
+            for unit in units
+        )
+
+    def _project_units(self, context: PythonFileContext) -> tuple[SourceUnit, ...]:
+        project = self.project_indexes
+        if project is None:
+            return ()
+        root = context.session.first_party.project_root(context.path)
+        if root not in self._units:
+            self._units[root] = tuple(
+                unit
+                for unit in project.source_units
+                if unit.tree is not None and (root is None or root in unit.path.parents)
+            )
+        return self._units[root]
+
+
+@dataclass(frozen=True, slots=True)
+class _FixContext:
+    context: PythonFileContext
+    tree: ast.Module
+    origins: AnnotationOrigins
+    rebound: frozenset[str]
+    local_bases: frozenset[str]
+    physical_lines: tuple[str, ...]
+    abc_imports: tuple[_AbcImport, ...]
+    has_future_annotations: bool
+
 
 @dataclass(frozen=True, slots=True)
 class _Attribute:
     node: ast.Assign | ast.AnnAssign
+    owner_node: ast.ClassDef
     owner: str
     name: str
     kind: _ContainerKind
+    annotation_node: ast.AnnAssign | None
+    from_class_body: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _AbcImport:
+    statement: ast.Import | ast.ImportFrom
+    alias: ast.alias
+    is_type_checking: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _AbcCandidate:
+    priority: int
+    lineno: int
+    root_name: str
+    replacement: str
+    alias: ast.alias
+    is_type_checking: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingRewrite:
+    attribute: _Attribute
+    head: ast.expr
+    replacement: str
 
 
 def _production(path: Path, source: str) -> bool:
@@ -267,12 +465,17 @@ def _class_attributes(owner: ast.ClassDef) -> list[_Attribute]:
     if not parameters or (init.args.posonlyargs and init.decorator_list):
         return []
     receiver = parameters[0].arg
-    body_kinds: dict[str, _ContainerKind | None] = {
-        node.target.id: _annotation_kind(node.annotation)
-        for node in owner.body
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
-    }
-    stores = (_container_store(node, owner.name, receiver, body_kinds) for node in _statements(init.body, receiver))
+    body_kinds: dict[str, _ContainerKind | None] = {}
+    body_annotations: dict[str, ast.AnnAssign | None] = {}
+    for node in owner.body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target_name = node.target.id
+            body_kinds[target_name] = _annotation_kind(node.annotation)
+            body_annotations[target_name] = None if target_name in body_annotations else node
+    stores = (
+        _container_store(node, owner, receiver, body_kinds, body_annotations)
+        for node in _statements(init.body, receiver)
+    )
     return [store for store in stores if store is not None]
 
 
@@ -288,18 +491,26 @@ def _init_method(owner: ast.ClassDef) -> ast.FunctionDef | ast.AsyncFunctionDef 
 
 
 def _container_store(
-    node: ast.stmt, owner: str, receiver: str, body_kinds: Mapping[str, _ContainerKind | None]
+    node: ast.stmt,
+    owner: ast.ClassDef,
+    receiver: str,
+    body_kinds: Mapping[str, _ContainerKind | None],
+    body_annotations: Mapping[str, ast.AnnAssign | None],
 ) -> _Attribute | None:
     match node:
         case ast.AnnAssign(target=ast.Attribute(value=ast.Name(id=name), attr=attribute), value=ast.expr() as value):
             kind = _annotation_kind(node.annotation)
+            annotation_node = None if attribute in body_annotations else node
+            from_class_body = False
         case ast.Assign(targets=[ast.Attribute(value=ast.Name(id=name), attr=attribute)], value=value):
             kind = body_kinds[attribute] if attribute in body_kinds else _value_kind(value)
+            annotation_node = body_annotations.get(attribute)
+            from_class_body = annotation_node is not None
         case _:
             return None
     if name != receiver or kind is None or not _private(attribute) or _special_value(value):
         return None
-    return _Attribute(node, owner, attribute, kind)
+    return _Attribute(node, owner, owner.name, attribute, kind, annotation_node, from_class_body)
 
 
 def _statements(body: Iterable[ast.stmt], receiver: str) -> Iterable[ast.stmt]:
@@ -482,4 +693,399 @@ def _returns_read_only(statement: ast.Return, parents: Mapping[ast.AST, ast.AST]
     origin = scope.returns.value if isinstance(scope.returns, ast.Subscript) else scope.returns
     return isinstance(origin, ast.Name | ast.Attribute) and (
         AnnotationOrigins(context).qualified(origin, scope.returns) in _READ_ONLY_RETURNS
+    )
+
+
+def _has_annotation_introspection(context: PythonFileContext) -> bool:
+    return any(
+        _node_references_annotation_introspection(node)
+        for node in context.nodes(ast.Name, ast.Attribute, ast.Import, ast.ImportFrom, ast.Constant)
+    )
+
+
+def _node_references_annotation_introspection(node: ast.AST) -> bool:
+    match node:
+        case ast.Name(id=name):
+            return name in _ANNOTATION_INTROSPECTION
+        case ast.Attribute(attr=attr):
+            return attr in _ANNOTATION_INTROSPECTION
+        case ast.Import(names=aliases):
+            return _aliases_reference_introspection(aliases)
+        case ast.ImportFrom(module=module, names=aliases):
+            return (
+                module is not None and module.partition(".")[0] in _ANNOTATION_INTROSPECTION
+            ) or _aliases_reference_introspection(aliases)
+        case ast.Constant(value=str() as text):
+            return text in _ANNOTATION_INTROSPECTION
+        case _:
+            return False
+
+
+def _aliases_reference_introspection(aliases: Sequence[ast.alias]) -> bool:
+    return any(
+        alias.name.partition(".")[0] in _ANNOTATION_INTROSPECTION
+        or alias.name in _ANNOTATION_INTROSPECTION
+        or alias.asname in _ANNOTATION_INTROSPECTION
+        for alias in aliases
+    )
+
+
+def _local_base_names(tree: ast.Module) -> frozenset[str]:
+    names: set[str] = set()
+    for node in walk_ast(tree):
+        if not isinstance(node, ast.ClassDef):
+            continue
+        for base in node.bases:
+            target = base.value if isinstance(base, ast.Subscript) else base
+            if (name := terminal_name(target)) is not None:
+                names.add(name)
+    return frozenset(names)
+
+
+def _is_plain_class_body_owner(owner: ast.ClassDef, origins: AnnotationOrigins) -> bool:
+    if owner.keywords:
+        return False
+    for base in owner.bases:
+        if not (
+            (isinstance(base, ast.Name) and base.id == "object" and origins.builtin(base, "object", owner))
+            or origins.qualified(base, owner) == "builtins.object"
+        ):
+            return False
+    return all(
+        not isinstance(decorator, ast.Call) and origins.qualified(decorator, owner) in _FINAL_DECORATORS
+        for decorator in owner.decorator_list
+    )
+
+
+def _subclassing_safe(
+    owner: ast.ClassDef,
+    context: PythonFileContext,
+    origins: AnnotationOrigins,
+    local_bases: AbstractSet[str],
+    rebound: AbstractSet[str],
+) -> bool:
+    if owner.name in local_bases or (context.parents.get(owner) is context.tree and owner.name in rebound):
+        return False
+    if _is_final_class(owner, origins) or context.parents.get(owner) is not context.tree:
+        return True
+    project = context.session.project
+    unit = project.unit(context.path) if project is not None else None
+    if project is None or unit is None or unit.module is None or project.source_unit(unit.module) is not unit:
+        return True
+    return not project.may_be_subclassed(unit, owner.name)
+
+
+def _is_final_class(owner: ast.ClassDef, origins: AnnotationOrigins) -> bool:
+    return any(
+        not isinstance(decorator, ast.Call) and origins.qualified(decorator, owner) in _FINAL_DECORATORS
+        for decorator in owner.decorator_list
+    )
+
+
+def _has_ordering_comparison(tree: ast.Module, attr_name: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    for node in walk_ast(tree):
+        if not isinstance(node, ast.Attribute) or node.attr != attr_name:
+            continue
+        parent = parents.get(node)
+        if (
+            isinstance(parent, ast.Compare)
+            and (parent.left is node or any(comp is node for comp in parent.comparators))
+            and any(isinstance(op, _ORDERING_OPS) for op in parent.ops)
+        ):
+            return True
+    return False
+
+
+def _mutable_container_head(annotation: ast.expr, kind: _ContainerKind, origins: AnnotationOrigins) -> ast.expr | None:
+    current = annotation
+    while isinstance(current, ast.Subscript) and _is_final_subscript_head(current.value, annotation, origins):
+        current = current.slice
+    head = current.value if isinstance(current, ast.Subscript) else current
+    match head:
+        case ast.Name(id=name) if name in {"dict", "list", "set"}:
+            return head if name == kind and origins.builtin(head, name, annotation) else None
+        case ast.Name() | ast.Attribute():
+            return head if origins.qualified(head, annotation) in _MUTABLE_TYPING_ORIGINS[kind] else None
+        case _:
+            return None
+
+
+def _is_final_subscript_head(node: ast.expr, at: ast.expr, origins: AnnotationOrigins) -> bool:
+    return origins.qualified(node, at) in _FINAL_ANNOTATIONS
+
+
+def _has_future_annotations(tree: ast.Module) -> bool:
+    return any(
+        isinstance(statement, ast.ImportFrom)
+        and statement.module == "__future__"
+        and statement.level == 0
+        and any(alias.name == "annotations" for alias in statement.names)
+        for statement in tree.body
+    )
+
+
+def _head_span_rewritable(head: ast.expr, source: str, physical_lines: Sequence[str]) -> bool:
+    if head.end_lineno is None or head.end_col_offset is None or (source.startswith("\ufeff") and head.lineno == 1):
+        return False
+    return not _has_comment_in_span(head, source, physical_lines)
+
+
+def _has_comment_in_span(head: ast.expr, source: str, physical_lines: Sequence[str]) -> bool:
+    if head.end_lineno is None or head.end_col_offset is None:
+        return True
+    if head.lineno == head.end_lineno:
+        return False
+    start_char = len(physical_lines[head.lineno - 1].encode("utf-8")[: head.col_offset].decode("utf-8"))
+    end_char = len(physical_lines[head.end_lineno - 1].encode("utf-8")[: head.end_col_offset].decode("utf-8"))
+    start = (head.lineno, start_char)
+    end = (head.end_lineno, end_char)
+    try:
+        tokens = tokenize.generate_tokens(StringIO(source, newline="").readline)
+        return any(token.type == tokenize.COMMENT and start <= token.start < end for token in tokens)
+    except IndentationError, tokenize.TokenError:
+        return True
+
+
+def _collect_abc_imports(
+    tree: ast.Module, origins: AnnotationOrigins, *, has_future_annotations: bool
+) -> tuple[_AbcImport, ...]:
+    collected: list[_AbcImport] = []
+    for statement in tree.body:
+        collected.extend(_statement_abc_imports(statement, origins, has_future_annotations=has_future_annotations))
+    return tuple(collected)
+
+
+def _statement_abc_imports(
+    statement: ast.stmt, origins: AnnotationOrigins, *, has_future_annotations: bool
+) -> list[_AbcImport]:
+    if isinstance(statement, ast.Import | ast.ImportFrom):
+        return _aliases_as_abc_imports(statement, is_type_checking=False)
+    if (
+        has_future_annotations
+        and isinstance(statement, ast.If)
+        and not statement.orelse
+        and origins.qualified(statement.test, statement) in _TYPE_CHECKING_ORIGINS
+    ):
+        result: list[_AbcImport] = []
+        for child in statement.body:
+            if isinstance(child, ast.Import | ast.ImportFrom):
+                result.extend(_aliases_as_abc_imports(child, is_type_checking=True))
+        return result
+    return []
+
+
+def _aliases_as_abc_imports(statement: ast.Import | ast.ImportFrom, *, is_type_checking: bool) -> list[_AbcImport]:
+    return [
+        _AbcImport(statement, alias, is_type_checking=is_type_checking)
+        for alias in statement.names
+        if alias.name != "*"
+    ]
+
+
+def _resolve_target_abc(attribute: _Attribute, annotation_node: ast.AnnAssign, fix_context: _FixContext) -> str | None:
+    candidates: list[_AbcCandidate] = []
+    for item in fix_context.abc_imports:
+        candidate = _abc_candidate_for_import(item, attribute.kind)
+        if candidate is None or _is_late_runtime_import(candidate, attribute.owner_node, fix_context):
+            continue
+        if _abc_candidate_usable(candidate, annotation_node, fix_context):
+            candidates.append(candidate)
+    if not candidates:
+        return None
+    best = min(candidates, key=lambda item: (item.priority, item.lineno))
+    return best.replacement
+
+
+def _is_late_runtime_import(candidate: _AbcCandidate, owner: ast.ClassDef, fix_context: _FixContext) -> bool:
+    return (
+        not candidate.is_type_checking and not fix_context.has_future_annotations and candidate.lineno >= owner.lineno
+    )
+
+
+def _abc_candidate_for_import(item: _AbcImport, kind: _ContainerKind) -> _AbcCandidate | None:
+    statement = item.statement
+    alias = item.alias
+    if isinstance(statement, ast.ImportFrom):
+        if statement.level != 0 or statement.module is None:
+            return None
+        return _from_import_abc_candidate(statement, alias, kind, is_type_checking=item.is_type_checking)
+    return _plain_import_abc_candidate(statement, alias, kind, is_type_checking=item.is_type_checking)
+
+
+def _from_import_abc_candidate(
+    statement: ast.ImportFrom, alias: ast.alias, kind: _ContainerKind, *, is_type_checking: bool
+) -> _AbcCandidate | None:
+    module = statement.module
+    if module is None:
+        return None
+    local_name = alias.asname or alias.name
+    if f"{module}.{alias.name}" in _TARGET_ABC_QUALIFIED[kind]:
+        if local_name in _CONTAINERS:
+            return None
+        priority = (
+            _PRIORITY_CANONICAL_ABC
+            if local_name == _CANONICAL_ABC_NAMES[kind] and module == "collections.abc"
+            else _PRIORITY_CANONICAL_TYPING
+            if local_name == _CANONICAL_ABC_NAMES[kind]
+            else _PRIORITY_ALIASED_DIRECT
+        )
+        return _AbcCandidate(priority, statement.lineno, local_name, local_name, alias, is_type_checking)
+    if module == "collections" and alias.name == "abc":
+        if kind == "set" and local_name in _TYPING_MODULES:
+            return None
+        attr = _MODULE_ABC_ATTR["collections.abc"][kind]
+        return _AbcCandidate(
+            _PRIORITY_MODULE_ABC, statement.lineno, local_name, f"{local_name}.{attr}", alias, is_type_checking
+        )
+    return None
+
+
+def _plain_import_abc_candidate(
+    statement: ast.Import, alias: ast.alias, kind: _ContainerKind, *, is_type_checking: bool
+) -> _AbcCandidate | None:
+    if alias.name not in _MODULE_ABC_ATTR:
+        return None
+    attr = _MODULE_ABC_ATTR[alias.name][kind]
+    if alias.asname is not None:
+        if kind == "set" and alias.name == "collections.abc" and alias.asname in _TYPING_MODULES:
+            return None
+        root_name = alias.asname
+        replacement = f"{alias.asname}.{attr}"
+    elif alias.name == "collections.abc":
+        root_name = "collections"
+        replacement = f"collections.abc.{attr}"
+    else:
+        root_name = alias.name
+        replacement = f"{alias.name}.{attr}"
+    priority = _PRIORITY_MODULE_ABC if alias.name == "collections.abc" else _PRIORITY_MODULE_TYPING
+    return _AbcCandidate(priority, statement.lineno, root_name, replacement, alias, is_type_checking)
+
+
+def _abc_candidate_usable(candidate: _AbcCandidate, annotation_node: ast.AnnAssign, fix_context: _FixContext) -> bool:
+    name = candidate.root_name
+    origins = fix_context.origins
+    if (
+        not _module_binding_stable(name, fix_context)
+        or origins.shadowed(name, annotation_node)
+        or _shadowed_in_enclosing_scopes(name, annotation_node, fix_context.context)
+    ):
+        return False
+    return origins.binding(name, annotation_node) is candidate.alias
+
+
+def _module_binding_stable(name: str, fix_context: _FixContext) -> bool:
+    origins = fix_context.origins
+    return (
+        name not in fix_context.rebound
+        and name not in origins.provenance.mutated
+        and name not in origins.provenance.external_bindings
+        and name in fix_context.context.module_imports.bindings
+    )
+
+
+def _shadowed_in_enclosing_scopes(name: str, at: ast.AST, context: PythonFileContext) -> bool:
+    current: ast.AST | None = at
+    while current is not None:
+        match current:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                if (
+                    name == current.name
+                    or name in _function_param_names(current.args)
+                    or name in scope_bound_names(current.body)
+                ):
+                    return True
+            case ast.ClassDef():
+                if name == current.name or name in scope_bound_names(current.body):
+                    return True
+            case _:
+                pass
+        current = context.parents.get(current)
+    return False
+
+
+def _function_param_names(args: ast.arguments) -> frozenset[str]:
+    names = {arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
+    if args.vararg is not None:
+        names.add(args.vararg.arg)
+    if args.kwarg is not None:
+        names.add(args.kwarg.arg)
+    return frozenset(names)
+
+
+def _materialize_fixes(
+    pending: Sequence[_PendingRewrite], context: PythonFileContext, origins: AnnotationOrigins
+) -> dict[int, tuple[Fix, ...]]:
+    replaced_root_ids: set[int] = set()
+    for rewrite in pending:
+        if (root := _imported_head_root(rewrite.head)) is not None and not _replacement_retains_root(
+            rewrite.replacement, root.id
+        ):
+            replaced_root_ids.add(id(root))
+    source_hash = python_source_hash(context.source)
+    fixes: dict[int, tuple[Fix, ...]] = {}
+    for rewrite in pending:
+        if (
+            rewrite.head.end_lineno is None
+            or rewrite.head.end_col_offset is None
+            or not _rewrite_retains_import(rewrite, replaced_root_ids, context, origins)
+        ):
+            continue
+        edit = TextEdit(
+            rewrite.head.lineno,
+            rewrite.head.col_offset + 1,
+            rewrite.head.end_lineno,
+            rewrite.head.end_col_offset + 1,
+            rewrite.replacement,
+        )
+        fixes[id(rewrite.attribute)] = (
+            Fix(
+                f"Annotate `{rewrite.attribute.name}` as `{rewrite.replacement}`",
+                AutofixPolicy.SAFE,
+                source_hash,
+                (edit,),
+            ),
+        )
+    return fixes
+
+
+def _rewrite_retains_import(
+    rewrite: _PendingRewrite,
+    replaced_root_ids: AbstractSet[int],
+    context: PythonFileContext,
+    origins: AnnotationOrigins,
+) -> bool:
+    root = _imported_head_root(rewrite.head)
+    if root is None or _replacement_retains_root(rewrite.replacement, root.id):
+        return True
+    return _has_retained_import_use(root, replaced_root_ids, context, origins)
+
+
+def _imported_head_root(head: ast.expr) -> ast.Name | None:
+    if isinstance(head, ast.Name) and head.id in {"dict", "list", "set"}:
+        return None
+    current: ast.expr = head
+    while isinstance(current, ast.Attribute):
+        current = current.value
+    return current if isinstance(current, ast.Name) else None
+
+
+def _replacement_retains_root(replacement: str, root_name: str) -> bool:
+    return replacement == root_name or replacement.startswith(f"{root_name}.")
+
+
+def _has_retained_import_use(
+    root: ast.Name,
+    replaced_root_ids: AbstractSet[int],
+    context: PythonFileContext,
+    origins: AnnotationOrigins,
+) -> bool:
+    target_binding = origins.provenance.binding(root.id, root)
+    if target_binding is None:
+        return False
+    return any(
+        node.id == root.id
+        and id(node) not in replaced_root_ids
+        and isinstance(node.ctx, ast.Load)
+        and origins.provenance.binding(node.id, node) is target_binding
+        for node in context.nodes(ast.Name)
     )
