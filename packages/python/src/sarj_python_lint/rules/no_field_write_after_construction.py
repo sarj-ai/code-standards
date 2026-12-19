@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._model_scope import declared_config_keys, mutates_itself
+from sarj_python_lint.rules._model_scope import declared_config_keys, module_config_constants, mutates_itself
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import SymbolRef
 
@@ -311,11 +311,15 @@ def _fresh_model(value: ast.Call, project: ProjectIndexSet, unit: SourceUnit) ->
 
 
 def _mutable_model(project: ProjectIndexSet, summary: ClassSummary, depth: int) -> bool:
-    declaration = _declaration(project, summary)
+    source = project.source_unit(summary.symbol.module)
+    if depth == 0 or source is None or source.tree is None:
+        return False
+    declaration = _declaration(source.tree, summary.symbol.name)
     if (
-        depth == 0
-        or declaration is None
-        or not _MUTABILITY_KEYS.isdisjoint(declared_config_keys(declaration))
+        declaration is None
+        or not _MUTABILITY_KEYS.isdisjoint(
+            declared_config_keys(declaration, module_configs=module_config_constants(source.tree))
+        )
         or mutates_itself(declaration)
     ):
         return False
@@ -327,14 +331,8 @@ def _mutable_model(project: ProjectIndexSet, summary: ClassSummary, depth: int) 
     return reaches_model
 
 
-def _declaration(project: ProjectIndexSet, summary: ClassSummary) -> ast.ClassDef | None:
-    source = project.source_unit(summary.symbol.module)
-    if source is None or source.tree is None:
-        return None
-    for node in source.tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == summary.symbol.name:
-            return node
-    return None
+def _declaration(tree: ast.Module, name: str) -> ast.ClassDef | None:
+    return next((node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == name), None)
 
 
 def _mutable_parent(project: ProjectIndexSet, base: SymbolRef, depth: int) -> bool:

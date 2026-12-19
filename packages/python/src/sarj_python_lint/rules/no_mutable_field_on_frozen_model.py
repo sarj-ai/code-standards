@@ -16,7 +16,13 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
 from sarj_python_lint.rules._ast_names import root_name, terminal_name
-from sarj_python_lint.rules._model_scope import field_call, field_statements, is_classvar, pydantic_models
+from sarj_python_lint.rules._model_scope import (
+    field_call,
+    field_statements,
+    is_classvar,
+    module_config_constants,
+    pydantic_models,
+)
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules.no_generic_json_parser import open_root_model
 
@@ -306,7 +312,7 @@ class NoMutableFieldOnFrozenModel(Rule):
         classes = _iter_class_defs(context.tree)
         if not classes:
             return []
-        module_configs = _module_config_constants(context.tree)
+        module_configs = module_config_constants(context.tree)
         models = pydantic_models(context)
         frozen_dataclasses = _frozen_dataclasses(classes, context, module_configs)
         generic_aliases: dict[str, ast.expr] | None = None
@@ -445,32 +451,6 @@ def _attributes_passed_to_mutated_parameters(
         if keyword.arg in mutated and isinstance(keyword.value, ast.Attribute):
             names.add(keyword.value.attr)
     return names
-
-
-def _module_config_constants(tree: ast.Module) -> dict[str, ast.expr]:
-    candidates: dict[str, ast.expr] = {}
-    ambiguous: set[str] = set()
-    for statement in tree.body:
-        match statement:
-            case ast.Assign(targets=[ast.Name(id=name)], value=value):
-                pass
-            case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
-                pass
-            case _:
-                continue
-        if not (
-            isinstance(value, ast.Dict | ast.Name)
-            or (isinstance(value, ast.Call) and terminal_name(value.func) in _CONFIG_FACTORIES)
-        ):
-            continue
-        if name in candidates:
-            ambiguous.add(name)
-        else:
-            candidates[name] = value
-    if not candidates:
-        return {}
-    rebound = module_rebindings(tree)
-    return {name: expr for name, expr in candidates.items() if name not in ambiguous and name not in rebound}
 
 
 def _generic_type_aliases(tree: ast.Module) -> dict[str, ast.expr]:

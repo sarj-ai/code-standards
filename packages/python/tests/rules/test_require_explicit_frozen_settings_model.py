@@ -131,3 +131,23 @@ def test_frozen_through_other_config_forms_is_accepted(source: str) -> None:
 
 def test_root_model_is_inspected() -> None:
     assert _lines("from pydantic import RootModel\nclass RetryConfig(RootModel[int]):\n    pass\n")
+
+
+def test_module_level_config_constants_are_resolved() -> None:
+    missing_frozen = (
+        _HEAD
+        + "_SHARED = ConfigDict(extra='forbid')\n"
+        + "class RetryConfig(Model):\n"
+        + "    model_config = _SHARED\n"
+        + "    a: int\n"
+    )
+    assert len(_lines(missing_frozen)) == 1
+
+    explicit_frozen = (
+        _HEAD
+        + "_SHARED = ConfigDict(frozen=True, extra='forbid')\n"
+        + "class RetryConfig(Model):\n"
+        + "    model_config = _SHARED\n"
+        + "    a: int\n"
+    )
+    assert _lines(explicit_frozen) == []

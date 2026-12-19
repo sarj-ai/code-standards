@@ -12,7 +12,13 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import is_none
-from sarj_python_lint.rules._model_scope import SPREAD, config_entries, mutates_itself, pydantic_models
+from sarj_python_lint.rules._model_scope import (
+    SPREAD,
+    config_entries,
+    module_config_constants,
+    mutates_itself,
+    pydantic_models,
+)
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -356,10 +362,12 @@ def _union_members(annotation: ast.expr) -> Iterator[ast.expr]:
 
 def _mutable_records(context: PythonFileContext, tree: ast.Module) -> frozenset[str]:
     models = pydantic_models(context)
+    module_configs = module_config_constants(tree)
     candidates: dict[str, ast.ClassDef] = {
         name: model.node
         for name, model in models.items()
-        if not model.settings and {"frozen", SPREAD}.isdisjoint(config_entries(model.node, models))
+        if not model.settings
+        and {"frozen", SPREAD}.isdisjoint(config_entries(model.node, models, module_configs=module_configs))
     }
     for node in tree.body:
         match node:

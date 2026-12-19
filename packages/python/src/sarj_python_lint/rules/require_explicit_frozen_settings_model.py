@@ -13,7 +13,13 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._model_scope import SPREAD, config_entries, mutates_itself, pydantic_models
+from sarj_python_lint.rules._model_scope import (
+    SPREAD,
+    config_entries,
+    module_config_constants,
+    mutates_itself,
+    pydantic_models,
+)
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -98,6 +104,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
         models = pydantic_models(context)
+        module_configs = module_config_constants(context.tree)
         findings: list[Diagnostic] = []
         for model in models.values():
             node = model.node
@@ -107,7 +114,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
                 or context.suppressions.is_suppressed(node.lineno, self.code)
             ):
                 continue
-            entries = config_entries(node, models)
+            entries = config_entries(node, models, module_configs=module_configs)
             if "frozen" in entries or SPREAD in entries or "validate_assignment" in entries or mutates_itself(node):
                 continue
             findings.append(
