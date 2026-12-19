@@ -17,6 +17,7 @@ from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import (
     SPREAD,
     config_entries,
+    enables_validate_assignment,
     module_config_constants,
     mutates_itself,
     pydantic_models,
@@ -198,7 +199,7 @@ def _is_root_model(node: ast.ClassDef, context: PythonFileContext, models: Mappi
 
 def _missing_keys(node: ast.ClassDef, entries: Mapping[str, ast.expr], *, is_root: bool) -> tuple[str, ...]:
     missing: list[str] = []
-    if "frozen" not in entries and "validate_assignment" not in entries and not mutates_itself(node):
+    if "frozen" not in entries and not enables_validate_assignment(entries) and not mutates_itself(node):
         missing.append("frozen")
     if not is_root and "extra" not in entries:
         missing.append("extra")

@@ -167,8 +167,33 @@ def test_skips_explicit_config_settings_bases_and_imported_parents(module: Path,
             ),
             "leaves `frozen` and `extra` implicit",
         ),
+        (
+            (
+                "from pydantic import BaseModel, ConfigDict\n"
+                "_BASE = ConfigDict(frozen=True)\n\n"
+                "class Document(BaseModel):\n"
+                "    model_config = _BASE | {'strict': True}\n"
+                "    name: str\n"
+            ),
+            "leaves `extra` implicit",
+        ),
+        (
+            (
+                "from pydantic import BaseModel, ConfigDict\n\n"
+                "class Document(BaseModel):\n"
+                "    model_config = ConfigDict(extra='forbid', validate_assignment=False)\n"
+                "    name: str\n"
+            ),
+            "leaves `frozen` implicit",
+        ),
     ],
-    ids=["constant-missing-extra", "spread-missing-frozen", "dict-constant-missing-both"],
+    ids=[
+        "constant-missing-extra",
+        "spread-missing-frozen",
+        "dict-constant-missing-both",
+        "dict-union-missing-extra",
+        "validate-assignment-false-missing-frozen",
+    ],
 )
 def test_flags_incomplete_module_level_config_constants(module: Path, source: str, expected_fragment: str) -> None:
     module.write_text(source, encoding="utf-8")
@@ -219,6 +244,14 @@ def test_flags_incomplete_module_level_config_constants(module: Path, source: st
             "class StringBox(Box[str]):\n"
             "    pass\n"
         ),
+        (
+            "from pydantic import BaseModel, ConfigDict\n"
+            "_BASE = ConfigDict(frozen=True)\n"
+            "_MERGED = _BASE | {'extra': 'forbid'}\n\n"
+            "class Order(BaseModel):\n"
+            "    model_config = _MERGED\n"
+            "    order_id: str\n"
+        ),
     ],
     ids=[
         "complete-constant",
@@ -226,6 +259,7 @@ def test_flags_incomplete_module_level_config_constants(module: Path, source: st
         "rebound-constant-abstains",
         "cyclic-constant-abstains",
         "generic-base-inherits-config",
+        "complete-dict-union-constant",
     ],
 )
 def test_handles_complete_rebound_and_cyclic_module_config_constants(module: Path, source: str) -> None:
