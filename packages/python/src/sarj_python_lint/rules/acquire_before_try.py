@@ -71,7 +71,7 @@ class AcquireBeforeTry(Rule):
     id = "acquire-before-try"
     code = "SARJ799"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Acquire a lock, semaphore, or counter as the last statement before the try block that releases it.",
         rationale=(
             "An await suspension point between acquiring a lock, semaphore, or counter and entering the try/finally "
@@ -149,7 +149,7 @@ def _check_block(block: Sequence[ast.stmt], context: PythonFileContext, findings
                             stmt.col_offset + 1,
                             AcquireBeforeTry.code,
                             _MESSAGE,
-                            Severity.WARNING,
+                            Severity.ERROR,
                         )
                     )
                 break

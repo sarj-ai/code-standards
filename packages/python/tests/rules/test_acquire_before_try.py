@@ -38,7 +38,7 @@ def test_flags_await_commit_between_pg_advisory_lock_and_try() -> None:
 
     assert len(findings) == 1
     assert findings[0].code == "SARJ799"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     assert findings[0].line == 2
 
 
