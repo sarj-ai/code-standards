@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_validated_uuid_comparison import PreferValidatedUuidComparison
 
 
@@ -20,6 +21,7 @@ def test_inline_uuid_normalization_of_both_comparison_operands(factory: str, ope
     source = f"import uuid\nfrom uuid import UUID, UUID as NativeId\ndef transfer(item, request):\n    return {factory}(item.owner_id) {operator} {factory}(request.owner_id)\n"
     [finding] = PreferValidatedUuidComparison().check(P, source)
     assert finding.code == "SARJ562"
+    assert finding.severity is Severity.ERROR
     assert finding.line == 4
     assert "boundary" in finding.message
 
