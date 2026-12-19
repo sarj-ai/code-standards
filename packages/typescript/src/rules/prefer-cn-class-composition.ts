@@ -8,7 +8,14 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 
 const NAME = "prefer-cn-class-composition";
-const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set(["cn", "clsx"]);
+const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set([
+  "cn",
+  "clsx",
+  "cx",
+  "twMerge",
+  "classnames",
+  "classNames",
+]);
 
 function isClassAttributeName(name: string): boolean {
   return name === "className" || name.endsWith("ClassName");
@@ -54,6 +61,49 @@ function concatOperands(node: Node): Node[] {
   return [unwrapped];
 }
 
+function arrayJoinElements(node: ESTree.CallExpression): readonly Node[] | null {
+  const callee = unwrapExpression(node.callee);
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.property.type !== "Identifier" ||
+    callee.property.name !== "join" ||
+    node.arguments.length !== 1
+  ) {
+    return null;
+  }
+  const [separatorArg] = node.arguments;
+  if (separatorArg === undefined || staticString(separatorArg) !== " ") return null;
+  const target = unwrapFilterBooleanCall(callee.object);
+  if (target.type !== "ArrayExpression") return null;
+  const items: Node[] = [];
+  for (const element of target.elements) {
+    if (element !== null && element.type !== "SpreadElement") items.push(element);
+  }
+  return items;
+}
+
+function unwrapFilterBooleanCall(node: Node): Node {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type !== "CallExpression" || unwrapped.arguments.length !== 1) return unwrapped;
+  const callee = unwrapExpression(unwrapped.callee);
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.computed ||
+    callee.property.type !== "Identifier" ||
+    callee.property.name !== "filter"
+  ) {
+    return unwrapped;
+  }
+  const [predicate] = unwrapped.arguments;
+  if (predicate === undefined) return unwrapped;
+  const unwrappedPred = unwrapExpression(predicate);
+  if (unwrappedPred.type === "Identifier" && unwrappedPred.name === "Boolean") {
+    return unwrapExpression(callee.object);
+  }
+  return unwrapped;
+}
+
 function isIdenticalClassTernary(node: Node): boolean {
   const unwrapped = unwrapExpression(node);
   if (unwrapped.type !== "ConditionalExpression") return false;
@@ -63,7 +113,7 @@ function isIdenticalClassTernary(node: Node): boolean {
 }
 
 function classTokens(value: string): string {
-  return value.split(/\s+/u).filter(Boolean).join(" ");
+  return [...new Set(value.split(/\s+/u).filter(Boolean))].sort().join(" ");
 }
 
 export default defineRule({
@@ -114,6 +164,14 @@ export default defineRule({
         if (expression.type === "BinaryExpression" && isWholeTokenConcat(expression)) {
           context.report({ node: expression, messageId: "concatClassName", data });
           return;
+        }
+        if (expression.type === "CallExpression") {
+          const joinedElements = arrayJoinElements(expression);
+          if (joinedElements !== null) {
+            context.report({ node: expression, messageId: "concatClassName", data });
+            reportDeadTernaries(joinedElements);
+            return;
+          }
         }
         reportDeadTernaries([expression]);
       },
