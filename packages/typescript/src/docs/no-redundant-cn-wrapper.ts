@@ -5,11 +5,11 @@ import type { RuleDocumentation } from "../documentation.js";
 export const NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION = {
   defaultLevel: "error",
   summary: "Avoid redundant class-name wrappers and boolean prop ternaries.",
-  rationale: "Wrapping a single static class string in `cn(...)` or `clsx(...)`, writing `cond ? 'foo' : ''` instead of `cond && 'foo'`, and writing `disabled={isLoading ? true : false}` add runtime calls and visual noise with no behavioral benefit.",
-  remediation: "Pass single static class strings directly, use `cond && 'class'` for optional classes inside `cn`/`clsx`, and pass boolean expressions directly to JSX boolean props.",
+  rationale: "Wrapping a single static class string in `cn(...)` or `clsx(...)`, writing `cond ? 'foo' : ''` or `cond ? '' : 'foo'` instead of `&&`, and writing `disabled={isLoading ? true : false}` add runtime calls and visual noise with no behavioral benefit.",
+  remediation: "Pass single static class strings directly, use `cond && 'class'` or `!cond && 'class'` for optional classes inside `cn`/`clsx`, and pass boolean expressions directly to JSX boolean props.",
   category: "maintainability",
   limitations: [
-    "Checks direct `cn(...)` and `clsx(...)` calls for single static string arguments and conditional arguments with empty/falsy alternates (`\"\"`, `undefined`, `null`, `false`), plus JSX attributes whose expression is a `? true : false` or `? false : true` ternary.",
+    "Checks direct `cn(...)` and `clsx(...)` calls for single static string arguments and conditional arguments with an empty/falsy consequent or alternate (`\"\"`, `undefined`, `null`, `false`), plus JSX attributes whose expression is a `? true : false` or `? false : true` ternary.",
     "Skips test and generated files.",
   ],
   examples: [

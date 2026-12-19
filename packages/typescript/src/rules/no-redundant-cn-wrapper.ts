@@ -40,6 +40,27 @@ function isEmptyClassAlternate(node: Node): boolean {
   return unwrapped.type === "TemplateLiteral" && unwrapped.expressions.length === 0 && unwrapped.quasis[0]?.value.cooked === "";
 }
 
+const INVERTED_EQUALITY: Readonly<Record<string, string>> = {
+  "===": "!==",
+  "!==": "===",
+  "==": "!=",
+  "!=": "==",
+};
+
+function negateConditionText(node: Node, sourceCode: Readonly<SourceCode>): string | null {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "UnaryExpression" && unwrapped.operator === "!") {
+    return null;
+  }
+  if (unwrapped.type === "BinaryExpression") {
+    const inverted = INVERTED_EQUALITY[unwrapped.operator];
+    if (inverted !== undefined) {
+      return `${sourceCode.getText(unwrapped.left)} ${inverted} ${sourceCode.getText(unwrapped.right)}`;
+    }
+  }
+  return `!${formatWithParens(node, sourceCode, NEEDS_UNARY_PARENS)}`;
+}
+
 function booleanLiteralValue(node: Node): boolean | null {
   return node.type === "Literal" && typeof node.value === "boolean" ? node.value : null;
 }
@@ -83,7 +104,7 @@ export default defineRule({
       singleStaticClass:
         "Calling `{{callee}}` with a single static string literal adds unnecessary wrapper noise. Pass the string literal directly.",
       redundantEmptyTernary:
-        "Use `&&` instead of a ternary with an empty or falsy alternate inside `{{callee}}(...)`.",
+        "Use `&&` instead of a ternary with an empty or falsy branch inside `{{callee}}(...)`.",
       redundantBooleanProp:
         "Remove the redundant `? true : false` / `? false : true` ternary on JSX prop `{{prop}}`.",
     },
@@ -112,21 +133,37 @@ export default defineRule({
           }
         }
         for (const arg of node.arguments) {
-          if (
-            arg.type !== "ConditionalExpression" ||
-            !isEmptyClassAlternate(arg.alternate) ||
-            isEmptyClassAlternate(arg.consequent)
-          ) {
-            continue;
+          if (arg.type !== "ConditionalExpression") continue;
+          const emptyConsequent = isEmptyClassAlternate(arg.consequent);
+          const emptyAlternate = isEmptyClassAlternate(arg.alternate);
+          if (emptyConsequent === emptyAlternate) continue;
+          if (emptyAlternate) {
+            const testText = formatWithParens(arg.test, context.sourceCode, NEEDS_LOGICAL_PARENS);
+            const consequentText = formatWithParens(arg.consequent, context.sourceCode, NEEDS_LOGICAL_PARENS);
+            context.report({
+              node: arg,
+              messageId: "redundantEmptyTernary",
+              data: { callee: callee.name },
+              fix: (fixer) => fixer.replaceText(arg, `${testText} && ${consequentText}`),
+            });
+          } else {
+            const negatedTest = negateConditionText(arg.test, context.sourceCode);
+            const alternateText = formatWithParens(arg.alternate, context.sourceCode, NEEDS_LOGICAL_PARENS);
+            if (negatedTest === null) {
+              context.report({
+                node: arg,
+                messageId: "redundantEmptyTernary",
+                data: { callee: callee.name },
+              });
+            } else {
+              context.report({
+                node: arg,
+                messageId: "redundantEmptyTernary",
+                data: { callee: callee.name },
+                fix: (fixer) => fixer.replaceText(arg, `${negatedTest} && ${alternateText}`),
+              });
+            }
           }
-          const testText = formatWithParens(arg.test, context.sourceCode, NEEDS_LOGICAL_PARENS);
-          const consequentText = formatWithParens(arg.consequent, context.sourceCode, NEEDS_LOGICAL_PARENS);
-          context.report({
-            node: arg,
-            messageId: "redundantEmptyTernary",
-            data: { callee: callee.name },
-            fix: (fixer) => fixer.replaceText(arg, `${testText} && ${consequentText}`),
-          });
         }
       },
       JSXAttribute(node: ESTree.JSXAttribute) {
