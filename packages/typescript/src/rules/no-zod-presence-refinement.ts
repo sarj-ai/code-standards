@@ -14,11 +14,13 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
-import { zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import { zodExtensionShape, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
 
 const NAME = "no-zod-presence-refinement";
 const REFINEMENTS: ReadonlySet<string> = new Set(["refine", "superRefine"]);
-const SHAPE_KEEPING: ReadonlySet<string> = new Set(["strict", "strip", "passthrough", "refine", "superRefine", "describe", "meta", "readonly"]);
+const SHAPE_KEEPING: ReadonlySet<string> = new Set([
+  "strict", "strip", "passthrough", "refine", "superRefine", "check", "describe", "meta", "readonly",
+]);
 const ABSENT_MARKERS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish"]);
 const PRESENT_MARKERS: ReadonlySet<string> = new Set(["default", "prefault", "catch"]);
 const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
@@ -26,6 +28,39 @@ const MAX_DEPTH = 4;
 const MAX_FIELDS = 8;
 
 type FieldOf = (node: Node) => string | null;
+
+/** The fields of the object schema `receiver` refines that may be absent after parsing. */
+function absentableFields(receiver: Node, source: SourceCode, depth: number): ReadonlySet<string> | null {
+  if (depth > MAX_DEPTH) return null;
+  const node = unwrapExpression(receiver);
+  if (node.type === "Identifier") {
+    const initializer = stableConstInitializer(source, node)?.value;
+    return initializer === undefined ? null : absentableFields(initializer, source, depth + 1);
+  }
+  if (node.type !== "CallExpression" || node.optional) return null;
+  const callee = unwrapExpression(node.callee);
+  if (callee.type === "MemberExpression" && !callee.optional) {
+    const method = getPropertyName(callee);
+    if (method !== null && SHAPE_KEEPING.has(method)) return absentableFields(callee.object, source, depth + 1);
+    const extensionShape = zodExtensionShape(node);
+    if (extensionShape !== null) {
+      const base = absentableFields(callee.object, source, depth + 1);
+      return base === null ? null : applyShapeAbsence(base, extensionShape);
+    }
+  }
+  const shape = zodObjectShape(node, source);
+  return shape === null ? null : applyShapeAbsence(new Set(), shape);
+}
+
+function applyShapeAbsence(base: ReadonlySet<string>, shape: ESTree.ObjectExpression): ReadonlySet<string> | null {
+  if (shape.properties.some((property) => property.type !== "Property" || property.computed)) return null;
+  const fields = new Set(base);
+  for (const field of zodObjectFields(shape)) {
+    if (mayBeAbsent(field.property.value)) fields.add(field.name);
+    else fields.delete(field.name);
+  }
+  return fields;
+}
 
 /** Whether the outermost absence-relevant wrapper of a field schema leaves the parsed value possibly absent. */
 function mayBeAbsent(value: Node): boolean {
@@ -39,20 +74,6 @@ function mayBeAbsent(value: Node): boolean {
     node = unwrapExpression(callee.object);
   }
   return false;
-}
-
-/** The fields of the object schema `receiver` refines that may be absent after parsing. */
-function absentableFields(receiver: Node, source: SourceCode, depth: number): ReadonlySet<string> | null {
-  const node = unwrapExpression(receiver);
-  if (node.type === "Identifier") {
-    const initializer = depth < MAX_DEPTH ? stableConstInitializer(source, node)?.value : undefined;
-    return initializer === undefined ? null : absentableFields(initializer, source, depth + 1);
-  }
-  const chain = zodSchemaChain(node, source);
-  if (chain === null || chain.methods.some((method) => !SHAPE_KEEPING.has(method.name))) return null;
-  const shape = zodObjectShape(chain.base, source);
-  if (shape === null || shape.properties.some((property) => property.type !== "Property" || property.computed)) return null;
-  return new Set(zodObjectFields(shape).filter((field) => mayBeAbsent(field.property.value)).map((field) => field.name));
 }
 
 /** A Boolean function of which fields are present. */
