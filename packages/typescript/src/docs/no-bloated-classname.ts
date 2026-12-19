@@ -10,7 +10,7 @@ export const NO_BLOATED_CLASSNAME_DOCUMENTATION = {
   remediation: "Extract repeated or dense utility strings into semantic `cva` variants or a reusable component primitive.",
   category: "maintainability",
   limitations: [
-    "Checks static string and template fragments on JSX `className` attributes (default limit: 14 classes or 180 characters). `cva`/`tv` definitions, design-system primitives under `components/ui/**` and `design-system/**`, tests, stories, and generated files are excluded.",
+    "Checks static string, template, conditional, logical, array, and compositor object-key fragments on JSX `className` attributes (default limit: 14 classes or 180 characters). `cva`/`tv` definitions, design-system primitives under `components/ui/**` and `design-system/**`, tests, stories, and generated files are excluded.",
   ],
   examples: [
     {
