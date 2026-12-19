@@ -44,7 +44,7 @@ class RequireNoneDefaultInOverrideSettings(Rule):
     id = "require-none-default-in-override-settings"
     code = "SARJ683"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Fields of an override settings model must default to None so an omitted field keeps the lower level.",
         rationale=(
             "An override layer says what a user changed. A field with a concrete default silently overwrites the "
@@ -113,7 +113,7 @@ class RequireNoneDefaultInOverrideSettings(Rule):
                         field.col_offset + 1,
                         self.code,
                         _MESSAGE.format(name=ast.unparse(field.target), model=model.node.name),
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return findings
