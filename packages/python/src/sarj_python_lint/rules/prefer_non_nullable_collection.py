@@ -36,7 +36,7 @@ class PreferNonNullableCollection(Rule):
     id: str = "prefer-non-nullable-collection"
     code: str = "SARJ082"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Avoid nullable list parameters that are immediately collapsed to an empty list.",
         rationale=(
             "When an implementation immediately replaces both `None` and an empty list with the same fresh empty list, "
@@ -50,7 +50,7 @@ class PreferNonNullableCollection(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only undecorated module functions and constructors without a non-object base are checked for nullable list parameters defaulted to None.",
-            "The warning requires a syntax-proven `items or []` normalization, either as the only read or as the first assignment; tests, generated code, ambiguous imports, guards, and conditional expressions are excluded.",
+            "The rule requires a syntax-proven `items or []` normalization, either as the only read or as the first assignment; tests, generated code, ambiguous imports, guards, and conditional expressions are excluded.",
         ),
         examples={
             "collapsed-nullable-list": RuleExample(
@@ -104,7 +104,7 @@ class PreferNonNullableCollection(Rule):
                         "reviewing callers and identity or mutation behavior, make it required or use an immutable "
                         "empty-default input such as `Sequence[T] = ()`."
                     ),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
                 for argument in _collapsed_empty_parameters(function, imports)
             )
