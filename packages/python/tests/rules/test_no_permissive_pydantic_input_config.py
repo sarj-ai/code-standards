@@ -42,3 +42,27 @@ def test_resolves_module_config_constants_and_spread_overrides() -> None:
         "    name: str\n"
     )
     assert NoPermissivePydanticInputConfig().check(Path("app/payload.py"), overridden) == []
+
+
+def test_generic_base_inherits_forbid_and_flags_permissive_defaulted_subclass() -> None:
+    strict_child = (
+        "from pydantic import BaseModel, ConfigDict\n"
+        "class Envelope[T](BaseModel):\n"
+        "    model_config = ConfigDict(frozen=True, extra='forbid')\n"
+        "    item: T | None = None\n"
+        "class StringEnvelope(Envelope[str]):\n"
+        "    pass\n"
+        "tool = pydantic_function_tool(StringEnvelope)\n"
+    )
+    assert NoPermissivePydanticInputConfig().check(Path("app/envelope.py"), strict_child) == []
+
+    permissive_child = (
+        "from pydantic import BaseModel\n"
+        "class Envelope[T](BaseModel):\n"
+        "    item: T | None = None\n"
+        "class StringEnvelope(Envelope[str]):\n"
+        "    pass\n"
+        "tool = pydantic_function_tool(StringEnvelope)\n"
+    )
+    findings = NoPermissivePydanticInputConfig().check(Path("app/envelope.py"), permissive_child)
+    assert [(f.line, f.code) for f in findings] == [(4, "SARJ708")]

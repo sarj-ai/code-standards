@@ -179,6 +179,13 @@ def module_config_constants(tree: ast.Module) -> dict[str, ast.expr]:
     return {name: expr for name, expr in candidates.items() if name not in ambiguous and name not in rebound}
 
 
+def parent_model_nodes(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> Iterator[ast.ClassDef]:
+    for written_base in model.bases:
+        base = written_base.value if isinstance(written_base, ast.Subscript) else written_base
+        if isinstance(base, ast.Name) and base.id in models:
+            yield models[base.id].node
+
+
 def config_entries(
     model: ast.ClassDef,
     models: Mapping[str, ModelClass],
@@ -196,9 +203,7 @@ def config_entries(
         seen.add(current.name)
         for key, value in _own_config(current, configs):
             entries.setdefault(key, value)
-        pending.extend(
-            models[base.id].node for base in current.bases if isinstance(base, ast.Name) and base.id in models
-        )
+        pending.extend(reversed(tuple(parent_model_nodes(current, models))))
     return entries
 
 

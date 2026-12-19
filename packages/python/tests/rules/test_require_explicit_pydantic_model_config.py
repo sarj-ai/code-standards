@@ -210,8 +210,23 @@ def test_flags_incomplete_module_level_config_constants(module: Path, source: st
             "    model_config = A\n"
             "    order_id: str\n"
         ),
+        (
+            "from pydantic import BaseModel, ConfigDict\n"
+            "_FROZEN = ConfigDict(frozen=True, extra='forbid')\n\n"
+            "class Box[T](BaseModel):\n"
+            "    model_config = _FROZEN\n"
+            "    value: T\n\n"
+            "class StringBox(Box[str]):\n"
+            "    pass\n"
+        ),
     ],
-    ids=["complete-constant", "complete-spread-override", "rebound-constant-abstains", "cyclic-constant-abstains"],
+    ids=[
+        "complete-constant",
+        "complete-spread-override",
+        "rebound-constant-abstains",
+        "cyclic-constant-abstains",
+        "generic-base-inherits-config",
+    ],
 )
 def test_handles_complete_rebound_and_cyclic_module_config_constants(module: Path, source: str) -> None:
     module.write_text(source, encoding="utf-8")

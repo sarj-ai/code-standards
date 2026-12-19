@@ -21,6 +21,7 @@ from sarj_python_lint.rules._model_scope import (
     field_statements,
     has_default_factory,
     module_config_constants,
+    parent_model_nodes,
     pydantic_models,
 )
 from sarj_python_lint.rules._paths import is_test_path
@@ -184,10 +185,14 @@ def _ignores_extra(
 
 
 def _resolved(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
-    return all(
-        (isinstance(base, ast.Name) and base.id in models) or terminal_name(base) in {"BaseModel", "BaseSettings"}
-        for base in model.bases
-    )
+    for written_base in model.bases:
+        base = written_base.value if isinstance(written_base, ast.Subscript) else written_base
+        if not (
+            (isinstance(base, ast.Name) and base.id in models)
+            or terminal_name(base) in {"BaseModel", "BaseSettings", "Generic"}
+        ):
+            return False
+    return True
 
 
 def _defaulted(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
@@ -202,9 +207,7 @@ def _defaulted(model: ast.ClassDef, models: Mapping[str, ModelClass]) -> bool:
             for field in field_statements(current)
         ):
             return True
-        pending.extend(
-            models[base.id].node for base in current.bases if isinstance(base, ast.Name) and base.id in models
-        )
+        pending.extend(reversed(tuple(parent_model_nodes(current, models))))
     return False
 
 
