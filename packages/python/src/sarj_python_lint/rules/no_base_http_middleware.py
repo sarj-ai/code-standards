@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 _BASE_MODULES = frozenset({"starlette.middleware.base"})
 _BASE_CLASS = "BaseHTTPMiddleware"
+_MIDDLEWARE_WRAPPER_MODULES = frozenset({"starlette.middleware"})
 _MESSAGE = (
     "{shape} runs every request's downstream app in a separate task and re-streams its response. Write a pure "
     "ASGI middleware instead: store `app` in `__init__` and handle `async __call__(scope, receive, send)`."
@@ -50,8 +51,8 @@ class NoBaseHttpMiddleware(Rule):
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Classes need a base that an import resolves to starlette.middleware.base.BaseHTTPMiddleware.",
-            "Decorators need a `.middleware` call with the single literal argument 'http'.",
+            "Classes, direct calls, `.add_middleware(...)`, and `starlette.middleware.Middleware(...)` registrations need a target that an import resolves to starlette.middleware.base.BaseHTTPMiddleware.",
+            "Decorators need a `.middleware` call with the single literal argument 'http' (positional or `middleware_type='http'`).",
             "Test files are excluded.",
         ),
         examples={
@@ -134,6 +135,8 @@ def _findings(tree: ast.Module, imports: ImportIndex) -> Iterator[_Finding]:
                     for decorator in decorators
                     if _is_http_decorator(decorator)
                 )
+            case ast.Call() as call if (shape := _base_http_call_shape(call, imports)) is not None:
+                yield _Finding(call, shape)
             case _:
                 pass
 
@@ -142,9 +145,42 @@ def _is_base_http_middleware(node: ast.expr, imports: ImportIndex) -> bool:
     return imports.resolves(node, sources=_BASE_MODULES, symbol=_BASE_CLASS)
 
 
+def _base_http_call_shape(call: ast.Call, imports: ImportIndex) -> str | None:
+    if _is_base_http_middleware(call.func, imports):
+        return "`BaseHTTPMiddleware(...)`"
+    if (target := _add_middleware_target(call)) is not None and _is_base_http_middleware(target, imports):
+        return "`add_middleware(BaseHTTPMiddleware, ...)`"
+    if (target := _middleware_wrapper_target(call, imports)) is not None and _is_base_http_middleware(target, imports):
+        return "`Middleware(BaseHTTPMiddleware, ...)`"
+    return None
+
+
+def _add_middleware_target(call: ast.Call) -> ast.expr | None:
+    if not (isinstance(call.func, ast.Attribute) and call.func.attr == "add_middleware"):
+        return None
+    if call.args:
+        return call.args[0]
+    return next((kw.value for kw in call.keywords if kw.arg == "middleware_class"), None)
+
+
+def _middleware_wrapper_target(call: ast.Call, imports: ImportIndex) -> ast.expr | None:
+    if not imports.resolves(call.func, sources=_MIDDLEWARE_WRAPPER_MODULES, symbol="Middleware"):
+        return None
+    if call.args:
+        return call.args[0]
+    return next((kw.value for kw in call.keywords if kw.arg == "cls"), None)
+
+
 def _is_http_decorator(node: ast.expr) -> bool:
     match node:
-        case ast.Call(func=ast.Attribute(attr="middleware"), args=[ast.Constant(value="http")], keywords=[]):
+        case (
+            ast.Call(func=ast.Attribute(attr="middleware"), args=[ast.Constant(value="http")], keywords=[])
+            | ast.Call(
+                func=ast.Attribute(attr="middleware"),
+                args=[],
+                keywords=[ast.keyword(arg="middleware_type", value=ast.Constant(value="http"))],
+            )
+        ):
             return True
         case _:
             return False

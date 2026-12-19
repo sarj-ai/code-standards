@@ -30,12 +30,21 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     )
 
 
-@pytest.mark.parametrize("marker", ["Depends", "Security"])
-def test_reports_sync_method_injected_into_a_route(marker: str) -> None:
+@pytest.mark.parametrize(
+    "injection",
+    [
+        "Depends(self._caller)",
+        "Depends(dependency=self._caller)",
+        "Security(self._caller)",
+        "Security(dependency=self._caller)",
+    ],
+    ids=["depends-positional", "depends-keyword", "security-positional", "security-keyword"],
+)
+def test_reports_sync_method_injected_into_a_route(injection: str) -> None:
     body = (
         "    def _caller(self) -> str:\n        return self.name\n\n"
         "    def build(self) -> APIRouter:\n        router = APIRouter()\n\n"
-        f"        @router.get('/')\n        async def read(caller: str = {marker}(self._caller)) -> str:\n"
+        f"        @router.get('/')\n        async def read(caller: str = {injection}) -> str:\n"
         "            return caller\n\n        return router\n"
     )
     [finding] = _check(body)

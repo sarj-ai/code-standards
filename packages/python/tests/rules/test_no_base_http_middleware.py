@@ -30,8 +30,25 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
         "import starlette.middleware.base\nclass Gate(starlette.middleware.base.BaseHTTPMiddleware):\n    pass\n",
         "from starlette.middleware.base import BaseHTTPMiddleware\nclass Gate(Mixin, BaseHTTPMiddleware):\n    pass\n",
         'def build(app):\n    @app.middleware("http")\n    def tag(request, call_next):\n        return call_next(request)\n',
+        'def build(app):\n    @app.middleware(middleware_type="http")\n    async def tag(request, call_next):\n        return await call_next(request)\n',
+        "from starlette.middleware.base import BaseHTTPMiddleware\nwrapped = BaseHTTPMiddleware(app, dispatch=dispatch)\n",
+        "from starlette.middleware.base import BaseHTTPMiddleware\napp.add_middleware(BaseHTTPMiddleware, dispatch=dispatch)\n",
+        "from starlette.middleware.base import BaseHTTPMiddleware\napp.add_middleware(middleware_class=BaseHTTPMiddleware, dispatch=dispatch)\n",
+        "from starlette.middleware import Middleware\nfrom starlette.middleware.base import BaseHTTPMiddleware\nSTACK = [Middleware(BaseHTTPMiddleware, dispatch=dispatch)]\n",
+        "from starlette.middleware import Middleware\nfrom starlette.middleware.base import BaseHTTPMiddleware\nSTACK = [Middleware(cls=BaseHTTPMiddleware, dispatch=dispatch)]\n",
     ],
-    ids=["aliased", "qualified", "second-base", "nested-sync-decorator"],
+    ids=[
+        "aliased",
+        "qualified",
+        "second-base",
+        "nested-sync-decorator",
+        "keyword-http-decorator",
+        "direct-instantiation",
+        "add-middleware-positional",
+        "add-middleware-keyword",
+        "middleware-wrapper-positional",
+        "middleware-wrapper-keyword",
+    ],
 )
 def test_reports_base_http_middleware_shapes(source: str) -> None:
     [finding] = _check(source)
@@ -42,12 +59,24 @@ def test_reports_base_http_middleware_shapes(source: str) -> None:
     "source",
     [
         "class BaseHTTPMiddleware:\n    pass\nclass Gate(BaseHTTPMiddleware):\n    pass\n",
+        "class BaseHTTPMiddleware:\n    pass\napp.add_middleware(BaseHTTPMiddleware, dispatch=dispatch)\n",
         "from fastmcp.server.middleware import Middleware\nclass Guard(Middleware):\n    pass\n",
         "from starlette.middleware.gzip import GZipMiddleware\napp.add_middleware(GZipMiddleware, minimum_size=1000)\n",
+        "from starlette.middleware import Middleware\nfrom starlette.middleware.gzip import GZipMiddleware\nSTACK = [Middleware(GZipMiddleware, minimum_size=1000)]\n",
         '@mcp.middleware("tool")\nasync def tool(context, call_next):\n    return await call_next(context)\n',
+        '@mcp.middleware(middleware_type="tool")\nasync def tool(context, call_next):\n    return await call_next(context)\n',
         "@app.middleware\nasync def tag(request, call_next):\n    return await call_next(request)\n",
     ],
-    ids=["local-name", "other-framework-base", "add-middleware", "other-kind", "bare-decorator"],
+    ids=[
+        "local-name",
+        "local-add-middleware",
+        "other-framework-base",
+        "add-middleware",
+        "middleware-wrapper-other",
+        "other-kind",
+        "other-keyword-kind",
+        "bare-decorator",
+    ],
 )
 def test_ignores_look_alike_shapes(source: str) -> None:
     assert _check(source) == []
