@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "563dec73b5f7d624a97bd37c824a3540ddca017f441d04a0cd4979f439fb3eca",
+  "catalogSha256": "b9a4022d7eb66a1019ea425e5dcf48b3c268993af228c943bfc347c4c9ee3b13",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -11597,6 +11597,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Statically import papaparse at module top level"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-static-heavy-client-import": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/app/scenarios/comparison.tsx",
+              "source": "import dynamic from \"next/dynamic\";\n\nconst DiffViewer = dynamic(\n  async () => {\n    const loaded = await import(\"@/components/sentence-diff-viewer\");\n    return loaded.SentenceDiffViewer;\n  },\n  { ssr: false },\n);\n\nexport function Comparison({\n  before,\n  after,\n}: {\n  readonly before: string;\n  readonly after: string;\n}) {\n  return <DiffViewer newValue={after} oldValue={before} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/scenarios/comparison.tsx",
+          "id": "dynamic-heavy-client-island",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Load a diff viewer client island via next/dynamic"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/app/scenarios/comparison.tsx",
+              "source": "import ReactDiffViewer from \"react-diff-viewer-continued\";\n\nexport function Comparison({\n  before,\n  after,\n}: {\n  readonly before: string;\n  readonly after: string;\n}) {\n  return <ReactDiffViewer newValue={after} oldValue={before} />;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/app/scenarios/comparison.tsx",
+          "id": "static-heavy-client-import-in-route",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Statically import react-diff-viewer-continued inside an App Router file"
         }
       ],
       "optionsSchemaSource": null

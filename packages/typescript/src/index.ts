@@ -162,6 +162,7 @@ import noSpaceBetweenUtilities from "./rules/no-space-between-utilities.js";
 import noStaleSearchParamsInTimer from "./rules/no-stale-search-params-in-timer.js";
 import noStateUpdateBeforeTransitionAwait from "./rules/no-state-update-before-transition-await.js";
 import noStaticFileParserImport from "./rules/no-static-file-parser-import.js";
+import noStaticHeavyClientImport from "./rules/no-static-heavy-client-import.js";
 import noStaticInlineStyle from "./rules/no-static-inline-style.js";
 import noStorageInStatelessModules from "./rules/no-storage-in-stateless-modules.js";
 import noStringConcatInLoop from "./rules/no-string-concat-in-loop.js";
@@ -465,6 +466,7 @@ const RULES = {
   "no-stale-search-params-in-timer": noStaleSearchParamsInTimer,
   "no-state-update-before-transition-await": noStateUpdateBeforeTransitionAwait,
   "no-static-file-parser-import": noStaticFileParserImport,
+  "no-static-heavy-client-import": noStaticHeavyClientImport,
   "no-static-inline-style": noStaticInlineStyle,
   "no-storage-in-stateless-modules": noStorageInStatelessModules,
   "no-string-concat-in-loop": noStringConcatInLoop,
