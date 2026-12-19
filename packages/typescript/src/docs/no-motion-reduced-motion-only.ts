@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_MOTION_REDUCED_MOTION_ONLY_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not import from motion/react or framer-motion solely for useReducedMotion.",
   rationale:
     "Importing `useReducedMotion` from `motion/react`, `motion`, or `framer-motion` in a module that renders no Motion animations pulls the animation library runtime into the route's client bundle just to check a standard CSS media query.",

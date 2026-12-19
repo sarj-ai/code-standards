@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_STATIC_FILE_PARSER_IMPORT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Require dynamic import() for heavy on-demand client file parsers.",
   rationale:
     "Static top-level value imports of heavy browser file parsers (`papaparse`, `read-excel-file`, `xlsx`, `exceljs`, `jszip`, `pdfjs-dist`) pull tens to hundreds of kilobytes into initial route JavaScript bundles even when visitors never upload or parse a file.",
