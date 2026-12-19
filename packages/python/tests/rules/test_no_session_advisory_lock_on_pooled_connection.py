@@ -107,7 +107,7 @@ def test_session_locks_on_pooled_connections(source: str, lines: list[int]) -> N
     diagnostics = NoSessionAdvisoryLockOnPooledConnection().check(_PATH, source)
 
     assert [issue.line for issue in diagnostics] == lines
-    assert all(issue.severity is Severity.WARNING and not issue.fixes for issue in diagnostics)
+    assert all(issue.severity is Severity.ERROR and not issue.fixes for issue in diagnostics)
 
 
 @pytest.mark.parametrize(

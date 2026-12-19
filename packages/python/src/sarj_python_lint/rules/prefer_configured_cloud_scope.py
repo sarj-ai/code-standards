@@ -57,7 +57,7 @@ class PreferConfiguredCloudScope(Rule):
     id = "prefer-configured-cloud-scope"
     code = "SARJ566"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Read Cloudflare account targets from validated deployment configuration.",
         rationale=(
             "A literal account in a management API request binds the caller to one deployment. "
@@ -141,7 +141,7 @@ class PreferConfiguredCloudScope(Rule):
                 "This literal Cloudflare account flows to a management API request; load the account into one shared "
                 "Pydantic-validated settings object at startup, then inject it into consumers. Preserve independent "
                 "security allowlists.",
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for origin in sorted(origins, key=lambda node: (node.lineno, node.col_offset))
         ]

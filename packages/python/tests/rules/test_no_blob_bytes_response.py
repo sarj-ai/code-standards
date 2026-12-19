@@ -88,7 +88,7 @@ def test_diagnostic_metadata() -> None:
         _PATH, _HEADER + "@router.get('/x')\nasync def f():\n    return FileResponse(p)\n"
     )
 
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
     assert not diagnostics[0].fixes
 
 
