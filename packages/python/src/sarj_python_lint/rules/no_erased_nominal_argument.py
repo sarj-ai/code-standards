@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.no_erased_enum_argument import (
     _Argument,  # pyright: ignore[reportPrivateUsage] -- same resolved argument record.
     _ArgumentResolver,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party call slot resolver.
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._enum_resolver import ResolvedClass
-    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
+    from sarj_python_lint.rules._project_index import SourceUnit
     from sarj_python_lint.rules.no_erased_enum_argument import _Receiver  # pyright: ignore[reportPrivateUsage] -- the shared slot identity.
     from sarj_python_lint.rules.no_nominal_rebrand import _Brand  # pyright: ignore[reportPrivateUsage] -- the value resolver returns the shared brand.
 
@@ -344,7 +345,7 @@ def _received(context: PythonFileContext, module: _Module) -> dict[int, list[_Re
 def _units_assigning(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit, ...]]:
     found: dict[str, list[SourceUnit]] = {}
     for unit in units:
-        if is_test_path(unit.path) or "." not in unit.source or "=" not in unit.source or unit.tree is None:
+        if is_test_path(unit.path) or not ProjectIndexSet.unit_may_contain_all(unit, (".", "=")) or unit.tree is None:
             continue
         names = {
             node.attr
@@ -358,14 +359,18 @@ def _units_assigning(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUn
 
 def _units_assigning_name(units: Iterable[SourceUnit], target: str) -> tuple[SourceUnit, ...]:
     pattern = re.compile(rf"\.\s*{re.escape(target)}\b") if target.isascii() else None
+    bytes_pattern = re.compile(rf"\.\s*{re.escape(target)}\b".encode("ascii")) if target.isascii() else None
     found: list[SourceUnit] = []
+    tokens = (target, ".", "=")
     for unit in units:
-        if is_test_path(unit.path) or "." not in unit.source or "=" not in unit.source:
+        if is_test_path(unit.path) or not ProjectIndexSet.unit_may_contain_all(unit, tokens):
             continue
-        text = unit.prefilter_text
-        if target not in text or (pattern is not None and pattern.search(text) is None):
-            continue
-        if unit.tree is None:
+        matches_target = (
+            bytes_pattern is None
+            or pattern is None
+            or ProjectIndexSet.unit_may_match_regex(unit, bytes_pattern, pattern)
+        )
+        if not matches_target or unit.tree is None:
             continue
         if any(
             isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store) and node.attr == target

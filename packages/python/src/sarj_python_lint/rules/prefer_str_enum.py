@@ -33,7 +33,7 @@ from sarj_python_lint.rules._ast_index import (
 )
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import ImportIndex
-from sarj_python_lint.rules._paths import is_generated, is_test_path
+from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._suite_flow import control_condition, previous_statements
 
 
@@ -43,7 +43,8 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import DiagnosticSeverity
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._first_party import FirstPartyFacts
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 type _ClusterEntry = tuple[int, int, set[str], set[str], set[str], set[str], bool]
@@ -774,7 +775,7 @@ class PreferStrEnum(ProjectRule):
         return diags
 
 
-_PROJECT_NON_STRING_FIELDS: WeakKeyDictionary[ProjectIndexSet, dict[Path, frozenset[str]]] = WeakKeyDictionary()
+_PROJECT_NON_STRING_FIELDS: WeakKeyDictionary[ProjectIndexSet, dict[tuple[Path, str], bool]] = WeakKeyDictionary()
 
 
 def _compared_field_diagnostics(
@@ -789,9 +790,7 @@ def _compared_field_diagnostics(
     for name, values in _compared_field_domains(context, fields, prior).items():
         field = fields[name]
         position = (field.lineno, field.col_offset + 1)
-        if position in prior or not _string_domain_fires(name, values):
-            continue
-        if name in _project_non_string_fields(context):
+        if position in prior or not _string_domain_fires(name, values) or _is_project_non_string_field(context, name):
             continue
         yield Diagnostic(
             context.path,
@@ -828,29 +827,71 @@ def _annotated_class_fields(index: NodeIndex, imports: ImportIndex) -> Iterator[
                 )
 
 
-def _project_non_string_fields(context: PythonFileContext) -> frozenset[str]:
+def _is_project_non_string_field(context: PythonFileContext, name: str) -> bool:
     project = context.session.project
     facts = context.session.first_party
     root = distribution_root(context.path, facts=facts)
     if root is None or project is None:
-        return frozenset()
+        return False
     cache = _PROJECT_NON_STRING_FIELDS.setdefault(project, {})
-    if root not in cache:
-        cache[root] = frozenset(
-            name
-            for unit in project.source_units
-            if unit.path.is_relative_to(root)
-            and "class" in unit.source
-            and not is_test_path(unit.path)
-            and distribution_root(unit.path, facts=facts) == root
-            and not is_generated(unit.path, unit.source)
-            and (tree := unit.tree) is not None
-            for name, _, is_string in _annotated_class_fields(
-                NodeIndex.shared(tree) or NodeIndex(tree), ImportIndex.from_tree(tree)
-            )
-            if not is_string
+    key = (root, name)
+    if (cached := cache.get(key)) is not None:
+        return cached
+    escaped = re.escape(name)
+    field_pattern = re.compile(rf"(?:^|[ \t;]){escaped}[ \t]*:(?!=)", re.MULTILINE) if name.isascii() else None
+    field_bytes_pattern = (
+        re.compile(rf"(?:^|[ \t;]){escaped}[ \t]*:(?!=)".encode("ascii"), re.MULTILINE) if name.isascii() else None
+    )
+    found = any(
+        _unit_has_non_string_field(
+            project,
+            unit,
+            root=root,
+            name=name,
+            field_bytes_pattern=field_bytes_pattern,
+            field_pattern=field_pattern,
+            facts=facts,
         )
-    return cache[root]
+        for unit in project.source_units
+    )
+    cache[key] = found
+    return found
+
+
+def _unit_has_non_string_field(
+    project: ProjectIndexSet,
+    unit: SourceUnit,
+    *,
+    root: Path,
+    name: str,
+    field_bytes_pattern: re.Pattern[bytes] | None,
+    field_pattern: re.Pattern[str] | None,
+    facts: FirstPartyFacts,
+) -> bool:
+    if (
+        not unit.path.is_relative_to(root)
+        or is_test_path(unit.path)
+        or not project.unit_may_contain_all(unit, (name, "class"))
+    ):
+        return False
+    matches_field = (
+        field_bytes_pattern is None
+        or field_pattern is None
+        or project.unit_may_match_regex(unit, field_bytes_pattern, field_pattern)
+    )
+    if (
+        not matches_field
+        or distribution_root(unit.path, facts=facts) != root
+        or project.is_generated_unit(unit)
+        or (tree := unit.tree) is None
+    ):
+        return False
+    return any(
+        field_name == name and not is_string
+        for field_name, _, is_string in _annotated_class_fields(
+            NodeIndex.shared(tree) or NodeIndex(tree), ImportIndex.from_tree(tree)
+        )
+    )
 
 
 def _compared_field_domains(

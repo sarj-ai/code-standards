@@ -133,7 +133,7 @@ class NoSqlAbsenceSentinel(Rule):
         diagnostics: list[Diagnostic] = []
         for node in _sql_strings(context):
             text = sql_string_value(node, interpolation_placeholder=_HOLE)
-            if text is None or "coalesce" not in text.lower():
+            if text is None or "coalesce" not in text.lower() or not _may_have_sentinel_fallback(text):
                 continue
             columns = list(_sentinel_columns(text))
             if not columns or context.suppressions.is_suppressed(node.lineno, self.code):
@@ -171,6 +171,16 @@ def _sql_strings(context: PythonFileContext) -> Iterator[ast.expr]:
         ):
             continue
         yield node
+
+
+_NEG_ONE_FALLBACK_RE = re.compile(r"-\s*\(?\s*1\b")
+_EMPTY_DOLLAR_QUOTE_RE = re.compile(r"\$[A-Za-z0-9_]*\$\$[A-Za-z0-9_]*\$")
+
+
+def _may_have_sentinel_fallback(text: str) -> bool:
+    return (
+        "''" in text or _NEG_ONE_FALLBACK_RE.search(text) is not None or _EMPTY_DOLLAR_QUOTE_RE.search(text) is not None
+    )
 
 
 def _sentinel_columns(text: str) -> Iterator[str]:

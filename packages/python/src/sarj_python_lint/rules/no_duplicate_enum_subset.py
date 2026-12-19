@@ -156,11 +156,12 @@ def _domain_groups(
     project: ProjectIndexSet, session: AnalysisSession, domains: frozenset[_Domain]
 ) -> dict[_Domain, list[_Subset]]:
     groups: defaultdict[_Domain, list[_Subset]] = defaultdict(list)
+    domain_tokens = tuple(tuple(domain.members) for domain in domains)
     for unit in project.source_units:
         if (
             unit.module is None
             or is_test_path(unit.path)
-            or not _matches_any_domain(unit.source, domains)
+            or not any(project.unit_may_contain_all(unit, members) for members in domain_tokens)
             or unit.tree is None
             or not _has_candidate_subset(unit.tree)
         ):
@@ -169,10 +170,6 @@ def _domain_groups(
             if subset.domain in domains:
                 groups[subset.domain].append(subset)
     return dict(groups)
-
-
-def _matches_any_domain(source: str, domains: frozenset[_Domain]) -> bool:
-    return any(all(member in source for member in domain.members) for domain in domains)
 
 
 def _has_candidate_subset(tree: ast.Module) -> bool:

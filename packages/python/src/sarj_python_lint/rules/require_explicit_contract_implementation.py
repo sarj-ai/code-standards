@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from typing import TYPE_CHECKING, ClassVar, final, override
+from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -287,7 +288,22 @@ class _InjectionVisitor(ast.NodeVisitor):
         return None
 
 
+_DIRECT_CONTRACT_CACHE: WeakKeyDictionary[ProjectIndexSet, dict[SymbolRef, bool]] = WeakKeyDictionary()
+
+
 def _is_direct_contract(summary: ClassSummary, project: ProjectIndexSet) -> bool:
+    cache = _DIRECT_CONTRACT_CACHE.get(project)
+    if cache is None:
+        cache = {}
+        _DIRECT_CONTRACT_CACHE[project] = cache
+    if (cached := cache.get(summary.symbol)) is not None:
+        return cached
+    verdict = _compute_direct_contract(summary, project)
+    cache[summary.symbol] = verdict
+    return verdict
+
+
+def _compute_direct_contract(summary: ClassSummary, project: ProjectIndexSet) -> bool:
     protocol = any(
         (base.module, base.name) in {("typing", "Protocol"), ("typing_extensions", "Protocol")}
         for base in summary.bases
@@ -299,13 +315,14 @@ def _is_direct_contract(summary: ClassSummary, project: ProjectIndexSet) -> bool
         (item for item in unit.tree.body if isinstance(item, ast.ClassDef) and item.name == summary.symbol.name),
         None,
     )
-    if declaration is None or protocol:
+    if (
+        declaration is None
+        or protocol
+        or not project.class_inherits_from(unit, summary.symbol.name, frozenset({"abc.ABC"}))
+        or not _remaining_abstract_operations(summary, project, set())
+    ):
         return False
-    if not project.class_inherits_from(unit, summary.symbol.name, frozenset({"abc.ABC"})):
-        return False
-    if not _has_plain_nominal_membership(summary, declaration, project, set()):
-        return False
-    return bool(_remaining_abstract_operations(summary, project, set()))
+    return _has_plain_nominal_membership(summary, declaration, project, set())
 
 
 def _has_plain_nominal_membership(
@@ -315,14 +332,13 @@ def _has_plain_nominal_membership(
         summary.symbol in seen
         or declaration.decorator_list
         or declaration.keywords
+        or not scope_bound_names(declaration.body).isdisjoint(
+            {"__subclasshook__", "__instancecheck__", "__subclasscheck__"}
+        )
         or project.nominal_membership_is_dynamic(summary.symbol)
     ):
         return False
     seen.add(summary.symbol)
-    if not scope_bound_names(declaration.body).isdisjoint(
-        {"__subclasshook__", "__instancecheck__", "__subclasscheck__"}
-    ):
-        return False
     for base in summary.bases:
         if (base.module, base.name) in {("abc", "ABC"), ("typing", "Generic"), ("builtins", "object")}:
             continue

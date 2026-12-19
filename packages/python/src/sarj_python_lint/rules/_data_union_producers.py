@@ -358,10 +358,11 @@ class ProducerCorrelations:
         for unit in self.project.source_units:
             if is_test_path(unit.path) or is_test_support_path(unit.path):
                 continue
-            text = unit.prefilter_text
-            if "model_copy" not in text and not ("replace" in text and ("dataclasses" in text or "copy" in text)):
-                continue
-            if unit.tree is None:
+            has_copy = self.project.unit_may_contain_all(unit, ("model_copy",)) or (
+                self.project.unit_may_contain_all(unit, ("replace",))
+                and self.project.unit_may_contain_any(unit, ("dataclasses", "copy"))
+            )
+            if not has_copy or unit.tree is None:
                 continue
             context = PythonFileContext(unit.path, unit.source, self._session)
             if not (receivers := _replacement_receivers(context, unit.tree)):

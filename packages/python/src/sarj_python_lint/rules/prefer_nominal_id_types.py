@@ -759,30 +759,55 @@ class PreferNominalIdTypes(ProjectRule):
         self, contracts: DeclaredContracts, node: ast.ClassDef, facts: _TypeFacts, occupied: AbstractSet[int]
     ) -> Iterator[Diagnostic]:
         context = contracts.context
-        project = contracts.project
+        in_tools = "tools" in context.path.parts
         for name, field in _effective_fields(node).items():
-            if name.startswith("_") or name in _OPERATIONAL_IDS or field.lineno in occupied:
-                continue
-            if context.suppressions.is_suppressed(field.lineno, self.code):
-                continue
-            nominal = project.nominal_for_field(name)
-            if nominal is None:
-                if (plural_warning := self._plural_nominal_field_warning(contracts, field, name, facts)) is not None:
-                    yield plural_warning
-                elif (warning := self._field_consensus_warning(contracts, node, field, name)) is not None:
-                    yield warning
-            elif (
-                _nominal_visible_in_module(nominal, contracts)
-                and _bare_primitive(field.annotation, context.annotation_imports, facts) == nominal.carrier
+            if (
+                name.startswith("_")
+                or name in _OPERATIONAL_IDS
+                or field.lineno in occupied
+                or context.suppressions.is_suppressed(field.lineno, self.code)
             ):
-                yield Diagnostic(
-                    context.path,
-                    field.annotation.lineno,
-                    field.annotation.col_offset + 1,
-                    self.code,
-                    _project_nominal_message(name, nominal),
-                    severity=Severity.ERROR,
-                )
+                continue
+            if (
+                diagnostic := self._declared_field_diagnostic(contracts, node, facts, name, field, in_tools=in_tools)
+            ) is not None:
+                yield diagnostic
+
+    def _declared_field_diagnostic(
+        self,
+        contracts: DeclaredContracts,
+        node: ast.ClassDef,
+        facts: _TypeFacts,
+        name: str,
+        field: ast.AnnAssign,
+        *,
+        in_tools: bool,
+    ) -> Diagnostic | None:
+        context = contracts.context
+        bare_primitive = _bare_primitive(field.annotation, context.annotation_imports, facts)
+        may_plural = not in_tools and name.endswith("_ids")
+        may_consensus = (
+            not in_tools
+            and contracts.unit is not None
+            and isinstance(field_vote(field, contracts.unit, context.annotation_imports), str)
+        )
+        if bare_primitive is None and not may_plural and not may_consensus:
+            return None
+        nominal = contracts.project.nominal_for_field(name)
+        if nominal is None:
+            if may_plural and (plural := self._plural_nominal_field_warning(contracts, field, name, facts)) is not None:
+                return plural
+            return self._field_consensus_warning(contracts, node, field, name) if may_consensus else None
+        if _nominal_visible_in_module(nominal, contracts) and bare_primitive == nominal.carrier:
+            return Diagnostic(
+                context.path,
+                field.annotation.lineno,
+                field.annotation.col_offset + 1,
+                self.code,
+                _project_nominal_message(name, nominal),
+                severity=Severity.ERROR,
+            )
+        return None
 
     def _plural_nominal_field_warning(
         self, contracts: DeclaredContracts, field: ast.AnnAssign, name: str, facts: _TypeFacts

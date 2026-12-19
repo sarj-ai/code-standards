@@ -6,8 +6,6 @@ import re
 from typing import TYPE_CHECKING
 
 from sarj_rule_contracts import TextEdit, apply_edits
-from sqlglot import exp, parse_one
-from sqlglot.errors import ParseError, TokenError
 
 from sarj_python_lint._closed_sql_literal import (
     has_comments as _has_comments,
@@ -21,6 +19,8 @@ from sarj_python_lint.rules.no_redundant_sql_alias import identifier_key
 
 if TYPE_CHECKING:
     import ast
+
+    from sqlglot import exp
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import Diagnostic
@@ -112,6 +112,9 @@ def _alias_edits(query: str) -> list[TextEdit]:
 
 
 def _alias_delta(original: str, candidate: str) -> bool:
+    from sqlglot import exp, parse_one  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL autofix runs.
+    from sqlglot.errors import ParseError, TokenError  # ruff: ignore[import-outside-top-level] -- paired with lazy sqlglot parse.
+
     try:
         before = parse_one(original, read="postgres")
         after = parse_one(candidate, read="postgres")
@@ -128,6 +131,8 @@ def _alias_delta(original: str, candidate: str) -> bool:
 
 
 def _self_alias_columns(statement: exp.Select) -> list[exp.Column] | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL autofix runs.
+
     from_clause = sql_child(statement, "from_")
     relation = sql_child(from_clause, "this") if isinstance(from_clause, exp.From) else None
     alias = sql_child(relation, "alias") if isinstance(relation, exp.Values) else None
@@ -157,6 +162,8 @@ def _self_alias_columns(statement: exp.Select) -> list[exp.Column] | None:
 
 
 def _literal_rows(relation: exp.Values, width: int) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL autofix runs.
+
     rows = sql_children(relation, "expressions")
     return (
         1 <= width <= _VALUES_BOUND
@@ -166,6 +173,8 @@ def _literal_rows(relation: exp.Values, width: int) -> bool:
 
 
 def _literal_row(row: exp.Tuple, width: int) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL autofix runs.
+
     values = sql_children(row, "expressions")
     return len(values) == width and all(
         isinstance(value, exp.Literal) and not value.is_string and _INTEGER_LITERAL.fullmatch(value.name) is not None
@@ -174,6 +183,8 @@ def _literal_row(row: exp.Tuple, width: int) -> bool:
 
 
 def _self_alias_column(expression: exp.Expr) -> exp.Column | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL autofix runs.
+
     if isinstance(expression, exp.Column):
         return expression
     column = sql_child(expression, "this") if isinstance(expression, exp.Alias) else None
@@ -197,6 +208,9 @@ def _projection(query: str) -> _Projection | None:
 
 
 def _projection_delta(original: str, candidate: str) -> bool:
+    from sqlglot import exp, parse_one  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL autofix runs.
+    from sqlglot.errors import ParseError, TokenError  # ruff: ignore[import-outside-top-level] -- paired with lazy sqlglot parse.
+
     try:
         before = parse_one(original, read="postgres")
         after = parse_one(candidate, read="postgres")
@@ -213,6 +227,8 @@ def _projection_delta(original: str, candidate: str) -> bool:
 
 
 def _projection_columns(value: object) -> list[exp.Column] | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL autofix runs.
+
     if not object_list(value):
         return None
     columns: list[exp.Column] = []

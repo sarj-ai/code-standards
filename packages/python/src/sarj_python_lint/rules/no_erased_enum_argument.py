@@ -21,12 +21,13 @@ from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._enum_declarations import class_enum_members
 from sarj_python_lint.rules._enum_resolver import MAX_DEPTH, ClassResolver, ResolvedClass
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
 
-    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
+    from sarj_python_lint.rules._project_index import SourceUnit, SymbolRef
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -749,7 +750,7 @@ def _receiver(slot: _Slot) -> _Receiver:
 def _units_calling(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit, ...]]:
     found: dict[str, list[SourceUnit]] = {}
     for unit in units:
-        if is_test_path(unit.path) or "(" not in unit.source or unit.tree is None:
+        if is_test_path(unit.path) or not ProjectIndexSet.unit_may_contain_all(unit, ("(",)) or unit.tree is None:
             continue
         renamed = _renamed(unit.tree)
         names = {
@@ -764,14 +765,18 @@ def _units_calling(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit
 
 def _units_calling_name(units: Iterable[SourceUnit], target: str) -> tuple[SourceUnit, ...]:
     pattern = re.compile(rf"\b{re.escape(target)}\b") if target.isascii() else None
+    bytes_pattern = re.compile(rf"\b{re.escape(target)}\b".encode("ascii")) if target.isascii() else None
     found: list[SourceUnit] = []
+    tokens = (target, "(")
     for unit in units:
-        if is_test_path(unit.path) or "(" not in unit.source:
+        if is_test_path(unit.path) or not ProjectIndexSet.unit_may_contain_all(unit, tokens):
             continue
-        text = unit.prefilter_text
-        if target not in text or (pattern is not None and pattern.search(text) is None):
-            continue
-        if unit.tree is None:
+        matches_target = (
+            bytes_pattern is None
+            or pattern is None
+            or ProjectIndexSet.unit_may_match_regex(unit, bytes_pattern, pattern)
+        )
+        if not matches_target or unit.tree is None:
             continue
         renamed = _renamed(unit.tree)
         if any(
