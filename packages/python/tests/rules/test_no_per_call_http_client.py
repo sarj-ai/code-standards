@@ -19,6 +19,10 @@ def test_documented_examples() -> None:
             1,
         ),
         (
+            "import httpx2\nasync def token(url):\n    async with httpx2.AsyncClient() as metadata:\n        response = await metadata.get(url)\n    return response.text\n",
+            1,
+        ),
+        (
             "from httpx import Client\ndef fetch(url):\n    with Client() as http:\n        return http.get(url).text\n",
             1,
         ),

@@ -11,11 +11,13 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-ASYNC_CLIENTS = frozenset({"httpx.AsyncClient", "httpx._client.AsyncClient"})
-SYNC_CLIENTS = frozenset({"httpx.Client", "httpx._client.Client"})
+ASYNC_CLIENTS = frozenset(
+    {"httpx.AsyncClient", "httpx._client.AsyncClient", "httpx2.AsyncClient", "httpx2._client.AsyncClient"}
+)
+SYNC_CLIENTS = frozenset({"httpx.Client", "httpx._client.Client", "httpx2.Client", "httpx2._client.Client"})
 COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 MAX_ALIAS_DEPTH = 32
-_MODULES = frozenset({"httpx", "httpx._client"})
+_MODULES = frozenset({"httpx", "httpx._client", "httpx2", "httpx2._client"})
 
 
 def imports_untouched(context: PythonFileContext, clients: frozenset[str]) -> bool:
