@@ -31,8 +31,10 @@ if TYPE_CHECKING:
 
 
 _CHECK_START = re.compile(rf"(?<!{POSTGRES_IDENTIFIER_CONTINUATION})(?ai:CHECK)[ \t\r\n\f\v]*\(")
+_JSON_SHAPE_NAME = r"jsonb?_(?:typeof|array_length)"
+_JSON_SHAPE_CANDIDATE = re.compile(_JSON_SHAPE_NAME, re.ASCII | re.IGNORECASE)
 _JSON_SHAPE_FUNCTION = re.compile(
-    rf'(?<!{POSTGRES_IDENTIFIER_CONTINUATION})(?:(?ai:JSONB?_(?:TYPEOF|ARRAY_LENGTH))\b|(?-i:"jsonb?_(?:typeof|array_length)"))[ \t\r\n\f\v]*\(',
+    rf'(?<!{POSTGRES_IDENTIFIER_CONTINUATION})(?:(?ai:{_JSON_SHAPE_NAME})\b|(?-i:"{_JSON_SHAPE_NAME}"))[ \t\r\n\f\v]*\(',
     re.IGNORECASE,
 )
 
@@ -120,8 +122,10 @@ class NoApplicationSchemaCheck(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
+        if "check" not in source.casefold() or _JSON_SHAPE_CANDIDATE.search(source) is None:
+            return []
         source = mask_copy_input(source)
-        if "check" not in source.casefold() or is_dump_file(source, path) or not is_postgres_source(path, source):
+        if is_dump_file(source, path) or not is_postgres_source(path, source):
             return []
         model_owned = is_generated_migration(path, source)
         diagnostics: list[Diagnostic] = []
