@@ -259,3 +259,78 @@ def test_abstains_on_unbound_mutated_or_unrepeated_fragments(prelude: str, state
     source = _bound_fragment_source(prelude, statement, suffix=suffix)
 
     assert PreferNamedSqlParameters().check(_PATH, source) == []
+
+
+_SEQUENCE = (
+    '_A: Final[LiteralString] = (\n    "INSERT INTO t (o, s) "\n    "VALUES (%s, %s)"\n)\n_B = " WHERE o = %s"\n'
+)
+_SEQUENCE_IMPORTS = "from psycopg.sql import SQL, Composed, Identifier\n"
+_SEQUENCE_QUERY = "cursor.execute(Composed([SQL(_A), SQL(_B)]), (item.o, item.s, item.o))"
+
+
+def _sequence_source(
+    statement: str = _SEQUENCE_QUERY, prelude: str = _SEQUENCE, imports: str = _SEQUENCE_IMPORTS
+) -> str:
+    return (
+        "from typing import Final, LiteralString\nfrom psycopg import Cursor\n"
+        + imports
+        + prelude
+        + f"\ndef read(cursor: Cursor, item, parts):\n    {statement}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("imports", "statement"),
+    [
+        (_SEQUENCE_IMPORTS, _SEQUENCE_QUERY),
+        (_SEQUENCE_IMPORTS, 'cursor.execute(Composed([SQL("SELECT %s"), SQL(" WHERE o = %s")]), (item.o, item.o))'),
+        (_SEQUENCE_IMPORTS, "cursor.execute(Composed((SQL(_A), SQL(_B))), (item.o, item.s, item.o))"),
+        (
+            "from psycopg import sql\n",
+            "cursor.execute(sql.Composed([sql.SQL(_A), sql.SQL(_B)]), (item.o, item.s, item.o))",
+        ),
+    ],
+)
+def test_counts_placeholders_across_composed_sql_fragments(imports: str, statement: str) -> None:
+    (finding,) = PreferNamedSqlParameters().check(_PATH, _sequence_source(statement, imports=imports))
+
+    assert "repeat `item.o`" in finding.message
+
+
+@pytest.mark.parametrize("width", [14, 15])
+def test_width_threshold_counts_composed_fragment_placeholders(width: int) -> None:
+    placeholders = ", ".join(["%s"] * (width - 1))
+    values = ", ".join(str(index) for index in range(width))
+    statement = f'cursor.execute(Composed([SQL("SELECT {placeholders}"), SQL(_B)]), [{values}])'
+    findings = PreferNamedSqlParameters().check(_PATH, _sequence_source(statement))
+
+    assert len(findings) == (width == 15)
+
+
+@pytest.mark.parametrize(
+    ("prelude", "statement", "imports"),
+    [
+        (_SEQUENCE, _SEQUENCE_QUERY.replace("SQL(_B)", "parts"), _SEQUENCE_IMPORTS),
+        (_SEQUENCE, _SEQUENCE_QUERY.replace("SQL(_B)", 'Identifier("t")'), _SEQUENCE_IMPORTS),
+        (_SEQUENCE, _SEQUENCE_QUERY.replace("[SQL(_A), SQL(_B)]", "parts"), _SEQUENCE_IMPORTS),
+        (_SEQUENCE, _SEQUENCE_QUERY.replace("[SQL(_A), SQL(_B)]", "[*parts]"), _SEQUENCE_IMPORTS),
+        (_SEQUENCE + 'if __debug__:\n    _B = "TRUE"\n', _SEQUENCE_QUERY, _SEQUENCE_IMPORTS),
+        (_SEQUENCE + '_B += " AND TRUE"\n', _SEQUENCE_QUERY, _SEQUENCE_IMPORTS),
+        (_SEQUENCE, _SEQUENCE_QUERY, "from psycopg.sql import SQL\nfrom other import Composed\n"),
+        (_SEQUENCE, _SEQUENCE_QUERY.replace("SQL(_B)", 'SQL(" WHERE o = %(o)s")'), _SEQUENCE_IMPORTS),
+        (_SEQUENCE, _SEQUENCE_QUERY.replace("SQL(_B)", 'SQL(" WHERE o % 2 = %s")'), _SEQUENCE_IMPORTS),
+        (_SEQUENCE, _SEQUENCE_QUERY.replace("item.o, item.s, item.o", "item.p, item.s, item.o"), _SEQUENCE_IMPORTS),
+        (
+            _SEQUENCE,
+            _SEQUENCE_QUERY.replace("item.o, item.s, item.o", "item.o, item.s, item.o, item.o"),
+            _SEQUENCE_IMPORTS,
+        ),
+        (
+            '_X = "INSERT INTO t (o, s) "\n_Y = "VALUES (%s, %s)"\n_A = _X + _Y\n_B = " WHERE o = %s"\n',
+            _SEQUENCE_QUERY,
+            _SEQUENCE_IMPORTS,
+        ),
+    ],
+)
+def test_abstains_on_unproven_or_unrepeated_composed_fragments(prelude: str, statement: str, imports: str) -> None:
+    assert PreferNamedSqlParameters().check(_PATH, _sequence_source(statement, prelude, imports)) == []

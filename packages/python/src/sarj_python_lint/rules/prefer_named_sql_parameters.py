@@ -67,7 +67,8 @@ class PreferNamedSqlParameters(Rule):
         limitations=(
             (
                 "Checks import-proven Psycopg execution in production and tests. The SQL must be a string literal "
-                "or a psycopg.sql.SQL literal template, optionally followed by .format(). A directly bound local "
+                "or a psycopg.sql.SQL literal template, optionally followed by .format(), or a psycopg.sql.Composed "
+                "of a literal list or tuple of such SQL fragments. A directly bound local "
                 "or module query, or SQL argument, is supported when its assignment is unambiguous. When every "
                 ".format() argument is such a literal SQL fragment, its placeholders count at each field that uses "
                 "it; otherwise only the template's placeholders count."
@@ -146,6 +147,8 @@ def _query_literal(query: ast.expr, context: PythonFileContext) -> str | None:
     query = _bound_query(query, context)
     if isinstance(query, ast.Constant) and isinstance(query.value, str):
         return query.value
+    if (sequence := _composed_sequence_text(query, context)) is not None:
+        return sequence
     if not (isinstance(query, ast.Call) and isinstance(query.func, ast.Attribute) and query.func.attr == "format"):
         return _sql_text(query, context)
     if (template := _sql_text(query.func.value, context)) is None:
@@ -166,9 +169,26 @@ def _composed_text(template: str, call: ast.Call, context: PythonFileContext) ->
     return format_sql_template(template, arguments, keywords)
 
 
+def _composed_sequence_text(query: ast.expr, context: PythonFileContext) -> str | None:
+    match query:
+        case ast.Call(func=constructor, args=[ast.List(elts=elements) | ast.Tuple(elts=elements)], keywords=[]) if (
+            _is_psycopg_sql(constructor, context, "psycopg.sql.Composed")
+        ):
+            texts: list[str] = []
+            for element in elements:
+                if (text := _sql_text(element, context)) is None:
+                    return None
+                texts.append(text)
+            return "".join(texts)
+        case _:
+            return None
+
+
 def _sql_text(expression: ast.expr, context: PythonFileContext) -> str | None:
     match _bound_query(expression, context):
-        case ast.Call(func=constructor, args=[argument], keywords=[]) if _is_sql_constructor(constructor, context):
+        case ast.Call(func=constructor, args=[argument], keywords=[]) if _is_psycopg_sql(
+            constructor, context, "psycopg.sql.SQL"
+        ):
             match _bound_query(argument, context):
                 case ast.Constant(value=str() as text):
                     return text
@@ -193,16 +213,16 @@ def _bound_query(query: ast.expr, context: PythonFileContext) -> ast.expr:
     return query
 
 
-def _is_sql_constructor(constructor: ast.expr, context: PythonFileContext) -> bool:
+def _is_psycopg_sql(constructor: ast.expr, context: PythonFileContext, qualified_name: str) -> bool:
     provenance = context.static_resource_provenance
     if not isinstance(constructor, ast.Name):
-        return provenance.runtime_import_name(constructor) == "psycopg.sql.SQL"
+        return provenance.runtime_import_name(constructor) == qualified_name
     if provenance.wildcard or provenance.dynamic_namespace or constructor.id in provenance.mutated:
         return False
     binding = provenance.runtime_binding(constructor.id, constructor)
     return (
         isinstance(binding, ast.alias)
-        and import_name_for_binding(constructor, binding, context.parents.get(binding)) == "psycopg.sql.SQL"
+        and import_name_for_binding(constructor, binding, context.parents.get(binding)) == qualified_name
     )
 
 
