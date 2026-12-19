@@ -12,10 +12,14 @@ ruleTester().run("prefer-strict-request-schema", rule, {
     "import { z } from 'zod'; const A = z.strictObject({ a: z.string() }); const Reply = z.object({ b: z.string() }); export const route = { request: { query: A }, responses: { 200: { content: { 'application/json': { schema: Reply } } } } };",
     "import { z } from 'zod'; const A = z.strictObject({ a: z.string() }); const B = z.looseObject({ b: z.string() }); export const routes = [{ request: { query: A } }, { request: { query: B } }];",
     "import { z } from 'zod'; const A = z.strictObject({ a: z.string() }); const B = z.object({ b: z.string() }); export const routes = [{ request: { query: A } }, { request: { query: B } }];",
+    "import { z } from 'zod'; const A = z.strictObject({ a: z.string() }); const B = z.object({ b: z.string() }).safeExtend({ c: z.string() }); export const routes = [{ request: { query: A } }, { request: { query: B } }];",
+    "import { z } from 'zod'; const A = z.strictObject({ a: z.string() }); const B = z.strictObject({ b: z.string() }).safeExtend({ c: z.string().optional() }); export const routes = [{ request: { query: A } }, { request: { query: B } }];",
     { filename: "src/router.test.ts", code: strip.files[0].source },
   ],
   invalid: [
     { code: strip.files[0].source, errors: [error] },
     { code: "import { z } from 'zod'; const A = z.object({ a: z.string() }).strict(); const B = z.object({ b: z.string().default('') }); app.get('/a', zValidator('query', A)); app.post('/b', zValidator('json', B));", errors: [error] },
+    { code: "import { z } from 'zod'; const A = z.strictObject({ a: z.string() }); const B = z.object({ b: z.string() }).safeExtend({ c: z.string().optional() }); export const routes = [{ request: { query: A } }, { request: { query: B } }];", errors: [error] },
+    { code: "import { z } from 'zod'; const A = z.strictObject({ a: z.string() }); const B = z.object({ b: z.optional(z.string()) }); export const routes = [{ request: { query: A } }, { request: { query: B } }];", errors: [error] },
   ],
 });

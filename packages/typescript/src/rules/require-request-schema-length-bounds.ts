@@ -35,10 +35,12 @@ const HTTP_HANDLER_NAMES: ReadonlySet<string> = new Set([
 ]);
 const VALIDATOR_TARGETS: ReadonlySet<string> = new Set(["query", "json", "param", "form", "header", "cookie"]);
 const REQUEST_PARTS: ReadonlySet<string> = new Set(["query", "params", "headers", "cookies"]);
-const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
+const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
 const STRING_FACTORIES: ReadonlySet<string> = new Set(["string", "coerce.string"]);
 const WRAPPER_FACTORIES: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "readonly"]);
 const STRICT_OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject"]);
+const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
+const CHECK_BOUND_FACTORIES: ReadonlySet<string> = new Set(["length", "maxLength"]);
 const LOOSE_OBJECT_METHODS: ReadonlySet<string> = new Set(["loose", "passthrough"]);
 const REQUEST_READ_METHODS: ReadonlySet<string> = new Set([
   "catch", "entries", "formData", "get", "getAll", "json", "text", "toString", "trim", "values",
@@ -426,7 +428,7 @@ function collectChainShapes(
     }
     const step = schemaMemberStep(current);
     if (step === null || (!options.allowLoose && LOOSE_OBJECT_METHODS.has(step.method))) return;
-    if (step.method === "extend" || step.method === "merge") {
+    if (EXTENSION_METHODS.has(step.method) || step.method === "merge") {
       collectExtendOrMergeArg(current, sourceCode, options, visited, out);
     }
     current = step.object;
@@ -533,6 +535,10 @@ function checkFieldValue(
     for (const shape of inlineShapes) {
       inspectObjectShape(shape, sourceCode, inspectedShapes, report);
     }
+    const inlineChain = zodSchemaChain(valueNode, sourceCode);
+    if (inlineChain !== null) {
+      checkArraySegments(inlineChain.methods, false, reportTarget, fieldName, sourceCode, report);
+    }
     return;
   }
   const wrapper = unwrapWrapperFactory(valueNode, sourceCode);
@@ -545,18 +551,18 @@ function checkFieldValue(
   const chain = zodSchemaChain(valueNode, sourceCode);
   if (chain === null) return;
   if (STRING_FACTORIES.has(chain.factory)) {
-    checkStringChain(chain.methods, reportTarget, fieldName, report);
+    checkStringChain(chain.methods, reportTarget, fieldName, sourceCode, report);
     return;
   }
   if (chain.factory === "array") {
-    if (!hasBoundedMethod(chain.methods, BOUNDED_ARRAY_METHODS)) {
-      report(reportTarget, "unboundedArray", fieldName);
-    }
+    checkArraySegments(chain.methods, true, reportTarget, fieldName, sourceCode, report);
     const elementArg = nonSpreadArg(chain.base, 0);
     if (elementArg !== null) {
       checkFieldValue(elementArg, reportTarget, fieldName, sourceCode, inspectedShapes, report);
     }
+    return;
   }
+  checkArraySegments(chain.methods, false, reportTarget, fieldName, sourceCode, report);
 }
 
 function collectInlineObjectShapes(node: Node, sourceCode: Readonly<SourceCode>): ESTree.ObjectExpression[] {
@@ -571,7 +577,7 @@ function collectInlineObjectShapes(node: Node, sourceCode: Readonly<SourceCode>)
     }
     const step = schemaMemberStep(current);
     if (step === null) break;
-    if (step.method === "extend") {
+    if (EXTENSION_METHODS.has(step.method)) {
       const shape = objectShapeArg(current);
       if (shape !== null) shapes.push(shape);
     }
@@ -622,33 +628,60 @@ function checkStringChain(
   methods: readonly ZodMethod[],
   reportTarget: Node,
   fieldName: string,
+  sourceCode: Readonly<SourceCode>,
+  report: BoundReporter,
+): void {
+  const firstArrayIndex = methods.findIndex((method) => method.name === "array");
+  const stringSegment = firstArrayIndex === -1 ? methods : methods.slice(0, firstArrayIndex);
+  if (!hasBoundedMethod(stringSegment, BOUNDED_STRING_METHODS, sourceCode)) {
+    report(reportTarget, "unboundedString", fieldName);
+  }
+  if (firstArrayIndex !== -1) {
+    checkArraySegments(methods.slice(firstArrayIndex + 1), true, reportTarget, fieldName, sourceCode, report);
+  }
+}
+
+function checkArraySegments(
+  methods: readonly ZodMethod[],
+  startsInArray: boolean,
+  reportTarget: Node,
+  fieldName: string,
+  sourceCode: Readonly<SourceCode>,
   report: BoundReporter,
 ): void {
   let segmentStart = 0;
-  let seenArray = false;
+  let inArray = startsInArray;
   for (let index = 0; index < methods.length; index++) {
     if (methods[index]?.name !== "array") continue;
-    const segment = methods.slice(segmentStart, index);
-    if (!seenArray) {
-      if (!hasBoundedMethod(segment, BOUNDED_STRING_METHODS)) {
-        report(reportTarget, "unboundedString", fieldName);
-      }
-      seenArray = true;
-    } else if (!hasBoundedMethod(segment, BOUNDED_ARRAY_METHODS)) {
+    if (inArray && !hasBoundedMethod(methods.slice(segmentStart, index), BOUNDED_ARRAY_METHODS, sourceCode)) {
       report(reportTarget, "unboundedArray", fieldName);
     }
+    inArray = true;
     segmentStart = index + 1;
   }
-  const trailing = methods.slice(segmentStart);
-  if (!seenArray) {
-    if (!hasBoundedMethod(trailing, BOUNDED_STRING_METHODS)) {
-      report(reportTarget, "unboundedString", fieldName);
-    }
-  } else if (!hasBoundedMethod(trailing, BOUNDED_ARRAY_METHODS)) {
+  if (inArray && !hasBoundedMethod(methods.slice(segmentStart), BOUNDED_ARRAY_METHODS, sourceCode)) {
     report(reportTarget, "unboundedArray", fieldName);
   }
 }
 
-function hasBoundedMethod(methods: readonly ZodMethod[], allowed: ReadonlySet<string>): boolean {
-  return methods.some((method) => allowed.has(method.name));
+function hasBoundedMethod(
+  methods: readonly ZodMethod[],
+  allowed: ReadonlySet<string>,
+  sourceCode: Readonly<SourceCode>,
+): boolean {
+  return methods.some(
+    (method) =>
+      allowed.has(method.name) ||
+      (method.name === "check" && hasCheckLengthBound(method.call, sourceCode)),
+  );
+}
+
+function hasCheckLengthBound(call: ESTree.CallExpression, sourceCode: Readonly<SourceCode>): boolean {
+  return call.arguments.some((argument) => {
+    if (argument.type === "SpreadElement") return false;
+    const unwrapped = unwrapExpression(argument);
+    if (unwrapped.type !== "CallExpression" || unwrapped.optional) return false;
+    const factory = zodFactory(unwrapped.callee, sourceCode);
+    return factory !== null && CHECK_BOUND_FACTORIES.has(factory);
+  });
 }

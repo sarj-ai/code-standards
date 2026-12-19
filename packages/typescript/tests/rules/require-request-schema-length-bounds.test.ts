@@ -49,6 +49,10 @@ ruleTester().run("require-request-schema-length-bounds", rule, {
       code: "import { z } from 'zod'; export const CreateTagRequestSchema = z.strictObject({ tags: z.array(z.string().max(32)).max(20), note: z.optional(z.string().max(200)), label: z.nullable(z.string().max(64)), extra: z.readonly(z.array(z.string().max(16)).max(10)) });",
     },
     {
+      name: "bounded chained .array() on non-string schemas and Zod v4 .check(z.maxLength/z.length)",
+      code: "import { z } from 'zod'; const Base = z.object({ id: z.uuid() }); export const CheckedInputSchema = Base.safeExtend({ note: z.string().check(z.maxLength(200)), code: z.string().check(z.length(6)), counts: z.int().array().max(10), roles: z.enum(['a', 'b']).array().check(z.maxLength(5)), items: z.object({ name: z.string().max(40) }).array().max(20) });",
+    },
+    {
       name: "non-Zod file abstains cleanly",
       code: "export const CreateRequestSchema = { name: 'unbounded' };",
     },
@@ -133,6 +137,19 @@ ruleTester().run("require-request-schema-length-bounds", rule, {
       filename: "src/app/api/events/route.ts",
       code: "import { z } from 'zod'; const Alpha = z.object({ kind: z.literal('a'), note: z.string() }); const Beta = z.object({ kind: z.literal('b'), tags: z.array(z.string().max(16)) }); const Discriminated = z.discriminatedUnion('kind', [Alpha, Beta]); const Unioned = z.union([z.object({ text: z.string() }), z.object({ count: z.number() })]); app.post('/a', zValidator('json', Discriminated), handler); export async function POST(req: Request) { return Response.json(Unioned.parse(await req.json())); }",
       errors: [{ messageId: "unboundedString" }, { messageId: "unboundedArray" }, { messageId: "unboundedString" }],
+    },
+    {
+      name: "safeExtend, .spa(), and chained .array() on non-string and inline object schemas",
+      filename: "src/app/api/items/route.ts",
+      code: "import { z } from 'zod'; const Base = z.object({ id: z.uuid() }); export const ExtendedInputSchema = Base.safeExtend({ note: z.string(), counts: z.int().array(), items: z.object({ label: z.string().max(30) }).safeExtend({ extra: z.string() }).array(), matrix: z.array(z.string().max(10)).max(5).array() }); const Body = z.object({ raw: z.string() }); export async function POST(req: Request) { return Response.json(await Body.spa(await req.json())); }",
+      errors: [
+        { messageId: "unboundedString" },
+        { messageId: "unboundedArray" },
+        { messageId: "unboundedArray" },
+        { messageId: "unboundedString" },
+        { messageId: "unboundedArray" },
+        { messageId: "unboundedString" },
+      ],
     },
   ],
 });
