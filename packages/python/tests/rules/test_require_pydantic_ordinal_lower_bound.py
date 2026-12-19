@@ -352,3 +352,23 @@ def test_unrelated_classes_do_not_hide_a_late_decoded_ordinal_contract() -> None
         "\n"
     )
     assert len(_check(source)) == 1
+
+
+@pytest.mark.parametrize(
+    ("constraint", "matches"),
+    [
+        ("Ge(ge=1)", False),
+        ("Ge(ge=0)", True),
+        ("Gt(gt=0)", False),
+        ("Gt(gt=-1)", True),
+    ],
+)
+def test_keyword_annotated_types_lower_bounds(constraint: str, *, matches: bool) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from annotated_types import Ge, Gt\n"
+        "from pydantic import BaseModel, Field\n"
+        "class Detail(BaseModel):\n"
+        f"    attempt: Annotated[int, {constraint}] = Field(default=1, description='1 for the first attempt')\n"
+    )
+    assert len(_check(source)) == int(matches)

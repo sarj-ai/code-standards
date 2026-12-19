@@ -80,3 +80,35 @@ def test_nonroute_test_generated_and_suppression(rule: Rule) -> None:
         == []
     )
     assert rule.check(Path("api.py"), "def versions(:") == []
+
+
+@pytest.mark.parametrize(
+    ("extra_header", "parameter", "matches"),
+    [
+        ("from typing import Union\n", "limit: Union[int, None] = None", True),
+        ("from typing import Union\n", "limit: Union[None, int] = None", True),
+        ("", 'limit: "int | None" = None', True),
+        ("type PageSize = int\n", "limit: PageSize = 25", True),
+        ("UnboundedLimit = Annotated[int, Query(description='rows')]\n", "limit: UnboundedLimit = 25", True),
+        ("BoundedLimit = Annotated[int, Query(ge=1, le=100)]\n", "limit: BoundedLimit = 25", False),
+        ("type BoundedAlias = Annotated[int, Gt(0)]\n", "limit: BoundedAlias = 25", False),
+        (
+            "from pydantic import AfterValidator\n",
+            "limit: Annotated[int, AfterValidator(lambda v: v)] = 25",
+            False,
+        ),
+    ],
+)
+def test_aliases_union_forward_annotations_and_validators(
+    rule: Rule, extra_header: str, parameter: str, *, matches: bool
+) -> None:
+    source = (
+        "from fastapi import APIRouter, Query\n"
+        "from typing import Annotated\n"
+        "from annotated_types import Gt\n"
+        f"{extra_header}"
+        "router = APIRouter()\n"
+        "@router.get('/items')\n"
+        f"def items({parameter}):\n    return 1\n"
+    )
+    assert len(rule.check(Path("api.py"), source)) == int(matches)

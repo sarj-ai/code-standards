@@ -442,12 +442,18 @@ def _bound_updates(call: ast.Call, imports: ImportIndex) -> _BoundSpec | None:
     gt_keyword = next((keyword for keyword in call.keywords if keyword.arg == "gt"), None)
     ge = _literal_value(ge_keyword.value) if ge_keyword is not None else None
     gt = _literal_value(gt_keyword.value) if gt_keyword is not None else None
-    if imports.resolves(call.func, sources=_ANNOTATED_TYPES_SOURCES, symbol="Ge") and call.args:
-        ge_keyword = call.args[0]
-        ge = _literal_value(call.args[0])
-    elif imports.resolves(call.func, sources=_ANNOTATED_TYPES_SOURCES, symbol="Gt") and call.args:
-        gt_keyword = call.args[0]
-        gt = _literal_value(call.args[0])
+    if imports.resolves(call.func, sources=_ANNOTATED_TYPES_SOURCES, symbol="Ge"):
+        if call.args:
+            ge_keyword = call.args[0]
+            ge = _literal_value(call.args[0])
+        elif ge_keyword is None:
+            return None
+    elif imports.resolves(call.func, sources=_ANNOTATED_TYPES_SOURCES, symbol="Gt"):
+        if call.args:
+            gt_keyword = call.args[0]
+            gt = _literal_value(call.args[0])
+        elif gt_keyword is None:
+            return None
     elif not is_keyword_constraint:
         return None
     ge_value = _numeric_value(ge)
