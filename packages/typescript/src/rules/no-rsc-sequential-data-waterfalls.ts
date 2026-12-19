@@ -9,6 +9,8 @@ import { isGeneratedFile, isScriptFile, isTestFile, scopedFilename } from "../ut
 
 const NAME = "no-rsc-sequential-data-waterfalls";
 const ROUTE_ENTRY_RE = /(?:^|\/)app\/(?:.*\/)?(?:page|layout)\.[cm]?[jt]sx?$/u;
+const ROUTE_HANDLER_RE = /(?:^|\/)app\/(?:.*\/)?route\.[cm]?[jt]sx?$/u;
+const READ_ROUTE_HANDLERS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 const JSX_FILE_RE = /\.[jt]sx$/u;
 const SIDE_EFFECT_PREFIX_RE =
   /^(?:set|save|create|insert|update|upsert|delete|remove|destroy|write|put|post|patch|send|emit|publish|dispatch|notify|log|audit|track|redirect|notFound|revalidate|invalidate|assert|require|verify|authorize|authenticate|ensure|guard|check|connect|close|flush|commit|rollback|lock|unlock|acquire|release|start|stop|init|setup|migrate|seed|clear|reset|purge|revoke|sign|logout|login|register|mutate|execute|run)(?:[A-Z0-9_]|$)/u;
@@ -17,6 +19,7 @@ type AsyncFunction = ESTree.Function | ESTree.ArrowFunctionExpression;
 
 interface FileScope {
   readonly isRouteEntry: boolean;
+  readonly isRouteHandler: boolean;
   readonly isJsxFile: boolean;
 }
 
@@ -36,8 +39,19 @@ function hasClientOrServerDirective(program: ESTree.Program): boolean {
 
 function isEligibleAsyncFunction(fn: AsyncFunction, scope: FileScope): boolean {
   if (!fn.async || fn.body?.type !== "BlockStatement") return false;
-  if (scope.isRouteEntry || isLoaderFunction(fn)) return true;
+  if (scope.isRouteEntry || isLoaderFunction(fn) || (scope.isRouteHandler && isReadRouteHandler(fn))) return true;
   return scope.isJsxFile && containsJsx(fn.body);
+}
+
+function isReadRouteHandler(fn: AsyncFunction): boolean {
+  if (fn.type === "FunctionDeclaration" && fn.id !== null) {
+    return READ_ROUTE_HANDLERS.has(fn.id.name);
+  }
+  const parent = parentOf(fn);
+  if (parent?.type === "VariableDeclarator" && parent.init === fn && parent.id.type === "Identifier") {
+    return READ_ROUTE_HANDLERS.has(parent.id.name);
+  }
+  return false;
 }
 
 function isLoaderFunction(fn: AsyncFunction): boolean {
@@ -72,6 +86,7 @@ function inspectBlockStatements(
     if (current === null) {
       activeBindings = null;
       reportedRun = false;
+      inspectNestedBlocks(statement, report);
       continue;
     }
     if (activeBindings === null || expressionReferencesAny(current.awaitExpression.argument, activeBindings)) {
@@ -84,6 +99,27 @@ function inspectBlockStatements(
       reportedRun = true;
     }
     for (const name of current.bindings) activeBindings.add(name);
+  }
+}
+
+
+function inspectNestedBlocks(
+  statement: ESTree.Statement,
+  report: (node: ESTree.AwaitExpression) => void,
+): void {
+  if (statement.type === "BlockStatement") {
+    inspectBlockStatements(statement.body, report);
+    return;
+  }
+  if (statement.type === "TryStatement") {
+    inspectBlockStatements(statement.block.body, report);
+    if (statement.handler !== null) inspectBlockStatements(statement.handler.body.body, report);
+    if (statement.finalizer !== null) inspectBlockStatements(statement.finalizer.body, report);
+    return;
+  }
+  if (statement.type === "IfStatement") {
+    inspectNestedBlocks(statement.consequent, report);
+    if (statement.alternate !== null) inspectNestedBlocks(statement.alternate, report);
   }
 }
 
@@ -176,7 +212,7 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    let fileScope: FileScope = { isRouteEntry: false, isJsxFile: false };
+    let fileScope: FileScope = { isRouteEntry: false, isRouteHandler: false, isJsxFile: false };
 
     function checkFunction(node: AsyncFunction): void {
       if (!isEligibleAsyncFunction(node, fileScope) || node.body?.type !== "BlockStatement") return;
@@ -198,9 +234,10 @@ export default defineRule({
         }
         const normalized = scopedFilename(file);
         const isRouteEntry = ROUTE_ENTRY_RE.test(normalized);
+        const isRouteHandler = ROUTE_HANDLER_RE.test(normalized);
         const isJsxFile = JSX_FILE_RE.test(normalized);
-        fileScope = { isRouteEntry, isJsxFile };
-        return isRouteEntry || isJsxFile || context.sourceCode.text.includes("loader");
+        fileScope = { isRouteEntry, isRouteHandler, isJsxFile };
+        return isRouteEntry || isRouteHandler || isJsxFile || context.sourceCode.text.includes("loader");
       },
       FunctionDeclaration: checkFunction,
       FunctionExpression: checkFunction,

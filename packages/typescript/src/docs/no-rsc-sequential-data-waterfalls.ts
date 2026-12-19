@@ -9,8 +9,8 @@ export const NO_RSC_SEQUENTIAL_DATA_WATERFALLS_DOCUMENTATION = {
   remediation: "Group independent async reads into a single `await Promise.all([...])` call and only sequence awaits that depend on an earlier result.",
   category: "performance",
   limitations: [
-    "Inspects top-level adjacent variable-declaration awaits in async Server Components, App Router page/layout entrypoints, and route loaders without 'use client' or 'use server'.",
-    "Skips calls whose name begins with a common mutation, side-effect, or guard verb (such as create, update, delete, redirect, require, verify).",
+    "Inspects adjacent variable-declaration awaits in top-level, try/catch/finally, and if/else blocks inside async Server Components, App Router page/layout entrypoints, GET/HEAD route handlers, and route loaders without 'use client' or 'use server'.",
+    "Skips calls whose name begins with a common mutation, side-effect, or guard verb (such as create, update, delete, redirect, require, verify), as well as mutating route handlers (POST, PUT, PATCH, DELETE).",
   ],
   examples: [
     {
