@@ -80,7 +80,7 @@ class PreferRequiredPrerequisite(ProjectRule):
     id = "prefer-required-prerequisite"
     code = "SARJ584"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Require complete SDK dependencies and review nullable execution prerequisites.",
         rationale=(
             "A nullable object parameter admits calls that can fail later with ValueError when an execution path "
@@ -299,7 +299,7 @@ def _diagnostic(parameter: ast.Name, context: PythonFileContext, code: str) -> D
         col=parameter.col_offset + 1,
         code=code,
         message=message,
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
     )
 
 

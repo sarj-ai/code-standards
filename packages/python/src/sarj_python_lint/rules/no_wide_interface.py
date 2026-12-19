@@ -37,7 +37,7 @@ class NoWideInterface(Rule):
     id = "no-wide-interface"
     code = "SARJ635"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Split an ABC or Protocol that declares more than 12 operations.",
         rationale=(
             "Every implementation and fake must supply the whole interface, and consumers depend on methods they never call."
@@ -98,7 +98,7 @@ class NoWideInterface(Rule):
                     line=node.lineno,
                     col=node.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=(
                         f"`{node.name}` declares {width} operations; split it into focused contracts "
                         f"of at most {_MAX_OPERATIONS} that consumers compose."
