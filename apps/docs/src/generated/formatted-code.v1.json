@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "313505f087ff6784fcaa00c0a8887ef08ef35c845d2d8a3005066274ecde7aa1",
+  "catalogSha256": "6a53b726becf4d879b86c922dd2be971ee8084a80466236a1e33b95f6c8c470e",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -14232,6 +14232,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not erase a privacy boundary"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:prefer-effect-event-over-latest-ref": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/room-watcher.tsx",
+              "source": "import { useEffect, useEffectEvent } from \"react\";\n\nexport function RoomWatcher({ room, onEnded }: { room: Room; onEnded: () => void }) {\n  const ended = useEffectEvent(onEnded);\n  useEffect(() => room.subscribe(() => ended()), [room]);\n  return null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/room-watcher.tsx",
+          "id": "effect-event-callback",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "useEffectEvent reads the newest callback without a mirror"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/room-watcher.tsx",
+              "source": "import { useEffect, useRef } from \"react\";\n\nexport function RoomWatcher({ room, onEnded }: { room: Room; onEnded: () => void }) {\n  const latest = useRef(onEnded);\n  useEffect(() => {\n    latest.current = onEnded;\n  });\n  useEffect(() => room.subscribe(() => latest.current()), [room]);\n  return null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/room-watcher.tsx",
+          "id": "mirrored-latest-callback",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An effect mirrors a callback prop into a ref for a subscription"
         }
       ],
       "optionsSchemaSource": null

@@ -4,8 +4,8 @@
  * `useMemo` and `useCallback` add dependency bookkeeping and stale-value risk. Precompute on
  * the server, or write down why the memo is needed (a profiling result, a referential-identity
  * dependency) in an adjacent comment block that matches the configured marker. A memo whose result is used
- * by identity (a dependency array, a context provider value, a `React.memo` child or a custom hook's return)
- * needs no comment.
+ * by identity (a dependency array, a context provider or component `value`, a callback ref, a `React.memo` child,
+ * a custom hook's argument or return) needs no comment.
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
@@ -19,6 +19,8 @@ const NAME = "require-hook-memo-justification";
 const HOOKS: ReadonlySet<string> = new Set(["useMemo", "useCallback"]);
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 const MEMO_WRAPPERS: ReadonlySet<string> = new Set(["memo"]);
+// Hooks that read an argument once or by value: identity does not matter to them.
+const VALUE_HOOKS: ReadonlySet<string> = new Set(["useState", "useRef", "useReducer", "useMemo", "useCallback", "useId", "useDebugValue"]);
 // A reason in words: a measurement, a referential-identity need, or a stated memo, stability or performance cost.
 const DEFAULT_MARKER = String.raw`\b(?:profil\w*|referential\w*|reference[- ](?:equality|stability)|memo(?:i[sz]ed|i[sz]ation)?\b|expensive|perf\w*|stable\b|why\s*:)`;
 
@@ -57,16 +59,16 @@ function functionName(fn: Node): string | null {
 }
 
 /** Walk out of object and array literals, a conditional or a wrapper, toward what the value is used for. */
-function usageRoot(node: Node): { readonly root: Node } {
+function usageRoot(node: Node): { readonly child: Node; readonly root: Node } {
   let child = outerExpression(node);
   for (let parent = parentOf(child); parent !== null; parent = parentOf(child)) {
     const transparent = parent.type === "Property" || parent.type === "ObjectExpression" || parent.type === "ArrayExpression" ||
       parent.type === "SpreadElement" || parent.type === "JSXExpressionContainer" || parent.type === "ConditionalExpression" ||
       parent.type === "LogicalExpression" || parent.type === "AwaitExpression" || (parent.type === "MemberExpression" && parent.object === child);
-    if (!transparent) return { root: parent };
+    if (!transparent) return { child, root: parent };
     child = parent;
   }
-  return { root: child };
+  return { child, root: child };
 }
 
 export default defineRule({
@@ -108,12 +110,18 @@ export default defineRule({
       // A dependency array: `useEffect(fn, [value])`.
       const array = parentOf(outerExpression(use));
       if (array?.type === "ArrayExpression" && parentOf(array)?.type === "CallExpression") return true;
-      const { root } = usageRoot(use);
+      const { child, root } = usageRoot(use);
       if (root.type === "JSXAttribute") {
         const opening = parentOf(root);
-        if (opening?.type !== "JSXOpeningElement") return false;
-        return (root.name.type === "JSXIdentifier" && root.name.name === "value" && providerName(opening.name)) || isMemoComponent(opening.name);
+        if (opening?.type !== "JSXOpeningElement" || root.name.type !== "JSXIdentifier") return false;
+        const prop = root.name.name;
+        // A callback ref is detached and re-attached whenever its identity changes.
+        if (prop === "ref" || /Ref$/u.test(prop)) return true;
+        // A provider usually places every prop in its context value.
+        return providerName(opening.name) || (prop === "value" && isComponentName(opening.name)) || isMemoComponent(opening.name);
       }
+      // A custom hook may list its argument in a dependency array.
+      if (root.type === "CallExpression" && root.arguments.some((argument) => argument === child) && customHookCall(root)) return true;
       if (root.type === "ReturnStatement" || root.type === "ArrowFunctionExpression") {
         const owner = root.type === "ReturnStatement" ? functionOf(root) : root;
         return owner !== null && /^use[A-Z0-9]/u.test(functionName(owner) ?? "");
@@ -136,9 +144,19 @@ export default defineRule({
       });
     }
 
+    function customHookCall(call: ESTree.CallExpression): boolean {
+      const callee = unwrapExpression(call.callee);
+      const name = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" && callee.property.type === "Identifier" ? callee.property.name : "";
+      return /^use[A-Z0-9]/u.test(name) && !VALUE_HOOKS.has(name);
+    }
+
+    function isComponentName(name: Node): boolean {
+      return name.type === "JSXMemberExpression" || (name.type === "JSXIdentifier" && /^[A-Z]/u.test(name.name));
+    }
+
+    /** A custom provider component such as `ThemeProvider`; React's own `Ctx.Provider` reads only `value`. */
     function providerName(name: Node): boolean {
-      const text = name.type === "JSXMemberExpression" ? name.property.name : name.type === "JSXIdentifier" ? name.name : "";
-      return /Provider$|Context$/u.test(text);
+      return name.type === "JSXIdentifier" && /Provider$|Context$/u.test(name.name);
     }
 
     /** The memo result is needed by identity: used in a dependency array, a provider value, a memo child or a hook's return. */

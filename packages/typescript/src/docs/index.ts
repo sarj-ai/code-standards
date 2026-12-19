@@ -206,6 +206,7 @@ import { PREFER_COORDINATED_REACT_STATE_DOCUMENTATION } from "./prefer-coordinat
 import { PREFER_DEPENDENCY_INTERFACE_DOCUMENTATION } from "./prefer-dependency-interface.js";
 import { PREFER_DISCRIMINATED_UNION_DOCUMENTATION } from "./prefer-discriminated-union.js";
 import { PREFER_ECMASCRIPT_PRIVATE_MEMBERS_DOCUMENTATION } from "./prefer-ecmascript-private-members.js";
+import { PREFER_EFFECT_EVENT_OVER_LATEST_REF_DOCUMENTATION } from "./prefer-effect-event-over-latest-ref.js";
 import { PREFER_GROUP_BY_DOCUMENTATION } from "./prefer-group-by.js";
 import { PREFER_IMMUTABLE_MODULE_CONSTANT_DOCUMENTATION } from "./prefer-immutable-module-constant.js";
 import { PREFER_INJECTED_COLLABORATOR_DOCUMENTATION } from "./prefer-injected-collaborator.js";
@@ -508,6 +509,7 @@ export const RULE_DOCUMENTATION = {
   "prefer-dependency-interface": PREFER_DEPENDENCY_INTERFACE_DOCUMENTATION,
   "prefer-discriminated-union": PREFER_DISCRIMINATED_UNION_DOCUMENTATION,
   "prefer-ecmascript-private-members": PREFER_ECMASCRIPT_PRIVATE_MEMBERS_DOCUMENTATION,
+  "prefer-effect-event-over-latest-ref": PREFER_EFFECT_EVENT_OVER_LATEST_REF_DOCUMENTATION,
   "prefer-group-by": PREFER_GROUP_BY_DOCUMENTATION,
   "prefer-immutable-module-constant": PREFER_IMMUTABLE_MODULE_CONSTANT_DOCUMENTATION,
   "prefer-injected-collaborator": PREFER_INJECTED_COLLABORATOR_DOCUMENTATION,

@@ -228,7 +228,7 @@ export function DeferredQueue({ items }) {
     severity,
     source: source.split("\n")[labels[0]!.span.line - 1]?.trim(),
   }))).toEqual([
-    { code: "effects(no-derived-state)", severity: "warning", source: "refresh(); // The local helper reaches the setter during the effect." },
+    { code: "effects(no-derived-state)", severity: "error", source: "refresh(); // The local helper reaches the setter during the effect." },
     { code: "react(set-state-in-effect)", severity: "error", source: "setRows(items.filter((item) => item.ready)); // Native diagnostic." },
   ]);
   expect(await readFile(join(ROOT, file), "utf8")).toBe(source);
