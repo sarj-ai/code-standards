@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catch bounded native runner failures.
 import sys
 from time import monotonic
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, final
 
 from sarj_python_lint.sql_literals import SQLLiteral, extract_sql_literals
 
@@ -77,6 +77,7 @@ def analyze_embedded_sql(root: Path, files: Sequence[str], adopted: Manifest | N
     return embedded_sql_result(root, files=files, adopted=adopted)
 
 
+@final
 class EmbeddedSQLPass:
     def __init__(
         self,

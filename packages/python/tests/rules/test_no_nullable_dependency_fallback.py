@@ -261,7 +261,7 @@ def test_labeled_cases(case: EvaluationCase) -> None:
     findings = _check(case.source)
     assert bool(findings) is (case.expected is ExpectedOutcome.MATCH)
     assert len(findings) <= 1
-    assert all(finding.severity is Severity.WARNING for finding in findings)
+    assert all(finding.severity is Severity.ERROR for finding in findings)
 
 
 def test_settings_fallback_and_shadowing(tmp_path: Path) -> None:
