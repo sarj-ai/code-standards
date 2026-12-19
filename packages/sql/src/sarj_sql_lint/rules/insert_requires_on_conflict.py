@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 _IDENT = r'(?:[A-Za-z_][\w$]*|"(?:""|[^"\n])+")(?:\s*\.\s*(?:[A-Za-z_][\w$]*|"(?:""|[^"\n])+"))*'
 
+_INSERT_WORD = re.compile(r"\bINSERT\b", re.IGNORECASE)
 INSERT_PATTERN = re.compile(
     rf"\bINSERT\s+(?:OR\s+\w+\s+)?INTO\s+(?:{_IDENT}|[\w.`?$:@-]+)\s*"
     rf"(?:AS\s+{_IDENT}\s*)?(?:\([^)]*\)\s*)?"
@@ -98,11 +99,13 @@ def _write_events(text: str) -> list[_WriteEvent]:
     return events
 
 
-def _guarded_dollar_body_lines(masked: str, source: str) -> frozenset[int]:
+def _guarded_dollar_body_lines(source: str) -> frozenset[int]:
+    if "$" not in source:
+        return frozenset()
     inside = dollar_quoted_lines(source)
     if not inside:
         return frozenset()
-    masked_lines = masked.splitlines()
+    masked_lines = mask_sql(source, mask_dollar_literals=True).splitlines()
     guarded: set[int] = set()
     run: list[int] = []
 
@@ -208,13 +211,15 @@ class InsertRequiresOnConflict(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
+        if _INSERT_WORD.search(source) is None:
+            return []
         source = mask_copy_input(source)
         if is_dump_file(source, path):
             return []
 
         migration = is_migration_source(path, source)
         masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
-        exempt = _guarded_dollar_body_lines(mask_sql(source, mask_dollar_literals=True), source)
+        exempt = _guarded_dollar_body_lines(source)
         diags: list[Diagnostic] = []
         for statement in split_statements(masked):
             text = "\n".join(line for _, line in statement)

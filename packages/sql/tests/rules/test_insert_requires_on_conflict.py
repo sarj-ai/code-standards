@@ -248,6 +248,16 @@ def test_bare_insert_outside_any_dollar_body_still_fires():
     assert len(diags) == 1
 
 
+def test_tagged_guard_preserves_mixed_case_insert_with_bind_parameter() -> None:
+    source = _GUARDED_SEED.replace("$$", "$seed$") + "\niNsErT INTO plan (name) VALUES ($1);"
+    assert [(finding.line, finding.col) for finding in _check(source)] == [(source.count("\n") + 1, 1)]
+
+
+def test_mixed_case_insert_without_dollar_quotes_still_fires() -> None:
+    source = "SELECT 1;\niNsErT INTO plan (name) VALUES ('free');"
+    assert [(finding.line, finding.col) for finding in _check(source)] == [(2, 1)]
+
+
 @pytest.mark.parametrize(
     "path",
     [
