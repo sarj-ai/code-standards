@@ -22,11 +22,11 @@ def test_documented_examples() -> None:
     verify_native_rule(PreferDirectIteration, analyze)
 
 
-def test_warning_without_autofix_is_enabled_by_default() -> None:
+def test_error_without_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY["prefer-direct-iteration"]
     assert rule is PreferDirectIteration
     assert rule.documentation is not None
-    assert rule.documentation.default_level is Severity.WARNING
+    assert rule.documentation.default_level is Severity.ERROR
     assert rule.documentation.autofix is AutofixPolicy.NONE
 
 
@@ -37,7 +37,7 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
 )
 def test_reports_index_only_reads(body: str) -> None:
     [finding] = _check(f"def run(files):\n    for i in range(len(files)):\n        {body}\n")
-    assert (finding.line, finding.col, finding.code, finding.severity) == (2, 5, "SARJ606", Severity.WARNING)
+    assert (finding.line, finding.col, finding.code, finding.severity) == (2, 5, "SARJ606", Severity.ERROR)
     assert "`for item in files`" in finding.message
     assert not finding.fixes
 

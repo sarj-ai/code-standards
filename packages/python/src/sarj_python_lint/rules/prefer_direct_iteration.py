@@ -28,7 +28,7 @@ class PreferDirectIteration(Rule):
     id = "prefer-direct-iteration"
     code = "SARJ606"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Iterate a sequence directly when range(len()) only indexes it.",
         rationale="An index that only reads the corresponding sequence item obscures a direct iteration over values.",
         remediation="Replace range(len(sequence)) and sequence[index] reads with a direct loop over sequence items.",
@@ -90,7 +90,7 @@ class PreferDirectIteration(Rule):
                     line=loop.lineno,
                     col=loop.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=f"`for {index} in range(len({subject}))` uses the index only to read `{subject}[{index}]`; iterate `for item in {subject}` directly.",
                 )
             )
