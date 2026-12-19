@@ -2046,7 +2046,7 @@ def _factory_response_names(
 
 def _factory_forwarded_parameters(
     value: ast.expr,
-    bindings: dict[str, ast.expr],
+    bindings: Mapping[str, ast.expr],
     parameters: frozenset[str],
     narrowing_helpers: frozenset[str],
 ) -> frozenset[str]:

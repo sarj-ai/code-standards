@@ -289,6 +289,112 @@ def test_ignores_a_container_parameter_forwarded_to_a_mutable_or_unknown_paramet
     assert _check_forwarding(tmp_path, body) == []
 
 
+_CHAIN_BOTTOM = """\
+def build_notice(kinds: list[str]) -> str:
+    return ", ".join(kinds)
+
+
+def pick_kinds(labels: dict[str, str], *, kinds: list[str]) -> list[str]:
+    return [kind for kind in kinds if kind in labels]
+
+
+def stamp(kinds: list[str]) -> None:
+    kinds.append("seen")
+
+
+def quiet(kinds: list[str]) -> str:  # sarj-noqa: SARJ738
+    return ", ".join(kinds)
+"""
+
+
+def _check_chain(tmp_path: Path, middle: str, bottom: str = _CHAIN_BOTTOM) -> list[str]:
+    (tmp_path / "app").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "app" / "notices.py").write_text(bottom, encoding="utf-8")
+    header = "from app.notices import build_notice, pick_kinds, quiet, stamp\n\n\n"
+    path = tmp_path / "app" / "replies.py"
+    path.write_text(header + middle, encoding="utf-8")
+    findings = analyze([_RULE], [path, tmp_path / "app" / "notices.py"])
+    offset = header.count("\n")
+    return sorted(
+        f"{finding.path.name}:{finding.line - offset if finding.path == path else finding.line}" for finding in findings
+    )
+
+
+def test_reports_a_whole_forwarding_chain_in_one_run(tmp_path: Path) -> None:
+    middle = """\
+class Reminder:
+    def write(self, labels: dict[str, str], kinds: list[str]) -> str:
+        return self._render(pick_kinds(labels, kinds=kinds))
+
+    def _render(self, kinds: list[str]) -> str:
+        return build_notice(kinds)
+
+    def cut(self, kinds: list[str], labels: dict[str, str]) -> str:
+        return self.write(labels, kinds) if kinds else ""
+"""
+    assert _check_chain(tmp_path, middle) == [
+        "notices.py:1",
+        "notices.py:5",
+        "notices.py:5",
+        "replies.py:2",
+        "replies.py:2",
+        "replies.py:5",
+        "replies.py:8",
+        "replies.py:8",
+    ]
+
+
+@pytest.mark.parametrize(
+    "middle",
+    [
+        pytest.param(
+            "def write(kinds: list[str]) -> None:\n    stamp(kinds)\n\n\n"
+            "def cut(kinds: list[str]) -> None:\n    write(kinds)\n\n\n"
+            "def outer(kinds: list[str]) -> None:\n    cut(kinds)\n",
+            id="mutated-at-the-bottom",
+        ),
+        pytest.param("def cut(kinds: list[str]) -> str:\n    return quiet(kinds)\n", id="suppressed-callee"),
+        pytest.param("def cut(kinds: set[str]) -> str:\n    return build_notice(kinds)\n", id="other-container-kind"),
+        pytest.param(
+            "def walk(kinds: list[str], depth: int) -> None:\n"
+            "    if depth:\n        walk(kinds, depth - 1)\n    else:\n        stamp(kinds)\n",
+            id="recursion-with-a-write",
+        ),
+        pytest.param(
+            "def ping(kinds: list[str], depth: int) -> int:\n    return pong(kinds, depth - 1) if depth else 0\n\n\n"
+            "def pong(kinds: list[str], depth: int) -> int:\n    kinds.clear()\n    return ping(kinds, depth)\n",
+            id="mutual-recursion-with-a-write",
+        ),
+    ],
+)
+def test_ignores_a_forwarding_chain_that_reaches_a_write(tmp_path: Path, middle: str) -> None:
+    assert [found for found in _check_chain(tmp_path, middle) if found.startswith("replies.py")] == []
+
+
+@pytest.mark.parametrize(
+    ("middle", "lines"),
+    [
+        pytest.param(
+            "def walk(kinds: list[str], depth: int) -> int:\n    return walk(kinds, depth - 1) if depth else len(kinds)\n",
+            [1],
+            id="self-recursion",
+        ),
+        pytest.param(
+            "def ping(kinds: list[str], depth: int) -> int:\n    return pong(kinds, depth - 1) if depth else 0\n\n\n"
+            "def pong(kinds: list[str], depth: int) -> int:\n    return ping(kinds, depth) + len(kinds)\n\n\n"
+            "def start(kinds: list[str]) -> int:\n    return ping(kinds, 3) + pong(kinds, 3)\n",
+            [1, 5, 9],
+            id="mutual-recursion",
+        ),
+    ],
+)
+def test_reports_recursion_without_writes(tmp_path: Path, middle: str, lines: list[int]) -> None:
+    assert [found for found in _check_chain(tmp_path, middle) if found.startswith("replies.py")] == [
+        f"replies.py:{line}" for line in lines
+    ]
+
+
 def test_forwarding_checks_suggested_interface_in_optional_slot(tmp_path: Path) -> None:
     body = """\
 from builtins import dict as Table, list as Items

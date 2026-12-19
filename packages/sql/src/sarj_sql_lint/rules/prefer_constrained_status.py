@@ -24,7 +24,7 @@ from sarj_sql_lint.rules._column_contracts import child, column_key, column_offs
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Sequence
+    from collections.abc import Collection, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_sql_lint.rules._column_contracts import TableContract
@@ -474,7 +474,7 @@ def _project(states: frozenset[tuple[bool, ...]], indices: tuple[int, ...]) -> f
     return frozenset(tuple(state[index] for index in indices) for state in states)
 
 
-def _boolean_value(node: exp.Expr | None, values: dict[str, bool]) -> bool | None:
+def _boolean_value(node: exp.Expr | None, values: Mapping[str, bool]) -> bool | None:
     if node is None:
         return None
     node = unparenthesize(node)

@@ -158,7 +158,7 @@ class _Analysis:
             values[arguments.kwarg.arg] = _Value(_Kind.UNKNOWN)
         self._execute(function, values)
 
-    def _defaults(self, function: ast.FunctionDef, environment: dict[str, _Value]) -> dict[str, _Value]:
+    def _defaults(self, function: ast.FunctionDef, environment: Mapping[str, _Value]) -> dict[str, _Value]:
         if function.decorator_list or function.type_params:
             raise _UnsafeError
         positional = [*function.args.posonlyargs, *function.args.args]
@@ -274,7 +274,7 @@ class _Analysis:
         finally:
             self.iterating.remove(id(value))
 
-    def _expression(self, node: ast.expr, environment: dict[str, _Value]) -> _Value:
+    def _expression(self, node: ast.expr, environment: Mapping[str, _Value]) -> _Value:
         match node:
             case ast.Constant(value=value):
                 return _constant(value)
@@ -298,7 +298,7 @@ class _Analysis:
                 raise _UnsafeError
 
     def _sequence(
-        self, node: ast.Tuple | ast.List | ast.Set, elements: Sequence[ast.expr], environment: dict[str, _Value]
+        self, node: ast.Tuple | ast.List | ast.Set, elements: Sequence[ast.expr], environment: Mapping[str, _Value]
     ) -> _Value:
         values = [self._expression(element, environment) for element in elements]
         kinds = {ast.Tuple: _Kind.TUPLE, ast.List: _Kind.LIST, ast.Set: _Kind.SET}
@@ -310,7 +310,7 @@ class _Analysis:
         return _Value(kind, items=values)
 
     def _mapping(
-        self, keys: Sequence[ast.expr | None], values: Sequence[ast.expr], environment: dict[str, _Value]
+        self, keys: Sequence[ast.expr | None], values: Sequence[ast.expr], environment: Mapping[str, _Value]
     ) -> _Value:
         items: dict[object, _Value] = {}
         for key, expression in zip(keys, values, strict=True):
@@ -322,7 +322,7 @@ class _Analysis:
             items[value.literal] = self._expression(expression, environment)
         return _Value(_Kind.DICT, items=list(items.values()))
 
-    def _comparison(self, node: ast.Compare, environment: dict[str, _Value]) -> _Value:
+    def _comparison(self, node: ast.Compare, environment: Mapping[str, _Value]) -> _Value:
         if len(node.ops) != 1 or len(node.comparators) != 1:
             raise _UnsafeError
         first = self._expression(node.left, environment)
@@ -370,7 +370,7 @@ class _Analysis:
                 pass
         raise _UnsafeError
 
-    def _call(self, call: ast.Call, environment: dict[str, _Value]) -> _Value:
+    def _call(self, call: ast.Call, environment: Mapping[str, _Value]) -> _Value:
         if any(isinstance(value, ast.Starred) for value in call.args) or any(
             keyword.arg is None for keyword in call.keywords
         ):
@@ -396,7 +396,7 @@ class _Analysis:
             return self._length(values[0])
         raise _UnsafeError
 
-    def _isinstance(self, call: ast.Call, environment: dict[str, _Value]) -> _Value:
+    def _isinstance(self, call: ast.Call, environment: Mapping[str, _Value]) -> _Value:
         if len(call.args) != _PAIR_SIZE or call.keywords:
             raise _UnsafeError
         value = self._expression(call.args[0], environment)
@@ -442,7 +442,7 @@ class _Analysis:
             supplied[arguments.kwarg.arg] = _Value(_Kind.DICT)
         return self._execute(function, supplied)
 
-    def _method(self, call: ast.Call, method: ast.Attribute, environment: dict[str, _Value]) -> _Value:
+    def _method(self, call: ast.Call, method: ast.Attribute, environment: Mapping[str, _Value]) -> _Value:
         receiver = self._expression(method.value, environment)
         if receiver.kind is _Kind.STR and receiver.known and isinstance(receiver.literal, str):
             return self._string_method(call, method.attr, receiver.literal)
@@ -484,7 +484,7 @@ class _Analysis:
             return bool(value.literal)
         raise _UnsafeError
 
-    def _comprehension(self, node: ast.ListComp, environment: dict[str, _Value]) -> _Value:
+    def _comprehension(self, node: ast.ListComp, environment: Mapping[str, _Value]) -> _Value:
         if len(node.generators) != 1:
             raise _UnsafeError
         generator = node.generators[0]

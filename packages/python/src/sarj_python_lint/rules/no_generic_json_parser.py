@@ -245,7 +245,7 @@ def _optional_records(tree: ast.Module, imports: ImportIndex) -> dict[str, ast.C
 
 
 def _open_parser_nodes(
-    context: PythonFileContext, imports: ImportIndex, aliases: dict[str, ast.expr]
+    context: PythonFileContext, imports: ImportIndex, aliases: Mapping[str, ast.expr]
 ) -> list[ast.expr]:
     tree = context.tree
     if tree is None:
@@ -283,10 +283,10 @@ def _parser_schema(
 def _open_root_bases(
     owner: ast.ClassDef,
     imports: ImportIndex,
-    aliases: dict[str, ast.expr],
+    aliases: Mapping[str, ast.expr],
     *,
     context: PythonFileContext,
-    records: dict[str, ast.ClassDef],
+    records: Mapping[str, ast.ClassDef],
 ) -> list[ast.Subscript]:
     return [
         base
@@ -300,11 +300,11 @@ def _open_root_bases(
 def _open_schema(
     node: ast.expr,
     imports: ImportIndex,
-    aliases: dict[str, ast.expr],
+    aliases: Mapping[str, ast.expr],
     seen: frozenset[str] = frozenset(),
     *,
     context: PythonFileContext,
-    records: dict[str, ast.ClassDef],
+    records: Mapping[str, ast.ClassDef],
 ) -> bool:
     facts = AnnotationOrigins(context)
     for item in ast.walk(node):

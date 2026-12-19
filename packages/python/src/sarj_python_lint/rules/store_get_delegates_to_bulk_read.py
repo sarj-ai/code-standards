@@ -613,7 +613,7 @@ def _delegation_targets(
 def _resolve_delegation_call(
     call: ast.Call,
     methods: Mapping[str, ast.FunctionDef | ast.AsyncFunctionDef],
-    bindings: dict[str, str],
+    bindings: Mapping[str, str],
     *,
     awaited: bool,
 ) -> _DelegationState | None:
@@ -811,7 +811,7 @@ def _call_count(node: ast.AST) -> int:
 def _bind_call(
     call: ast.Call,
     called: ast.FunctionDef | ast.AsyncFunctionDef,
-    bindings: dict[str, str],
+    bindings: Mapping[str, str],
 ) -> dict[str, str] | None:
     parameters = _typed_parameters(called)
     if parameters is None or len(call.args) > len(parameters):
@@ -827,7 +827,7 @@ def _bind_call(
     return result if len(result) == len(parameters) else None
 
 
-def _symbol(expression: ast.expr, bindings: dict[str, str]) -> str:
+def _symbol(expression: ast.expr, bindings: Mapping[str, str]) -> str:
     match expression:
         case ast.Name():
             return bindings.get(expression.id, f"unknown:{expression.id}")

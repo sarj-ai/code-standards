@@ -17,7 +17,7 @@ from sarj_python_lint.rules._api_contract import call_argument, route_functions
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Collection, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -146,7 +146,7 @@ def _stored_binding(node: ast.AST, stored: set[str]) -> str | None:
             return None
 
 
-def _is_blob_response(call: ast.Call, context: PythonFileContext, stored: set[str]) -> bool:
+def _is_blob_response(call: ast.Call, context: PythonFileContext, stored: Collection[str]) -> bool:
     symbol = context.imports.resolved_symbol(call.func, sources=_RESPONSE_SOURCES)
     if symbol == "FileResponse":
         path = call_argument(call, 0, "path")
@@ -155,7 +155,7 @@ def _is_blob_response(call: ast.Call, context: PythonFileContext, stored: set[st
     return symbol in _BYTE_RESPONSES and content is not None and _reads_storage(content, stored)
 
 
-def _reads_storage(node: ast.expr, stored: set[str]) -> bool:
+def _reads_storage(node: ast.expr, stored: Collection[str]) -> bool:
     match node:
         case ast.Await(value=inner) | ast.Subscript(value=inner):
             return _reads_storage(inner, stored)

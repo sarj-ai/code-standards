@@ -389,7 +389,7 @@ def _type_aliases(tree: ast.Module, *, before_line: int) -> dict[str, ast.expr]:
 def _fixed_tuple_return_arity(
     annotation: ast.expr,
     *,
-    aliases: dict[str, ast.expr],
+    aliases: Mapping[str, ast.expr],
     unwrap_yield_wrapper: bool,
     resolving: frozenset[str] = frozenset(),
 ) -> int:
@@ -446,7 +446,7 @@ def _is_variadic_tuple_member(node: ast.expr) -> bool:
 def _homogeneous_tuple_annotation(
     annotation: ast.expr,
     *,
-    aliases: dict[str, ast.expr],
+    aliases: Mapping[str, ast.expr],
     unwrap_yield_wrapper: bool,
     resolving: frozenset[str] = frozenset(),
 ) -> bool:
@@ -596,7 +596,7 @@ def _collect_fixture_imports(
 
 
 def _string_tuple_arity(
-    value: str, *, aliases: dict[str, ast.expr], unwrap_yield_wrapper: bool, resolving: frozenset[str]
+    value: str, *, aliases: Mapping[str, ast.expr], unwrap_yield_wrapper: bool, resolving: frozenset[str]
 ) -> int:
     try:
         parsed = ast.parse(value, mode="eval").body
@@ -608,7 +608,7 @@ def _string_tuple_arity(
 
 
 def _subscript_tuple_arity(
-    annotation: ast.Subscript, *, aliases: dict[str, ast.expr], unwrap_yield_wrapper: bool, resolving: frozenset[str]
+    annotation: ast.Subscript, *, aliases: Mapping[str, ast.expr], unwrap_yield_wrapper: bool, resolving: frozenset[str]
 ) -> int:
     name = (
         annotation.value.attr
