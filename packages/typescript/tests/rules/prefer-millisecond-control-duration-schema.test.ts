@@ -13,6 +13,7 @@ RULE_TESTER.run("prefer-millisecond-control-duration-schema", rule, {
     { name: "preserves nonnumeric feature flags", code: zod("const Schema = z.object({ timeoutSeconds: z.boolean() });") },
     { name: "preserves unrelated string contracts", code: zod("const Schema = z.object({ timeoutSeconds: z.string().optional() });") },
     { name: "does not infer an unknown schema alias", code: zod("const Schema = z.object({ timeoutSeconds: customSchema });") },
+    { name: "preserves coerced nonnumeric fields", code: zod("const Schema = z.object({ timeoutSeconds: z.coerce.string() });") },
     {
       name: "accepts the documented millisecond field",
       filename: "src/request.ts",
@@ -102,6 +103,16 @@ RULE_TESTER.run("prefer-millisecond-control-duration-schema", rule, {
     {
       name: "supports direct Zod v4 int factory imports",
       code: 'import { object as shape, int } from "zod"; const Schema = shape({ lease_seconds: int().nonnegative() });',
+      errors: [ERROR],
+    },
+    {
+      name: "reports coerced Zod number duration fields",
+      code: zod("const Schema = z.object({ timeoutSeconds: z.coerce.number().int().positive() });"),
+      errors: [ERROR],
+    },
+    {
+      name: "supports direct Zod coerce imports",
+      code: 'import { object as shape, coerce } from "zod"; const Schema = shape({ ttl_seconds: coerce.number() });',
       errors: [ERROR],
     },
   ],
