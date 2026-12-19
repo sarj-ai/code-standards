@@ -34,6 +34,9 @@ def test_public_examples() -> None:
         "return settings.token and 'configured'",
         "return '' == settings.token",
         "return settings.token != ''",
+        "return len(settings.token) > 0",
+        "return len(settings.token) == 0",
+        "return bool(len(settings.token))",
     ],
 )
 def test_report_one_at_the_field_with_the_read_location(body: str) -> None:
