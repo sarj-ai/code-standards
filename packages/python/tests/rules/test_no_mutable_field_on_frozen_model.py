@@ -901,3 +901,100 @@ class Snapshot(BaseModel):
     data: Mapping[str, list[str]]  # sarj-noqa: SARJ728 -- external cache shape
 """
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("declaration", "expected_fragment"),
+    [
+        ("items: Sequence[str] = field(default_factory=list)", "Use an empty tuple default `()` instead."),
+        ("items: Collection[str] = field(default_factory=list)", "Use an empty tuple default `()` instead."),
+        ("items: Iterable[str] = field(default_factory=list)", "Use an empty tuple default `()` instead."),
+        ("items: Sequence[str] | None = field(default_factory=list)", "Use an empty tuple default `()` instead."),
+        ("tags: AbstractSet[str] = field(default_factory=set)", "Use `frozenset()` instead."),
+        ("tags: Collection[str] = field(default_factory=set)", "Use `frozenset()` instead."),
+        ("tags: Iterable[str] = field(default_factory=set)", "Use `frozenset()` instead."),
+    ],
+)
+def test_warns_on_list_and_set_default_factories_on_frozen_dataclasses(
+    declaration: str, expected_fragment: str
+) -> None:
+    source = (
+        "from collections.abc import AbstractSet, Collection, Iterable, Sequence\n"
+        "from dataclasses import dataclass, field\n\n"
+        "@dataclass(frozen=True, slots=True)\n"
+        f"class Snapshot:\n    {declaration}\n"
+    )
+    findings = _check(source)
+    assert [(f.line, f.severity) for f in findings] == [(6, Severity.WARNING)]
+    assert expected_fragment in findings[0].message
+
+
+@pytest.mark.parametrize(
+    ("declaration", "expected_fragment"),
+    [
+        ("items: Sequence[str] = Field(default_factory=list)", "Use an empty tuple default `()` instead."),
+        ("items: Sequence[str] = Field(default=[])", "Use an empty tuple default `()` instead."),
+        ("items: Sequence[str] = []", "Use an empty tuple default `()` instead."),
+        ("items: Sequence[str] = list()", "Use an empty tuple default `()` instead."),
+        ("items: Collection[str] | None = Field(default_factory=list)", "Use an empty tuple default `()` instead."),
+        ("tags: AbstractSet[str] = Field(default_factory=set)", "Use `frozenset()` instead."),
+        ("tags: AbstractSet[str] = Field(default=set())", "Use `frozenset()` instead."),
+        ("tags: AbstractSet[str] = set()", "Use `frozenset()` instead."),
+    ],
+)
+def test_warns_on_mutable_list_and_set_defaults_on_frozen_pydantic_models(
+    declaration: str, expected_fragment: str
+) -> None:
+    source = (
+        "from collections.abc import AbstractSet, Collection, Sequence\n"
+        "from pydantic import BaseModel, ConfigDict, Field\n\n"
+        "class Snapshot(BaseModel):\n"
+        "    model_config = ConfigDict(frozen=True)\n"
+        f"    {declaration}\n"
+    )
+    findings = _check(source)
+    assert [(f.line, f.severity) for f in findings] == [(6, Severity.WARNING)]
+    assert expected_fragment in findings[0].message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+from collections.abc import AbstractSet, Mapping, Sequence
+from pydantic import BaseModel, ConfigDict, Field
+
+class Snapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    items: Sequence[str] = ()
+    tags: AbstractSet[str] = frozenset()
+    meta: Mapping[str, str] = Field(default_factory=dict)
+""",
+        """\
+from collections.abc import Sequence
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+class Snapshot(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    items: Sequence[str] = Field(default_factory=list)
+
+    @field_validator("items")
+    @classmethod
+    def _freeze(cls, value: Sequence[str]) -> tuple[str, ...]:
+        return tuple(value)
+""",
+        """\
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+@dataclass(frozen=True)
+class Snapshot:
+    items: Sequence[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "items", tuple(self.items))
+""",
+    ],
+)
+def test_skips_immutable_or_normalized_read_only_defaults(source: str) -> None:
+    assert _check(source) == []

@@ -2,7 +2,7 @@ import ast
 from dataclasses import dataclass
 from enum import StrEnum
 import re
-from typing import TYPE_CHECKING, ClassVar, Final, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -41,6 +41,34 @@ _NAMED_TUPLE_SOURCES: Final = frozenset({"typing", "typing_extensions"})
 _CONFIG_FACTORIES: Final = frozenset({"ConfigDict", "SettingsConfigDict", "dict"})
 _NON_DATACLASS_FIELDS: Final = frozenset({"ClassVar", "InitVar", "KW_ONLY"})
 _READ_ONLY_MAPPINGS: Final = frozenset({"collections.abc.Mapping", "typing.Mapping", "typing_extensions.Mapping"})
+_READ_ONLY_SEQUENCES: Final = frozenset(
+    {
+        "collections.abc.Collection",
+        "collections.abc.Iterable",
+        "collections.abc.Sequence",
+        "typing.Collection",
+        "typing.Iterable",
+        "typing.Sequence",
+        "typing_extensions.Collection",
+        "typing_extensions.Iterable",
+        "typing_extensions.Sequence",
+    }
+)
+_READ_ONLY_SETS: Final = frozenset(
+    {
+        "collections.abc.AbstractSet",
+        "collections.abc.Collection",
+        "collections.abc.Iterable",
+        "typing.AbstractSet",
+        "typing.Collection",
+        "typing.Iterable",
+        "typing_extensions.AbstractSet",
+        "typing_extensions.Collection",
+        "typing_extensions.Iterable",
+    }
+)
+_PYDANTIC_FIELD_NAMES: Final = frozenset({"pydantic.Field", "pydantic.fields.Field"})
+_MUTABLE_DEFAULT_BUILTINS: Final = frozenset({"dict", "list", "set"})
 _IMMUTABLE_CONTAINERS: Final = frozenset(
     {
         "builtins.frozenset",
@@ -714,15 +742,18 @@ def _field_diagnostic(
     elif (
         not is_pydantic_frozen
         and not is_named_tuple
-        and _has_mutable_mapping_default(statement, context)
         and _has_generated_frozen_dataclass_init(cls, context)
+        and (dataclass_msg := _mutable_dataclass_default_message(cls.name, field_name, statement, context)) is not None
     ):
         severity = Severity.WARNING
-        message = (
-            f"Frozen dataclass `{cls.name}` exposes a mutable `dict` through `Mapping` field "
-            f"`{field_name}`. Snapshot the supplied and default mappings with "
-            "`MappingProxyType(dict(value))` during initialization."
-        )
+        message = dataclass_msg
+    elif (
+        is_pydantic_frozen
+        and _has_untransformed_pydantic_defaults(cls, context)
+        and (pydantic_msg := _mutable_pydantic_default_message(cls.name, field_name, statement, context)) is not None
+    ):
+        severity = Severity.WARNING
+        message = pydantic_msg
     elif (nested_kind := _nested_mutable_container_kind(statement.annotation, context, generic_aliases)) is not None:
         severity = Severity.WARNING
         message = _nested_message(
@@ -744,21 +775,126 @@ def _field_diagnostic(
     )
 
 
-def _has_mutable_mapping_default(statement: ast.AnnAssign, context: PythonFileContext) -> bool:
+def _mutable_dataclass_default_message(
+    class_name: str, field_name: str, statement: ast.AnnAssign, context: PythonFileContext
+) -> str | None:
     if not isinstance(statement.value, ast.Call):
-        return False
+        return None
     call = statement.value
     factory = next((keyword.value for keyword in call.keywords if keyword.arg == "default_factory"), None)
-    if factory is None:
+    if factory is None or _dataclass_qualified_name(call.func, context) != "dataclasses.field":
+        return None
+    annotation_qname = _read_only_annotation_qname(statement.annotation, context)
+    factory_qname = _dataclass_qualified_name(factory, context)
+    if annotation_qname is None or factory_qname is None:
+        return None
+    ann_short = annotation_qname.rsplit(".", 1)[-1]
+    if annotation_qname in _READ_ONLY_MAPPINGS and factory_qname == "builtins.dict":
+        return (
+            f"Frozen dataclass `{class_name}` exposes a mutable `dict` through `Mapping` field "
+            f"`{field_name}`. Snapshot the supplied and default mappings with "
+            "`MappingProxyType(dict(value))` during initialization."
+        )
+    if annotation_qname in _READ_ONLY_SEQUENCES and factory_qname == "builtins.list":
+        return (
+            f"Frozen dataclass `{class_name}` exposes a mutable `list` through `{ann_short}` field "
+            f"`{field_name}`. Use an empty tuple default `()` instead."
+        )
+    if annotation_qname in _READ_ONLY_SETS and factory_qname == "builtins.set":
+        return (
+            f"Frozen dataclass `{class_name}` exposes a mutable `set` through `{ann_short}` field "
+            f"`{field_name}`. Use `frozenset()` instead."
+        )
+    return None
+
+
+def _has_untransformed_pydantic_defaults(cls: ast.ClassDef, context: PythonFileContext) -> bool:
+    bindings = context.binding_inventory.bindings.get(cls, {})
+    if "__init__" in bindings or "model_post_init" in bindings:
         return False
-    annotation = AnnotationSemantics.parse(statement.annotation)
-    return (
-        annotation is not None
-        and _dataclass_qualified_name(annotation, context, annotation_source=statement.annotation)
-        in _READ_ONLY_MAPPINGS
-        and _dataclass_qualified_name(call.func, context) == "dataclasses.field"
-        and _dataclass_qualified_name(factory, context) == "builtins.dict"
+    return not any(
+        isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and bool(member.decorator_list)
+        for member in cls.body
     )
+
+
+def _mutable_pydantic_default_message(
+    class_name: str, field_name: str, statement: ast.AnnAssign, context: PythonFileContext
+) -> str | None:
+    if (
+        statement.value is None
+        or (annotation_qname := _read_only_annotation_qname(statement.annotation, context)) is None
+        or (default_kind := _pydantic_mutable_default_kind(statement.value, context)) is None
+    ):
+        return None
+    ann_short = annotation_qname.rsplit(".", 1)[-1]
+    if default_kind == "list" and annotation_qname in _READ_ONLY_SEQUENCES:
+        return (
+            f"Frozen model `{class_name}` exposes a mutable `list` default through `{ann_short}` field "
+            f"`{field_name}`. Use an empty tuple default `()` instead."
+        )
+    if default_kind == "set" and annotation_qname in _READ_ONLY_SETS:
+        return (
+            f"Frozen model `{class_name}` exposes a mutable `set` default through `{ann_short}` field "
+            f"`{field_name}`. Use `frozenset()` instead."
+        )
+    return None
+
+
+type _MutableDefaultKind = Literal["list", "set"]
+
+
+def _pydantic_mutable_default_kind(value: ast.expr, context: PythonFileContext) -> _MutableDefaultKind | None:
+    match value:
+        case ast.List():
+            return "list"
+        case ast.Set():
+            return "set"
+        case ast.Call():
+            return _pydantic_call_mutable_default_kind(value, context)
+        case _:
+            return None
+
+
+def _pydantic_call_mutable_default_kind(call: ast.Call, context: PythonFileContext) -> _MutableDefaultKind | None:
+    callee = _dataclass_qualified_name(call.func, context)
+    if callee == "builtins.list" and not call.args and not call.keywords:
+        return "list"
+    if callee == "builtins.set" and not call.args and not call.keywords:
+        return "set"
+    if callee not in _PYDANTIC_FIELD_NAMES:
+        return None
+    if (factory := _keyword_value(call, "default_factory")) is not None:
+        return _factory_mutable_kind(_dataclass_qualified_name(factory, context))
+    default_expr = call.args[0] if call.args else _keyword_value(call, "default")
+    return _pydantic_mutable_default_kind(default_expr, context) if default_expr is not None else None
+
+
+def _keyword_value(call: ast.Call, name: str) -> ast.expr | None:
+    return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
+
+
+def _factory_mutable_kind(qualified_name: str | None) -> _MutableDefaultKind | None:
+    match qualified_name:
+        case "builtins.list":
+            return "list"
+        case "builtins.set":
+            return "set"
+        case _:
+            return None
+
+
+def _read_only_annotation_qname(annotation: ast.expr, context: PythonFileContext) -> str | None:
+    if (parsed := AnnotationSemantics.parse(annotation)) is None:
+        return None
+    members = [
+        member
+        for member in context.annotation_semantics.transparent_members(parsed)
+        if not (isinstance(member, ast.Constant) and member.value is None)
+    ]
+    if len(members) != 1:
+        return None
+    return _dataclass_qualified_name(members[0], context, annotation_source=annotation)
 
 
 def _has_generated_frozen_dataclass_init(cls: ast.ClassDef, context: PythonFileContext) -> bool:
@@ -799,11 +935,11 @@ def _dataclass_qualified_name(
     imports = context.module_imports if annotation_source is not None else context.imports
     if (
         isinstance(head, ast.Name)
-        and name == "dict"
+        and name in _MUTABLE_DEFAULT_BUILTINS
         and imports.builtin_is_unshadowed(name)
         and name not in inventory.bindings.get(context.tree, {})
     ):
-        return "builtins.dict"
+        return f"builtins.{name}"
     return imports.resolved_qualified_name(head)
 
 
