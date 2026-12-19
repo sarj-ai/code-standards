@@ -168,3 +168,63 @@ def test_passive_methods_computed_fields_and_classvars() -> None:
     )
     findings = NoUnknownPydanticValidatorField().check(Path("app/models.py"), source)
     assert [(f.line, f.code) for f in findings] == [(16, "SARJ492"), (20, "SARJ492")]
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "from pydantic import field_validator\n"
+            "from pydantic_settings import BaseSettings\n"
+            "class Settings(BaseSettings):\n"
+            "    host: str\n"
+            "    @field_validator('missing')\n"
+            "    @classmethod\n"
+            "    def check(cls, value: str) -> str:\n"
+            "        return value\n",
+            1,
+            id="settings-missing-validator",
+        ),
+        pytest.param(
+            "from pydantic import field_serializer\n"
+            "from pydantic_settings import BaseSettings\n"
+            "class Settings(BaseSettings):\n"
+            "    host: str\n"
+            "    @field_serializer('host')\n"
+            "    def fmt(self, value: str) -> str:\n"
+            "        return value\n",
+            0,
+            id="settings-valid-serializer",
+        ),
+        pytest.param(
+            _PREFIX
+            + "class Model(BaseModel):\n"
+            + "    value: int\n"
+            + "    @computed_field\n"
+            + "    @property\n"
+            + "    def doubled(self) -> int:\n"
+            + "        return self.value * 2\n"
+            + "    @field_serializer('missing')\n"
+            + "    def fmt(self, value: object) -> object:\n"
+            + "        return value\n",
+            1,
+            id="serializer-typo-with-computed-field",
+        ),
+        pytest.param(
+            _PREFIX
+            + "class Model(BaseModel):\n"
+            + "    value: int\n"
+            + "    @computed_field\n"
+            + "    @property\n"
+            + "    def doubled(self) -> int:\n"
+            + "        return self.value * 2\n"
+            + "    @field_serializer('doubled')\n"
+            + "    def fmt(self, value: int) -> int:\n"
+            + "        return value\n",
+            0,
+            id="serializer-targeting-computed-field",
+        ),
+    ],
+)
+def test_base_settings_and_computed_field_serializers(source: str, expected: int) -> None:
+    assert len(NoUnknownPydanticValidatorField().check(Path("app/models.py"), source)) == expected

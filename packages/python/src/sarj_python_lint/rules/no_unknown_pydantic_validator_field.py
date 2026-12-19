@@ -88,7 +88,7 @@ class NoUnknownPydanticValidatorField(Rule):
         if not any(name in context.symbol_source for name in _FIELD_DECORATORS):
             return []
         diagnostics: list[Diagnostic] = []
-        for model in direct_models(context, methods=True):
+        for model in direct_models(context, methods=True, include_settings=True):
             for decorator, missing in _missing_decorators(model, context):
                 if context.suppressions.is_suppressed(decorator.lineno, self.code):
                     continue
@@ -109,24 +109,27 @@ def _missing_decorators(model: ast.ClassDef, context: PythonFileContext) -> list
     methods = [node for node in model.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     if any(not _is_recognized_method(method, context) for method in methods):
         return []
-    has_computed_field = any(_has_computed_field_decorator(method, context) for method in methods)
-    fields = frozenset(
-        node.target.id
-        for node in model.body
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and not is_classvar(node.annotation)
-    )
+    fields = _declared_fields(model)
+    serializer_fields = fields | {method.name for method in methods if _has_computed_field_decorator(method, context)}
     unique = unique_members(model)
     result: list[tuple[ast.expr, frozenset[str]]] = []
     for method in methods:
         if method.name not in unique or not method.decorator_list or not _known_stack(method, context):
             continue
         decorator = method.decorator_list[0]
-        if _decorator_kind(decorator, context) == "field_serializer" and has_computed_field:
-            continue
+        allowed = serializer_fields if _decorator_kind(decorator, context) == "field_serializer" else fields
         targets = _field_targets(decorator, context)
-        if targets is not None and (missing := targets - fields):
+        if targets is not None and (missing := targets - allowed):
             result.append((decorator, missing))
     return result
+
+
+def _declared_fields(model: ast.ClassDef) -> frozenset[str]:
+    return frozenset(
+        node.target.id
+        for node in model.body
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and not is_classvar(node.annotation)
+    )
 
 
 def _is_recognized_method(method: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:

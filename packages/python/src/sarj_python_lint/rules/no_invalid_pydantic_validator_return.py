@@ -29,6 +29,25 @@ if TYPE_CHECKING:
 
 type _Primitive = str | bytes | int | float | complex | bool | None
 _SCALARS = frozenset({"str", "bytes", "int", "float", "complex", "bool"})
+_PYDANTIC_TYPE_SOURCES = frozenset({"pydantic", "pydantic.types"})
+_CONSTRAINED_SCALARS = frozenset(
+    {
+        "FiniteFloat",
+        "NegativeFloat",
+        "NegativeInt",
+        "NonNegativeFloat",
+        "NonNegativeInt",
+        "NonPositiveFloat",
+        "NonPositiveInt",
+        "PositiveFloat",
+        "PositiveInt",
+        "StrictBool",
+        "StrictBytes",
+        "StrictFloat",
+        "StrictInt",
+        "StrictStr",
+    }
+)
 _MODEL_CALLS = frozenset({"model_validate", "model_validate_json", "model_validate_strings", "model_construct"})
 _MAX_ANNOTATION_NODES = 256
 _MAX_ANNOTATION_DEPTH = 32
@@ -114,7 +133,7 @@ class NoInvalidPydanticValidatorReturn(Rule):
             return []
         provenance = context.static_resource_provenance
         findings: list[Diagnostic] = []
-        for model in direct_models(context, methods=True):
+        for model in direct_models(context, methods=True, include_settings=True):
             proof = _model_return(model, context, provenance)
             if proof is None:
                 continue
@@ -271,6 +290,10 @@ def _rejects(annotation: ast.expr, value: _Primitive, context: PythonFileContext
         return annotation.value is None and value is not None
     if isinstance(annotation, ast.Name) and context.imports.builtin_is_unshadowed(annotation.id):
         return _scalar_rejects(annotation.id, value)
+    if (
+        symbol := context.imports.resolved_symbol(annotation, sources=_PYDANTIC_TYPE_SOURCES)
+    ) in _CONSTRAINED_SCALARS and symbol is not None:
+        return _pydantic_scalar_rejects(symbol, value)
     if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
         return _rejects(annotation.left, value, context, depth=depth + 1) and _rejects(
             annotation.right, value, context, depth=depth + 1
@@ -278,6 +301,40 @@ def _rejects(annotation: ast.expr, value: _Primitive, context: PythonFileContext
     if not isinstance(annotation, ast.Subscript):
         return False
     return _subscript_rejects(annotation, value, context, depth=depth)
+
+
+def _pydantic_scalar_rejects(symbol: str, value: _Primitive) -> bool:
+    int_val = value if isinstance(value, int) and not isinstance(value, bool) else None
+    real_val = value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    match symbol:
+        case "PositiveInt":
+            return int_val is None or int_val <= 0
+        case "NonNegativeInt":
+            return int_val is None or int_val < 0
+        case "NegativeInt":
+            return int_val is None or int_val >= 0
+        case "NonPositiveInt":
+            return int_val is None or int_val > 0
+        case "StrictInt":
+            return int_val is None
+        case "PositiveFloat":
+            return real_val is None or real_val <= 0
+        case "NonNegativeFloat":
+            return real_val is None or real_val < 0
+        case "NegativeFloat":
+            return real_val is None or real_val >= 0
+        case "NonPositiveFloat":
+            return real_val is None or real_val > 0
+        case "FiniteFloat" | "StrictFloat":
+            return real_val is None
+        case "StrictStr":
+            return not isinstance(value, str)
+        case "StrictBytes":
+            return not isinstance(value, bytes)
+        case "StrictBool":
+            return not isinstance(value, bool)
+        case _:
+            return False
 
 
 def _scalar_rejects(name: str, value: _Primitive) -> bool:

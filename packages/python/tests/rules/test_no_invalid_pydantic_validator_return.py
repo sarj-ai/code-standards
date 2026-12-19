@@ -294,3 +294,80 @@ def _case_id(case: EvaluationCase) -> str:
 )
 def test_labeled_evaluation_cases(case: EvaluationCase) -> None:
     assert bool(_check(case.source)) is (case.expected is ExpectedOutcome.MATCH)
+
+
+@pytest.mark.parametrize(
+    ("annotation", "value", "expected"),
+    [
+        ("PositiveInt", "0", 1),
+        ("PositiveInt", "-1", 1),
+        ("PositiveInt", "True", 1),
+        ("PositiveInt", "1", 0),
+        ("NonNegativeInt", "-1", 1),
+        ("NonNegativeInt", "0", 0),
+        ("NegativeInt", "0", 1),
+        ("NegativeInt", "-2", 0),
+        ("NonPositiveInt", "1", 1),
+        ("NonPositiveInt", "0", 0),
+        ("StrictInt", "True", 1),
+        ("StrictInt", "3", 0),
+        ("PositiveFloat", "0.0", 1),
+        ("PositiveFloat", "0.5", 0),
+        ("NonNegativeFloat", "-0.1", 1),
+        ("NonNegativeFloat", "0", 0),
+        ("NegativeFloat", "0.0", 1),
+        ("NonPositiveFloat", "0.1", 1),
+        ("FiniteFloat", "'bad'", 1),
+        ("StrictFloat", "True", 1),
+        ("StrictStr", "3", 1),
+        ("StrictStr", "'ok'", 0),
+        ("StrictBytes", "'ok'", 1),
+        ("StrictBool", "1", 1),
+        ("StrictBool", "False", 0),
+        ("PositiveInt | None", "None", 0),
+        ("PositiveInt | None", "0", 1),
+    ],
+)
+def test_constrained_and_strict_pydantic_scalar_returns(annotation: str, value: str, expected: int) -> None:
+    source = (
+        "from pydantic import (\n"
+        "    BaseModel,\n"
+        "    FiniteFloat,\n"
+        "    NegativeFloat,\n"
+        "    NegativeInt,\n"
+        "    NonNegativeFloat,\n"
+        "    NonNegativeInt,\n"
+        "    NonPositiveFloat,\n"
+        "    NonPositiveInt,\n"
+        "    PositiveFloat,\n"
+        "    PositiveInt,\n"
+        "    StrictBool,\n"
+        "    StrictBytes,\n"
+        "    StrictFloat,\n"
+        "    StrictInt,\n"
+        "    StrictStr,\n"
+        "    field_validator,\n"
+        ")\n"
+        f"class Payload(BaseModel):\n    item: {annotation}\n"
+        "    @field_validator('item', mode='after')\n"
+        "    @classmethod\n"
+        f"    def replace(cls, value: object) -> object:\n        return {value}\n"
+    )
+    assert len(_check(source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("0", 1), ("3", 0)],
+)
+def test_base_settings_terminal_validator_return(value: str, expected: int) -> None:
+    source = (
+        "from pydantic import PositiveInt, field_validator\n"
+        "from pydantic_settings import BaseSettings\n"
+        "class Settings(BaseSettings):\n"
+        "    workers: PositiveInt\n"
+        "    @field_validator('workers', mode='after')\n"
+        "    @classmethod\n"
+        f"    def replace(cls, value: object) -> object:\n        return {value}\n"
+    )
+    assert len(_check(source)) == expected
