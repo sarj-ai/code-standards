@@ -47,7 +47,7 @@ class NoFastapiOnEvent(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Decorators on proven FastAPI, APIRouter, Starlette, and Starlette Router values or their `.router` are checked.",
+            "Decorators (`on_event`) and `add_event_handler` calls on proven FastAPI, APIRouter, Starlette, and Starlette Router values or their `.router` are checked (positional or `event_type=` keyword).",
             "Factory-returned applications and dynamically selected event names are intentionally not inferred.",
         ),
         examples={
@@ -97,6 +97,20 @@ def _scope_diagnostics(
     findings: list[Diagnostic] = []
     for statement in statements:
         _update_app_names(statement, app_names, imports)
+        if isinstance(statement, ast.Expr) and _is_add_event_handler_call(statement.value, app_names):
+            findings.append(
+                Diagnostic(
+                    path=path,
+                    line=statement.value.lineno,
+                    col=statement.value.col_offset + 1,
+                    code="SARJ427",
+                    message=(
+                        "FastAPI/Starlette add_event_handler is deprecated. Put startup and shutdown work in an async "
+                        "lifespan context manager and pass it to the application constructor."
+                    ),
+                )
+            )
+            continue
         if not isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         findings.extend(
@@ -176,10 +190,23 @@ def _is_on_event_decorator(node: ast.expr, app_names: AbstractSet[str]) -> bool:
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "on_event"
         and _is_proven_receiver(node.func.value, app_names)
-        and len(node.args) == 1
-        and isinstance(node.args[0], ast.Constant)
-        and node.args[0].value in _EVENT_NAMES
+        and _event_type_arg(node) in _EVENT_NAMES
     )
+
+
+def _is_add_event_handler_call(node: ast.expr, app_names: AbstractSet[str]) -> bool:
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "add_event_handler"
+        and _is_proven_receiver(node.func.value, app_names)
+        and _event_type_arg(node) in _EVENT_NAMES
+    )
+
+
+def _event_type_arg(call: ast.Call) -> str | None:
+    arg = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "event_type"), None)
+    return arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else None
 
 
 def _is_proven_receiver(node: ast.expr, app_names: AbstractSet[str]) -> bool:

@@ -28,6 +28,18 @@ def _check(source: str, path: Path = _PATH) -> list[int]:
         pytest.param("raise HTTPException(status_code=400, detail='Ticket %s closed' % ticket_id)\n", id="percent"),
         pytest.param("raise HTTPException(status_code=400, detail='Ticket ' + ticket_id)\n", id="concatenation"),
         pytest.param(
+            "raise HTTPException(status_code=400, detail='Ticket ' + ticket_id + code)\n",
+            id="multi-term-concatenation",
+        ),
+        pytest.param(
+            "raise HTTPException(status_code=400, detail='Ticket is closed' if closed else ErrorCode.LOCKED)\n",
+            id="conditional-prose-body",
+        ),
+        pytest.param(
+            "raise HTTPException(status_code=400, detail=ErrorCode.LOCKED if locked else 'Ticket is closed')\n",
+            id="conditional-prose-orelse",
+        ),
+        pytest.param(
             "raise HTTPException(status_code=400, detail=f'{Code.CLOSED}; try again')\n", id="code-plus-prose"
         ),
         pytest.param(
@@ -55,6 +67,14 @@ def test_reports(source: str) -> None:
         ),
         pytest.param("raise HTTPException(status_code=400, detail='ticket_%s' % kind)\n", id="percent-code"),
         pytest.param("raise HTTPException(status_code=400, detail=prefix + code)\n", id="concatenated-names"),
+        pytest.param(
+            "raise HTTPException(status_code=400, detail='ticket_' + kind + '_closed')\n",
+            id="multi-term-concat-code",
+        ),
+        pytest.param(
+            "raise HTTPException(status_code=400, detail='ticket_closed' if closed else 'ticket_locked')\n",
+            id="conditional-literal-codes",
+        ),
         pytest.param("raise HTTPException(status_code=400, detail={'code': 'ticket_closed'})\n", id="structured"),
         pytest.param("raise HTTPException(status_code=400, detail=build_detail())\n", id="call"),
         pytest.param("raise HTTPException(status_code=409, detail='ticket_closed')\n", id="snake-case-code"),

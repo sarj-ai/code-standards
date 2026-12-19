@@ -23,11 +23,19 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
     assert len(NoFastapiOnEvent().check(Path(example.focus_path), example.focus_source)) == example.expected_count
 
 
-@pytest.mark.parametrize("event", ["startup", "shutdown"])
-def test_reports_fastapi_lifecycle_events(event: str) -> None:
-    findings = _check(
-        f'from fastapi import FastAPI\napp = FastAPI()\n\n@app.on_event("{event}")\nasync def hook() -> None:\n    pass\n'
-    )
+@pytest.mark.parametrize(
+    "source",
+    [
+        'from fastapi import FastAPI\napp = FastAPI()\n\n@app.on_event("startup")\nasync def hook() -> None:\n    pass\n',
+        'from fastapi import FastAPI\napp = FastAPI()\n\n@app.on_event("shutdown")\nasync def hook() -> None:\n    pass\n',
+        'from fastapi import FastAPI\napp = FastAPI()\n\n@app.on_event(event_type="startup")\nasync def hook() -> None:\n    pass\n',
+        'from fastapi import FastAPI\napp = FastAPI()\n\napp.add_event_handler("startup", start)\n',
+        'from fastapi import FastAPI\napp = FastAPI()\n\napp.add_event_handler(event_type="shutdown", func=stop)\n',
+    ],
+    ids=["startup", "shutdown", "keyword-on-event", "add-event-handler-pos", "add-event-handler-kw"],
+)
+def test_reports_fastapi_lifecycle_events(source: str) -> None:
+    findings = _check(source)
     assert len(findings) == 1
     assert findings[0].code == "SARJ427"
     assert findings[0].line == 4
