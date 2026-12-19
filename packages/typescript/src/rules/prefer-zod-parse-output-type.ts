@@ -68,11 +68,15 @@ interface Eligible {
   readonly schemaSymbol: number;
 }
 
-type ZodParseMethod = "parse" | "safeParse";
+type ZodParseMethod = "parse" | "parseAsync" | "safeParse" | "safeParseAsync" | "spa";
+
+const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject"]);
+const DIRECT_PARSE_METHODS: ReadonlySet<ZodParseMethod> = new Set(["parse", "parseAsync"]);
+const ZOD_PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 
-/** True only for a call chain rooted at `z.object()` or `z.strictObject()`. */
+/** True only for a call chain rooted at `z.object()`, `z.strictObject()`, or `z.looseObject()`. */
 function isLocalZodObjectSchema(node: Node, namespaces: ReadonlySet<string>): boolean {
   let current = node;
   while (current.type === "CallExpression") {
@@ -82,7 +86,7 @@ function isLocalZodObjectSchema(node: Node, namespaces: ReadonlySet<string>): bo
     if (name === null) return false;
     const calleeReceiver = unwrapExpression(callee.object);
     if (calleeReceiver.type === "Identifier") {
-      return namespaces.has(calleeReceiver.name) && (name === "object" || name === "strictObject");
+      return namespaces.has(calleeReceiver.name) && OBJECT_FACTORIES.has(name);
     }
     current = calleeReceiver;
   }
@@ -101,8 +105,8 @@ function zodParseCall(node: ESTree.CallExpression): ZodParseCall | null {
   const calleeReceiver = unwrapExpression(callee.object);
   if (calleeReceiver.type !== "Identifier") return null;
   const method = getPropertyName(callee);
-  if (method !== "parse" && method !== "safeParse") return null;
-  return { call: node, method, schema: calleeReceiver as ESTree.IdentifierReference };
+  if (method === null || !ZOD_PARSE_METHODS.has(method)) return null;
+  return { call: node, method: method as ZodParseMethod, schema: calleeReceiver as ESTree.IdentifierReference };
 }
 
 function returnedOutputCandidate(parsed: ZodParseCall, output: Node): ParsedReturnCandidate | null {
@@ -124,15 +128,28 @@ function returnedOutputCandidate(parsed: ZodParseCall, output: Node): ParsedRetu
 
 function directParseReturnCandidate(node: ESTree.CallExpression): ParsedReturnCandidate | null {
   const parsed = zodParseCall(node);
-  return parsed?.method === "parse" ? returnedOutputCandidate(parsed, node) : null;
+  if (parsed === null || !DIRECT_PARSE_METHODS.has(parsed.method)) return null;
+  if (parsed.method === "parse") return returnedOutputCandidate(parsed, node);
+  const parent = parentOf(node);
+  return parent?.type === "AwaitExpression" && parent.argument === node
+    ? returnedOutputCandidate(parsed, parent)
+    : null;
 }
 
 function localParseReturnCandidates(node: ESTree.VariableDeclarator, sourceCode: SourceCode): readonly ParsedReturnCandidate[] {
   const declaration = parentOf(node);
-  if (node.id.type !== "Identifier" || node.init?.type !== "CallExpression" || declaration?.type !== "VariableDeclaration" ||
+  if (node.id.type !== "Identifier" || node.init === null || declaration?.type !== "VariableDeclaration" ||
     declaration.kind !== "const") return [];
-  const parsed = zodParseCall(node.init);
-  if (parsed === null || enclosingFunction(node.init) === null) return [];
+  const init = unwrapExpression(node.init);
+  const callNode = init.type === "AwaitExpression" ? unwrapExpression(init.argument) : init;
+  if (callNode.type !== "CallExpression") return [];
+  const parsed = zodParseCall(callNode);
+  const needsAwait =
+    parsed !== null &&
+    (parsed.method === "parseAsync" || parsed.method === "safeParseAsync" || parsed.method === "spa");
+  if (parsed === null || enclosingFunction(callNode) === null || (needsAwait && init.type !== "AwaitExpression")) {
+    return [];
+  }
   const variable = sourceCode.getDeclaredVariables(node)[0];
   if (variable === undefined) return [];
   const candidates: ParsedReturnCandidate[] = [];
@@ -144,9 +161,9 @@ function localParseReturnCandidates(node: ESTree.VariableDeclarator, sourceCode:
   return candidates;
 }
 
-/** The parsed value a reference to the result reads: the binding for `parse`, `.data` for `safeParse`. */
+/** The parsed value a reference to the result reads: the binding for `parse`/`parseAsync`, `.data` for safe parses. */
 function parsedOutput(parsed: ZodParseCall, identifier: Node): Node | null {
-  if (parsed.method === "parse") return identifier;
+  if (DIRECT_PARSE_METHODS.has(parsed.method)) return identifier;
   const parent = parentOf(identifier);
   return parent?.type === "MemberExpression" && parent.object === identifier && getPropertyName(parent) === "data"
     ? parent

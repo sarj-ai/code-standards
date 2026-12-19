@@ -22,6 +22,13 @@ const ZOD_PARSE_METHODS: ReadonlySet<string> = new Set([
   "safeParse",
   "parseAsync",
   "safeParseAsync",
+  "spa",
+]);
+const STANDALONE_ZOD_PARSE_FUNCTIONS: ReadonlySet<string> = new Set([
+  "parse",
+  "safeParse",
+  "parseAsync",
+  "safeParseAsync",
 ]);
 const FORM_VALUE_METHODS: ReadonlySet<string> = new Set(["get", "getAll"]);
 const COERCION_FUNCTIONS: ReadonlySet<string> = new Set(["Number", "String", "Boolean"]);
@@ -101,6 +108,7 @@ export default defineRule({
   },
   createOnce(context) {
     let zodBindings = new Set<TsVariable>();
+    let zodParseBindings = new Map<TsVariable, string>();
 
     const resolvedBinding = (
       identifier: Identifier,
@@ -168,6 +176,10 @@ export default defineRule({
     const isZodParseCall = (node: Node): boolean => {
       if (node.type !== "CallExpression") return false;
       const callee = unwrapExpression(node.callee);
+      if (callee.type === "Identifier") {
+        const binding = resolvedBinding(callee);
+        return binding !== null && zodParseBindings.has(binding);
+      }
       if (callee.type !== "MemberExpression" || !ZOD_PARSE_METHODS.has(getPropertyName(callee) ?? "")) return false;
       const root = zodReceiverRoot(unwrapExpression(callee.object));
       if (root === null) return false;
@@ -281,6 +293,10 @@ export default defineRule({
       call: ESTree.CallExpression,
     ): string | null => {
       const callee = unwrapExpression(call.callee);
+      if (callee.type === "Identifier") {
+        const binding = resolvedBinding(callee);
+        return binding === null ? null : (zodParseBindings.get(binding) ?? null);
+      }
       return callee.type === "MemberExpression" ? getPropertyName(callee) : null;
     };
 
@@ -422,6 +438,7 @@ export default defineRule({
       before() {
         if (isTestFile({ filename: context.filename, cwd: context.cwd })) return false;
         zodBindings = new Set<TsVariable>();
+        zodParseBindings = new Map<TsVariable, string>();
         return undefined;
       },
       ImportDeclaration(node: ESTree.ImportDeclaration): void {
@@ -435,6 +452,12 @@ export default defineRule({
           ) {
             const binding = resolvedBinding(specifier.local);
             if (binding !== null) zodBindings.add(binding);
+          } else if (specifier.type === "ImportSpecifier") {
+            const imported = importSpecifierName(specifier);
+            if (STANDALONE_ZOD_PARSE_FUNCTIONS.has(imported)) {
+              const binding = resolvedBinding(specifier.local);
+              if (binding !== null) zodParseBindings.set(binding, imported);
+            }
           }
         }
       },
