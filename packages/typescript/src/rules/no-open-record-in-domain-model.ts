@@ -57,6 +57,65 @@ function isUnknownRecordTypeGuard(node: FunctionLikeContract): boolean {
   return false;
 }
 
+function isUnknownRecordNarrower(node: FunctionLikeContract): boolean {
+  const [param, extra] = node.params;
+  if (param === undefined || extra !== undefined) return false;
+  const target = param.type === "AssignmentPattern" ? param.left : param;
+  if (target.type !== "Identifier" || target.typeAnnotation?.typeAnnotation.type !== "TSUnknownKeyword") {
+    return false;
+  }
+  const returnAnnotation = node.returnType?.typeAnnotation;
+  if (returnAnnotation?.type !== "TSUnionType" || returnAnnotation.types.length < 2) {
+    return false;
+  }
+  let hasOpenUnknownBag = false;
+  let hasNullishBranch = false;
+  for (const branch of returnAnnotation.types) {
+    if (branch.type === "TSNullKeyword" || branch.type === "TSUndefinedKeyword") {
+      hasNullishBranch = true;
+    } else if (!hasOpenUnknownBag && isReadonlyWrappedUnknownRecord(branch)) {
+      hasOpenUnknownBag = true;
+    } else {
+      return false;
+    }
+  }
+  return hasOpenUnknownBag && hasNullishBranch;
+}
+
+function isReadonlyWrappedUnknownRecord(typeNode: ESTree.TSType | undefined): boolean {
+  if (typeNode === undefined) return false;
+  if (isOpenUnknownBagNode(typeNode)) return true;
+  if (
+    typeNode.type === "TSTypeReference" &&
+    typeNode.typeName.type === "Identifier" &&
+    typeNode.typeName.name === "Readonly"
+  ) {
+    const [only, extra] = typeNode.typeArguments?.params ?? [];
+    return only !== undefined && extra === undefined && isOpenUnknownBagNode(only);
+  }
+  return false;
+}
+
+function isOpenUnknownBagNode(node: Node): boolean {
+  if (node.type === "TSTypeReference") {
+    if (node.typeName.type !== "Identifier" || node.typeName.name !== "Record") return false;
+    const params = node.typeArguments?.params;
+    return params?.length === 2 && params[0]?.type === "TSStringKeyword" && params[1]?.type === "TSUnknownKeyword";
+  }
+  if (node.type === "TSTypeLiteral") {
+    return (
+      node.members.length > 0 &&
+      node.members.every(
+        (m) =>
+          m.type === "TSIndexSignature" &&
+          m.parameters[0]?.typeAnnotation?.typeAnnotation.type === "TSStringKeyword" &&
+          m.typeAnnotation?.typeAnnotation.type === "TSUnknownKeyword",
+      )
+    );
+  }
+  return false;
+}
+
 function isReadonlyWrappedOpenBag(typeNode: ESTree.TSType | undefined): boolean {
   if (typeNode === undefined) return false;
   if (isOpenBagNode(typeNode)) return true;
@@ -126,7 +185,12 @@ export default defineRule({
           reportIn(target.typeAnnotation);
         }
       }
-      if (node.returnType !== null && node.returnType !== undefined && !isUnknownRecordTypeGuard(node)) {
+      if (
+        node.returnType !== null &&
+        node.returnType !== undefined &&
+        !isUnknownRecordTypeGuard(node) &&
+        !isUnknownRecordNarrower(node)
+      ) {
         reportIn(node.returnType);
       }
     }
