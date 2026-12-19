@@ -47,7 +47,7 @@ class PreferNominalMappingKeys(Rule):
     id = "prefer-nominal-mapping-keys"
     code = "SARJ568"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare record shapes or nominal keys at primitive-keyed mapping boundaries.",
         rationale="A primitive mapping erases both fixed record keys and the domain identity of dynamic keys.",
         remediation="Use a TypedDict or validated model for a fixed record; for a dynamic domain mapping use a nominal NewType identifier or enum key. Preserve intentionally open transport and algorithm contracts with a reasoned local exception.",
@@ -106,7 +106,7 @@ class PreferNominalMappingKeys(Rule):
                     self.code,
                     "This primitive-keyed mapping hides a record shape or key domain; use a TypedDict for fixed fields "
                     "or nominal identifier/enum keys for a dynamic domain mapping.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     subject=DiagnosticSubject.RETURN if returned else None,
                 )
             )
