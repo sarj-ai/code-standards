@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "9e042d104ae107e332ae5b3ef682fc61d599c57fb4252327e6e848ecf9d46f8a",
+  "catalogSha256": "b638889709553dc586ffe455929286a495caebe8f48b94a5a5283dbc60bfb24f",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -34396,7 +34396,12 @@
               "source": "import pytest\nfrom abc import ABC, abstractmethod\n\n\nclass Store(ABC):\n    @abstractmethod\n    def read(self) -> int: ...\n\n\nclass SqlStore(Store):\n    def read(self) -> int:\n        return 1\n\n\nclass Router:\n    def __init__(self, store: Store) -> None:\n        self.store = store\n\n\n@pytest.fixture\ndef router(store: SqlStore) -> Router:\n    return Router(store=store)\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "tests/conftest.py",
+              "source": "import pytest\nfrom abc import ABC, abstractmethod\n\n\nclass Store(ABC):\n    @abstractmethod\n    def read(self) -> int: ...\n\n\nclass SqlStore(Store):\n    def read(self) -> int:\n        return 1\n\n\nclass Router:\n    def __init__(self, store: Store) -> None:\n        self.store = store\n\n\n@pytest.fixture\ndef router(store: Store) -> Router:\n    return Router(store=store)\n"
+            }
+          ],
           "focusPath": "tests/conftest.py",
           "id": "concrete-injected-collaborator",
           "outcome": "reject",

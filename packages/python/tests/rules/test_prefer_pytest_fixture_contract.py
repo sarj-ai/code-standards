@@ -6,16 +6,27 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
+from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.prefer_pytest_fixture_contract import PreferPytestFixtureContract
 
 
+_RULE_ID = PreferPytestFixtureContract.id
 _CLASSES = "import pytest\nfrom abc import ABC, abstractmethod\nclass Store(ABC):\n    @abstractmethod\n    def read(self) -> int: ...\nclass SqlStore(Store):\n    def read(self) -> int: return 1\n    def explain(self) -> str: return 'query plan'\n"
+_PROJECT_CONTRACT_SOURCES = {
+    "app/__init__.py": "",
+    "app/contracts.py": "from abc import ABC, abstractmethod\nclass Store(ABC):\n    @abstractmethod\n    def read(self) -> int: ...\n",
+    "app/adapters.py": "from app.contracts import Store\nclass SqlStore(Store):\n    def read(self) -> int: return 1\n",
+    "app/other.py": "class Store:\n    def read(self) -> int: return 0\n",
+}
 
 
 if TYPE_CHECKING:
-    from sarj_python_lint.rule_base import ProjectRule, Rule
+    from collections.abc import Mapping
+
+    from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
 
 
 @pytest.fixture
@@ -555,3 +566,317 @@ def test_external_class_collection_hook_does_not_prove_fixture_injection(rule: R
         "TestRead.pytest_generate_tests = staticmethod(generate)\n"
     )
     assert rule.check(Path("tests/test_store.py"), source) == []
+
+
+def _check_project_findings(
+    rule: ProjectRule, tmp_path: Path, test_source: str, *, extra_sources: Mapping[str, str] | None = None
+) -> list[Diagnostic]:
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'fixture-contract-autofix'\nversion = '0.0.0'\n", encoding="utf-8"
+    )
+    sources = {**_PROJECT_CONTRACT_SOURCES, **(extra_sources or {}), "tests/test_store.py": test_source}
+    paths: list[Path] = []
+    for relative, content in sources.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        paths.append(path)
+    rule.prepare(ProjectIndexSet.build(paths, {tmp_path / name: content for name, content in sources.items()}))
+    return rule.check(tmp_path / "tests/test_store.py", test_source)
+
+
+def test_autofix_public_example_is_exact_and_idempotent() -> None:
+    documentation = PreferPytestFixtureContract.documentation
+    assert documentation is not None
+    example = documentation.examples["concrete-injected-collaborator"]
+    path = Path(example.focus_path)
+    fixed = fix_source(path, example.focus_source, rule_ids=[_RULE_ID])
+    assert fixed == example.fixed_files[example.focus_path]
+    assert PreferPytestFixtureContract().check(path, fixed) == []
+    assert fix_source(path, fixed, rule_ids=[_RULE_ID]) == fixed
+    assert fix_source(path, example.focus_source, rule_ids=[]) == example.focus_source
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        pytest.param(
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            "def test_read(store: Store) -> None:\n    assert store.read() == 1\n",
+            id="top-level-test",
+        ),
+        pytest.param(
+            "async def test_read(*, store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            "async def test_read(*, store: Store) -> None:\n    assert store.read() == 1\n",
+            id="async-kwonly-test",
+        ),
+        pytest.param(
+            "@pytest.fixture\ndef result(store: SqlStore) -> int:\n    return store.read()\n",
+            "@pytest.fixture\ndef result(store: Store) -> int:\n    return store.read()\n",
+            id="fixture-parameter",
+        ),
+        pytest.param(
+            "class TestRead:\n    def test_read(self, store: SqlStore) -> None:\n        assert store.read() == 1\n",
+            "class TestRead:\n    def test_read(self, store: Store) -> None:\n        assert store.read() == 1\n",
+            id="test-class-method",
+        ),
+        pytest.param(
+            "def test_both(first: SqlStore, second: SqlStore) -> None:\n    assert first.read() + second.read() == 2\n",
+            "def test_both(first: Store, second: Store) -> None:\n    assert first.read() + second.read() == 2\n",
+            id="multiple-parameters-same-line",
+        ),
+        pytest.param(
+            "def test_café(café: SqlStore) -> None:\n    assert café.read() == 1\n",
+            "def test_café(café: Store) -> None:\n    assert café.read() == 1\n",
+            id="utf8-non-ascii-prefix",
+        ),
+        pytest.param(
+            "def test_read(\n    store: SqlStore,\n    count: int,  # unrelated comment\n) -> None:\n    assert store.read() == count\n",
+            "def test_read(\n    store: Store,\n    count: int,  # unrelated comment\n) -> None:\n    assert store.read() == count\n",
+            id="multiline-signature-unrelated-comment",
+        ),
+    ],
+)
+def test_autofix_rewrites_safe_injected_parameters(before: str, after: str) -> None:
+    path = Path("tests/test_store.py")
+    source = _CLASSES + before
+    expected = _CLASSES + after
+    fixed = fix_source(path, source, rule_ids=[_RULE_ID])
+    assert fixed == expected
+    assert PreferPytestFixtureContract().check(path, fixed) == []
+    assert fix_source(path, fixed, rule_ids=[_RULE_ID]) == fixed
+
+
+def test_autofix_preserves_crlf_and_unrelated_unicode_separators() -> None:
+    path = Path("tests/test_store.py")
+    crlf_source = (_CLASSES + "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n").replace(
+        "\n", "\r\n"
+    )
+    crlf_fixed = fix_source(path, crlf_source, rule_ids=[_RULE_ID])
+    assert crlf_fixed == crlf_source.replace("store: SqlStore", "store: Store")
+    assert fix_source(path, crlf_fixed, rule_ids=[_RULE_ID]) == crlf_fixed
+
+    sep_source = (
+        'TEXT = "before\u2028after"\n'
+        + _CLASSES
+        + "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n"
+    )
+    findings = PreferPytestFixtureContract().check(path, sep_source)
+    [finding] = findings
+    sep_fixed = apply_fixes(sep_source, finding.fixes)
+    assert sep_fixed == sep_source.replace("store: SqlStore", "store: Store")
+    assert 'TEXT = "before\u2028after"\n' in sep_fixed
+
+
+def test_autofix_skips_fixture_return_warning_and_fixes_only_injected_parameter() -> None:
+    path = Path("tests/test_store.py")
+    return_only = _CLASSES + "@pytest.fixture\ndef store() -> SqlStore:\n    return SqlStore()\n"
+    [warning_only] = PreferPytestFixtureContract().check(path, return_only)
+    assert warning_only.severity is Severity.WARNING
+    assert warning_only.fixes == ()
+    assert fix_source(path, return_only, rule_ids=[_RULE_ID]) == return_only
+
+    combined = return_only + "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n"
+    fixed = fix_source(path, combined, rule_ids=[_RULE_ID])
+    assert fixed == return_only + "def test_read(store: Store) -> None:\n    assert store.read() == 1\n"
+    assert fix_source(path, fixed, rule_ids=[_RULE_ID]) == fixed
+
+
+@pytest.mark.parametrize(
+    ("test_source", "expected_source"),
+    [
+        pytest.param(
+            "import pytest\nfrom app.contracts import Store\nfrom app.adapters import SqlStore\n"
+            "@pytest.fixture\ndef store() -> SqlStore:\n    return SqlStore()\n"
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            "import pytest\nfrom app.contracts import Store\nfrom app.adapters import SqlStore\n"
+            "@pytest.fixture\ndef store() -> SqlStore:\n    return SqlStore()\n"
+            "def test_read(store: Store) -> None:\n    assert store.read() == 1\n",
+            id="runtime-import-with-retained-concrete-import",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nfrom typing import TYPE_CHECKING\n"
+            "from app.adapters import SqlStore\n"
+            "if TYPE_CHECKING:\n    from app.contracts import Store\n"
+            "def make_store() -> SqlStore:\n    return SqlStore()\n"
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            "from __future__ import annotations\nfrom typing import TYPE_CHECKING\n"
+            "from app.adapters import SqlStore\n"
+            "if TYPE_CHECKING:\n    from app.contracts import Store\n"
+            "def make_store() -> SqlStore:\n    return SqlStore()\n"
+            "def test_read(store: Store) -> None:\n    assert store.read() == 1\n",
+            id="type-checking-import-with-future-annotations",
+        ),
+        pytest.param(
+            "import app.adapters as adapters\nfrom app.contracts import Store\n"
+            "def make_store() -> adapters.SqlStore:\n    return adapters.SqlStore()\n"
+            "def test_read(store: adapters.SqlStore) -> None:\n    assert store.read() == 1\n",
+            "import app.adapters as adapters\nfrom app.contracts import Store\n"
+            "def make_store() -> adapters.SqlStore:\n    return adapters.SqlStore()\n"
+            "def test_read(store: Store) -> None:\n    assert store.read() == 1\n",
+            id="attribute-annotation-with-retained-module-import",
+        ),
+    ],
+)
+def test_autofix_rewrites_imported_contracts_when_safe(
+    rule: ProjectRule, tmp_path: Path, test_source: str, expected_source: str
+) -> None:
+    findings = _check_project_findings(rule, tmp_path, test_source)
+    error_findings = [finding for finding in findings if finding.severity is Severity.ERROR]
+    assert len(error_findings) == 1
+    assert error_findings[0].fixes
+    assert apply_fixes(test_source, error_findings[0].fixes) == expected_source
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    [
+        pytest.param(
+            'def test_read(store: "SqlStore") -> None:\n    assert store.read() == 1\n',
+            id="string-annotation",
+        ),
+        pytest.param(
+            "def test_read(\n    store: SqlStore,  # keep concrete\n) -> None:\n    assert store.read() == 1\n",
+            id="comment-on-parameter-line",
+        ),
+        pytest.param(
+            "def test_read(store: SqlStore) -> None:  # type: ignore[arg-type]\n    assert store.read() == 1\n",
+            id="comment-on-signature-line",
+        ),
+        pytest.param(
+            "def test_read(Store: int, store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            id="shadowed-by-parameter",
+        ),
+        pytest.param(
+            "def test_read(store: SqlStore) -> None:\n    Store = 1\n    assert store.read() == 1\n",
+            id="shadowed-by-local",
+        ),
+        pytest.param(
+            "class TestRead:\n    Store = int\n    def test_read(self, store: SqlStore) -> None:\n        assert store.read() == 1\n",
+            id="shadowed-by-enclosing-class",
+        ),
+        pytest.param(
+            "class TestRead[Store]:\n    def test_read(self, store: SqlStore) -> None:\n        assert store.read() == 1\n",
+            id="shadowed-by-class-type-param",
+        ),
+        pytest.param(
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\nHINTS = test_read.__annotations__\n",
+            id="annotations-attribute-inspection",
+        ),
+        pytest.param(
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\nHINTS = getattr(test_read, '__annotations__')\n",
+            id="annotations-getattr-inspection",
+        ),
+        pytest.param(
+            "from typing import get_type_hints\ndef test_read(store: SqlStore) -> None:\n    assert store.read() == 1\nHINTS = get_type_hints(test_read)\n",
+            id="get-type-hints-inspection",
+        ),
+        pytest.param(
+            "from typing import get_type_hints as resolve_hints\ndef test_read(store: SqlStore) -> None:\n    assert store.read() == 1\nHINTS = resolve_hints(test_read)\n",
+            id="aliased-get-type-hints-inspection",
+        ),
+        pytest.param(
+            "import inspect\ndef test_read(store: SqlStore) -> None:\n    assert store.read() == 1\nSIG = inspect.signature(test_read)\n",
+            id="inspect-signature-inspection",
+        ),
+        pytest.param(
+            "from app.extra import *\ndef test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            id="wildcard-import",
+        ),
+    ],
+)
+def test_autofix_bails_out_on_local_safety_guards(consumer: str) -> None:
+    path = Path("tests/test_store.py")
+    source = _CLASSES + consumer
+    findings = PreferPytestFixtureContract().check(path, source)
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.ERROR
+    assert findings[0].fixes == ()
+    assert fix_source(path, source, rule_ids=[_RULE_ID]) == source
+
+
+@pytest.mark.parametrize(
+    "test_source",
+    [
+        pytest.param(
+            "from app.adapters import SqlStore\n"
+            "def make_store() -> SqlStore:\n    return SqlStore()\n"
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            id="contract-not-bound-in-module",
+        ),
+        pytest.param(
+            "from app.adapters import SqlStore\nfrom app.other import Store\n"
+            "def make_store() -> SqlStore:\n    return SqlStore()\n"
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            id="contract-name-resolves-to-different-class",
+        ),
+        pytest.param(
+            "from app.adapters import SqlStore\n"
+            "def make_store() -> SqlStore:\n    return SqlStore()\n"
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n"
+            "from app.contracts import Store\n",
+            id="runtime-import-after-function-without-future",
+        ),
+        pytest.param(
+            "from typing import TYPE_CHECKING\nfrom app.adapters import SqlStore\n"
+            "if TYPE_CHECKING:\n    from app.contracts import Store\n"
+            "def make_store() -> SqlStore:\n    return SqlStore()\n"
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            id="type-checking-import-without-future-annotations",
+        ),
+        pytest.param(
+            "from __future__ import annotations\nTYPE_CHECKING = True\nfrom app.adapters import SqlStore\n"
+            "if TYPE_CHECKING:\n    from app.contracts import Store\n"
+            "def make_store() -> SqlStore:\n    return SqlStore()\n"
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            id="fake-type-checking-guard",
+        ),
+        pytest.param(
+            "from app.contracts import Store\nfrom app.adapters import SqlStore\n"
+            "def test_read(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            id="single-use-imported-concrete-class-would-become-unused",
+        ),
+        pytest.param(
+            "from app.contracts import Store\nfrom app.adapters import SqlStore\n"
+            "def test_one(store: SqlStore) -> None:\n    assert store.read() == 1\n"
+            "def test_two(store: SqlStore) -> None:\n    assert store.read() == 1\n",
+            id="two-findings-would-leave-concrete-import-unused",
+        ),
+        pytest.param(
+            "import app.adapters as adapters\nfrom app.contracts import Store\n"
+            "def test_read(store: adapters.SqlStore) -> None:\n    assert store.read() == 1\n",
+            id="attribute-annotation-would-leave-module-import-unused",
+        ),
+        pytest.param(
+            "import app.adapters as adapters\nfrom app.contracts import Store\n"
+            "def make_store() -> adapters.SqlStore:\n    return adapters.SqlStore()\n"
+            "def test_read(\n    store: (\n        adapters\n        .SqlStore\n    ),\n) -> None:\n    assert store.read() == 1\n",
+            id="multiline-attribute-annotation",
+        ),
+    ],
+)
+def test_autofix_bails_out_on_import_and_resolution_guards(rule: ProjectRule, tmp_path: Path, test_source: str) -> None:
+    findings = _check_project_findings(rule, tmp_path, test_source)
+    error_findings = [finding for finding in findings if finding.severity is Severity.ERROR]
+    assert error_findings
+    assert all(finding.fixes == () for finding in error_findings)
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    [
+        pytest.param(
+            "def test_read(store: SqlStore) -> None:  # sarj-noqa: SARJ550 -- reviewed\n    assert store.read() == 1\n",
+            id="suppressed-on-function-line",
+        ),
+        pytest.param(
+            "def test_read(\n    store: SqlStore,  # sarj-noqa: SARJ550 -- reviewed\n) -> None:\n    assert store.read() == 1\n",
+            id="suppressed-on-parameter-line",
+        ),
+    ],
+)
+def test_autofix_respects_suppressions(consumer: str) -> None:
+    path = Path("tests/test_store.py")
+    source = _CLASSES + consumer
+    assert PreferPytestFixtureContract().check(path, source) == []
+    assert fix_source(path, source, rule_ids=[_RULE_ID]) == source
