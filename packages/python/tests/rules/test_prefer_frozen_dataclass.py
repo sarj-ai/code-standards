@@ -144,3 +144,47 @@ def test_autofix_skips_modules_with_undeclared_attribute_writes(module: Path) ->
     (finding,) = analyze([_RULE], [module])
     assert finding.fixes == ()
     assert fix_source(module, source, rule_ids=[_RULE]) == source
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            (
+                "from dataclasses import dataclass\nfrom typing import final\n"
+                "@final\n@dataclass\nclass _Record:\n    amount: int\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from dataclasses import dataclass\nfrom typing import final\n"
+                "@dataclass(slots=True)\n@final\nclass _Record:\n    amount: int\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from dataclasses import dataclass\nfrom typing import final\n"
+                "@final\n@dataclass(frozen=True)\nclass _Record:\n    amount: int\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from dataclasses import dataclass\nfrom typing import Generic, TypeVar\n"
+                "T = TypeVar('T')\n@dataclass\nclass _Box(Generic[T]):\n    item: T\n"
+            ),
+            1,
+        ),
+        (
+            "from dataclasses import dataclass\n@dataclass\nclass _Record(object):\n    amount: int\n",
+            1,
+        ),
+    ],
+)
+def test_final_decorator_and_neutral_bases(module: Path, source: str, expected: int) -> None:
+    module.write_text(source, encoding="utf-8")
+    findings = analyze([_RULE], [module])
+    assert len(findings) == expected
+    assert all(finding.fixes == () for finding in findings)

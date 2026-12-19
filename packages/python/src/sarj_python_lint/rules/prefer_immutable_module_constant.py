@@ -288,8 +288,71 @@ def _mutable_literal_kind(value: ast.expr, *, shadowed_builtins: AbstractSet[str
             and not any(isinstance(argument, ast.Starred) for argument in args)
         ):
             return None if _empty_literal(args[0]) else "dict"
+        case ast.BinOp():
+            return _mutable_binop_kind(value, shadowed_builtins=shadowed_builtins)
         case _:
             return None
+
+
+def _mutable_binop_kind(node: ast.BinOp, *, shadowed_builtins: AbstractSet[str]) -> str | None:
+    match node.op:
+        case ast.BitOr():
+            return _same_kind_binop(node.left, node.right, allowed={"dict", "set"}, shadowed_builtins=shadowed_builtins)
+        case ast.BitAnd() | ast.Sub() | ast.BitXor():
+            return _same_kind_binop(node.left, node.right, allowed={"set"}, shadowed_builtins=shadowed_builtins)
+        case ast.Add():
+            return _same_kind_binop(node.left, node.right, allowed={"list"}, shadowed_builtins=shadowed_builtins)
+        case ast.Mult():
+            return _list_repeat_kind(node.left, node.right, shadowed_builtins=shadowed_builtins)
+        case _:
+            return None
+
+
+def _same_kind_binop(
+    left: ast.expr,
+    right: ast.expr,
+    *,
+    allowed: AbstractSet[str],
+    shadowed_builtins: AbstractSet[str],
+) -> str | None:
+    left_kind = _container_operand_kind(left, shadowed_builtins=shadowed_builtins)
+    right_kind = _container_operand_kind(right, shadowed_builtins=shadowed_builtins)
+    if (
+        left_kind is None
+        or left_kind != right_kind
+        or left_kind not in allowed
+        or (_empty_literal(left) and _empty_literal(right))
+    ):
+        return None
+    return left_kind
+
+
+def _container_operand_kind(value: ast.expr, *, shadowed_builtins: AbstractSet[str]) -> str | None:
+    if (kind := _mutable_literal_kind(value, shadowed_builtins=shadowed_builtins)) is not None:
+        return kind
+    match value:
+        case ast.List(elts=[]):
+            return "list"
+        case ast.Dict(keys=[]):
+            return "dict"
+        case ast.Call(func=ast.Name(id=kind), args=[], keywords=[]) if (
+            kind in {"set", "dict", "list"} and kind not in shadowed_builtins
+        ):
+            return kind
+        case _:
+            return None
+
+
+def _list_repeat_kind(left: ast.expr, right: ast.expr, *, shadowed_builtins: AbstractSet[str]) -> str | None:
+    if (
+        _mutable_literal_kind(left, shadowed_builtins=shadowed_builtins) == "list" and _positive_int_literal(right)
+    ) or (_mutable_literal_kind(right, shadowed_builtins=shadowed_builtins) == "list" and _positive_int_literal(left)):
+        return "list"
+    return None
+
+
+def _positive_int_literal(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and type(node.value) is int and node.value > 0
 
 
 def _empty_literal(value: ast.expr) -> bool:
