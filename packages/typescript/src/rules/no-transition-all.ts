@@ -2,9 +2,10 @@
  * @fileoverview no-transition-all — Avoid transition-all in Tailwind classes; transition specific properties instead.
  */
 
-import { defineRule, type ESTree } from "../types.js";
+import { defineRule, type ESTree, type Node } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { staticPropertyKey } from "../utils/tailwind.js";
 import {
   classTokens,
   collectClassFragments,
@@ -20,7 +21,16 @@ const TRANSITION_ARBITRARY_PREFIX = "transition-[";
 const ARBITRARY_TRANSITION_PREFIX = "[transition:";
 const ARBITRARY_TRANSITION_PROPERTY_PREFIX = "[transition-property:";
 const ARBITRARY_TRANSITION_ALL_RE = /(?:^|[,_\s])all(?=$|[,_\s])/iu;
+const INLINE_TRANSITION_ALL_RE = /(?:^|[,\s])all(?=$|[,\s])/iu;
 const BRACKET_ITEM_EDGE_RE = /^[\s_]+|[\s_]+$/gu;
+
+function staticStringValue(node: Node): string | null {
+  if (node.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? null;
+  }
+  return null;
+}
 
 function mayContainTransition(text: string): boolean {
   return (
@@ -114,6 +124,22 @@ export default defineRule({
       CallExpression(node: ESTree.CallExpression) {
         if (!isClassFnCall(node) || isNestedInsideClassContext(node)) return;
         for (const fragment of collectClassFragments(node)) inspectFragment(fragment);
+      },
+      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {
+        const key = staticPropertyKey(node.key, node.computed);
+        if (key !== "transition" && key !== "transitionProperty") return;
+        const value = staticStringValue(node.value);
+        if (value === null) return;
+        const matches =
+          key === "transitionProperty"
+            ? hasAllPropertyInList(value)
+            : INLINE_TRANSITION_ALL_RE.test(value);
+        if (!matches) return;
+        context.report({
+          node,
+          messageId: "noTransitionAll",
+          data: { utility: `${key}: ${value}` },
+        });
       },
     };
   },

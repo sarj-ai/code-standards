@@ -19,6 +19,9 @@ ruleTester({ lang: "tsx" }).run("no-transition-all", rule, {
     '<button className="transition-[color,box-shadow]" />',
     '<button className="[transition:opacity_200ms_ease]" />',
     '<button className="[transition:var(--all)_200ms]" />',
+    '<div style={{ transform: x, transition: "opacity 200ms ease" }} />',
+    '<div style={{ transitionProperty: "opacity, transform" }} />',
+    '<div style={{ transition: "var(--all) 200ms ease" }} />',
     '<div className="transition-all" className="transition-colors" />',
     '<div title="transition-all" />',
     'const chip = clsx({ "transition-all": false });',
@@ -111,6 +114,18 @@ ruleTester({ lang: "tsx" }).run("no-transition-all", rule, {
     {
       code: '<button className={"\\u0074ransition-all"} />',
       errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
+    },
+    {
+      code: '<div style={{ transform: x, transition: "all 200ms ease" }} />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition: all 200ms ease" } }],
+    },
+    {
+      code: '<div style={{ transitionProperty: "opacity, all" }} />',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transitionProperty: opacity, all" } }],
+    },
+    {
+      code: "const el = <div style={{ transition: `all 150ms` }} />;",
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition: all 150ms" } }],
     },
   ],
 });
