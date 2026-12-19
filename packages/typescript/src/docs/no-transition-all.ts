@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_TRANSITION_ALL_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Avoid transition-all in Tailwind classes; transition specific properties instead.",
   rationale:
     "transition-all animates layout and paint properties unintentionally whenever styles change, causing jank, frame drops, and surprising animations on resize or theme switches.",

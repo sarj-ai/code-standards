@@ -607,7 +607,7 @@
       "note": "Ban wildcard namespace imports from icon libraries to preserve tree-shaking."
     },
     "@sarj/no-browser-blocking-dialogs": {
-      "level": "warn",
+      "level": "error",
       "note": "Ban blocking window.alert/confirm/prompt dialogs in favor of accessible AlertDialog primitives."
     },
     "@sarj/no-react-fc": {
@@ -904,11 +904,11 @@
       "note": "Warn when a single className string grows overly long or dense outside design-system primitives."
     },
     "@sarj/no-magic-z-index": {
-      "level": "warn",
+      "level": "error",
       "note": "Disallow arbitrary z-index bracket utilities and high inline zIndex values outside overlays."
     },
     "@sarj/no-redundant-or-conflicting-tailwind": {
-      "level": "warn",
+      "level": "error",
       "note": "Disallow duplicate or mutually conflicting Tailwind utility classes on the same variant."
     },
     "@sarj/no-space-between-utilities": {
@@ -916,7 +916,7 @@
       "note": "Prefer flex/grid gap utilities over legacy space-x-* and space-y-* margin utilities."
     },
     "@sarj/no-static-inline-style": {
-      "level": "warn",
+      "level": "error",
       "note": "Disallow JSX style objects containing only static literal values."
     },
     "@sarj/no-tailwind-important": {
@@ -978,11 +978,11 @@
       "level": "error"
     },
     "@sarj/no-legacy-viewport-height-class": {
-      "level": "warn",
+      "level": "error",
       "note": "Prefer dynamic or small viewport height utilities (dvh/svh) over legacy h-screen/100vh."
     },
     "@sarj/no-transition-all": {
-      "level": "warn",
+      "level": "error",
       "note": "Avoid transition-all in Tailwind classes; transition specific properties instead."
     },
     "@sarj/no-outline-none-without-focus-visible": {

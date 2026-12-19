@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_BROWSER_BLOCKING_DIALOGS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Disallow blocking browser window.alert, window.confirm, and window.prompt dialogs.",
   rationale:
     "`alert`, `confirm`, and `prompt` synchronously block the browser main thread, ignore application styling and localization, and break accessible keyboard and screen-reader dialog flows.",
