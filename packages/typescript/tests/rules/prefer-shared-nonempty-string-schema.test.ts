@@ -16,5 +16,6 @@ ruleTester().run("prefer-shared-nonempty-string-schema", rule, {
     { name: "array element trim", code: "import { array, string } from 'zod/v4'; const S = array(string().trim().nonempty());", errors: [{ messageId: "shared" }] },
     { name: "chained array constructor", code: "import { z } from 'zod/v3'; const S = z.string().min(1).array();", errors: [{ messageId: "shared" }] },
     { name: "configured definitions", code: "import { z } from 'zod'; const S = z.object({ title: z.string().nonempty(), subject: z.string().trim().min(1) });", options: [{ schema: "RequiredTextSchema", trimmedSchema: "TrimmedTextSchema" }], errors: [{ messageId: "shared", data: { schema: "RequiredTextSchema" } }, { messageId: "shared", data: { schema: "TrimmedTextSchema" } }] },
+    { name: "safeExtend and collection elements (set, record, partialRecord)", code: "import { z } from 'zod'; const Base = z.object({ id: z.uuid() }); const Ext = Base.safeExtend({ label: z.string().min(1) }); const Tags = z.set(z.string().trim().min(1)); const Labels = z.record(z.string(), z.string().min(1)); const Partial = z.partialRecord(z.enum(['a', 'b']), z.string().min(1));", errors: [{ messageId: "shared" }, { messageId: "shared" }, { messageId: "shared" }, { messageId: "shared" }] },
   ],
 });

@@ -112,6 +112,11 @@ RULE_TESTER.run("prefer-module-level-refined-schema", rule, {
       errors: [ERROR],
     },
     {
+      name: "reports Zod v4 int, float32, ulid, and readonly wrapper factories",
+      code: `${ZOD_IMPORT} export function parseCount(v: unknown) { return z.int().min(1).parse(v); } export function parseFloat(v: unknown) { return z.float32().parse(v); } export function parseUlid(v: unknown) { return z.ulid().parse(v); } export function parseReadonly(v: unknown) { return z.readonly(z.string()).parse(v); }`,
+      errors: [ERROR, ERROR, ERROR, ERROR],
+    },
+    {
       name: "reports aliased Zod imports",
       code: `import { z as schema } from "zod/v4"; export function parse(v: unknown) { return schema.boolean().parse(v); }`,
       errors: [ERROR],
