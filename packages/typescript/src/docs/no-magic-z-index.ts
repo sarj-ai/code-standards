@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_MAGIC_Z_INDEX_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: false,
   summary: "Disallow arbitrary z-index utilities and high numeric inline zIndex values outside overlay primitives.",
   rationale: "Ad-hoc z-index values like `z-[9999]` trigger stacking-context arms races across modals, popovers, and sticky headers.",

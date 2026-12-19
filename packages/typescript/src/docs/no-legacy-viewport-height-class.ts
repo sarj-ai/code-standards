@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_LEGACY_VIEWPORT_HEIGHT_CLASS_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary:
     "Prefer dynamic or small viewport height utilities (dvh/svh) over legacy vh/h-screen classes.",
   rationale:

@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: false,
   autofix: "safe",
   summary: "Disallow duplicate or mutually conflicting Tailwind utility classes on the same variant.",

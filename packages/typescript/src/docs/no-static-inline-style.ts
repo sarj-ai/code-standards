@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_STATIC_INLINE_STYLE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: false,
   summary: "Disallow static inline JSX style objects whose values can be expressed with CSS classes or tokens.",
   rationale: "Static inline `style` objects bypass the design system, break responsive variants, and cannot be overridden cleanly.",
