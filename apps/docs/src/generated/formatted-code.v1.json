@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "758493b8646ecc06fbab42fd6aef9138c5628b3e4c6787f002e8053b742e16fa",
+  "catalogSha256": "e0a2f48c84249c04b201bf2d17398f54c1d5fac8a7ba870ed87f86c2dc472315",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -23088,10 +23088,15 @@
           "files": [
             {
               "path": "app/shipments.py",
-              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\nclass Shipment(BaseModel):\n    carrier_id: CarrierId | None = None\n\n\nclass Booking(BaseModel):\n    shipment: Shipment\n\n    def carrier(self) -> str | None:\n        return self.shipment.carrier_id\n\n    def required_carrier(self) -> str:\n        if self.shipment.carrier_id is not None:\n            return self.shipment.carrier_id\n        raise LookupError\n"
+              "source": "from typing import NewType, final\n\nfrom pydantic import BaseModel\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\nclass Shipment(BaseModel):\n    carrier_id: CarrierId | None = None\n\n\n@final\nclass Booking(BaseModel):\n    shipment: Shipment\n\n    def carrier(self) -> str | None:\n        return self.shipment.carrier_id\n\n    def required_carrier(self) -> str:\n        if self.shipment.carrier_id is not None:\n            return self.shipment.carrier_id\n        raise LookupError\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import NewType, final\n\nfrom pydantic import BaseModel\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\nclass Shipment(BaseModel):\n    carrier_id: CarrierId | None = None\n\n\n@final\nclass Booking(BaseModel):\n    shipment: Shipment\n\n    def carrier(self) -> CarrierId | None:\n        return self.shipment.carrier_id\n\n    def required_carrier(self) -> CarrierId:\n        if self.shipment.carrier_id is not None:\n            return self.shipment.carrier_id\n        raise LookupError\n"
+            }
+          ],
           "focusPath": "app/shipments.py",
           "id": "erased-carrier-return",
           "outcome": "reject",
@@ -23103,7 +23108,7 @@
           "files": [
             {
               "path": "app/shipments.py",
-              "source": "from typing import NewType\n\nfrom pydantic import BaseModel\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\nclass Shipment(BaseModel):\n    carrier_id: CarrierId | None = None\n\n\nclass Booking(BaseModel):\n    shipment: Shipment\n\n    def carrier(self) -> CarrierId | None:\n        return self.shipment.carrier_id\n\n    def required_carrier(self) -> CarrierId:\n        if self.shipment.carrier_id is not None:\n            return self.shipment.carrier_id\n        raise LookupError\n"
+              "source": "from typing import NewType, final\n\nfrom pydantic import BaseModel\n\nCarrierId = NewType(\"CarrierId\", str)\n\n\nclass Shipment(BaseModel):\n    carrier_id: CarrierId | None = None\n\n\n@final\nclass Booking(BaseModel):\n    shipment: Shipment\n\n    def carrier(self) -> CarrierId | None:\n        return self.shipment.carrier_id\n\n    def required_carrier(self) -> CarrierId:\n        if self.shipment.carrier_id is not None:\n            return self.shipment.carrier_id\n        raise LookupError\n"
             }
           ],
           "fixedFiles": [],
