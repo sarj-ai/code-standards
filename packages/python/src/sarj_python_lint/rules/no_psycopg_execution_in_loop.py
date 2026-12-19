@@ -1,7 +1,6 @@
-from __future__ import annotations
-
 import ast
 from collections.abc import Sequence
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -15,13 +14,17 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
+from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
 from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty, unqualified_name
+from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._store_writes import depends_on_target, discarded_call, known_single_iteration, sql_query
+from sarj_python_lint.rules._test_composition import direct_nodes
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
@@ -55,7 +58,8 @@ class NoPsycopgExecutionInLoop(Rule):
             "No automatic batching or performance claim is made for a particular workload. Advisory severity preserves deliberately sequential database effects; exact suppressions document those contracts.",
             "Generated/vendor sources are excluded; maintained tests are checked. Stable aliases and cursors acquired through context managers are intentionally outside the initial proof boundary.",
             "Cursor state reads, iteration and opaque cursor escapes are excluded: executemany accumulates rowcount and can change observable execution interleaving.",
-            "In statement loops the general message skips a query built from the loop target, a literal PostgreSQL advisory-lock call, and chunk-shaped iteration identified by batch, chunk or page names. Comprehension detection and the specific executemany message retain their existing scope.",
+            "In statement loops the general message skips a query built from the loop target, a literal PostgreSQL advisory-lock call, chunk-shaped iteration identified by batch, chunk or page names, and a fixed iteration count: a literal container or a range of integer literals. Comprehension detection and the specific executemany message retain their existing scope.",
+            "A statement loop that awaits a same-module helper with an argument built from the loop target is reported when the helper's own body executes an import-proven Psycopg statement other than an advisory lock. Tests, test support and loops over uppercase constants are outside this helper proof. Helpers resolve to module functions, methods reached through self, and methods of a same-module class constructed in the call or bound once to a local. Loops with an early exit, an else clause, or a try around the call are excluded because they often isolate failures or stop at the first match, and so is a one-item literal collection passed to a bulk helper as a per-item fallback.",
         ),
         examples={
             "per-item-write": RuleExample(
@@ -104,9 +108,10 @@ class NoPsycopgExecutionInLoop(Rule):
             return []
         findings = self._batchable_writes(context)
         specific_positions = {(finding.line, finding.col) for finding in findings}
+        executions = psycopg_execution_calls(context, include_injected=True, include_probes=False)
         calls = [
             call
-            for call in psycopg_execution_calls(context, include_injected=True, include_probes=False)
+            for call in executions
             if isinstance(call.func, ast.Attribute) and call.func.attr == "execute" and _repeated(call, context)
         ]
         unique = {(call.lineno, call.col_offset): call for call in calls}
@@ -122,6 +127,21 @@ class NoPsycopgExecutionInLoop(Rule):
             for call in unique.values()
             if not context.suppressions.is_suppressed(call.lineno, self.code)
             and (call.lineno, call.col_offset + 1) not in specific_positions
+        )
+        findings.extend(
+            Diagnostic(
+                context.path,
+                found.call.lineno,
+                found.call.col_offset + 1,
+                self.code,
+                f"This item loop awaits `{found.helper.name}`, which executes a Psycopg statement, once per item; pass the collected items to one bounded bulk statement instead, preserving transaction, result and failure semantics.",
+                severity=Severity.ERROR,
+            )
+            for found in {
+                (found.call.lineno, found.call.col_offset): found
+                for found in _helper_calls_in_loops(context, executions)
+            }.values()
+            if not context.suppressions.is_suppressed(found.call.lineno, self.code)
         )
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
@@ -142,11 +162,11 @@ class NoPsycopgExecutionInLoop(Rule):
                 continue
             provenance = context.static_resource_provenance
             qualified = _cursor_contract(call.func.value, call, context, provenance)
-            if qualified not in {"psycopg.Cursor", "psycopg.AsyncCursor"} or awaited != (
-                qualified == "psycopg.AsyncCursor"
+            if (
+                qualified not in {"psycopg.Cursor", "psycopg.AsyncCursor"}
+                or awaited != (qualified == "psycopg.AsyncCursor")
+                or not _cursor_uses_are_batch_safe(call.func.value, call, context, provenance)
             ):
-                continue
-            if not _cursor_uses_are_batch_safe(call.func.value, call, context, provenance):
                 continue
             query = sql_query(call.args[0], context.imports)
             if query is None:
@@ -157,10 +177,8 @@ class NoPsycopgExecutionInLoop(Rule):
                 not isinstance(query, exp.Insert | exp.Update | exp.Delete)
                 or query.find(exp.Returning) is not None
                 or query.find(exp.Placeholder) is None
-            ):
-                continue
-            if not depends_on_target(call.args[1], loop.target) or context.suppressions.is_suppressed(
-                call.lineno, self.code
+                or not depends_on_target(call.args[1], loop.target)
+                or context.suppressions.is_suppressed(call.lineno, self.code)
             ):
                 continue
             findings.append(
@@ -176,6 +194,180 @@ class NoPsycopgExecutionInLoop(Rule):
         return findings
 
 
+type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class _HelperCall:
+    call: ast.Call
+    helper: _Function
+
+
+def _helper_calls_in_loops(context: PythonFileContext, executions: Sequence[ast.Call]) -> Iterator[_HelperCall]:
+    helpers = {
+        function
+        for call in executions
+        if (function := _enclosing_function(call, context)) is not None and not _advisory_lock(call, context)
+    }
+    if not helpers or context.tree is None or is_test_path(context.path) or is_test_support_path(context.path):
+        return
+    resolver = _HelperResolver(context.tree)
+    for loop in context.nodes(ast.For, ast.AsyncFor):
+        if not _open_item_loop(loop):
+            continue
+        owner = _enclosing_function(loop, context)
+        for node in _loop_body_nodes(loop):
+            if not isinstance(node, ast.Await) or not isinstance(node.value, ast.Call):
+                continue
+            helper = resolver.resolve(node.value, owner)
+            if helper in helpers and helper is not owner and _per_item_argument(node.value, loop):
+                yield _HelperCall(node.value, helper)
+
+
+def _open_item_loop(loop: ast.For | ast.AsyncFor) -> bool:
+    return not (
+        loop.orelse
+        or _fixed_iteration(loop.iter)
+        or _constant_name(loop.iter)
+        or _chunk_iteration(loop)
+        or any(
+            isinstance(node, ast.Break | ast.Return | ast.Raise | ast.Try | ast.TryStar) for node in direct_nodes(loop)
+        )
+    )
+
+
+def _per_item_argument(call: ast.Call, loop: ast.For | ast.AsyncFor) -> bool:
+    return any(
+        depends_on_target(argument, loop.target) and not known_single_iteration(argument)
+        for argument in (*call.args, *(keyword.value for keyword in call.keywords))
+    )
+
+
+def _loop_body_nodes(loop: ast.For | ast.AsyncFor) -> Iterator[ast.AST]:
+    pending: list[ast.AST] = list(loop.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(
+            node,
+            ast.FunctionDef
+            | ast.AsyncFunctionDef
+            | ast.ClassDef
+            | ast.Lambda
+            | ast.ListComp
+            | ast.SetComp
+            | ast.DictComp
+            | ast.GeneratorExp,
+        ):
+            continue
+        yield node
+        pending.extend(ast.iter_child_nodes(node))
+
+
+def _enclosing_function(node: ast.AST, context: PythonFileContext) -> _Function | None:
+    parent = context.parents.get(node)
+    while parent is not None:
+        match parent:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                return parent
+            case ast.Lambda() | ast.ClassDef():
+                return None
+            case _:
+                parent = context.parents.get(parent)
+    return None
+
+
+def _advisory_lock(call: ast.Call, context: PythonFileContext) -> bool:
+    query = call.args[0] if call.args else None
+    return query is not None and _advisory_lock_query(query, context)
+
+
+class _HelperResolver:
+    def __init__(self, tree: ast.Module) -> None:
+        rebound = module_rebindings(tree)
+        self._functions: Mapping[str, _Function] = {
+            node.name: node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name not in rebound
+        }
+        self._classes: Mapping[str, ast.ClassDef] = {
+            node.name: node for node in tree.body if isinstance(node, ast.ClassDef) and node.name not in rebound
+        }
+        self._owners: Mapping[_Function, ast.ClassDef] = {
+            member: owner
+            for owner in self._classes.values()
+            for member in owner.body
+            if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+
+    def resolve(self, call: ast.Call, owner: _Function | None) -> _Function | None:
+        match call.func:
+            case ast.Name(id=name):
+                return self._functions.get(name)
+            case ast.Attribute(value=ast.Name(id="self"), attr=attribute) if (
+                owner is not None
+                and (declaring := self._owners.get(owner)) is not None
+                and _first_parameter(owner) == "self"
+            ):
+                return _method(declaring, attribute)
+            case ast.Attribute(value=ast.Call(func=ast.Name(id=name)), attr=attribute) if name in self._classes:
+                return _method(self._classes[name], attribute)
+            case ast.Attribute(value=ast.Name(id=name), attr=attribute) if owner is not None:
+                declaring = self._classes.get(_single_local_construction(owner, name) or "")
+                return _method(declaring, attribute) if declaring is not None else None
+            case _:
+                return None
+
+
+def _first_parameter(function: _Function) -> str | None:
+    positional = [*function.args.posonlyargs, *function.args.args]
+    return positional[0].arg if positional else None
+
+
+def _method(owner: ast.ClassDef, name: str) -> _Function | None:
+    return next(
+        (
+            member
+            for member in owner.body
+            if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and member.name == name
+        ),
+        None,
+    )
+
+
+def _single_local_construction(function: _Function, name: str) -> str | None:
+    stores = [
+        node
+        for node in ast.walk(function)
+        if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Store)
+    ]
+    if len(stores) != 1:
+        return None
+    for node in ast.walk(function):
+        match node:
+            case ast.Assign(targets=[target], value=ast.Call(func=ast.Name(id=constructed))) if target is stores[0]:
+                return constructed
+            case _:
+                pass
+    return None
+
+
+def _constant_name(iterable: ast.expr) -> bool:
+    return isinstance(iterable, ast.Name) and iterable.id.lstrip("_").isupper()
+
+
+def _fixed_iteration(iterable: ast.expr) -> bool:
+    match iterable:
+        case ast.List(elts=items) | ast.Tuple(elts=items) | ast.Set(elts=items):
+            return not any(isinstance(item, ast.Starred) for item in items)
+        case ast.Call(func=ast.Name(id="range"), args=arguments, keywords=[]):
+            return bool(arguments) and all(
+                isinstance(argument, ast.Constant) and type(argument.value) is int for argument in arguments
+            )
+        case _:
+            return False
+
+
 def _repeated(call: ast.Call, context: PythonFileContext) -> bool:
     child: ast.AST = call
     parent = context.parents.get(child)
@@ -184,7 +376,7 @@ def _repeated(call: ast.Call, context: PythonFileContext) -> bool:
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda() | ast.ClassDef():
                 return False
             case ast.For() | ast.AsyncFor() if child in parent.body and not known_single_iteration(parent.iter):
-                return not _statement_loop_exception(call, parent, context)
+                return not _fixed_iteration(parent.iter) and not _statement_loop_exception(call, parent, context)
             case ast.comprehension() if _comprehension_repeats(parent, child, context):
                 return True
             case ast.ListComp() | ast.SetComp() | ast.GeneratorExp() if child is parent.elt and not _at_most_once(
@@ -209,6 +401,10 @@ def _statement_loop_exception(call: ast.Call, loop: ast.For | ast.AsyncFor, cont
         return False
     if depends_on_target(query, loop.target) or _chunk_iteration(loop):
         return True
+    return _advisory_lock_query(query, context)
+
+
+def _advisory_lock_query(query: ast.expr, context: PythonFileContext) -> bool:
     if not any(
         isinstance(node, ast.Constant) and isinstance(node.value, str) and "advisory_" in node.value.lower()
         for node in ast.walk(query)
