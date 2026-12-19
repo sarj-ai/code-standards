@@ -17,6 +17,18 @@ def _service(body: str, imports: str = "import httpx") -> str:
 CASES = (
     EvaluationCase("direct", Language.PYTHON, _service("self.client = httpx.AsyncClient()"), ExpectedOutcome.MATCH),
     EvaluationCase(
+        "httpx2-fork",
+        Language.PYTHON,
+        _service("self.client = httpx2.AsyncClient()", "import httpx2"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "httpx2-injected",
+        Language.PYTHON,
+        "import httpx2\nclass Service:\n    def __init__(self, client: httpx2.AsyncClient):\n        self.client = client\n",
+        ExpectedOutcome.NO_MATCH,
+    ),
+    EvaluationCase(
         "module-alias",
         Language.PYTHON,
         _service("self.client = hx.AsyncClient()", "import httpx as hx"),
