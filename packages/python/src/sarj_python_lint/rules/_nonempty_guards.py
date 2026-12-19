@@ -148,6 +148,10 @@ def is_provably_nonempty(expr: ast.expr, at: ast.AST, context: PythonFileContext
     )
 
 
+def resolve_static_int(expr: ast.expr, context: PythonFileContext) -> int | None:
+    return _int_literal(expr, context)
+
+
 def _is_nonempty_literal(expr: ast.expr, at: ast.AST, context: PythonFileContext, *, depth: int) -> bool:
     match expr:
         case ast.List(elts=elts) | ast.Tuple(elts=elts) | ast.Set(elts=elts):
