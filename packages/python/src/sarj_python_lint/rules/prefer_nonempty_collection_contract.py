@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._nonempty_guards import resolve_static_int
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -129,7 +130,7 @@ def _check_function(
     diagnostics: list[Diagnostic] = []
     reported: set[str] = set()
     if not _is_boundary_validator(fn, context):
-        for param, guard_stmt in _entry_emptiness_raises(fn.body, params):
+        for param, guard_stmt in _entry_emptiness_raises(fn.body, params, context):
             if param in reported or context.suppressions.is_suppressed(guard_stmt.lineno, code):
                 continue
             reported.add(param)
@@ -222,7 +223,9 @@ def _is_boundary_validator(fn: ast.FunctionDef | ast.AsyncFunctionDef, context: 
     return False
 
 
-def _entry_emptiness_raises(body: Sequence[ast.stmt], params: AbstractSet[str]) -> list[tuple[str, ast.If]]:
+def _entry_emptiness_raises(
+    body: Sequence[ast.stmt], params: AbstractSet[str], context: PythonFileContext
+) -> list[tuple[str, ast.If]]:
     stmts = list(body)
     if (
         stmts
@@ -235,7 +238,7 @@ def _entry_emptiness_raises(body: Sequence[ast.stmt], params: AbstractSet[str]) 
     for stmt in stmts[:_TOP_GUARD_WINDOW]:
         if not isinstance(stmt, ast.If) or stmt.orelse or not stmt.body or not isinstance(stmt.body[-1], ast.Raise):
             continue
-        hits.extend((param, stmt) for param in params if _test_checks_empty(stmt.test, param))
+        hits.extend((param, stmt) for param in params if _test_checks_empty(stmt.test, param, context))
     return hits
 
 
@@ -292,10 +295,10 @@ def _is_guarded(
     child: ast.AST = sub
     parent = context.parents.get(sub)
     while parent is not None:
-        if _parent_guards_child(parent, child, param):
+        if _parent_guards_child(parent, child, param, context):
             return True
         if isinstance(child, ast.stmt) and any(
-            _statement_dominates_nonempty(prev, param) for prev in _preceding_statements(parent, child)
+            _statement_dominates_nonempty(prev, param, context) for prev in _preceding_statements(parent, child)
         ):
             return True
         if parent is fn:
@@ -305,39 +308,39 @@ def _is_guarded(
     return False
 
 
-def _parent_guards_child(parent: ast.AST, child: ast.AST, param: str) -> bool:
+def _parent_guards_child(parent: ast.AST, child: ast.AST, param: str, context: PythonFileContext) -> bool:
     match parent:
         case ast.If(test=test, body=body, orelse=orelse):
-            return (child in body and _test_implies_nonempty(test, param)) or (
-                child in orelse and _test_checks_empty(test, param)
+            return (child in body and _test_implies_nonempty(test, param, context)) or (
+                child in orelse and _test_checks_empty(test, param, context)
             )
         case ast.IfExp(test=test, body=body, orelse=orelse):
-            return (child is body and _test_implies_nonempty(test, param)) or (
-                child is orelse and _test_checks_empty(test, param)
+            return (child is body and _test_implies_nonempty(test, param, context)) or (
+                child is orelse and _test_checks_empty(test, param, context)
             )
         case ast.BoolOp():
-            return _boolop_guards_child(parent, child, param)
+            return _boolop_guards_child(parent, child, param, context)
         case ast.While(test=test, body=body) if child in body:
-            return _test_implies_nonempty(test, param)
+            return _test_implies_nonempty(test, param, context)
         case ast.Try(body=body, handlers=handlers) if child in body:
             return any(_catches_index_error(handler) for handler in handlers)
         case ast.match_case(pattern=pattern, body=body) if child in body:
             return isinstance(pattern, ast.MatchSequence) and bool(pattern.patterns)
         case ast.comprehension(ifs=ifs):
-            return any(_test_implies_nonempty(cond, param) for cond in ifs)
+            return any(_test_implies_nonempty(cond, param, context) for cond in ifs)
         case _:
             return False
 
 
-def _boolop_guards_child(parent: ast.BoolOp, child: ast.AST, param: str) -> bool:
+def _boolop_guards_child(parent: ast.BoolOp, child: ast.AST, param: str, context: PythonFileContext) -> bool:
     if child not in parent.values:
         return False
     earlier = parent.values[: parent.values.index(child)]  # pyright: ignore[reportArgumentType] -- child is a member of values.
     match parent.op:
         case ast.And():
-            return any(_test_implies_nonempty(item, param) for item in earlier)
+            return any(_test_implies_nonempty(item, param, context) for item in earlier)
         case ast.Or():
-            return any(_test_checks_empty(item, param) for item in earlier)
+            return any(_test_checks_empty(item, param, context) for item in earlier)
         case _:
             return False
 
@@ -373,38 +376,38 @@ def _preceding_statements(parent: ast.AST, child: ast.stmt) -> list[ast.stmt]:
     return []
 
 
-def _statement_dominates_nonempty(stmt: ast.stmt, param: str) -> bool:
+def _statement_dominates_nonempty(stmt: ast.stmt, param: str, context: PythonFileContext) -> bool:
     match stmt:
         case ast.Assert(test=test):
-            return _test_implies_nonempty(test, param)
+            return _test_implies_nonempty(test, param, context)
         case ast.If(test=test, body=body, orelse=[]) if body and isinstance(body[-1], _EXITS):
-            return _test_checks_empty(test, param)
+            return _test_checks_empty(test, param, context)
         case _:
             return False
 
 
-def _test_implies_nonempty(test: ast.expr, param: str) -> bool:
+def _test_implies_nonempty(test: ast.expr, param: str, context: PythonFileContext) -> bool:
     match test:
         case ast.Name(id=name) if name == param:
             return True
         case ast.Call(func=ast.Name(id="bool" | "len"), args=[ast.Name(id=name)], keywords=[]) if name == param:
             return True
         case ast.BoolOp(op=ast.And(), values=values):
-            return any(_test_implies_nonempty(v, param) for v in values)
+            return any(_test_implies_nonempty(v, param, context) for v in values)
         case ast.Compare(left=left, ops=[op], comparators=[right]):
-            return _len_compare_implies_nonempty(left, op, right, param)
+            return _len_compare_implies_nonempty(left, op, right, param, context)
         case _:
             return False
 
 
-def _test_checks_empty(test: ast.expr, param: str) -> bool:
+def _test_checks_empty(test: ast.expr, param: str, context: PythonFileContext) -> bool:
     match test:
         case ast.UnaryOp(op=ast.Not(), operand=operand):
-            return _test_implies_nonempty(operand, param)
+            return _test_implies_nonempty(operand, param, context)
         case ast.BoolOp(op=ast.Or(), values=values):
-            return any(_test_checks_empty(v, param) for v in values)
+            return any(_test_checks_empty(v, param, context) for v in values)
         case ast.Compare(left=left, ops=[op], comparators=[right]):
-            return _len_compare_checks_empty(left, op, right, param)
+            return _len_compare_checks_empty(left, op, right, param, context)
         case _:
             return False
 
@@ -421,21 +424,17 @@ def _is_len_of(node: ast.expr, param: str) -> bool:
     )
 
 
-def _int_const(node: ast.expr) -> int | None:
-    if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
-        return node.value
-    return None
-
-
-def _len_compare_implies_nonempty(left: ast.expr, op: ast.cmpop, right: ast.expr, param: str) -> bool:
-    if _is_len_of(left, param) and (val := _int_const(right)) is not None:
+def _len_compare_implies_nonempty(
+    left: ast.expr, op: ast.cmpop, right: ast.expr, param: str, context: PythonFileContext
+) -> bool:
+    if _is_len_of(left, param) and (val := resolve_static_int(right, context)) is not None:
         return (
             (isinstance(op, ast.Gt) and val >= 0)
             or (isinstance(op, ast.GtE) and val >= 1)
             or (isinstance(op, ast.Eq) and val >= 1)
             or (isinstance(op, ast.NotEq) and val == 0)
         )
-    if _is_len_of(right, param) and (val := _int_const(left)) is not None:
+    if _is_len_of(right, param) and (val := resolve_static_int(left, context)) is not None:
         return (
             (isinstance(op, ast.Lt) and val >= 0)
             or (isinstance(op, ast.LtE) and val >= 1)
@@ -445,15 +444,17 @@ def _len_compare_implies_nonempty(left: ast.expr, op: ast.cmpop, right: ast.expr
     return False
 
 
-def _len_compare_checks_empty(left: ast.expr, op: ast.cmpop, right: ast.expr, param: str) -> bool:
-    if _is_len_of(left, param) and (val := _int_const(right)) is not None:
+def _len_compare_checks_empty(
+    left: ast.expr, op: ast.cmpop, right: ast.expr, param: str, context: PythonFileContext
+) -> bool:
+    if _is_len_of(left, param) and (val := resolve_static_int(right, context)) is not None:
         return (
             (isinstance(op, ast.Eq) and val == 0)
             or (isinstance(op, ast.LtE) and val >= 0)
             or (isinstance(op, ast.Lt) and val >= 1)
             or (isinstance(op, ast.NotEq) and val >= 1)
         )
-    if _is_len_of(right, param) and (val := _int_const(left)) is not None:
+    if _is_len_of(right, param) and (val := resolve_static_int(left, context)) is not None:
         return (
             (isinstance(op, ast.Eq) and val == 0)
             or (isinstance(op, ast.GtE) and val >= 0)

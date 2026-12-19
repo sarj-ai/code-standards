@@ -47,6 +47,19 @@ def test_documented_examples() -> None:
             "        raise ValueError('empty')\n"
             "    return values[-1]\n"
         ),
+        (
+            "ZERO = 0\n\n"
+            "def head_zero_const(items: list[str]) -> str:\n"
+            "    if len(items) < ZERO:\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
+        (
+            "def head_runtime_threshold(items: list[str], threshold: int) -> str:\n"
+            "    if len(items) < threshold:\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
     ],
     ids=[
         "unguarded-list-head",
@@ -54,6 +67,8 @@ def test_documented_examples() -> None:
         "unguarded-variadic-tuple",
         "entry-if-not-raise",
         "entry-len-zero-raise",
+        "len-less-than-zero-constant",
+        "len-less-than-runtime-param",
     ],
 )
 def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> None:
@@ -87,6 +102,28 @@ def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> N
             "    return tuple(items)\n"
         ),
         ("def checked_len(items: list[str]) -> str:\n    if len(items) < 2:\n        return ''\n    return items[0]\n"),
+        (
+            "_MIN_ITEMS = 2\n\n"
+            "def checked_named_const(items: list[str]) -> str:\n"
+            "    if len(items) < _MIN_ITEMS:\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
+        (
+            "EXPECTED_LEN = 2\n\n"
+            "def checked_or_not_equal_const(items: list[str], flag: bool) -> str:\n"
+            "    if flag:\n"
+            "        if len(items) != EXPECTED_LEN or not flag:\n"
+            "            raise ValueError('bad')\n"
+            "        return items[0]\n"
+            "    return ''\n"
+        ),
+        (
+            "def checked_literal_tuple_len(items: list[str]) -> str:\n"
+            "    if len(items) != len(('start', 'end')):\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
     ],
     ids=[
         "early-return-guard",
@@ -98,6 +135,9 @@ def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> N
         "annotated-min-length",
         "boundary-parser-exempt",
         "len-less-than-two-guard",
+        "len-less-than-named-constant-guard",
+        "len-not-equal-named-constant-or-guard",
+        "len-not-equal-literal-tuple-length-guard",
     ],
 )
 def test_allows_guarded_and_constrained_collections(tmp_path: Path, source: str) -> None:
