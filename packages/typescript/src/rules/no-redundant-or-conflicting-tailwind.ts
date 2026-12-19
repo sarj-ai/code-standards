@@ -189,9 +189,56 @@ const EXACT_CONFLICT_GROUPS: Readonly<Record<string, string>> = {
   "oldstyle-nums": "font-variant-numeric-figure",
   "proportional-nums": "font-variant-numeric-spacing",
   "tabular-nums": "font-variant-numeric-spacing",
+  "flex-1": "flex",
+  "flex-auto": "flex",
+  "flex-initial": "flex",
+  "flex-none": "flex",
+  "content-normal": "align-content",
+  "content-center": "align-content",
+  "content-start": "align-content",
+  "content-end": "align-content",
+  "content-between": "align-content",
+  "content-around": "align-content",
+  "content-evenly": "align-content",
+  "content-baseline": "align-content",
+  "content-stretch": "align-content",
+  "justify-items-normal": "justify-items",
+  "justify-items-start": "justify-items",
+  "justify-items-end": "justify-items",
+  "justify-items-center": "justify-items",
+  "justify-items-stretch": "justify-items",
+  "justify-self-auto": "justify-self",
+  "justify-self-start": "justify-self",
+  "justify-self-end": "justify-self",
+  "justify-self-center": "justify-self",
+  "justify-self-stretch": "justify-self",
+  "place-content-center": "place-content",
+  "place-content-start": "place-content",
+  "place-content-end": "place-content",
+  "place-content-between": "place-content",
+  "place-content-around": "place-content",
+  "place-content-evenly": "place-content",
+  "place-content-baseline": "place-content",
+  "place-content-stretch": "place-content",
+  "place-items-start": "place-items",
+  "place-items-end": "place-items",
+  "place-items-center": "place-items",
+  "place-items-baseline": "place-items",
+  "place-items-stretch": "place-items",
+  "place-self-auto": "place-self",
+  "place-self-start": "place-self",
+  "place-self-end": "place-self",
+  "place-self-center": "place-self",
+  "place-self-stretch": "place-self",
+  "grid-flow-row": "grid-auto-flow",
+  "grid-flow-col": "grid-auto-flow",
+  "grid-flow-dense": "grid-auto-flow",
+  "grid-flow-row-dense": "grid-auto-flow",
+  "grid-flow-col-dense": "grid-auto-flow",
 };
 
 const FONT_SIZE_RE = /^text-(?:xs|sm|base|lg|xl|[2-9]xl)(?:\/.+)?$/u;
+const FONT_SIZE_AND_LEADING_GROUPS: readonly string[] = ["font-size", "line-height"];
 const ROUNDED_ALL_RE = /^rounded(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|full|\[.+\]))?$/u;
 const SIZE_SHORTHAND_RE = /^size-/u;
 const SIZE_CONFLICT_GROUPS: readonly string[] = ["width", "height"];
@@ -238,7 +285,12 @@ const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^tracking-/u, "letter-spacing"],
   [/^cursor-/u, "cursor"],
   [/^duration-/u, "transition-duration"],
+  [/^delay-/u, "transition-delay"],
   [/^ease-/u, "transition-timing-function"],
+  [/^grid-cols-/u, "grid-template-columns"],
+  [/^grid-rows-/u, "grid-template-rows"],
+  [/^-?order-/u, "order"],
+  [/^aspect-/u, "aspect-ratio"],
 ];
 
 function conflictGroupsFor(token: string): readonly string[] {
@@ -248,7 +300,9 @@ function conflictGroupsFor(token: string): readonly string[] {
     return exact === undefined ? [] : [exact];
   }
   if (SIZE_SHORTHAND_RE.test(base)) return SIZE_CONFLICT_GROUPS;
-  if (FONT_SIZE_RE.test(base)) return ["font-size"];
+  if (FONT_SIZE_RE.test(base)) {
+    return base.includes("/") ? FONT_SIZE_AND_LEADING_GROUPS : ["font-size"];
+  }
   if (ROUNDED_ALL_RE.test(base)) return ["border-radius"];
   for (const [pattern, group] of PREFIX_CONFLICT_PATTERNS) {
     if (pattern.test(base)) return [group];
