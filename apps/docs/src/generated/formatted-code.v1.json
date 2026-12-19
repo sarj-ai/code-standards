@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ac4829402717fb0ed09b9e35e6632bdc5ff4e7a535bfc2f513dc86e83daf3c0a",
+  "catalogSha256": "16029d482995fc360766d5c99c56712b0827c14076900e41ff89a9978352c6c9",
   "cliSha256": "0e41763a1d91190e0e6b384b0ef1b4d714530a77472f30a50d31bfe1198d4196",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -27320,6 +27320,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A set built once answers each membership test in constant time"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-raising-abc-method-without-abstractmethod": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/ports/store.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass DocumentStore(ABC):\n    @abstractmethod\n    async def get(self, document_id: str) -> str: ...\n\n    @abstractmethod\n    async def delete(self, document_id: str) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ports/store.py",
+          "id": "abc-method-with-abstractmethod",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "ABC method is decorated with @abstractmethod"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/ports/store.py",
+              "source": "from abc import ABC, abstractmethod\n\n\nclass DocumentStore(ABC):\n    @abstractmethod\n    async def get(self, document_id: str) -> str: ...\n\n    async def delete(self, document_id: str) -> None:\n        raise NotImplementedError\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/ports/store.py",
+          "id": "raising-abc-stub-missing-abstractmethod",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "ABC method raises NotImplementedError without @abstractmethod"
         }
       ],
       "optionsSchemaSource": null

@@ -546,5 +546,6 @@
   "SARJ764": "prefer-async-dependency-method",
   "SARJ657": "no-quadratic-lookup-in-loop",
   "SARJ757": "no-vendor-exception-without-client",
-  "SARJ758": "no-vendor-sdk-import-outside-adapter"
+  "SARJ758": "no-vendor-sdk-import-outside-adapter",
+  "SARJ759": "no-raising-abc-method-without-abstractmethod"
 }
