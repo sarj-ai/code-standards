@@ -33,7 +33,7 @@ from sarj_python_lint.suppression_policy import PROTECTED_SUPPRESSION_CODES
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from sarj_rule_contracts import SourceCatalog
 
@@ -140,8 +140,12 @@ def _check(
         from sarj_python_lint.rules import DEFAULT_REGISTRY  # ruff: ignore[import-outside-top-level] -- only unused-suppression judgement needs the default rule set.
 
         diags = _check_retained([*selected, *DEFAULT_REGISTRY], paths, jobs=jobs, sources=sources)
+    from sarj_python_lint.rules._runtime_registry import canonical_rule_codes  # ruff: ignore[import-outside-top-level] -- descriptor codes avoid importing skipped rules.
+
     registry = _rule_registry()
-    codes = frozenset(registry[rule_id].code for rule_id in selected)
+    codes = canonical_rule_codes(registry, selected)
+    if codes is None:
+        codes = frozenset(registry[rule_id].code for rule_id in selected)
     return [diagnostic for diagnostic in diags if diagnostic.code in codes]
 
 
@@ -152,17 +156,9 @@ def _check_retained(
     from sarj_python_lint.rules._paths import clear_path_caches  # ruff: ignore[import-outside-top-level] -- analysis owns semantic cache lifetime.
 
     registry = _rule_registry()
-    rule_ids = _canonical_rule_ids(rule_names)
-    unknown = [rid for rid in rule_ids if rid not in registry]
-    if unknown:
-        sys.stderr.write(f"unknown rule(s): {', '.join(unknown)}\n")
-        sys.stderr.write(f"available: {', '.join(sorted(registry))}\n")
-        raise SystemExit(2)
-    rules = [registry[rid]() for rid in rule_ids]
+    rule_ids = _validated_rule_ids(rule_names, registry)
     source_inputs = None if sources is None else PreparedSourceInputs(sources)
     session = AnalysisSession() if source_inputs is None else AnalysisSession(source_inputs=source_inputs)
-    for rule in rules:
-        rule.prepare_session(session)
     clear_path_caches()
     expanded = expand_paths(paths)
     with retained_allocations():
@@ -171,9 +167,62 @@ def _check_retained(
             if source_inputs is None
             else _load_python_sources(expanded, sources, source_inputs=source_inputs)
         )
+        rules = _instantiate_applicable_rules(registry, rule_ids, loaded, session)
+        session.lazy_project_sources = source_inputs is None or jobs <= 1 or len(loaded) <= 1
         _prepare_project(rules, expanded, loaded, session, source_inputs=source_inputs)
     if (parallel := _parallel_diagnostics(rules, loaded, session, jobs=jobs, source_inputs=source_inputs)) is not None:
         return parallel
+    return _check_loaded_serial(
+        rules,
+        loaded,
+        session,
+        jobs=jobs,
+        run_frozen=lambda remaining, resolutions: _frozen_diagnostics(
+            rules, remaining, session, resolutions, jobs=jobs, source_inputs=source_inputs
+        ),
+    )
+
+
+def _validated_rule_ids(rule_names: Sequence[str], registry: Mapping[str, type[Rule]]) -> list[RuleId]:
+    rule_ids = _canonical_rule_ids(rule_names)
+    unknown = [rid for rid in rule_ids if rid not in registry]
+    if unknown:
+        sys.stderr.write(f"unknown rule(s): {', '.join(unknown)}\n")
+        sys.stderr.write(f"available: {', '.join(sorted(registry))}\n")
+        raise SystemExit(2)
+    return rule_ids
+
+
+def _instantiate_applicable_rules(
+    registry: Mapping[str, type[Rule]],
+    rule_ids: Sequence[RuleId],
+    loaded: Mapping[Path, str],
+    session: AnalysisSession,
+) -> list[Rule]:
+    from sarj_python_lint.rules._rule_prefilter import filter_applicable_rule_ids  # ruff: ignore[import-outside-top-level] -- skip importing rules that provably cannot match selected targets.
+    from sarj_python_lint.rules._runtime_registry import can_prefilter_rules, canonical_rule_codes  # ruff: ignore[import-outside-top-level] -- only skip imports when the runtime registry is canonical.
+
+    if loaded and can_prefilter_rules(registry):
+        session.judged_rule_codes = canonical_rule_codes(registry, rule_ids) or frozenset()
+        active_rule_ids: Sequence[RuleId] = filter_applicable_rule_ids(rule_ids, loaded)
+    else:
+        active_rule_ids = rule_ids
+    rules = [registry[rid]() for rid in active_rule_ids]
+    for rule in rules:
+        rule.prepare_session(session)
+    return rules
+
+
+def _check_loaded_serial(
+    rules: Sequence[Rule],
+    loaded: Mapping[Path, str],
+    session: AnalysisSession,
+    *,
+    jobs: int,
+    run_frozen: Callable[
+        [dict[Path, str], tuple[tuple[tuple[Path, str | None, int], Path | None], ...]], list[Diagnostic] | None
+    ],
+) -> list[Diagnostic]:
     diags: list[Diagnostic] = []
     pending = list(loaded.items())
     handoff = jobs > 1
@@ -185,9 +234,7 @@ def _check_retained(
         if resolutions is None:
             continue
         handoff = False
-        frozen = _frozen_diagnostics(
-            rules, dict(pending[index + 1 :]), session, resolutions, jobs=jobs, source_inputs=source_inputs
-        )
+        frozen = run_frozen(dict(pending[index + 1 :]), resolutions)
         if frozen is not None:
             diags.extend(frozen)
             return diags
@@ -221,10 +268,13 @@ def _prepare_project(
         return
     from sarj_python_lint.rules._project_index import ProjectIndexSet  # ruff: ignore[import-outside-top-level] -- project rules own project indexing.
 
+    lazy_sources = session.lazy_project_sources
     indexes = (
-        ProjectIndexSet.build(expanded, loaded, facts=session.first_party)
+        ProjectIndexSet.build(expanded, loaded, facts=session.first_party, lazy_sources=lazy_sources)
         if source_inputs is None
-        else ProjectIndexSet.build(expanded, loaded, facts=session.first_party, source_inputs=source_inputs)
+        else ProjectIndexSet.build(
+            expanded, loaded, facts=session.first_party, source_inputs=source_inputs, lazy_sources=lazy_sources
+        )
     )
     session.project = indexes
     for rule in project_rules:
@@ -305,7 +355,8 @@ def _unused_suppressions(
 
     if not isinstance(judge, NoUnusedSuppression):
         return []
-    judge.judge(uses, frozenset(rule.code for rule in rules))
+    judged = frozenset(rule.code for rule in rules) | context.session.judged_rule_codes
+    judge.judge(uses, judged)
     return [
         item for item in judge.check_context(context) if not context.suppressions.is_suppressed(item.line, item.code)
     ]

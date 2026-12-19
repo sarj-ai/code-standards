@@ -8,7 +8,7 @@ from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rules._annotation_semantics import module_rebindings
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
-from sarj_python_lint.rules._paths import is_generated, is_test_path
+from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
@@ -70,8 +70,8 @@ def project_aliases(project: ProjectIndexSet) -> Mapping[str, tuple[AliasDefinit
         if (
             unit.module is None
             or is_test_path(unit.path)
-            or "Annotated" not in unit.source
-            or is_generated(unit.path, unit.source)
+            or not project.unit_may_contain_all(unit, ("Annotated",))
+            or project.is_generated_unit(unit)
             or unit.tree is None
         ):
             continue
@@ -82,6 +82,34 @@ def project_aliases(project: ProjectIndexSet) -> Mapping[str, tuple[AliasDefinit
     built = {key: tuple(sorted(items, key=lambda item: item.module)) for key, items in grouped.items()}
     _PROJECT_ALIASES[project] = built
     return built
+
+
+def project_aliases_for_names(
+    project: ProjectIndexSet, names: frozenset[str]
+) -> Mapping[str, tuple[AliasDefinition, ...]]:
+    if (cached := _PROJECT_ALIASES.get(project)) is not None:
+        return cached
+    if not names:
+        return {}
+    name_tokens = tuple(sorted(names))
+    grouped: dict[str, list[AliasDefinition]] = {}
+    for unit in project.source_units:
+        if unit.module is None or is_test_path(unit.path):
+            continue
+        if (
+            not project.unit_may_contain_all(unit, ("Annotated",))
+            or not project.unit_may_contain_any(unit, name_tokens)
+            or project.is_generated_unit(unit)
+            or unit.tree is None
+        ):
+            continue
+        imports = ImportIndex.from_tree(unit.tree, module_scope_only=True)
+        for name, value, statement in module_aliases(unit.tree, imports):
+            if name not in names:
+                continue
+            key = structure(value, imports)
+            grouped.setdefault(key, []).append(AliasDefinition(unit.path, unit.module, name, statement, key))
+    return {key: tuple(sorted(items, key=lambda item: item.module)) for key, items in grouped.items()}
 
 
 def _render(node: ast.expr, imports: ImportIndex) -> str:

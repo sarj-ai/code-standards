@@ -205,9 +205,9 @@ class ProducerCorrelations:
         return owned
 
     def _collect_owned(self, unit: SourceUnit) -> Iterator[_Record]:
-        if unit.tree is None or unit.module is None or self.project.source_unit(unit.module) is not unit:
-            return
         if is_test_path(unit.path) or is_test_support_path(unit.path) or unit.path.suffix != ".py":
+            return
+        if unit.module is None or self.project.source_unit(unit.module) is not unit or unit.tree is None:
             return
         context = PythonFileContext(unit.path, unit.source, self._session)
         if not context.generated:
@@ -356,12 +356,12 @@ class ProducerCorrelations:
 
     def _replaced_records(self) -> Iterator[SymbolRef]:
         for unit in self.project.source_units:
-            if (
-                is_test_path(unit.path)
-                or is_test_support_path(unit.path)
-                or ("model_copy" not in unit.source and "replace" not in unit.source)
-                or unit.tree is None
-            ):
+            if is_test_path(unit.path) or is_test_support_path(unit.path):
+                continue
+            text = unit.prefilter_text
+            if "model_copy" not in text and not ("replace" in text and ("dataclasses" in text or "copy" in text)):
+                continue
+            if unit.tree is None:
                 continue
             context = PythonFileContext(unit.path, unit.source, self._session)
             if not (receivers := _replacement_receivers(context, unit.tree)):

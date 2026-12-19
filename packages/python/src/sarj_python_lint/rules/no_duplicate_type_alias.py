@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._alias_structures import module_aliases, project_aliases, structure
+from sarj_python_lint.rules._alias_structures import module_aliases, project_aliases_for_names, structure
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
@@ -85,13 +85,18 @@ class NoDuplicateTypeAlias(ProjectRule):
         if contracts.unit is None or contracts.unit.module is None:
             return []
         imports = ImportIndex.from_tree(context.tree, module_scope_only=True)
-        definitions = project_aliases(contracts.project)
+        local_aliases = [
+            (name, value, statement)
+            for name, value, statement in module_aliases(context.tree, imports)
+            if not _literal(value, imports) and not context.suppressions.is_suppressed(statement.lineno, self.code)
+        ]
+        if not local_aliases:
+            return []
+        definitions = project_aliases_for_names(contracts.project, frozenset(name for name, _, _ in local_aliases))
         findings: list[Diagnostic] = []
-        for name, value, statement in module_aliases(context.tree, imports):
-            if context.suppressions.is_suppressed(statement.lineno, self.code):
-                continue
+        for name, value, statement in local_aliases:
             peers = [item for item in definitions.get(structure(value, imports), ()) if item.name == name]
-            if len(peers) < _COPIES or peers[0].module == contracts.unit.module or _literal(value, imports):
+            if len(peers) < _COPIES or peers[0].module == contracts.unit.module:
                 continue
             findings.append(
                 Diagnostic(

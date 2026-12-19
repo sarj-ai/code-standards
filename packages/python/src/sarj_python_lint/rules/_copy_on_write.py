@@ -365,11 +365,7 @@ class _Models:
         )
 
     def plain_validation(self, symbol: SymbolRef, seen: frozenset[SymbolRef] = frozenset()) -> bool:
-        if (
-            symbol in seen
-            or self.indexes.nominal_membership_is_dynamic(symbol)
-            or (resolved := self.class_node(symbol)) is None
-        ):
+        if symbol in seen or (resolved := self.class_node(symbol)) is None:
             return False
         unit, node = resolved
         if node.decorator_list or (
@@ -391,11 +387,13 @@ class _Models:
         ):
             return False
         bases = [self.symbol(base, unit) for base in node.bases]
-        return bool(bases) and all(
+        if not bases or not all(
             base is not None
             and (f"{base.module}.{base.name}" in _MODEL_BASES or self.plain_validation(base, seen | {symbol}))
             for base in bases
-        )
+        ):
+            return False
+        return not self.indexes.nominal_membership_is_dynamic(symbol)
 
     def shape(
         self,

@@ -162,8 +162,89 @@ class _NominalBindings:
     def might_call_constructor(self) -> bool:
         if self._local_constructors:
             return True
-        source = self.context.symbol_source
-        return "import" in source and any(name in source for name in self._scope.constructor_names)
+        if self.context.has_wildcard_import or self.context.dynamic_namespace or not self._import_bindings:
+            return False
+        source_text = self.context.symbol_source
+        nominal_cache: dict[str, NominalSource | None] = {}
+        checked_submodules: set[str] = set()
+        return any(
+            self._statement_matches_constructor(statement, source_text, checked_submodules, nominal_cache)
+            for statement in import_statements(self._tree)
+        )
+
+    def _statement_matches_constructor(
+        self,
+        statement: ast.Import | ast.ImportFrom,
+        source_text: str,
+        checked_submodules: set[str],
+        nominal_cache: dict[str, NominalSource | None],
+    ) -> bool:
+        if isinstance(statement, ast.ImportFrom):
+            return self._import_from_matches_constructor(statement, source_text, checked_submodules, nominal_cache)
+        return any(
+            alias.name.partition(".")[0] not in sys.stdlib_module_names
+            and self._module_or_submodule_matches(alias.name, source_text, checked_submodules, nominal_cache)
+            for alias in statement.names
+        )
+
+    def _import_from_matches_constructor(
+        self,
+        statement: ast.ImportFrom,
+        source_text: str,
+        checked_submodules: set[str],
+        nominal_cache: dict[str, NominalSource | None],
+    ) -> bool:
+        base = self._import_from_module(statement)
+        if not base or base.partition(".")[0] in sys.stdlib_module_names:
+            return False
+        nominal = self._cached_nominal_source(base, nominal_cache)
+        if nominal is not None and any(
+            (alias.asname or alias.name) in source_text and alias.name in nominal.constructor_names
+            for alias in statement.names
+        ):
+            return True
+        return any(
+            self._module_or_submodule_matches(f"{base}.{alias.name}", source_text, checked_submodules, nominal_cache)
+            for alias in statement.names
+        )
+
+    def _cached_nominal_source(
+        self, module: str, nominal_cache: dict[str, NominalSource | None]
+    ) -> NominalSource | None:
+        if module not in nominal_cache:
+            nominal_cache[module] = self._nominal_source(module)
+        return nominal_cache[module]
+
+    def _import_from_module(self, statement: ast.ImportFrom) -> str | None:
+        if not statement.level:
+            return statement.module
+        path = self._absolute_path
+        if (module := self._scope.module_for(path)) is None:
+            return None
+        parts = module.split(".")
+        if path.name != "__init__.py":
+            parts.pop()
+        if statement.level > len(parts):
+            return None
+        return ".".join((*parts[: len(parts) - statement.level + 1], statement.module or "")).rstrip(".")
+
+    def _module_or_submodule_matches(
+        self,
+        prefix: str,
+        source_text: str,
+        checked_submodules: set[str],
+        nominal_cache: dict[str, NominalSource | None],
+    ) -> bool:
+        for candidate in self._scope.modules_with_prefix(prefix):
+            if candidate in checked_submodules:
+                continue
+            checked_submodules.add(candidate)
+            if candidate != prefix and candidate.rpartition(".")[2] not in source_text:
+                continue
+            nominal = self._cached_nominal_source(candidate, nominal_cache)
+            if nominal is not None and any(name in source_text for name in nominal.constructor_names):
+                return True
+        return False
 
     def imports_nominal_source(self) -> bool:
         for statement in import_statements(self._tree):
@@ -288,8 +369,7 @@ class _NominalBindings:
 
     def _relative_name(self, expression: ast.expr, parent: ast.ImportFrom, binding: ast.alias) -> str | None:
         path = self._absolute_path
-        module = self._scope.module_for(path)
-        if module is None:
+        if (module := self._scope.module_for(path)) is None:
             return None
         parts = module.split(".")
         if path.name != "__init__.py":
