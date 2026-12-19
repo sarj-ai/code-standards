@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_EFFECT_EVENT_OVER_LATEST_REF_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Read the latest render value with useEffectEvent instead of mirroring it into a ref from an effect.",
   rationale:
     "An effect that only copies a prop or state value into a ref, so that another effect can read the newest value without re-running, is the job React 19.2's `useEffectEvent` does natively. The mirror adds an effect, a ref and a window between commit and the mirroring effect in which the ref still holds the previous render's value.",

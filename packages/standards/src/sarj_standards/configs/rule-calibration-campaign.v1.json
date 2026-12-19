@@ -84,13 +84,17 @@
       "task": "rule-audit/typescript/no-raw-sql-in-tests",
       "family": "typescript",
       "ruleId": "no-raw-sql-in-tests",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-raw-sql-in-tests from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-state-update-before-transition-await",
       "family": "typescript",
       "ruleId": "no-state-update-before-transition-await",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted no-state-update-before-transition-await from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-unreleased-object-url-state",
@@ -122,7 +126,9 @@
       "task": "rule-audit/typescript/repeated-test-composition",
       "family": "typescript",
       "ruleId": "repeated-test-composition",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted TypeScript repeated-test-composition from warning to error."
     },
     {
       "task": "rule-audit/typescript/repeated-wide-object-argument-in-test",
@@ -2770,7 +2776,9 @@
       "task": "rule-audit/typescript/route-declares-access",
       "family": "typescript",
       "ruleId": "route-declares-access",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted route-declares-access from warning to error."
     },
     {
       "task": "rule-audit/typescript/source-coupled-test",
@@ -5651,7 +5659,9 @@
       "task": "rule-audit/typescript/prefer-use-over-promise-effect",
       "family": "typescript",
       "ruleId": "prefer-use-over-promise-effect",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-use-over-promise-effect from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-pass-through-wrapper-component",
@@ -6363,7 +6373,9 @@
       "task": "rule-audit/typescript/prefer-effect-event-over-latest-ref",
       "family": "typescript",
       "ruleId": "prefer-effect-event-over-latest-ref",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
+      "outcome": "Promoted prefer-effect-event-over-latest-ref from warning to error."
     },
     {
       "task": "rule-audit/python/no-base-http-middleware",

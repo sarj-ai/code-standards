@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_USE_OVER_PROMISE_EFFECT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Unwrap streamed Promise props with React 19 use() instead of useEffect and useState.",
   rationale: "Awaiting or calling .then() on a streamed RSC Promise prop inside useEffect and storing the result in useState adds an extra render cycle, requires manual cancellation flags, and bypasses Suspense boundaries.",
   remediation: "Call React 19 `use(promiseProp)` directly during render and wrap the component in a `<Suspense>` boundary.",

@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_STATE_UPDATE_BEFORE_TRANSITION_AWAIT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Move React state updates that must show immediately out of an async Transition Action, which holds them until it settles",
   rationale:
     "React holds every update scheduled inside an async Transition Action until the whole Action settles. A reset written before the first `await` therefore does not appear while the request is pending: the previous response, error or timer stays on screen next to the pending indicator.",
