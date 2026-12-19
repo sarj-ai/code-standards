@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from collections import defaultdict, deque
 from dataclasses import dataclass
 from enum import StrEnum
@@ -247,9 +245,11 @@ def _forwarded_reference(value: str) -> Reference | None:
 
 
 def _field_identity(block: Block, attr: str) -> Identity | None:
-    if not block.labels or block.type not in {"provider", "resource", "data"}:
-        return None
-    if attr not in _PROVIDER_FIELDS.get(block.labels[0].split("_", 1)[0].removesuffix("-beta"), ()):
+    if (
+        not block.labels
+        or block.type not in {"provider", "resource", "data"}
+        or attr not in _PROVIDER_FIELDS.get(block.labels[0].split("_", 1)[0].removesuffix("-beta"), ())
+    ):
         return None
     if attr in {"project", "project_id"}:
         return Identity.PROJECT

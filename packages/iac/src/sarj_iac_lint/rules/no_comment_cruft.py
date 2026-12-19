@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
@@ -179,9 +177,7 @@ class NoCommentCruft(Rule):
             if not body or is_comment_directive(body):
                 continue
             msg = _classify(body, in_code_run=lineno in code_run)
-            if msg is None:
-                continue
-            if is_decorative_banner(body) and lineno not in banner_leaders:
+            if msg is None or (is_decorative_banner(body) and lineno not in banner_leaders):
                 continue
             diags.append(
                 Diagnostic(

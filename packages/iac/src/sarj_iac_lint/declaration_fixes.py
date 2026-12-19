@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from collections import Counter, defaultdict
 from typing import TYPE_CHECKING
 
@@ -92,9 +90,12 @@ def _source_moves(
         if block.type not in {"variable", "output"} or block.line not in allowed or block.blocks:
             continue
         target = path.with_name("variables.tf" if block.type == "variable" else "outputs.tf")
-        if target not in selected or target not in sources or comment_locations(sources[target]):
-            continue
-        if not _compatible_lines(source=source, target=sources[target]):
+        if (
+            target not in selected
+            or target not in sources
+            or comment_locations(sources[target])
+            or not _compatible_lines(source=source, target=sources[target])
+        ):
             continue
         edit = _block_edit(source, block, blocks)
         if edit is not None:
@@ -129,9 +130,11 @@ def observes_source(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
     while pending:
         block = pending.pop()
         pending.extend(block.blocks)
-        if block.type == "provisioner" or (block.type == "data" and block.labels[:1] == ("external",)):
-            return True
-        if any(_observes_source_expression(attribute.value) for attribute in block.attributes):
+        if (
+            block.type == "provisioner"
+            or (block.type == "data" and block.labels[:1] == ("external",))
+            or any(_observes_source_expression(attribute.value) for attribute in block.attributes)
+        ):
             return True
     return False
 
@@ -140,9 +143,9 @@ def _observes_source_expression(value: str) -> bool:
     for expression in (value, *template_expressions(value)):
         parts = tokens(expression)
         for index, part in enumerate(parts):
-            if parts[index : index + 3] == ("provider", ":", ":"):
-                return True
-            if part in _SOURCE_READS and parts[index + 1 : index + 2] == ("(",):
+            if parts[index : index + 3] == ("provider", ":", ":") or (
+                part in _SOURCE_READS and parts[index + 1 : index + 2] == ("(",)
+            ):
                 return True
     return False
 
@@ -158,20 +161,25 @@ def _compatible_lines(*, source: str, target: str) -> bool:
 
 def _block_edit(source: str, block: Block, siblings: tuple[Block, ...]) -> TextEdit | None:
     lines = physical_lines(source, keepends=True)
-    if block.col != 1 or not 1 <= block.line <= block.end_line <= len(lines):
-        return None
-    if any(
-        other is not block and not (other.end_line < block.line or other.line > block.end_line) for other in siblings
+    if (
+        block.col != 1
+        or not 1 <= block.line <= block.end_line <= len(lines)
+        or any(
+            other is not block and not (other.end_line < block.line or other.line > block.end_line)
+            for other in siblings
+        )
+        or not lines[block.end_line - 1].rstrip().endswith("}")
     ):
-        return None
-    if not lines[block.end_line - 1].rstrip().endswith("}"):
         return None
     start = sum(map(len, lines[: block.line - 1]))
     end = sum(map(len, lines[: block.end_line]))
     parsed = document_result(source[start:end])
-    if not isinstance(parsed, ParsedDocument) or parsed.root.attributes or len(parsed.root.blocks) != 1:
-        return None
-    if _shape(parsed.root.blocks[0]) != _shape(block):
+    if (
+        not isinstance(parsed, ParsedDocument)
+        or parsed.root.attributes
+        or len(parsed.root.blocks) != 1
+        or _shape(parsed.root.blocks[0]) != _shape(block)
+    ):
         return None
     return TextEdit(start, end, "")
 

@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from decimal import Decimal, InvalidOperation
 import re
 from typing import TYPE_CHECKING, final, override

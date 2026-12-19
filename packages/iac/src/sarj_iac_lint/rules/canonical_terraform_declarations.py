@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint.rule_base import (
@@ -87,9 +85,12 @@ class CanonicalTerraformDeclarations(Rule):
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         documentation = self.documentation
-        if documentation is None or documentation.default_level is DefaultLevel.OFF:
-            return []
-        if not is_terraform(path) or _excluded(path, source):
+        if (
+            documentation is None
+            or documentation.default_level is DefaultLevel.OFF
+            or not is_terraform(path)
+            or _excluded(path, source)
+        ):
             return []
         extension = ".tf.json" if path.name.endswith(".tf.json") else ".tf"
         return [

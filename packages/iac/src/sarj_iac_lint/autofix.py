@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import re
 from typing import TYPE_CHECKING
 
@@ -206,9 +204,12 @@ def _validation_edits(source: str, lines: Sequence[str], diagnostics: Sequence[D
     for variable in document(source).blocks:
         for validation in variable.blocks:
             condition = validation.attribute("condition")
-            if validation.type != "validation" or condition is None or condition.line not in allowed:
-                continue
-            if not _removable_assertion(validation, lines, comments):
+            if (
+                validation.type != "validation"
+                or condition is None
+                or condition.line not in allowed
+                or not _removable_assertion(validation, lines, comments)
+            ):
                 continue
             edits.append(_line_edit(lines, validation.line, validation.end_line))
     return edits
@@ -227,19 +228,19 @@ def _true_condition_edits(source: str, lines: Sequence[str], diagnostics: Sequen
                 block.type not in {"precondition", "postcondition"}
                 or condition is None
                 or literal_token(condition.value) != "true"
+                or not _removable_assertion(block, lines, comments)
             ):
-                continue
-            if not _removable_assertion(block, lines, comments):
                 continue
             edits.append(_line_edit(lines, block.line, block.end_line))
     return edits
 
 
 def _removable_assertion(block: Block, lines: Sequence[str], comments: Mapping[int, str]) -> bool:
-    if block.blocks or len(block.attributes) != len(_ASSERTION_ATTRIBUTES):
-        return False
-    if {attribute.name for attribute in block.attributes} != _ASSERTION_ATTRIBUTES or any(
-        line in comments for line in range(block.line, block.end_line + 1)
+    if (
+        block.blocks
+        or len(block.attributes) != len(_ASSERTION_ATTRIBUTES)
+        or {attribute.name for attribute in block.attributes} != _ASSERTION_ATTRIBUTES
+        or any(line in comments for line in range(block.line, block.end_line + 1))
     ):
         return False
     message = block.attribute("error_message")
@@ -290,9 +291,7 @@ def _diagnosed_comment_edit(
                 return None
             last = proven.declaration_index
         return _line_edit(lines, first, last)
-    if not restated or not raw.lstrip().startswith("/*"):
-        return None
-    if (proven := candidates.get(first)) is None:
+    if not restated or not raw.lstrip().startswith("/*") or (proven := candidates.get(first)) is None:
         return None
     last = proven.declaration_index
     if last > len(lines) or lines[last - 1].partition("*/")[2].strip():
@@ -310,14 +309,10 @@ def _disabled_hcl_edit(lines: Sequence[str], first: int) -> TextEdit | None:
     if any(is_comment_directive(body.strip()) for body in bodies):
         return None
     payload = "\n".join(bodies)
-    if _PRESERVED_COMMENT.search(payload):
-        return None
-    if not _balanced(payload):
+    if _PRESERVED_COMMENT.search(payload) or not _balanced(payload):
         return None
     parsed = document(payload)
-    if not parsed.attributes and not parsed.blocks:
-        return None
-    if any(
+    if (not parsed.attributes and not parsed.blocks) or any(
         body.strip()
         and re.fullmatch(r"\s*(?:[A-Za-z_][\w-]*(?:\s+\"[^\"]+\")*\s*\{|[A-Za-z_][\w-]*\s*=.+|})\s*", body) is None
         for body in bodies
