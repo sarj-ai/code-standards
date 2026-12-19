@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Import a named default export under the name its module declares.",
   rationale: "A default import can take any local name, so `serializeStateToText` and `serializesStateToText` drift apart and searches for either miss the other.",
   remediation: "Export the function or class by name and import it with braces, or import the default under its declared name.",

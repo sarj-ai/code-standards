@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_PASS_THROUGH_WRAPPER_FUNCTION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Avoid pass-through wrapper functions that only forward arguments to a single call.",
   rationale: "Wrapper functions that forward their parameters unchanged to another function add boilerplate, stack frames, and indirection without transforming inputs, narrowing behavior, or adding error handling.",
   remediation: "Call the underlying function directly at call sites, or add the validation, mapping, or error handling that motivates the wrapper.",

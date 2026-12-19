@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_TRIVIAL_REEXPORT_MODULE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Avoid app modules that only re-export from a single sibling file.",
   rationale: "A non-entrypoint module whose sole purpose is re-exporting symbols from one sibling file creates redundant indirection, extra module graph edges, and confusion about the canonical import path.",
   remediation: "Import directly from the defining sibling module and remove the pass-through re-export file.",

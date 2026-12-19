@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Avoid `z.any()` and unrefined `z.unknown()` fields inside `z.object()` and `z.strictObject()` schemas.",
   rationale:
     "Declaring an object field as `z.any()` or unrefined `z.unknown()` punches a hole in the boundary contract, allowing arbitrary unvalidated payloads to pass into application logic.",
