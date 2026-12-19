@@ -30,7 +30,7 @@ class PreferValidatedUuidComparison(Rule):
     id = "prefer-validated-uuid-comparison"
     code = "SARJ562"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Validate UUID identifiers at input boundaries before comparing them.",
         rationale="Reparsing both operands while comparing identifiers moves input validation into business logic, repeats normalization and can raise on malformed input after the boundary has accepted it.",
         remediation="Parse and normalize UUIDs in the router's request schema or ingestion adapter, use the same nominal UUID-backed ID in domain and store contracts, then compare the typed values directly. Preserve canonicalization of existing string-backed data before removing constructors.",
@@ -39,7 +39,7 @@ class PreferValidatedUuidComparison(Rule):
         limitations=(
             "Checks equality/inequality where both adjacent operands directly call the import-proven uuid.UUID constructor. Imported aliases and module qualification are supported; shadowed, rebound or mutated factories abstain.",
             "Single boundary parsing, direct comparisons of typed IDs, literal values on one side, arbitrary conversion helpers and UUID attribute comparisons are not inferred. Tests remain checked; generated sources are excluded.",
-            "The comparison may itself be an intentional ingestion boundary, so this remains a review warning. No autofix removes validation or changes string/UUID equality behavior.",
+            "When an intentional ingestion boundary must compare wire encodings before normalization, use an inline suppression with justification. No autofix removes validation or changes string/UUID equality behavior.",
         ),
         examples={
             "late-reparsing": RuleExample(
@@ -86,7 +86,7 @@ class PreferValidatedUuidComparison(Rule):
                     comparison.col_offset + 1,
                     self.code,
                     "Both comparison operands are reparsed as UUIDs; validate and normalize them at the router/schema or ingestion boundary, propagate the nominal ID type, then compare typed values directly.",
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return findings
