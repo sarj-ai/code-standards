@@ -100,3 +100,4 @@ The JSON report includes file and byte counts, source and diagnostic digests, pe
 - `cli-reference.v1.json` is generated from the parser graph with `maintain cli-reference check|sync`.
 
 [Documentation](https://code-standards.sarj.ai/) · [Source](https://github.com/sarj-ai/code-standards)
+Temporary probe line for required-context verification.
