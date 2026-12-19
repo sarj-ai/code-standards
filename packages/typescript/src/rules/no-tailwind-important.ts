@@ -3,16 +3,36 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import {
   classTokens,
   hasTailwindImportant,
+  staticPropertyKey,
+  tailwindVariantPrefix,
   visitClassCompositorArgs,
   visitClassExpression,
 } from "../utils/tailwind.js";
 
 const NAME = "no-tailwind-important";
+const ARBITRARY_PROP_IMPORTANT_RE = /^\[[a-z][a-z0-9-]*:[^'"\]]*!important\]$/iu;
+const INLINE_IMPORTANT_RE = /!\s*important\b/iu;
+
+function hasImportantToken(token: string): boolean {
+  if (hasTailwindImportant(token)) return true;
+  const utility = token.slice(tailwindVariantPrefix(token).length);
+  return ARBITRARY_PROP_IMPORTANT_RE.test(utility);
+}
+
+function staticStyleString(node: Node): string | null {
+  const value = unwrapExpression(node);
+  if (value.type === "Literal" && typeof value.value === "string") return value.value;
+  if (value.type === "TemplateLiteral" && value.expressions.length === 0) {
+    return value.quasis[0]?.value.cooked ?? null;
+  }
+  return null;
+}
 
 export default defineRule({
   meta: {
@@ -33,7 +53,7 @@ export default defineRule({
 
     const checkFragment = (value: string, node: Node): void => {
       for (const token of classTokens(value)) {
-        if (!hasTailwindImportant(token)) continue;
+        if (!hasImportantToken(token)) continue;
         const key = `${node.range[0]}:${node.range[1]}:${token}`;
         if (reported.has(key)) continue;
         reported.add(key);
@@ -41,6 +61,24 @@ export default defineRule({
           node,
           messageId: "importantModifier",
           data: { utility: token },
+        });
+      }
+    };
+
+    const checkInlineStyle = (node: ESTree.JSXAttribute): void => {
+      if (node.value?.type !== "JSXExpressionContainer") return;
+      const expr = unwrapExpression(node.value.expression);
+      if (expr.type !== "ObjectExpression") return;
+      for (const prop of expr.properties) {
+        if (prop.type !== "Property") continue;
+        const propName = staticPropertyKey(prop.key, prop.computed);
+        if (propName === null || propName.startsWith("--")) continue;
+        const raw = staticStyleString(prop.value);
+        if (raw === null || !INLINE_IMPORTANT_RE.test(raw)) continue;
+        context.report({
+          node: prop,
+          messageId: "importantModifier",
+          data: { utility: `${propName}: ${raw.trim()}` },
         });
       }
     };
@@ -56,6 +94,9 @@ export default defineRule({
       },
       "JSXAttribute[name.name='className']"(node: ESTree.JSXAttribute): void {
         visitClassExpression(node.value, checkFragment);
+      },
+      "JSXAttribute[name.name='style']"(node: ESTree.JSXAttribute): void {
+        checkInlineStyle(node);
       },
       CallExpression(node: ESTree.CallExpression): void {
         visitClassCompositorArgs(node, checkFragment);
