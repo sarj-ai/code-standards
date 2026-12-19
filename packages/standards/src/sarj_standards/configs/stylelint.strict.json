@@ -6,8 +6,8 @@
   "rules": {
     "@sarj/no-modern-shorthand-reset": [true, {"severity": "error"}],
     "@sarj/no-unsafe-outline-none": [true, {"severity": "error"}],
-    "@sarj/require-reduced-motion-guard": [true, {"severity": "warning"}],
-    "@sarj/no-literal-color-outside-token": [true, {"severity": "warning"}],
+    "@sarj/require-reduced-motion-guard": [true, {"severity": "error"}],
+    "@sarj/no-literal-color-outside-token": [true, {"severity": "error"}],
     "alpha-value-notation": [
       "percentage",
       {
@@ -50,24 +50,36 @@
     "declaration-no-important": [
       true,
       {
-        "severity": "warning"
+        "severity": "error"
       }
     ],
     "declaration-property-value-disallowed-list": [
       {
+        "block-size": [
+          "/(?:^|[^0-9a-zA-Z_])100vh(?![a-zA-Z0-9_])/i"
+        ],
         "font-size": [
           "/^(?:[1-9][0-9]*(?:\\.[0-9]+)?|0?\\.[0-9]*[1-9][0-9]*)[pP][xX]$/"
         ],
         "height": [
           "/(?:^|[^0-9a-zA-Z_])100vh(?![a-zA-Z0-9_])/i"
         ],
+        "max-block-size": [
+          "/(?:^|[^0-9a-zA-Z_])100vh(?![a-zA-Z0-9_])/i"
+        ],
         "max-height": [
+          "/(?:^|[^0-9a-zA-Z_])100vh(?![a-zA-Z0-9_])/i"
+        ],
+        "min-block-size": [
           "/(?:^|[^0-9a-zA-Z_])100vh(?![a-zA-Z0-9_])/i"
         ],
         "min-height": [
           "/(?:^|[^0-9a-zA-Z_])100vh(?![a-zA-Z0-9_])/i"
         ],
         "transition": [
+          "/(?:^|[,\\s])all(?=$|[,\\s])/i"
+        ],
+        "transition-property": [
           "/(?:^|[,\\s])all(?=$|[,\\s])/i"
         ]
       },
@@ -114,7 +126,7 @@
     "length-zero-no-unit": [
       true,
       {
-        "severity": "warning"
+        "severity": "error"
       }
     ],
     "media-feature-range-notation": [
@@ -142,7 +154,7 @@
     "no-duplicate-selectors": [
       true,
       {
-        "severity": "warning"
+        "severity": "error"
       }
     ],
     "property-disallowed-list": [
@@ -163,7 +175,7 @@
         "right"
       ],
       {
-        "severity": "warning"
+        "severity": "error"
       }
     ],
     "selector-max-id": [
