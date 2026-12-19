@@ -299,6 +299,7 @@ from sarj_python_lint.rules.no_create_verb_in_post_path import NoCreateVerbInPos
 from sarj_python_lint.rules.no_custom_control_flow_exception import NoCustomControlFlowException
 from sarj_python_lint.rules.no_defaulted_environment_setting import NoDefaultedEnvironmentSetting
 from sarj_python_lint.rules.no_dict_literal_from_dict import NoDictLiteralFromDict
+from sarj_python_lint.rules.no_dict_row_cursor_boundary import NoDictRowCursorBoundary
 from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTaggedOutcome
 from sarj_python_lint.rules.no_duplicate_enum_subset import NoDuplicateEnumSubset
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
@@ -588,6 +589,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         StoreMethodRepeatsEntity.id: StoreMethodRepeatsEntity,
         EscapeLikePatternInput.id: EscapeLikePatternInput,
         NoDictLiteralFromDict.id: NoDictLiteralFromDict,
+        NoDictRowCursorBoundary.id: NoDictRowCursorBoundary,
         NoPerCallClient.id: NoPerCallClient,
         NoWideInterface.id: NoWideInterface,
         StableRetryIdempotencyKey.id: StableRetryIdempotencyKey,

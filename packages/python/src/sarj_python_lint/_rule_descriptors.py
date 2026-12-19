@@ -1122,6 +1122,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-dict-row-cursor-boundary"),
+        module="sarj_python_lint.rules.no_dict_row_cursor_boundary",
+        class_name="NoDictRowCursorBoundary",
+        code="SARJ756",
+        description="Do not pass a dictionary-row Psycopg cursor between functions.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-per-call-client"),
         module="sarj_python_lint.rules.no_per_call_client",
         class_name="NoPerCallClient",

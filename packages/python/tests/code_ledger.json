@@ -424,6 +424,7 @@
   "SARJ751": "no-nullable-collaborator",
   "SARJ754": "no-call-recording-double",
   "SARJ755": "no-duplicate-test-record-factory",
+  "SARJ756": "no-dict-row-cursor-boundary",
   "SARJ760": "duplicate-module-helper",
   "SARJ730": "store-method-repeats-entity",
   "SARJ643": "prefer-url-field-type",
