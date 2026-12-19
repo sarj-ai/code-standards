@@ -48,6 +48,18 @@ ruleTester().run("no-mirroring-query-data-in-state", rule, {
       code: "import { useEffect, useState } from 'react'; export function Approval({ queryClient }: any) { const [item, setItem] = useState(null); useEffect(() => { setItem(queryClient.getQueryData(['item'])); }, [queryClient]); return <div>{item}</div>; }",
       errors: [{ messageId: "noMirroringQueryData" }],
     },
+    {
+      name: "mirrors query data derived into a component-level const binding in useEffect",
+      filename: "src/components/users.tsx",
+      code: "import { useEffect, useState } from 'react'; import { useQuery } from '@tanstack/react-query'; export function Users() { const query = useQuery(opts); const rows = query.data?.rows ?? []; const [items, setItems] = useState([]); useEffect(() => { setItems(rows); }, [rows]); return <div>{items.length}</div>; }",
+      errors: [{ messageId: "noMirroringQueryData" }],
+    },
+    {
+      name: "mirrors query data copied to a local const inside useEffect",
+      filename: "src/components/users.tsx",
+      code: "import { useEffect, useState } from 'react'; import { useQuery } from '@tanstack/react-query'; export function Users() { const query = useQuery(opts); const [items, setItems] = useState([]); useEffect(() => { const rows = query.data; if (rows) setItems(rows); }, [query.data]); return <div>{items.length}</div>; }",
+      errors: [{ messageId: "noMirroringQueryData" }],
+    },
   ],
 });
 

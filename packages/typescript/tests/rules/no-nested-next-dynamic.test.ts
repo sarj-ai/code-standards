@@ -51,6 +51,17 @@ ruleTester().run("no-nested-next-dynamic", rule, {
       `,
     },
     {
+      name: "module top-level React.lazy component",
+      filename: "src/app/page.tsx",
+      code: `
+        import { lazy } from "react";
+        const Modal = lazy(() => import("./modal"));
+        export function Page({ open }: { open: boolean }) {
+          return open ? <Modal /> : null;
+        }
+      `,
+    },
+    {
       name: "test file calling next/dynamic inside a test helper",
       filename: "src/app/reports/export-button.test.tsx",
       code: `
@@ -103,6 +114,30 @@ ruleTester().run("no-nested-next-dynamic", rule, {
         import * as nextDynamic from "next/dynamic";
         export function Page() {
           const Modal = nextDynamic.default(() => import("./modal"));
+          return <Modal />;
+        }
+      `,
+      errors: flagged,
+    },
+    {
+      name: "React lazy imported directly called inside component",
+      filename: "src/app/page.tsx",
+      code: `
+        import { lazy } from "react";
+        export function Page() {
+          const Modal = lazy(() => import("./modal"));
+          return <Modal />;
+        }
+      `,
+      errors: flagged,
+    },
+    {
+      name: "React.lazy called inside component",
+      filename: "src/app/page.tsx",
+      code: `
+        import React from "react";
+        export function Page() {
+          const Modal = React.lazy(() => import("./modal"));
           return <Modal />;
         }
       `,

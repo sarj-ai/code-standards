@@ -70,20 +70,25 @@ function collectComponentHooks(body: ESTree.BlockStatement, tracking: ScopeTrack
 function recordHookDeclarator(declarator: ESTree.VariableDeclarator, tracking: ScopeTracking): void {
   if (declarator.init === null) return;
   const init = unwrapExpression(declarator.init);
-  if (init.type !== "CallExpression") return;
+  if (init.type === "CallExpression") {
+    if (isNamedHookCall(init, "useState")) {
+      const setter = extractStateSetterName(declarator.id);
+      if (setter !== null) tracking.setters.add(setter);
+      return;
+    }
 
-  if (isNamedHookCall(init, "useState")) {
-    const setter = extractStateSetterName(declarator.id);
-    if (setter !== null) tracking.setters.add(setter);
-    return;
+    if (isQueryHookCall(init)) {
+      recordQueryBinding(declarator.id, tracking);
+      return;
+    }
+
+    if (isCacheReadCall(init)) {
+      collectBoundNames(declarator.id, tracking.queryDataVars);
+      return;
+    }
   }
 
-  if (isQueryHookCall(init)) {
-    recordQueryBinding(declarator.id, tracking);
-    return;
-  }
-
-  if (isCacheReadCall(init)) {
+  if (expressionReadsQueryData(init, tracking.queryDataVars, tracking.queryObjects)) {
     collectBoundNames(declarator.id, tracking.queryDataVars);
   }
 }
@@ -94,21 +99,28 @@ function inspectEffectCallback(
   report: (node: ESTree.CallExpression) => void,
 ): void {
   const localCacheVars = new Set(tracking.queryDataVars);
-  collectLocalCacheReads(body, localCacheVars);
+  collectLocalCacheReads(body, localCacheVars, tracking.queryObjects);
   visitEffectNode(body, tracking, localCacheVars, report);
 }
 
-function collectLocalCacheReads(node: Node, out: Set<string>): void {
+function collectLocalCacheReads(
+  node: Node,
+  out: Set<string>,
+  queryObjects: ReadonlySet<string>,
+): void {
   if (node.type === "VariableDeclarator" && node.init !== null) {
     const init = unwrapExpression(node.init);
-    if (init.type === "CallExpression" && isCacheReadCall(init)) {
+    if (
+      (init.type === "CallExpression" && isCacheReadCall(init)) ||
+      expressionReadsQueryData(init, out, queryObjects)
+    ) {
       collectBoundNames(node.id, out);
     }
   }
   forEachOwnAstChild(
     node,
     (child) => {
-      collectLocalCacheReads(child, out);
+      collectLocalCacheReads(child, out, queryObjects);
     },
     (key) => key !== "tokens" && key !== "comments",
   );

@@ -133,5 +133,13 @@ RULE_TESTER.run("no-client-side-data-fetching", rule, {
       code: "useEffect(() => { fetch('/api/shipping'); }, []);",
       errors: [{ messageId: "noClientFetch" }],
     },
+    {
+      code: "useEffect(() => { window.fetch('/api/items'); }, []);",
+      errors: [{ messageId: "noClientFetch" }],
+    },
+    {
+      code: "useEffect(() => { globalThis.fetch('/api/items'); }, []);",
+      errors: [{ messageId: "noClientFetch" }],
+    },
   ],
 });
