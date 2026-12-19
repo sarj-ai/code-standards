@@ -677,6 +677,7 @@ def test_hook_job_uses_fast_slot_while_non_hook_waits(
             pytest.fail("Non-hook job must not claim a fast slot")
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
 def test_burst_slot_admits_on_headroom_and_respects_settle_cooldown(
     tmp_path: Path, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -695,6 +696,7 @@ def test_burst_slot_admits_on_headroom_and_respects_settle_cooldown(
                 pytest.fail("Settle cooldown must block immediate second burst admission")
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
 @pytest.mark.parametrize(
     ("sample", "available_gib"),
     [
@@ -724,10 +726,13 @@ def test_burst_refuses_when_pressure_or_memory_exceeds_bounds(
             pytest.fail("Burst admission must refuse when pressure or memory exceeds bounds")
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
 @pytest.mark.parametrize(
     "corrupted",
     [
         pytest.param(b"some 1.0 1.0 total=0\n", id="missing-prefix"),
+        pytest.param(b"some avg10=nan avg60=1.0 total=0\n", id="nan-value"),
+        pytest.param(b"some avg10=-1.0 avg60=1.0 total=0\n", id="negative-value"),
         pytest.param(b"\xff\xfeinvalid", id="non-utf8"),
     ],
 )
@@ -748,6 +753,7 @@ def test_burst_fails_closed_on_malformed_psi(
             pytest.fail("Burst admission must fail closed on malformed PSI")
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
 def test_burst_fails_closed_on_missing_psi(
     tmp_path: Path, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -810,3 +816,63 @@ def test_inherited_lease_rejects_light_slot(tmp_path: Path, environment: dict[st
             check_slot({**environment, "SARJ_LOCAL_CHECK_LEASE": marker, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
         ):
             pytest.fail("Light slot lease must not be reused as a heavy lease")
+
+
+@pytest.mark.parametrize(
+    ("key", "bad_value"),
+    [
+        ("fast_slots", True),
+        ("fast_slots", -1),
+        ("fast_slots", 65),
+        ("burst_slots", True),
+        ("burst_slots", -1),
+        ("burst_slots", "2"),
+    ],
+)
+def test_invalid_extra_capacity_fails_even_when_regular_slot_is_free(
+    tmp_path: Path, environment: dict[str, str], key: str, bad_value: object
+) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "capacity.json").write_text(json.dumps({"slots": 1, key: bad_value}), encoding="utf-8")
+    with (
+        pytest.raises(ValueError, match=f"capacity\\.json {key}"),
+        check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+    ):
+        pytest.fail("Invalid extra slot configuration must fail immediately")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux PSI burst headroom")
+def test_burst_slot_respects_fifo_queue_order(
+    tmp_path: Path, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture = _setup_burst_fixture(tmp_path, monkeypatch, burst_slots=1)
+    with (
+        (fixture.state / "slot-0.lock").open("a+", encoding="utf-8") as occupied,
+        (fixture.state / "wait-00000000000000000001-deadbeef.lock").open("a+", encoding="utf-8") as ahead,
+    ):
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        fcntl.flock(ahead, fcntl.LOCK_EX)
+        with (
+            pytest.raises(TimeoutError, match="within 0s"),
+            check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+        ):
+            pytest.fail("Queued waiter behind an earlier heavy waiter must not burst ahead of FIFO")
+
+
+def test_non_linux_disables_fast_hook_and_burst_headroom(
+    tmp_path: Path, environment: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "capacity.json").write_text('{"slots": 1, "fast_slots": 1, "burst_slots": 1}', encoding="utf-8")
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Exercise non-Linux fail-closed guard on a Linux test runner.
+        sys, "platform", "darwin"
+    )
+    with (state / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        with (
+            pytest.raises(TimeoutError, match="within 0s"),
+            check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
+        ):
+            pytest.fail("Non-Linux host must fail closed to regular slots")

@@ -53,6 +53,13 @@ PRESSURE_LIMITS: Final[tuple[PressureLimit, ...]] = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class _Capacity:
+    regular: int
+    fast: int
+    burst: int
+
+
 @dataclass(slots=True)
 class Wait:
     started: float
@@ -97,46 +104,42 @@ def _wait_for_slot(
         with ExitStack() as stack:
             with (directory / "queue.lock").open("a+", encoding="utf-8") as registration:
                 _lock_queue(registration, wait)
-                capacity = _capacity(directory, slots)
+                policy = _capacity(directory, slots)
                 position = _live_queue_position(directory, ticket_path, matcher=_is_heavy_ticket)
                 handle = _claim_available_slot(
-                    stack, directory, capacity, wait, ticket_path=ticket_path, position=position, fast=fast
+                    stack, directory, policy, wait, ticket_path=ticket_path, position=position, fast=fast
                 )
                 if handle is not None:
-                    _activate_lease(handle, ticket_path, directory, capacity, environment)
+                    _activate_lease(handle, ticket_path, directory, policy.regular, environment)
             if handle is not None:
                 yield
                 return
-        _pause(wait, f"one of {capacity} shared slot(s); queue position {position}")
+        _pause(wait, f"one of {policy.regular} shared slot(s); queue position {position}")
 
 
 def _claim_available_slot(
     stack: ExitStack,
     directory: Path,
-    capacity: int,
+    policy: _Capacity,
     wait: Wait,
     *,
     ticket_path: Path,
     position: int,
     fast: bool,
 ) -> TextIO | None:
-    if position == 1:
-        handle = _try_claim_slot(stack, directory, HEAVY_SLOT_PREFIX, capacity, wait)
-        if handle is not None:
-            return handle
-        burst_capacity = _extra_capacity(directory, "burst_slots")
-        if (
-            burst_capacity > 0
-            and _burst_headroom_allows(directory)
-            and (handle := _try_claim_slot(stack, directory, BURST_SLOT_PREFIX, burst_capacity, wait)) is not None
-        ):
-            return handle
-    if not fast:
-        return None
-    fast_capacity = _extra_capacity(directory, "fast_slots")
-    if fast_capacity <= 0 or _live_queue_position(directory, ticket_path, matcher=_is_fast_ticket) != 1:
-        return None
-    return _try_claim_slot(stack, directory, FAST_SLOT_PREFIX, fast_capacity, wait)
+    heavy_handle = _try_claim_slot(stack, directory, HEAVY_SLOT_PREFIX, policy.regular, wait) if position == 1 else None
+    if heavy_handle is not None:
+        return heavy_handle
+    fast_handle = (
+        _try_claim_slot(stack, directory, FAST_SLOT_PREFIX, policy.fast, wait)
+        if fast and policy.fast > 0 and _live_queue_position(directory, ticket_path, matcher=_is_fast_ticket) == 1
+        else None
+    )
+    if fast_handle is not None:
+        return fast_handle
+    if position == 1 and policy.burst > 0 and _burst_headroom_allows(directory):
+        return _try_claim_slot(stack, directory, BURST_SLOT_PREFIX, policy.burst, wait)
+    return None
 
 
 def _try_claim_slot(
@@ -235,30 +238,26 @@ def host_default_slots() -> int:
     return default_slots(cpus, os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"))
 
 
-def _capacity(directory: Path, slots: int) -> int:
+def _capacity(directory: Path, slots: int) -> _Capacity:
     policy = directory / "capacity.json"
     try:
         value = JSON_PARSER(policy.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return slots
-    capacity = value.get("slots") if isinstance(value, dict) else None
-    if isinstance(capacity, bool) or not isinstance(capacity, int) or not 1 <= capacity <= MAX_SLOTS:
+        return _Capacity(regular=slots, fast=0, burst=0)
+    entries = value if isinstance(value, dict) else {}
+    regular = entries.get("slots")
+    if isinstance(regular, bool) or not isinstance(regular, int) or not 1 <= regular <= MAX_SLOTS:
         message = f"capacity.json must contain an integer slots value from 1 to {MAX_SLOTS}."
         raise ValueError(message)
-    return capacity
-
-
-def _extra_capacity(directory: Path, key: str) -> int:
-    policy = directory / "capacity.json"
-    try:
-        value = JSON_PARSER(policy.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return 0
-    capacity = value.get(key, 0) if isinstance(value, dict) else None
-    if isinstance(capacity, bool) or not isinstance(capacity, int) or not 0 <= capacity <= MAX_SLOTS:
-        message = f"capacity.json {key} must be an integer from 0 to {MAX_SLOTS}."
+    fast = entries.get("fast_slots", 0)
+    if isinstance(fast, bool) or not isinstance(fast, int) or not 0 <= fast <= MAX_SLOTS:
+        message = f"capacity.json fast_slots must be an integer from 0 to {MAX_SLOTS}."
         raise ValueError(message)
-    return capacity
+    burst = entries.get("burst_slots", 0)
+    if isinstance(burst, bool) or not isinstance(burst, int) or not 0 <= burst <= MAX_SLOTS:
+        message = f"capacity.json burst_slots must be an integer from 0 to {MAX_SLOTS}."
+        raise ValueError(message)
+    return _Capacity(regular=regular, fast=fast, burst=burst)
 
 
 def _burst_headroom_allows(directory: Path) -> bool:
@@ -282,7 +281,7 @@ def _available_memory_bytes() -> int | None:
     for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
         if line.startswith("MemAvailable:"):
             match line.split():
-                case [_, raw_kib, *_] if raw_kib.isdigit():
+                case [_, raw_kib, *_] if raw_kib.isascii() and raw_kib.isdigit():
                     return int(raw_kib) * _BYTES_PER_KIB
                 case _:
                     return None
@@ -354,7 +353,7 @@ def _slot_index(name: str, prefix: str) -> int | None:
     if not name.startswith(prefix) or not name.endswith(".lock"):
         return None
     raw_index = name[len(prefix) : -len(".lock")]
-    return int(raw_index) if raw_index.isdigit() else None
+    return int(raw_index) if raw_index.isascii() and raw_index.isdigit() else None
 
 
 def _occupied_slots(directory: Path, prefix: str = HEAVY_SLOT_PREFIX) -> int:
@@ -377,7 +376,7 @@ def _is_heavy_ticket(name: str) -> bool:
 
 
 def _is_fast_ticket(name: str) -> bool:
-    return name.endswith("-fast.lock")
+    return _is_heavy_ticket(name) and name.endswith("-fast.lock")
 
 
 def _live_queue_position(
