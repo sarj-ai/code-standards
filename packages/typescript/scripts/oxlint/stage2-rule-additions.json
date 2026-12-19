@@ -890,7 +890,7 @@
       "level": "warn"
     },
     "@sarj/no-non-exhaustive-union-branch": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-unsafe-omit": {
       "level": "warn"

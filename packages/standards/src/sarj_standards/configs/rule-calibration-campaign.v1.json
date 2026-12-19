@@ -5647,7 +5647,9 @@
       "task": "rule-audit/typescript/no-non-exhaustive-union-branch",
       "family": "typescript",
       "ruleId": "no-non-exhaustive-union-branch",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "Labelled all 37 findings on an internal consumer repository (type-aware, 3161 files): 37/37 true (ternary or if/else chains over a closed 3-16 member union whose fallback absorbs an unnamed member); 14 fixed with total Record lookups or exhaustive switches, the rest baselined true positives. Silent on lane negatives: two-member unions, open string subjects, single-branch predicates, nullish passthrough ternaries and switches ending in assertNever. code-standards dogfood re-run on main (type-aware, 1180 files): 0 findings.",
+      "outcome": "Promoted no-non-exhaustive-union-branch from warning to error."
     },
     {
       "task": "rule-audit/typescript/no-unsafe-omit",
