@@ -1,0 +1,99 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+
+import { RULES } from "../../src/catalog.js";
+import rule from "../../src/rules/no-router-refresh-after-revalidating-action.js";
+import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
+import { ruleTester } from "./_tester.js";
+
+const root = mkdtempSync(join(tmpdir(), "no-router-refresh-after-revalidating-action-"));
+writeFileSync(join(root, "actions.ts"), `"use server";
+import { revalidatePath, revalidateTag as expire, updateTag } from "next/cache";
+import { revalidatePath as rp } from "next/cache";
+import { after } from "next/server";
+export async function remove(id: string): Promise<void> { await api.remove(id); revalidatePath("/items"); }
+export async function removeWithDetail(id: string, parent?: string) { await api.remove(id); revalidatePath("/items"); if (parent) { revalidatePath(\`/items/\${parent}\`); } }
+export const create = async (name: string) => { const created = await api.create(name); rp("/items"); return created; };
+export async function tagged() { await api.touch(); expire("items"); }
+export async function updated() { await api.touch(); updateTag("items"); }
+export async function profiled() { await api.touch(); expire("items", "max"); }
+export async function early(value: string) { try { await api.save(value); } catch { return { error: "invalid" }; } revalidatePath("/items"); return { data: undefined }; }
+export async function conditional(value: string) { if (value) { revalidatePath("/items"); } }
+export async function inTry() { try { revalidatePath("/items"); } catch {} }
+export async function deferred() { after(() => revalidatePath("/items")); }
+export async function none() { await api.touch(); }
+export async function shadowed() { const revalidatePath = (path: string) => path; revalidatePath("/items"); }
+export function sync() { revalidatePath("/items"); }
+async function local() { await api.touch(); revalidatePath("/items"); }
+export { local as renamed };
+`);
+writeFileSync(join(root, "other.ts"), `"use server";\nimport { revalidatePath } from "./paths";\nexport async function lookalike() { revalidatePath("/items"); }\n`);
+writeFileSync(join(root, "plain.ts"), `import { revalidatePath } from "next/cache";\nexport async function plain() { revalidatePath("/items"); }\n`);
+writeFileSync(join(root, "client.ts"), `"use client";\nimport { revalidatePath } from "next/cache";\nexport async function clientSide() { "use server"; revalidatePath("/items"); }\n`);
+writeFileSync(join(root, "broken.ts"), `"use server";\nimport { revalidatePath } from "next/cache";\nexport async function broken( { revalidatePath("/items");\n`);
+mkdirSync(join(root, "reexport"));
+writeFileSync(join(root, "reexport", "index.ts"), `export { remove } from "../actions";\n`);
+
+const filename = join(root, "component.tsx");
+const component = (imports: string, body: string, router = "const router = useRouter();") =>
+  `"use client";\nimport { useRouter } from "next/navigation";\n${imports}\nexport function Item() { ${router} const run = async () => { ${body} }; return run; }\n`;
+const actions = 'import { remove, removeWithDetail, create, tagged, updated, renamed, profiled, early, conditional, inTry, deferred, none, shadowed, sync } from "./actions";';
+const errors = [{ messageId: "noRouterRefreshAfterRevalidatingAction" as const }];
+
+ruleTester().run("no-router-refresh-after-revalidating-action", rule, {
+  valid: [
+    ...[
+      ["refresh after an early return", 'const result = await early("x"); if ("error" in result) return; router.refresh();'],
+      ["conditional revalidation", 'await conditional("x"); router.refresh();'],
+      ["revalidation inside try", "await inTry(); router.refresh();"],
+      ["revalidation in a callback", "await deferred(); router.refresh();"],
+      ["no revalidation", "await none(); router.refresh();"],
+      ["stale-while-revalidate profile", "await profiled(); router.refresh();"],
+      ["shadowed revalidatePath", "await shadowed(); router.refresh();"],
+      ["synchronous export", "await sync(); router.refresh();"],
+      ["refresh inside a later if", 'await remove("1"); if (ok) { router.refresh(); }'],
+      ["refresh in a timer", 'await remove("1"); setTimeout(() => router.refresh(), 0);'],
+      ["another await in between", 'await remove("1"); await load(); router.refresh();'],
+      ["refresh before the action", 'router.refresh(); await remove("1");'],
+      ["refresh with arguments", 'await remove("1"); router.refresh(options);'],
+      ["catch that falls through", 'try { await remove("1"); } catch { toast(); } router.refresh();'],
+      ["try with finally", 'try { await remove("1"); } catch { return; } finally { done(); } router.refresh();'],
+      ["catch that awaits", 'try { await remove("1"); } catch { await report(); return; } router.refresh();'],
+    ].map(([name, body]) => ({ name, filename, code: component(actions, body ?? "") })),
+    { name: "awaited prop", filename, code: component('import { type remove } from "./actions";', "await save(); router.refresh();") },
+    { name: "type-only import", filename, code: component('import { type remove } from "./actions";', 'await remove("1"); router.refresh();') },
+    { name: "router from another hook", filename, code: component(actions, 'await remove("1"); router.refresh();', "const router = useOtherRouter();") },
+    { name: "mutable router", filename, code: component(actions, 'await remove("1"); router.refresh();', "let router = useRouter();") },
+    { name: "alias import is out of scope", filename, code: component('import { remove } from "@/actions";', 'await remove("1"); router.refresh();') },
+    { name: "missing module", filename, code: component('import { remove } from "./missing";', 'await remove("1"); router.refresh();') },
+    { name: "unparsable module", filename, code: component('import { broken } from "./broken";', "await broken(); router.refresh();") },
+    { name: "client module", filename, code: component('import { clientSide } from "./client";', "await clientSide(); router.refresh();") },
+    { name: "module without use server", filename, code: component('import { plain } from "./plain";', "await plain(); router.refresh();") },
+    { name: "revalidatePath from another module", filename, code: component('import { lookalike } from "./other";', "await lookalike(); router.refresh();") },
+    { name: "re-export through index is a known false negative", filename, code: component('import { remove } from "./reexport";', 'await remove("1"); router.refresh();') },
+  ],
+  invalid: [
+    ...[
+      ["expression statement", 'await remove("1"); toast("Deleted"); router.refresh();'],
+      ["unconditional and conditional revalidation inside try", 'try { await removeWithDetail("1", "2"); toast(); router.refresh(); } catch { toast.error("failed"); }'],
+      ["after a try whose catch returns", 'try { await remove("1"); } catch { toast.error("failed"); return; } reset(); router.refresh();'],
+      ["aliased revalidatePath in a const arrow", 'const created = await create("a"); toast(created); router.refresh(); close();'],
+      ["assignment", 'let created; created = await create("a"); router.refresh();'],
+      ["one-argument revalidateTag", "await tagged(); router.refresh();"],
+      ["updateTag", "await updated(); router.refresh();"],
+      ["export specifier", "await renamed(); router.refresh();"],
+    ].map(([name, body]) => ({ name, filename, code: component(actions, body ?? ""), errors })),
+    {
+      name: "inside startTransition",
+      filename,
+      code: component(actions, 'startTransition(async () => { await remove("1"); toast("Deleted"); router.refresh(); });'),
+      errors,
+    },
+  ],
+});
+
+it("executes the documented examples", async () => {
+  await expect(verifyRuleExamples(RULES["no-router-refresh-after-revalidating-action"])).resolves.toBeGreaterThan(0);
+});

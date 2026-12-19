@@ -6420,6 +6420,14 @@
       "outcome": "Promoted to ERROR after scoping SSR-capable renderers (react-markdown, uqr) to client modules."
     },
     {
+      "task": "rule-audit/typescript/no-router-refresh-after-revalidating-action",
+      "family": "typescript",
+      "ruleId": "no-router-refresh-after-revalidating-action",
+      "state": "pending",
+      "evidence": "A consumer web app (2,908 TypeScript files; 72 files call router.refresh(), 51 of them after relative Server Action imports) produced 10 findings, all true positives: each awaited action runs an unconditional top-level revalidatePath before every return. Near misses with a return before revalidation, awaited props and type-only imports stayed silent. Sixteen refreshes after actions that revalidate only inside try blocks, callbacks or after early error returns are outside the predicate. Rule-on overhead stayed within run-to-run noise and peak memory rose 0.4%.",
+      "outcome": "Ship at WARNING with no autofix. Alias and re-exported imports, and client-side error guards that make the success path revalidating, remain known false negatives."
+    },
+    {
       "task": "rule-audit/python/no-quadratic-lookup-in-loop",
       "family": "python",
       "ruleId": "no-quadratic-lookup-in-loop",
