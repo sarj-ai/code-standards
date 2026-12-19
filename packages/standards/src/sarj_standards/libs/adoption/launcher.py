@@ -111,29 +111,43 @@ def repository_command(*arguments: str) -> str:
     return shlex.join(repository_argv(*arguments))
 
 
+_REPOSITORY_COMMAND: Final = repository_command()
+_REPOSITORY_VERSION_COMMAND: Final = repository_command("--version")
+_MISE_LEGACY_INVOCATION: Final = re.compile(
+    rf"\bmise{_SHELL_WHITESPACE}exec{_SHELL_WHITESPACE}pipx:sarj-standards-bootstrap"
+    rf"{_SHELL_WHITESPACE}--{_SHELL_WHITESPACE}code-standards"
+)
+_UPDATE_TARGET_INVOCATION: Final = re.compile(
+    rf"{re.escape(_REPOSITORY_COMMAND)}{_SHELL_WHITESPACE}update"
+    rf"{_SHELL_WHITESPACE}--to(?:{_SHELL_WHITESPACE}|=)[^\s;&|\\'\"]+"
+)
+
+
 def rewrite_legacy_repository_invocations(text: str) -> LegacyInvocationRewrite:
-    contents, count = re.subn(
-        rf"\bmise{_SHELL_WHITESPACE}exec{_SHELL_WHITESPACE}pipx:sarj-standards-bootstrap"
-        rf"{_SHELL_WHITESPACE}--{_SHELL_WHITESPACE}code-standards",
-        repository_command(),
-        text,
-    )
-    contents, legacy_count = _LEGACY_REPOSITORY_INVOCATION.subn(repository_command(), contents)
-    count += legacy_count
-    contents, repository_count = _REPOSITORY_LAUNCHER_INVOCATION.subn(repository_command(), contents)
-    count += repository_count
-    contents, bare_repository_count = _BARE_REPOSITORY_LAUNCHER_INVOCATION.subn(repository_command(), contents)
-    count += bare_repository_count
-    update_target = re.compile(
-        rf"{re.escape(repository_command())}{_SHELL_WHITESPACE}update"
-        rf"{_SHELL_WHITESPACE}--to(?:{_SHELL_WHITESPACE}|=)[^\s;&|\\'\"]+"
-    )
-    contents, update_target_count = update_target.subn(f"{repository_command()} update", contents)
-    count += update_target_count
-    contents, python_argv_count = _LEGACY_PYTHON_ARGV_INVOCATION.subn(_python_repository_argv, contents)
-    count += python_argv_count
-    contents, repository_python_count = _REPOSITORY_PYTHON_ARGV_INVOCATION.subn(_python_repository_argv, contents)
-    count += repository_python_count
+    contents = text
+    count = 0
+    if "mise" in contents and "sarj-standards-bootstrap" in contents:
+        contents, mise_count = _MISE_LEGACY_INVOCATION.subn(_REPOSITORY_COMMAND, contents)
+        count += mise_count
+    if "uvx" in contents and "sarj-standards" in contents:
+        contents, legacy_count = _LEGACY_REPOSITORY_INVOCATION.subn(_REPOSITORY_COMMAND, contents)
+        count += legacy_count
+    if ".sarj/standards" in contents:
+        contents, repository_count = _REPOSITORY_LAUNCHER_INVOCATION.subn(_REPOSITORY_COMMAND, contents)
+        count += repository_count
+        contents, bare_repository_count = _BARE_REPOSITORY_LAUNCHER_INVOCATION.subn(_REPOSITORY_COMMAND, contents)
+        count += bare_repository_count
+    if "--to" in contents and _REPOSITORY_COMMAND in contents:
+        contents, update_target_count = _UPDATE_TARGET_INVOCATION.subn(f"{_REPOSITORY_COMMAND} update", contents)
+        count += update_target_count
+    if "uvx" in contents and "sarj-standards" in contents:
+        contents, python_argv_count = _LEGACY_PYTHON_ARGV_INVOCATION.subn(_python_repository_argv, contents)
+        count += python_argv_count
+    if ".sarj/standards" in contents:
+        contents, repository_python_count = _REPOSITORY_PYTHON_ARGV_INVOCATION.subn(_python_repository_argv, contents)
+        count += repository_python_count
+    if "$(STANDARDS_RUN)" not in contents:
+        return LegacyInvocationRewrite(contents, count)
     before_make = contents
     make_invocations = tuple(_LEGACY_MAKE_RUN.finditer(contents))
     if (
@@ -142,10 +156,10 @@ def rewrite_legacy_repository_invocations(text: str) -> LegacyInvocationRewrite:
         and _LEGACY_MAKE_VERSION_ASSIGNMENT.search(contents) is not None
     ):
         contents = _LEGACY_MAKE_RUN.sub(
-            lambda match: f"{match.group('indent')}{repository_command()}",
+            lambda match: f"{match.group('indent')}{_REPOSITORY_COMMAND}",
             contents,
         )
-        contents = _LEGACY_MAKE_VERSION_PRINT.sub(f"\t@{repository_command('--version')}", contents)
+        contents = _LEGACY_MAKE_VERSION_PRINT.sub(f"\t@{_REPOSITORY_VERSION_COMMAND}", contents)
         contents = _LEGACY_MAKE_RUN_ASSIGNMENT.sub(
             lambda match: (
                 "\r\n" if match.group(0).endswith("\r\n") else ("\n" if match.group(0).endswith("\n") else "")
@@ -153,7 +167,7 @@ def rewrite_legacy_repository_invocations(text: str) -> LegacyInvocationRewrite:
             contents,
         )
         contents = _LEGACY_MAKE_VERSION_ASSIGNMENT.sub(
-            f"STANDARDS_VERSION := $(shell {repository_command('--version')})\n",
+            f"STANDARDS_VERSION := $(shell {_REPOSITORY_VERSION_COMMAND})\n",
             contents,
         )
         if "$(STANDARDS_RUN)" not in contents:

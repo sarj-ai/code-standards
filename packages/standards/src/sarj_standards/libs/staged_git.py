@@ -6,7 +6,6 @@ import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- bounded read-only Git context queries validate a hook index before source tools run.
 from typing import TYPE_CHECKING, Final
 
-from .diagnostics import initial_import
 from .filesystem import is_link_like
 
 
@@ -82,6 +81,8 @@ def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> 
         raise ValueError(message)
     alternate_objects = os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")  # ruff: ignore[banned-api] -- only an independently validated initial import may borrow its immutable source history.
     if alternate_objects:
+        from .diagnostics import initial_import  # ruff: ignore[import-outside-top-level] -- load diagnostics only when alternate Git object stores are active.
+
         if initial_import.load(root, staged=True) is None:
             message = "active Git index has an unsupported object-store context"
             raise ValueError(message)

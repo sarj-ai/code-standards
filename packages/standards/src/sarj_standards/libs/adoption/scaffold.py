@@ -2690,7 +2690,11 @@ def _workflow_runs_standards_check(path: Path, *, source_checkout: bool) -> bool
 
 
 def _run_value_executes_standards_check(command: str, *, source_checkout: bool) -> bool:
+    if "code-standards" not in command and "sarj-standards" not in command:
+        return False
     for line in command.replace("\\\n", " ").splitlines():
+        if "code-standards" not in line and "sarj-standards" not in line:
+            continue
         lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
         lexer.whitespace_split = True
         lexer.commenters = "#"
@@ -2761,17 +2765,26 @@ def managed_ci_runner(root: Path) -> str:
     return _configured_runner(manifest.load_for_setup(root))
 
 
+@dataclass(frozen=True, slots=True)
+class CommitPolicyWorkflow:
+    workflow: str
+    embedded: bool
+
+
+def commit_policy_workflow_for_manifest(adopted: manifest.Manifest | None) -> CommitPolicyWorkflow:
+    runner = _configured_runner(adopted)
+    embedded = adopted is not None and adopted.ci_commit_policy == "embedded"
+    workflow = commit_policy_merge_group_workflow(runner) if embedded else commit_policy_github_workflow(runner)
+    return CommitPolicyWorkflow(workflow=workflow, embedded=embedded)
+
+
 def commit_policy_is_embedded(root: Path) -> bool:
     adopted = manifest.load_for_setup(root)
     return adopted is not None and adopted.ci_commit_policy == "embedded"
 
 
 def managed_commit_policy_workflow(root: Path) -> str:
-    adopted = manifest.load_for_setup(root)
-    runner = _configured_runner(adopted)
-    if adopted is not None and adopted.ci_commit_policy == "embedded":
-        return commit_policy_merge_group_workflow(runner)
-    return commit_policy_github_workflow(runner)
+    return commit_policy_workflow_for_manifest(manifest.load_for_setup(root)).workflow
 
 
 def _configured_runner(adopted: manifest.Manifest | None) -> str:

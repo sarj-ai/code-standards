@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from sarj_standards.libs.linting import devops_tools
+from sarj_standards.libs.linting import devops_tools, iac_module_outputs
+from sarj_standards.libs.repository import hooks as repository_hooks
 
 
 if TYPE_CHECKING:
@@ -30,6 +31,8 @@ def forget_local_attestations(monkeypatch: pytest.MonkeyPatch) -> Callable[[], N
             devops_tools, "_LOCAL_ATTESTATIONS", {}
         )
         monkeypatch.setattr(devops_tools, "_DISK_CACHE_ENABLED", False)
+        monkeypatch.setattr(iac_module_outputs, "_DISK_CACHE_ENABLED", False)
+        monkeypatch.setattr(repository_hooks, "_DIGEST_DISK_CACHE_ENABLED", False)
 
     forget()
     return forget

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from functools import lru_cache
 import hashlib
-from importlib.metadata import PackageNotFoundError, distribution
+import importlib.util
+import json
 import os
 from pathlib import Path
 import platform
@@ -12,16 +14,28 @@ import shutil
 import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed-argument git and Lefthook calls are required.
 import sys
+import tempfile
 from types import MappingProxyType
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from sarj_standards.libs.adoption import hooks as adoption_hooks, transaction
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.typed_containers import is_object_mapping
 
 
-_HASH_CHUNK_KIB = 64
-_BYTES_PER_KIB = 1024
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from importlib.metadata import Distribution
+
+
+distribution: Callable[[str], Distribution] | None = None
+
+
+_DIGEST_DISK_CACHE_SCHEMA: Final = 1
+_DIGEST_DISK_CACHE_NAME: Final = "durable-binary-digests-v1.json"
+_DIGEST_DISK_CACHE_MAX_ENTRIES: Final = 16
+_DIGEST_DISK_CACHE_ENABLED = True
+_DIGEST_DISK_CACHE_PATH: Path | None = None
 
 
 _VERSION: Final = "2.3.2"
@@ -183,11 +197,13 @@ def run(argv: list[str] | None = None) -> int:
 def is_durable_binary(path: Path) -> bool:
     try:
         expected = _native_binary()
-        if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+        path_stat = path.stat(follow_symlinks=False)
+        if not stat.S_ISREG(path_stat.st_mode) or not os.access(path, os.X_OK):
             return False
-        if path.stat(follow_symlinks=False).st_size != expected.stat(follow_symlinks=False).st_size:
+        expected_stat = expected.stat(follow_symlinks=False)
+        if path_stat.st_size != expected_stat.st_size:
             return False
-        return _sha256(path) == _sha256(expected)
+        return _sha256_with_stat(path, path_stat) == _sha256_with_stat(expected, expected_stat)
     except OSError:
         return False
 
@@ -198,10 +214,9 @@ def has_durable_environment(path: Path) -> bool:
     except OSError:
         return False
     binary_markers = tuple(re.finditer(r"(?m)^export LEFTHOOK_BIN=(?P<value>.+)$", contents))
+    lines = contents.splitlines()
     path_markers = tuple(
-        line
-        for line in contents.splitlines()
-        if line.endswith(f" {_UVX_PATH_MARKER}") and line.startswith("export PATH=")
+        line for line in lines if line.endswith(f" {_UVX_PATH_MARKER}") and line.startswith("export PATH=")
     )
     if len(binary_markers) != 1 or len(path_markers) != 1:
         return False
@@ -220,7 +235,7 @@ def has_durable_environment(path: Path) -> bool:
         durable.parent == path.parent
         and durable.name in {".sarj-lefthook", ".sarj-lefthook.exe"}
         and is_durable_binary(durable)
-        and has_managed_uvx_environment(path)
+        and _has_managed_uvx_environment_lines(lines)
         and contents.count(managed_hook_call(path.name.removesuffix(".legacy"))) == 1
         and (path.name.removesuffix(".legacy") != "pre-commit" or _has_empty_index_gate(contents))
     )
@@ -252,6 +267,10 @@ def has_managed_uvx_environment(path: Path) -> bool:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return False
+    return _has_managed_uvx_environment_lines(lines)
+
+
+def _has_managed_uvx_environment_lines(lines: Sequence[str]) -> bool:
     markers = tuple(line for line in lines if line.startswith("export PATH=") and line.endswith(f" {_UVX_PATH_MARKER}"))
     if len(markers) != 1:
         return False
@@ -270,11 +289,107 @@ def has_managed_uvx_environment(path: Path) -> bool:
 
 
 def _sha256(path: Path) -> bytes:
-    digest = hashlib.sha256()
+    return _sha256_with_stat(path, path.stat(follow_symlinks=False))
+
+
+def _sha256_with_stat(path: Path, file_stat: os.stat_result) -> bytes:
+    key = (
+        str(path),
+        file_stat.st_dev,
+        file_stat.st_ino,
+        file_stat.st_mtime_ns,
+        file_stat.st_ctime_ns,
+        file_stat.st_size,
+    )
+    return _cached_sha256(path, key)
+
+
+@lru_cache(maxsize=16)
+def _cached_sha256(path: Path, key: tuple[str, int, int, int, int, int]) -> bytes:
+    if (disk_hit := _read_digest_disk_cache(key)) is not None:
+        return disk_hit
     with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(_HASH_CHUNK_KIB * _BYTES_PER_KIB), b""):
-            digest.update(chunk)
-    return digest.digest()
+        digest = hashlib.file_digest(stream, "sha256").digest()
+    _write_digest_disk_cache(key, digest)
+    return digest
+
+
+def _digest_cache_path() -> Path | None:
+    if not _DIGEST_DISK_CACHE_ENABLED:
+        return None
+    if _DIGEST_DISK_CACHE_PATH is not None:
+        return _DIGEST_DISK_CACHE_PATH
+    xdg = os.environ.get("XDG_CACHE_HOME", "").strip()  # ruff: ignore[banned-api] -- honor standard user cache location for read-only binary digests.
+    if xdg:
+        return Path(xdg) / "sarj-standards" / _DIGEST_DISK_CACHE_NAME
+    try:
+        return Path.home() / ".cache" / "sarj-standards" / _DIGEST_DISK_CACHE_NAME
+    except RuntimeError:
+        return None
+
+
+def _digest_cache_key_string(key: tuple[str, int, int, int, int, int]) -> str:
+    return f"{key[0]}\0{key[1]}:{key[2]}:{key[3]}:{key[4]}:{key[5]}"
+
+
+def _read_digest_disk_cache(key: tuple[str, int, int, int, int, int]) -> bytes | None:
+    if (cache_path := _digest_cache_path()) is None:
+        return None
+    try:
+        payload = parse_json(cache_path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+    if not is_object_mapping(payload) or payload.get("schemaVersion") != _DIGEST_DISK_CACHE_SCHEMA:
+        return None
+    entries = payload.get("entries")
+    if not is_object_mapping(entries):
+        return None
+    raw_hex = entries.get(_digest_cache_key_string(key))
+    if not isinstance(raw_hex, str):
+        return None
+    try:
+        return bytes.fromhex(raw_hex)
+    except ValueError:
+        return None
+
+
+def _write_digest_disk_cache(key: tuple[str, int, int, int, int, int], digest: bytes) -> None:
+    if (cache_path := _digest_cache_path()) is None:
+        return
+    entries: dict[str, str] = {}
+    try:
+        payload = parse_json(cache_path.read_text(encoding="utf-8"))
+        if (
+            is_object_mapping(payload)
+            and payload.get("schemaVersion") == _DIGEST_DISK_CACHE_SCHEMA
+            and is_object_mapping(raw_entries := payload.get("entries"))
+        ):
+            entries = {k: v for k, v in raw_entries.items() if isinstance(k, str) and isinstance(v, str)}
+    except OSError, ValueError:
+        pass
+    cache_key = _digest_cache_key_string(key)
+    entries.pop(cache_key, None)
+    entries[cache_key] = digest.hex()
+    while len(entries) > _DIGEST_DISK_CACHE_MAX_ENTRIES:
+        entries.pop(next(iter(entries)), None)
+    serialized = json.dumps({"schemaVersion": _DIGEST_DISK_CACHE_SCHEMA, "entries": entries}, separators=(",", ":"))
+    tmp_path: Path | None = None
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            prefix=".durable-binary-digests-",
+            suffix=".tmp",
+            dir=cache_path.parent,
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(serialized)
+        tmp_path.replace(cache_path)
+    except OSError:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 def _binary(name: str) -> Path:
@@ -290,12 +405,26 @@ def _native_binary() -> Path:
     machine = platform.machine().lower()
     architecture = _ARCHITECTURES.get(machine, machine)
     suffix = ".exe" if system == "windows" else ""
+    relative_binary = f"bin/lefthook-{system}-{architecture}/lefthook{suffix}"
+    if distribution is None:
+        spec = importlib.util.find_spec("lefthook")
+        if spec is not None and spec.submodule_search_locations:
+            for location in spec.submodule_search_locations:
+                candidate = Path(location) / relative_binary
+                if candidate.is_file():
+                    return candidate
+    from importlib.metadata import (  # ruff: ignore[import-outside-top-level] -- defer importlib.metadata off doctor startup paths.
+        PackageNotFoundError,
+        distribution as metadata_distribution,
+    )
+
+    lookup = metadata_distribution if distribution is None else distribution
     try:
-        installed = distribution("lefthook")
+        installed = lookup("lefthook")
     except PackageNotFoundError as exc:
         msg = "native Lefthook distribution is missing from the code-standards environment"
         raise OSError(msg) from exc
-    binary = Path(str(installed.locate_file(f"lefthook/bin/lefthook-{system}-{architecture}/lefthook{suffix}")))
+    binary = Path(str(installed.locate_file(f"lefthook/{relative_binary}")))
     if not binary.is_file():
         msg = f"native Lefthook binary is missing from the code-standards environment: {binary}"
         raise OSError(msg)

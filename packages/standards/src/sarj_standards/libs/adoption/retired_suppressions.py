@@ -41,6 +41,15 @@ _SARJ_CODE: Final = re.compile(r"^SARJ\d+$")
 _LINT_SUPPRESSIONS: Final = frozenset({LEGACY_ESLINT_SUPPRESSIONS, OXLINT_SUPPRESSIONS})
 _RATCHET_SUPPRESSIONS: Final = "suppression-baseline.json"
 _LINT_CONFIG_NAMES: Final = re.compile(r"^(?:eslint|oxlint)\.config\.(?:[cm]?[jt]s)$")
+_AMBIGUOUS_LINT_DIRECTIVE: Final = re.compile(r"(?:eslint|oxlint)-(?:disable|enable)")
+_AMBIGUOUS_SARJ_KEY: Final = re.compile(r"[\"']@sarj/[^\"']+[\"']\s*:")
+_AMBIGUOUS_RULE_MAPPING: Final = re.compile(r"^\s*(?:-\s*)?(?:id|entry)\s*:\s*.*sarj", re.IGNORECASE)
+_AMBIGUOUS_RULE_MAPPING_MULTILINE: Final = re.compile(r"(?im)^[ \t]*(?:-\s*)?(?:id|entry)\s*:[^\n]*sarj")
+_LINT_DIRECTIVE_TAIL: Final = re.compile(r"(?:eslint|oxlint)-[^\n]*", re.IGNORECASE)
+_NON_NEWLINE_CHAR: Final = re.compile(r"[^\r\n]")
+_SARJ_CODE_IN_TEXT: Final = re.compile(r"SARJ\d+")
+_SARJ_CODE_IN_TEXT_ICASE: Final = re.compile(r"SARJ\d+", re.IGNORECASE)
+_LINT_RULE_TOKEN_IN_LINE: Final = re.compile(r"@?[A-Za-z0-9][A-Za-z0-9/_-]*")
 _PROPERTY_KEY_OFFSET: Final = 2
 type _JavaScriptClosing = Literal[")", "]", "}"]
 
@@ -126,32 +135,142 @@ def supports(path: Path) -> bool:
     return path.suffix.lower() in _SOURCE_SUFFIXES
 
 
-def plan(files: Iterable[Path]) -> tuple[Rewrite, ...]:
+def _matched_retired_in_source(
+    text: str,
+    *,
+    code: bool,
+    shell: bool,
+    matcher: ledger.RetiredMatcher,
+) -> tuple[ledger.Retired, ...]:
+    if code:
+        return _matched_retired_in_code_source(text, shell=shell, matcher=matcher)
+    return _matched_retired_in_lint_source(text, matcher=matcher)
+
+
+def _matched_retired_in_code_source(
+    text: str,
+    *,
+    shell: bool,
+    matcher: ledger.RetiredMatcher,
+) -> tuple[ledger.Retired, ...]:
+    lowered = text.lower()
+    if "sarj" not in lowered:
+        return ()
+    has_marker = (
+        "sarj-noqa" in lowered
+        or "--rule" in lowered
+        or "@sarj/" in text
+        or "eslint-" in lowered
+        or "oxlint-" in lowered
+        or _AMBIGUOUS_RULE_MAPPING_MULTILINE.search(text) is not None
+    )
+    return matcher.match_mentioned(text, ignore_case=shell) if has_marker else ()
+
+
+def _matched_retired_in_lint_source(
+    text: str,
+    *,
+    matcher: ledger.RetiredMatcher,
+) -> tuple[ledger.Retired, ...]:
+    lowered = text.lower()
+    has_lint = "eslint-" in lowered or "oxlint-" in lowered
+    has_sarj = "sarj" in lowered
+    if not has_lint and not has_sarj:
+        return ()
+    matched: dict[str, ledger.Retired] = {}
+    if has_sarj:
+        matched.update({entry.id: entry for entry in matcher.match_mentioned(text, ignore_case=False)})
+    if has_lint:
+        _collect_lint_directive_retired(text, matcher, matched)
+    return tuple(matched.values())
+
+
+def _collect_lint_directive_retired(
+    text: str,
+    matcher: ledger.RetiredMatcher,
+    matched: dict[str, ledger.Retired],
+) -> None:
+    for tail_match in _LINT_DIRECTIVE_TAIL.finditer(text):
+        for token_match in _LINT_RULE_TOKEN_IN_LINE.finditer(tail_match.group(0)):
+            if (entry := matcher.all_by_id.get(token_match.group(0))) is not None:
+                matched[entry.id] = entry
+    for entry in matcher.fallback:
+        if entry.id in text:
+            matched[entry.id] = entry
+
+
+def plan(files: Iterable[Path], *, clean_source_paths: set[Path] | None = None) -> tuple[Rewrite, ...]:
     shipped = ledger.load()
     lint = _replacements(shipped, ledger.OXLINT)
     codes = _replacements(shipped, ledger.CODE)
     lint_targets, code_targets = _targets(lint), _targets(codes)
+    matcher = ledger.retired_matcher(shipped.retired) if clean_source_paths is not None else None
     rewrites: list[Rewrite] = []
     for path in files:
-        if not supports(path) and path.name not in {*_LINT_SUPPRESSIONS, _RATCHET_SUPPRESSIONS}:
-            continue
-        try:
-            original = path.read_bytes().decode("utf-8")
-        except OSError, UnicodeDecodeError:
-            continue
-        if "sarj-doctor-ignore-retired-rules" in original:
-            continue
-        if path.name in _LINT_SUPPRESSIONS:
-            migrated = _rewrite_lint_suppressions(original, lint)
-        elif path.name == _RATCHET_SUPPRESSIONS:
-            migrated = _rewrite_ratchet_suppressions(original, codes)
-        else:
-            migrated = _rewrite_source_references(
-                path, original, lint=lint, lint_targets=lint_targets, code_targets=code_targets
-            )
-        if migrated != original:
-            rewrites.append(Rewrite(path, migrated))
+        rewrite = _plan_file_rewrite(
+            path,
+            lint=lint,
+            codes=codes,
+            lint_targets=lint_targets,
+            code_targets=code_targets,
+            matcher=matcher,
+            clean_source_paths=clean_source_paths,
+        )
+        if rewrite is not None:
+            rewrites.append(rewrite)
     return tuple(rewrites)
+
+
+def _plan_file_rewrite(
+    path: Path,
+    *,
+    lint: Mapping[str, str | None],
+    codes: Mapping[str, str | None],
+    lint_targets: Mapping[str, tuple[str, ...]],
+    code_targets: Mapping[str, tuple[str, ...]],
+    matcher: ledger.RetiredMatcher | None,
+    clean_source_paths: set[Path] | None,
+) -> Rewrite | None:
+    is_source = supports(path)
+    if not is_source and path.name not in {*_LINT_SUPPRESSIONS, _RATCHET_SUPPRESSIONS}:
+        return None
+    try:
+        original = path.read_bytes().decode("utf-8")
+    except OSError, UnicodeDecodeError:
+        return None
+    if "sarj-doctor-ignore-retired-rules" in original:
+        if clean_source_paths is not None and is_source:
+            clean_source_paths.add(path)
+        return None
+    if path.name in _LINT_SUPPRESSIONS:
+        migrated = _rewrite_lint_suppressions(original, lint)
+    elif path.name == _RATCHET_SUPPRESSIONS:
+        migrated = _rewrite_ratchet_suppressions(original, codes)
+    else:
+        _record_clean_source(path, original, matcher=matcher, clean_source_paths=clean_source_paths)
+        migrated = _rewrite_source_references(
+            path, original, lint=lint, lint_targets=lint_targets, code_targets=code_targets
+        )
+    return Rewrite(path, migrated) if migrated != original else None
+
+
+def _record_clean_source(
+    path: Path,
+    text: str,
+    *,
+    matcher: ledger.RetiredMatcher | None,
+    clean_source_paths: set[Path] | None,
+) -> None:
+    if clean_source_paths is None or matcher is None:
+        return
+    suffix = path.suffix.lower()
+    if not _matched_retired_in_source(
+        text,
+        code=suffix in _CODE_SOURCE_SUFFIXES,
+        shell=suffix in SHELL_SCRIPT_SUFFIXES,
+        matcher=matcher,
+    ):
+        clean_source_paths.add(path)
 
 
 def _rewrite_source_references(
@@ -186,16 +305,20 @@ def reference_counts(path: Path, text: str, *, retired: tuple[ledger.Retired, ..
     if "sarj-doctor-ignore-retired-rules" in text:
         return {}
     retired = ledger.load().retired if retired is None else retired
-    shell = path.suffix.lower() in SHELL_SCRIPT_SUFFIXES
-    searchable = text.upper() if shell else text
-    if not any(entry.id in searchable for entry in retired):
+    if not retired:
+        return {}
+    suffix = path.suffix.lower()
+    shell = suffix in SHELL_SCRIPT_SUFFIXES
+    code = suffix in _CODE_SOURCE_SUFFIXES
+    matched = _matched_retired_in_source(text, code=code, shell=shell, matcher=ledger.retired_matcher(retired))
+    if not matched:
         return {}
     spans = _comment_spans(path, text)
-    counts = _comment_reference_counts(path, text, spans, retired)
-    if not shell:
+    counts = _comment_reference_counts(path, text, spans, matched)
+    if not shell and "sarj" in text.lower():
         for line in _mask_spans(text, spans).splitlines():
             if _looks_like_ambiguous_reference(line):
-                _add_pattern_hits(counts, retired, line)
+                _add_pattern_hits(counts, matched, line)
     return counts
 
 
@@ -374,7 +497,7 @@ def _suppression_count(value: object) -> int | None:
 
 
 def rewrite_directives(path: Path, text: str, targets: Mapping[str, tuple[str, ...]]) -> str:
-    if "sarj-noqa:" not in text.lower() and "eslint-" not in text and "oxlint-" not in text:
+    if not targets or not _has_any_directive_target(path, text, targets):
         return text
     rewritten = text
     for span in reversed(_comment_spans(path, text)):
@@ -390,6 +513,31 @@ def rewrite_directives(path: Path, text: str, targets: Mapping[str, tuple[str, .
         elif (line := _jsx_comment_line(text, span)) is not None:
             rewritten = f"{rewritten[: line[0]]}{rewritten[line[1] :]}"
     return rewritten
+
+
+def _has_any_directive_target(path: Path, text: str, targets: Mapping[str, tuple[str, ...]]) -> bool:
+    suffix = path.suffix.lower()
+    if suffix in _CODE_SOURCE_SUFFIXES:
+        return _has_code_directive_target(text, targets, shell=suffix in SHELL_SCRIPT_SUFFIXES)
+    return _has_lint_directive_target(text, targets)
+
+
+def _has_code_directive_target(text: str, targets: Mapping[str, tuple[str, ...]], *, shell: bool) -> bool:
+    if "sarj-noqa:" not in text.lower():
+        return False
+    if shell:
+        return any(match.group(0).upper() in targets for match in _SARJ_CODE_IN_TEXT_ICASE.finditer(text))
+    return "SARJ" in text and any(match.group(0) in targets for match in _SARJ_CODE_IN_TEXT.finditer(text))
+
+
+def _has_lint_directive_target(text: str, targets: Mapping[str, tuple[str, ...]]) -> bool:
+    if "eslint-" not in text and "oxlint-" not in text:
+        return False
+    return any(
+        token_match.group(0) in targets
+        for tail_match in _LINT_DIRECTIVE_TAIL.finditer(text)
+        for token_match in _LINT_RULE_TOKEN_IN_LINE.finditer(tail_match.group(0))
+    )
 
 
 def _jsx_comment_line(text: str, span: _CommentSpan) -> tuple[int, int] | None:
@@ -731,12 +879,20 @@ def _line_offsets(text: str) -> tuple[int, ...]:
 
 
 def _mask_spans(text: str, spans: tuple[_CommentSpan, ...]) -> str:
-    masked = list(text)
+    if not spans:
+        return text
+    parts: list[str] = []
+    cursor = 0
     for span in spans:
-        for index in range(span.start, span.end):
-            if masked[index] not in {"\r", "\n"}:
-                masked[index] = " "
-    return "".join(masked)
+        start = max(span.start, cursor)
+        if start > cursor:
+            parts.append(text[cursor:start])
+        if span.end > start:
+            parts.append(_NON_NEWLINE_CHAR.sub(" ", text[start : span.end]))
+            cursor = span.end
+    if cursor < len(text):
+        parts.append(text[cursor:])
+    return "".join(parts)
 
 
 def _escaped(text: str, index: int) -> bool:
@@ -753,11 +909,11 @@ def _looks_like_ambiguous_reference(line: str) -> bool:
     if "sarj" not in normalized:
         return False
     return (
-        re.search(r"(?:eslint|oxlint)-(?:disable|enable)", normalized) is not None
+        _AMBIGUOUS_LINT_DIRECTIVE.search(normalized) is not None
         or "sarj-noqa" in normalized
         or "--rule" in normalized
-        or re.search(r"[\"']@sarj/[^\"']+[\"']\s*:", line) is not None
-        or re.search(r"^\s*(?:-\s*)?(?:id|entry)\s*:\s*.*sarj", line, re.IGNORECASE) is not None
+        or _AMBIGUOUS_SARJ_KEY.search(line) is not None
+        or _AMBIGUOUS_RULE_MAPPING.search(line) is not None
     )
 
 

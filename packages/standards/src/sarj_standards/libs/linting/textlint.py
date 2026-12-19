@@ -19,7 +19,6 @@ from typing import (
 )
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sarj_iac_lint.hcl import local_exec_commands
 from sarj_rule_contracts import NewlinePolicy, SourceCatalog, SourceSnapshot, TextEdit, apply_edits
 import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
@@ -1623,6 +1622,10 @@ def _terraform_deployment_findings(path: Path, source: str) -> list[Finding]:
 
 
 def _terraform_local_exec_lines(source: str) -> list[_ShellLogicalLine]:
+    from sarj_iac_lint.hcl import (  # ruff: ignore[import-outside-top-level] -- defer sarj_iac_lint off non-IaC analysis paths.
+        local_exec_commands,
+    )
+
     commands: list[_ShellLogicalLine] = []
     for literal in local_exec_commands(source):
         parsed = _shell_logical_lines(_shell_without_heredoc_bodies(literal.source))

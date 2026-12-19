@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import (
     asdict,  # ruff: ignore[banned-api] -- serialize internal CLI diagnostic report dataclass to JSON output.
     dataclass,
@@ -21,24 +20,11 @@ import tempfile
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Final, NoReturn
 
-from packaging.version import InvalidVersion, Version
-from pydantic import BaseModel, JsonValue, ValidationError
-from repo_standards.core.commit_message import (
-    AppliedCommitRepair,
-    check_local_commit_message_file,
-    is_commit_message_satisfied,
-)
-from repo_standards.core.subject import subject_advisories
 import typer
 
 from sarj_standards import __version__
 from sarj_standards._meta import CONFIGS_DIR
-from sarj_standards.libs.adoption import manifest
-from sarj_standards.libs.adoption.configs import CONFIG_NAMES, TYPESCRIPT_SOURCE_SUFFIXES
 from sarj_standards.libs.filesystem import is_link_like
-from sarj_standards.libs.linting.policy import Policy
-from sarj_standards.libs.rules import RuleEngine, RuleSelector, oxlint_ids
-from sarj_standards.libs.staged_git import isolated_environment, staged_environment
 
 
 _TEXT_DIAGNOSTIC_LIMIT: Final = 50
@@ -47,21 +33,25 @@ _TEXT_DIAGNOSTIC_LIMIT: Final = 50
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from sarj_standards.libs.adoption import doctor, lifecycle, service, upgrade
+    from pydantic import JsonValue
+
+    from sarj_standards.libs.adoption import doctor, lifecycle, manifest, service, upgrade
     from sarj_standards.libs.diagnostics import AnalysisReport, Diagnostic, ExecutionIssue
     from sarj_standards.libs.diagnostics.baseline import Budget
     from sarj_standards.libs.linting import autofix
     from sarj_standards.libs.linting.external import UpstreamRules
+    from sarj_standards.libs.linting.policy import Policy
     from sarj_standards.libs.repository import rule_catalog_artifact
+    from sarj_standards.libs.rules import RuleSelector
+else:
+
+    class RuleSelector:
+        pass
 
 
 @dataclass(slots=True)
 class _CommandState:
     status: int | None = None
-
-
-class _CorpusLintReport(BaseModel):
-    diagnostics: list[dict[str, JsonValue]]
 
 
 _NEXT_STEPS = (
@@ -246,16 +236,20 @@ def _user_error(message: str) -> NoReturn:
 
 def _parse_rule_selector(value: str) -> RuleSelector:
     from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- parser startup stays lazy
-        RuleSelector,
+        RuleSelector as LiveRuleSelector,
     )
 
     try:
-        return RuleSelector.parse(value)
+        return LiveRuleSelector.parse(value)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
 
 
 def _canonical_baseline_rules(values: Sequence[str]) -> list[str]:
+    from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- defer rules package off CLI startup
+        oxlint_ids,
+    )
+
     canonical: list[str] = []
     for value in values:
         selectors = oxlint_ids.canonical_selectors(value)
@@ -295,6 +289,10 @@ def _render_sync(result: service.SyncResult) -> None:
 
 
 def cmd_list() -> int:
+    from sarj_standards.libs.adoption.configs import (  # ruff: ignore[import-outside-top-level] -- defer adoption configs off CLI startup
+        CONFIG_NAMES,
+    )
+
     for name, (src, dst) in CONFIG_NAMES.items():
         full = CONFIGS_DIR / src
         size = full.stat().st_size if full.exists() else 0
@@ -303,13 +301,17 @@ def cmd_list() -> int:
 
 
 def cmd_path(args: _Args) -> int:
+    from sarj_standards.libs.adoption.configs import (  # ruff: ignore[import-outside-top-level] -- defer adoption configs off CLI startup
+        CONFIG_NAMES,
+    )
+
     src_name, _ = CONFIG_NAMES[args.name]
     print(CONFIGS_DIR / src_name)
     return 0
 
 
 def cmd_peers(args: _Args) -> int:
-    from sarj_standards.libs.adoption import packagemanager, scaffold  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
+    from sarj_standards.libs.adoption import manifest, packagemanager, scaffold  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
     peers = manifest.typescript_peers()
     for name, pin in sorted(peers.items()):
@@ -405,6 +407,8 @@ def _report_doctor(args: _Args, root: Path, findings: Sequence[doctor.Finding], 
 
 
 def _prepare_doctor_repair(root: Path, *, install: bool, commit_policy_only: bool) -> bool:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
+
     try:
         adopted = manifest.load(root)
     except (OSError, TypeError, ValueError) as exc:
@@ -514,7 +518,7 @@ def _print_doctor_findings(
 
 
 def _repair_legacy_manifest(root: Path, *, install: bool) -> manifest.Manifest:
-    from sarj_standards.libs.adoption import service  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
+    from sarj_standards.libs.adoption import manifest, service  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
     legacy = manifest.load_for_setup(root)
     if legacy is None:
@@ -545,6 +549,11 @@ def _repair_legacy_manifest(root: Path, *, install: bool) -> manifest.Manifest:
 
 
 def cmd_update(args: _Args) -> int:
+    from packaging.version import (  # ruff: ignore[import-outside-top-level] -- defer packaging off CLI startup
+        InvalidVersion,
+        Version,
+    )
+
     from sarj_standards.libs.adoption import upgrade  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
     target_version: str | None = None
@@ -636,6 +645,7 @@ def _bootstrap_update(args: _Args, target_version: str | None) -> int:
 
 
 def _prepare_update_manifest(root: Path, *, check: bool) -> bool | None:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
 
     migrated_legacy = False
     try:
@@ -1090,6 +1100,8 @@ def cmd_verify(args: _Args) -> int:
 
 
 def _declared_manifest(args: _Args) -> manifest.Manifest | None:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
+
     try:
         return manifest.load(_resolve_dest(args.dest))
     except TypeError, ValueError, SystemExit:
@@ -1097,6 +1109,7 @@ def _declared_manifest(args: _Args) -> manifest.Manifest | None:
 
 
 def cmd_library_policy(args: _Args, *, selected_paths: Iterable[str] | None = None) -> int:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
     from sarj_standards.libs.linting import library_policy  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
 
     root = _resolve_dest(args.dest)
@@ -1145,6 +1158,10 @@ def cmd_check(args: _Args) -> int:
         return 2
     scope = _CheckScope(repository_wide=not args.files)
     if args.staged:
+        from sarj_standards.libs.staged_git import (  # ruff: ignore[import-outside-top-level] -- defer staged_git off CLI startup
+            staged_environment,
+        )
+
         try:
             scope.git_environment = staged_environment(root)
         except (OSError, ValueError) as exc:
@@ -1191,6 +1208,9 @@ def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | Non
 
 def _check_selected_rules(args: _Args, root: Path, scope: _CheckScope) -> int:
     from sarj_standards.api import Standards, TrustMode  # ruff: ignore[import-outside-top-level] -- load sarj_standards.api only when this selected operation executes.
+    from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- defer rules package off CLI startup
+        RuleEngine,
+    )
 
     if _validate_analysis_output(args, root):
         return 2
@@ -1291,6 +1311,10 @@ def _staged_input_error(args: _Args, root: Path, message: str) -> int:
 
 
 def _select_staged_check(args: _Args, root: Path, scope: _CheckScope) -> int | None:
+    from sarj_standards.libs.linting.policy import (  # ruff: ignore[import-outside-top-level] -- defer policy off CLI startup
+        Policy,
+    )
+
     try:
         staged_names = staged_file_names(root, environment=scope.git_environment)
         scope.react_doctor_triggered = _react_doctor_triggered_by(
@@ -1348,6 +1372,9 @@ def _select_explicit_check(args: _Args, root: Path) -> int | None:
 
 def _select_pull_request_check(args: _Args, root: Path, scope: _CheckScope, base: str) -> int | None:
     from sarj_standards.libs.linting import runner  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
+    from sarj_standards.libs.linting.policy import (  # ruff: ignore[import-outside-top-level] -- defer policy off CLI startup
+        Policy,
+    )
 
     try:
         changed_names = _changed_file_names(root, base)
@@ -1532,6 +1559,9 @@ def cmd_analyze(args: _Args) -> int:
 
 def cmd_rule_evaluate(args: _Args) -> int:
     from sarj_standards.api import AnalysisMode, Standards, TrustMode  # ruff: ignore[import-outside-top-level] -- load sarj_standards.api only when this selected operation executes.
+    from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- defer rules package off CLI startup
+        RuleEngine,
+    )
 
     root = _resolve_dest(args.dest)
     if args.private_overlay is not None and args.corpus_manifest is None:
@@ -1597,6 +1627,8 @@ def _cmd_rule_evaluate_manifest(args: _Args, root: Path) -> int:
     batches: list[dict[str, object]] = []
 
     def observe(source: object, batch: object, stdout: bytes, _stderr: bytes) -> None:
+        from pydantic import ValidationError  # ruff: ignore[import-outside-top-level] -- defer pydantic off CLI startup.
+
         from sarj_standards.libs.corpus import CorpusSource  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.corpus only when this selected operation executes.
         from sarj_standards.libs.rules import CorpusBatchResult  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.rules only when this selected operation executes.
 
@@ -1604,7 +1636,7 @@ def _cmd_rule_evaluate_manifest(args: _Args, root: Path) -> int:
             msg = "corpus runner returned an invalid result"
             raise TypeError(msg)
         try:
-            raw_diagnostics = _CorpusLintReport.model_validate_json(stdout).diagnostics
+            raw_diagnostics = _parse_corpus_lint_report(stdout)
         except ValidationError as exc:
             msg = f"corpus {source.report_name} batch {batch.ordinal} returned invalid JSON"
             raise CorpusLintError(msg) from exc
@@ -1652,6 +1684,18 @@ def _cmd_rule_evaluate_manifest(args: _Args, root: Path) -> int:
     else:
         _write_report(root, args.output, payload, output_format=args.output_format)
     return 1 if diagnostics else 0
+
+
+def _parse_corpus_lint_report(stdout: bytes) -> list[dict[str, JsonValue]]:
+    from pydantic import (  # ruff: ignore[import-outside-top-level] -- defer pydantic off CLI startup.
+        BaseModel,
+        JsonValue as RuntimeJsonValue,
+    )
+
+    class _CorpusLintReport(BaseModel):
+        diagnostics: list[dict[str, RuntimeJsonValue]]
+
+    return _CorpusLintReport.model_validate_json(stdout).diagnostics
 
 
 def _corpus_evaluation_command(args: _Args) -> list[str]:
@@ -1723,6 +1767,10 @@ def cmd_observe(args: _Args) -> int:
         )
 
         return _emit_analysis_report(args, root, AnalysisReport(root, Completion.COMPLETE, Conclusion.PASSED, ()))
+    from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- defer rules package off CLI startup
+        RuleEngine,
+    )
+
     report = Standards(root).analyze(
         files,
         jobs=args.jobs,
@@ -1773,6 +1821,9 @@ def _observation_paths(args: _Args, root: Path) -> list[str] | None:
 
 def _rule_evaluation_summary(report: object, selectors: Sequence[RuleSelector]) -> str:
     from sarj_standards.libs.diagnostics import AnalysisReport  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
+    from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- defer rules package off CLI startup
+        oxlint_ids,
+    )
 
     if not isinstance(report, AnalysisReport):
         msg = "rule evaluation report has an invalid internal type"
@@ -1860,7 +1911,7 @@ def _validate_analysis_output(args: _Args, root: Path) -> bool:
 
 
 def _machine_adoption_gate(root: Path) -> AnalysisReport | None:
-    from sarj_standards.libs.adoption import doctor, service  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
+    from sarj_standards.libs.adoption import doctor, manifest, service  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
     from sarj_standards.libs.diagnostics import (  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
         Completion,
         Diagnostic,
@@ -1984,6 +2035,8 @@ def _machine_input_error(root: Path, message: str) -> AnalysisReport:
 
 
 def _doctor_location(root: Path, where: str) -> str:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
+
     rendered = where.split(":", 1)[0]
     candidate = Path(rendered)
     if not candidate.is_absolute() and ".." not in candidate.parts and (root / candidate).exists():
@@ -2133,6 +2186,10 @@ def _emit_staged_adoption_health(args: _Args, root: Path, drifted: Sequence[doct
 def staged_file_names(
     root: Path, *, include_deleted: bool = True, environment: Mapping[str, str] | None = None
 ) -> list[str]:
+    from sarj_standards.libs.staged_git import (  # ruff: ignore[import-outside-top-level] -- defer staged_git off CLI startup
+        staged_environment,
+    )
+
     git = shutil.which("git")
     if git is None:
         msg = "git is required for --staged"
@@ -2226,6 +2283,9 @@ def _changed_file_names(root: Path, base: str) -> list[str]:
 
 
 def _react_doctor_triggered_by(paths: Iterable[str], *, policy: Policy) -> bool:
+    from sarj_standards.libs.adoption.configs import (  # ruff: ignore[import-outside-top-level] -- defer adoption configs off CLI startup
+        TYPESCRIPT_SOURCE_SUFFIXES,
+    )
     from sarj_standards.libs.linting import external  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
 
     return any(
@@ -2273,6 +2333,10 @@ def _unstaged_versions(
 ) -> tuple[str, ...]:
     if not (root / ".git").exists():
         return ()
+    from sarj_standards.libs.staged_git import (  # ruff: ignore[import-outside-top-level] -- defer staged_git off CLI startup
+        staged_environment,
+    )
+
     selected_environment = staged_environment(root) if environment is None else environment
     git = shutil.which("git")
     if git is None:
@@ -2398,6 +2462,10 @@ def _repository_relative_names(root: Path, paths: Iterable[str]) -> list[str]:
 
 
 def _git_environment() -> dict[str, str]:
+    from sarj_standards.libs.staged_git import (  # ruff: ignore[import-outside-top-level] -- defer staged_git off CLI startup
+        isolated_environment,
+    )
+
     return isolated_environment()
 
 
@@ -2434,6 +2502,10 @@ def _selected_paths(root: Path, paths: Iterable[str]) -> list[str]:
 def cmd_format(args: _Args) -> int:
     root = _resolve_dest(args.dest)
     if args.staged:
+        from sarj_standards.libs.staged_git import (  # ruff: ignore[import-outside-top-level] -- defer staged_git off CLI startup
+            staged_environment,
+        )
+
         try:
             staged_environment(root)
         except (OSError, ValueError) as exc:
@@ -2562,6 +2634,10 @@ def _select_staged_fix(args: _Args, root: Path) -> int | None:
 
 
 def staged_fix_paths(root: Path, files: Sequence[str]) -> list[str]:
+    from sarj_standards.libs.staged_git import (  # ruff: ignore[import-outside-top-level] -- defer staged_git off CLI startup
+        staged_environment,
+    )
+
     environment = staged_environment(root)
     staged_names = staged_file_names(root, include_deleted=False, environment=environment)
     if files:
@@ -2771,6 +2847,8 @@ def _write_diagnostic_baseline(root: Path, output: Path, rendered: str, recorded
         print(f"error: cannot write diagnostic baseline {output}: {exc}", file=sys.stderr)
         return 2
     print(f"baseline written: {output} ({recorded} diagnostic(s) recorded)")
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
+
     adopted = manifest.load(root)
     if adopted is None or adopted.diagnostic_baseline is None:
         relative = output.relative_to(root) if output.is_relative_to(root) else output
@@ -2820,6 +2898,10 @@ def _baseline_analysis_reports(args: _Args, root: Path, selected: list[str] | No
     )
     if args.jobs == 1 or len(operations) <= 1:
         return [operation() for operation in operations]
+    from concurrent.futures import (  # ruff: ignore[import-outside-top-level] -- defer concurrent.futures off CLI startup
+        ThreadPoolExecutor,
+    )
+
     with ThreadPoolExecutor(max_workers=args.jobs, thread_name_prefix="baseline") as workers:
         pending = [workers.submit(operation) for operation in operations]
         return [result.result() for result in pending]
@@ -2835,6 +2917,10 @@ def _baseline_scan_rules(args: _Args) -> _BaselineScanRules:
     scoped_rules = _analysis_rules_for_baseline(args.baseline_rules) if args.baseline_cmd == "update" else None
     upstream_typescript = bool(_upstream_typescript_rules_for_baseline(args.baseline_rules))
     if upstream_typescript and scoped_rules is not None:
+        from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- defer rules package off CLI startup
+            RuleSelector,
+        )
+
         for selector in scoped_rules:
             if (
                 selector.startswith("oxlint:")
@@ -2874,6 +2960,7 @@ def _baseline_external_report(
     rule_ids: frozenset[str] | None = None,
     upstream_rules: UpstreamRules | None = None,
 ) -> AnalysisReport:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
     from sarj_standards.libs.linting.analysis import report_from_tools  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting.analysis only when this selected operation executes.
     from sarj_standards.libs.linting.external import UpstreamRules, analyze_external  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting.external only when this selected operation executes.
 
@@ -2894,6 +2981,7 @@ def _baseline_external_report(
 
 
 def _baseline_selected_paths(root: Path, files: Sequence[str], *, scoped: bool) -> list[str] | None:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
 
     selected = _selected_paths(root, files) if files else None
@@ -2904,6 +2992,11 @@ def _baseline_selected_paths(root: Path, files: Sequence[str], *, scoped: bool) 
 
 
 def _baseline_corpus_policy(root: Path) -> Policy:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
+    from sarj_standards.libs.linting.policy import (  # ruff: ignore[import-outside-top-level] -- defer policy off CLI startup
+        Policy,
+    )
+
     return Policy.corpus_from_manifest(root, manifest.load(root))
 
 
@@ -3018,6 +3111,10 @@ def _is_react_doctor_rule_id(rule_id: str) -> bool:
 
 
 def _baseline_merge_selectors(selectors: Sequence[str]) -> tuple[str, ...]:
+    from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- defer rules package off CLI startup
+        oxlint_ids,
+    )
+
     catalog = _baseline_catalog()
     resolved = [
         spelling
@@ -3067,6 +3164,15 @@ def _diagnostic_matches(item: Diagnostic, selectors: frozenset[str]) -> bool:
 
 
 def cmd_commit_message(args: _Args) -> int:
+    from repo_standards.core.commit_message import (  # ruff: ignore[import-outside-top-level] -- defer commit-message parser off unrelated CLI commands
+        AppliedCommitRepair,
+        check_local_commit_message_file,
+        is_commit_message_satisfied,
+    )
+    from repo_standards.core.subject import (  # ruff: ignore[import-outside-top-level] -- defer commit-message advisories off unrelated CLI commands
+        subject_advisories,
+    )
+
     if args.message_file is None:
         msg = "commit-message requires one message file"
         raise ValueError(msg)
