@@ -10,12 +10,13 @@ import { isZodModule } from "../utils/zod.js";
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const NAMESPACED_FACTORIES: ReadonlySet<string> = new Set(["coerce", "iso"]);
 const SCHEMA_FACTORIES: ReadonlySet<string> = new Set([
-  "any", "array", "base64", "base64url", "bigint", "boolean", "catch", "codec", "cuid", "cuid2", "custom",
-  "date", "discriminatedUnion", "email", "enum", "float32", "float64", "guid", "httpUrl", "int", "int32",
-  "intersection", "json", "jwt", "lazy", "literal", "looseObject", "map", "nanoid", "nativeEnum", "never",
-  "null", "nullable", "nullish", "number", "object", "optional", "partialRecord", "preprocess", "record",
-  "set", "strictObject", "string", "stringbool", "templateLiteral", "tuple", "uint32", "ulid", "undefined",
-  "union", "unknown", "url", "uuid",
+  "any", "array", "base64", "base64url", "bigint", "boolean", "catch", "cidrv4", "cidrv6", "codec", "cuid",
+  "cuid2", "custom", "date", "discriminatedUnion", "e164", "email", "emoji", "enum", "file", "float32",
+  "float64", "guid", "hostname", "httpUrl", "int", "int32", "int64", "intersection", "ipv4", "ipv6", "json",
+  "jwt", "ksuid", "lazy", "literal", "looseObject", "mac", "map", "nan", "nanoid", "nativeEnum", "never",
+  "null", "nullable", "nullish", "number", "object", "optional", "partialRecord", "preprocess", "promise",
+  "record", "set", "strictObject", "string", "stringbool", "symbol", "templateLiteral", "tuple", "uint32",
+  "uint64", "ulid", "undefined", "union", "unknown", "url", "uuid", "void", "xid",
   "coerce.bigint", "coerce.boolean", "coerce.date", "coerce.number", "coerce.string",
   "iso.date", "iso.datetime", "iso.duration", "iso.time",
 ]);
