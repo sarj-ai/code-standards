@@ -41,6 +41,18 @@ if TYPE_CHECKING:
 _ENUM_BASES = frozenset({"Enum", "StrEnum", "IntEnum"})
 _VALUE_COMPATIBLE_BASES = frozenset({"StrEnum", "IntEnum"})
 _VALUE_LIKE_BASES = frozenset({"str", "int"})
+_SET_CONSTRUCTORS = frozenset({"frozenset", "set"})
+_SAFE_INSTANCE_DECORATORS = frozenset(
+    {
+        "functools.cached_property",
+        "pydantic.computed_field",
+        "pydantic.fields.computed_field",
+        "typing.final",
+        "typing.override",
+        "typing_extensions.final",
+        "typing_extensions.override",
+    }
+)
 _FORBIDDEN_ENUM_METHODS = frozenset({"_generate_next_value_", "_missing_"})
 _MAX_RESOLUTION_DEPTH = 8
 _MIXIN_BASE_COUNT = 2
@@ -243,7 +255,7 @@ def _comparison_match(node: ast.Compare, resolver: _EnumResolution) -> _Comparis
     single_op = len(node.ops) == 1
     for (left, right), operator in zip(pairwise((node.left, *node.comparators)), node.ops, strict=True):
         match operator:
-            case ast.In() | ast.NotIn() if _literal_collection(right):
+            case ast.In() | ast.NotIn() if _literal_collection(right, resolver.context):
                 if (matched := _membership_match(left, right, resolver, single_op=single_op)) is not None:
                     return matched
             case ast.Eq() | ast.NotEq():
@@ -262,7 +274,7 @@ def _membership_match(
 ) -> _ComparisonMatch | None:
     if (resolved := resolver.resolve_enum_operand(left)) is None:
         return None
-    literals = _collection_literals(right) if single_op and not resolved.via_value else ()
+    literals = _collection_literals(right, resolver.context) if single_op and not resolved.via_value else ()
     return _ComparisonMatch(
         enum_name=resolved.model.declaration.name,
         member_value=False,
@@ -308,16 +320,26 @@ def _literal_value(node: ast.expr) -> str | int | None:
             return None
 
 
-def _literal_collection(node: ast.expr) -> bool:
-    if not isinstance(node, ast.Tuple | ast.List | ast.Set):
-        return False
-    return any(_primitive_literal(item) for item in node.elts)
+def _literal_collection(node: ast.expr, context: PythonFileContext) -> bool:
+    return any(_primitive_literal(item) for item in _collection_elements(node, context))
 
 
-def _collection_literals(node: ast.expr) -> tuple[ast.expr, ...]:
-    if not isinstance(node, ast.Tuple | ast.List | ast.Set):
-        return ()
-    return tuple(item for item in node.elts if _primitive_literal(item))
+def _collection_literals(node: ast.expr, context: PythonFileContext) -> tuple[ast.expr, ...]:
+    return tuple(item for item in _collection_elements(node, context) if _primitive_literal(item))
+
+
+def _collection_elements(node: ast.expr, context: PythonFileContext) -> Sequence[ast.expr]:
+    match node:
+        case ast.Tuple(elts=elts) | ast.List(elts=elts) | ast.Set(elts=elts):
+            return elts
+        case ast.Call(
+            func=ast.Name(id=ctor),
+            args=[ast.Tuple(elts=elts) | ast.List(elts=elts) | ast.Set(elts=elts)],
+            keywords=[],
+        ) if ctor in _SET_CONSTRUCTORS and context.imports.builtin_is_unshadowed(ctor):
+            return elts
+        case _:
+            return ()
 
 
 def _literal_pattern(pattern: ast.pattern) -> bool:
@@ -561,7 +583,7 @@ class _EnumResolution:
                 return self._annotation_class(statement.annotation, self.local)
         if isinstance(operand, ast.Attribute):
             owner = self._value_class(operand.value, depth=depth + 1)
-            if owner is not None and (field := _field_annotation(owner.declaration, operand.attr)) is not None:
+            if owner is not None and (field := _field_annotation(owner, operand.attr)) is not None:
                 return self._annotation_class(field, owner.source)
         return None
 
@@ -573,7 +595,11 @@ class _EnumResolution:
             return self._annotation_class(argument.annotation, self.local)
         function = self.context.parents.get(parameters)
         owner = self.context.parents.get(function) if function is not None else None
-        if isinstance(owner, ast.ClassDef) and function is not None and _instance_parameter(function) is argument:
+        if (
+            isinstance(owner, ast.ClassDef)
+            and function is not None
+            and _instance_parameter(function, self.local) is argument
+        ):
             return _Class(self.local, owner)
         return None
 
@@ -706,14 +732,24 @@ def _enum_kind(model: _Class) -> str | None:
     return kind
 
 
-def _instance_parameter(node: ast.AST) -> ast.arg | None:
-    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or node.decorator_list:
+def _instance_parameter(node: ast.AST, source: NominalSource) -> ast.arg | None:
+    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) or not all(
+        _is_safe_instance_decorator(decorator, source) for decorator in node.decorator_list
+    ):
         return None
     parameters = node.args.posonlyargs + node.args.args
     return parameters[0] if parameters and parameters[0].arg == "self" else None
 
 
-def _field_annotation(declaration: ast.ClassDef, name: str) -> ast.expr | None:
+def _is_safe_instance_decorator(decorator: ast.expr, source: NominalSource) -> bool:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if isinstance(target, ast.Name) and target.id == "property" and source.imports.builtin_is_unshadowed("property"):
+        return True
+    return source.imports.resolved_qualified_name(target) in _SAFE_INSTANCE_DECORATORS
+
+
+def _field_annotation(owner: _Class, name: str) -> ast.expr | None:
+    declaration = owner.declaration
     annotations = [
         statement.annotation
         for statement in declaration.body
@@ -722,7 +758,11 @@ def _field_annotation(declaration: ast.ClassDef, name: str) -> ast.expr | None:
         and statement.target.id == name
     ]
     for method in declaration.body:
-        if not isinstance(method, ast.FunctionDef) or method.name != "__init__" or _instance_parameter(method) is None:
+        if (
+            not isinstance(method, ast.FunctionDef)
+            or method.name != "__init__"
+            or _instance_parameter(method, owner.source) is None
+        ):
             continue
         annotations.extend(
             statement.annotation

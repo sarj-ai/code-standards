@@ -109,6 +109,22 @@ def test_documented_examples() -> None:
             + "async def book() -> Booking:\n    plan = await load()\n    return Booking(seats=plan.seats)\n",
             id="name-stored-only-in-another-scope",
         ),
+        pytest.param(
+            "from typing import Union\n"
+            + _IMPORTS
+            + "class Plan(BaseModel):\n    seats: Union[PositiveInt, None] = None\n"
+            + "@dataclass\nclass Booking:\n    seats: int | None\n"
+            + "def book(plan: Plan) -> Booking:\n    return Booking(seats=plan.seats)\n",
+            id="typing-union-optional-bounded",
+        ),
+        pytest.param(
+            "from typing import Union\n"
+            + _IMPORTS
+            + "class Plan(BaseModel):\n    seats: Union[Annotated[int, Field(ge=1)], None] = None\n"
+            + "@dataclass\nclass Booking:\n    seats: int | None\n"
+            + "def book(plan: Plan) -> Booking:\n    return Booking(seats=plan.seats)\n",
+            id="typing-union-annotated-bounded",
+        ),
     ],
 )
 def test_reports_erased_bound(tmp_path: Path, source: str) -> None:

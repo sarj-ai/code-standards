@@ -653,3 +653,75 @@ def test_autofix_respects_suppression() -> None:
         + f'\ndef check(action: Action) -> bool:\n    return action == "build"  # sarj-noqa: {NoEnumLiteralComparison.code} -- keep literal\n'
     )
     assert fix_source(_PATH, source, rule_ids=[_RULE]) == source
+
+
+def test_frozenset_and_set_membership_detection_and_autofix() -> None:
+    source = _ENUMS + dedent("""\
+
+        def check(action: Action) -> bool:
+            return action in frozenset({"build", "identity"}) or action not in set(["build"])
+    """)
+    expected = _ENUMS + dedent("""\
+
+        def check(action: Action) -> bool:
+            return action in frozenset({Action.BUILD, Action.IDENTITY}) or action not in set([Action.BUILD])
+    """)
+    assert len(NoEnumLiteralComparison().check(_PATH, source)) == 2
+    assert fix_source(_PATH, source, rule_ids=[_RULE]) == expected
+
+
+def test_shadowed_frozenset_membership_is_ignored() -> None:
+    source = _ENUMS + dedent("""\
+
+        def frozenset(items: object) -> object:
+            return items
+
+        def check(action: Action) -> bool:
+            return action in frozenset({"build"})
+    """)
+    assert NoEnumLiteralComparison().check(_PATH, source) == []
+
+
+def test_decorated_instance_methods_resolve_self_and_autofix() -> None:
+    source = _ENUMS + dedent("""\
+        from functools import cached_property
+        from typing import final, override
+
+        class Job:
+            action: Action
+
+            @property
+            def is_build(self) -> bool:
+                return self.action == "build"
+
+            @cached_property
+            def is_identity(self) -> bool:
+                return self.action == "identity"
+
+            @override
+            @final
+            def matches(self) -> bool:
+                return self.action in frozenset(("build", "identity"))
+    """)
+    expected = _ENUMS + dedent("""\
+        from functools import cached_property
+        from typing import final, override
+
+        class Job:
+            action: Action
+
+            @property
+            def is_build(self) -> bool:
+                return self.action == Action.BUILD
+
+            @cached_property
+            def is_identity(self) -> bool:
+                return self.action == Action.IDENTITY
+
+            @override
+            @final
+            def matches(self) -> bool:
+                return self.action in frozenset((Action.BUILD, Action.IDENTITY))
+    """)
+    assert len(NoEnumLiteralComparison().check(_PATH, source)) == 3
+    assert fix_source(_PATH, source, rule_ids=[_RULE]) == expected
