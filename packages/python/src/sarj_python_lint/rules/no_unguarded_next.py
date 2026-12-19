@@ -6,7 +6,7 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -53,7 +53,7 @@ def find_primary_route(routes: list[dict[str, object]]) -> dict[str, object]:
 
 
 @final
-class NoUnguardedNext(Rule):
+class NoUnguardedNext(ProjectRule):
     id = "no-unguarded-next"
     code = "SARJ717"
     documentation = RuleDocumentation(

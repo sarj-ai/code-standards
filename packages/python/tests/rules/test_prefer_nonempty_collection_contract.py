@@ -124,6 +124,26 @@ def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> N
             "        return ''\n"
             "    return items[0]\n"
         ),
+        (
+            "def checked_derived_list_comp(items: list[str]) -> str:\n"
+            "    active = [item for item in items if item]\n"
+            "    if not active:\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
+        (
+            "def checked_derived_tuple_genexp(items: list[str]) -> str:\n"
+            "    active = tuple(item for item in items if item)\n"
+            "    if active:\n"
+            "        return items[0]\n"
+            "    return ''\n"
+        ),
+        (
+            "def checked_any_over_param(items: list[str]) -> str:\n"
+            "    if not any(item.strip() for item in items):\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
     ],
     ids=[
         "early-return-guard",
@@ -138,6 +158,9 @@ def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> N
         "len-less-than-named-constant-guard",
         "len-not-equal-named-constant-or-guard",
         "len-not-equal-literal-tuple-length-guard",
+        "derived-list-comp-early-return-guard",
+        "derived-tuple-genexp-if-guard",
+        "any-over-param-early-return-guard",
     ],
 )
 def test_allows_guarded_and_constrained_collections(tmp_path: Path, source: str) -> None:
@@ -152,3 +175,35 @@ def test_skips_tests_and_respects_suppression(tmp_path: Path) -> None:
         "def head(items: list[str]) -> str:\n    return items[0]  # sarj-noqa: SARJ726 -- invariant guaranteed\n"
     )
     assert _run(tmp_path, suppressed) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        (
+            "def mutated_derived_is_not_a_guard(items: list[str]) -> str:\n"
+            "    active = [item for item in items if item]\n"
+            "    active.append('fallback')\n"
+            "    if not active:\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
+        (
+            "def all_does_not_prove_nonempty(items: list[str]) -> str:\n"
+            "    if not all(item.strip() for item in items):\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
+        (
+            "def filter_iterator_is_always_truthy(items: list[str]) -> str:\n"
+            "    active = filter(bool, items)\n"
+            "    if not active:\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
+    ],
+    ids=["mutated-derived-witness", "vacuous-all-guard", "truthy-filter-iterator"],
+)
+def test_still_flags_unsound_derived_guards(tmp_path: Path, source: str) -> None:
+    findings = _run(tmp_path, source)
+    assert [code for _, code in findings] == ["SARJ726"]
