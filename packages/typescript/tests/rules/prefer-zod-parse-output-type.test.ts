@@ -540,6 +540,29 @@ TYPED_RULE_TESTER.run("prefer-zod-parse-output-type", rule, typed({
         }`,
       errors: [{ messageId: "handWrittenParsedOutput" }],
     },
+    {
+      name: "reports awaited spa data returned from a nullish conditional",
+      filename: "zod-async-parse-output.ts",
+      code: `${IMPORT}
+        import type { TrialChannelRecord } from "./zod-infer-cross-module-contracts.js";
+        const RowSchema = z.object({ applicationId: z.string(), channelId: z.string().nullable() });
+        async function getAsync(raw: unknown): Promise<TrialChannelRecord | undefined> {
+          const parsed = await RowSchema.spa(raw);
+          return parsed.success ? parsed.data : undefined;
+        }`,
+      errors: [{ messageId: "handWrittenParsedOutput" }],
+    },
+    {
+      name: "reports direct awaited parseAsync return",
+      filename: "zod-direct-parse-async-output.ts",
+      code: `${IMPORT}
+        import type { TrialChannelRecord } from "./zod-infer-cross-module-contracts.js";
+        const RowSchema = z.strictObject({ applicationId: z.string(), channelId: z.string().nullable() });
+        async function loadAsync(raw: unknown): Promise<TrialChannelRecord> {
+          return await RowSchema.parseAsync(raw);
+        }`,
+      errors: [{ messageId: "handWrittenParsedOutput" }],
+    },
   ],
 }));
 

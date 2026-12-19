@@ -40,7 +40,11 @@ RULE_TESTER.run("require-zod-form-validation", rule, {
     },
     {
       name: "accepts inline async parse methods",
-      code: "const a = await ZUser.parseAsync(formData.get('a')); const b = await ZUser.safeParseAsync(formData.get('b'));",
+      code: "const a = await ZUser.parseAsync(formData.get('a')); const b = await ZUser.safeParseAsync(formData.get('b')); const c = await ZUser.spa(formData.get('c'));",
+    },
+    {
+      name: "accepts Zod v4 standalone parse and safeParse functions",
+      code: "import { parse, safeParse } from 'zod/v4'; const a = parse(UserSchema, { name: formData.get('a') }); const b = safeParse(UserSchema, { name: formData.get('b') });",
     },
     {
       name: "accepts a Schema-suffixed receiver",
