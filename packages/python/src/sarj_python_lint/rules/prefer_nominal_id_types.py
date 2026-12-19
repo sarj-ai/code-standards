@@ -1029,14 +1029,9 @@ class PreferNominalIdTypes(ProjectRule):
             if context.path.is_file()
             else None
         )
-        if scope is not None:
+        if scope is not None and next(iter(scope.iter_entries()), None) is not None:
             resolved_path = context.path.resolve()
-            override: tuple[Path, NominalSource] | None = None
-            current_module = scope.module_for(resolved_path)
-            if current_module is not None:
-                current = scope.get(current_module)
-                if current is not None and current.path == resolved_path and current.text != context.source:
-                    override = (resolved_path, NominalSource(resolved_path, context.source, tree))
+            override = _scope_override(scope, resolved_path, context.source, tree)
             cache_key: object = scope if override is None else (scope, resolved_path, context.source)
             entry = next((item for item in self._scope_cache if item.facts.cache_key == cache_key), None)
             if entry is None:
@@ -1058,6 +1053,17 @@ class PreferNominalIdTypes(ProjectRule):
         return replace(
             facts, value_roles=cached.roles, validated_roles=cached.validated_roles, string_roles=string_roles
         )
+
+
+def _scope_override(
+    scope: NominalScope, resolved_path: Path, source: str, tree: ast.Module
+) -> tuple[Path, NominalSource] | None:
+    if (current_module := scope.module_for(resolved_path)) is None:
+        return None
+    current = scope.get(current_module)
+    if current is not None and current.path == resolved_path and current.text != source:
+        return (resolved_path, NominalSource(resolved_path, source, tree))
+    return None
 
 
 def _nominal_visible_in_module(nominal: NominalType, contracts: DeclaredContracts) -> bool:

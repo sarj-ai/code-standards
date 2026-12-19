@@ -446,10 +446,13 @@ class ImportNamespaceMutations:
         pending = list(_module_prefixes(unit.module))
         visited: set[str] = set()
         mutated: set[str] = set()
-        if self._facts is None and self._load_module is None:
-            if (load := self._load()) is None:
+        if self._facts is None:
+            if self._load_module is None:
+                if (load := self._load()) is None:
+                    return None
+                self._facts = load()
+            elif self._load_module() is None:
                 return None
-            self._facts = load()
         while pending:
             module = pending.pop()
             if module in visited:
@@ -549,7 +552,9 @@ class ProjectIndexSet:
         self._value_origins_incomplete = False
         self.import_namespace_mutations = ImportNamespaceMutations(
             WeakMethod(self._namespace_write_inventory),
-            WeakMethod(self._namespace_write_for_module),
+            None
+            if sealed or len(units) <= _SMALL_PROJECT_UNIT_THRESHOLD
+            else WeakMethod(self._namespace_write_for_module),
         )
         by_module: dict[str, dict[Path, SourceUnit]] = {}
         units_by_module: dict[str, list[tuple[Path, SourceUnit]]] = {}
