@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -5,10 +8,17 @@ from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._analysis_session import AnalysisSession
+from sarj_python_lint._file_context import PythonFileContext
+from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.inline_single_use_fixture import InlineSingleUseFixture
 
 
+_RULE_ID = "inline-single-use-fixture"
+_PATH = Path("tests/test_orders.py")
 _FIXTURE = "@pytest.fixture\ndef order():\n    return {'total': 0}\n\n"
 _TEST = "def test_total(order):\n    assert order['total'] == 0\n"
 _BASE = "import pytest\n\n" + _FIXTURE + _TEST
@@ -92,13 +102,327 @@ CASES = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class _AutofixCase:
+    case_id: str
+    source: str
+    expected: str
+
+
+@dataclass(frozen=True, slots=True)
+class _BailoutCase:
+    case_id: str
+    source: str
+
+
+AUTOFIX_CASES = (
+    _AutofixCase(
+        "public-example",
+        (
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def order():\n"
+            '    return {"id": 1, "total": 0}\n\n\n'
+            "def test_empty_order_has_no_total(order):\n"
+            '    assert order["total"] == 0\n'
+        ),
+        'def test_empty_order_has_no_total():\n    order = {"id": 1, "total": 0}\n    assert order["total"] == 0\n',
+    ),
+    _AutofixCase(
+        "annotated-param",
+        (
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def order() -> dict[str, int]:\n"
+            '    return {"total": 0}\n\n\n'
+            "def test_total(order: dict[str, int]) -> None:\n"
+            '    assert order["total"] == 0\n'
+        ),
+        'def test_total() -> None:\n    order: dict[str, int] = {"total": 0}\n    assert order["total"] == 0\n',
+    ),
+    _AutofixCase(
+        "test-docstring",
+        (
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def order():\n"
+            '    return {"total": 0}\n\n\n'
+            "def test_total(order):\n"
+            '    """Verify empty total."""\n'
+            '    assert order["total"] == 0\n'
+        ),
+        (
+            "def test_total():\n"
+            '    """Verify empty total."""\n'
+            '    order = {"total": 0}\n'
+            '    assert order["total"] == 0\n'
+        ),
+    ),
+    _AutofixCase(
+        "direct-fixture-import",
+        (
+            "from pytest import fixture\n\n\n"
+            "@fixture(scope='function', autouse=False)\n"
+            "def order():\n"
+            '    return {"total": 0}\n\n\n'
+            "def test_total(order):\n"
+            '    assert order["total"] == 0\n'
+        ),
+        'def test_total():\n    order = {"total": 0}\n    assert order["total"] == 0\n',
+    ),
+    _AutofixCase(
+        "keeps-used-pytest-import",
+        (
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def order():\n"
+            '    return {"total": 0}\n\n\n'
+            "def test_total(order):\n"
+            '    assert order["total"] == 0\n\n\n'
+            "def test_error():\n"
+            "    with pytest.raises(ValueError):\n"
+            "        raise ValueError\n"
+        ),
+        (
+            "import pytest\n\n\n"
+            "def test_total():\n"
+            '    order = {"total": 0}\n'
+            '    assert order["total"] == 0\n\n\n'
+            "def test_error():\n"
+            "    with pytest.raises(ValueError):\n"
+            "        raise ValueError\n"
+        ),
+    ),
+    _AutofixCase(
+        "keeps-preceding-import",
+        (
+            "from decimal import Decimal\n"
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def total():\n"
+            '    return Decimal("0")\n\n\n'
+            "def test_total(total):\n"
+            "    assert total == 0\n"
+        ),
+        'from decimal import Decimal\n\n\ndef test_total():\n    total = Decimal("0")\n    assert total == 0\n',
+    ),
+    _AutofixCase(
+        "fixture-after-test-at-eof",
+        (
+            "import pytest\n\n\n"
+            "def test_total(order):\n"
+            '    assert order["total"] == 0\n\n\n'
+            "@pytest.fixture\n"
+            "def order():\n"
+            '    return {"total": 0}\n'
+        ),
+        'def test_total():\n    order = {"total": 0}\n    assert order["total"] == 0\n',
+    ),
+    _AutofixCase(
+        "multiline-parenthesized-return-and-signature",
+        (
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def total():\n"
+            "    return (\n"
+            "        1\n"
+            "        + 2\n"
+            "    )\n\n\n"
+            "def test_total(\n"
+            "    total: int,\n"
+            ") -> None:\n"
+            "    assert total == 3\n"
+        ),
+        ("def test_total() -> None:\n    total: int = (\n        1\n        + 2\n    )\n    assert total == 3\n"),
+    ),
+    _AutofixCase(
+        "crlf-line-endings",
+        (
+            "import pytest\r\n\r\n\r\n"
+            "@pytest.fixture\r\n"
+            "def order():\r\n"
+            '    return {"total": 0}\r\n\r\n\r\n'
+            "def test_total(order):\r\n"
+            '    assert order["total"] == 0\r\n'
+        ),
+        'def test_total():\r\n    order = {"total": 0}\r\n    assert order["total"] == 0\r\n',
+    ),
+    _AutofixCase(
+        "unicode-names-and-values",
+        (
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def order():\n"
+            '    return {"currency": "€", "city": "Café"}\n\n\n'
+            "def test_café_currency(order):\n"
+            '    assert order["currency"] == "€"\n'
+        ),
+        (
+            "def test_café_currency():\n"
+            '    order = {"currency": "€", "city": "Café"}\n'
+            '    assert order["currency"] == "€"\n'
+        ),
+    ),
+    _AutofixCase(
+        "multiple-findings-remove-shared-import",
+        (
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def order():\n"
+            '    return {"total": 0}\n\n\n'
+            "@pytest.fixture\n"
+            "def customer():\n"
+            '    return {"name": "acme"}\n\n\n'
+            "def test_order(order):\n"
+            '    assert order["total"] == 0\n\n\n'
+            "def test_customer(customer):\n"
+            '    assert customer["name"] == "acme"\n'
+        ),
+        (
+            "def test_order():\n"
+            '    order = {"total": 0}\n'
+            '    assert order["total"] == 0\n\n\n'
+            "def test_customer():\n"
+            '    customer = {"name": "acme"}\n'
+            '    assert customer["name"] == "acme"\n'
+        ),
+    ),
+    _AutofixCase(
+        "comprehension-local-not-shadowed",
+        (
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def totals():\n"
+            "    return [item * 2 for item in range(3)]\n\n\n"
+            "def test_totals(totals):\n"
+            "    item = 99\n"
+            "    assert totals == [0, 2, 4] and item == 99\n"
+        ),
+        (
+            "def test_totals():\n"
+            "    totals = [item * 2 for item in range(3)]\n"
+            "    item = 99\n"
+            "    assert totals == [0, 2, 4] and item == 99\n"
+        ),
+    ),
+    _AutofixCase(
+        "multi-alias-import-kept-when-still-used",
+        (
+            "import os, pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def order():\n"
+            '    return {"sep": os.sep}\n\n\n'
+            "def test_order(order):\n"
+            '    assert order["sep"] == os.sep\n\n\n'
+            "def test_error():\n"
+            "    with pytest.raises(ValueError):\n"
+            "        raise ValueError\n"
+        ),
+        (
+            "import os, pytest\n\n\n"
+            "def test_order():\n"
+            '    order = {"sep": os.sep}\n'
+            '    assert order["sep"] == os.sep\n\n\n'
+            "def test_error():\n"
+            "    with pytest.raises(ValueError):\n"
+            "        raise ValueError\n"
+        ),
+    ),
+)
+
+BAILOUT_CASES = (
+    _BailoutCase("async-fixture", _BASE.replace("def order", "async def order")),
+    _BailoutCase("fixture-with-param", _BASE.replace("def order():", "def order(tmp_path):")),
+    _BailoutCase("class-fixture", _CLASS),
+    _BailoutCase(
+        "multiple-fixture-decorators",
+        "def wrap(fn):\n    return fn\n\n" + _BASE.replace("@pytest.fixture\n", "@wrap\n@pytest.fixture\n"),
+    ),
+    _BailoutCase("fixture-docstring", _BASE.replace("    return", '    """An order."""\n    return')),
+    _BailoutCase("fixture-multiple-statements", _BASE.replace("    return", "    base = 0\n    return")),
+    _BailoutCase("fixture-bare-return", _BASE.replace("return {'total': 0}", "return")),
+    _BailoutCase("fixture-walrus", _BASE.replace("{'total': 0}", "{'total': (base := 0)}")),
+    _BailoutCase("async-test", _BASE.replace("def test_total", "async def test_total")),
+    _BailoutCase("decorated-test", _BASE.replace("def test_total", "@pytest.mark.slow\ndef test_total")),
+    _BailoutCase("test-multiple-params", _BASE.replace("def test_total(order):", "def test_total(order, tmp_path):")),
+    _BailoutCase("test-default-param", _BASE.replace("def test_total(order):", "def test_total(order=None):")),
+    _BailoutCase("test-varargs", _BASE.replace("def test_total(order):", "def test_total(order, *args):")),
+    _BailoutCase("test-kwargs", _BASE.replace("def test_total(order):", "def test_total(order, **kwargs):")),
+    _BailoutCase(
+        "module-has-autouse-fixture",
+        _BASE + "\n@pytest.fixture(autouse=True)\ndef reset_state():\n    return None\n",
+    ),
+    _BailoutCase(
+        "shadowed-free-name",
+        (
+            "import pytest\n\n"
+            "DEFAULT_TOTAL = 0\n\n"
+            "@pytest.fixture\n"
+            "def order():\n"
+            '    return {"total": DEFAULT_TOTAL}\n\n'
+            "def test_total(order):\n"
+            '    assert order["total"] == 0\n'
+            "    DEFAULT_TOTAL = 99\n"
+            "    assert DEFAULT_TOTAL == 99\n"
+        ),
+    ),
+    _BailoutCase(
+        "test-name-referenced-elsewhere",
+        _BASE + "\ndef test_wrapper():\n    test_total({'total': 0})\n",
+    ),
+    _BailoutCase("comment-on-fixture-decorator", _BASE.replace("@pytest.fixture\n", "@pytest.fixture  # local\n")),
+    _BailoutCase(
+        "comment-on-fixture-return", _BASE.replace("return {'total': 0}\n", "return {'total': 0}  # default\n")
+    ),
+    _BailoutCase(
+        "comment-on-test-signature", _BASE.replace("def test_total(order):\n", "def test_total(order):  # check\n")
+    ),
+    _BailoutCase(
+        "comment-on-first-test-line",
+        _BASE.replace("assert order['total'] == 0\n", "assert order['total'] == 0  # expected\n"),
+    ),
+    _BailoutCase("wildcard-import", "from helpers import *\n" + _BASE),
+    _BailoutCase("dynamic-namespace", _BASE + "\ndef test_env():\n    assert globals()\n"),
+    _BailoutCase(
+        "multi-alias-import-unused",
+        _BASE.replace("import pytest\n", "import os, pytest\n") + "\nVALUE = os.sep\n",
+    ),
+    _BailoutCase(
+        "from-multi-alias-import-unused",
+        (
+            "from pytest import fixture, raises\n\n"
+            "@fixture\n"
+            "def order():\n"
+            '    return {"total": 0}\n\n'
+            "def test_total(order):\n"
+            '    assert order["total"] == 0\n\n'
+            "def test_err():\n"
+            "    with raises(ValueError):\n"
+            "        raise ValueError\n"
+        ),
+    ),
+    _BailoutCase(
+        "orphaned-return-annotation-import",
+        (
+            "import pytest\n"
+            "from typing import Any\n\n"
+            "@pytest.fixture\n"
+            "def order() -> Any:\n"
+            '    return {"total": 0}\n\n'
+            "def test_total(order):\n"
+            '    assert order["total"] == 0\n'
+        ),
+    ),
+)
+
+
 def test_documented_examples() -> None:
     verify_native_rule(InlineSingleUseFixture, analyze)
 
 
 @pytest.mark.parametrize("case", CASES, ids=tuple(case.case_id for case in CASES))
 def test_labeled_cases(case: EvaluationCase) -> None:
-    findings = InlineSingleUseFixture().check(Path("tests/test_orders.py"), case.source)
+    findings = InlineSingleUseFixture().check(_PATH, case.source)
     assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
 
 
@@ -110,3 +434,64 @@ def test_reports_the_fixture_definition_as_an_error() -> None:
 @pytest.mark.parametrize("path", ["tests/conftest.py", "testing/test_orders.py", "tests/orders.py"])
 def test_shared_and_non_test_modules_are_outside_scope(path: str) -> None:
     assert InlineSingleUseFixture().check(Path(path), _BASE) == []
+
+
+@pytest.mark.parametrize("case", AUTOFIX_CASES, ids=tuple(case.case_id for case in AUTOFIX_CASES))
+def test_safe_autofix_rewrites_supported_cases(case: _AutofixCase) -> None:
+    fixed = fix_source(_PATH, case.source, rule_ids=[_RULE_ID])
+    assert fixed == case.expected
+    assert InlineSingleUseFixture().check(_PATH, fixed) == []
+    assert fix_source(_PATH, fixed, rule_ids=[_RULE_ID]) == fixed
+    assert fix_source(_PATH, case.source, rule_ids=[]) == case.source
+
+
+@pytest.mark.parametrize("case", BAILOUT_CASES, ids=tuple(case.case_id for case in BAILOUT_CASES))
+def test_safe_autofix_bails_out_on_guarded_cases(case: _BailoutCase) -> None:
+    findings = InlineSingleUseFixture().check(_PATH, case.source)
+    assert len(findings) == 1
+    assert findings[0].fixes == ()
+    assert fix_source(_PATH, case.source, rule_ids=[_RULE_ID]) == case.source
+
+
+def test_suppression_prevents_autofix() -> None:
+    source = _BASE.replace("def order():", "def order():  # sarj-noqa: SARJ797")
+    assert fix_source(_PATH, source, rule_ids=[_RULE_ID]) == source
+
+
+def test_physical_line_unicode_separators_preserved() -> None:
+    source = 'SENTINEL = "before\\u2028after"\n'.replace("\\u2028", "\u2028") + _BASE
+    [finding] = InlineSingleUseFixture().check(_PATH, source)
+    assert len(finding.fixes) == 1
+    fixed = apply_fixes(source, finding.fixes)
+    assert 'SENTINEL = "before\u2028after"\n' in fixed
+    assert InlineSingleUseFixture().check(_PATH, fixed) == []
+
+
+def test_project_cross_unit_fixture_import_bails_out(tmp_path: Path) -> None:
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    orders_path = tests_dir / "test_orders.py"
+    other_path = tests_dir / "test_billing.py"
+    other_source = "from tests.test_orders import order\n"
+    orders_path.write_text(_BASE, encoding="utf-8")
+    other_path.write_text(other_source, encoding="utf-8")
+    project = ProjectIndexSet.build([orders_path, other_path], {orders_path: _BASE, other_path: other_source})
+    session = AnalysisSession()
+    session.project = project
+    [finding] = InlineSingleUseFixture().check_context(PythonFileContext(orders_path, _BASE, session=session))
+    assert finding.fixes == ()
+
+
+def test_project_without_cross_unit_import_still_fixes(tmp_path: Path) -> None:
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    orders_path = tests_dir / "test_orders.py"
+    other_path = tests_dir / "test_billing.py"
+    other_source = "def test_other():\n    assert True\n"
+    orders_path.write_text(_BASE, encoding="utf-8")
+    other_path.write_text(other_source, encoding="utf-8")
+    project = ProjectIndexSet.build([orders_path, other_path], {orders_path: _BASE, other_path: other_source})
+    session = AnalysisSession()
+    session.project = project
+    [finding] = InlineSingleUseFixture().check_context(PythonFileContext(orders_path, _BASE, session=session))
+    assert len(finding.fixes) == 1
