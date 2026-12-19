@@ -210,6 +210,7 @@ import preferCoordinatedReactState from "./rules/prefer-coordinated-react-state.
 import preferDependencyInterface from "./rules/prefer-dependency-interface.js";
 import preferDiscriminatedUnion from "./rules/prefer-discriminated-union.js";
 import preferEcmascriptPrivateMembers from "./rules/prefer-ecmascript-private-members.js";
+import preferEffectEventOverLatestRef from "./rules/prefer-effect-event-over-latest-ref.js";
 import preferGroupBy from "./rules/prefer-group-by.js";
 import preferImmutableModuleConstant from "./rules/prefer-immutable-module-constant.js";
 import preferInjectedCollaborator from "./rules/prefer-injected-collaborator.js";
@@ -512,6 +513,7 @@ const RULES = {
   "prefer-dependency-interface": preferDependencyInterface,
   "prefer-discriminated-union": preferDiscriminatedUnion,
   "prefer-ecmascript-private-members": preferEcmascriptPrivateMembers,
+  "prefer-effect-event-over-latest-ref": preferEffectEventOverLatestRef,
   "prefer-group-by": preferGroupBy,
   "prefer-immutable-module-constant": preferImmutableModuleConstant,
   "prefer-injected-collaborator": preferInjectedCollaborator,

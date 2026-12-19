@@ -13,7 +13,7 @@ export const REQUIRE_HOOK_MEMO_JUSTIFICATION_DOCUMENTATION = {
   limitations: [
     "Enabled at warning level in the strict preset so React Compiler and non-compiler apps alike document why manual memoization is retained.",
     "Only `useMemo` and `useCallback` imported from `react` (named, aliased, default or namespace) are checked.",
-    "A memo is accepted without a comment when its result is used by identity: listed in a hook dependency array, passed as a context provider `value`, passed to a same-file `memo()` component, or returned from a custom hook (a function named `use...`). Uses in other files are not followed.",
+    "A memo is accepted without a comment when its result is used by identity: listed in a hook dependency array, passed as any prop to a `...Provider` or `...Context` component or as a `value` to another component, passed as a callback `ref` or a `...Ref` prop, passed to a same-file `memo()` component, passed as an argument to a custom hook (other than `useState`, `useRef`, `useReducer`, `useMemo`, `useCallback`, `useId` and `useDebugValue`), or returned from a custom hook (a function named `use...`). Uses in other files are not followed.",
     "The justification is the contiguous comment block ending on the line above the statement (an `eslint-disable` line inside it does not break the block), a comment before the first argument, or a comment on the call's first line, matching `marker` (default words: profiling, referential or reference equality, memo, memoized, expensive, perf, stable, `why:`). Comments elsewhere in the callback do not count.",
   ],
   examples: [

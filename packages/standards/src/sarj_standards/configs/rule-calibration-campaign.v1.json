@@ -6305,6 +6305,12 @@
       "state": "pending",
       "evidence": "Unit tests and executable documentation examples pass. A consumer web app had 27 template-literal className values joining whole class tokens and 3 identical-branch class ternaries (30 findings, 30 true positives); after the consumer cleanup the fixed files report none. Fragment interpolations such as bg-${tone}, non-class attributes and differing ternary branches stay silent. Known false negative: files under an integration/ directory are treated as tests by the shared path gate.",
       "outcome": "Ship at WARNING without autofix. Eligible for promotion after a clean warning release."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-effect-event-over-latest-ref",
+      "family": "typescript",
+      "ruleId": "prefer-effect-event-over-latest-ref",
+      "state": "pending"
     }
   ]
 }
