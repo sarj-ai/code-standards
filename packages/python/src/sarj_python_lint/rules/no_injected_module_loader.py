@@ -43,7 +43,7 @@ class NoInjectedModuleLoader(Rule):
     id = "no-injected-module-loader"
     code = "SARJ471"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Avoid a generic module-loader parameter used only to import one fixed module.",
         rationale="When every direct use imports the same literal module, a generic importer can be unnecessary customization rather than a domain dependency. Dynamic plugin/import APIs legitimately need import hooks.",
         remediation="Consider owning the fixed import inside the implementation when import-hook substitution is unnecessary. Preserve intentional import hooks and plugin APIs; do not add wrapper factories or Protocols just to silence this advisory.",
@@ -114,7 +114,7 @@ class NoInjectedModuleLoader(Rule):
                             f"Parameter `{argument.arg}` exposes a generic module loader but only imports "
                             f"`{module_name}`; consider an internal import unless this import hook is intentional."
                         ),
-                        severity=Severity.WARNING,
+                        severity=Severity.ERROR,
                     )
                 )
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
