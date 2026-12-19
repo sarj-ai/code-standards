@@ -677,3 +677,70 @@ def test_base_settings_invalid_defaults(declaration: str, *, matches: bool) -> N
         f"class AppSettings(BaseSettings):\n    {declaration}\n"
     )
     assert len(_check(source, "app/settings.py")) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("step: int = Field(default=3, multiple_of=2)", True),
+        ("step: int = Field(default=4, multiple_of=2)", False),
+        ("step: int = Field(default=-3, multiple_of=2)", True),
+        ("step: int = Field(default=0, multiple_of=5)", False),
+        ("step: Annotated[int, MultipleOf(5)] = 3", True),
+        ("step: Annotated[int, MultipleOf(5)] = 10", False),
+        ("ratio: float = Field(default=0.3, multiple_of=0.1)", False),
+        ("flag: bool = Field(default=True, multiple_of=2)", False),
+    ],
+)
+def test_integer_multiple_of_defaults(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from annotated_types import MultipleOf\n"
+        "from pydantic import BaseModel, Field\n"
+        f"class Model(BaseModel):\n    {declaration}\n"
+    )
+    assert len(_check(source)) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("declaration", "matches"),
+    [
+        ("flag: StrictBool = None", True),
+        ("count: StrictInt = None", True),
+        ("ratio: StrictFloat = None", True),
+        ("name: StrictStr = None", True),
+        ("raw: StrictBytes = None", True),
+        ("token: SecretStr = None", True),
+        ("secret: SecretBytes = None", True),
+        ("url: HttpUrl = None", True),
+        ("endpoint: AnyHttpUrl = None", True),
+        ("dsn: PostgresDsn = None", True),
+        ("token: SecretStr | None = None", False),
+        ("tags: frozenset[str] = Field(default=frozenset(), min_length=1)", True),
+        ("tags: frozenset[str] = Field(default=frozenset({'a', 'b'}), max_length=1)", True),
+        ("tags: frozenset[str] = Field(default=frozenset({'a', 'a'}), max_length=1)", False),
+        ("tags: frozenset[str] = Field(default=frozenset({'a'}), min_length=1)", False),
+        ("items: list[str] = Field(default=list(), min_length=1)", True),
+        ("items: tuple[str, ...] = Field(default=tuple(['a', 'b']), max_length=1)", True),
+        ("mapping: dict[str, int] = Field(default=dict(), min_length=1)", True),
+    ],
+)
+def test_strict_pydantic_non_null_and_container_call_defaults(declaration: str, *, matches: bool) -> None:
+    source = (
+        "from pydantic import (\n"
+        "    AnyHttpUrl,\n"
+        "    BaseModel,\n"
+        "    Field,\n"
+        "    HttpUrl,\n"
+        "    PostgresDsn,\n"
+        "    SecretBytes,\n"
+        "    SecretStr,\n"
+        "    StrictBool,\n"
+        "    StrictBytes,\n"
+        "    StrictFloat,\n"
+        "    StrictInt,\n"
+        "    StrictStr,\n"
+        ")\n"
+        f"class Model(BaseModel):\n    {declaration}\n"
+    )
+    assert len(_check(source)) == int(matches)
