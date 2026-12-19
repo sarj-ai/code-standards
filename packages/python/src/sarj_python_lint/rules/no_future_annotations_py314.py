@@ -62,7 +62,7 @@ class NoFutureAnnotationsPy314(Rule):
     id = "no-future-annotations-py314"
     code = "SARJ714"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Drop obsolete `from __future__ import annotations` in Python 3.14+ projects.",
         rationale=(
             "Python 3.14 implements PEP 649 deferred evaluation of annotations natively. Keeping "
@@ -140,7 +140,7 @@ class NoFutureAnnotationsPy314(Rule):
                     "Remove obsolete `from __future__ import annotations`: this project targets Python 3.14+ "
                     "(PEP 649 defers annotations natively)."
                 ),
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 fixes=_build_fix(future_node, context.tree, context),
             )
         ]

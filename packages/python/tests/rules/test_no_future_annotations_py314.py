@@ -52,7 +52,7 @@ def test_reports_future_annotations_in_py314_projects(tmp_path: Path, requires_p
     target.parent.mkdir(parents=True)
     target.write_text(_SOURCE, encoding="utf-8")
     (finding,) = analyze([_RULE], [target])
-    assert (finding.line, finding.code, finding.severity) == (1, "SARJ714", Severity.WARNING)
+    assert (finding.line, finding.code, finding.severity) == (1, "SARJ714", Severity.ERROR)
 
 
 @pytest.mark.parametrize(

@@ -71,7 +71,7 @@ def test_flags_and_autofixes_typed_non_none_mapping(tmp_path: Path, source: str,
     findings = analyze([_RULE], [path])
     assert len(findings) == 1
     assert findings[0].code == "SARJ724"
-    assert findings[0].severity is Severity.WARNING
+    assert findings[0].severity is Severity.ERROR
     fixed = fix_source(path, source, rule_ids=[_RULE])
     assert fixed == expected_fixed
     path.write_text(fixed, encoding="utf-8")
