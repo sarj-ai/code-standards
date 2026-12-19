@@ -1,6 +1,7 @@
 import ast
 import builtins
 from dataclasses import dataclass
+import re
 import sys
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
 
 
 _PAIR: Final = 2
+_FULL_CALLER_SCAN_THRESHOLD: Final = 32
 _BUILTINS: Final = frozenset(dir(builtins))
 _LOG_METHODS: Final = frozenset(
     {"bind", "critical", "debug", "error", "exception", "info", "log", "opt", "trace", "warn", "warning"}
@@ -196,11 +198,15 @@ class NoCorrelatedConditionalArguments(ProjectRule):
 
     def __init__(self) -> None:
         self._callers: _Callers | None = None
+        self._scoped_project: ProjectIndexSet | None = None
+        self._scoped_keywords: dict[str, tuple[frozenset[str], ...]] = {}
 
     @override
     def prepare(self, indexes: ProjectIndexSet) -> None:
         super().prepare(indexes)
         self._callers = None
+        self._scoped_project = None
+        self._scoped_keywords.clear()
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
@@ -242,10 +248,23 @@ class NoCorrelatedConditionalArguments(ProjectRule):
         target = _qualified(call.func, unit.module, _aliases(unit.module, context.tree, package=_is_package(unit)))
         if target is None or not _project_function(project, target):
             return False
-        if self._callers is None or self._callers.project is not project:
-            self._callers = _Callers(project, _call_keywords(project.source_units))
         names = frozenset(switch.names)
-        return any(passed & names and not names <= passed for passed in self._callers.keywords.get(target, ()))
+        return any(passed & names and not names <= passed for passed in self._target_keywords(project, target))
+
+    def _target_keywords(self, project: ProjectIndexSet, target: str) -> tuple[frozenset[str], ...]:
+        if self._callers is not None and self._callers.project is project:
+            return self._callers.keywords.get(target, ())
+        if self._scoped_project is not project:
+            self._scoped_project = project
+            self._scoped_keywords.clear()
+        if (cached := self._scoped_keywords.get(target)) is not None:
+            return cached
+        if len(self._scoped_keywords) >= _FULL_CALLER_SCAN_THRESHOLD:
+            self._callers = _Callers(project, _call_keywords(project.source_units))
+            return self._callers.keywords.get(target, ())
+        passed_sets = _scoped_target_keywords(project, target)
+        self._scoped_keywords[target] = passed_sets
+        return passed_sets
 
 
 def _copies_tested_record(call: ast.Call, switch: _Switch, context: PythonFileContext) -> bool:
@@ -272,6 +291,27 @@ def _members(annotation: ast.expr) -> Iterator[ast.expr]:
             yield inner
         case _:
             yield annotation
+
+
+def _scoped_target_keywords(project: ProjectIndexSet, target: str) -> tuple[frozenset[str], ...]:
+    module, _, func_name = target.rpartition(".")
+    mod_leaf = module.rpartition(".")[2]
+    module_prefix = f"{module}."
+    base_tokens = (func_name, "=", "(")
+    cross_tokens = (func_name, mod_leaf, "=", "(") if mod_leaf else base_tokens
+    name_re = re.compile(rf"\b{re.escape(func_name)}\b")
+    name_bytes_re = re.compile(rf"\b{re.escape(func_name)}\b".encode("ascii")) if func_name.isascii() else None
+    found: list[frozenset[str]] = []
+    for unit in project.source_units:
+        if unit.module is None:
+            continue
+        tokens = base_tokens if unit.module == module or unit.module.startswith(module_prefix) else cross_tokens
+        if not project.unit_may_contain_all(unit, tokens) or (
+            name_bytes_re is not None and not project.unit_may_match_regex(unit, name_bytes_re, name_re)
+        ):
+            continue
+        found.extend(call.passed for call in _unit_calls(unit) if call.target == target)
+    return tuple(found)
 
 
 def _call_keywords(units: Iterable[SourceUnit]) -> Mapping[str, tuple[frozenset[str], ...]]:
