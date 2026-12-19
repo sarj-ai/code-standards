@@ -34,14 +34,17 @@ const BENCHMARK_PATH_RE = /(^|[/\\])(?:benchmarks?|bench)[/\\]/;
 // Factories already owned by prefer-module-level-schema stay out of this rule.
 // lazy is intentionally absent because its callback defers construction.
 const FACTORIES: ReadonlySet<string> = new Set([
-  "array", "base64", "base64url", "bigint", "boolean", "cidrv4",
-  "cidrv6", "codec", "custom", "date", "datetime", "duration", "email",
-  "emoji", "enum", "file",
-  "function", "hash", "hex", "hostname", "instanceof", "ipv4", "ipv6",
-  "json", "jwt", "literal", "map", "nan", "nativeEnum", "never", "null",
-  "nullable", "nullish", "number", "optional", "partialRecord", "preprocess",
-  "promise", "set", "string", "stringbool", "symbol", "templateLiteral",
-  "time", "undefined", "url", "uuid", "void",
+  "array", "base64", "base64url", "bigint", "boolean", "catch", "cidrv4",
+  "cidrv6", "codec", "cuid", "cuid2", "custom", "date", "datetime", "duration",
+  "e164", "email", "emoji", "enum", "file", "float32", "float64",
+  "function", "guid", "hash", "hex", "hostname", "httpUrl", "instanceof",
+  "int", "int32", "int64", "ipv4", "ipv6",
+  "json", "jwt", "ksuid", "literal", "map", "nan", "nanoid", "nativeEnum",
+  "never", "nonoptional", "null", "nullable", "nullish", "number", "optional",
+  "partialRecord", "prefault", "preprocess", "promise", "readonly", "set",
+  "string", "stringbool", "symbol", "templateLiteral",
+  "time", "uint32", "uint64", "ulid", "undefined", "url", "uuid", "uuidv4",
+  "uuidv6", "uuidv7", "void", "xid",
 ]);
 const COMPOSITE_FACTORIES: ReadonlySet<string> = new Set([
   "discriminatedUnion", "intersection", "looseObject", "object", "record",
