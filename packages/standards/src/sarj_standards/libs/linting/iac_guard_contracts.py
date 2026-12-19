@@ -247,9 +247,10 @@ class CoreIAC:
 
         paths = sorted({entry.path for entry in entries})
         present = [path for path in paths if self._exists(path)]
+        present_set = frozenset(present)
         current = frozenset(entry for path in present for entry in contracts_for_source(path, self._read_file(path)))
         if self.staged:
-            self._check_staged_contracts(current, present, [path for path in paths if path not in present])
+            self._check_staged_contracts(current, present, [path for path in paths if path not in present_set])
         return current
 
     def _check_staged_contracts(

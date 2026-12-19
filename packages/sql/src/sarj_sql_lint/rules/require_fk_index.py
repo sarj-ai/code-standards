@@ -224,8 +224,10 @@ def _table_renames(source: str) -> tuple[_TableRename, ...]:
 
 def _rename_aliases(tables: tuple[_TableKey, ...], renames: Iterable[_TableRename]) -> tuple[_TableKey, ...]:
     aliases = list(tables)
+    seen = set(aliases)
     for rename in renames:
-        if rename.renamed_to not in aliases and any(_same_relation(rename.table, alias) for alias in aliases):
+        if rename.renamed_to not in seen and any(_same_relation(rename.table, alias) for alias in aliases):
+            seen.add(rename.renamed_to)
             aliases.append(rename.renamed_to)
     return tuple(aliases)
 

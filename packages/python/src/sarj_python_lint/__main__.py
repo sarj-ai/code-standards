@@ -339,7 +339,9 @@ def check_context(rules: Sequence[Rule], context: PythonFileContext) -> list[Dia
         raise ValueError(msg)
     judges = [rule for rule in rules if rule.id == _UNUSED_SUPPRESSION]
     with recorded_suppressions() as uses:
-        raw = [diagnostic for rule in rules if rule not in judges for diagnostic in rule.check_context(context)]
+        raw = [
+            diagnostic for rule in rules if rule.id != _UNUSED_SUPPRESSION for diagnostic in rule.check_context(context)
+        ]
         kept = [
             diagnostic for diagnostic in raw if not context.suppressions.is_suppressed(diagnostic.line, diagnostic.code)
         ]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 import inspect
@@ -1399,11 +1400,11 @@ def _unshadowed_module_classes(
             case _:
                 pass
     _add_module_import_bindings(tree, rebound)
-    names = [declaration.name for declaration in declarations]
+    name_counts = Counter(declaration.name for declaration in declarations)
     stable = [
         declaration
         for declaration in declarations
-        if names.count(declaration.name) == 1 and declaration.name not in rebound
+        if name_counts[declaration.name] == 1 and declaration.name not in rebound
     ]
     nominal = _nominal_class_ancestry(stable, imports, unsafe_bindings)
     return frozenset(

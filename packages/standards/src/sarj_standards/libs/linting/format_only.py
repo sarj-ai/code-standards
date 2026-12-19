@@ -79,8 +79,9 @@ def _equivalent_paths(root: Path, selected: list[str], *, staged: bool) -> froze
     postimages: dict[str, str] = {}
     equivalent: set[str] = set()
     python = [path for path in selected if Path(path).suffix in {".py", ".pyi"}]
+    python_set = frozenset(python)
     equivalent.update(_python_descriptions(root, python, revisions, environment, postimages))
-    selected = [path for path in selected if path not in python]
+    selected = [path for path in selected if path not in python_set]
     requests = _formatter_requests(root, selected, tracked, environment, revisions, owners=owners)
     for inputs, raw in _batches(requests, postimages):
         equivalent.update(_compare(root, inputs, raw))

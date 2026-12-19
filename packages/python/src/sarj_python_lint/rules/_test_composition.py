@@ -188,12 +188,12 @@ def bindings(function: Function) -> dict[str, ast.expr]:
                 candidates.setdefault(statement.target.id, []).append(statement.value)
             case _:
                 pass
-    writes = [
+    write_counts = Counter(
         node.id
         for node in direct_nodes(function)
         if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del))
-    ]
-    return {name: values[0] for name, values in candidates.items() if len(values) == 1 and writes.count(name) == 1}
+    )
+    return {name: values[0] for name, values in candidates.items() if len(values) == 1 and write_counts[name] == 1}
 
 
 def local_names(function: Function) -> set[str]:

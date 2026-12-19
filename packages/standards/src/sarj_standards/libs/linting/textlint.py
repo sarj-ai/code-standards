@@ -3125,7 +3125,8 @@ def _inactive_config_run_leader(
     shaped = [line for line, body in effective if _commented_config_key(path, body) is not None]
     if len(shaped) != len(effective):
         return None
-    shaped_key = next((_commented_config_key(path, body) for line, body in effective if line in shaped), None)
+    shaped_set = frozenset(shaped)
+    shaped_key = next((_commented_config_key(path, body) for line, body in effective if line in shaped_set), None)
     adjacent = _has_adjacent_config_key(
         path, lines, first.indent, shaped_key, start=start, end=end, single_key=len(shaped) == 1
     )

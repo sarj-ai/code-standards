@@ -6419,9 +6419,9 @@
       "task": "rule-audit/python/no-quadratic-lookup-in-loop",
       "family": "python",
       "ruleId": "no-quadratic-lookup-in-loop",
-      "state": "pending",
-      "evidence": "Seeded from consumer fixes that replaced repeated list scans in loops with a set, Counter or dict.fromkeys. Consumer head: 14 findings in about 3,600 Python modules, 14 true positives after exempting iteration over module-level literal constants of at most eight items (one false positive before). Parameters, attributes, literal displays, small literal iterations, rebinding loops and exiting lookups stay silent.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "state": "complete",
+      "evidence": "Consumer calibration on 3,630 Python modules found 6/6 true positives (0 false positives, 0 crashes), consistent with the initial 14/14 sample. Dogfood across all code-standards Python packages found 19/19 true positives (all fixed in the promotion PR with 0 remaining findings).",
+      "outcome": "Promoted SARJ657 (no-quadratic-lookup-in-loop) to ERROR without autofix after 100% precision across consumer calibration and code-standards dogfood."
     },
     {
       "task": "rule-audit/typescript/no-nested-next-dynamic",

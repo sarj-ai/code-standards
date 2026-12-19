@@ -237,13 +237,13 @@ class ExceptionClassFacts:
 
     def ancestors(self, name: str) -> tuple[str, ...]:
         self._ensure_class_def(name)
-        seen: list[str] = []
+        seen: dict[str, None] = {}
         pending = list(self._classes[name][0].bases) if name in self._classes else []
         while pending and len(seen) < _MAX_DEPTH:
             base = pending.pop()
             if base in seen or base in _BUILTIN_EXCEPTIONS:
                 continue
-            seen.append(base)
+            seen[base] = None
             self._ensure_class_def(base)
             pending.extend(self._classes[base][0].bases if len(self._classes.get(base, ())) == 1 else ())
         return tuple(seen)
