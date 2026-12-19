@@ -41,9 +41,13 @@ export function scanSecurity(root, core, config, excluded = [], isExcluded = () 
   const rules = core.REACT_DOCTOR_SCAN_RULES.filter(
     (entry) => ruleSeverity(entry, config) !== "off",
   );
+  const files = [...securityFiles(root, core, excluded, isExcluded)];
+  const ignored = rules.some((entry) => entry.rule.committedFilesOnly)
+    ? gitIgnored(root, files.map((file) => file.absolutePath))
+    : new Set();
   const diagnostics = new Map();
-  for (const file of securityFiles(root, core, excluded, isExcluded)) {
-    for (const diagnostic of scanFile(root, file, rules, config, parser))
+  for (const file of files) {
+    for (const diagnostic of scanFile(file, rules, config, parser, ignored.has(file.absolutePath)))
       diagnostics.set(JSON.stringify(diagnostic), diagnostic);
   }
   return [...diagnostics.values()];
@@ -132,25 +136,29 @@ function ignoredRule(entry, config) {
   return config.ignore?.rules?.some((id) => id === entry.key || id === entry.id) ?? false;
 }
 
-function scanFile(root, file, rules, config, parser) {
-  let ignored;
+function scanFile(file, rules, config, parser, ignored) {
   return rules.flatMap((entry) => {
-    if (entry.rule.committedFilesOnly) {
-      ignored ??= gitIgnored(root, file.absolutePath);
-      if (ignored) return [];
-    }
+    if (entry.rule.committedFilesOnly && ignored) return [];
     const content =
       entry.id === "artifact-secret-leak" ? reactDoctorArtifactPem(file, parser) : file.content;
     return scanRule(file, entry, config, content);
   });
 }
 
-function gitIgnored(root, file) {
+// One Git process for every candidate: a process per file cost minutes on large repositories.
+function gitIgnored(root, files) {
+  if (files.length === 0) return new Set();
   try {
-    execFileSync("git", ["check-ignore", "--quiet", "--", file], { cwd: root, stdio: "pipe" });
-    return true;
+    const output = execFileSync("git", ["check-ignore", "-z", "--stdin"], {
+      cwd: root,
+      input: files.join("\0"),
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: "pipe",
+    });
+    return new Set(output.split("\0").filter(Boolean));
   } catch (error) {
-    if (error.status === 1) return false;
+    if (error.status === 1) return new Set();
     throw error;
   }
 }
