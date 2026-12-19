@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_ONE_SIDED_NORMALIZED_COMPARISON_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not compare a normalized value with an operand that was never normalized.",
   rationale:
     "When only one operand passes through a normalize or serialize call, equal values stored in different spellings compare as different, so a dirty check or duplicate check reports a change that is not one.",

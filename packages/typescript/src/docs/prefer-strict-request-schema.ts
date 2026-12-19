@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_STRICT_REQUEST_SCHEMA_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare a module's own request schemas strict once one of them is strict.",
   rationale: "`z.object` drops unknown keys, so a misspelt flag such as `?dry_run=true` is ignored and the request runs with the default, while the module's strict request schemas would answer 400.",
   remediation: "Declare the request schema with `z.strictObject({...})`, like the module's strict request schema.",
