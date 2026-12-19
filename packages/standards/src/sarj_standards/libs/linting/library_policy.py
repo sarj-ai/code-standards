@@ -522,7 +522,9 @@ def _scan_python_sources(
         return ()
     from sarj_python_lint import application_logging_uses  # ruff: ignore[import-outside-top-level] -- load the public Python preference API only for selected Python source.
 
-    entry = next(entry for entry in CATALOG if entry.id == "LIB023")
+    if (entry := next((item for item in CATALOG if item.id == "LIB023"), None)) is None:
+        msg = "missing LIB023 entry in library policy catalog"
+        raise LookupError(msg)
     findings: list[Finding] = []
     selected = {_selected_python_source_path(root, raw_path) for raw_path in paths}
     for path in sorted(selected):

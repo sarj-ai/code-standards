@@ -267,7 +267,9 @@ def _pointer(
 
 
 def _resource(value: object, *, default: type[Validator]) -> Resource[Schema]:
-    dialect = next(uri for uri, validator in _DIALECTS.items() if validator is default)
+    if (dialect := next((uri for uri, validator in _DIALECTS.items() if validator is default), None)) is None:
+        msg = f"unsupported JSON Schema validator: {default.__name__}"
+        raise ValueError(msg)
     return Resource.from_contents(_schema(value), default_specification=specification_with(dialect))
 
 

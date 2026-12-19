@@ -262,7 +262,8 @@ def _module_environment_before(node: ast.AST, context: _AnalysisContext) -> _Reg
         if parent is None:  # pragma: no cover - node is known to be below the parsed module.
             return _RegexEnvironment(frozenset(), frozenset(), frozenset())
         top_level = parent
-    index = next(i for i, statement in enumerate(context.module_body) if statement is top_level)
+    if (index := next((i for i, statement in enumerate(context.module_body) if statement is top_level), None)) is None:
+        return _RegexEnvironment(frozenset(), frozenset(), frozenset())
     prefix = context.module_body[:index]
     imports = _regex_imports(prefix)
     non_imports = _scope_non_import_bindings(prefix)

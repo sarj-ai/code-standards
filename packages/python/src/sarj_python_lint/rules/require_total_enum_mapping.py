@@ -536,7 +536,8 @@ def _member_branch(parent: ast.AST, child: ast.AST, node: ast.Subscript) -> bool
         case ast.IfExp(test=test, body=body) if child is body:
             return _tests_membership(test, node, ast.In)
         case ast.BoolOp(op=ast.And(), values=values):
-            position = next(index for index, value in enumerate(values) if value is child)
+            if (position := next((index for index, value in enumerate(values) if value is child), None)) is None:
+                return False
             return any(_tests_membership(value, node, ast.In) for value in values[:position])
         case _:
             return False

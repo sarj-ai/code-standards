@@ -34,7 +34,9 @@ class Finding:
     def render(self) -> str:
         from sarj_standards.libs.linting import textlint  # ruff: ignore[import-outside-top-level] -- rendering consults live severity.
 
-        meta = next(meta for meta in textlint.REGISTRY.values() if meta.code == self.code)
+        if (meta := next((item for item in textlint.REGISTRY.values() if item.code == self.code), None)) is None:
+            msg = f"unknown textlint rule code: {self.code}"
+            raise LookupError(msg)
         rollout = " warning:" if not meta.blocking else ""
         return f"{self.path}:{self.line}:1: {self.code}{rollout} {self.message}"
 

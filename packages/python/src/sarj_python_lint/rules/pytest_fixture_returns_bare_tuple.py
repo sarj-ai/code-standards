@@ -179,12 +179,13 @@ def _fixture_declarations(tree: ast.Module) -> Iterator[FixtureDeclaration]:
 def _declaration(
     node: ast.FunctionDef | ast.AsyncFunctionDef, fixture_names: _FixtureDecorators
 ) -> FixtureDeclaration | None:
-    fixture_name = _fixture_name(node, fixture_names)
-    if fixture_name is None:
+    if (fixture_name := _fixture_name(node, fixture_names)) is None or (
+        decorator := next(
+            (dec for dec in node.decorator_list if _names_fixture(dec, fixture_names.names, fixture_names.roots)),
+            None,
+        )
+    ) is None:
         return None
-    decorator = next(
-        dec for dec in node.decorator_list if _names_fixture(dec, fixture_names.names, fixture_names.roots)
-    )
     return FixtureDeclaration(node, fixture_name, decorator)
 
 

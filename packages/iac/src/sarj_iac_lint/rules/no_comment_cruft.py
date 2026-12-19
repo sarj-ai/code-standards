@@ -308,7 +308,7 @@ def _code_run_leader(run: Sequence[_CommentLine]) -> int | None:
         return None
     code = sum(1 for _, body in voting if _is_hcl_code(body))
     if code * 2 >= len(voting):
-        return next(lineno for lineno, body in voting if _is_hcl_code(body))
+        return next((lineno for lineno, body in voting if _is_hcl_code(body)), None)
     return None
 
 

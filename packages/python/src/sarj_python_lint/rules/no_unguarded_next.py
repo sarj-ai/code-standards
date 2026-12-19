@@ -57,7 +57,7 @@ class NoUnguardedNext(Rule):
     id = "no-unguarded-next"
     code = "SARJ717"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Provide a default or explicit StopIteration/StopAsyncIteration guard for single-argument next() and anext() calls that can exhaust.",
         rationale=(
             "Single-argument `next(it)` and `anext(ait)` raise `StopIteration` or `StopAsyncIteration` when empty. "
@@ -173,7 +173,7 @@ def _check_next_call(
         line=call.lineno,
         col=call.col_offset + 1,
         code=code,
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
         message=message,
     )
 

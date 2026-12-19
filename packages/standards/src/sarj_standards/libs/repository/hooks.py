@@ -145,8 +145,7 @@ def managed_hook_call(hook_type: str) -> str:
 
 def _harden_managed_call(contents: str, *, hook_type: str) -> str:
     expected = managed_hook_call(hook_type)
-    original = f'call_lefthook run "{hook_type}" "$@"'
-    candidates: tuple[str, ...] = (original,)
+    candidates: tuple[str, ...] = (f'call_lefthook run "{hook_type}" "$@"',)
     if hook_type == "pre-commit":
         candidates += ('call_lefthook run "pre-commit" --no-auto-install "$@"',)
     if sum(contents.count(call) for call in (expected, *candidates)) != 1:
@@ -154,8 +153,10 @@ def _harden_managed_call(contents: str, *, hook_type: str) -> str:
         raise OSError(msg)
     if expected in contents:
         return contents
-    original = next(call for call in candidates if call in contents)
-    return contents.replace(original, expected, 1)
+    if (matched := next((call for call in candidates if call in contents), None)) is None:
+        msg = f"installed Lefthook hook has no unique {hook_type} entry point"
+        raise OSError(msg)
+    return contents.replace(matched, expected, 1)
 
 
 def capture_transaction(root: Path) -> transaction.FileTransaction:
