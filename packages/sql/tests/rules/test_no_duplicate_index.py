@@ -532,6 +532,71 @@ def test_quoted_btree_column_spelling_respects_drops_names_sources_and_methods(s
     assert _check(source, path) == []
 
 
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ('(owner_id) INCLUDE ("payload")', "(owner_id) INCLUDE (payload)"),
+        ("(owner_id) INCLUDE (PAYLOAD)", '(owner_id) INCLUDE ("payload")'),
+        ('(owner_id) INCLUDE ("a", b)', '(owner_id) INCLUDE (a, "b")'),
+        ('USING gist (span) INCLUDE ("payload")', "USING gist (span) INCLUDE (payload)"),
+    ],
+)
+def test_quoted_and_bare_include_column_spellings_report_one_exact_duplicate(first: str, second: str) -> None:
+    [finding] = _check(f"CREATE INDEX first_idx ON event {first};\nCREATE INDEX second_idx ON event {second};")
+    assert (finding.line, finding.severity) == (2, DefaultLevel.ERROR)
+    assert "duplicates `first_idx`" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        (
+            'CREATE UNIQUE INDEX u ON t(a) INCLUDE ("payload");\nCREATE INDEX i ON t(a) INCLUDE (payload);',
+            "unique access path",
+        ),
+        (
+            'CREATE INDEX s ON t(a) INCLUDE ("payload");\nCREATE INDEX l ON t(a, b) INCLUDE (payload);',
+            "strict left prefix",
+        ),
+    ],
+)
+def test_quoted_include_column_spelling_keeps_warning_comparisons(source: str, message: str) -> None:
+    [finding] = _check(source)
+    assert (finding.line, finding.severity) == (2, DefaultLevel.WARNING)
+    assert message in finding.message
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ('INCLUDE ("Payload")', "INCLUDE (payload)"),
+        ("INCLUDE (x, y)", "INCLUDE (y, x)"),
+        ('INCLUDE ("ä")', "INCLUDE (Ä)"),
+        ('INCLUDE ("payload")', "INCLUDE (other)"),
+        ('INCLUDE ("payload") WHERE active', "INCLUDE (payload)"),
+        ('INCLUDE ("payload") TABLESPACE fast', "INCLUDE (payload)"),
+    ],
+)
+def test_include_column_comparison_keeps_distinct_columns_order_and_details(first: str, second: str) -> None:
+    assert _check(f"CREATE INDEX first_idx ON event(a) {first};\nCREATE INDEX second_idx ON event(a) {second};") == []
+
+
+@pytest.mark.parametrize(
+    ("first_prefix", "second_prefix", "path"),
+    [
+        ("", "", Path("tests/migrations/002_indexes.sql")),
+        ("--> statement-breakpoint\n", "", MIGRATION),
+        ("-- migrate:up\n", "-- migrate:down\n", MIGRATION),
+    ],
+)
+def test_quoted_include_column_spelling_respects_sources_and_directions(
+    first_prefix: str, second_prefix: str, path: Path
+) -> None:
+    first = f'{first_prefix}CREATE INDEX a_idx ON t(a) INCLUDE ("b");'
+    second = f"{second_prefix}CREATE INDEX b_idx ON t(a) INCLUDE (b);"
+    assert _check(f"{first}\n{second}", path) == []
+
+
 def test_unicode_index_name_case_does_not_turn_if_not_exists_into_a_second_index() -> None:
     assert _check("CREATE INDEX CAFé_idx ON event(id); CREATE INDEX IF NOT EXISTS café_idx ON event(id);") == []
 

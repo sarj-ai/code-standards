@@ -43,6 +43,7 @@ _BTREE_COLUMN_ORDER = re.compile(
     rf"(?P<column>{POSTGRES_IDENTIFIER_PART})(?:{_ORDER_KEYWORD_BOUNDARY}(?P<direction>asc|desc))?"
     rf"(?:{_ORDER_KEYWORD_BOUNDARY}nulls (?P<nulls>first|last))?"
 )
+_INCLUDE_COLUMN = re.compile(POSTGRES_IDENTIFIER_PART)
 _MIGRATION_DIRECTION = re.compile(r"^\s*(?:migrate:|\+goose\s+)(up|down)\b", re.IGNORECASE)
 
 
@@ -105,7 +106,7 @@ class NoDuplicateIndex(Rule):
         findings = [
             finding
             for indexes in _active_indexes_by_direction(path, source)
-            for finding in self._check_active(path, source, [_normalize_btree_order(index) for index in indexes])
+            for finding in self._check_active(path, source, [_normalize_column_spelling(index) for index in indexes])
         ]
         findings.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return findings
@@ -163,11 +164,14 @@ class NoDuplicateIndex(Rule):
         return findings
 
 
-def _normalize_btree_order(index: IndexDefinition) -> IndexDefinition:
-    if index.method != "btree":
+def _normalize_column_spelling(index: IndexDefinition) -> IndexDefinition:
+    keys = tuple(_normalize_btree_key(key) for key in index.keys) if index.method == "btree" else index.keys
+    include = tuple(
+        normalize_sql_identifier(column) if _INCLUDE_COLUMN.fullmatch(column) else column for column in index.include
+    )
+    if keys == index.keys and include == index.include:
         return index
-    keys = tuple(_normalize_btree_key(key) for key in index.keys)
-    return replace(index, keys=keys) if keys != index.keys else index
+    return replace(index, keys=keys, include=include)
 
 
 def _normalize_btree_key(key: str) -> str:
