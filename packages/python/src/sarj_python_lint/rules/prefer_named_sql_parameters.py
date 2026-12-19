@@ -68,9 +68,9 @@ class PreferNamedSqlParameters(Rule):
             (
                 "Checks import-proven Psycopg execution in production and tests. The SQL must be a string literal "
                 "or a psycopg.sql.SQL literal template, optionally followed by .format(). A directly bound local "
-                "or module query is supported when its assignment is unambiguous. When every .format() argument is "
-                "such a literal SQL fragment, its placeholders count at each field that uses it; otherwise only the "
-                "template's placeholders count."
+                "or module query, or SQL argument, is supported when its assignment is unambiguous. When every "
+                ".format() argument is such a literal SQL fragment, its placeholders count at each field that uses "
+                "it; otherwise only the template's placeholders count."
             ),
             (
                 "The visible %s placeholders must match the width of the positional tuple or list. "
@@ -168,10 +168,12 @@ def _composed_text(template: str, call: ast.Call, context: PythonFileContext) ->
 
 def _sql_text(expression: ast.expr, context: PythonFileContext) -> str | None:
     match _bound_query(expression, context):
-        case ast.Call(func=constructor, args=[ast.Constant(value=str() as text)], keywords=[]) if _is_sql_constructor(
-            constructor, context
-        ):
-            return text
+        case ast.Call(func=constructor, args=[argument], keywords=[]) if _is_sql_constructor(constructor, context):
+            match _bound_query(argument, context):
+                case ast.Constant(value=str() as text):
+                    return text
+                case _:
+                    return None
         case _:
             return None
 

@@ -191,3 +191,71 @@ def test_abstains_on_an_ambiguous_or_unknown_fragment(fragment: str) -> None:
     )
 
     assert PreferNamedSqlParameters().check(_PATH, source) == []
+
+
+_FRAGMENT = '_FRAG = "o = %s AND i = %s"\n'
+_FRAGMENT_QUERY = 'cursor.execute(SQL("SELECT %s, {f}").format(f=SQL(_FRAG)), (item.o, item.o, item.i))'
+
+
+def _bound_fragment_source(prelude: str, statement: str = _FRAGMENT_QUERY, body: str = "", suffix: str = "") -> str:
+    return (
+        "from typing import Final, LiteralString\nfrom psycopg import Cursor\nfrom psycopg.sql import SQL\n"
+        + prelude
+        + f"\ndef read(cursor: Cursor, item):\n{body}    {statement}\n"
+        + suffix
+    )
+
+
+@pytest.mark.parametrize(
+    ("prelude", "statement", "body"),
+    [
+        (_FRAGMENT, _FRAGMENT_QUERY, ""),
+        ("", _FRAGMENT_QUERY, f"    {_FRAGMENT}"),
+        ('_FRAG: Final[LiteralString] = (\n    "o = %s "\n    "AND i = %s"\n)\n', _FRAGMENT_QUERY, ""),
+        (
+            _FRAGMENT + '_QUERY: Final = SQL("SELECT %s, {f}").format(f=SQL(_FRAG))\n',
+            "cursor.execute(_QUERY, (item.o, item.o, item.i))",
+            "",
+        ),
+        ('_TEXT = "SELECT %s, %s"\n', "cursor.execute(SQL(_TEXT), (item.o, item.o))", ""),
+    ],
+)
+def test_counts_placeholders_in_bound_sql_fragments(prelude: str, statement: str, body: str) -> None:
+    (finding,) = PreferNamedSqlParameters().check(_PATH, _bound_fragment_source(prelude, statement, body))
+
+    assert "repeat `item.o`" in finding.message
+
+
+@pytest.mark.parametrize("width", [14, 15])
+def test_width_threshold_counts_bound_fragment_placeholders(width: int) -> None:
+    placeholders = ", ".join(["%s"] * (width - 2))
+    values = ", ".join(str(index) for index in range(width))
+    statement = f'cursor.execute(SQL("SELECT {placeholders}, {{f}}").format(f=SQL(_FRAG)), [{values}])'
+    findings = PreferNamedSqlParameters().check(_PATH, _bound_fragment_source(_FRAGMENT, statement))
+
+    assert len(findings) == (width == 15)
+
+
+@pytest.mark.parametrize(
+    ("prelude", "statement", "suffix"),
+    [
+        (_FRAGMENT + 'if __debug__:\n    _FRAG = "TRUE"\n', _FRAGMENT_QUERY, ""),
+        (_FRAGMENT + '_FRAG += " AND TRUE"\n', _FRAGMENT_QUERY, ""),
+        (_FRAGMENT + 'def reset():\n    global _FRAG\n    _FRAG = "TRUE"\n', _FRAGMENT_QUERY, ""),
+        (_FRAGMENT + "del _FRAG\n", _FRAGMENT_QUERY, ""),
+        ("", _FRAGMENT_QUERY, _FRAGMENT),
+        ("_FRAG: str\n", _FRAGMENT_QUERY, ""),
+        ('_FRAG = f"o = %s AND i = {1}"\n', _FRAGMENT_QUERY, ""),
+        ('_A = "o = %s "\n_B = "AND i = %s"\n_FRAG = _A + _B\n', _FRAGMENT_QUERY, ""),
+        ('_OTHER = "o = %s AND i = %s"\n_FRAG = _OTHER\n', _FRAGMENT_QUERY, ""),
+        ("from fragments import _FRAG\n", _FRAGMENT_QUERY, ""),
+        ("from fragments import *\n" + _FRAGMENT, _FRAGMENT_QUERY, ""),
+        (_FRAGMENT, _FRAGMENT_QUERY.replace("SQL(_FRAG)", "SQL(item.FRAG)"), ""),
+        ('_FRAG = "o = %(o)s AND i = %s"\n', _FRAGMENT_QUERY.replace("item.o, item.o, ", "item.o, "), ""),
+        (_FRAGMENT, _FRAGMENT_QUERY.replace("item.o, item.o", "item.p, item.o"), ""),
+    ],
+)
+def test_abstains_on_unbound_mutated_or_unrepeated_fragments(prelude: str, statement: str, suffix: str) -> None:
+    source = _bound_fragment_source(prelude, statement, suffix=suffix)
+
+    assert PreferNamedSqlParameters().check(_PATH, source) == []
