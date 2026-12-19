@@ -106,8 +106,8 @@ class NoFutureAnnotationsPy314(Rule):
                 "without aliases, comments, or semicolon neighbors, and bails out when the module contains an "
                 "`if TYPE_CHECKING:` block, references `annotations`, `__annotations__`, `get_type_hints`, "
                 "`get_annotations`, or `annotationlib`, would promote a following string literal into `__doc__`, "
-                "or uses any annotation identifier that is not an unshadowed builtin or unconditionally bound at "
-                "module top-level on an earlier line."
+                "or uses any annotation identifier that is not an unshadowed builtin, an unshadowed enclosing PEP 695 "
+                "type parameter, or unconditionally bound at module top-level on an earlier line."
             ),
         ),
         examples={
@@ -323,7 +323,11 @@ def _annotations_are_statically_bound(tree: ast.Module, context: PythonFileConte
     all_imported_names = _all_imported_names(context)
     for annotation in _iter_annotations(context):
         for node in walk_ast(annotation):
-            if not isinstance(node, ast.Name) or _is_unshadowed_builtin(node.id, context, all_imported_names):
+            if (
+                not isinstance(node, ast.Name)
+                or _is_unshadowed_builtin(node.id, context, all_imported_names)
+                or _is_bound_by_enclosing_type_param(node, context)
+            ):
                 continue
             bound_end_line = top_level_bindings.get(node.id)
             if (
@@ -398,6 +402,31 @@ def _all_imported_names(context: PythonFileContext) -> frozenset[str]:
             continue
         names.update(alias.asname or alias.name for alias in node.names if alias.name != "*")
     return frozenset(names)
+
+
+def _is_bound_by_enclosing_type_param(name_node: ast.Name, context: PythonFileContext) -> bool:
+    name = name_node.id
+    if name in _BUILTIN_NAMES:
+        return False
+    child: ast.AST = name_node
+    parent = context.parents.get(child)
+    while parent is not None:
+        match parent:
+            case ast.ClassDef():
+                if name in _direct_scope_bindings(parent.body):
+                    return False
+                if name in _type_param_names(parent):
+                    return True
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                if child in parent.body and name in _function_local_bindings(parent):
+                    return False
+                if name in _type_param_names(parent):
+                    return True
+            case _:
+                pass
+        child = parent
+        parent = context.parents.get(child)
+    return False
 
 
 def _is_shadowed_in_enclosing_scope(name_node: ast.Name, context: PythonFileContext) -> bool:
