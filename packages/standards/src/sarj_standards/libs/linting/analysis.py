@@ -36,7 +36,6 @@ from sarj_standards.libs.diagnostics import (
 from sarj_standards.libs.filesystem import contained_path as _contained_path
 from sarj_standards.libs.rules import RuleEngine, RuleSelection
 
-from . import shell_ast, textlint
 from .process import raise_if_cancelled
 from .read_tracking import tracked_reads
 from .result_cache import (
@@ -115,6 +114,7 @@ if TYPE_CHECKING:
     from sarj_iac_lint.guard_contracts import GuardContracts
     from sarj_python_lint.rule_base import Fix as PythonFix
 
+    from . import textlint
     from .iac_module_outputs import ModuleOutputSources
     from .policy import Policy
 
@@ -862,6 +862,8 @@ def _text_report(
 def _run_text(
     files: Sequence[str], root: Path, *, sources: SourceCatalog, rule_ids: frozenset[str] | None, use_cache: bool
 ) -> ToolReport:
+    from . import textlint  # ruff: ignore[import-outside-top-level] -- defer textlint and text_rules._registry until text or skill files are analyzed.
+
     selected = frozenset(textlint.REGISTRY) if rule_ids is None else rule_ids
     unknown = sorted(selected - textlint.REGISTRY.keys())
     if unknown:
@@ -894,6 +896,8 @@ def _cached_text_diagnostics(
     sources: SourceCatalog,
     normalized: Callable[[Iterable[textlint.Finding]], tuple[Diagnostic, ...]],
 ) -> tuple[Diagnostic, ...]:
+    from . import shell_ast, textlint  # ruff: ignore[import-outside-top-level] -- load textlint and shell_ast only when cached text analysis executes.
+
     resolved = root.resolve()
     checker = textlint.TextChecker(root=root, rule_ids=rule_ids, sources=sources)
     shared: list[str] = []

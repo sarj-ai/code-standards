@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 
 from sarj_standards.api import Standards
-from sarj_standards.libs.linting import runner
+from sarj_standards.libs.linting import runner, textlint
 from sarj_standards.libs.linting.analysis import analyze
 
 
@@ -677,7 +677,7 @@ def test_highest_status_is_propagated(
         runner, "_run", fake_run
     )
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- tool loading and runner dispatch interception is the behavior under test.
-        runner.textlint, "run", clean_text
+        textlint, "run", clean_text
     )
     monkeypatch.chdir(tmp_path)
     for name in ("app.py", "migration.sql", "main.tf"):
@@ -797,7 +797,7 @@ def test_native_path_routing_reads_shell_dialect_once(
 ) -> None:
     path = tmp_path / filename
     path.write_text("value = 1\n" if path.suffix == ".py" else "SELECT 1;\n", encoding="utf-8")
-    original = runner.textlint.shell_dialect
+    original = runner.text_paths.shell_dialect
     calls: list[Path] = []
 
     def read_dialect(selected: Path) -> str | None:
@@ -805,7 +805,7 @@ def test_native_path_routing_reads_shell_dialect_once(
         return original(selected)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercept the real routing lookup; injection would bypass its one-read contract.
-        runner.textlint, "shell_dialect", read_dialect
+        runner.text_paths, "shell_dialect", read_dialect
     )
     grouped = runner.group_paths([str(path)])
 
@@ -830,7 +830,7 @@ def test_single_dialect_classification_preserves_shell_and_text_routing(
 ) -> None:
     path = tmp_path / filename
     path.write_text(source, encoding="utf-8")
-    original = runner.textlint.shell_dialect
+    original = runner.text_paths.shell_dialect
     calls: list[Path] = []
 
     def read_dialect(selected: Path) -> str | None:
@@ -838,7 +838,7 @@ def test_single_dialect_classification_preserves_shell_and_text_routing(
         return original(selected)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercept the real routing lookup; injection would bypass its one-read contract.
-        runner.textlint, "shell_dialect", read_dialect
+        runner.text_paths, "shell_dialect", read_dialect
     )
     grouped = runner.group_paths([str(path)])
 

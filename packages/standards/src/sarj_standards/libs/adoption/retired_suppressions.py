@@ -45,11 +45,16 @@ _AMBIGUOUS_LINT_DIRECTIVE: Final = re.compile(r"(?:eslint|oxlint)-(?:disable|ena
 _AMBIGUOUS_SARJ_KEY: Final = re.compile(r"[\"']@sarj/[^\"']+[\"']\s*:")
 _AMBIGUOUS_RULE_MAPPING: Final = re.compile(r"^\s*(?:-\s*)?(?:id|entry)\s*:\s*.*sarj", re.IGNORECASE)
 _AMBIGUOUS_RULE_MAPPING_MULTILINE: Final = re.compile(r"(?im)^[ \t]*(?:-\s*)?(?:id|entry)\s*:[^\n]*sarj")
-_LINT_DIRECTIVE_TAIL: Final = re.compile(r"(?:eslint|oxlint)-[^\n]*", re.IGNORECASE)
+_LINT_DIRECTIVE_TAIL: Final = re.compile(r"(?:eslint|oxlint)-(?:disable(?:-next-line|-line)?|enable)\s+[^\n]*")
 _NON_NEWLINE_CHAR: Final = re.compile(r"[^\r\n]")
 _SARJ_CODE_IN_TEXT: Final = re.compile(r"SARJ\d+")
 _SARJ_CODE_IN_TEXT_ICASE: Final = re.compile(r"SARJ\d+", re.IGNORECASE)
 _LINT_RULE_TOKEN_IN_LINE: Final = re.compile(r"@?[A-Za-z0-9][A-Za-z0-9/_-]*")
+_JS_COMMENT_OR_QUOTE: Final = re.compile(r"""['"`]|//|/\*""")
+_JS_SINGLE_BODY: Final = re.compile(r"(?:\\[^\n]|[^'\\\n])*")
+_JS_DOUBLE_BODY: Final = re.compile(r'(?:\\[^\n]|[^"\\\n])*')
+_JS_TEMPLATE_BODY: Final = re.compile(r"(?:\\[\s\S]|[^`\\])*")
+_IGNORE_RETIRED_BYTES: Final = b"sarj-doctor-ignore-retired-rules"
 _PROPERTY_KEY_OFFSET: Final = 2
 type _JavaScriptClosing = Literal[")", "]", "}"]
 
@@ -61,13 +66,6 @@ _JAVASCRIPT_CLOSING: Final[Mapping[str, _JavaScriptClosing]] = MappingProxyType(
 class Rewrite:
     path: Path
     contents: str
-
-
-class _JavaScriptQuote(StrEnum):
-    OUTSIDE = ""
-    SINGLE = "'"
-    DOUBLE = '"'
-    TEMPLATE = "`"
 
 
 class _HclQuote(StrEnum):
@@ -135,6 +133,16 @@ def supports(path: Path) -> bool:
     return path.suffix.lower() in _SOURCE_SUFFIXES
 
 
+def may_have_retired_bytes(path: Path, raw: bytes, matcher: ledger.RetiredMatcher) -> bool:
+    suffix = path.suffix.lower()
+    is_source = suffix in _SOURCE_SUFFIXES
+    shell = suffix in SHELL_SCRIPT_SUFFIXES
+    check_lint_directives = is_source and suffix not in _CODE_SOURCE_SUFFIXES
+    if not matcher.may_mention_bytes(raw, ignore_case=shell, check_lint_directives=check_lint_directives):
+        return False
+    return _IGNORE_RETIRED_BYTES not in raw
+
+
 def _matched_retired_in_source(
     text: str,
     *,
@@ -153,6 +161,9 @@ def _matched_retired_in_code_source(
     shell: bool,
     matcher: ledger.RetiredMatcher,
 ) -> tuple[ledger.Retired, ...]:
+    matched = matcher.match_mentioned(text, ignore_case=shell)
+    if not matched:
+        return ()
     lowered = text.lower()
     if "sarj" not in lowered:
         return ()
@@ -164,7 +175,7 @@ def _matched_retired_in_code_source(
         or "oxlint-" in lowered
         or _AMBIGUOUS_RULE_MAPPING_MULTILINE.search(text) is not None
     )
-    return matcher.match_mentioned(text, ignore_case=shell) if has_marker else ()
+    return matched if has_marker else ()
 
 
 def _matched_retired_in_lint_source(
@@ -172,16 +183,23 @@ def _matched_retired_in_lint_source(
     *,
     matcher: ledger.RetiredMatcher,
 ) -> tuple[ledger.Retired, ...]:
-    lowered = text.lower()
-    has_lint = "eslint-" in lowered or "oxlint-" in lowered
-    has_sarj = "sarj" in lowered
-    if not has_lint and not has_sarj:
+    has_lint_directive = (
+        "eslint-disable" in text or "eslint-enable" in text or "oxlint-disable" in text or "oxlint-enable" in text
+    )
+    has_sarj = "sarj" in text.lower()
+    if not has_lint_directive and not has_sarj and not matcher.fallback:
         return ()
     matched: dict[str, ledger.Retired] = {}
     if has_sarj:
         matched.update({entry.id: entry for entry in matcher.match_mentioned(text, ignore_case=False)})
-    if has_lint:
+    if has_lint_directive:
         _collect_lint_directive_retired(text, matcher, matched)
+    if matcher.fallback:
+        lowered = text.lower()
+        if "eslint-" in lowered or "oxlint-" in lowered:
+            for entry in matcher.fallback:
+                if entry.id in text:
+                    matched[entry.id] = entry
     return tuple(matched.values())
 
 
@@ -194,9 +212,6 @@ def _collect_lint_directive_retired(
         for token_match in _LINT_RULE_TOKEN_IN_LINE.finditer(tail_match.group(0)):
             if (entry := matcher.all_by_id.get(token_match.group(0))) is not None:
                 matched[entry.id] = entry
-    for entry in matcher.fallback:
-        if entry.id in text:
-            matched[entry.id] = entry
 
 
 def plan(files: Iterable[Path], *, clean_source_paths: set[Path] | None = None) -> tuple[Rewrite, ...]:
@@ -204,7 +219,7 @@ def plan(files: Iterable[Path], *, clean_source_paths: set[Path] | None = None) 
     lint = _replacements(shipped, ledger.OXLINT)
     codes = _replacements(shipped, ledger.CODE)
     lint_targets, code_targets = _targets(lint), _targets(codes)
-    matcher = ledger.retired_matcher(shipped.retired) if clean_source_paths is not None else None
+    matcher = ledger.retired_matcher(shipped.retired)
     rewrites: list[Rewrite] = []
     for path in files:
         rewrite = _plan_file_rewrite(
@@ -228,19 +243,27 @@ def _plan_file_rewrite(
     codes: Mapping[str, str | None],
     lint_targets: Mapping[str, tuple[str, ...]],
     code_targets: Mapping[str, tuple[str, ...]],
-    matcher: ledger.RetiredMatcher | None,
+    matcher: ledger.RetiredMatcher,
     clean_source_paths: set[Path] | None,
 ) -> Rewrite | None:
     is_source = supports(path)
     if not is_source and path.name not in {*_LINT_SUPPRESSIONS, _RATCHET_SUPPRESSIONS}:
         return None
     try:
-        original = path.read_bytes().decode("utf-8")
-    except OSError, UnicodeDecodeError:
+        raw = path.read_bytes()
+    except OSError:
         return None
-    if "sarj-doctor-ignore-retired-rules" in original:
+    if is_source and not may_have_retired_bytes(path, raw, matcher):
+        if clean_source_paths is not None:
+            clean_source_paths.add(path)
+        return None
+    if _IGNORE_RETIRED_BYTES in raw:
         if clean_source_paths is not None and is_source:
             clean_source_paths.add(path)
+        return None
+    try:
+        original = raw.decode("utf-8")
+    except UnicodeDecodeError:
         return None
     if path.name in _LINT_SUPPRESSIONS:
         migrated = _rewrite_lint_suppressions(original, lint)
@@ -311,7 +334,7 @@ def reference_counts(path: Path, text: str, *, retired: tuple[ledger.Retired, ..
     shell = suffix in SHELL_SCRIPT_SUFFIXES
     code = suffix in _CODE_SOURCE_SUFFIXES
     matched = _matched_retired_in_source(text, code=code, shell=shell, matcher=ledger.retired_matcher(retired))
-    if not matched:
+    if not matched or (suffix in {".py", ".pyi"} and not _has_candidate_python_line(text, matched)):
         return {}
     spans = _comment_spans(path, text)
     counts = _comment_reference_counts(path, text, spans, matched)
@@ -349,9 +372,16 @@ def _has_shell_retired_code(text: str, codes: Iterable[str]) -> bool:
     return any(code in uppercase for code in codes)
 
 
+def _has_candidate_python_line(text: str, matched: tuple[ledger.Retired, ...]) -> bool:
+    return any(
+        _looks_like_ambiguous_reference(line) and any(entry.mentioned(line) for entry in matched)
+        for line in text.splitlines()
+    )
+
+
 def _add_pattern_hits(counts: dict[str, int], retired: tuple[ledger.Retired, ...], text: str) -> None:
     for entry in retired:
-        hits = len(entry.pattern.findall(text)) if entry.mentioned(text) else 0
+        hits = entry.count_matches(text) if entry.mentioned(text) else 0
         if hits:
             counts[entry.id] = counts.get(entry.id, 0) + hits
 
@@ -362,11 +392,9 @@ def _replacement(entry: ledger.Retired, active: frozenset[str]) -> str | None:
     replacement = entry.replacement
     if replacement is None or replacement not in active:
         return entry.id
-    if entry.kind == ledger.OXLINT and not replacement.startswith("@sarj/"):
-        return entry.id
-    if entry.kind == ledger.CODE and _SARJ_CODE.fullmatch(replacement) is None:
-        return entry.id
-    return replacement
+    invalid_oxlint = entry.kind == ledger.OXLINT and not replacement.startswith("@sarj/")
+    invalid_code = entry.kind == ledger.CODE and _SARJ_CODE.fullmatch(replacement) is None
+    return entry.id if invalid_oxlint or invalid_code else replacement
 
 
 def _rewrite_lint_suppressions(text: str, retired: Mapping[str, str | None]) -> str:
@@ -422,9 +450,12 @@ def _rewrite_ratchet_suppressions(text: str, retired: Mapping[str, str | None]) 
         return text
     version = parsed.values.get("schema_version")
     budgets = parsed.values.get("codes")
-    if type(version) is not int or version != 1 or not isinstance(budgets, _JsonObject):
-        return text
-    if any(type(count) is not int or count < 0 for count in budgets.values.values()):
+    if (
+        type(version) is not int
+        or version != 1
+        or not isinstance(budgets, _JsonObject)
+        or any(type(count) is not int or count < 0 for count in budgets.values.values())
+    ):
         return text
     removed = {f"sarj-noqa:{code}" for code, replacement in retired.items() if replacement is None}
     obsolete = removed.intersection(budgets.values)
@@ -646,9 +677,7 @@ def _is_expected_rule_key(
     expected: str,
 ) -> bool:
     token = tokens[index]
-    if token.kind != "string" or token.value != expected:
-        return False
-    if not frames or frames[-1].role != "rules":
+    if token.kind != "string" or token.value != expected or not frames or frames[-1].role != "rules":
         return False
     return index + 1 < len(tokens) and tokens[index + 1].kind == "punctuation" and tokens[index + 1].value == ":"
 
@@ -828,31 +857,40 @@ def _python_comment_spans(text: str) -> tuple[_CommentSpan, ...]:
 
 def _javascript_comment_spans(text: str) -> tuple[_CommentSpan, ...]:
     spans: list[_CommentSpan] = []
-    index = 0
-    quote = _JavaScriptQuote.OUTSIDE
-    while index < len(text):
-        char = text[index]
-        if char == "\n":
-            if quote in {_JavaScriptQuote.SINGLE, _JavaScriptQuote.DOUBLE}:
-                quote = _JavaScriptQuote.OUTSIDE
-            index += 1
-            continue
-        if quote is not _JavaScriptQuote.OUTSIDE:
-            if char == quote.value and not _escaped(text, index):
-                quote = _JavaScriptQuote.OUTSIDE
-            index += 1
-            continue
-        if char in {"'", '"', "`"}:
-            quote = _JavaScriptQuote(char)
-            index += 1
-            continue
-        if char == "/" and index + 1 < len(text) and not _escaped(text, index):
-            end = _append_javascript_comment(text, index, spans)
-            if end is not None:
-                index = end
+    pos = 0
+    total = len(text)
+    while (match := _JS_COMMENT_OR_QUOTE.search(text, pos)) is not None:
+        idx = match.start()
+        delimiter = match.group(0)
+        if delimiter in {"//", "/*"}:
+            if _escaped(text, idx):
+                pos = idx + 1
                 continue
-        index += 1
+            end = _append_javascript_comment(text, idx, spans)
+            pos = idx + 1 if end is None else end
+            continue
+        pos = _advance_javascript_quote(text, idx + 1, delimiter, total)
     return tuple(spans)
+
+
+def _advance_javascript_quote(text: str, start: int, quote: str, total: int) -> int:
+    if quote == "`":
+        body = _JS_TEMPLATE_BODY.match(text, start)
+        end = start if body is None else body.end()
+        if end < total and text[end] == "`":
+            return end + 1
+        return total
+    pattern = _JS_SINGLE_BODY if quote == "'" else _JS_DOUBLE_BODY
+    body = pattern.match(text, start)
+    end = start if body is None else body.end()
+    if end >= total:
+        return total
+    char = text[end]
+    if char in {quote, "\n"}:
+        return end + 1
+    if char == "\\" and end + 1 < total and text[end + 1] == "\n":
+        return end + 2
+    return total
 
 
 def _append_javascript_comment(text: str, index: int, spans: list[_CommentSpan]) -> int | None:

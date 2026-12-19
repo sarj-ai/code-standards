@@ -5,8 +5,6 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Final
 
-from sarj_standards.libs.json_boundary import parse_jsonc
-
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
@@ -124,6 +122,8 @@ def _jsonc(path: Path) -> JsonValue | None:
         text = path.read_text(encoding="utf-8")
     except OSError, UnicodeDecodeError:
         return None
+    from sarj_standards.libs.json_boundary import parse_jsonc  # ruff: ignore[import-outside-top-level] -- keep path-name helpers free of pydantic JSON boundary imports.
+
     try:
         return parse_jsonc(text)
     except ValueError, RecursionError:

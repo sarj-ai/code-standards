@@ -14,7 +14,7 @@ from sarj_rule_contracts import AutofixPolicy, RuleDocumentation
 from sarj_standards.libs.adoption import manifest, transaction
 from sarj_standards.libs.diagnostics import Diagnostic, Location, Severity
 
-from . import runner, textlint
+from . import runner
 from .policy import Policy
 
 
@@ -635,6 +635,7 @@ def _engines(grouped: runner.GroupedPaths, root: Path) -> tuple[_Engine, ...]:
         if paths
     ]
     if grouped.text:
+        from . import textlint  # ruff: ignore[import-outside-top-level] -- defer textlint import until text files require autofix.
 
         def fix_text(path: Path, text: str, rules: Sequence[str]) -> str:
             return textlint.fix_source(path, text, rule_ids=rules, root=root)
