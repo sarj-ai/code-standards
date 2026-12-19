@@ -22,6 +22,11 @@ ruleTester().run("prefer-use-over-promise-effect", rule, {
       filename: "src/app/filters.tsx",
       code: "import { useEffect, useState } from 'react'; export function Filters({ ready }: { ready: Promise<void> }) { const [open] = useState(false); useEffect(() => { void ready.then(() => console.warn(open)); }, [ready, open]); return <div />; }",
     },
+    {
+      name: "Promise.all of local function calls without prop promises",
+      filename: "src/app/filters.tsx",
+      code: "import { useEffect, useState } from 'react'; export function Filters({ orgId }: { orgId: string }) { const [list, setList] = useState([]); useEffect(() => { void Promise.all([loadOrgs(orgId), loadRoles(orgId)]).then(([orgs]) => setList(orgs)); }, [orgId]); return <div>{list.length}</div>; }",
+    },
   ],
   invalid: [
     {
@@ -40,6 +45,18 @@ ruleTester().run("prefer-use-over-promise-effect", rule, {
       name: "props object member.then(setState) in useEffect",
       filename: "src/app/filters.tsx",
       code: "import { useEffect, useState } from 'react'; export function Filters(props: { organizations: Promise<string[]> }) { const [orgs, setOrgs] = useState<string[]>([]); useEffect(() => { void props.organizations.then(setOrgs); }, [props.organizations]); return <div>{orgs.length}</div>; }",
+      errors: [{ messageId: "preferUseOverPromiseEffect" }],
+    },
+    {
+      name: "Promise.all of streamed Promise props with .then in useEffect",
+      filename: "src/app/filters.tsx",
+      code: "import { useEffect, useState } from 'react'; export function Filters({ orgs, roles }: { orgs: Promise<string[]>; roles: Promise<string[]> }) { const [data, setData] = useState<string[]>([]); useEffect(() => { void Promise.all([orgs, roles]).then(([o]) => setData(o)); }, [orgs, roles]); return <div>{data.length}</div>; }",
+      errors: [{ messageId: "preferUseOverPromiseEffect" }],
+    },
+    {
+      name: "await Promise.allSettled of streamed Promise props in useEffect",
+      filename: "src/app/filters.tsx",
+      code: "import { useEffect, useState } from 'react'; export function Filters({ orgs, roles }: { orgs: Promise<string[]>; roles: Promise<string[]> }) { const [ready, setReady] = useState(false); useEffect(() => { void (async () => { await Promise.allSettled([orgs, roles]); setReady(true); })(); }, [orgs, roles]); return <div>{String(ready)}</div>; }",
       errors: [{ messageId: "preferUseOverPromiseEffect" }],
     },
   ],
