@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 import re
@@ -34,9 +32,11 @@ def local_exec_commands(source: str) -> tuple[CommandLiteral, ...]:
         if resource.type != "resource":
             continue
         for provisioner in resource.blocks:
-            if provisioner.type != "provisioner" or provisioner.labels != ("local-exec",):
-                continue
-            if not _shell_interpreter(provisioner.attribute("interpreter")):
+            if (
+                provisioner.type != "provisioner"
+                or provisioner.labels != ("local-exec",)
+                or not _shell_interpreter(provisioner.attribute("interpreter"))
+            ):
                 continue
             attribute = provisioner.attribute("command")
             if attribute is not None and (command := _command_literal(attribute, lines)) is not None:

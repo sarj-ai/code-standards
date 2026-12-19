@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from bisect import bisect_left
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -127,9 +125,9 @@ class _HCLScanner:
         )
 
     def _template(self, frame: _TemplateFrame) -> None:
-        if frame.kind == "heredoc" and self._finish_heredoc(frame):
-            return
-        if frame.kind == "string" and self._quoted_character(frame):
+        if (frame.kind == "heredoc" and self._finish_heredoc(frame)) or (
+            frame.kind == "string" and self._quoted_character(frame)
+        ):
             return
         if self.source.startswith(("$${", "%%{"), self.index):
             self.index += 3

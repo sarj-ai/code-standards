@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import literal_token

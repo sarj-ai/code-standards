@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 import re
@@ -43,9 +41,7 @@ def is_suppressed(
     comment_source = suppression_comment_lines("\n".join(source_lines)) if comments is None else comments
     comment = comment_source.get(line, "")
     m = _SARJ_NOQA_RE.search(comment)
-    if m is None:
-        return False
-    if m.group("colon") is None:
+    if m is None or m.group("colon") is None:
         return False
     codes_str = m.group("codes")
     if not codes_str:

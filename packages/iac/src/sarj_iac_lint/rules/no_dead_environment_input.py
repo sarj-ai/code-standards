@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -320,11 +318,11 @@ class NoDeadEnvironmentInput(Rule):
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         documentation = self.documentation
         level = DefaultLevel.WARNING if documentation is None else documentation.default_level
-        if level is DefaultLevel.OFF:
-            return []
-        if not path.name.endswith((_TFVARS_SUFFIX, _TFVARS_JSON_SUFFIX)):
-            return []
-        if _excluded_input(path, source):
+        if (
+            level is DefaultLevel.OFF
+            or not path.name.endswith((_TFVARS_SUFFIX, _TFVARS_JSON_SUFFIX))
+            or _excluded_input(path, source)
+        ):
             return []
         root = _find_root(path, self._files)
         if root is None:
@@ -825,9 +823,7 @@ def _nested_tfvars(root: Path, suffix: str, inputs: _InputFiles) -> Iterator[tup
     for pattern in (f"*/*{suffix}", f"*/*/*{suffix}"):
         for file in inputs.glob(root, pattern):
             relative_dirs = file.relative_to(root).parts[:-1]
-            if any(part in _SKIP_DIR_NAMES or part.lower() in _FIXTURE_DIR_NAMES for part in relative_dirs):
-                continue
-            if any(
+            if any(part in _SKIP_DIR_NAMES or part.lower() in _FIXTURE_DIR_NAMES for part in relative_dirs) or any(
                 _has_tf_files(root.joinpath(*relative_dirs[: index + 1]), inputs) for index in range(len(relative_dirs))
             ):
                 continue
@@ -842,9 +838,12 @@ def _structural_blind(root: Path, files: Mapping[str, list[Path]], inputs: _Inpu
     containers = _environment_containers(root, files)
     for container in sorted(containers, key=str):
         for sibling in inputs.directories(container):
-            if sibling.name in _SKIP_DIR_NAMES or sibling.name.lower() in _FIXTURE_DIR_NAMES or sibling.name in files:
-                continue
-            if _only_excluded_inputs(sibling, inputs):
+            if (
+                sibling.name in _SKIP_DIR_NAMES
+                or sibling.name.lower() in _FIXTURE_DIR_NAMES
+                or sibling.name in files
+                or _only_excluded_inputs(sibling, inputs)
+            ):
                 continue
             yield _BlindEnvironment(
                 sibling.name,
