@@ -37,20 +37,102 @@ function extractCheckedNodes(node: ESTree.JSXAttribute): readonly Node[] {
   if (value.type !== "JSXExpressionContainer" || value.expression.type === "JSXEmptyExpression") {
     return [];
   }
-  const expression = value.expression;
-  if (expression.type === "Literal" || expression.type === "TemplateLiteral") {
-    return [expression];
+  const nodes: Node[] = [];
+  collectCheckedNodes(value.expression, nodes, false);
+  return nodes;
+}
+
+function collectCheckedNodes(expression: Node, target: Node[], inCompositor: boolean): void {
+  switch (expression.type) {
+    case "Literal":
+      if (typeof expression.value === "string") target.push(expression);
+      break;
+    case "TemplateLiteral":
+      target.push(expression);
+      collectTemplateBranchNodes(expression, target);
+      break;
+    case "ConditionalExpression":
+      collectCheckedNodes(expression.consequent, target, inCompositor);
+      collectCheckedNodes(expression.alternate, target, inCompositor);
+      break;
+    case "LogicalExpression":
+      collectCheckedNodes(expression.right, target, inCompositor);
+      break;
+    case "ArrayExpression":
+      if (inCompositor) collectArrayNodes(expression, target);
+      break;
+    case "ObjectExpression":
+      if (inCompositor) collectObjectKeyNodes(expression, target);
+      break;
+    case "CallExpression":
+      if (isClassCompositorCall(expression) && !isVariantBuilderCall(expression)) {
+        collectCompositorArgs(expression, target);
+      }
+      break;
+    case "TSAsExpression":
+    case "TSSatisfiesExpression":
+    case "TSNonNullExpression":
+    case "ChainExpression":
+      collectCheckedNodes(expression.expression, target, inCompositor);
+      break;
+    default:
+      break;
   }
-  if (
-    expression.type === "CallExpression" &&
-    isClassCompositorCall(expression) &&
-    !isVariantBuilderCall(expression)
-  ) {
-    return expression.arguments.filter(
-      (arg) => arg.type === "Literal" || arg.type === "TemplateLiteral",
-    );
+}
+
+function collectTemplateBranchNodes(node: ESTree.TemplateLiteral, target: Node[]): void {
+  for (const nested of node.expressions) {
+    if (nested.type === "ConditionalExpression" || nested.type === "LogicalExpression") {
+      collectCheckedNodes(nested, target, false);
+    }
   }
-  return [];
+}
+
+function collectCompositorArgs(node: ESTree.CallExpression, target: Node[]): void {
+  for (const arg of node.arguments) {
+    if (arg.type !== "SpreadElement") {
+      collectCheckedNodes(arg, target, true);
+    }
+  }
+}
+
+function collectArrayNodes(node: ESTree.ArrayExpression, target: Node[]): void {
+  for (const element of node.elements) {
+    if (element !== null && element.type !== "SpreadElement") {
+      collectCheckedNodes(element, target, true);
+    }
+  }
+}
+
+function collectObjectKeyNodes(node: ESTree.ObjectExpression, target: Node[]): void {
+  for (const property of node.properties) {
+    if (
+      property.type !== "Property" ||
+      property.computed ||
+      property.key.type !== "Literal" ||
+      (property.value.type === "Literal" &&
+        !("regex" in property.value) &&
+        isFalsyLiteralValue(property.value.value))
+    ) {
+      continue;
+    }
+    if (typeof property.key.value === "string") {
+      target.push(property.key);
+    }
+  }
+}
+
+function isFalsyLiteralValue(
+  value: string | number | bigint | boolean | RegExp | null | undefined,
+): boolean {
+  return (
+    value === false ||
+    value === null ||
+    value === undefined ||
+    value === "" ||
+    value === 0 ||
+    value === 0n
+  );
 }
 
 export default defineRule({

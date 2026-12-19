@@ -12,7 +12,11 @@ const FIFTEEN_CLASSES = "flex items-center justify-between gap-4 rounded-lg bord
 ruleTester({ lang: "tsx" }).run("no-bloated-classname", rule, {
   valid: [
     { name: "accepts concise className", code: '<div className="flex items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3" />', filename: COMPONENT },
+    { name: "accepts concise conditional className branches", code: '<div className={active ? "flex items-center gap-2" : "inline-flex items-center gap-1"} />', filename: COMPONENT },
     { name: "allows long strings inside cva definitions", code: `const barVariants = cva("${FIFTEEN_CLASSES}");`, filename: COMPONENT },
+    { name: "ignores cva variant builder inside cn", code: `<div className={cn(cva("${FIFTEEN_CLASSES}")())} />`, filename: COMPONENT },
+    { name: "ignores statically disabled clsx object keys", code: `<div className={clsx({ "${FIFTEEN_CLASSES}": false })} />`, filename: COMPONENT },
+    { name: "ignores non-compositor helper calls", code: `<div className={formatLabel("${FIFTEEN_CLASSES}")} />`, filename: COMPONENT },
     { name: "excludes components/ui files", code: `<div className="${FIFTEEN_CLASSES}" />`, filename: "/repo/src/components/ui/button.tsx" },
     { name: "excludes design-system files", code: `<div className="${FIFTEEN_CLASSES}" />`, filename: "/repo/src/design-system/card.tsx" },
     { name: "ignores test files", code: `<div className="${FIFTEEN_CLASSES}" />`, filename: "/repo/src/components/save-bar.test.tsx" },
@@ -28,6 +32,48 @@ ruleTester({ lang: "tsx" }).run("no-bloated-classname", rule, {
     {
       name: "flags single bloated string inside cn",
       code: `<div className={cn("${FIFTEEN_CLASSES}", active && "ring-2")} />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "bloatedClassName" }],
+    },
+    {
+      name: "flags bloated conditional className branch",
+      code: `<div className={active ? "${FIFTEEN_CLASSES}" : "text-sm"} />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "bloatedClassName" }],
+    },
+    {
+      name: "flags bloated logical className branch",
+      code: `<div className={active && "${FIFTEEN_CLASSES}"} />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "bloatedClassName" }],
+    },
+    {
+      name: "flags bloated conditional branch inside cn",
+      code: `<div className={cn("gap-2", active ? "${FIFTEEN_CLASSES}" : "text-sm")} />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "bloatedClassName" }],
+    },
+    {
+      name: "flags bloated logical branch inside cn",
+      code: `<div className={cn("gap-2", active && "${FIFTEEN_CLASSES}")} />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "bloatedClassName" }],
+    },
+    {
+      name: "flags bloated string inside clsx array",
+      code: `<div className={clsx(["gap-2", "${FIFTEEN_CLASSES}"])} />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "bloatedClassName" }],
+    },
+    {
+      name: "flags bloated key inside clsx object",
+      code: `<div className={clsx({ "${FIFTEEN_CLASSES}": active })} />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "bloatedClassName" }],
+    },
+    {
+      name: "flags bloated conditional branch inside template className",
+      code: `<div className={\`gap-2 \${active ? "${FIFTEEN_CLASSES}" : ""}\`} />`,
       filename: COMPONENT,
       errors: [{ messageId: "bloatedClassName" }],
     },
