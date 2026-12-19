@@ -91,6 +91,18 @@ ruleTester().run("no-rsc-sequential-data-waterfalls", rule, {
       code: "export async function SummaryPanel() { const stats = await getStats(); const alerts = await getAlerts(); return <section>{stats.total}{alerts.length}</section>; }",
       errors: [{ messageId: "sequentialWaterfall" }],
     },
+    {
+      name: "independent awaits in App Router template.tsx",
+      filename: "src/app/dashboard/template.tsx",
+      code: "export default async function Template({ children }: { children: React.ReactNode }) { const a = await getA(); const b = await getB(); return <div data-a={a} data-b={b}>{children}</div>; }",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+    {
+      name: "independent awaits in App Router parallel route default.tsx",
+      filename: "src/app/dashboard/@panel/default.tsx",
+      code: "export default async function Default() { const a = await getA(); const b = await getB(); return <div>{a}{b}</div>; }",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
   ],
 });
 

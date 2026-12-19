@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary:
     "Declare `next/dynamic(...)` lazy components at module top-level instead of inside functions or components.",
   rationale:
