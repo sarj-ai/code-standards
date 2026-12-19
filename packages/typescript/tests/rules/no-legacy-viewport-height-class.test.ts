@@ -22,8 +22,32 @@ ruleTester({ lang: "tsx" }).run("no-legacy-viewport-height-class", rule, {
     '<div className="h-[calc(0.100vh+1rem)]" />',
     '<div className="max-h-[85vh] min-h-[60vh]" />',
     'const shell = clsx({ "h-screen": false });',
+    '<main style={{ width: w, height: "100dvh", minHeight: "calc(100svh - 4rem)" }} />',
+    '<main style={{ height: "var(--app-100vh)", maxHeight: "85vh" }} />',
   ],
   invalid: [
+    {
+      code: '<main style={{ width: w, minHeight: "calc(100vh - 4rem)" }} />',
+      errors: [
+        {
+          messageId: "noLegacyViewportHeightClass",
+          data: {
+            utility: "minHeight: calc(100vh - 4rem)",
+            replacement: "minHeight: calc(100dvh - 4rem)",
+          },
+          suggestions: [
+            {
+              messageId: "replaceWithDvh",
+              output: '<main style={{ width: w, minHeight: "calc(100dvh - 4rem)" }} />',
+            },
+            {
+              messageId: "replaceWithSvh",
+              output: '<main style={{ width: w, minHeight: "calc(100svh - 4rem)" }} />',
+            },
+          ],
+        },
+      ],
+    },
     {
       code: '<main className="h-screen flex" />',
       errors: [
