@@ -708,7 +708,7 @@ def _singleton_identity(left: object, right: object, *, negated: bool) -> bool |
 
 
 def _borrowed_origin(
-    value: ast.expr, origins: dict[str, _Borrowed], identity_calls: Mapping[ast.Call, ast.expr]
+    value: ast.expr, origins: Mapping[str, _Borrowed], identity_calls: Mapping[ast.Call, ast.expr]
 ) -> _Borrowed | None:
     while isinstance(value, ast.Call) and value in identity_calls:
         value = identity_calls[value]
@@ -728,7 +728,7 @@ def _borrowed_origin(
 
 
 def _boolean_origin(
-    value: ast.BoolOp, origins: dict[str, _Borrowed], identity_calls: Mapping[ast.Call, ast.expr]
+    value: ast.BoolOp, origins: Mapping[str, _Borrowed], identity_calls: Mapping[ast.Call, ast.expr]
 ) -> _Borrowed | None:
     candidates: list[_Borrowed | None] = []
     for index, operand in enumerate(value.values):

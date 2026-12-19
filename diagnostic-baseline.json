@@ -6643,20 +6643,6 @@
       "count": 1
     },
     {
-      "fingerprint": "4821107e0f259ed0fb571b265233cc2f15f2757d0c05ab65c8f45a18130ac521",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-read-only-container-parameter",
-      "path": "packages/sql/src/sarj_sql_lint/rules/no_duplicate_index.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "ff362e6f43436bfeacce967b303597c909c539feba02e193214629d5018461a9",
-      "source": "sarj-python-lint",
-      "ruleId": "prefer-read-only-container-parameter",
-      "path": "packages/sql/src/sarj_sql_lint/rules/no_duplicate_index.py",
-      "count": 1
-    },
-    {
       "fingerprint": "5ca470ed3fcd659f59d88cb6a9a6e48f586c725a93cd701e6f73c9ca5daa472e",
       "source": "sarj-python-lint",
       "ruleId": "prefer-read-only-container-parameter",

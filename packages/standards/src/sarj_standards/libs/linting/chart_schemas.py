@@ -12,6 +12,7 @@ from sarj_standards.libs.schema_boundary import HELM_SCHEMA_PROFILE, schema_refe
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
 
@@ -99,7 +100,7 @@ def _read_member(chart: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
     return stream.read()
 
 
-def _closed(name: str, files: dict[str, bytes], seen: set[tuple[str, str]], fragment: str = "") -> None:
+def _closed(name: str, files: Mapping[str, bytes], seen: set[tuple[str, str]], fragment: str = "") -> None:
     key = (name, fragment)
     if key in seen:
         return

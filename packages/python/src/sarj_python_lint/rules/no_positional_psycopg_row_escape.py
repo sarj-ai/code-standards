@@ -278,7 +278,7 @@ def _cursors(
     owner: ast.ClassDef | None,
     *,
     imports: ImportIndex,
-    class_attrs: dict[tuple[int, str], _Shape],
+    class_attrs: Mapping[tuple[int, str], _Shape],
     shadowed: frozenset[str],
 ) -> Iterator[_Cursor]:
     yield from _walk_cursors(
@@ -309,7 +309,7 @@ def _walk_cursors(
     *,
     imports: ImportIndex,
     visible: Mapping[str, _Shape],
-    class_attrs: dict[tuple[int, str], _Shape],
+    class_attrs: Mapping[tuple[int, str], _Shape],
     invalidated_attrs: frozenset[str],
     shadowed: frozenset[str],
 ) -> Iterator[_Cursor]:

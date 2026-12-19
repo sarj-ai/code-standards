@@ -179,6 +179,7 @@ _AST_NULLABLE_FIELDS: Final[Mapping[str, frozenset[str]]] = {
 }
 
 _MAX_REFERENCE: Final = 8
+_MAX_CHAIN: Final = 16
 
 _BAD = """\
 def last_caller_turn(turns: list[str]) -> str | None:
@@ -236,7 +237,9 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "`index`/`count`), an argument to a reading builtin (`bool`, `len`, `sorted`, `any`, `tuple`, ...) or to "
                 "`str.join`, an argument to a read-only set method (`isdisjoint`, `issubset`, `issuperset`, `union`, "
                 "`intersection`, `difference`, `symmetric_difference`) called on a known set, or an argument to a "
-                "source-resolved first-party function whose matching parameter accepts the suggested interface. A "
+                "source-resolved first-party function whose matching parameter accepts the suggested interface or is "
+                "itself a parameter of the same container kind that this rule reports. That check is transitive, so "
+                "a whole forwarding chain is reported in one run, and recursion without writes counts as a read. A "
                 "set is known when it is a set literal or comprehension, a `set(...)`/`frozenset(...)` call, a set "
                 "operator whose left side is known, or a name or attribute declared as `set`, `frozenset` or "
                 "`AbstractSet` (`| None` allowed) or assigned once from a known set; mutating methods such as "
@@ -323,35 +326,20 @@ class PreferReadOnlyContainerParameter(ProjectRule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if (
-            context.tree is None
-            or context.generated
-            or context.path.suffix == ".pyi"
-            or is_test_path(context.path)
-            or is_test_support_path(context.path)
-        ):
+        if not _reported_file(context):
             return []
-        names = RuntimeNames(context)
-        parents = context.parents
-        reader = _Reader(context, names)
-        targets: list[_FindingTarget] = []
-        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            if (
-                not _plain_body(function)
-                or _protocol_member(function, parents, names)
-                or not all(_keeps_signature(item, names) for item in function.decorator_list)
-            ):
-                continue
-            for candidate in _container_parameters(function, names):
-                parameter, kind = candidate.parameter, candidate.kind
-                if not _only_read(function, parameter.arg, kind, reader) or context.suppressions.is_suppressed(
-                    parameter.lineno, self.code
-                ):
-                    continue
-                targets.append(_FindingTarget(function, candidate))
+        chain = _Chain()
+        reader = chain.reader(context)
+        targets = [
+            _FindingTarget(function, candidate)
+            for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+            if _reported_function(function, reader)
+            for candidate in _container_parameters(function, reader.names)
+            if _reported_parameter(candidate.parameter, context) and chain.only_read(function, candidate, reader)
+        ]
         if not targets:
             return []
-        planned = _AutofixPlanner(context, names, targets).fixes()
+        planned = _AutofixPlanner(context, reader.names, targets).fixes()
         return [
             Diagnostic(
                 path=context.path,
@@ -370,18 +358,98 @@ class PreferReadOnlyContainerParameter(ProjectRule):
         ]
 
 
+def _reported_file(context: PythonFileContext) -> bool:
+    return not (
+        context.tree is None
+        or context.generated
+        or context.path.suffix == ".pyi"
+        or is_test_path(context.path)
+        or is_test_support_path(context.path)
+    )
+
+
+def _reported_function(function: ast.FunctionDef | ast.AsyncFunctionDef, reader: _Reader) -> bool:
+    return (
+        _plain_body(function)
+        and not _protocol_member(function, reader.parents, reader.names)
+        and all(_keeps_signature(item, reader.names) for item in function.decorator_list)
+    )
+
+
+def _reported_parameter(parameter: ast.arg, context: PythonFileContext) -> bool:
+    return not context.suppressions.is_suppressed(parameter.lineno, PreferReadOnlyContainerParameter.code)
+
+
+@final
+class _Chain:
+    def __init__(self) -> None:
+        self._readers: dict[PythonFileContext, _Reader | None] = {}
+        self._known: dict[ast.arg, bool] = {}
+        self._stack: list[ast.arg] = []
+        self._lows: list[int] = []
+
+    def reader(self, context: PythonFileContext) -> _Reader:
+        reader = _Reader(context, RuntimeNames(context), self)
+        self._readers[context] = reader
+        return reader
+
+    def forwarded(self, slot: _Slot, kind: _ReadOnlyType) -> bool:
+        function = slot.declaration
+        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) or function.decorator_list:
+            return False
+        context = slot.facts.context
+        if context not in self._readers:
+            self._readers[context] = self.reader(context) if _reported_file(context) else None
+        reader = self._readers[context]
+        if reader is None or not _reported_function(function, reader):
+            return False
+        return any(
+            candidate.parameter.arg == slot.name
+            and candidate.kind is kind
+            and _reported_parameter(candidate.parameter, context)
+            and self.only_read(function, candidate, reader)
+            for candidate in _container_parameters(function, reader.names)
+        )
+
+    def only_read(
+        self, function: ast.FunctionDef | ast.AsyncFunctionDef, candidate: _Candidate, reader: _Reader
+    ) -> bool:
+        key = candidate.parameter
+        if (known := self._known.get(key)) is not None:
+            return known
+        if key in self._stack:
+            self._lows[-1] = min(self._lows[-1], self._stack.index(key))
+            return True
+        if len(self._stack) >= _MAX_CHAIN:
+            return False
+        self._stack.append(key)
+        self._lows.append(len(self._stack) - 1)
+        try:
+            result = _only_read(function, candidate.parameter.arg, candidate.kind, reader)
+        finally:
+            self._stack.pop()
+            low = self._lows.pop()
+        if low >= len(self._stack) or not result:
+            self._known[key] = result
+        elif self._lows:
+            self._lows[-1] = min(self._lows[-1], low)
+        return result
+
+
 @final
 class _Reader:
-    def __init__(self, context: PythonFileContext, names: RuntimeNames) -> None:
+    def __init__(self, context: PythonFileContext, names: RuntimeNames, chain: _Chain) -> None:
         self.parents = context.parents
         self.names = names
         self._context = context
+        self._chain = chain
         self._resolver: _ArgumentResolver | None = None
 
     def forwarded(self, call: ast.Call, value: ast.expr, kind: _ReadOnlyType) -> bool:
         resolver = self._resolve()
         return resolver is not None and any(
-            found.value is value and _read_only_slot(found.slot, kind) for found in resolver.slots(call)
+            found.value is value and (_read_only_slot(found.slot, kind) or self._chain.forwarded(found.slot, kind))
+            for found in resolver.slots(call)
         )
 
     def set_valued(self, node: ast.expr, depth: int = 0) -> bool:
