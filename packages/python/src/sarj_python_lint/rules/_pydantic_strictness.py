@@ -1,11 +1,10 @@
-from __future__ import annotations
-
 import ast
 from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rule_base import Diagnostic, Severity
-from sarj_python_lint.rules._declared_contracts import MODEL_BASES
+from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES
+from sarj_python_lint.rules._model_scope import module_config_constants
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 
 
@@ -15,7 +14,15 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_CONFIG_FACTORIES = frozenset({"pydantic.ConfigDict", "pydantic.config.ConfigDict"})
+_CONFIG_FACTORIES = frozenset(
+    {
+        "pydantic.ConfigDict",
+        "pydantic.config.ConfigDict",
+        "pydantic_settings.SettingsConfigDict",
+        "pydantic_settings.main.SettingsConfigDict",
+    }
+)
+_NATIVE_MODEL_BASES = MODEL_BASES | SETTINGS_BASES
 _FIELDS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _STRICT = frozenset({"pydantic.Strict", "pydantic.types.Strict"})
 _VALIDATE_CALL = frozenset({"pydantic.validate_call", "pydantic.validate_call_decorator.validate_call"})
@@ -44,8 +51,17 @@ class Strict(Enum):
     DISABLED = auto()
 
 
-def config_strictness(value: ast.expr, context: PythonFileContext) -> Strict | None:
+def config_strictness(
+    value: ast.expr, context: PythonFileContext, *, seen: frozenset[str] = frozenset()
+) -> Strict | None:
     match value:
+        case ast.Name(id=name) if (
+            context.tree is not None
+            and name not in seen
+            and name not in context.binding_inventory.mutated
+            and (resolved := module_config_constants(context.tree).get(name)) is not None
+        ):
+            return config_strictness(resolved, context, seen=seen | {name})
         case ast.Call(args=[], func=func, keywords=keywords) if all(keyword.arg is not None for keyword in keywords):
             factory = context.static_resource_provenance.runtime_import_name(func)
             return keyword_strictness(keywords) if factory in _CONFIG_FACTORIES else None
@@ -232,6 +248,8 @@ def _class_strict_keyword(model: ast.ClassDef) -> ast.expr | None:
 def _explicit_model_opt_out(model: ast.ClassDef, context: PythonFileContext) -> ast.expr | None:
     if (option := _class_strict_keyword(model)) is not None:
         return option if _is_false(option) else None
+    if (inner_config := _inner_config_opt_out(model)) is not None:
+        return inner_config
     if "model_config" not in context.symbol_source:
         return None
     match context.binding_inventory.bindings.get(model, {}).get("model_config", ()):
@@ -242,10 +260,54 @@ def _explicit_model_opt_out(model: ast.ClassDef, context: PythonFileContext) -> 
                     | ast.AnnAssign(target=name, value=ast.Dict() as config)
                 ) as assignment if name is target and context.parents.get(assignment) is model:
                     return _lax_dict_option(config)
+                case (
+                    ast.Assign(targets=[name], value=ast.Name(id=const_name) as ref)
+                    | ast.AnnAssign(target=name, value=ast.Name(id=const_name) as ref)
+                ) as assignment if (
+                    name is target
+                    and context.parents.get(assignment) is model
+                    and context.tree is not None
+                    and const_name not in context.binding_inventory.mutated
+                    and isinstance(resolved := _resolve_module_dict(const_name, context.tree), ast.Dict)
+                    and _lax_dict_option(resolved) is not None
+                ):
+                    return ref
                 case _:
                     pass
         case _:
             pass
+    return None
+
+
+def _resolve_module_dict(name: str, tree: ast.Module) -> ast.Dict | None:
+    constants = module_config_constants(tree)
+    seen: set[str] = set()
+    current: str | None = name
+    while current is not None and current not in seen and current in constants:
+        seen.add(current)
+        match constants[current]:
+            case ast.Dict() as mapping:
+                return mapping
+            case ast.Name(id=next_name):
+                current = next_name
+            case _:
+                return None
+    return None
+
+
+def _inner_config_opt_out(model: ast.ClassDef) -> ast.expr | None:
+    for statement in model.body:
+        if not isinstance(statement, ast.ClassDef) or statement.name != "Config":
+            continue
+        for member in statement.body:
+            match member:
+                case (
+                    ast.Assign(targets=[ast.Name(id="strict")], value=value)
+                    | ast.AnnAssign(target=ast.Name(id="strict"), value=value)
+                ) if _is_false(value):
+                    return value
+                case _:
+                    pass
     return None
 
 
@@ -573,19 +635,24 @@ def _inherits_native_validator(
     model: ast.ClassDef, method: str | None, context: PythonFileContext, *, remaining: int
 ) -> bool:
     members = context.binding_inventory.bindings.get(model, {})
-    if method is not None and method in members:
-        return False
     if (
-        not model.bases
+        (method is not None and method in members)
         or not MODEL_CLASS_HOOKS.isdisjoint(members)
-        or any(_import_name(decorator, context) not in MODEL_IDENTITY_DECORATORS for decorator in model.decorator_list)
-        or any(keyword.arg in {None, "metaclass"} for keyword in model.keywords)
+        or not _has_plain_model_header(model, context)
     ):
         return False
     return all(
-        _import_name(base, context) in MODEL_BASES
+        _import_name(base, context) in _NATIVE_MODEL_BASES
         or _native_model_validator(base, method, context, remaining=remaining - 1)
         for base in model.bases
+    )
+
+
+def _has_plain_model_header(model: ast.ClassDef, context: PythonFileContext) -> bool:
+    return (
+        bool(model.bases)
+        and all(_import_name(decorator, context) in MODEL_IDENTITY_DECORATORS for decorator in model.decorator_list)
+        and all(keyword.arg not in {None, "metaclass"} for keyword in model.keywords)
     )
 
 
