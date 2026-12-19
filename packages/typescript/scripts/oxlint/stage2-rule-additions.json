@@ -831,7 +831,7 @@
       "level": "warn"
     },
     "@sarj/no-rsc-sequential-data-waterfalls": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-use-client-in-page-or-layout": {
       "level": "error"
@@ -1020,10 +1020,10 @@
       "level": "warn"
     },
     "@sarj/no-static-file-parser-import": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-motion-reduced-motion-only": {
-      "level": "warn"
+      "level": "error"
     }
   },
   "later": {}

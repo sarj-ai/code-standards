@@ -5614,7 +5614,8 @@
       "task": "rule-audit/typescript/no-rsc-sequential-data-waterfalls",
       "family": "typescript",
       "ruleId": "no-rsc-sequential-data-waterfalls",
-      "state": "pending"
+      "state": "pending",
+      "status": "promoted"
     },
     {
       "task": "rule-audit/typescript/no-use-client-in-page-or-layout",
@@ -6312,7 +6313,8 @@
       "ruleId": "no-static-file-parser-import",
       "state": "pending",
       "evidence": "Flags static top-level value imports and re-exports of heavy client file parsers (exceljs, jszip, papaparse, pdfjs-dist, read-excel-file, xlsx) in non-test, non-script, non-server-boundary TypeScript/JavaScript files. Calibrated against sarj-ai/platform apps/web/src: 3/3 true positives and 0 false positives before fix, and 0 warnings across 2,857 files after converting static papaparse imports to dynamic import().",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion.",
+      "status": "promoted"
     },
     {
       "task": "rule-audit/typescript/no-motion-reduced-motion-only",
@@ -6320,7 +6322,8 @@
       "ruleId": "no-motion-reduced-motion-only",
       "state": "pending",
       "evidence": "Flags files that import only useReducedMotion as a runtime value from motion/react, motion, or framer-motion, pulling the animation runtime into route bundles solely to read prefers-reduced-motion. Calibrated against sarj-ai/platform apps/web/src: 2/2 true positives (dashboard/period-selector.tsx, (playground)/voice-transcript.tsx) and 0 false positives across modules that also import motion/AnimatePresence or use type-only imports.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion.",
+      "status": "promoted"
     },
     {
       "task": "rule-audit/typescript/prefer-cn-class-composition",
