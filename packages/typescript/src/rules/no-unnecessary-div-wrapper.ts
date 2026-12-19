@@ -8,6 +8,14 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 
 const NAME = "no-unnecessary-div-wrapper";
+const EMPTY_CLASS_COMPOSITOR_NAMES: ReadonlySet<string> = new Set([
+  "cn",
+  "clsx",
+  "cx",
+  "twMerge",
+  "classnames",
+  "classNames",
+]);
 
 function hasOnlyNoOpAttributes(
   attributes: readonly (ESTree.JSXAttribute | ESTree.JSXSpreadAttribute)[],
@@ -40,10 +48,22 @@ function isEmptyStringOrUndefined(node: Node): boolean {
   const expr = unwrapExpression(node);
   if (expr.type === "Identifier") return expr.name === "undefined";
   if (expr.type === "Literal") {
-    return expr.value === null || (typeof expr.value === "string" && expr.value.trim().length === 0);
+    return (
+      expr.value === null ||
+      expr.value === false ||
+      (typeof expr.value === "string" && expr.value.trim().length === 0)
+    );
   }
   if (expr.type === "TemplateLiteral" && expr.expressions.length === 0) {
     return (expr.quasis[0]?.value.cooked ?? "").trim().length === 0;
+  }
+  if (expr.type === "CallExpression") {
+    const callee = unwrapExpression(expr.callee);
+    return (
+      callee.type === "Identifier" &&
+      EMPTY_CLASS_COMPOSITOR_NAMES.has(callee.name) &&
+      expr.arguments.every((arg) => arg.type !== "SpreadElement" && isEmptyStringOrUndefined(arg))
+    );
   }
   return false;
 }
@@ -54,6 +74,7 @@ function isEmptyStyleValue(value: ESTree.JSXAttribute["value"]): boolean {
   }
   const expr = unwrapExpression(value.expression);
   if (expr.type === "ObjectExpression") return expr.properties.length === 0;
+  if (expr.type === "Literal") return expr.value === null || expr.value === false;
   return expr.type === "Identifier" && expr.name === "undefined";
 }
 
