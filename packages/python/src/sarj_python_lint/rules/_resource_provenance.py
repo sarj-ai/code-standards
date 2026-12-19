@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from collections import defaultdict
 from functools import cached_property
@@ -314,8 +312,7 @@ class ResourceProvenance:
             or (isinstance(parent, ast.Tuple) and _except_type(self.parents.get(parent), parent))
             or (isinstance(parent, ast.ClassDef) and node in parent.bases)
             or (isinstance(parent, ast.Subscript) and parent.value is node)
-            or (isinstance(parent, ast.arg | ast.AnnAssign) and parent.annotation is node)
-            or (isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef) and parent.returns is node)
+            or _in_annotation_slot(node, self.parents)
             or (
                 isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
                 and node in parent.decorator_list
@@ -350,11 +347,11 @@ class ResourceProvenance:
 
     def assignment_value(self, binding: ast.Name, at: ast.AST) -> ast.expr | None:
         statement = self.parents.get(binding)
-        if not isinstance(statement, ast.Assign | ast.AnnAssign):
-            return None
-        if isinstance(statement, ast.Assign) and len(statement.targets) != 1:
-            return None
-        if not isinstance(self.parents.get(statement), ast.Module | ast.FunctionDef | ast.AsyncFunctionDef):
+        if (
+            not isinstance(statement, ast.Assign | ast.AnnAssign)
+            or (isinstance(statement, ast.Assign) and len(statement.targets) != 1)
+            or not isinstance(self.parents.get(statement), ast.Module | ast.FunctionDef | ast.AsyncFunctionDef)
+        ):
             return None
         return (
             statement.value
@@ -390,9 +387,11 @@ class ResourceProvenance:
 
     def _stable_async_definition(self, function: ast.AsyncFunctionDef) -> ast.AsyncFunctionDef | None:
         owner = self.parents.get(function)
-        if not isinstance(owner, ast.Module | ast.FunctionDef | ast.AsyncFunctionDef):
-            return None
-        if function.decorator_list or has_own_yield(function):
+        if (
+            not isinstance(owner, ast.Module | ast.FunctionDef | ast.AsyncFunctionDef)
+            or function.decorator_list
+            or has_own_yield(function)
+        ):
             return None
         if function not in self.async_contract_cache:
             self.async_contract_cache[function] = self._async_aliases_untouched(function)
@@ -419,9 +418,11 @@ class ResourceProvenance:
 
     def _function_alias(self, read: ast.Name) -> ast.Name | None:
         parent = self.parents.get(read)
-        if not isinstance(parent, ast.Assign | ast.AnnAssign) or parent.value is not read:
-            return None
-        if not isinstance(self.parents.get(parent), ast.Module | ast.FunctionDef | ast.AsyncFunctionDef):
+        if (
+            not isinstance(parent, ast.Assign | ast.AnnAssign)
+            or parent.value is not read
+            or not isinstance(self.parents.get(parent), ast.Module | ast.FunctionDef | ast.AsyncFunctionDef)
+        ):
             return None
         targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
         if len(targets) != 1 or not isinstance(targets[0], ast.Name):
@@ -438,9 +439,11 @@ class ResourceProvenance:
         if not parent.args or parent.args[0] is not read or not isinstance(parent.func, ast.Attribute):
             return False
         receiver = parent.func.value
-        if parent.func.attr not in {"callback", "push_async_callback"} or not isinstance(receiver, ast.Name):
-            return False
-        if not self.unescaped(receiver, parent, allow_context=True):
+        if (
+            parent.func.attr not in {"callback", "push_async_callback"}
+            or not isinstance(receiver, ast.Name)
+            or not self.unescaped(receiver, parent, allow_context=True)
+        ):
             return False
         constructor = self.constructor(receiver, parent)
         return (
@@ -553,3 +556,22 @@ def import_name_for_binding(expression: ast.expr, binding: ast.alias, parent: as
         case _:
             return None
     return ".".join((prefix, *reversed(attributes)))
+
+
+def _in_annotation_slot(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    current = node
+    while (parent := parents.get(current)) is not None:
+        match parent:
+            case ast.Subscript() | ast.Tuple() | ast.BinOp(op=ast.BitOr()):
+                current = parent
+            case (
+                ast.arg(annotation=annotation)
+                | ast.AnnAssign(annotation=annotation)
+                | ast.FunctionDef(returns=annotation)
+                | ast.AsyncFunctionDef(returns=annotation)
+                | ast.TypeAlias(value=annotation)
+            ):
+                return annotation is current
+            case _:
+                return False
+    return False

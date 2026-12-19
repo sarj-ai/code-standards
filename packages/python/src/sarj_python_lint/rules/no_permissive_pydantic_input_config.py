@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import ast
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -22,7 +20,9 @@ from sarj_python_lint.rules._model_scope import (
     has_default_factory,
     module_config_constants,
     parent_model_nodes,
+    parse_annotation,
     pydantic_models,
+    union_members,
 )
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 
 
 _BODY_METHODS: Final = frozenset({"post", "put", "patch"})
+_NON_BODY_MARKERS: Final = frozenset({"Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security"})
+_BATCH_CONTAINERS: Final = frozenset({"list", "List", "Sequence", "tuple", "Tuple"})
 _PATH = "app/routes.py"
 _BAD = (
     "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\nrouter = APIRouter()\n\n\n"
@@ -219,22 +221,56 @@ def _route_bodies(context: PythonFileContext) -> Iterator[str]:
     for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
         if not any(route.method in _BODY_METHODS for route in context.fastapi.routes(function)):
             continue
-        for argument in (*function.args.args, *function.args.kwonlyargs):
-            body = _body_annotation(argument.annotation)
-            if body is not None:
-                yield body
-
-
-def _body_annotation(annotation: ast.expr | None) -> str | None:
-    match annotation:
-        case ast.Name(id=name):
-            return name
-        case ast.Subscript(value=wrapper, slice=ast.Tuple(elts=[ast.Name(id=name), ast.Call(func=marker)])) if (
-            terminal_name(wrapper) == "Annotated" and terminal_name(marker) == "Body"
+        positional = function.args.args
+        defaults = (None,) * (len(positional) - len(function.args.defaults)) + tuple(function.args.defaults)
+        for argument, default in (
+            *zip(positional, defaults, strict=True),
+            *zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True),
         ):
-            return name
-        case _:
-            return None
+            if isinstance(default, ast.Call) and terminal_name(default.func) in _NON_BODY_MARKERS:
+                continue
+            if argument.annotation is not None:
+                yield from _body_annotations(argument.annotation)
+
+
+def _body_annotations(annotation: ast.expr) -> Iterator[str]:
+    pending: list[ast.expr] = [annotation]
+    while pending:
+        current = parse_annotation(pending.pop())
+        match current:
+            case ast.Name(id=name):
+                yield name
+            case ast.BinOp(op=ast.BitOr()):
+                pending.extend(union_members(current))
+            case ast.Subscript(value=wrapper, slice=inner):
+                pending.extend(_unwrap_body_subscript(current, wrapper, inner))
+            case _:
+                continue
+
+
+def _unwrap_body_subscript(node: ast.Subscript, wrapper: ast.expr, inner: ast.expr) -> tuple[ast.expr, ...]:
+    name = terminal_name(wrapper)
+    if name in {"Optional", "Union"}:
+        return tuple(union_members(node))
+    if name == "Annotated":
+        match inner:
+            case ast.Tuple(elts=[target, *metadata]) if not any(_is_non_body_marker(item) for item in metadata):
+                return (target,)
+            case _:
+                return ()
+    if name in _BATCH_CONTAINERS:
+        match inner:
+            case ast.Tuple(elts=[element, ast.Constant(value=tail)]) if tail is Ellipsis:
+                return (element,)
+            case ast.Tuple():
+                return ()
+            case _:
+                return (inner,)
+    return ()
+
+
+def _is_non_body_marker(node: ast.expr) -> bool:
+    return isinstance(node, ast.Call) and terminal_name(node.func) in _NON_BODY_MARKERS
 
 
 def _tool_schemas(context: PythonFileContext) -> Iterator[str]:
