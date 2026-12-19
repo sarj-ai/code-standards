@@ -217,6 +217,8 @@ def _erased(argument: ast.expr, sources: _ValueSources, resolver: _ArgumentResol
             function, "str", argument
         ):
             pass
+        case ast.JoinedStr(values=[ast.FormattedValue(value=value, conversion=-1, format_spec=None)]):
+            pass
         case _:
             return None
     if (found := sources.value_brand(value)) is None or found.brand is None:

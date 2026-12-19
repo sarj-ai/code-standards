@@ -49,6 +49,7 @@ _TOKEN: Final = re.compile(r"[A-Za-z0-9_-]+")
 _CHOICE_PATTERN: Final = re.compile(r"(?:\^|\\A)\((?:\?:)?(?P<body>[^()]*)\)(?:\$|\\[zZ])")
 _OPEN: Final = re.compile(r"(?:\^|\\A)\((?:\?:)?")
 _CLOSE: Final = re.compile(r"\)(?:\$|\\[zZ])")
+_SET_CONSTRUCTORS: Final = frozenset({"frozenset", "set"})
 _MIN_CHOICES: Final = 2
 _SHOWN_CHOICES: Final = 4
 
@@ -225,11 +226,13 @@ def _provider_choices(
 
 
 def _pattern_choices(
-    pattern: ast.expr, constants: Mapping[str, ast.expr], *, vararg: str | None
+    pattern: ast.expr, constants: Mapping[str, ast.expr], *, vararg: str | None, resolve_name: bool = True
 ) -> tuple[str, ...] | None:
     match pattern:
         case ast.Constant(value=str() as text) if vararg is None:
             return _text_choices(text)
+        case ast.Name(id=name) if vararg is None and resolve_name and (target := constants.get(name)) is not None:
+            return _pattern_choices(target, constants, vararg=None, resolve_name=False)
         case ast.JoinedStr(
             values=[
                 ast.Constant(value=str() as head),
@@ -254,21 +257,45 @@ def _joined_choices(
     value: ast.expr, constants: Mapping[str, ast.expr], *, vararg: str | None
 ) -> tuple[str, ...] | None:
     match value:
-        case ast.Call(
-            func=ast.Attribute(value=ast.Constant(value="|"), attr="join"), args=[ast.Name(id=name)], keywords=[]
-        ):
+        case ast.Call(func=ast.Attribute(value=ast.Constant(value="|"), attr="join"), args=[arg], keywords=[]) if (
+            name := _joined_collection_name(arg)
+        ) is not None:
             if vararg is not None:
                 return () if name == vararg else None
-            source = constants.get(name)
-            if not isinstance(source, ast.Tuple | ast.List | ast.Set):
+            elements = _constant_collection_elements(constants.get(name))
+            if elements is None:
                 return None
-            return _closed([_word(element) for element in source.elts])
+            return _closed([_word(element) for element in elements])
         case ast.Name(id=name) if vararg is None:
             match constants.get(name):
                 case ast.Constant(value=str() as text):
                     return _closed(text.split("|"))
                 case _:
                     return None
+        case _:
+            return None
+
+
+def _joined_collection_name(node: ast.expr) -> str | None:
+    match node:
+        case ast.Name(id=name):
+            return name
+        case ast.Call(func=ast.Name(id="sorted"), args=[ast.Name(id=name)], keywords=[]):
+            return name
+        case _:
+            return None
+
+
+def _constant_collection_elements(source: ast.expr | None) -> Sequence[ast.expr] | None:
+    match source:
+        case ast.Tuple(elts=elts) | ast.List(elts=elts) | ast.Set(elts=elts):
+            return elts
+        case ast.Call(
+            func=ast.Name(id=ctor),
+            args=[ast.Tuple(elts=elts) | ast.List(elts=elts) | ast.Set(elts=elts)],
+            keywords=[],
+        ) if ctor in _SET_CONSTRUCTORS:
+            return elts
         case _:
             return None
 

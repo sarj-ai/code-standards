@@ -107,6 +107,15 @@ def test_documented_examples() -> None:
             "    return RouteSnapshot(queue_id=route.queue_id, route_id=str(route_id))\n",
             id="annotated-local",
         ),
+        pytest.param(
+            "def run(pending: PendingJob) -> JobMessage:\n    return JobMessage(job_id=f'{pending.job_id}')\n",
+            id="fstring-uuid-field-into-message",
+        ),
+        pytest.param(
+            "def run(route: Route, job_id: JobId | None) -> None:\n"
+            "    emit_created(queue_id=route.queue_id, agent_id=f'{job_id}' if job_id is not None else None)\n",
+            id="fstring-conditional-optional",
+        ),
     ],
 )
 def test_reports_stringified_nominal_id(body: str) -> None:

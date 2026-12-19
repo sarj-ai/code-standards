@@ -60,6 +60,26 @@ def test_documented_examples() -> None:
             '"low", "high"',
             id="fastapi-legacy-regex",
         ),
+        pytest.param(
+            _PYDANTIC + "_PATTERN = r'^(low|high)$'\nclass Lane(BaseModel):\n    gear: str = Field(pattern=_PATTERN)\n",
+            '"low", "high"',
+            id="module-constant-pattern",
+        ),
+        pytest.param(
+            _PYDANTIC
+            + "_GEARS = frozenset({'low', 'high'})\n"
+            + "Gear = StringConstraints(pattern=f\"^({'|'.join(sorted(_GEARS))})$\")\n",
+            '"low", "high"',
+            id="joined-sorted-frozenset",
+        ),
+        pytest.param(
+            _PYDANTIC
+            + "def _choice(*words: str) -> StringConstraints:\n"
+            + "    return StringConstraints(pattern=f\"^({'|'.join(sorted(words))})$\")\n"
+            + "type Gear = Annotated[str, _choice('low', 'high')]\n",
+            '"low", "high"',
+            id="vararg-sorted-helper-call",
+        ),
     ],
 )
 def test_reports_choice_patterns(source: str, words: str) -> None:
