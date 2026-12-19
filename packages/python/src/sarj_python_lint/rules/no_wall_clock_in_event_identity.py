@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules._warning_sites import warning_diagnostics
+from sarj_python_lint.rules._warning_sites import error_diagnostics
 
 
 if TYPE_CHECKING:
@@ -69,7 +69,7 @@ class NoWallClockInEventIdentity(Rule):
     id = "no-wall-clock-in-event-identity"
     code = "SARJ672"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Keep the wall clock out of event serialization and dedup keys.",
         rationale=(
             "An event record describes when something happened. Reading the clock while serializing it or in a dedup key makes the value depend on when the code ran. A retry or a "
@@ -124,7 +124,7 @@ class NoWallClockInEventIdentity(Rule):
             *_serializer_clock_reads(context),
             *_dedup_clock_reads(context),
         ]
-        return warning_diagnostics(context, self.code, _MESSAGE, sites)
+        return error_diagnostics(context, self.code, _MESSAGE, sites)
 
 
 def _serializer_clock_reads(context: PythonFileContext) -> Iterator[ast.Call]:
