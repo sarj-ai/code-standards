@@ -976,6 +976,120 @@ def test_ordered_json_aggregate_in_psycopg_page(direction_source: str, rebind: s
     assert all(finding.line == 4 and "JSONB_AGG aggregate" in finding.message for finding in findings)
 
 
+_SQL_IMPORT = "from psycopg.sql import SQL"
+_COMPOSED_CTES = '_CTES = "live AS (SELECT org_id, COUNT(*) AS n FROM call GROUP BY org_id)"'
+_PICK = "def pick(conn):"
+_COMPOSED_PICK = '    conn.execute(SQL("WITH {ctes} SELECT org_id FROM live").format(ctes=SQL(_CTES)))'
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        ((_SQL_IMPORT, _COMPOSED_CTES, _PICK, _COMPOSED_PICK), [4]),
+        (
+            (
+                "from psycopg import sql",
+                _COMPOSED_CTES,
+                "def pick(conn, extra):",
+                '    conn.execute(sql.SQL("WITH {ctes} SELECT {fields} FROM live").format(',
+                '        ctes=sql.SQL(_CTES), fields=sql.SQL(", ").join(extra)',
+                "    ))",
+            ),
+            [4],
+        ),
+        ((_SQL_IMPORT, _COMPOSED_CTES, _PICK, _COMPOSED_PICK, "def peek(conn):", _COMPOSED_PICK), [4, 6]),
+        (
+            (
+                _SQL_IMPORT,
+                "_CTES = \"live AS (SELECT org_id, COUNT(*) AS n FROM call WHERE data #> '{a,b}' <> '{a}' GROUP BY 1)\"",
+                _PICK,
+                "    conn.execute(SQL(\"WITH {ctes} SELECT '{{x}}' FROM live\").format(ctes=SQL(_CTES)))",
+            ),
+            [4],
+        ),
+        (
+            (
+                _SQL_IMPORT,
+                '_SUB = "SELECT org_id, COUNT(*) AS n FROM call GROUP BY org_id"',
+                _PICK,
+                '    conn.execute(SQL("SELECT org_id FROM ({sub}) s").format(sub=SQL(_SUB)))',
+            ),
+            [2],
+        ),
+        (("import psycopg", "from app.sql import SQL", _COMPOSED_CTES, _PICK, _COMPOSED_PICK), []),
+        ((_SQL_IMPORT, _COMPOSED_CTES, "_CTES += ''", _PICK, _COMPOSED_PICK), []),
+        ((_SQL_IMPORT, _COMPOSED_CTES, "def pick(conn, _CTES):", _COMPOSED_PICK), []),
+        (
+            (
+                _SQL_IMPORT,
+                '_T = "call"',
+                '_CTES = f"live AS (SELECT org_id, COUNT(*) AS n FROM {_T} GROUP BY org_id)"',
+                _PICK,
+                _COMPOSED_PICK,
+            ),
+            [],
+        ),
+        (
+            (
+                _SQL_IMPORT,
+                _COMPOSED_CTES,
+                _PICK,
+                '    conn.execute(SQL("WITH {ctes} SELECT org_id FROM live").format(**{"ctes": SQL(_CTES)}))',
+            ),
+            [],
+        ),
+        (
+            (
+                "from psycopg.sql import SQL, Identifier",
+                _COMPOSED_CTES,
+                _PICK,
+                '    conn.execute(SQL("WITH {ctes} SELECT org_id FROM live").format(ctes=Identifier(_CTES)))',
+            ),
+            [],
+        ),
+        ((_SQL_IMPORT, '_CTES = "live AS (SELECT org_id FROM call)"', _PICK, _COMPOSED_PICK), []),
+        ((_SQL_IMPORT, '_CTES = ""', _PICK, _COMPOSED_PICK), []),
+        (
+            (
+                "import clickhouse_connect",
+                _SQL_IMPORT,
+                _COMPOSED_CTES,
+                "def pick():",
+                "    clickhouse_connect.get_client().query(",
+                '        SQL("WITH {ctes} SELECT org_id FROM live").format(ctes=SQL(_CTES))',
+                "    )",
+            ),
+            [],
+        ),
+    ],
+    ids=[
+        "bound-fragment",
+        "unresolved-extra-field",
+        "two-consumers",
+        "fragment-braces-verbatim",
+        "standalone-fragment-once",
+        "foreign-sql",
+        "mutated-fragment",
+        "parameter-fragment",
+        "interpolated-fragment",
+        "keyword-unpacking",
+        "identifier",
+        "no-aggregate",
+        "empty-fragment",
+        "clickhouse-receiver",
+    ],
+)
+def test_composed_psycopg_fragment(lines: tuple[str, ...], expected: list[int]) -> None:
+    assert [finding.line for finding in _check("\n".join(lines))] == expected
+
+
+def test_composed_pattern_fragment_reports_once_at_fragment() -> None:
+    call = '    conn.execute(SQL("SELECT id FROM item WHERE {cond}").format(cond=SQL("name LIKE %s")), ("a%",))'
+    findings = _check(f"{_SQL_IMPORT}\ndef find(conn):\n{call}\n")
+    assert [(finding.line, finding.col) for finding in findings] == [(3, call.index('"name') + 1)]
+    assert "LIKE pattern matching" in findings[0].message
+
+
 @pytest.mark.parametrize(
     ("sql", "count"),
     [

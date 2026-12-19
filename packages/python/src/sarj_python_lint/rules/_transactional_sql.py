@@ -92,7 +92,6 @@ _PATTERN_HINT = re.compile(r"\b(?:I?LIKE|SIMILAR)\b|~", re.IGNORECASE)
 _PLACEHOLDER = re.compile(r"%(?:\([^)]+\))?s")
 _POSTGRES_PLACEHOLDER = re.compile(r"%%|%(?:\([^)]+\))?[sbt]")
 _FORMAT_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
-_ORDER_BY = re.compile(r"\bORDER\s+BY\b", re.IGNORECASE)
 _SQL_HOLE = "__sarj_sql_hole__"
 _OVERRIDE_SOURCES = frozenset({"typing", "typing_extensions"})
 _MAX_WRAPPER_DEPTH = 8
@@ -253,8 +252,8 @@ def transactional_queries(context: PythonFileContext) -> Iterator[TransactionalQ
         dialect = single or _executing_dialect(candidate.node, context)
         if dialect is not None and dialect != "analytical":
             sql = candidate.sql
-            if dialect == "postgres" and "{" in sql and _ORDER_BY.search(sql) is not None:
-                sql = _psycopg_order_directions(candidate.node, sql, context)
+            if dialect == "postgres" and "{" in sql:
+                sql = _psycopg_fields(candidate.node, sql, context)
             yield TransactionalQuery(candidate.node, sql, dialect)
 
 
@@ -423,19 +422,43 @@ def _bound_argument(call: ast.Call, index: int | None, keyword: str | None) -> a
     return next((item.value for item in call.keywords if item.arg == keyword), None)
 
 
-def _psycopg_order_directions(node: ast.expr, sql: str, context: PythonFileContext) -> str:
+def _psycopg_fields(node: ast.expr, sql: str, context: PythonFileContext) -> str:
     if (call := _psycopg_format_call(node, context)) is None:
         return sql
-    directions = {
-        item.arg: direction
+    fields = {
+        item.arg: text
         for item in call.keywords
         if item.arg is not None
         and f"{{{item.arg}}}" in sql
-        and (direction := _order_direction(item.value, context)) is not None
+        and (text := _order_direction(item.value, context) or _sql_fragment(item.value, context)) is not None
     }
-    return (
-        _FORMAT_HOLE.sub(lambda match: directions.get(match.group()[1:-1], match.group()), sql) if directions else sql
-    )
+    return _FORMAT_HOLE.sub(lambda match: fields.get(match.group()[1:-1], match.group()), sql) if fields else sql
+
+
+def _sql_fragment(expression: ast.expr, context: PythonFileContext) -> str | None:
+    provenance = context.static_resource_provenance
+    match expression:
+        case ast.Call(func=function, args=[argument], keywords=[]) if (
+            provenance.runtime_import_name(function) == "psycopg.sql.SQL"
+        ):
+            pass
+        case _:
+            return None
+    if isinstance(argument, ast.Name):
+        if (
+            provenance.wildcard
+            or provenance.dynamic_namespace
+            or argument.id in provenance.mutated
+            or not isinstance(binding := provenance.runtime_binding(argument.id, argument), ast.Name)
+            or (value := provenance.assignment_value(binding, argument)) is None
+        ):
+            return None
+        argument = value
+    match argument:
+        case ast.Constant(value=str() as text) if query_signal(text) is None and pattern_match_signal(text) is None:
+            return text
+        case _:
+            return None
 
 
 def _order_direction(expression: ast.expr, context: PythonFileContext) -> str | None:
