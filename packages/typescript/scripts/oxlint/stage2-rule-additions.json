@@ -843,7 +843,7 @@
       "level": "warn"
     },
     "@sarj/no-pass-through-wrapper-component": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-pass-through-wrapper-function": {
       "level": "warn"
@@ -855,7 +855,7 @@
       "level": "warn"
     },
     "@sarj/no-unnecessary-div-wrapper": {
-      "level": "warn"
+      "level": "error"
     },
     "unicorn/no-useless-undefined": {
       "level": "error",
@@ -896,7 +896,7 @@
       "level": "warn"
     },
     "@sarj/no-arbitrary-tailwind-values": {
-      "level": "warn",
+      "level": "error",
       "note": "Disallow unscaled arbitrary bracket Tailwind utility values outside design tokens."
     },
     "@sarj/no-bloated-classname": {

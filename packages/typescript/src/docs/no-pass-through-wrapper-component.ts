@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_PASS_THROUGH_WRAPPER_COMPONENT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Avoid pass-through wrapper components that only forward props to a single element.",
   rationale: "A wrapper component that forwards `{...props}` to a single JSX element without adding hooks, state, default props, or styling adds indirection and extra fiber nodes without carrying domain semantics.",
   remediation: "Use the underlying component directly at call sites, or add the domain-specific defaults, behavior, or styling that justify a dedicated component.",

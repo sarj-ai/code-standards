@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   requiresTypeInformation: false,
   summary: "Disallow unscaled arbitrary bracket Tailwind utility values outside design tokens.",
   rationale: "Arbitrary pixel and magic values bypass the spacing, typography, and radius scales and cause visual drift.",
