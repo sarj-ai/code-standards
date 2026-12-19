@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a0c637b2b09d8db6608a08c1e34a1d13fa6e4c04c7aac18622099837186938c2",
+  "catalogSha256": "a56ffd84bcc591583d6c2ae72b140cf6e26415057d13b02dd0a54e73be5d64aa",
   "cliSha256": "14b440986332fe887fc7a848f312766664178d377071e21a1676fe0a1d7d594c",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -32854,6 +32854,41 @@
     },
     "python:prefer-named-literal-alias": {
       "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "app/delivery.py",
+              "source": "from typing import Literal\n\ntype DeliveryMode = Literal[\"express\", \"standard\"]\n\n\ndef format_delivery(mode: Literal[\"express\", \"standard\"]) -> str:\n    selected: Literal[\"standard\", \"express\"] = mode\n    return selected\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/delivery.py",
+              "source": "from typing import Literal\n\ntype DeliveryMode = Literal[\"express\", \"standard\"]\n\n\ndef format_delivery(mode: DeliveryMode) -> str:\n    selected: DeliveryMode = mode\n    return selected\n"
+            }
+          ],
+          "focusPath": "app/delivery.py",
+          "id": "existing-literal-alias",
+          "outcome": "reject",
+          "scenarioId": "existing-literal-alias",
+          "title": "A plain function repeats a Literal domain that already has a module alias"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/delivery.py",
+              "source": "from typing import Literal\n\ntype DeliveryMode = Literal[\"express\", \"standard\"]\n\n\ndef format_delivery(mode: DeliveryMode) -> str:\n    selected: DeliveryMode = mode\n    return selected\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/delivery.py",
+          "id": "existing-literal-alias-reused",
+          "outcome": "accept",
+          "scenarioId": "existing-literal-alias",
+          "title": "The function reuses the existing module Literal alias"
+        },
         {
           "expectedCount": 2,
           "files": [
