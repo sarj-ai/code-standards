@@ -216,7 +216,7 @@ def test_flags_compatible_async_get_and_get_many() -> None:
 
     assert len(diagnostics) == 1
     assert diagnostics[0].line == 2
-    assert diagnostics[0].severity is Severity.WARNING
+    assert diagnostics[0].severity is Severity.ERROR
     assert "signatures suggest" in diagnostics[0].message
 
 
@@ -895,3 +895,73 @@ def test_class_member_rebinding_defers_legacy_advice(binding: str) -> None:
     source += f"    {binding}\n"
     assert ServiceSingletonDelegatesToBulk().check(PATH, source) == []
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            (
+                "class DelegatingUserStore:\n"
+                "    async def get(self, key: str) -> User | None:\n"
+                "        return await self.inner.get(key)\n"
+                "    async def get_many(self, keys: list[str]) -> list[User]:\n"
+                "        return await self.inner.get_many(keys)\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "class SyncDelegatingUserStore:\n"
+                "    def get(self, key: str) -> User | None:\n"
+                "        return self.inner.get(key)\n"
+                "    def get_many(self, keys: list[str]) -> list[User]:\n"
+                "        return self.inner.get_many(keys)\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "class SplitDelegateUserStore:\n"
+                "    async def get(self, key: str) -> User | None:\n"
+                "        return await self.read_inner.get(key)\n"
+                "    async def get_many(self, keys: list[str]) -> list[User]:\n"
+                "        return await self.bulk_inner.get_many(keys)\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "class MixedDelegateUserStore:\n"
+                "    async def get(self, key: str) -> User | None:\n"
+                "        return await self.inner.get(key)\n"
+                "    async def get_many(self, keys: list[str]) -> list[User]:\n"
+                "        return await self.pool.fetch(keys)\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "class StatefulWrapperUserStore:\n"
+                "    async def get(self, key: str) -> User | None:\n"
+                "        row = await self.inner.get(key)\n"
+                "        return row\n"
+                "    async def get_many(self, keys: list[str]) -> list[User]:\n"
+                "        return await self.inner.get_many(keys)\n"
+            ),
+            1,
+        ),
+    ],
+    ids=[
+        "async-same-delegate",
+        "sync-same-delegate",
+        "different-delegates",
+        "mixed-delegate-and-query",
+        "extra-work-before-return",
+    ],
+)
+def test_passthrough_delegate_proxy_exemption(source: str, expected: int) -> None:
+    findings = _check(source)
+    assert len(findings) == expected
+    if expected:
+        assert findings[0].severity is Severity.ERROR
