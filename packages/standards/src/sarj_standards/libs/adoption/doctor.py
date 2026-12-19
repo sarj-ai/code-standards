@@ -345,7 +345,8 @@ def diagnose(root: Path) -> list[Finding]:
     findings.extend(_check_shellcheck(root, files, state=state))
     from . import devops  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
 
-    findings.extend(devops.health_findings(root, files))
+    with devops.reuse_manifest(root, state.adopted if state.error is None else None):
+        findings.extend(devops.health_findings(root, files))
     findings.extend(_check_ci_gate(root, state=state))
     findings.extend(_check_commit_policy_ci(root))
     unique = dict.fromkeys(findings)
@@ -482,7 +483,8 @@ def diagnose_adoption_health(root: Path, selected: Sequence[Path] = ()) -> list[
     findings.extend(_check_shellcheck(root, files, state=state))
     from . import devops  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
 
-    findings.extend(devops.health_findings(root, files))
+    with devops.reuse_manifest(root, state.adopted if state.error is None else None):
+        findings.extend(devops.health_findings(root, files))
     findings.extend(_check_ci_gate(root, state=state))
     findings.extend(_check_commit_policy_ci(root))
     return sorted(dict.fromkeys(findings), key=lambda finding: (finding.where, finding.id, finding.detail))

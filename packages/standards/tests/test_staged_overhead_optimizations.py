@@ -84,7 +84,7 @@ def test_diagnose_adoption_health_avoids_redundant_manifest_loads(
     findings = doctor.diagnose_adoption_health(tmp_path)
 
     assert findings
-    assert len(calls) == 2
+    assert len(calls) == 1
 
 
 def test_parse_yaml_matches_safe_load_semantics() -> None:

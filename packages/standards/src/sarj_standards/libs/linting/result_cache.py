@@ -4,7 +4,6 @@ from dataclasses import dataclass, fields
 from enum import StrEnum
 from functools import cache
 from hashlib import sha256
-from importlib import metadata
 import json
 from operator import attrgetter
 import os
@@ -153,9 +152,11 @@ def cached_analysis(
     cache = ResultCache.from_environment()
     if cache is None:
         return compute()
+    from importlib.metadata import PackageNotFoundError  # ruff: ignore[import-outside-top-level] -- defer importlib.metadata until the optional result cache is enabled.
+
     try:
         fingerprint = _fingerprint(analyzer, inputs())
-    except (OSError, ValueError, subprocess.SubprocessError, metadata.PackageNotFoundError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError, PackageNotFoundError) as error:
         _notice(analyzer, f"runs: fingerprint unavailable ({type(error).__name__})")
         return compute()
     entry = cache.directory / f"v{_SCHEMA}" / analyzer / f"{fingerprint}.json"
@@ -198,9 +199,11 @@ def cached_tracked_analysis(
     cache = ResultCache.from_environment()
     if cache is None:
         return compute().result
+    from importlib.metadata import PackageNotFoundError  # ruff: ignore[import-outside-top-level] -- defer importlib.metadata until the optional result cache is enabled.
+
     try:
         fingerprint = _fingerprint(analyzer, inputs())
-    except (OSError, ValueError, subprocess.SubprocessError, metadata.PackageNotFoundError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError, PackageNotFoundError) as error:
         _notice(analyzer, f"runs: fingerprint unavailable ({type(error).__name__})")
         return compute().result
     entry = cache.directory / f"v{_SCHEMA}" / analyzer / f"{fingerprint}.json"
@@ -311,6 +314,8 @@ def _python_inputs(root: Path, selected: Sequence[str], parameters: Iterable[str
 
 @cache
 def _engine_identity() -> str:
+    from importlib import metadata  # ruff: ignore[import-outside-top-level] -- defer importlib.metadata until the optional result cache is enabled.
+
     digest = sha256()
     installed = sorted(
         f"{dist.metadata['Name']}=={dist.version}".lower() for dist in metadata.distributions() if dist.metadata["Name"]

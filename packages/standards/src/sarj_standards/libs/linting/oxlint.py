@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+import tomllib
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
@@ -804,14 +805,27 @@ def _suppressions_owner(project: Path, repository: Path) -> Path:
 
 
 def _adopted_root(repository: Path) -> Path | None:
+    path = manifest.manifest_path(repository)
+    if not path.is_file():
+        return None
     try:
-        adopted = manifest.load(repository)
-    except OSError, TypeError, ValueError:
+        parsed: object = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError, tomllib.TOMLDecodeError:
         return None
-    if adopted is None:
+    table = manifest.as_table(parsed)
+    if table is None or table.get("schema") != manifest.MANIFEST_SCHEMA:
         return None
-    project = (repository / adopted.typescript_dest).resolve()
-    return project if project.is_dir() else None
+    dest_table = manifest.table_field(table, "dest")
+    typescript_dest = manifest.text_field(dest_table, "typescript") if dest_table is not None else "."
+    if typescript_dest is None:
+        typescript_dest = "."
+    if Path(typescript_dest).is_absolute():
+        return None
+    resolved_root = repository.resolve()
+    project = (resolved_root / typescript_dest).resolve()
+    if not project.is_relative_to(resolved_root) or not project.is_dir():
+        return None
+    return project
 
 
 def _owning_project(start: Path, repository: Path, *, fallback: Path | None) -> Path | None:

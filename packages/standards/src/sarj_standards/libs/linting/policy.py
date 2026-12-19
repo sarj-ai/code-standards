@@ -12,7 +12,6 @@ from pathspec.pattern import Pattern
 
 from sarj_standards._meta import CONFIGS_DIR
 from sarj_standards.libs.adoption.manifest import MANIFEST_NAME, ExclusionOverride, Manifest
-from sarj_standards.libs.repository import rule_catalog_artifact
 from sarj_standards.libs.rules import oxlint_ids
 
 
@@ -153,4 +152,6 @@ def _compile_override(value: ExclusionOverride) -> _Override:
 
 @lru_cache(maxsize=1)
 def warning_selectors() -> frozenset[RuleSelector]:
+    from sarj_standards.libs.repository import rule_catalog_artifact  # ruff: ignore[import-outside-top-level] -- defer catalog helpers off lightweight CLI startup paths.
+
     return rule_catalog_artifact.warning_selectors(CONFIGS_DIR.parent / "schemas/rule-catalog.v1.json")

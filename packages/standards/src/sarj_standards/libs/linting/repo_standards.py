@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from importlib.metadata import version
 import os
 from pathlib import Path
 import re
@@ -28,6 +27,7 @@ from repo_standards.repository import (
     select_analysis,
 )
 
+from sarj_standards._meta import distribution_version
 from sarj_standards.libs.diagnostics import (
     Completion,
     Diagnostic,
@@ -137,7 +137,7 @@ def _tool_report(report: RepositoryAnalysisReport) -> ToolReport:
         Completion.FAILED if issues else Completion.COMPLETE,
         diagnostics=diagnostics,
         issues=issues,
-        version=version("repo-standards"),
+        version=distribution_version("repo-standards"),
         baselined_count=len(known),
         policy_failed=bool(new_warnings),
     )
