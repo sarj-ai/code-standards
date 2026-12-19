@@ -14,7 +14,7 @@ import pytest
 
 from sarj_standards.cli.main import main as cli_main
 from sarj_standards.libs.adoption import manifest
-from sarj_standards.libs.diagnostics import Completion, Conclusion, Severity, TrustMode
+from sarj_standards.libs.diagnostics import Completion, Conclusion, Severity, ToolReport, TrustMode
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import external as external_module
 from sarj_standards.libs.linting.analysis import report_from_tools
@@ -36,7 +36,7 @@ from tests.process_fakes import FakeProcessExecutor
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from pydantic import JsonValue
 
@@ -1464,6 +1464,39 @@ def test_external_process_output_is_bounded(
             (sys.executable, "-c", "import sys; sys.stdout.write('x' * 10000)"),
             cwd=tmp_path,
         )
+
+
+def test_typescript_runs_first_and_keeps_its_report_position(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    source = tmp_path / "example.py"
+    source.write_text("value = 1\n", encoding="utf-8")
+    calls: list[str] = []
+
+    def recorded(name: str) -> Callable[..., tuple[ToolReport, ...]]:
+        def analyzer(  # sarj-noqa: SARJ477 -- one fake stands in for two analyzers with different keyword contracts.
+            *_args: object, **_kwargs: object
+        ) -> tuple[ToolReport, ...]:
+            calls.append(name)
+            return (ToolReport(name, Completion.COMPLETE),)
+
+        return analyzer
+
+    for name in ("_typescript_reports", "_security_reports"):
+        monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts external tool routing
+            external_module, name, recorded(name)
+        )
+
+    def empty(
+        argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        *,
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+    ) -> ProcessOutput:
+        return ProcessOutput(0, "[]", "")
+
+    reports = analyze_external([str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(empty))
+
+    names = [report.name for report in reports]
+    assert calls == ["_typescript_reports", "_security_reports"]
+    assert names.index("_security_reports") < names.index("_typescript_reports")
 
 
 def test_malformed_nested_json_becomes_a_bounded_tool_failure(tmp_path: Path) -> None:

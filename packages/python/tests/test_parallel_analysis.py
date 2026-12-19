@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 
@@ -149,6 +150,41 @@ def test_worker_initialization_failure_is_not_serial_success(tmp_path: Path) -> 
             [_BrokenInitializer], {tmp_path / "first.py": "", tmp_path / "last.py": ""}, None, jobs=2
         )
     assert {child.pid for child in multiprocessing.active_children()} == before
+
+
+@final
+class _HeadOfLine(Rule):
+    id = "parallel-head-of-line-fixture"
+    code = "TEST006"
+    description = "Hold the first file until a worker has checked the last file."
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        marker = context.path.with_name("last.done")
+        if context.path.name == "last.py":
+            marker.touch()
+        if context.path.name != "first.py":
+            return []
+        for _ in range(_HEAD_OF_LINE_POLLS):
+            if marker.exists():
+                return [Diagnostic(context.path, 1, 1, self.code, "released")]
+            time.sleep(0.05)
+        return [Diagnostic(context.path, 1, 1, self.code, "stalled")]
+
+
+_HEAD_OF_LINE_POLLS = 400
+
+
+def test_slow_first_file_does_not_hold_back_later_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the real registry must dispatch this rule in spawned workers.
+        engine, "REGISTRY", {**REGISTRY, _HeadOfLine.id: _HeadOfLine}
+    )
+    names = ["first.py", *(f"file_{index}.py" for index in range(18)), "last.py"]
+    paths = [tmp_path / name for name in names]
+    for path in paths:
+        path.write_text("value = 1\n")
+    diagnostics = analyze([_HeadOfLine.id], paths, jobs=2)
+    assert [(diagnostic.path.name, diagnostic.message) for diagnostic in diagnostics] == [("first.py", "released")]
 
 
 @pytest.mark.parametrize("failure_index", [0, 8])

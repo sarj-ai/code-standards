@@ -460,6 +460,18 @@ def analyze_external(
     except (OSError, TypeError, ValueError) as exc:
         issue = ExecutionIssue("external", "invalid-input", str(exc))
         return (ToolReport("external", Completion.FAILED, issues=(issue,)),)
+    typescript_enabled = typescript and (capabilities is None or TYPESCRIPT_CAPABILITY in capabilities)
+    typescript_reports = _typescript_reports(
+        routed.typescript,
+        contained,
+        root=root,
+        runner=execute,
+        local_tools=local_tools,
+        trust=normalized_trust,
+        enabled=typescript_enabled,
+        request=_oxlint_request(rule_ids, upstream_rules),
+        pass_on_unpruned_suppressions=pass_on_unpruned_suppressions,
+    )
     reports: list[ToolReport] = []
     reports.extend(
         _security_reports(
@@ -544,20 +556,7 @@ def analyze_external(
         from .devops_schema import analyze_source_schemas  # ruff: ignore[import-outside-top-level] -- schema validation is a selected local runtime adapter.
 
         reports.extend(analyze_source_schemas(root=root, paths=tuple(routed.text)))
-    typescript_enabled = typescript and (capabilities is None or TYPESCRIPT_CAPABILITY in capabilities)
-    reports.extend(
-        _typescript_reports(
-            routed.typescript,
-            contained,
-            root=root,
-            runner=execute,
-            local_tools=local_tools,
-            trust=normalized_trust,
-            enabled=typescript_enabled,
-            request=_oxlint_request(rule_ids, upstream_rules),
-            pass_on_unpruned_suppressions=pass_on_unpruned_suppressions,
-        )
-    )
+    reports.extend(typescript_reports)
     reports.extend(
         _stylesheet_reports(
             routed.css,
