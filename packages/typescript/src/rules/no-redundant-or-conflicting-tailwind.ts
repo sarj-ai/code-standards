@@ -155,10 +155,46 @@ const EXACT_CONFLICT_GROUPS: Readonly<Record<string, string>> = {
   "transition-opacity": "transition-property",
   "transition-shadow": "transition-property",
   "transition-transform": "transition-property",
+  "border-solid": "border-style",
+  "border-dashed": "border-style",
+  "border-dotted": "border-style",
+  "border-double": "border-style",
+  "border-hidden": "border-style",
+  "border-none": "border-style",
+  isolate: "isolation",
+  "isolation-auto": "isolation",
+  "overscroll-auto": "overscroll-behavior",
+  "overscroll-contain": "overscroll-behavior",
+  "overscroll-none": "overscroll-behavior",
+  "overscroll-x-auto": "overscroll-behavior-x",
+  "overscroll-x-contain": "overscroll-behavior-x",
+  "overscroll-x-none": "overscroll-behavior-x",
+  "overscroll-y-auto": "overscroll-behavior-y",
+  "overscroll-y-contain": "overscroll-behavior-y",
+  "overscroll-y-none": "overscroll-behavior-y",
+  "scroll-auto": "scroll-behavior",
+  "scroll-smooth": "scroll-behavior",
+  "appearance-none": "appearance",
+  "appearance-auto": "appearance",
+  "hyphens-none": "hyphens",
+  "hyphens-manual": "hyphens",
+  "hyphens-auto": "hyphens",
+  antialiased: "font-smoothing",
+  "subpixel-antialiased": "font-smoothing",
+  "table-auto": "table-layout",
+  "table-fixed": "table-layout",
+  "border-collapse": "border-collapse",
+  "border-separate": "border-collapse",
+  "lining-nums": "font-variant-numeric-figure",
+  "oldstyle-nums": "font-variant-numeric-figure",
+  "proportional-nums": "font-variant-numeric-spacing",
+  "tabular-nums": "font-variant-numeric-spacing",
 };
 
 const FONT_SIZE_RE = /^text-(?:xs|sm|base|lg|xl|[2-9]xl)(?:\/.+)?$/u;
 const ROUNDED_ALL_RE = /^rounded(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|full|\[.+\]))?$/u;
+const SIZE_SHORTHAND_RE = /^size-/u;
+const SIZE_CONFLICT_GROUPS: readonly string[] = ["width", "height"];
 const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^-?p-/u, "padding"],
   [/^-?px-/u, "padding-x"],
@@ -187,7 +223,6 @@ const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^min-h-/u, "min-height"],
   [/^max-h-/u, "max-height"],
   [/^h-/u, "height"],
-  [/^size-/u, "size"],
   [/^-?inset-x-/u, "inset-x"],
   [/^-?inset-y-/u, "inset-y"],
   [/^-?inset-/u, "inset"],
@@ -206,17 +241,19 @@ const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^ease-/u, "transition-timing-function"],
 ];
 
-function conflictGroupFor(token: string): string | null {
+function conflictGroupsFor(token: string): readonly string[] {
   const base = tailwindBase(token);
   if (Object.hasOwn(EXACT_CONFLICT_GROUPS, base)) {
-    return EXACT_CONFLICT_GROUPS[base] ?? null;
+    const exact = EXACT_CONFLICT_GROUPS[base];
+    return exact === undefined ? [] : [exact];
   }
-  if (FONT_SIZE_RE.test(base)) return "font-size";
-  if (ROUNDED_ALL_RE.test(base)) return "border-radius";
+  if (SIZE_SHORTHAND_RE.test(base)) return SIZE_CONFLICT_GROUPS;
+  if (FONT_SIZE_RE.test(base)) return ["font-size"];
+  if (ROUNDED_ALL_RE.test(base)) return ["border-radius"];
   for (const [pattern, group] of PREFIX_CONFLICT_PATTERNS) {
-    if (pattern.test(base)) return group;
+    if (pattern.test(base)) return [group];
   }
-  return null;
+  return [];
 }
 
 interface TokenSpan {
@@ -309,25 +346,30 @@ export default defineRule({
         readonly keyPrefix: string;
         readonly skipGroupKeys?: ReadonlySet<string>;
       },
-    ): string | null => {
-      const group = conflictGroupFor(entry.token);
-      if (group === null) return null;
-      const groupKey = `${tailwindVariantPrefix(entry.token)}|${group}`;
-      const previous = entry.seenGroups.get(groupKey);
-      if (previous === undefined) {
-        entry.seenGroups.set(groupKey, entry.token);
-      } else if (previous !== entry.token && !entry.skipGroupKeys?.has(groupKey)) {
-        const key = `${entry.keyPrefix}:${entry.node.range[0]}:${entry.node.range[1]}:${previous}:${entry.token}`;
-        if (!reported.has(key)) {
-          reported.add(key);
-          context.report({
-            node: entry.node,
-            messageId: "conflictingClasses",
-            data: { first: previous, second: entry.token },
-          });
+    ): readonly string[] => {
+      const groups = conflictGroupsFor(entry.token);
+      if (groups.length === 0) return [];
+      const variant = tailwindVariantPrefix(entry.token);
+      const groupKeys: string[] = [];
+      for (const group of groups) {
+        const groupKey = `${variant}|${group}`;
+        groupKeys.push(groupKey);
+        const previous = entry.seenGroups.get(groupKey);
+        if (previous === undefined) {
+          entry.seenGroups.set(groupKey, entry.token);
+        } else if (previous !== entry.token && !entry.skipGroupKeys?.has(groupKey)) {
+          const key = `${entry.keyPrefix}:${entry.node.range[0]}:${entry.node.range[1]}:${previous}:${entry.token}`;
+          if (!reported.has(key)) {
+            reported.add(key);
+            context.report({
+              node: entry.node,
+              messageId: "conflictingClasses",
+              data: { first: previous, second: entry.token },
+            });
+          }
         }
       }
-      return groupKey;
+      return groupKeys;
     };
 
     const checkSingleFragment = (value: string, node: Node): void => {
@@ -372,14 +414,14 @@ export default defineRule({
           }
           fragmentSeen.add(token);
           seenTokens.add(token);
-          const groupKey = recordGroupConflict({
+          const groupKeys = recordGroupConflict({
             seenGroups,
             node: arg,
             token,
             keyPrefix: "xconflict",
             skipGroupKeys: fragmentGroups,
           });
-          if (groupKey !== null) fragmentGroups.add(groupKey);
+          for (const groupKey of groupKeys) fragmentGroups.add(groupKey);
         }
       }
     };
