@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_USE_CLIENT_IN_PAGE_OR_LAYOUT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not mark Next.js App Router page or layout files with use client.",
   rationale: "Placing 'use client' on a Next.js App Router page or layout forces the entire route shell and its imports into the browser bundle, prevents server-side data loading and metadata exports, and introduces client waterfalls.",
   remediation: "Keep page.tsx and layout.tsx as Server Components that load server data and render a focused child Client Component for interactive state.",
