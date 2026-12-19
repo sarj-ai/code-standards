@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not mirror TanStack Query data into local useState inside an effect.",
   rationale: "Copying query data from useQuery, useSuspenseQuery, useInfiniteQuery, getQueryData, or takeQueryData into useState inside useEffect or useLayoutEffect duplicates server state, causes stale snapshots on refetch, and triggers extra renders.",
   remediation: "Read server data directly from useQuery / useSuspenseQuery and derive transformed views during render rather than synchronizing into useState.",
