@@ -164,6 +164,19 @@ def test_skips_when_no_pyproject_or_suppressed_or_generated(tmp_path: Path) -> N
             "",
             id="single-line-file-without-newline",
         ),
+        pytest.param(
+            "from __future__ import annotations\n\ndef first[T](items: list[T]) -> T:\n    return items[0]\n",
+            "\ndef first[T](items: list[T]) -> T:\n    return items[0]\n",
+            id="pep695-generic-function",
+        ),
+        pytest.param(
+            (
+                "from __future__ import annotations\n\nclass Box[T]:\n"
+                "    value: T\n\n    def unwrap(self) -> T:\n        return self.value\n"
+            ),
+            "\nclass Box[T]:\n    value: T\n\n    def unwrap(self) -> T:\n        return self.value\n",
+            id="pep695-generic-class-and-method",
+        ),
     ],
 )
 def test_autofix_deletes_safe_future_annotations(py314_module: Path, source: str, expected: str) -> None:
@@ -318,6 +331,14 @@ def test_autofix_deletes_safe_future_annotations(py314_module: Path, source: str
         pytest.param(
             'from __future__ import annotations\n"not a module docstring"\n\nx: int = 1\n',
             id="docstring-promotion-guard",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\nclass Box[T]:\n    T = 1\n    value: T\n",
+            id="pep695-type-param-shadowed-in-class-body",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\ndef outer[T](x: T) -> T:\n    T = 1\n    y: T = x\n    return y\n",
+            id="pep695-type-param-shadowed-in-function-body",
         ),
     ],
 )
