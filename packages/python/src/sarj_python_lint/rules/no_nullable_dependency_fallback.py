@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, ClassVar, final, override
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
+    DiagnosticSeverity,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -56,7 +57,7 @@ class NoNullableDependencyFallback(Rule):
     id = "no-nullable-dependency-fallback"
     code = "SARJ469"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Require concrete function dependencies instead of resolving a None default inside the function.",
         rationale="A None dependency silently selects another implementation or ambient configuration, hiding wiring mistakes and adding unnecessary branches.",
         remediation=(
@@ -67,7 +68,7 @@ class NoNullableDependencyFallback(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Warns for None-defaulted function parameters with a fallback used as a callable or a proven application-settings fallback; genuine absent state is allowed.",
+            "Reports None-defaulted function parameters with a fallback used as a callable or a proven application-settings fallback; genuine absent state is allowed. Static callable defaults and settings fallbacks report at error severity; lazy per-call factory calls stay at warning severity because hoisting them into a default argument changes evaluation timing.",
             "Constructor settings fallbacks remain owned by SARJ095; constructor nullability alone is not a defect. Decorated functions, tests, generated code, nested scope captures, non-callable object fallbacks, and interprocedural forwarding are excluded.",
             "Callable use through a local assignment, annotation or None guard requires at most one body binding for that name and a call after the binding statement completes. Rebinding, deletion, imports, definitions, pattern or exception captures, global/nonlocal declarations and nested-scope bindings conservatively exclude that inference; direct inline calls remain independent. Settings provenance also excludes enclosing bindings and names written by a function declaring them global, while read-only global declarations remain valid.",
             "No autofix: removing explicit None acceptance changes the callable contract, and moving a fallback can change initialization timing or error handling.",
@@ -132,7 +133,7 @@ class NoNullableDependencyFallback(Rule):
                     col=argument.col_offset + 1,
                     code=self.code,
                     message=f"Dependency `{argument.arg}` defaults to None and selects a fallback; pass a concrete dependency from the caller or use a concrete callable default.",
-                    severity=Severity.WARNING,
+                    severity=hidden[argument.arg],
                 )
                 for argument in parameters.values()
                 if argument.arg in hidden
@@ -158,33 +159,49 @@ def _hidden_dependencies(
     parameters: Mapping[str, ast.arg],
     resolver: RuntimeConfigResolver,
     shadowed: set[str],
-) -> set[str]:
+) -> dict[str, DiagnosticSeverity]:
     usage = _scope_usage(function)
     candidates = set(parameters)
-    hidden: set[str] = set()
+    hidden: dict[str, DiagnosticSeverity] = {}
     for statement in function.body:
         guard = _guarded_fallback(statement, candidates)
-        bindings = LocalBindingCollector()
-        bindings.visit(statement)
-        bindings.names.update(name for node in _scope_nodes(statement) for name in _binding_names(node))
-        bindings.names.update(node.target.id for node in ast.walk(statement) if isinstance(node, ast.NamedExpr))
+        bound = _statement_binding_names(statement)
         if not isinstance(statement, (ast.Assign, ast.AnnAssign)) and guard is None:
-            candidates.difference_update(bindings.names)
-        hidden.update(
-            _expression_dependencies(
-                statement,
-                candidates=candidates,
-                resolver=resolver,
-                shadowed=shadowed,
-                usage=usage,
-            )
+            candidates.difference_update(bound)
+        _collect_expression_dependencies(
+            statement,
+            candidates=candidates,
+            resolver=resolver,
+            shadowed=shadowed,
+            usage=usage,
+            hidden=hidden,
         )
         if guard is not None:
             name, value = guard
-            if _called_after(name, statement, usage) or _is_settings_fallback(value, resolver, shadowed):
-                hidden.add(name)
-        candidates.difference_update(bindings.names)
+            is_settings = _is_settings_fallback(value, resolver, shadowed)
+            if _called_after(name, statement, usage) or is_settings:
+                _record_severity(hidden, name, _fallback_severity(value, is_settings=is_settings))
+        candidates.difference_update(bound)
     return hidden
+
+
+def _statement_binding_names(statement: ast.stmt) -> set[str]:
+    bindings = LocalBindingCollector()
+    bindings.visit(statement)
+    bindings.names.update(name for node in _scope_nodes(statement) for name in _binding_names(node))
+    bindings.names.update(node.target.id for node in ast.walk(statement) if isinstance(node, ast.NamedExpr))
+    return bindings.names
+
+
+def _record_severity(hidden: dict[str, DiagnosticSeverity], name: str, severity: DiagnosticSeverity) -> None:
+    if hidden.get(name) is not Severity.ERROR:
+        hidden[name] = severity
+
+
+def _fallback_severity(value: ast.expr, *, is_settings: bool) -> DiagnosticSeverity:
+    if isinstance(value, ast.Call) and not is_settings:
+        return Severity.WARNING
+    return Severity.ERROR
 
 
 def _settings_shadowed(
@@ -240,23 +257,23 @@ def _binding_names(node: ast.AST) -> Iterator[str]:
             return
 
 
-def _expression_dependencies(
+def _collect_expression_dependencies(
     statement: ast.stmt,
     *,
     candidates: set[str],
     resolver: RuntimeConfigResolver,
     shadowed: set[str],
     usage: _ScopeUsage,
-) -> set[str]:
-    hidden: set[str] = set()
+    hidden: dict[str, DiagnosticSeverity],
+) -> None:
     for node in _scope_nodes(statement):
         fallback = _fallback(node, candidates)
         if fallback is None:
             continue
         name, value = fallback
-        if _is_settings_fallback(value, resolver, shadowed) or _used_as_dependency(node, usage):
-            hidden.add(name)
-    return hidden
+        is_settings = _is_settings_fallback(value, resolver, shadowed)
+        if is_settings or _used_as_dependency(node, usage):
+            _record_severity(hidden, name, _fallback_severity(value, is_settings=is_settings))
 
 
 def _is_settings_fallback(value: ast.expr, resolver: RuntimeConfigResolver, shadowed: set[str]) -> bool:
