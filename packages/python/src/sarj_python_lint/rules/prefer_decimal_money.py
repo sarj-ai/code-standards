@@ -48,6 +48,21 @@ _MONEY_ROLES = frozenset(
 )
 _CURRENCY_SUFFIXES = frozenset({"usd", "sar", "aed", "eur", "gbp", "cents", "halalas"})
 _NON_MONEY_ROLES = frozenset({"count", "rate", "pct", "percent", "ratio", "id", "type"})
+_PYDANTIC_FLOAT_ALIASES = frozenset(
+    {
+        f"{module}.{name}"
+        for module in ("pydantic", "pydantic.types")
+        for name in (
+            "FiniteFloat",
+            "NegativeFloat",
+            "NonNegativeFloat",
+            "NonPositiveFloat",
+            "PositiveFloat",
+            "StrictFloat",
+        )
+    }
+)
+_PYDANTIC_CONFLOAT = frozenset({"pydantic.confloat", "pydantic.types.confloat"})
 _MESSAGE = "Use Decimal or a money type for this monetary value to avoid binary rounding."
 _COMBINED_MESSAGE = (
     "This float amount is added to, subtracted from or compared with another amount, so binary rounding reaches "
@@ -68,7 +83,7 @@ class PreferDecimalMoney(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks annotated function parameters and returns, plus fields on module-level classes proven to be Pydantic models, dataclasses or TypedDicts. Monetary role names and currency suffixes are a naming heuristic, so ambiguous names and generated files and tests are excluded.",
-            "Looks for builtin float through transparent annotation wrappers, including Optional and Annotated. It does not infer monetary roles from values or change arithmetic and serialization automatically.",
+            "Looks for builtin float and import-proven Pydantic binary float aliases (`FiniteFloat`, `PositiveFloat`, `NonNegativeFloat`, `NegativeFloat`, `NonPositiveFloat`, `StrictFloat`, `confloat`) through transparent annotation wrappers, including Optional and Annotated. It does not infer monetary roles from values or change arithmetic and serialization automatically.",
             "At the same field, this warning takes precedence over the generic SARJ530 numeric advice. An exact suppression of the money warning preserves the generic advice.",
             "Skips parameters and returns of `@override` methods, whose signature belongs to the overridden base API.",
         ),
@@ -101,13 +116,9 @@ class PreferDecimalMoney(ProjectRule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         tree = context.tree
-        if (
-            tree is None
-            or "float" not in context.source
-            or context.generated
-            or context.has_wildcard_import
-            or is_test_path(context.path)
-        ):
+        if tree is None or context.generated or context.has_wildcard_import or is_test_path(context.path):
+            return []
+        if "float" not in context.source and "Float" not in context.source:
             return []
         annotations = list(_monetary_annotations(tree, context))
         if not annotations:
@@ -221,7 +232,13 @@ def _is_float(location: ast.AnnAssign | ast.expr, context: PythonFileContext, fa
         for member in context.annotation_semantics.transparent_members(annotation)
         if not (isinstance(member, ast.Constant) and member.value is None)
     ]
-    return bool(members) and all(
-        facts.builtin(member, "float", annotation) or facts.qualified(member, annotation) == "builtins.float"
-        for member in members
-    )
+    return bool(members) and all(_is_binary_float_member(member, annotation, facts) for member in members)
+
+
+def _is_binary_float_member(member: ast.expr, annotation: ast.expr, facts: AnnotationOrigins) -> bool:
+    if facts.builtin(member, "float", annotation):
+        return True
+    if isinstance(member, ast.Call):
+        return facts.qualified(member.func, annotation) in _PYDANTIC_CONFLOAT
+    qualified = facts.qualified(member, annotation)
+    return qualified == "builtins.float" or qualified in _PYDANTIC_FLOAT_ALIASES
