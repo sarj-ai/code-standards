@@ -152,7 +152,7 @@ _SECOND = "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS account_id ON account(
 def test_dbmate_sections_with_two_concurrent_builds_are_implicit_transactions(section: str, lines: list[int]) -> None:
     findings = _check(section)
     assert [finding.line for finding in findings] == lines
-    assert all("Another concurrent index command" in finding.message for finding in findings)
+    assert all("Another statement" in finding.message for finding in findings)
 
 
 _OTHER_DROP = "DROP INDEX CONCURRENTLY public.account_id;"
@@ -170,7 +170,7 @@ _OTHER_DROP = "DROP INDEX CONCURRENTLY public.account_id;"
 def test_dbmate_sections_with_concurrent_drops_are_implicit_transactions(section: str, lines: list[int]) -> None:
     findings = _check(section)
     assert [finding.line for finding in findings] == lines
-    assert all("Another concurrent index command" in finding.message for finding in findings)
+    assert all("Another statement" in finding.message for finding in findings)
 
 
 def test_batched_cascade_drop_reports_all_restrictions_once() -> None:
@@ -178,10 +178,15 @@ def test_batched_cascade_drop_reports_all_restrictions_once() -> None:
     assert (create.line, drop.line) == (2, 3)
     assert drop.message == (
         "`DROP INDEX CONCURRENTLY` must run alone in its dbmate `transaction:false` section. "
-        "Another concurrent index command in the same section puts the SQL batch in an implicit transaction. "
+        "Another statement in the same section puts the SQL batch in an implicit transaction. "
         "`DROP INDEX CONCURRENTLY` accepts only one index per statement. "
         "`DROP INDEX CONCURRENTLY` does not support `CASCADE`."
     )
+
+
+@pytest.mark.parametrize("companion", [f"-- {_OTHER_DROP}", f"/* {_OTHER_DROP} */"])
+def test_single_concurrent_drop_keeps_its_own_section(companion: str) -> None:
+    assert _check(f"{_UP}\n{_CREATE}\n{_DOWN}\n{companion}\n{_DROP}\n") == []
 
 
 @pytest.mark.parametrize(
@@ -190,8 +195,6 @@ def test_batched_cascade_drop_reports_all_restrictions_once() -> None:
         "SELECT 1;",
         "DROP INDEX account_id;",
         "REFRESH MATERIALIZED VIEW CONCURRENTLY account_summary;",
-        f"-- {_OTHER_DROP}",
-        f"/* {_OTHER_DROP} */",
         f"SELECT '{_OTHER_DROP}';",
         f"SELECT $body${_OTHER_DROP}$body$;",
         f"DO $$ BEGIN EXECUTE '{_OTHER_DROP}'; END $$;",
@@ -199,8 +202,10 @@ def test_batched_cascade_drop_reports_all_restrictions_once() -> None:
         "DROP INDEX CONCURRENTLY account_id,;",
     ],
 )
-def test_single_concurrent_drop_keeps_its_own_section(companion: str) -> None:
-    assert _check(f"{_UP}\n{_CREATE}\n{_DOWN}\n{companion}\n{_DROP}\n") == []
+def test_other_statement_batches_a_concurrent_drop(companion: str) -> None:
+    (finding,) = _check(f"{_UP}\n{_CREATE}\n{_DOWN}\n{companion}\n{_DROP}\n")
+    assert finding.line == 5
+    assert "Another statement" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -215,12 +220,16 @@ def test_drop_batch_proof_requires_complete_dbmate_boundaries(source: str) -> No
     assert _check(source) == []
 
 
+@pytest.mark.parametrize("companion", [f"-- {_SECOND}", f"/* {_SECOND} */"])
+def test_single_parseable_concurrent_build_keeps_its_own_section(companion: str) -> None:
+    assert _check(f"{_UP}\n{companion}\n{_CREATE}\n{_DOWN}\n{_DROP}\n") == []
+
+
 @pytest.mark.parametrize(
     "companion",
     [
         "SELECT 1;",
-        f"-- {_SECOND}",
-        f"/* {_SECOND} */",
+        "SELECT 1; COMMIT;",
         f"SELECT '{_SECOND}';",
         f"DO $$ BEGIN EXECUTE '{_SECOND}'; END $$;",
         f"SELECT $body${_SECOND}$body$;",
@@ -228,8 +237,31 @@ def test_drop_batch_proof_requires_complete_dbmate_boundaries(source: str) -> No
         "CREATE INDEX account_id ON account(id);",
     ],
 )
-def test_single_parseable_concurrent_build_keeps_its_own_section(companion: str) -> None:
-    assert _check(f"{_UP}\n{companion}\n{_CREATE}\n{_DOWN}\n{_DROP}\n") == []
+def test_other_statement_batches_a_concurrent_build(companion: str) -> None:
+    (finding,) = _check(f"{_UP}\n{companion}\n{_CREATE}\n{_DOWN}\n{_DROP}\n")
+    assert finding.line == 3
+    assert "Another statement" in finding.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"{_UP}\n{_CREATE.rstrip(';')}\n{_DOWN}\n{_DROP}",
+        f"{_UP}\n{_CREATE}\n\n;;\n{_DOWN}\n{_DROP}\n",
+        f"{_UP}\n{_CREATE}\n-- migrate:down\nSELECT 1;\nDROP INDEX account_email;\n",
+        f"{_UP}\nSELECT 1;\n{_CREATE}\nSELECT $$\n{_DOWN}\n$$;",
+        f"{_UP}\nCREATE PROCEDURE p() LANGUAGE SQL BEGIN ATOMIC SELECT 1; END;\n{_CREATE}\n{_DOWN}\n{_DROP}\n",
+        f"{_UP}\n{_CREATE}\nCOPY account FROM STDIN;\nrow;\n\\.\n{_DOWN}\n{_DROP}\n",
+    ],
+)
+def test_lone_concurrent_commands_and_unproved_sections_stay_clean(source: str) -> None:
+    assert _check(source) == []
+
+
+def test_transactional_section_keeps_the_explicit_transaction_message() -> None:
+    (finding,) = _check(f"-- migrate:up\nSELECT 1;\n{_CREATE}\n{_DOWN}\n{_DROP}\n")
+    assert finding.line == 3
+    assert "inside a transaction block" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -270,19 +302,26 @@ def test_real_cli_suppression_waives_one_build_of_a_batch(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    "other_text",
-    [
-        "-- SET lock_timeout = '5s';",
-        "/* SET lock_timeout = '5s'; */",
-        "SELECT 'SET lock_timeout = ''5s'';';",
-        'SELECT "SET statement_timeout = 5;";',
-        "DO $$ BEGIN PERFORM 'RESET statement_timeout;'; END $$;",
-        ";; /* ; */ ;",
-        "SET TRANSACTION READ ONLY;",
-    ],
+    "other_text", ["-- SET lock_timeout = '5s';", "/* SET lock_timeout = '5s'; */", ";; /* ; */ ;"]
 )
 def test_dbmate_timeout_lookalikes_do_not_create_batch_proof(other_text: str) -> None:
     assert _check(f"{_UP}\n{other_text}\n{_CREATE}\n{_DOWN}\n{_DROP}\n") == []
+
+
+@pytest.mark.parametrize(
+    "other_text",
+    [
+        "SELECT 'SET lock_timeout = ''5s'';';",
+        'SELECT "SET statement_timeout = 5;";',
+        "DO $$ BEGIN PERFORM 'RESET statement_timeout;'; END $$;",
+        "SET TRANSACTION READ ONLY;",
+    ],
+)
+def test_dbmate_timeout_lookalike_statements_batch_without_timeout_message(other_text: str) -> None:
+    (finding,) = _check(f"{_UP}\n{other_text}\n{_CREATE}\n{_DOWN}\n{_DROP}\n")
+    assert finding.line == 3
+    assert "Another statement" in finding.message
+    assert "timeout statement" not in finding.message
 
 
 @pytest.mark.parametrize(
