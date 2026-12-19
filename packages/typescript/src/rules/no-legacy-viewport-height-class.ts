@@ -3,6 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { staticPropertyKey } from "../utils/tailwind.js";
@@ -58,12 +59,26 @@ const INLINE_HEIGHT_PROPS: ReadonlySet<string> = new Set([
   "maxBlockSize",
 ]);
 
-function staticStringValue(node: Node): string | null {
-  if (node.type === "Literal" && typeof node.value === "string") return node.value;
-  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
-    return node.quasis[0]?.value.cooked ?? null;
+function visitStaticStringLeaves(node: Node, visit: (leaf: Node, value: string) => void): void {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "Literal" && typeof unwrapped.value === "string") {
+    visit(unwrapped, unwrapped.value);
+    return;
   }
-  return null;
+  if (unwrapped.type === "TemplateLiteral" && unwrapped.expressions.length === 0) {
+    const cooked = unwrapped.quasis[0]?.value.cooked;
+    if (typeof cooked === "string") visit(unwrapped, cooked);
+    return;
+  }
+  if (unwrapped.type === "ConditionalExpression") {
+    visitStaticStringLeaves(unwrapped.consequent, visit);
+    visitStaticStringLeaves(unwrapped.alternate, visit);
+    return;
+  }
+  if (unwrapped.type === "LogicalExpression") {
+    visitStaticStringLeaves(unwrapped.left, visit);
+    visitStaticStringLeaves(unwrapped.right, visit);
+  }
 }
 
 interface ReplacementPair {
@@ -279,31 +294,32 @@ export default defineRule({
       "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {
         const key = staticPropertyKey(node.key, node.computed);
         if (key === null || !INLINE_HEIGHT_PROPS.has(key)) return;
-        const value = staticStringValue(node.value);
-        if (value === null || !hasLegacyHeightSubstring(value)) return;
-        const dvh = replace100Vh(value, "100dvh");
-        const svh = replace100Vh(value, "100svh");
-        if (dvh === null || svh === null) return;
-        const replaceable = isDirectlyReplaceableString(node.value, value, context.sourceCode);
-        const raw = replaceable ? context.sourceCode.getText(node.value) : "";
-        context.report({
-          node: node.value,
-          messageId: "noLegacyViewportHeightClass",
-          data: { utility: `${key}: ${value}`, replacement: `${key}: ${dvh}` },
-          suggest: replaceable
-            ? [
-                {
-                  messageId: "replaceWithDvh",
-                  fix: (fixer) =>
-                    fixer.replaceText(node.value, `${raw.slice(0, 1)}${dvh}${raw.slice(-1)}`),
-                },
-                {
-                  messageId: "replaceWithSvh",
-                  fix: (fixer) =>
-                    fixer.replaceText(node.value, `${raw.slice(0, 1)}${svh}${raw.slice(-1)}`),
-                },
-              ]
-            : [],
+        visitStaticStringLeaves(node.value, (leaf, value) => {
+          if (!hasLegacyHeightSubstring(value)) return;
+          const dvh = replace100Vh(value, "100dvh");
+          const svh = replace100Vh(value, "100svh");
+          if (dvh === null || svh === null) return;
+          const replaceable = isDirectlyReplaceableString(leaf, value, context.sourceCode);
+          const raw = replaceable ? context.sourceCode.getText(leaf) : "";
+          context.report({
+            node: leaf,
+            messageId: "noLegacyViewportHeightClass",
+            data: { utility: `${key}: ${value}`, replacement: `${key}: ${dvh}` },
+            suggest: replaceable
+              ? [
+                  {
+                    messageId: "replaceWithDvh",
+                    fix: (fixer) =>
+                      fixer.replaceText(leaf, `${raw.slice(0, 1)}${dvh}${raw.slice(-1)}`),
+                  },
+                  {
+                    messageId: "replaceWithSvh",
+                    fix: (fixer) =>
+                      fixer.replaceText(leaf, `${raw.slice(0, 1)}${svh}${raw.slice(-1)}`),
+                  },
+                ]
+              : [],
+          });
         });
       },
     };

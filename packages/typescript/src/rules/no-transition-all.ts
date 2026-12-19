@@ -3,6 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import { staticPropertyKey } from "../utils/tailwind.js";
@@ -24,12 +25,26 @@ const ARBITRARY_TRANSITION_ALL_RE = /(?:^|[,_\s])all(?=$|[,_\s])/iu;
 const INLINE_TRANSITION_ALL_RE = /(?:^|[,\s])all(?=$|[,\s])/iu;
 const BRACKET_ITEM_EDGE_RE = /^[\s_]+|[\s_]+$/gu;
 
-function staticStringValue(node: Node): string | null {
-  if (node.type === "Literal" && typeof node.value === "string") return node.value;
-  if (node.type === "TemplateLiteral" && node.expressions.length === 0) {
-    return node.quasis[0]?.value.cooked ?? null;
+function visitStaticStringValues(node: Node, visit: (value: string) => void): void {
+  const unwrapped = unwrapExpression(node);
+  if (unwrapped.type === "Literal" && typeof unwrapped.value === "string") {
+    visit(unwrapped.value);
+    return;
   }
-  return null;
+  if (unwrapped.type === "TemplateLiteral" && unwrapped.expressions.length === 0) {
+    const cooked = unwrapped.quasis[0]?.value.cooked;
+    if (typeof cooked === "string") visit(cooked);
+    return;
+  }
+  if (unwrapped.type === "ConditionalExpression") {
+    visitStaticStringValues(unwrapped.consequent, visit);
+    visitStaticStringValues(unwrapped.alternate, visit);
+    return;
+  }
+  if (unwrapped.type === "LogicalExpression") {
+    visitStaticStringValues(unwrapped.left, visit);
+    visitStaticStringValues(unwrapped.right, visit);
+  }
 }
 
 function mayContainTransition(text: string): boolean {
@@ -128,17 +143,17 @@ export default defineRule({
       "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {
         const key = staticPropertyKey(node.key, node.computed);
         if (key !== "transition" && key !== "transitionProperty") return;
-        const value = staticStringValue(node.value);
-        if (value === null) return;
-        const matches =
-          key === "transitionProperty"
-            ? hasAllPropertyInList(value)
-            : INLINE_TRANSITION_ALL_RE.test(value);
-        if (!matches) return;
-        context.report({
-          node,
-          messageId: "noTransitionAll",
-          data: { utility: `${key}: ${value}` },
+        visitStaticStringValues(node.value, (value) => {
+          const matches =
+            key === "transitionProperty"
+              ? hasAllPropertyInList(value)
+              : INLINE_TRANSITION_ALL_RE.test(value);
+          if (!matches) return;
+          context.report({
+            node,
+            messageId: "noTransitionAll",
+            data: { utility: `${key}: ${value}` },
+          });
         });
       },
     };
