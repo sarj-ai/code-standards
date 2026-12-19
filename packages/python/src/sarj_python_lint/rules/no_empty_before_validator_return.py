@@ -80,7 +80,7 @@ class NoEmptyBeforeValidatorReturn(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only functions decorated with an import-resolved Pydantic model_validator and a literal mode='before' are checked.",
-            "The returned value must be the literal None (or a bare return), {}, dict(), dict(()), dict([]), OrderedDict(), or MappingProxyType({}) written directly in the validator body; values returned through helpers or variables are not followed.",
+            "The returned value must be the literal None (or a bare return), {} or dict() written directly in the validator body; values returned through helpers or variables are not followed.",
             "A body whose last statement can fall through is reported, because it returns None implicitly. Loops that may not run and try blocks are treated as able to fall through.",
             "A return inside an if whose test is a None or emptiness check on the validator input (is None, not data, == {}) is accepted: it only lets field defaults apply.",
             "Returns inside nested functions and lambdas belong to those callables and are ignored.",
