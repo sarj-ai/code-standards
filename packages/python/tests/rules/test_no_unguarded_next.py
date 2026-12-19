@@ -449,3 +449,44 @@ def test_inline_noqa_suppression(tmp_path: Path) -> None:
     target.write_text("def pick(items):\n    return next(x for x in items if x > 0)  # sarj-noqa: SARJ717\n")
 
     assert analyze(["no-unguarded-next"], [target]) == []
+
+
+def test_cross_module_imported_nonempty_enum_and_constant(tmp_path: Path) -> None:
+    pkg = tmp_path / "app"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "constants.py").write_text(
+        "from enum import StrEnum\n"
+        "\n"
+        "class Role(StrEnum):\n"
+        "    USER = 'user'\n"
+        "    ASSISTANT = 'assistant'\n"
+        "\n"
+        "class EmptyRole(StrEnum):\n"
+        "    pass\n"
+        "\n"
+        "DEFAULT_ROLES = ('user', 'assistant')\n"
+        "EMPTY_ROLES: tuple[str, ...] = ()\n"
+    )
+    consumer = pkg / "consumer.py"
+    consumer.write_text(
+        "from app.constants import DEFAULT_ROLES, EMPTY_ROLES, EmptyRole, Role\n"
+        "\n"
+        "def first_role() -> Role:\n"
+        "    return next(iter(Role))\n"
+        "\n"
+        "def first_default() -> str:\n"
+        "    return next(r for r in DEFAULT_ROLES)\n"
+        "\n"
+        "def first_empty_enum():\n"
+        "    return next(iter(EmptyRole))\n"
+        "\n"
+        "def first_empty_tuple() -> str:\n"
+        "    return next(r for r in EMPTY_ROLES)\n"
+    )
+
+    findings = analyze(["no-unguarded-next"], [pkg])
+    assert [(d.path.name, d.line, d.code) for d in findings] == [
+        ("consumer.py", 10, "SARJ717"),
+        ("consumer.py", 13, "SARJ717"),
+    ]

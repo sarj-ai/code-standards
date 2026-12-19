@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
-from sarj_python_lint.rules._nonempty_guards import resolve_static_int
+from sarj_python_lint.rules._nonempty_guards import is_builtin_call, resolve_static_int
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 
 
 _COLLECTION_CONTAINERS: Final = frozenset({"list", "Sequence", "MutableSequence"})
+_MATERIALIZING_BUILTINS: Final = frozenset({"frozenset", "list", "set", "tuple"})
+_MUTATING_METHODS: Final = frozenset({"add", "append", "extend", "insert", "setdefault", "update"})
 _EXITS: Final = (ast.Return, ast.Raise, ast.Continue, ast.Break)
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _GUARD_RAISE_EXEMPT_PREFIXES: Final = ("parse_", "validate_", "_validate_", "check_", "ensure_", "from_", "new_")
@@ -238,7 +240,7 @@ def _entry_emptiness_raises(
     for stmt in stmts[:_TOP_GUARD_WINDOW]:
         if not isinstance(stmt, ast.If) or stmt.orelse or not stmt.body or not isinstance(stmt.body[-1], ast.Raise):
             continue
-        hits.extend((param, stmt) for param in params if _test_checks_empty(stmt.test, param, context))
+        hits.extend((param, stmt) for param in params if _test_checks_empty(stmt.test, frozenset({param}), context))
     return hits
 
 
@@ -292,13 +294,14 @@ def _is_zero_or_neg_one(node: ast.expr) -> bool:
 def _is_guarded(
     sub: ast.Subscript, param: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
 ) -> bool:
+    witnesses = _derived_witnesses(sub, param, fn, context)
     child: ast.AST = sub
     parent = context.parents.get(sub)
     while parent is not None:
-        if _parent_guards_child(parent, child, param, context):
+        if _parent_guards_child(parent, child, witnesses, context):
             return True
         if isinstance(child, ast.stmt) and any(
-            _statement_dominates_nonempty(prev, param, context) for prev in _preceding_statements(parent, child)
+            _statement_dominates_nonempty(prev, witnesses, context) for prev in _preceding_statements(parent, child)
         ):
             return True
         if parent is fn:
@@ -308,39 +311,142 @@ def _is_guarded(
     return False
 
 
-def _parent_guards_child(parent: ast.AST, child: ast.AST, param: str, context: PythonFileContext) -> bool:
+def _derived_witnesses(
+    sub: ast.Subscript, param: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> frozenset[str]:
+    chain: list[tuple[ast.AST, ast.AST]] = []
+    child: ast.AST = sub
+    parent = context.parents.get(sub)
+    while parent is not None:
+        chain.append((parent, child))
+        if parent is fn:
+            break
+        child = parent
+        parent = context.parents.get(parent)
+    unsafe = _mutated_or_multi_assigned_names(fn)
+    witnesses: set[str] = {param}
+    for anc, step in reversed(chain):
+        if not isinstance(step, ast.stmt):
+            continue
+        for prev in _preceding_statements(anc, step):
+            if (binding := _single_name_binding(prev)) is None:
+                continue
+            name, rhs = binding
+            if name not in unsafe and _is_empty_when_source_empty(rhs, witnesses, context):
+                witnesses.add(name)
+    return frozenset(witnesses)
+
+
+def _mutated_or_multi_assigned_names(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
+    counts: dict[str, int] = {}
+    mutated: set[str] = set()
+    stack: list[ast.AST] = list(fn.body)
+    while stack:
+        current = stack.pop()
+        if isinstance(current, _SCOPES):
+            continue
+        match current:
+            case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
+                counts[name] = counts.get(name, 0) + 1
+            case ast.AugAssign(target=ast.Name(id=name)):
+                mutated.add(name)
+            case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=attr)) if attr in _MUTATING_METHODS:
+                mutated.add(name)
+            case _:
+                pass
+        stack.extend(ast.iter_child_nodes(current))
+    return frozenset(mutated | {name for name, count in counts.items() if count > 1})
+
+
+def _single_name_binding(stmt: ast.stmt) -> tuple[str, ast.expr] | None:
+    match stmt:
+        case ast.Assign(targets=[ast.Name(id=name)], value=rhs):
+            return name, rhs
+        case ast.AnnAssign(target=ast.Name(id=name), value=rhs) if rhs is not None:
+            return name, rhs
+        case _:
+            return None
+
+
+def _is_empty_when_source_empty(expr: ast.expr, witnesses: AbstractSet[str], context: PythonFileContext) -> bool:
+    match expr:
+        case (
+            ast.ListComp(generators=[first, *_])
+            | ast.SetComp(generators=[first, *_])
+            | ast.DictComp(generators=[first, *_])
+        ):
+            return isinstance(first.iter, ast.Name) and first.iter.id in witnesses
+        case ast.Call(func=ast.Name(id=callee), args=[arg], keywords=[]) if (
+            callee in _MATERIALIZING_BUILTINS and is_builtin_call(expr, callee, context)
+        ):
+            return _is_iterable_empty_when_source_empty(arg, witnesses, context)
+        case ast.Call(func=ast.Name(id="sorted"), args=[arg]) if is_builtin_call(expr, "sorted", context):
+            return isinstance(arg, ast.Name) and arg.id in witnesses
+        case _:
+            return False
+
+
+def _is_iterable_empty_when_source_empty(
+    expr: ast.expr, witnesses: AbstractSet[str], context: PythonFileContext
+) -> bool:
+    match expr:
+        case ast.Name(id=name) if name in witnesses:
+            return True
+        case (
+            ast.GeneratorExp(generators=[first, *_])
+            | ast.ListComp(generators=[first, *_])
+            | ast.SetComp(generators=[first, *_])
+        ):
+            return isinstance(first.iter, ast.Name) and first.iter.id in witnesses
+        case ast.Call(func=ast.Name(id="filter"), args=[_, source], keywords=[]) if is_builtin_call(
+            expr, "filter", context
+        ):
+            return isinstance(source, ast.Name) and source.id in witnesses
+        case ast.Call(func=ast.Name(id="map"), args=[_, source, *_], keywords=[]) if is_builtin_call(
+            expr, "map", context
+        ):
+            return isinstance(source, ast.Name) and source.id in witnesses
+        case _:
+            return False
+
+
+def _parent_guards_child(
+    parent: ast.AST, child: ast.AST, witnesses: AbstractSet[str], context: PythonFileContext
+) -> bool:
     match parent:
         case ast.If(test=test, body=body, orelse=orelse):
-            return (child in body and _test_implies_nonempty(test, param, context)) or (
-                child in orelse and _test_checks_empty(test, param, context)
+            return (child in body and _test_implies_nonempty(test, witnesses, context)) or (
+                child in orelse and _test_checks_empty(test, witnesses, context)
             )
         case ast.IfExp(test=test, body=body, orelse=orelse):
-            return (child is body and _test_implies_nonempty(test, param, context)) or (
-                child is orelse and _test_checks_empty(test, param, context)
+            return (child is body and _test_implies_nonempty(test, witnesses, context)) or (
+                child is orelse and _test_checks_empty(test, witnesses, context)
             )
         case ast.BoolOp():
-            return _boolop_guards_child(parent, child, param, context)
+            return _boolop_guards_child(parent, child, witnesses, context)
         case ast.While(test=test, body=body) if child in body:
-            return _test_implies_nonempty(test, param, context)
+            return _test_implies_nonempty(test, witnesses, context)
         case ast.Try(body=body, handlers=handlers) if child in body:
             return any(_catches_index_error(handler) for handler in handlers)
         case ast.match_case(pattern=pattern, body=body) if child in body:
             return isinstance(pattern, ast.MatchSequence) and bool(pattern.patterns)
         case ast.comprehension(ifs=ifs):
-            return any(_test_implies_nonempty(cond, param, context) for cond in ifs)
+            return any(_test_implies_nonempty(cond, witnesses, context) for cond in ifs)
         case _:
             return False
 
 
-def _boolop_guards_child(parent: ast.BoolOp, child: ast.AST, param: str, context: PythonFileContext) -> bool:
+def _boolop_guards_child(
+    parent: ast.BoolOp, child: ast.AST, witnesses: AbstractSet[str], context: PythonFileContext
+) -> bool:
     if child not in parent.values:
         return False
     earlier = parent.values[: parent.values.index(child)]  # pyright: ignore[reportArgumentType] -- child is a member of values.
     match parent.op:
         case ast.And():
-            return any(_test_implies_nonempty(item, param, context) for item in earlier)
+            return any(_test_implies_nonempty(item, witnesses, context) for item in earlier)
         case ast.Or():
-            return any(_test_checks_empty(item, param, context) for item in earlier)
+            return any(_test_checks_empty(item, witnesses, context) for item in earlier)
         case _:
             return False
 
@@ -376,43 +482,45 @@ def _preceding_statements(parent: ast.AST, child: ast.stmt) -> list[ast.stmt]:
     return []
 
 
-def _statement_dominates_nonempty(stmt: ast.stmt, param: str, context: PythonFileContext) -> bool:
+def _statement_dominates_nonempty(stmt: ast.stmt, witnesses: AbstractSet[str], context: PythonFileContext) -> bool:
     match stmt:
         case ast.Assert(test=test):
-            return _test_implies_nonempty(test, param, context)
+            return _test_implies_nonempty(test, witnesses, context)
         case ast.If(test=test, body=body, orelse=[]) if body and isinstance(body[-1], _EXITS):
-            return _test_checks_empty(test, param, context)
+            return _test_checks_empty(test, witnesses, context)
         case _:
             return False
 
 
-def _test_implies_nonempty(test: ast.expr, param: str, context: PythonFileContext) -> bool:
+def _test_implies_nonempty(test: ast.expr, witnesses: AbstractSet[str], context: PythonFileContext) -> bool:
     match test:
-        case ast.Name(id=name) if name == param:
+        case ast.Name(id=name) if name in witnesses:
             return True
-        case ast.Call(func=ast.Name(id="bool" | "len"), args=[ast.Name(id=name)], keywords=[]) if name == param:
+        case ast.Call(func=ast.Name(id="bool" | "len"), args=[ast.Name(id=name)], keywords=[]) if name in witnesses:
             return True
+        case ast.Call(func=ast.Name(id="any"), args=[arg], keywords=[]) if is_builtin_call(test, "any", context):
+            return _is_iterable_empty_when_source_empty(arg, witnesses, context)
         case ast.BoolOp(op=ast.And(), values=values):
-            return any(_test_implies_nonempty(v, param, context) for v in values)
+            return any(_test_implies_nonempty(v, witnesses, context) for v in values)
         case ast.Compare(left=left, ops=[op], comparators=[right]):
-            return _len_compare_implies_nonempty(left, op, right, param, context)
+            return _len_compare_implies_nonempty(left, op, right, witnesses, context)
         case _:
             return False
 
 
-def _test_checks_empty(test: ast.expr, param: str, context: PythonFileContext) -> bool:
+def _test_checks_empty(test: ast.expr, witnesses: AbstractSet[str], context: PythonFileContext) -> bool:
     match test:
         case ast.UnaryOp(op=ast.Not(), operand=operand):
-            return _test_implies_nonempty(operand, param, context)
+            return _test_implies_nonempty(operand, witnesses, context)
         case ast.BoolOp(op=ast.Or(), values=values):
-            return any(_test_checks_empty(v, param, context) for v in values)
+            return any(_test_checks_empty(v, witnesses, context) for v in values)
         case ast.Compare(left=left, ops=[op], comparators=[right]):
-            return _len_compare_checks_empty(left, op, right, param, context)
+            return _len_compare_checks_empty(left, op, right, witnesses, context)
         case _:
             return False
 
 
-def _is_len_of(node: ast.expr, param: str) -> bool:
+def _is_len_of(node: ast.expr, witnesses: AbstractSet[str]) -> bool:
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
@@ -420,21 +528,21 @@ def _is_len_of(node: ast.expr, param: str) -> bool:
         and len(node.args) == 1
         and not node.keywords
         and isinstance(node.args[0], ast.Name)
-        and node.args[0].id == param
+        and node.args[0].id in witnesses
     )
 
 
 def _len_compare_implies_nonempty(
-    left: ast.expr, op: ast.cmpop, right: ast.expr, param: str, context: PythonFileContext
+    left: ast.expr, op: ast.cmpop, right: ast.expr, witnesses: AbstractSet[str], context: PythonFileContext
 ) -> bool:
-    if _is_len_of(left, param) and (val := resolve_static_int(right, context)) is not None:
+    if _is_len_of(left, witnesses) and (val := resolve_static_int(right, context)) is not None:
         return (
             (isinstance(op, ast.Gt) and val >= 0)
             or (isinstance(op, ast.GtE) and val >= 1)
             or (isinstance(op, ast.Eq) and val >= 1)
             or (isinstance(op, ast.NotEq) and val == 0)
         )
-    if _is_len_of(right, param) and (val := resolve_static_int(left, context)) is not None:
+    if _is_len_of(right, witnesses) and (val := resolve_static_int(left, context)) is not None:
         return (
             (isinstance(op, ast.Lt) and val >= 0)
             or (isinstance(op, ast.LtE) and val >= 1)
@@ -445,16 +553,16 @@ def _len_compare_implies_nonempty(
 
 
 def _len_compare_checks_empty(
-    left: ast.expr, op: ast.cmpop, right: ast.expr, param: str, context: PythonFileContext
+    left: ast.expr, op: ast.cmpop, right: ast.expr, witnesses: AbstractSet[str], context: PythonFileContext
 ) -> bool:
-    if _is_len_of(left, param) and (val := resolve_static_int(right, context)) is not None:
+    if _is_len_of(left, witnesses) and (val := resolve_static_int(right, context)) is not None:
         return (
             (isinstance(op, ast.Eq) and val == 0)
             or (isinstance(op, ast.LtE) and val >= 0)
             or (isinstance(op, ast.Lt) and val >= 1)
             or (isinstance(op, ast.NotEq) and val >= 1)
         )
-    if _is_len_of(right, param) and (val := resolve_static_int(left, context)) is not None:
+    if _is_len_of(right, witnesses) and (val := resolve_static_int(left, context)) is not None:
         return (
             (isinstance(op, ast.Eq) and val == 0)
             or (isinstance(op, ast.GtE) and val >= 0)
