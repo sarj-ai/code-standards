@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Handle every member of a finite union explicitly instead of absorbing remaining variants in a fallback branch.",
   rationale: "A chained ternary or if/else-if chain with a catch-all fallback hides which finite union variants fall into the final branch, so adding a new union member silently routes to the fallback instead of failing at compile time.",
   remediation: "Replace the chain with a total `Record<Union, Value>` lookup table or an exhaustive `switch` statement ending with an `assertNever` witness.",

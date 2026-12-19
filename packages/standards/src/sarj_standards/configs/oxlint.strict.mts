@@ -341,7 +341,7 @@ const RULES = {
   "@sarj/no-message-origin-string-matching": "error",
   "@sarj/jsx-no-forbidden-nesting": "error",
   "@sarj/no-imperative-enum-subset-rejection": "warn",
-  "@sarj/no-non-exhaustive-union-branch": "warn",
+  "@sarj/no-non-exhaustive-union-branch": "error",
   "@sarj/no-unsafe-omit": "warn",
   "@sarj/no-bool-or-state-coupled-nullable": "warn",
   "@sarj/no-error-message-dispatch": "warn",
