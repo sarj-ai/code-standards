@@ -59,7 +59,7 @@ class NoChainedLoggerBind(Rule):
     id = "no-chained-logger-bind"
     code = "SARJ662"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Put values in the loguru message instead of binding them for one log call.",
         rationale=(
             "Values attached with `logger.bind(...)` for a single call are visible only to sinks that print "
@@ -113,7 +113,7 @@ class NoChainedLoggerBind(Rule):
             return []
         imports = context.imports
         return [
-            Diagnostic(context.path, call.lineno, call.col_offset + 1, self.code, _MESSAGE, severity=Severity.WARNING)
+            Diagnostic(context.path, call.lineno, call.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
             for call in context.nodes(ast.Call)
             if _chained_bind(call, imports) and not context.suppressions.is_suppressed(call.lineno, self.code)
         ]

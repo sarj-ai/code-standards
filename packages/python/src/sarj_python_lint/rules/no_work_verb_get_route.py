@@ -51,7 +51,7 @@ class NoWorkVerbGetRoute(Rule):
     id = "no-work-verb-get-route"
     code = "SARJ502"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="GET routes must not end in a work verb such as run, send, trigger or retry.",
         rationale=(
             "GET must be safe. A GET that dispatches work can be fired cross-site by an image tag or link prefetch, "
@@ -106,7 +106,7 @@ class NoWorkVerbGetRoute(Rule):
                 route.decorator.col_offset + 1,
                 self.code,
                 _MESSAGE,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for route in route_decorators(context)
             if "get" in route.methods and route.path is not None and _is_work_segment(final_segment_words(route.path))
