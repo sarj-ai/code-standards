@@ -5,6 +5,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_defaultdict import PreferDefaultdict
 
@@ -193,3 +194,448 @@ def collect_nested(rows: list[tuple[str, str, int]]) -> dict[str, dict[str, int]
 )
 def test_widened_shapes_respect_ownership_boundaries(rule: Rule, source: str) -> None:
     assert rule.check(Path("app/tally.py"), source) == []
+
+
+_AUTOFIX_CASES = [
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = defaultdict(list)\n"
+        "    for key, value in rows:\n"
+        "        groups[key].append(value)\n"
+        "    return dict(groups)\n",
+        id="list-grouping",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows: list[tuple[str, int]]) -> dict[str, list[int]]:\n"
+        "    groups: dict[str, list[int]] = {}\n"
+        "    for key, value in rows:\n"
+        "        bucket = groups.setdefault(key, [])\n"
+        "        bucket.append(value)\n"
+        "    return dict(groups)\n",
+        "from collections import defaultdict\n"
+        "def group(rows: list[tuple[str, int]]) -> dict[str, list[int]]:\n"
+        "    groups: dict[str, list[int]] = defaultdict(list)\n"
+        "    for key, value in rows:\n"
+        "        bucket = groups[key]\n"
+        "        bucket.append(value)\n"
+        "    return dict(groups)\n",
+        id="annotated-split-list-grouping",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def index_tags(rows):\n"
+        "    tags = {}\n"
+        "    for key, tag in rows:\n"
+        "        tags.setdefault(key, set()).add(tag)\n"
+        "    return dict(tags)\n",
+        "from collections import defaultdict\n"
+        "def index_tags(rows):\n"
+        "    tags = defaultdict(set)\n"
+        "    for key, tag in rows:\n"
+        "        tags[key].add(tag)\n"
+        "    return dict(tags)\n",
+        id="set-grouping",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def collect_nested(rows):\n"
+        "    nested = {}\n"
+        "    for outer, inner, value in rows:\n"
+        "        nested.setdefault(outer, {})[inner] = value\n"
+        "    return dict(nested)\n",
+        "from collections import defaultdict\n"
+        "def collect_nested(rows):\n"
+        "    nested = defaultdict(dict)\n"
+        "    for outer, inner, value in rows:\n"
+        "        nested[outer][inner] = value\n"
+        "    return dict(nested)\n",
+        id="dict-grouping",
+    ),
+    pytest.param(
+        "from collections import defaultdict as dd\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "        groups.setdefault(key, []).append(value + 1)\n"
+        "    return dict(groups)\n",
+        "from collections import defaultdict as dd\n"
+        "def group(rows):\n"
+        "    groups = dd(list)\n"
+        "    for key, value in rows:\n"
+        "        groups[key].append(value)\n"
+        "        groups[key].append(value + 1)\n"
+        "    return dict(groups)\n",
+        id="aliased-import-multiple-updates",
+    ),
+    pytest.param(
+        "import collections\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        "import collections\n"
+        "def group(rows):\n"
+        "    groups = collections.defaultdict(list)\n"
+        "    for key, value in rows:\n"
+        "        groups[key].append(value)\n"
+        "    return dict(groups)\n",
+        id="module-import-collections",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def tally(items):\n"
+        "    counts = {}\n"
+        "    for item in items:\n"
+        "        counts[item] = counts.get(item, 0) + 1\n"
+        "    return dict(counts)\n",
+        "from collections import defaultdict\n"
+        "def tally(items):\n"
+        "    counts = defaultdict(int)\n"
+        "    for item in items:\n"
+        "        counts[item] += 1\n"
+        "    return dict(counts)\n",
+        id="int-counter",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def sum_totals(rows):\n"
+        "    totals: dict[str, float] = {}\n"
+        "    for category, amount in rows:\n"
+        "        totals[category] = totals.get(category, 0.0) + amount\n"
+        "    return dict(totals)\n",
+        "from collections import defaultdict\n"
+        "def sum_totals(rows):\n"
+        "    totals: dict[str, float] = defaultdict(float)\n"
+        "    for category, amount in rows:\n"
+        "        totals[category] += amount\n"
+        "    return dict(totals)\n",
+        id="float-counter",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group_and_count(rows):\n"
+        "    groups = {}\n"
+        "    counts = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(\n"
+        "            key,\n"
+        "            [],\n"
+        "        ).append(value)\n"
+        "        counts[key] = counts.get(key, 0) + (\n"
+        "            value\n"
+        "            + 1\n"
+        "        )\n"
+        "    return dict(groups), dict(counts)\n",
+        "from collections import defaultdict\n"
+        "def group_and_count(rows):\n"
+        "    groups = defaultdict(list)\n"
+        "    counts = defaultdict(int)\n"
+        "    for key, value in rows:\n"
+        "        groups[key].append(value)\n"
+        "        counts[key] += (value\n"
+        "            + 1)\n"
+        "    return dict(groups), dict(counts)\n",
+        id="multiple-findings-and-multiline",
+    ),
+    pytest.param(
+        "from collections import defaultdict\r\n"
+        "def group(rows):\r\n"
+        "    groups = {}  # trailing\r\n"
+        "    for key, value in rows:\r\n"
+        "        groups.setdefault(key, []).append(value)  # update\r\n"
+        "    return dict(groups)\r\n",
+        "from collections import defaultdict\r\n"
+        "def group(rows):\r\n"
+        "    groups = defaultdict(list)  # trailing\r\n"
+        "    for key, value in rows:\r\n"
+        "        groups[key].append(value)  # update\r\n"
+        "    return dict(groups)\r\n",
+        id="crlf-and-trailing-comments",
+    ),
+]
+
+
+@pytest.mark.parametrize(("source", "expected"), _AUTOFIX_CASES)
+def test_safe_autofix_rewrites_and_converges(rule: Rule, source: str, expected: str) -> None:
+    path = Path("app/group.py")
+    assert rule.check(path, source)
+    fixed = fix_source(path, source, rule_ids=[PreferDefaultdict.id])
+    assert fixed == expected
+    assert rule.check(path, fixed) == []
+    assert fix_source(path, fixed, rule_ids=[PreferDefaultdict.id]) == fixed
+    assert fix_source(path, source, rule_ids=[]) == source
+
+
+_BAILOUT_CASES = [
+    pytest.param(
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="missing-defaultdict-import",
+    ),
+    pytest.param(
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n"
+        "    from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="type-checking-only-import",
+    ),
+    pytest.param(
+        "from custom_mod import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="non-collections-defaultdict",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows, defaultdict=None):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="defaultdict-shadowed-in-function",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group[defaultdict](rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="defaultdict-shadowed-by-type-param",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "defaultdict = dict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="defaultdict-rebound-at-module",
+    ),
+    pytest.param(
+        "import collections\n"
+        "collections.defaultdict = dict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="collections-namespace-mutated",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows, list=tuple):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="factory-builtin-shadowed-in-function",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "list = tuple\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="factory-builtin-shadowed-at-module",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "int = float\n"
+        "def tally(items):\n"
+        "    counts = {}\n"
+        "    for item in items:\n"
+        "        counts[item] = counts.get(item, 0) + 1\n"
+        "    return dict(counts)\n",
+        id="counter-factory-builtin-shadowed",
+    ),
+    pytest.param(
+        "import builtins\n"
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return sorted(groups.items())\n",
+        id="builtins-namespace-touched",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "        groups.setdefault(key, set()).add(value)\n"
+        "    return dict(groups)\n",
+        id="mixed-grouping-factories",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def tally(items):\n"
+        "    counts = {}\n"
+        "    for item in items:\n"
+        "        counts[item] = 1 + counts.get(item, 0)\n"
+        "    return dict(counts)\n",
+        id="counter-get-on-right-of-plus",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def tally(rows):\n"
+        "    counts = {}\n"
+        "    for row in rows:\n"
+        "        counts[row[0]] = counts.get(row[0], 0) + 1\n"
+        "    return dict(counts)\n",
+        id="counter-non-name-key",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def tally(items, weights):\n"
+        "    counts = {}\n"
+        "    for item in items:\n"
+        "        counts[item] = counts.get(item, 0) + 1\n"
+        "    for item, weight in weights:\n"
+        "        counts[item] = counts.get(item, 0.0) + weight\n"
+        "    return dict(counts)\n",
+        id="counter-mixed-numeric-kinds",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def tally(rows):\n"
+        "    counts = {}\n"
+        "    for item, raw in rows:\n"
+        "        try:\n"
+        "            counts[item] = counts.get(item, 0) + int(raw)\n"
+        "        except ValueError:\n"
+        "            continue\n"
+        "    return dict(counts)\n",
+        id="counter-inside-try-with-raising-step",
+    ),
+    pytest.param(
+        "import sys\n"
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    sys.settrace(None)\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="frame-metadata-observed",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {\n"
+        "        # preserve comment\n"
+        "    }\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="comment-in-dict-literal",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(\n"
+        "            key,  # key comment\n"
+        "            [],\n"
+        "        ).append(value)\n"
+        "    return dict(groups)\n",
+        id="comment-in-setdefault-span",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def tally(items):\n"
+        "    counts = {}\n"
+        "    for item in items:\n"
+        "        counts[item] = (\n"
+        "            counts.get(item, 0)  # keep\n"
+        "            + 1\n"
+        "        )\n"
+        "    return dict(counts)\n",
+        id="comment-in-counter-span",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for pair, value in rows:\n"
+        "        groups.setdefault(*pair, []).append(value)\n"
+        "    return dict(groups)\n",
+        id="starred-setdefault-key",
+    ),
+]
+
+
+@pytest.mark.parametrize("source", _BAILOUT_CASES)
+def test_autofix_bails_out_while_preserving_diagnostic(rule: Rule, source: str) -> None:
+    path = Path("app/group.py")
+    findings = rule.check(path, source)
+    assert len(findings) == 1
+    assert findings[0].fixes == ()
+    assert fix_source(path, source, rule_ids=[PreferDefaultdict.id]) == source
+
+
+def test_autofix_respects_suppression_and_physical_line_separators(rule: Rule) -> None:
+    path = Path("app/group.py")
+    suppressed = (
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)  # sarj-noqa: SARJ579 -- intentional\n"
+        "    return dict(groups)\n"
+    )
+    assert rule.check(path, suppressed) == []
+    assert fix_source(path, suppressed, rule_ids=[PreferDefaultdict.id]) == suppressed
+
+    with_unicode_sep = (
+        "from collections import defaultdict\n"
+        "LABEL = 'a\u2028b'\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        "    return dict(groups)\n"
+    )
+    assert len(rule.check(path, with_unicode_sep)) == 1
+    assert fix_source(path, with_unicode_sep, rule_ids=[PreferDefaultdict.id]) == with_unicode_sep
+
+
+@pytest.mark.parametrize("probe", ["locals()", "vars()"])
+def test_autofix_skips_dynamic_locals_and_vars(rule: Rule, probe: str) -> None:
+    path = Path("app/group.py")
+    source = (
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(key, []).append(value)\n"
+        f"    return {probe}, dict(groups)\n"
+    )
+    assert rule.check(path, source) == []
+    assert fix_source(path, source, rule_ids=[PreferDefaultdict.id]) == source

@@ -1,27 +1,35 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, final, override
+from io import StringIO
+import tokenize
+from typing import TYPE_CHECKING, Final, final, override
 
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
-from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins, type_parameter_shadow
 from sarj_python_lint.rules._suite_flow import previous_statements
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
-_BAD = "def group(rows):\n    groups = {}\n    for key, value in rows:\n        groups.setdefault(key, []).append(value)\n    return dict(groups)\n"
+_BAD = "from collections import defaultdict\ndef group(rows):\n    groups = {}\n    for key, value in rows:\n        groups.setdefault(key, []).append(value)\n    return dict(groups)\n"
 _GOOD = "from collections import defaultdict\ndef group(rows):\n    groups = defaultdict(list)\n    for key, value in rows:\n        groups[key].append(value)\n    return dict(groups)\n"
 _BAD_COUNTER = "def tally(items):\n    counts = {}\n    for item in items:\n        counts[item] = counts.get(item, 0) + 1\n    return dict(counts)\n"
 _GOOD_COUNTER = "from collections import Counter\ndef tally(items):\n    return dict(Counter(items))\n"
@@ -39,6 +47,82 @@ class _CounterKind(StrEnum):
     COUNTER = "counter"
     INT = "int"
     FLOAT = "float"
+
+
+_LOCALS_OR_VARS: Final = frozenset({"locals", "vars"})
+_SETDEFAULT_ARG_COUNT: Final = 2
+_UNSAFE_KEY_NODES = (ast.Starred, ast.Yield, ast.YieldFrom)
+_UNSAFE_STEP_NODES = (ast.NamedExpr, ast.Yield, ast.YieldFrom)
+
+
+@dataclass(frozen=True, slots=True)
+class _SourceLayout:
+    stripped: str
+    lines: tuple[str, ...]
+    line_starts: tuple[int, ...]
+    comment_offsets: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _SpanOffsets:
+    start: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class _AutofixReady:
+    context: PythonFileContext
+    facts: AnnotationOrigins
+    source_hash: str
+    layout: _SourceLayout
+
+
+@dataclass(frozen=True, slots=True)
+class _DeclarationFix:
+    expression: str
+    edit: TextEdit
+
+
+@final
+class _AutofixSession:
+    __slots__ = ("_checked", "_context", "_facts", "_ready")
+
+    def __init__(self, context: PythonFileContext, facts: AnnotationOrigins) -> None:
+        self._context = context
+        self._facts = facts
+        self._checked = False
+        self._ready: _AutofixReady | None = None
+
+    def ready(self) -> _AutofixReady | None:
+        if not self._checked:
+            self._checked = True
+            if (
+                _file_allows_autofix(self._context, self._facts)
+                and (layout := _build_source_layout(self._context.source)) is not None
+            ):
+                self._ready = _AutofixReady(
+                    context=self._context,
+                    facts=self._facts,
+                    source_hash=python_source_hash(self._context.source),
+                    layout=layout,
+                )
+        return self._ready
+
+
+@dataclass(frozen=True, slots=True)
+class _SetdefaultCall:
+    call: ast.Call
+    key: ast.expr
+    anchor: ast.AST
+    factory_kind: _FactoryKind
+
+
+@dataclass(frozen=True, slots=True)
+class _CounterUpdate:
+    assign: ast.Assign
+    target: ast.Subscript
+    step: ast.expr
+    factory_name: str
 
 
 @final
@@ -60,12 +144,13 @@ class PreferDefaultdict(Rule):
             "accumulators. Preserve ordering, missing-key behavior and the concrete type at any returned boundary."
         ),
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Checks fresh function-local empty dict literals whose stable binding is used for loop-local grouping or counting and read-only items/keys/values or native len/dict calls.",
             "Chained setdefault(key, []).append(value) is an error. Split list-bucket updates, setdefault(key, set()) / setdefault(key, {}) grouping, and counts[k] = counts.get(k, 0) + step frequency accumulation are warnings. Extra bucket reads, including in nested scopes, and rebinding abstain.",
             "Returned dictionaries, indexing, get/membership probes, aliases, captures, rebinding and opaque escapes abstain because defaultdict/Counter can change missing-key and concrete-type behavior. Nonempty defaults, custom mappings, grouping outside loops and loop else suites remain allowed.",
-            "One finding is emitted per local accumulator. Cardinality and repeated-key frequency are not inferred; this is an organization grouping policy rather than a guaranteed speedup. Tests remain in scope; generated or malformed sources are excluded. No automatic rewrite changes mapping behavior.",
+            "One finding is emitted per local accumulator. Cardinality and repeated-key frequency are not inferred; this is an organization grouping policy rather than a guaranteed speedup. Tests remain in scope; generated or malformed sources are excluded.",
+            "Safe autofix rewrites grouping accumulators to defaultdict(list|set|dict) and counting accumulators to defaultdict(int|float) with += only when collections.defaultdict is already bound at module runtime scope (outside TYPE_CHECKING) and unshadowed, the target factory builtin is unshadowed without builtin-namespace mutations or frame/locals/vars inspection, all updates on the accumulator share one factory or numeric kind, counter keys are bare names with dict.get(key, 0) on the left of +, and no comments appear inside any rewritten span.",
         ),
         examples={
             "list-grouping": RuleExample(
@@ -75,6 +160,7 @@ class PreferDefaultdict(Rule):
                 focus_path="app/group.py",
                 expected_count=1,
                 public=True,
+                fixed_files={"app/group.py": _GOOD},
             ),
             "declared-list-factory": RuleExample(
                 title="The accumulator declares one list factory",
@@ -137,10 +223,11 @@ class PreferDefaultdict(Rule):
             return []
         findings: list[Diagnostic] = []
         reported: set[ast.AST] = set()
+        autofix_session = _AutofixSession(context, facts)
         if "setdefault" in context.symbol_source:
-            self._collect_setdefault_findings(context, facts, findings, reported)
+            self._collect_setdefault_findings(context, facts, findings, reported, autofix_session)
         if "get" in context.symbol_source:
-            self._collect_counter_findings(context, facts, findings, reported)
+            self._collect_counter_findings(context, facts, findings, reported, autofix_session)
         return sorted(findings, key=lambda item: (item.line, item.col))
 
     def _collect_setdefault_findings(
@@ -149,6 +236,7 @@ class PreferDefaultdict(Rule):
         facts: AnnotationOrigins,
         findings: list[Diagnostic],
         reported: set[ast.AST],
+        autofix_session: _AutofixSession,
     ) -> None:
         for call in context.nodes(ast.Call):
             match call.func:
@@ -164,6 +252,16 @@ class PreferDefaultdict(Rule):
                 continue
             reported.add(binding)
             if not context.suppressions.is_suppressed(anchor.lineno, self.code):
+                fixes = (
+                    _build_grouping_fix(
+                        binding,
+                        facts.provenance.binding_reads(receiver.id, binding),
+                        autofix_session.ready(),
+                        self.code,
+                    )
+                    if isinstance(binding, ast.Name)
+                    else ()
+                )
                 findings.append(
                     Diagnostic(
                         context.path,
@@ -172,6 +270,7 @@ class PreferDefaultdict(Rule):
                         self.code,
                         _grouping_message(factory_kind),
                         severity=Severity.ERROR if is_blocking else Severity.WARNING,
+                        fixes=fixes,
                     )
                 )
 
@@ -181,6 +280,7 @@ class PreferDefaultdict(Rule):
         facts: AnnotationOrigins,
         findings: list[Diagnostic],
         reported: set[ast.AST],
+        autofix_session: _AutofixSession,
     ) -> None:
         for assignment in context.nodes(ast.Assign):
             if (counter_match := _counter_update(assignment, context)) is None:
@@ -191,6 +291,16 @@ class PreferDefaultdict(Rule):
                 continue
             reported.add(binding)
             if not context.suppressions.is_suppressed(assignment.lineno, self.code):
+                fixes = (
+                    _build_counter_fix(
+                        binding,
+                        facts.provenance.binding_reads(receiver.id, binding),
+                        autofix_session.ready(),
+                        self.code,
+                    )
+                    if isinstance(binding, ast.Name)
+                    else ()
+                )
                 findings.append(
                     Diagnostic(
                         context.path,
@@ -199,6 +309,7 @@ class PreferDefaultdict(Rule):
                         self.code,
                         _counter_message(counter_kind),
                         severity=Severity.WARNING,
+                        fixes=fixes,
                     )
                 )
 
@@ -477,3 +588,438 @@ def _readonly_dict_call_read(read: ast.Name, parent: ast.AST | None, facts: Anno
         and not parent.keywords
         and any(facts.builtin(parent.func, name, parent) for name in ("dict", "len"))
     )
+
+
+def _file_allows_autofix(context: PythonFileContext, facts: AnnotationOrigins) -> bool:
+    from sarj_python_lint._autofix_docs import frame_metadata_observed  # ruff: ignore[import-outside-top-level] -- avoid rules/__init__ circular import.
+
+    provenance = facts.provenance
+    return (
+        provenance.builtin_namespace_untouched
+        and not context.has_wildcard_import
+        and not provenance.wildcard
+        and not context.dynamic_namespace
+        and not provenance.mock_namespace_patching
+        and not frame_metadata_observed(context)
+        and not _uses_locals_or_vars(context)
+    )
+
+
+def _uses_locals_or_vars(context: PythonFileContext) -> bool:
+    return any(node.id in _LOCALS_OR_VARS for node in context.nodes(ast.Name))
+
+
+def _build_grouping_fix(
+    binding: ast.Name, reads: Sequence[ast.Name], state: _AutofixReady | None, code: str
+) -> tuple[Fix, ...]:
+    if (
+        state is None
+        or not (calls := _collect_safe_setdefault_calls(reads, state.facts, code))
+        or len(factory_kinds := {item.factory_kind for item in calls}) != 1
+    ):
+        return ()
+    factory_name = next(iter(factory_kinds)).value
+    if (decl_fix := _build_declaration_fix(binding, factory_name, state, code)) is None:
+        return ()
+    edits: list[TextEdit] = [decl_fix.edit]
+    for item in calls:
+        if (key_text := _node_segment(item.key, state.layout)) is None or (
+            edit := _replace_node_checked(item.call, f"{binding.id}[{key_text}]", state.layout)
+        ) is None:
+            return ()
+        edits.append(edit)
+    return (Fix(f"Use {decl_fix.expression}({factory_name})", AutofixPolicy.SAFE, state.source_hash, tuple(edits)),)
+
+
+def _build_counter_fix(
+    binding: ast.Name, reads: Sequence[ast.Name], state: _AutofixReady | None, code: str
+) -> tuple[Fix, ...]:
+    if (
+        state is None
+        or not isinstance(scope := state.facts.provenance.scope(binding), ast.FunctionDef | ast.AsyncFunctionDef)
+        or not (updates := _collect_safe_counter_updates(binding, reads, scope, state.context, code))
+        or len(factory_names := {item.factory_name for item in updates}) != 1
+    ):
+        return ()
+    factory_name = next(iter(factory_names))
+    if (decl_fix := _build_declaration_fix(binding, factory_name, state, code)) is None:
+        return ()
+    edits: list[TextEdit] = [decl_fix.edit]
+    for item in updates:
+        target_text = _node_segment(item.target, state.layout)
+        step_text = _node_segment(item.step, state.layout)
+        if target_text is None or step_text is None:
+            return ()
+        rhs = _format_augassign_rhs(item.step, step_text)
+        if (edit := _replace_node_checked(item.assign, f"{target_text} += {rhs}", state.layout)) is None:
+            return ()
+        edits.append(edit)
+    return (Fix(f"Use {decl_fix.expression}({factory_name})", AutofixPolicy.SAFE, state.source_hash, tuple(edits)),)
+
+
+def _build_declaration_fix(
+    binding: ast.Name, factory_name: str, state: _AutofixReady, code: str
+) -> _DeclarationFix | None:
+    if (
+        (declaration := _safe_empty_dict_declaration(binding, state, code)) is None
+        or declaration.value is None
+        or not _factory_builtin_unshadowed(factory_name, declaration, state.facts)
+        or (defaultdict_expr := _bound_defaultdict_expression(declaration, state.context)) is None
+        or (edit := _replace_node_checked(declaration.value, f"{defaultdict_expr}({factory_name})", state.layout))
+        is None
+    ):
+        return None
+    return _DeclarationFix(expression=defaultdict_expr, edit=edit)
+
+
+def _safe_empty_dict_declaration(
+    binding: ast.Name, state: _AutofixReady, code: str
+) -> ast.Assign | ast.AnnAssign | None:
+    if binding.id in state.facts.provenance.external_bindings:
+        return None
+    match state.context.parents.get(binding):
+        case (
+            ast.Assign(targets=[_], value=ast.Dict(keys=[])) | ast.AnnAssign(value=ast.Dict(keys=[]))
+        ) as declaration if not state.context.suppressions.is_suppressed(declaration.lineno, code):
+            return declaration
+        case _:
+            return None
+
+
+def _collect_safe_setdefault_calls(
+    reads: Sequence[ast.Name], facts: AnnotationOrigins, code: str
+) -> tuple[_SetdefaultCall, ...]:
+    context = facts.context
+    calls: list[_SetdefaultCall] = []
+    for read in reads:
+        parent = context.parents.get(read)
+        if not (isinstance(parent, ast.Attribute) and parent.attr == "setdefault"):
+            continue
+        call = context.parents.get(parent)
+        if (
+            not isinstance(call, ast.Call)
+            or call.func is not parent
+            or len(call.args) != _SETDEFAULT_ARG_COUNT
+            or call.keywords
+            or (matched := _grouping_match(call, facts)) is None
+        ):
+            return ()
+        anchor, factory_kind, _is_blocking = matched
+        key = call.args[0]
+        if (
+            isinstance(key, _UNSAFE_KEY_NODES)
+            or context.suppressions.is_suppressed(call.lineno, code)
+            or context.suppressions.is_suppressed(anchor.lineno, code)
+        ):
+            return ()
+        calls.append(_SetdefaultCall(call=call, key=key, anchor=anchor, factory_kind=factory_kind))
+    return tuple(calls)
+
+
+def _collect_safe_counter_updates(
+    binding: ast.Name,
+    reads: Sequence[ast.Name],
+    scope: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    code: str,
+) -> tuple[_CounterUpdate, ...]:
+    assignments: dict[int, ast.Assign] = {}
+    get_assignments: set[int] = set()
+    for read in reads:
+        if not _record_counter_read(read, context, assignments, get_assignments):
+            return ()
+    if not assignments or not get_assignments.issubset(assignments):
+        return ()
+    updates: list[_CounterUpdate] = []
+    for assign in assignments.values():
+        if (update := _safe_counter_update(assign, binding.id, scope, context, code)) is None:
+            return ()
+        updates.append(update)
+    return tuple(updates)
+
+
+def _record_counter_read(
+    read: ast.Name,
+    context: PythonFileContext,
+    assignments: dict[int, ast.Assign],
+    get_assignments: set[int],
+) -> bool:
+    match context.parents.get(read):
+        case ast.Subscript(value=value, ctx=ast.Store()) as subscript if value is read:
+            assign = context.parents.get(subscript)
+            if not isinstance(assign, ast.Assign):
+                return False
+            assignments[id(assign)] = assign
+        case ast.Attribute(attr="get") as attr:
+            if (assign := _enclosing_get_assignment(attr, context.parents)) is None:
+                return False
+            get_assignments.add(id(assign))
+        case _:
+            pass
+    return True
+
+
+def _enclosing_get_assignment(attr: ast.Attribute, parents: Mapping[ast.AST, ast.AST]) -> ast.Assign | None:
+    call = parents.get(attr)
+    binop = parents.get(call) if isinstance(call, ast.Call) else None
+    assign = parents.get(binop) if isinstance(binop, ast.BinOp) else None
+    return assign if isinstance(assign, ast.Assign) else None
+
+
+def _safe_counter_update(
+    assign: ast.Assign,
+    receiver_name: str,
+    scope: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    code: str,
+) -> _CounterUpdate | None:
+    match assign:
+        case ast.Assign(
+            targets=[ast.Subscript(value=ast.Name(id=name), slice=ast.Name() as key) as target],
+            value=ast.BinOp(left=left, op=ast.Add(), right=step),
+        ) if name == receiver_name and not context.suppressions.is_suppressed(assign.lineno, code):
+            pass
+        case _:
+            return None
+    if (
+        (zero := _matching_zero_get(left, receiver_name, key)) is None
+        or any(isinstance(node, _UNSAFE_STEP_NODES) for node in ast.walk(step))
+        or (not isinstance(step, ast.Constant) and _inside_try_in_function(assign, scope, context.parents))
+    ):
+        return None
+    factory_name = "float" if type(zero) is float else "int"
+    return _CounterUpdate(assign=assign, target=target, step=step, factory_name=factory_name)
+
+
+def _inside_try_in_function(
+    node: ast.AST,
+    scope: ast.FunctionDef | ast.AsyncFunctionDef,
+    parents: Mapping[ast.AST, ast.AST],
+) -> bool:
+    child = node
+    parent = parents.get(child)
+    while parent is not None and parent is not scope:
+        if isinstance(parent, ast.Try | ast.TryStar) and child in parent.body:
+            return True
+        child = parent
+        parent = parents.get(child)
+    return False
+
+
+def _factory_builtin_unshadowed(factory_name: str, at: ast.AST, facts: AnnotationOrigins) -> bool:
+    return facts.builtin(ast.Name(id=factory_name, ctx=ast.Load()), factory_name, at)
+
+
+def _bound_defaultdict_expression(usage_node: ast.AST, context: PythonFileContext) -> str | None:
+    tree = context.tree
+    if tree is None:
+        return None
+    usage_line = usage_node.lineno if isinstance(usage_node, ast.stmt | ast.expr) else 0
+    return _direct_defaultdict_binding(tree, usage_node, usage_line, context) or _collections_module_binding(
+        tree, usage_node, usage_line, context
+    )
+
+
+def _direct_defaultdict_binding(
+    tree: ast.Module, usage_node: ast.AST, usage_line: int, context: PythonFileContext
+) -> str | None:
+    for statement in tree.body:
+        if (
+            not isinstance(statement, ast.ImportFrom)
+            or statement.module != "collections"
+            or statement.level != 0
+            or (statement.end_lineno or statement.lineno) >= usage_line
+        ):
+            continue
+        for alias in statement.names:
+            local_name = alias.asname or alias.name
+            if alias.name == "defaultdict" and _collections_binding_is_stable(
+                local_name,
+                tree=tree,
+                usage_node=usage_node,
+                context=context,
+                is_module=False,
+                expected_asname=alias.asname,
+            ):
+                return local_name
+    return None
+
+
+def _collections_module_binding(
+    tree: ast.Module, usage_node: ast.AST, usage_line: int, context: PythonFileContext
+) -> str | None:
+    for statement in tree.body:
+        if not isinstance(statement, ast.Import) or (statement.end_lineno or statement.lineno) >= usage_line:
+            continue
+        for alias in statement.names:
+            root = alias.asname or "collections"
+            if alias.name == "collections" and _collections_binding_is_stable(
+                root,
+                tree=tree,
+                usage_node=usage_node,
+                context=context,
+                is_module=True,
+                expected_asname=alias.asname,
+            ):
+                return f"{root}.defaultdict"
+    return None
+
+
+def _collections_binding_is_stable(
+    root: str,
+    *,
+    tree: ast.Module,
+    usage_node: ast.AST,
+    context: PythonFileContext,
+    is_module: bool,
+    expected_asname: str | None,
+) -> bool:
+    if root in context.static_resource_provenance.mutated or root in context.binding_inventory.external_bindings:
+        return False
+    module_bindings = context.binding_inventory.bindings.get(tree, {}).get(root, ())
+    return (
+        bool(module_bindings)
+        and all(
+            _matches_collections_binding(
+                binding, root=root, is_module=is_module, expected_asname=expected_asname, context=context
+            )
+            for binding in module_bindings
+        )
+        and _unshadowed_in_enclosing_scopes(root, tree, usage_node, context)
+    )
+
+
+def _matches_collections_binding(
+    binding: ast.AST,
+    *,
+    root: str,
+    is_module: bool,
+    expected_asname: str | None,
+    context: PythonFileContext,
+) -> bool:
+    if not isinstance(binding, ast.alias):
+        return False
+    parent = context.parents.get(binding)
+    if is_module:
+        return isinstance(parent, ast.Import) and (
+            binding.name.partition(".")[0] == root
+            if expected_asname is None and binding.asname is None
+            else binding.name == "collections" and binding.asname == expected_asname
+        )
+    return (
+        isinstance(parent, ast.ImportFrom)
+        and parent.module == "collections"
+        and parent.level == 0
+        and binding.name == "defaultdict"
+        and binding.asname == expected_asname
+    )
+
+
+def _unshadowed_in_enclosing_scopes(
+    root: str, tree: ast.Module, usage_node: ast.AST, context: PythonFileContext
+) -> bool:
+    if type_parameter_shadow(root, usage_node, context):
+        return False
+    bindings = context.binding_inventory.bindings
+    scope = context.binding_inventory.scope(usage_node)
+    while scope is not None and scope is not tree:
+        if root in bindings.get(scope, {}):
+            return False
+        scope = context.binding_inventory.scope(scope)
+    return scope is tree
+
+
+def _build_source_layout(source: str) -> _SourceLayout | None:
+    stripped = source.removeprefix("\ufeff")
+    lines = tuple(StringIO(stripped, newline="").readlines())
+    line_starts = [0]
+    for line in lines:
+        line_starts.append(line_starts[-1] + len(line))
+    try:
+        tokens = list(tokenize.generate_tokens(StringIO(stripped, newline="").readline))
+    except tokenize.TokenError, IndentationError:
+        return None
+    comments: list[int] = []
+    for token in tokens:
+        if token.type != tokenize.COMMENT:
+            continue
+        line_number, char_col = token.start
+        if line_number < 1 or line_number > len(lines):
+            return None
+        comments.append(line_starts[line_number - 1] + char_col)
+    return _SourceLayout(
+        stripped=stripped,
+        lines=lines,
+        line_starts=tuple(line_starts),
+        comment_offsets=tuple(comments),
+    )
+
+
+def _node_offsets(node: ast.expr | ast.stmt, layout: _SourceLayout) -> _SpanOffsets | None:
+    end_lineno = node.end_lineno
+    end_col_offset = node.end_col_offset
+    if end_lineno is None or end_col_offset is None or node.lineno < 1 or end_lineno > len(layout.lines):
+        return None
+    start_line_bytes = layout.lines[node.lineno - 1].encode("utf-8")
+    end_line_bytes = layout.lines[end_lineno - 1].encode("utf-8")
+    if (
+        node.col_offset < 0
+        or end_col_offset < 0
+        or node.col_offset > len(start_line_bytes)
+        or end_col_offset > len(end_line_bytes)
+    ):
+        return None
+    try:
+        start_col = len(start_line_bytes[: node.col_offset].decode("utf-8"))
+        end_col = len(end_line_bytes[:end_col_offset].decode("utf-8"))
+    except UnicodeDecodeError:
+        return None
+    start = layout.line_starts[node.lineno - 1] + start_col
+    end = layout.line_starts[end_lineno - 1] + end_col
+    return _SpanOffsets(start=start, end=end) if end >= start else None
+
+
+def _node_segment(node: ast.expr | ast.stmt, layout: _SourceLayout) -> str | None:
+    offsets = _node_offsets(node, layout)
+    return None if offsets is None else layout.stripped[offsets.start : offsets.end]
+
+
+def _replace_node_checked(node: ast.expr | ast.stmt, replacement: str, layout: _SourceLayout) -> TextEdit | None:
+    end_lineno = node.end_lineno
+    end_col_offset = node.end_col_offset
+    offsets = _node_offsets(node, layout)
+    if (
+        end_lineno is None
+        or end_col_offset is None
+        or offsets is None
+        or any(offsets.start <= comment_offset < offsets.end for comment_offset in layout.comment_offsets)
+        or _adjacent_to_identifier(offsets, layout.stripped)
+    ):
+        return None
+    return TextEdit(node.lineno, node.col_offset + 1, end_lineno, end_col_offset + 1, replacement)
+
+
+def _adjacent_to_identifier(offsets: _SpanOffsets, stripped: str) -> bool:
+    if offsets.start > 0:
+        before = stripped[offsets.start - 1]
+        if before.isalnum() or before == "_":
+            return True
+    if offsets.end < len(stripped):
+        after = stripped[offsets.end]
+        if after.isalnum() or after == "_":
+            return True
+    return False
+
+
+def _format_augassign_rhs(step: ast.expr, step_text: str) -> str:
+    if "\n" not in step_text and "\r" not in step_text:
+        return step_text
+    try:
+        parsed = ast.parse(f"_ += {step_text}")
+    except SyntaxError:
+        return f"({step_text})"
+    match parsed.body:
+        case [ast.AugAssign(value=parsed_value)] if ast.dump(parsed_value) == ast.dump(step):
+            return step_text
+        case _:
+            return f"({step_text})"
