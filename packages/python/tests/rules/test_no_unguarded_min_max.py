@@ -131,7 +131,7 @@ def test_flags_unguarded_min_max(source: str, expected_snippet: str) -> None:
     [finding] = _check(source)
 
     assert finding.code == "SARJ719"
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert expected_snippet in finding.message
 
 
@@ -265,3 +265,43 @@ def test_skips_tests_generated_malformed_and_suppressed(tmp_path: Path) -> None:
     target = tmp_path / "metrics.py"
     target.write_text("def f(xs):\n    return min(xs)  # sarj-noqa: SARJ719\n", encoding="utf-8")
     assert analyze(["no-unguarded-min-max"], [target], root=tmp_path) == []
+
+
+def test_exempts_imported_nonempty_enum_and_constant_only(tmp_path: Path) -> None:
+    pkg = tmp_path / "app"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    defs = pkg / "defs.py"
+    defs.write_text(
+        (
+            "from enum import Enum\n"
+            "class Priority(Enum):\n"
+            "    LOW = 1\n"
+            "    HIGH = 2\n"
+            "class EmptyEnum(Enum):\n"
+            "    pass\n"
+            "WEIGHTS: dict[str, int] = {'a': 1, 'b': 2}\n"
+            "EMPTY_WEIGHTS: dict[str, int] = {}\n"
+        ),
+        encoding="utf-8",
+    )
+    caller = pkg / "caller.py"
+    caller.write_text(
+        (
+            "from app.defs import EMPTY_WEIGHTS, EmptyEnum, Priority, WEIGHTS\n"
+            "def ok_enum() -> Priority:\n"
+            "    return max(Priority, key=lambda p: p.value)\n"
+            "def ok_const() -> int:\n"
+            "    return max(WEIGHTS.values())\n"
+            "def bad_enum() -> EmptyEnum:\n"
+            "    return max(EmptyEnum, key=lambda p: p.value)\n"
+            "def bad_const() -> int:\n"
+            "    return max(EMPTY_WEIGHTS.values())\n"
+        ),
+        encoding="utf-8",
+    )
+    findings = analyze(["no-unguarded-min-max"], [defs, caller], root=tmp_path)
+    assert [(finding.line, finding.severity) for finding in findings] == [
+        (7, Severity.ERROR),
+        (9, Severity.ERROR),
+    ]

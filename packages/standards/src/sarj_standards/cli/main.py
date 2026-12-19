@@ -1842,16 +1842,18 @@ def _rule_evaluation_summary(report: object, selectors: Sequence[RuleSelector]) 
         if rule_id in source_counts:
             source_counts[rule_id] += 1
     lines = ["calibration summary:"]
-    for selector in sorted(set(selectors)):
+    ordered_selectors = sorted(set(selectors))
+    for selector in ordered_selectors:
         count = counts[selector.engine.value][selector.native_rule_id]
         noun = "finding" if count == 1 else "findings"
         lines.append(f"  {selector}: {count} {noun}")
-    lines.extend(
-        (
-            "next: review these findings for false positives; stage an approved rule with:",
-            f"  code-standards maintain rules stage-warning {min(selectors)}",
+    if ordered_selectors:
+        lines.extend(
+            (
+                "next: review these findings for false positives; stage an approved rule with:",
+                f"  code-standards maintain rules stage-warning {ordered_selectors[0]}",
+            )
         )
-    )
     return "\n".join(lines)
 
 

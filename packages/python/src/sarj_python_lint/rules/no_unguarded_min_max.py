@@ -6,7 +6,7 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -37,11 +37,11 @@ def earliest_active_deadline(tasks: list[dict[str, int]]) -> int | None:
 
 
 @final
-class NoUnguardedMinMax(Rule):
+class NoUnguardedMinMax(ProjectRule):
     id = "no-unguarded-min-max"
     code = "SARJ719"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Provide a default or prove non-emptiness before calling single-iterable min() or max().",
         rationale=(
             "Calling `min(iterable)` or `max(iterable)` without `default=` raises `ValueError` whenever the "
@@ -146,7 +146,7 @@ def _check_min_max_call(call: ast.Call, context: PythonFileContext, code: str) -
         line=call.lineno,
         col=call.col_offset + 1,
         code=code,
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
         message=message,
     )
 

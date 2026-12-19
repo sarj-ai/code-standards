@@ -335,9 +335,11 @@ def _status_candidates(
             return
         if accepted is None:
             continue
-        for factor in _dependent_factors(accepted, ordered):
-            column = min((flags[name] for name in factor), key=column_offset)
-            candidates.append((column, factor))
+        candidates.extend(
+            (column, factor)
+            for factor in _dependent_factors(accepted, ordered)
+            if (column := min((flags[name] for name in factor), key=column_offset, default=None)) is not None
+        )
     yield from sorted(candidates, key=lambda candidate: column_offset(candidate[0]))
 
 

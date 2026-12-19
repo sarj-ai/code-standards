@@ -382,7 +382,9 @@ def _oxlint_argv(
 
 
 def command_files(command: Command) -> frozenset[Path]:
-    boundary = max(index for index, value in enumerate(command.argv) if value == "--")
+    boundary = max((index for index, value in enumerate(command.argv) if value == "--"), default=None)
+    if boundary is None:
+        return frozenset()
     return frozenset((command.cwd / value).resolve() for value in command.argv[boundary + 1 :])
 
 
