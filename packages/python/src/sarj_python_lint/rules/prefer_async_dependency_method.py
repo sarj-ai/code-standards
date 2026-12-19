@@ -51,7 +51,7 @@ class PreferAsyncDependencyMethod(Rule):
     id = "prefer-async-dependency-method"
     code = "SARJ764"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Declare a FastAPI dependency method async when it does no blocking work.",
         rationale=(
             "FastAPI runs every synchronous dependency in its worker thread pool, so a plain `def` gate that only reads "
