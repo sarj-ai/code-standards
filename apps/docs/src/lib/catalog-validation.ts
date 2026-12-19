@@ -10,7 +10,7 @@ export const ExampleSchema = z.object({
   title: TextSchema,
   outcome: z.enum(["accept", "reject"]),
   focusPath: TextSchema,
-  expectedCount: z.number().int().nonnegative(),
+  expectedCount: z.int().nonnegative(),
   files: z.array(FileSchema).min(1),
   fixedFiles: z.array(FileSchema),
 });
