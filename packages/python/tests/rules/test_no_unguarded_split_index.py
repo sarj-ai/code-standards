@@ -100,7 +100,7 @@ def test_flags_unguarded_split_index(source: str, expected_snippet: str) -> None
     [finding] = _check(source)
 
     assert finding.code == "SARJ718"
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert expected_snippet in finding.message
 
 

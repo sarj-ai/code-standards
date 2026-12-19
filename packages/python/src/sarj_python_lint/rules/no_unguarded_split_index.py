@@ -100,7 +100,7 @@ class NoUnguardedSplitIndex(Rule):
     id = "no-unguarded-split-index"
     code = "SARJ718"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Guard split(), rsplit(), and splitlines() indexing or use partition() and rpartition().",
         rationale=(
             "Indexing `s.split(...)[1]` without proving the delimiter is present raises `IndexError` on malformed "
@@ -220,7 +220,7 @@ def _check_subscript(node: ast.Subscript, context: PythonFileContext, code: str)
         line=node.lineno,
         col=node.col_offset + 1,
         code=code,
-        severity=Severity.WARNING,
+        severity=Severity.ERROR,
         message=_format_message(
             kind=kind,
             method=method,
