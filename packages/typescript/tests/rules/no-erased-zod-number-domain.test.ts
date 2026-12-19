@@ -84,5 +84,10 @@ ruleTester({ cwd: root }).run("no-erased-zod-number-domain", rule, {
       code: `${head}const InvoiceSchema = z.object({ invoiceId: z.string(), minorAmount: z.int(), currency: z.string() });\n`,
       errors: [{ messageId: "erasedDomain", data: { field: "minorAmount", missing: "lower bound and upper bound", schema: "zInvoice" } }],
     },
+    {
+      filename: at,
+      code: `${head}const FloatLineSchema = z.object({ lineId: z.string(), seatCount: z.float32(), label: z.string() });\n`,
+      errors: [{ messageId: "erasedDomain", data: { field: "seatCount", missing: "integer and lower bound", schema: "zLineSummary" } }],
+    },
   ],
 });

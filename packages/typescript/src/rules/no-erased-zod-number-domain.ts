@@ -28,7 +28,7 @@ const EXPORT_CONST_SPLIT = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|'(?:\\[\s\S]|[^'\\\r\n
 const MAX_FILE_BYTES = 8_388_608;
 const MIN_KEYS = 3;
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
-const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "int", "int32", "uint32", "coerce.number"]);
+const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "int", "int32", "uint32", "float32", "float64", "coerce.number"]);
 const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"]);
 const LOWER: ReadonlySet<string> = new Set(["gte", "gt", "min", "positive", "nonnegative"]);
 const UPPER: ReadonlySet<string> = new Set(["lte", "lt", "max", "negative", "nonpositive"]);
@@ -364,7 +364,7 @@ export default defineRule({
         index = null;
         const file = { filename: context.filename, cwd: context.cwd };
         const text = context.sourceCode.text;
-        if ((!text.includes("number") && !text.includes("int")) ||
+        if ((!text.includes("number") && !text.includes("int") && !text.includes("float")) ||
           relative(context.cwd, context.filename).startsWith("..") || isTestFile(file) ||
           isGeneratedFile(file, text) || !ZOD_IMPORT.test(text)) return false;
         return undefined;

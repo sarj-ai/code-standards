@@ -14,7 +14,11 @@ const NAME = "prefer-zod-discriminated-union";
 const SUMMARY = "Declare shared literal discriminators on Zod object unions.";
 const MAX_DEPTH = 8;
 /** Zod 4 methods that keep an object's shape visible to `z.discriminatedUnion`. */
-const SHAPE_PRESERVING: ReadonlySet<string> = new Set(["transform", "refine", "superRefine", "check", "describe", "meta"]);
+const SHAPE_PRESERVING: ReadonlySet<string> = new Set([
+  "transform", "refine", "superRefine", "check", "describe", "meta", "readonly", "strict", "passthrough", "strip",
+]);
+const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
+const TAG_WRAPPERS: ReadonlySet<string> = new Set(["describe", "meta", "readonly"]);
 
 type Tag = string | number | boolean;
 
@@ -85,12 +89,30 @@ function objectFields(node: Node, scope: Scope, depth = 0): Fields | undefined {
     const located = scope.resolve(value);
     return located === undefined ? undefined : objectFields(located.node, located.scope, depth + 1);
   }
-  if (value.type !== "CallExpression" || value.arguments.length === 0 || value.optional) return undefined;
+  if (value.type !== "CallExpression" || value.optional) return undefined;
   const callee = unwrapExpression(value.callee);
-  if (callee.type === "MemberExpression" && !callee.optional && SHAPE_PRESERVING.has(getPropertyName(callee) ?? "") && !scope.isZod(callee.object))
-    return objectFields(callee.object, scope, depth + 1);
-  if (!["object", "strictObject", "looseObject"].includes(zodFactory(value, scope) ?? "")) return undefined;
-  const argument = value.arguments[0];
+  if (callee.type === "MemberExpression" && !callee.optional && !scope.isZod(callee.object)) {
+    const method = getPropertyName(callee);
+    if (method !== null && SHAPE_PRESERVING.has(method)) return objectFields(callee.object, scope, depth + 1);
+    if (method !== null && EXTENSION_METHODS.has(method)) return extendedObjectFields(callee.object, value.arguments[0], scope, depth + 1);
+  }
+  if (value.arguments.length === 0 || !["object", "strictObject", "looseObject"].includes(zodFactory(value, scope) ?? "")) return undefined;
+  return shapeFields(value.arguments[0], scope);
+}
+
+function extendedObjectFields(
+  receiver: Node,
+  extensionArg: Node | undefined,
+  scope: Scope,
+  depth: number,
+): Fields | undefined {
+  const baseFields = objectFields(receiver, scope, depth);
+  const extraFields = shapeFields(extensionArg, scope);
+  if (baseFields === undefined || extraFields === undefined) return undefined;
+  return new Map([...baseFields, ...extraFields]);
+}
+
+function shapeFields(argument: Node | undefined, scope: Scope): Fields | undefined {
   const shape = argument === undefined ? null : unwrapExpression(argument);
   if (shape?.type !== "ObjectExpression" || shape.properties.length === 0) return undefined;
   const fields = new Map<string, Located>();
@@ -104,7 +126,7 @@ function objectFields(node: Node, scope: Scope, depth = 0): Fields | undefined {
 }
 
 function tagValues(field: Located | undefined): readonly Tag[] | undefined {
-  const node = field === undefined ? undefined : unwrapExpression(field.node);
+  const node = field === undefined ? undefined : unwrapTagWrappers(field.node, field.scope);
   if (node?.type !== "CallExpression" || node.arguments.length !== 1 || field === undefined) return undefined;
   const factory = zodFactory(node, field.scope);
   const input = node.arguments[0];
@@ -119,6 +141,18 @@ function tagValues(field: Located | undefined): readonly Tag[] | undefined {
     tags.push(tag);
   }
   return tags.length > 0 ? tags : undefined;
+}
+
+function unwrapTagWrappers(node: Node, scope: Scope): Node {
+  let current = unwrapExpression(node);
+  while (current.type === "CallExpression" && !current.optional) {
+    const callee = unwrapExpression(current.callee);
+    if (callee.type !== "MemberExpression" || callee.optional || scope.isZod(callee.object)) break;
+    const method = getPropertyName(callee);
+    if (method === null || !TAG_WRAPPERS.has(method)) break;
+    current = unwrapExpression(callee.object);
+  }
+  return current;
 }
 
 function staticTag(node: Node): Tag | undefined {

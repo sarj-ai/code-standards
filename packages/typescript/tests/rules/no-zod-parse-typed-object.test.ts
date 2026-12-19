@@ -69,6 +69,7 @@ TESTER.run("no-zod-parse-typed-object", rule, typed({
     { name: "use server after an import is not a directive", code: ROW + '"use server"; declare const row: { id: string }; const value = RowSchema.parse(row);', output: null, errors: [ERROR] },
     { name: "use client modules are not Server Action boundaries", code: '"use client";\n' + KNOWN + 'const value = RowSchema.parse(row);', output: null, errors: [ERROR] },
     { name: "one diagnostic per parse", code: KNOWN + 'const first = RowSchema.parse(row); const second = RowSchema.safeParse(row);', output: null, errors: [ERROR, ERROR] },
+    { name: "spa alias on known typed object", code: KNOWN + 'const value = await RowSchema.spa(row);', output: null, errors: [ERROR] },
   ],
 }));
 
