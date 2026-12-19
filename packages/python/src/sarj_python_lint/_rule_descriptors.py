@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-vendor-exception-without-client"),
+        module="sarj_python_lint.rules.no_vendor_exception_without_client",
+        class_name="NoVendorExceptionWithoutClient",
+        code="SARJ757",
+        description="Do not import vendor SDK exceptions in modules that do not own the vendor client.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-async-dependency-method"),
         module="sarj_python_lint.rules.prefer_async_dependency_method",
         class_name="PreferAsyncDependencyMethod",

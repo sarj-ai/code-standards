@@ -6430,6 +6430,14 @@
       "state": "pending",
       "evidence": "Flags next/dynamic(...) calls inside functions, hooks, or React components where each call recreates a fresh lazy component identity and remounts the subtree. Closes the Next.js blind spot left by @eslint-react/no-nested-lazy-component-declarations (which covers React.lazy only). Calibrated against sarj-ai/platform apps/web/src (2,905 files): 0 findings (0 FP).",
       "outcome": "Introduce at WARNING without autofix; promote to ERROR after calibration."
+    },
+    {
+      "task": "rule-audit/python/no-vendor-exception-without-client",
+      "family": "python",
+      "ruleId": "no-vendor-exception-without-client",
+      "state": "pending",
+      "evidence": "Seeded from consumer port-boundary fixes where domain services caught vendor SDK exceptions without importing the vendor client. Consumer head: 18 findings across about 3,893 Python modules, 18 true positives and 0 false positives after exempting top-level framework exception-handler registrations and adapter modules that import the vendor client.",
+      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     }
   ]
 }

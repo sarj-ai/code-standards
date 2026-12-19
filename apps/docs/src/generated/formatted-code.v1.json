@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "aee491e2b15b8a82c3d8ef30567a08a9f9172914828686411a8b3a87a3eb10fe",
+  "catalogSha256": "63833c5abd71187e92d7fa7ca20b09aff6594ac538805d9d2d596a79fab8967b",
   "cliSha256": "f0e8dd5b4cb706303a8aa629fec5ef05a9255a1d635604e116a6e84effe5d1d6",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -30328,6 +30328,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A helper only forwards its message"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-vendor-exception-without-client": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "class ProviderError(Exception):\n    pass\n\n\nclass GeneratorService:\n    def __init__(self, provider):\n        self._provider = provider\n\n    async def run(self, prompt: str) -> str:\n        try:\n            return await self._provider.generate(prompt)\n        except ProviderError:\n            return \"\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "domain-exception",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Domain service catches a domain exception from its port"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "from google.genai import errors as genai_errors\n\n\nclass GeneratorService:\n    def __init__(self, provider):\n        self._provider = provider\n\n    async def run(self, prompt: str) -> str:\n        try:\n            return await self._provider.generate(prompt)\n        except genai_errors.APIError:\n            return \"\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "genai-error-in-service",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Domain service catches a Gemini SDK error behind a provider port"
         }
       ],
       "optionsSchemaSource": null
