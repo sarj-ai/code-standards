@@ -169,6 +169,9 @@ describe("managed CSS guidance", () => {
     ["declaration-property-value-disallowed-list", ".a { transition: all 0.2s ease; }"],
     ["declaration-property-value-disallowed-list", ".a { height: 100vh; }"],
     ["declaration-property-value-disallowed-list", ".a { min-height: calc(100vh - 32px); }"],
+    ["declaration-property-value-disallowed-list", ".a { block-size: 100vh; }"],
+    ["declaration-property-value-disallowed-list", ".a { min-block-size: 100vh; }"],
+    ["declaration-property-value-disallowed-list", ".a { transition-property: all; }"],
     [
       "declaration-block-no-shorthand-property-overrides",
       ".a { animation-duration: 2s; animation: reveal 1s; }",
