@@ -168,6 +168,7 @@ export default defineRule({
       node = unwrapExpression(node);
       if (node.type !== "CallExpression" || node.optional || node.arguments.length !== 0)
         return false;
+      if (factory(node.callee) === "int") return true;
       const member = unwrapExpression(node.callee);
       if (
         member.type !== "MemberExpression" ||

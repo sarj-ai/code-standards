@@ -89,6 +89,21 @@ RULE_TESTER.run("prefer-millisecond-control-duration-schema", rule, {
       code: 'import { object as shape, number } from "zod"; const Schema = shape({ backoff_seconds: number() });',
       errors: [ERROR],
     },
+    {
+      name: "reports Zod v4 top-level z.int() duration fields",
+      code: zod("const Schema = z.object({ retryIntervalSeconds: z.int().positive() });"),
+      errors: [ERROR],
+    },
+    {
+      name: "reports Zod v4 bounded integer factories and gte/lte refinements",
+      code: zod("const Schema = z.object({ timeout_seconds: z.uint32().gte(1).lte(300) });"),
+      errors: [ERROR],
+    },
+    {
+      name: "supports direct Zod v4 int factory imports",
+      code: 'import { object as shape, int } from "zod"; const Schema = shape({ lease_seconds: int().nonnegative() });',
+      errors: [ERROR],
+    },
   ],
 });
 

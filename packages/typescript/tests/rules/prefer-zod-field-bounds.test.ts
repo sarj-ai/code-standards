@@ -265,5 +265,15 @@ TESTER.run("prefer-zod-field-bounds", rule, {
       code: "import { z } from 'zod'; const CountSchema = z.object({ value: z.number().int() }).refine(row => row.value >= 1);",
       errors: [{ messageId: "fieldBounds" }],
     },
+    {
+      name: "Zod v4 top-level z.int() field",
+      code: "import { z } from 'zod'; const CountSchema = z.object({ value: z.int() }).refine(row => row.value >= 1);",
+      errors: [{ messageId: "fieldBounds" }],
+    },
+    {
+      name: "Zod v4 named int factory import",
+      code: "import { object, int } from 'zod'; const CountSchema = object({ value: int() }).refine(row => row.value >= 1);",
+      errors: [{ messageId: "fieldBounds" }],
+    },
   ],
 });

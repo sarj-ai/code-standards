@@ -23,7 +23,39 @@ const CONTROL_SECONDS_RE =
   /(?:^|_)(?:timeout|delay|interval|backoff|ttl|lease|heartbeat|debounce|throttle)_seconds$/i;
 const CONTROL_SECONDS_CAMEL_RE =
   /(?:timeout|delay|interval|backoff|ttl|lease|heartbeat|debounce|throttle)Seconds$/i;
-const NUMERIC_REFINEMENTS: ReadonlySet<string> = new Set(["int", "min", "max", "positive", "nonnegative", "finite", "multipleOf", "optional", "nullable", "nullish", "default", "describe", "brand", "readonly"]);
+const NUMERIC_FACTORIES: ReadonlySet<string> = new Set([
+  "number",
+  "int",
+  "int32",
+  "uint32",
+  "float32",
+  "float64",
+]);
+const NUMERIC_REFINEMENTS: ReadonlySet<string> = new Set([
+  "int",
+  "min",
+  "max",
+  "gte",
+  "gt",
+  "lte",
+  "lt",
+  "positive",
+  "nonnegative",
+  "negative",
+  "nonpositive",
+  "finite",
+  "safe",
+  "multipleOf",
+  "optional",
+  "nullable",
+  "nullish",
+  "default",
+  "prefault",
+  "describe",
+  "meta",
+  "brand",
+  "readonly",
+]);
 
 function directIdentifierKey(node: ESTree.ObjectProperty): Identifier | null {
   return !node.computed && node.key.type === "Identifier" ? node.key : null;
@@ -83,7 +115,7 @@ export default defineRule({
       const calleeReceiver = unwrapExpression(callee.object);
       if (calleeReceiver.type === "Identifier") {
         const variable = binding(calleeReceiver);
-        return method === "number" && variable !== null && zodNamespaces.has(variable);
+        return NUMERIC_FACTORIES.has(method) && variable !== null && zodNamespaces.has(variable);
       }
       return NUMERIC_REFINEMENTS.has(method) && isNumericSchema(calleeReceiver);
     }
@@ -101,7 +133,7 @@ export default defineRule({
         if (!isZodModule(node.source.value)) return;
         for (const specifier of node.specifiers) {
           const importedName = specifier.type === "ImportSpecifier" ? importSpecifierName(specifier) : null;
-          if (importedName === "number") record(numberFactories, specifier.local);
+          if (importedName !== null && NUMERIC_FACTORIES.has(importedName)) record(numberFactories, specifier.local);
           if (
             specifier.type === "ImportNamespaceSpecifier" ||
             specifier.type === "ImportDefaultSpecifier" ||
