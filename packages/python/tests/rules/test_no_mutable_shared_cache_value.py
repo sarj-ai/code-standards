@@ -157,3 +157,101 @@ def test_ignores_an_uncached_function_and_tests() -> None:
     assert _lines(source) == []
     cached = "from functools import cache\n\n@cache\ndef makefiles() -> list[str]:\n    return []\n"
     assert _lines(cached, Path("tests/test_files.py")) == []
+
+
+_TRUNKS = (
+    "{imports}\n"
+    "from pydantic import BaseModel, ConfigDict\n\n"
+    "class TrunkList(BaseModel):\n"
+    "    rules: list[str]\n\n"
+    "class SipService:\n"
+    "    def __init__(self, reader: Reader) -> None:\n"
+    "        self.reader = reader\n"
+    "        {assignment}\n\n"
+    "    async def _fetch(self, generation: int) -> {returns}:\n"
+    "        return await load()\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("imports", "assignment", "returns", "expected"),
+    [
+        (
+            "from async_lru import alru_cache",
+            "self._trunks = alru_cache(maxsize=1, ttl=15)(self._fetch)",
+            "TrunkList",
+            [10],
+        ),
+        ("from functools import cache", "self._trunks = cache(self._fetch)", "list[str]", [10]),
+        ("import async_lru", "self._trunks: Cached = async_lru.alru_cache(maxsize=1)(self._fetch)", "TrunkList", [10]),
+        (
+            "from async_lru import alru_cache",
+            "self._trunks = alru_cache(maxsize=1)(self._fetch)",
+            "Mapping[int, str]",
+            [],
+        ),
+        ("from async_lru import alru_cache", "self._trunks = alru_cache(maxsize=1)(self._fetch)", "bool", []),
+        ("from async_lru import alru_cache", "read = alru_cache(maxsize=1)(self.reader.read_many)", "TrunkList", []),
+        (
+            "from async_lru import alru_cache",
+            "self._trunks = alru_cache(maxsize=1)(self.reader.read_many)",
+            "TrunkList",
+            [],
+        ),
+        ("from async_lru import alru_cache", "self._trunks = alru_cache(maxsize=1)(self._inherited)", "TrunkList", []),
+        ("from async_lru import alru_cache", "self._trunks = alru_cache(maxsize=1)(reader._fetch)", "TrunkList", []),
+        ("from app.caching import alru_cache", "self._trunks = alru_cache(maxsize=1)(self._fetch)", "TrunkList", []),
+    ],
+    ids=[
+        "alru-call-form",
+        "bare-cache-call",
+        "module-attribute-annotated",
+        "mapping-result",
+        "immutable-result",
+        "local-external-target",
+        "external-callable",
+        "method-not-in-class",
+        "other-receiver",
+        "unrelated-homonym",
+    ],
+)
+def test_checks_a_same_class_method_wrapped_by_a_cache_call(
+    imports: str, assignment: str, returns: str, expected: list[int]
+) -> None:
+    source = _TRUNKS.format(imports=imports, assignment=assignment, returns=returns)
+    assert _lines(source) == expected
+
+
+def test_ignores_a_call_form_cache_of_a_frozen_model_and_in_tests() -> None:
+    source = _TRUNKS.format(
+        imports="from async_lru import alru_cache",
+        assignment="self._trunks = alru_cache(maxsize=1)(self._fetch)",
+        returns="TrunkList",
+    )
+    frozen = source.replace("(BaseModel):\n", "(BaseModel):\n    model_config = ConfigDict(frozen=True)\n")
+    assert _lines(frozen) == []
+    assert _lines(source, Path("tests/fakes/sip_service.py")) == []
+
+
+def test_reports_one_diagnostic_per_class_and_value_for_both_cache_forms() -> None:
+    source = _TRUNKS.format(
+        imports="from async_lru import alru_cache",
+        assignment="self._trunks = alru_cache(maxsize=1)(self._fetch)",
+        returns="TrunkList",
+    ).replace(
+        "    async def _fetch",
+        "    @alru_cache(maxsize=1)\n    async def _other(self) -> TrunkList:\n        return await load()\n\n    async def _fetch",
+    )
+    assert _lines(source) == [10]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from functools import cache\n\ndef janitor() -> None:\n    alive = cache(_pid_alive)\n",
+        "from functools import cache\n\ndef install(app: App) -> None:\n    app.openapi = cache(partial(_openapi, app))\n",
+    ],
+    ids=["module-function-call", "framework-callback"],
+)
+def test_ignores_cache_calls_outside_a_same_class_method(source: str) -> None:
+    assert _lines(source) == []
