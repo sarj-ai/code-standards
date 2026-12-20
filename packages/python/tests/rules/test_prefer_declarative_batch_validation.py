@@ -652,3 +652,19 @@ def test_module_import_read_in_a_union_annotation_keeps_the_model_proven() -> No
         "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\n", header=header
     )
     assert finding.severity is Severity.WARNING
+
+
+def test_drop_loop_supports_list_call_annotated_local_and_single_tuple_handler() -> None:
+    source = """
+        def load(rows: list[object]):
+            result: list[Item] = list()
+            for row in rows:
+                try:
+                    parsed: Item = Item.model_validate(row)
+                except (ValidationError,):
+                    logger.warning('invalid')
+                    continue
+                result.append(parsed)
+            return result
+    """
+    assert len(_check(source)) == 1

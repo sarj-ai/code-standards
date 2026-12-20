@@ -284,8 +284,13 @@ class _Facts:
                 return reference in bases
             case ast.Subscript():
                 return True
-            case ast.BinOp(op=ast.BitOr()) | ast.Tuple():
+            case ast.BinOp(op=ast.BitOr()):
                 return _in_annotation(reference, self)
+            case ast.Tuple():
+                return _in_annotation(reference, self) or (
+                    isinstance(grandparent := self.context.parents.get(parent), ast.ExceptHandler)
+                    and grandparent.type is parent
+                )
             case (
                 ast.arg(annotation=slot)
                 | ast.AnnAssign(annotation=slot)
@@ -737,10 +742,14 @@ def _may_validate_batch(node: ast.ListComp | ast.GeneratorExp | ast.For) -> bool
     if not node.body or not isinstance(node.body[0], ast.Try):
         return False
     match node.body[0].body:
-        case [ast.Assign(value=value), *_] | [
-            ast.Expr(value=ast.Call(func=ast.Attribute(attr="append"), args=[value])),
-            *_,
-        ]:
+        case (
+            [ast.Assign(value=value), *_]
+            | [ast.AnnAssign(value=value), *_]
+            | [
+                ast.Expr(value=ast.Call(func=ast.Attribute(attr="append"), args=[value])),
+                *_,
+            ]
+        ) if value is not None:
             return _is_validation_call(value)
         case _:
             return False
@@ -789,12 +798,22 @@ def _fresh_builder(loop: ast.For, facts: _Facts) -> _Builder | None:
     initializer = parent.body[position - 1]
     match initializer:
         case (
-            ast.Assign(targets=[ast.Name(id=name)], value=ast.List(elts=[]))
-            | ast.AnnAssign(target=ast.Name(id=name), value=ast.List(elts=[]), simple=1)
-        ):
+            ast.Assign(targets=[ast.Name(id=name)], value=value)
+            | ast.AnnAssign(target=ast.Name(id=name), value=value, simple=1)
+        ) if value is not None and _is_empty_list(value, facts):
             return _Builder(name, initializer, owner)
         case _:
             return None
+
+
+def _is_empty_list(value: ast.expr, facts: _Facts) -> bool:
+    match value:
+        case ast.List(elts=[]):
+            return True
+        case ast.Call(func=ast.Name(id="list") as call_name, args=[], keywords=[]):
+            return facts.builtin("list", call_name)
+        case _:
+            return False
 
 
 def _logged_attempt(loop: ast.For, facts: _Facts) -> ast.Try | None:
@@ -804,12 +823,20 @@ def _logged_attempt(loop: ast.For, facts: _Facts) -> ast.Try | None:
     if attempt.finalbody or len(attempt.handlers) != 1:
         return None
     handler = attempt.handlers[0]
-    if handler.type is None or facts.qualified(handler.type) not in _VALIDATION_ERRORS:
+    if handler.type is None or not _is_validation_error_type(handler.type, facts):
         return None
     logging = handler.body[:-1] if isinstance(handler.body[-1], ast.Continue) else handler.body
     if not logging or not all(facts.logging(statement, handler.name) for statement in logging):
         return None
     return attempt
+
+
+def _is_validation_error_type(node: ast.expr, facts: _Facts) -> bool:
+    match node:
+        case ast.Tuple(elts=[single]):
+            return facts.qualified(single) in _VALIDATION_ERRORS
+        case _:
+            return facts.qualified(node) in _VALIDATION_ERRORS
 
 
 def _validated_append(loop: ast.For, attempt: ast.Try, name: str) -> _ValidatedAppend | None:
@@ -818,7 +845,10 @@ def _validated_append(loop: ast.For, attempt: ast.Try, name: str) -> _ValidatedA
         if value is not None:
             return _ValidatedAppend(value)
     match attempt.body[0]:
-        case ast.Assign(targets=[ast.Name(id=local)], value=value):
+        case (
+            ast.Assign(targets=[ast.Name(id=local)], value=value)
+            | ast.AnnAssign(target=ast.Name(id=local), value=value, simple=1)
+        ) if value is not None:
             pass
         case _:
             return None

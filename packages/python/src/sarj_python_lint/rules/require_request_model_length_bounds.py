@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_names import terminal_name as _tail
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import stdlib_enum_base
+from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -170,15 +171,31 @@ def _models(context: PythonFileContext) -> dict[str, ast.ClassDef]:
     tree = context.tree
     if tree is None:
         return {}
+    classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
     models: dict[str, ast.ClassDef] = {}
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and any(
-            context.module_imports.resolves(base, sources=_PYDANTIC, symbol="BaseModel")
-            or (isinstance(base, ast.Name) and base.id in models)
-            for base in node.bases
-        ):
-            models[node.name] = node
+    changed = True
+    while changed:
+        changed = False
+        for node in classes:
+            if node.name in models:
+                continue
+            if any(
+                context.module_imports.resolves(_base_type(base), sources=_PYDANTIC, symbol="BaseModel")
+                or ((base_id := _base_name(base)) is not None and base_id in models)
+                for base in node.bases
+            ):
+                models[node.name] = node
+                changed = True
     return models
+
+
+def _base_type(base: ast.expr) -> ast.expr:
+    return base.value if isinstance(base, ast.Subscript) else base
+
+
+def _base_name(base: ast.expr) -> str | None:
+    target = _base_type(base)
+    return target.id if isinstance(target, ast.Name) else None
 
 
 def _request_models(context: PythonFileContext, models: Mapping[str, ast.ClassDef]) -> list[ast.ClassDef]:
@@ -217,11 +234,8 @@ def _parameters(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[tuple[
 
 def _referenced_models(model: ast.ClassDef) -> Iterator[str]:
     for base in model.bases:
-        match base:
-            case ast.Name(id=name):
-                yield name
-            case _:
-                pass
+        if (name := _base_name(base)) is not None:
+            yield name
     for statement in model.body:
         match statement:
             case ast.AnnAssign(annotation=annotation):
@@ -231,7 +245,8 @@ def _referenced_models(model: ast.ClassDef) -> Iterator[str]:
 
 
 def _is_injected(context: PythonFileContext, annotation: ast.expr, default: ast.expr | None) -> bool:
-    nodes = [annotation] if default is None else [annotation, default]
+    parsed = parse_annotation(annotation)
+    nodes = [node for node in (parsed, default) if node is not None]
     return any(
         isinstance(item, ast.Call)
         and any(
@@ -285,7 +300,8 @@ def _field_message(statement: ast.stmt, contracts: DeclaredContracts, *, string_
 
 
 def _unwrap_classvar(annotation: ast.expr) -> ast.expr:
-    return annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    parsed = parse_annotation(annotation) or annotation
+    return parsed.value if isinstance(parsed, ast.Subscript) else parsed
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +323,9 @@ def _unwrap_optional(annotation: ast.expr) -> ast.expr | None:
             return None if member is None else _unwrap_optional(member)
         case ast.Subscript(value=value, slice=inner) if _tail(value) == "Optional":
             return _unwrap_optional(inner)
+        case ast.Subscript(value=value, slice=ast.Tuple(elts=elts)) if _tail(value) == "Union":
+            members = [member for member in elts if not _is_none(member)]
+            return _unwrap_optional(members[0]) if len(members) == 1 else annotation
         case _:
             return annotation
 
@@ -340,11 +359,15 @@ def _kind(kind: str | None, element: ast.expr | None) -> _Sized | None:
 
 
 def _closed(element: ast.expr | None, contracts: DeclaredContracts) -> bool:
-    match element:
+    if element is None:
+        return False
+    match _unwrap_optional(element):
+        case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *_])) if _tail(value) == "Annotated":
+            return _closed(first, contracts)
         case ast.Subscript(value=value) if _tail(value) == "Literal":
             return True
-        case ast.Name() | ast.Attribute():
-            declared = contracts.class_type(element)
+        case ast.Name() | ast.Attribute() as target:
+            declared = contracts.class_type(target)
             return declared is not None and any(
                 stdlib_enum_base(base, contracts.imports_for(declared.unit)) is not None
                 for base in declared.declaration.bases
@@ -416,7 +439,9 @@ def _config_string_bounded(model: ast.ClassDef, models: Mapping[str, ast.ClassDe
         seen.add(current.name)
         if "str_max_length" in {keyword.arg for keyword in current.keywords} | _config_keys(current):
             return True
-        pending.extend(models[base.id] for base in current.bases if isinstance(base, ast.Name) and base.id in models)
+        pending.extend(
+            models[name] for base in current.bases if (name := _base_name(base)) is not None and name in models
+        )
     return False
 
 
