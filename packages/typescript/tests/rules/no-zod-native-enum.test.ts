@@ -88,6 +88,10 @@ TESTER.run("no-zod-native-enum", rule, typed({
       code: 'const S = z.enum(["a", "b"] as const);',
     },
     {
+      name: "allows z.enum with a namespace-imported non-enum tuple",
+      code: 'import { z } from "zod"; const Values = { STATUSES: ["a", "b"] as const }; const S = z.enum(Values.STATUSES);',
+    },
+    {
       name: "allows the enum accessor on a schema",
       code: "const values = MySchema.enum;",
     },
@@ -320,6 +324,13 @@ TESTER.run("no-zod-native-enum", rule, typed({
       filename: "schema.ts",
       output: null,
       errors: [{ messageId: "enumOfTsEnum", data: { name: "ImportedStatus" } }],
+    },
+    {
+      name: "reports z.enum with a namespace-imported TypeScript enum",
+      code: "import { z } from 'zod';\nimport * as Enums from './zod-enum.js';\nconst S = z.enum(Enums.ImportedStatus);",
+      filename: "schema.ts",
+      output: null,
+      errors: [{ messageId: "enumOfTsEnum", data: { name: "Enums.ImportedStatus" } }],
     },
   ],
 }));

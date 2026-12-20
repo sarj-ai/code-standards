@@ -69,6 +69,18 @@ RULE_TESTER.run("prefer-multi-value-zod-literal", rule, {
       filename: "src/schema.ts",
       code: "// @generated\nimport { z } from 'zod/v4'; export const V = z.union([z.literal(1), z.literal(2)]);",
     },
+    {
+      name: "keeps all-string .or() chains delegated to z.enum",
+      code: "import { z } from 'zod/v4'; export const V = z.literal('a').or(z.literal('b'));",
+    },
+    {
+      name: "keeps .or() chains with a non-literal arm",
+      code: "import { z } from 'zod/v4'; export const V = z.literal(1).or(z.string());",
+    },
+    {
+      name: "keeps all-string z.xor() delegated to z.enum",
+      code: "import { z } from 'zod/v4'; export const V = z.xor([z.literal('a'), z.literal('b')]);",
+    },
   ],
   invalid: [
     {
@@ -145,6 +157,36 @@ RULE_TESTER.run("prefer-multi-value-zod-literal", rule, {
     {
       name: "recognizes named union and literal imports from zod/v4",
       code: "import { union as zUnion, literal as zLiteral } from 'zod/v4'; export const V = zUnion([zLiteral(1), zLiteral(2)]);",
+      output: null,
+      errors: [ERROR],
+    },
+    {
+      name: "recognizes z.xor() over static primitive literals",
+      code: "import { z } from 'zod/v4'; export const V = z.xor([z.literal(1), z.literal(2)]);",
+      output: null,
+      errors: [ERROR],
+    },
+    {
+      name: "recognizes named xor() and literal() imports from zod/v4",
+      code: "import { xor, literal } from 'zod/v4'; export const V = xor([literal(0), literal(1)]);",
+      output: null,
+      errors: [ERROR],
+    },
+    {
+      name: "recognizes nested multi-value literal inside z.union()",
+      code: "import { z } from 'zod/v4'; export const V = z.union([z.literal([1, 2]), z.literal(3)]);",
+      output: null,
+      errors: [ERROR],
+    },
+    {
+      name: "recognizes chained .or() over static primitive literals once on the outer call",
+      code: "import { z } from 'zod/v4'; export const V = z.literal(1).or(z.literal(2)).or(z.literal(3));",
+      output: null,
+      errors: [ERROR],
+    },
+    {
+      name: "recognizes chained .or() with nested multi-value literal",
+      code: "import { z } from 'zod/v4'; export const V = z.literal([1, 2]).or(z.literal(3)).describe('levels');",
       output: null,
       errors: [ERROR],
     },
