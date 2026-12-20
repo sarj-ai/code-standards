@@ -1,4 +1,4 @@
-/** @fileoverview Detect overlapping discarded timers resetting a React state binding. */
+/** @fileoverview no-overlapping-state-reset-timer — detect overlapping discarded timers resetting a React state binding. */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { directArgumentCall, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
