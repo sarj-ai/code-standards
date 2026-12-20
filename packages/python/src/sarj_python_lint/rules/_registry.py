@@ -362,6 +362,7 @@ from sarj_python_lint.rules.no_psycopg_execution_in_loop import NoPsycopgExecuti
 from sarj_python_lint.rules.no_pydantic_validation_opt_out import NoPydanticValidationOptOut
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
 from sarj_python_lint.rules.no_raising_protocol_method import NoRaisingProtocolMethod
+from sarj_python_lint.rules.no_raw_feature_flag_key import NoRawFeatureFlagKey
 from sarj_python_lint.rules.no_raw_redirect_target_check import NoRawRedirectTargetCheck
 from sarj_python_lint.rules.no_recording_store import NoRecordingStore
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
@@ -627,6 +628,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoGatherFirstExceptionReraise.id: NoGatherFirstExceptionReraise,
         NoSwallowedException.id: NoSwallowedException,
         NoRetainedFeatureFlag.id: NoRetainedFeatureFlag,
+        NoRawFeatureFlagKey.id: NoRawFeatureFlagKey,
         ServerProxiedFileUpload.id: ServerProxiedFileUpload,
         InlineSingleUseLocal.id: InlineSingleUseLocal,
         PreferResultOverNullableException.id: PreferResultOverNullableException,

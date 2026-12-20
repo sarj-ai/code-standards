@@ -264,6 +264,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             None, ((False, ("class",)), (False, ("Protocol",)), (False, ("raise",)))
         ),
         "no-random-uuid-in-sql": RulePrefilter(None, ((True, ("gen_random_uuid", "uuid_generate_v4")),)),
+        "no-raw-feature-flag-key": RulePrefilter("prod", ((False, ("openfeature", "posthog")),)),
         "no-raw-redirect-target-check": RulePrefilter("prod"),
         "no-raw-source-text-test-oracle": RulePrefilter("test"),
         "no-recording-store": RulePrefilter("test", ((False, ("class",)),)),
