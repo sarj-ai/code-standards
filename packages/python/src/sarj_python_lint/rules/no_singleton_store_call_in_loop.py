@@ -21,6 +21,7 @@ from sarj_python_lint.rules._store_writes import (
     collection_item,
     decorator_name,
     depends_on_target,
+    is_task_group_binding,
     known_single_iteration,
     methods,
     own_nodes,
@@ -314,27 +315,8 @@ def _is_task_scheduler(call: ast.Call, owners: StoreOwners) -> bool:
         isinstance(call.func, ast.Attribute)
         and call.func.attr == "create_task"
         and isinstance(call.func.value, ast.Name)
-        and _is_task_group_binding(call.func.value.id, call, owners)
+        and is_task_group_binding(call.func.value.id, call, owners)
     )
-
-
-def _is_task_group_binding(name: str, origin: ast.AST, owners: StoreOwners) -> bool:
-    if name in owners.provenance.mutated:
-        return False
-    current = owners.context.parents.get(origin)
-    while current is not None and not isinstance(
-        current, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
-    ):
-        if isinstance(current, ast.AsyncWith) and any(
-            isinstance(item.optional_vars, ast.Name)
-            and item.optional_vars.id == name
-            and isinstance(item.context_expr, ast.Call)
-            and owners.provenance.runtime_import_name(item.context_expr.func) == "asyncio.TaskGroup"
-            for item in current.items
-        ):
-            return True
-        current = owners.context.parents.get(current)
-    return False
 
 
 def _loop_calls(loop: ast.For | ast.AsyncFor, owners: StoreOwners) -> Iterator[_RepeatedCall]:

@@ -24,6 +24,7 @@ from sarj_python_lint.rules._store_writes import (
     compatible_collection_pair,
     depends_on_target,
     discarded_call,
+    is_task_group_binding,
     known_single_iteration,
     method_parameters,
     methods,
@@ -408,6 +409,8 @@ def _bulk_candidate(
 ) -> _BulkCandidate | None:
     match node:
         case ast.For():
+            if (task_group := _task_group_for_candidate(node, owners)) is not None:
+                return task_group
             candidate = discarded_call(node)
             if candidate is None:
                 return None
@@ -422,6 +425,8 @@ def _bulk_candidate(
         case ast.Await():
             return _gather_candidate(node, owners)
         case _:
+            if (task_group := _task_group_comp_candidate(node, owners)) is not None:
+                return task_group
             shape = _comprehension_shape(node)
             return _shape_candidate(shape, owners) if shape is not None else None
 
@@ -494,14 +499,59 @@ def _simple_target(target: ast.expr) -> bool:
     return not any(isinstance(child, ast.Attribute | ast.Subscript) for child in ast.walk(target))
 
 
-def _isolated_call(node: ast.AST, call: ast.Call) -> bool:
+def _isolated_call(node: ast.AST, call: ast.Call, *, allowed: ast.Call | None = None) -> bool:
     return not any(
-        (isinstance(child, ast.Call) and child is not call)
+        (isinstance(child, ast.Call) and child is not call and child is not allowed)
         or (isinstance(child, ast.Await) and child.value is not call)
         or isinstance(child, ast.NamedExpr | ast.Lambda)
         or (isinstance(child, ast.ListComp | ast.DictComp | ast.SetComp | ast.GeneratorExp) and child is not node)
         for child in ast.walk(node)
     )
+
+
+def _task_group_for_candidate(node: ast.For, owners: StoreOwners) -> _BulkCandidate | None:
+    if node.orelse or known_single_iteration(node.iter) or len(node.body) != 1 or not _simple_target(node.target):
+        return None
+    statement = node.body[0]
+    if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+        return None
+    outer = statement.value
+    inner = _task_group_scheduled_call(outer, owners)
+    if inner is None or not _isolated_call(node, inner, allowed=outer):
+        return None
+    return _shape_candidate(_CallShape(inner, awaited=False, target=node.target), owners, fan_out=True)
+
+
+def _task_group_comp_candidate(node: ast.ListComp | ast.DictComp, owners: StoreOwners) -> _BulkCandidate | None:
+    if len(node.generators) != 1:
+        return None
+    generator = node.generators[0]
+    if (
+        generator.is_async
+        or generator.ifs
+        or known_single_iteration(generator.iter)
+        or not _simple_target(generator.target)
+    ):
+        return None
+    outer = node.value if isinstance(node, ast.DictComp) else node.elt
+    if not isinstance(outer, ast.Call):
+        return None
+    inner = _task_group_scheduled_call(outer, owners)
+    if inner is None or not _isolated_call(node, inner, allowed=outer):
+        return None
+    return _shape_candidate(_CallShape(inner, awaited=False, target=generator.target), owners, fan_out=True)
+
+
+def _task_group_scheduled_call(call: ast.Call, owners: StoreOwners) -> ast.Call | None:
+    match call:
+        case ast.Call(
+            func=ast.Attribute(value=ast.Name(id=group_name), attr="create_task"),
+            args=[ast.Call() as inner],
+            keywords=[],
+        ) if is_task_group_binding(group_name, call, owners):
+            return inner
+        case _:
+            return None
 
 
 def _gather_candidate(node: ast.Await, owners: StoreOwners) -> _BulkCandidate | None:

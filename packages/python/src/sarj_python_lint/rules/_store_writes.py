@@ -848,3 +848,22 @@ def sql_table(node: exp.Expr | None) -> tuple[str | None, ...] | None:
         sql_identifier(value) if (value := sql_arg(node, key)) is not None else None
         for key in ("catalog", "db", "this")
     )
+
+
+def is_task_group_binding(name: str, origin: ast.AST, owners: StoreOwners) -> bool:
+    if name in owners.provenance.mutated:
+        return False
+    current = owners.context.parents.get(origin)
+    while current is not None and not isinstance(
+        current, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda
+    ):
+        if isinstance(current, ast.AsyncWith) and any(
+            isinstance(item.optional_vars, ast.Name)
+            and item.optional_vars.id == name
+            and isinstance(item.context_expr, ast.Call)
+            and owners.provenance.runtime_import_name(item.context_expr.func) == "asyncio.TaskGroup"
+            for item in current.items
+        ):
+            return True
+        current = owners.context.parents.get(current)
+    return False
