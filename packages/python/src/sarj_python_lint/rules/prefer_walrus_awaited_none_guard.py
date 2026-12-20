@@ -375,18 +375,22 @@ def _lookup_value(value: ast.expr, *, awaited: bool) -> bool:
 
 
 def _none_guard_kind(test: ast.expr, name: str) -> bool | None:
-    if not (
-        isinstance(test, ast.Compare)
-        and isinstance(test.left, ast.Name)
-        and test.left.id == name
-        and len(test.ops) == 1
-        and isinstance(test.ops[0], (ast.Is, ast.IsNot))
-        and len(test.comparators) == 1
-        and isinstance(test.comparators[0], ast.Constant)
-        and test.comparators[0].value is None
-    ):
-        return None
-    return isinstance(test.ops[0], ast.IsNot)
+    match test:
+        case (
+            ast.Compare(
+                left=ast.Name(id=checked),
+                ops=[ast.Is() | ast.IsNot() as operator],
+                comparators=[ast.Constant(value=None)],
+            )
+            | ast.Compare(
+                left=ast.Constant(value=None),
+                ops=[ast.Is() | ast.IsNot() as operator],
+                comparators=[ast.Name(id=checked)],
+            )
+        ) if checked == name:
+            return isinstance(operator, ast.IsNot)
+        case _:
+            return None
 
 
 def _loads_name(node: ast.AST, name: str) -> bool:

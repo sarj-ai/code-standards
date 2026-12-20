@@ -376,3 +376,29 @@ def test_counts_a_trailing_guard_comment_toward_the_line_limit() -> None:
     )
 
     assert _check(source) == []
+
+
+def test_detects_and_fixes_reversed_none_identity_guards() -> None:
+    awaited_missing = (
+        "async def load(store, item_id):\n"
+        "    item = await store.get(item_id)\n"
+        "    if None is item:\n"
+        "        return None\n"
+        "    return item.name\n"
+    )
+    awaited_present = (
+        "async def load(store, item_id):\n"
+        "    item = await store.get(item_id)\n"
+        "    if None is not item:\n"
+        "        return item.name\n"
+        "    return None\n"
+    )
+    path = Path("app/service.py")
+    assert [d.line for d in PreferWalrusAwaitedNoneGuard().check(path, awaited_missing)] == [2]
+    assert [d.line for d in PreferWalrusAwaitedNoneGuard().check(path, awaited_present)] == [2]
+    fixed_missing = fix_source(path, awaited_missing, rule_ids=["prefer-walrus-awaited-none-guard"])
+    fixed_present = fix_source(path, awaited_present, rule_ids=["prefer-walrus-awaited-none-guard"])
+    assert "if None is (item := await store.get(item_id)):" in fixed_missing
+    assert "if None is not (item := await store.get(item_id)):" in fixed_present
+    assert PreferWalrusAwaitedNoneGuard().check(path, fixed_missing) == []
+    assert PreferWalrusAwaitedNoneGuard().check(path, fixed_present) == []

@@ -942,3 +942,27 @@ def test_boolean_search_loops_warn_for_any_and_all(source: str, expected_snippet
 )
 def test_boolean_search_loop_boundaries(source: str) -> None:
     assert _check(source) == []
+
+
+def test_computed_filtered_list_detects_reversed_none_identity() -> None:
+    source = (
+        "def clipped(items, bounds):\n"
+        "    result = []\n"
+        "    for item in items:\n"
+        "        value = item.clipped(bounds)\n"
+        "        if None is not value:\n"
+        "            result.append(value)\n"
+        "    return result\n"
+    )
+    inverted_source = (
+        "def clipped(items, bounds):\n"
+        "    result = []\n"
+        "    for item in items:\n"
+        "        value = item.clipped(bounds)\n"
+        "        if None is value:\n"
+        "            continue\n"
+        "        result.append(value)\n"
+        "    return result\n"
+    )
+    assert len(_check(source)) == 1
+    assert len(_check(inverted_source)) == 1

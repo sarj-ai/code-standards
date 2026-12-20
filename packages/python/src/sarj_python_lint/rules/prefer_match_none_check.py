@@ -318,7 +318,8 @@ def _guards_presence(case: ast.match_case, subject: ast.expr, *, bind_on_present
     match case.pattern, case.guard:
         case (
             ast.MatchAs(pattern=None, name=captured),
-            ast.Compare(left=ast.Name(id=checked), ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]),
+            ast.Compare(left=ast.Name(id=checked), ops=[ast.IsNot()], comparators=[ast.Constant(value=None)])
+            | ast.Compare(left=ast.Constant(value=None), ops=[ast.IsNot()], comparators=[ast.Name(id=checked)]),
         ):
             pass
         case _:

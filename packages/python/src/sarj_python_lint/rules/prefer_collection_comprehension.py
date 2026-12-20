@@ -928,9 +928,11 @@ def _computed_condition_kind(test: ast.expr, candidate: str, *, inverted: bool) 
     ):
         return "truthy"
     match test:
-        case ast.Compare(left=ast.Name(id=left), ops=[operator], comparators=[ast.Constant(value=None)]) if (
-            left == candidate
-            and ((not inverted and isinstance(operator, ast.IsNot)) or (inverted and isinstance(operator, ast.Is)))
+        case (
+            ast.Compare(left=ast.Name(id=left), ops=[operator], comparators=[ast.Constant(value=None)])
+            | ast.Compare(left=ast.Constant(value=None), ops=[operator], comparators=[ast.Name(id=left)])
+        ) if left == candidate and (
+            (not inverted and isinstance(operator, ast.IsNot)) or (inverted and isinstance(operator, ast.Is))
         ):
             return "not-none"
         case _:
