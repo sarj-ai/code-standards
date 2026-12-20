@@ -47,5 +47,6 @@ ruleTester().run("prefer-shared-zod-enum", rule, {
       errors: [{ messageId: "shareEnumDomain" }, { messageId: "shareEnumDomain" }],
     },
     { name: "inline-provider-static-member", filename: "src/provider.ts", code: "import { z } from 'zod'; const JobSchema = z[\"object\"]({ provider: z[\"enum\"](['agy', 'claude', 'sol']) }); const StatusSchema = z[\"object\"]({ provider: z[\"enum\"](['agy', 'claude', 'sol'])[\"optional\"]() });", errors: [{ messageId: "shareEnumDomain" }, { messageId: "shareEnumDomain" }] },
+    { name: "named enum import from zod/v4", code: "import { enum as zEnum, object } from 'zod/v4'; const A = object({ role: zEnum(['admin', 'member']) }); const B = object({ role: zEnum(['admin', 'member']).optional() });", errors: [{ messageId: "shareEnumDomain" }, { messageId: "shareEnumDomain" }] },
   ],
 });
