@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
+    POSTGRES_IDENTIFIER_CONTINUATION,
     POSTGRES_IDENTIFIER_PART,
     AutofixPolicy,
     DefaultLevel,
@@ -40,8 +41,14 @@ if TYPE_CHECKING:
 
 
 _ORDER_KEYWORD_BOUNDARY = r'(?: |(?<="))'
+_MODIFIER_BOUNDARY = r'(?: |(?<=")(?!")|(?<!")(?="))'
+_MODIFIER_NAME = rf"{POSTGRES_IDENTIFIER_PART}(?: *\. *{POSTGRES_IDENTIFIER_PART}){{0,2}}"
+_NON_ORDERING_OPCLASS_NAME = rf"(?!(?:asc|desc|collate|nulls)(?!{POSTGRES_IDENTIFIER_CONTINUATION})){_MODIFIER_NAME}"
 _BTREE_COLUMN_ORDER = re.compile(
-    rf"(?P<column>{POSTGRES_IDENTIFIER_PART})(?:{_ORDER_KEYWORD_BOUNDARY}(?P<direction>asc|desc))?"
+    rf"(?P<column>{POSTGRES_IDENTIFIER_PART})"
+    rf"(?:{_ORDER_KEYWORD_BOUNDARY}collate{_MODIFIER_BOUNDARY}(?P<collation>{_MODIFIER_NAME}))?"
+    rf"(?:{_MODIFIER_BOUNDARY}(?P<opclass>{_NON_ORDERING_OPCLASS_NAME}))?"
+    rf"(?:{_ORDER_KEYWORD_BOUNDARY}(?P<direction>asc|desc))?"
     rf"(?:{_ORDER_KEYWORD_BOUNDARY}nulls (?P<nulls>first|last))?"
 )
 _SIMPLE_COLUMN = re.compile(POSTGRES_IDENTIFIER_PART)
@@ -195,6 +202,10 @@ def _normalize_btree_key(key: str) -> str:
     if match is None:
         return _normalize_key_column(key)
     column = normalize_sql_identifier(match["column"])
+    if collation := match["collation"]:
+        column = f"{column} collate {collation}"
+    if opclass := match["opclass"]:
+        column = f"{column} {opclass}"
     descending = match["direction"] == "desc"
     nulls = match["nulls"]
     default_nulls = "first" if descending else "last"
