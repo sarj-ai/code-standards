@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a8dad7d541925e5725aaaa4c25b45865e210be44078de33ed0b493d80879b0b7",
+  "catalogSha256": "e5242e2050810905566088b780041d49b883126df63ce1f7867874295d8a2839",
   "cliSha256": "0e41763a1d91190e0e6b384b0ef1b4d714530a77472f30a50d31bfe1198d4196",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -33312,6 +33312,41 @@
     },
     "python:prefer-model-validate-json": {
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef encode_event(event: EventPayload) -> str:\n    return json.dumps(event.model_dump(mode=\"json\"))\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/events.py",
+              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef encode_event(event: EventPayload) -> str:\n    return event.model_dump_json()\n"
+            }
+          ],
+          "focusPath": "app/events.py",
+          "id": "json-dumps-model-dump",
+          "outcome": "reject",
+          "scenarioId": "model-dump-json",
+          "title": "json.dumps wraps model_dump directly"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/events.py",
+              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef encode_event(event: EventPayload) -> str:\n    return event.model_dump_json()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/events.py",
+          "id": "model-dump-json-direct",
+          "outcome": "accept",
+          "scenarioId": "model-dump-json",
+          "title": "model_dump_json serializes directly in one pass"
+        },
         {
           "expectedCount": 0,
           "files": [

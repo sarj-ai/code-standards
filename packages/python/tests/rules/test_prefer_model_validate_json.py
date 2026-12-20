@@ -187,3 +187,88 @@ def test_reports_and_fixes_direct_json_loads_validation(module: Path, source: st
 def test_skips_non_json_custom_hooks_and_json_decode_error_handlers(module: Path, source: str) -> None:
     module.write_text(source, encoding="utf-8")
     assert analyze([_RULE], [module]) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_fixed"),
+    [
+        (
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(item: Item) -> str:\n    return json.dumps(item.model_dump())\n"
+            ),
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(item: Item) -> str:\n    return item.model_dump_json()\n"
+            ),
+        ),
+        (
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(item: Item) -> str:\n"
+                '    return json.dumps(item.model_dump(mode="json", by_alias=True, exclude_none=True))\n'
+            ),
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(item: Item) -> str:\n"
+                "    return item.model_dump_json(by_alias=True, exclude_none=True)\n"
+            ),
+        ),
+        (
+            (
+                "from json import dumps\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(item: Item) -> str:\n    return dumps(obj=item.model_dump(mode='json'))\n"
+            ),
+            (
+                "from json import dumps\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(item: Item) -> str:\n    return item.model_dump_json()\n"
+            ),
+        ),
+        (
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(a: Item | None, b: Item) -> str:\n    return json.dumps((a or b).model_dump())\n"
+            ),
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(a: Item | None, b: Item) -> str:\n    return (a or b).model_dump_json()\n"
+            ),
+        ),
+    ],
+)
+def test_reports_and_fixes_direct_json_dumps_model_dump(module: Path, source: str, expected_fixed: str) -> None:
+    module.write_text(source, encoding="utf-8")
+    findings = analyze([_RULE], [module])
+    assert len(findings) == 1
+    assert findings[0].code == "SARJ713"
+    assert findings[0].severity == Severity.ERROR
+    fixed = fix_source(module, source, rule_ids=[_RULE])
+    assert fixed == expected_fixed
+    module.write_text(fixed, encoding="utf-8")
+    assert analyze([_RULE], [module]) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        (
+            "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            'def encode(item: Item) -> str:\n    return json.dumps(item.model_dump(mode="json"), sort_keys=True)\n'
+        ),
+        (
+            "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            'def encode(item: Item) -> str:\n    return json.dumps(item.model_dump(mode="json"), ensure_ascii=False)\n'
+        ),
+        (
+            "import orjson\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            "def encode(item: Item) -> bytes:\n    return orjson.dumps(item.model_dump())\n"
+        ),
+        (
+            "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+            'def encode(item: Item) -> str:\n    return json.dumps(item.model_dump(mode="python"))\n'
+        ),
+    ],
+)
+def test_skips_json_dumps_model_dump_with_incompatible_options(module: Path, source: str) -> None:
+    module.write_text(source, encoding="utf-8")
+    assert analyze([_RULE], [module]) == []

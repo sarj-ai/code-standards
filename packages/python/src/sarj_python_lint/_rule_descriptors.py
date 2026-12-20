@@ -478,7 +478,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_model_validate_json",
         class_name="PreferModelValidateJson",
         code="SARJ713",
-        description="Use model_validate_json or validate_json directly instead of wrapping json.loads.",
+        description="Use Pydantic's direct JSON validation and serialization methods instead of wrapping json.loads or json.dumps.",
         aliases=(),
         enabled_by_default=True,
     ),
