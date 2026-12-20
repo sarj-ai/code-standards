@@ -44,7 +44,7 @@ _BTREE_COLUMN_ORDER = re.compile(
     rf"(?P<column>{POSTGRES_IDENTIFIER_PART})(?:{_ORDER_KEYWORD_BOUNDARY}(?P<direction>asc|desc))?"
     rf"(?:{_ORDER_KEYWORD_BOUNDARY}nulls (?P<nulls>first|last))?"
 )
-_INCLUDE_COLUMN = re.compile(POSTGRES_IDENTIFIER_PART)
+_SIMPLE_COLUMN = re.compile(POSTGRES_IDENTIFIER_PART)
 _MIGRATION_DIRECTION = re.compile(r"^\s*(?:migrate:|\+goose\s+)(up|down)\b", re.IGNORECASE)
 
 
@@ -166,13 +166,16 @@ class NoDuplicateIndex(Rule):
 
 
 def _normalize_column_spelling(index: IndexDefinition) -> IndexDefinition:
-    keys = tuple(_normalize_btree_key(key) for key in index.keys) if index.method == "btree" else index.keys
-    include = tuple(
-        normalize_sql_identifier(column) if _INCLUDE_COLUMN.fullmatch(column) else column for column in index.include
-    )
+    normalize_key = _normalize_btree_key if index.method == "btree" else _normalize_simple_column
+    keys = tuple(normalize_key(key) for key in index.keys)
+    include = tuple(_normalize_simple_column(column) for column in index.include)
     if keys == index.keys and include == index.include:
         return index
     return replace(index, keys=keys, include=include)
+
+
+def _normalize_simple_column(column: str) -> str:
+    return normalize_sql_identifier(column) if _SIMPLE_COLUMN.fullmatch(column) else column
 
 
 def _normalize_btree_key(key: str) -> str:
