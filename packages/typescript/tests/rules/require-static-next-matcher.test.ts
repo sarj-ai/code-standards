@@ -307,5 +307,17 @@ RULE_TESTER.run("require-static-next-matcher", rule, {
       filename: PROXY,
       errors: [{ messageId: "dynamicMatcher" }],
     },
+    {
+      name: "rejects dynamic matcher with static template literal computed key",
+      code: "export const config = { [`matcher`]: dynamicRoutes };",
+      filename: MIDDLEWARE,
+      errors: [{ messageId: "dynamicMatcher" }],
+    },
+    {
+      name: "rejects dynamic matcher via single-hop const config alias",
+      code: `const baseConfig = { matcher: dynamicRoutes }; export const config = baseConfig;`,
+      filename: MIDDLEWARE,
+      errors: [{ messageId: "dynamicMatcher" }],
+    },
   ],
 });

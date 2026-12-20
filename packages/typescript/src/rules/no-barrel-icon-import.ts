@@ -22,7 +22,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
-import { findVariable, staticString } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { findTypeBinding } from "../utils/type-binding.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
@@ -113,10 +113,19 @@ function isClientModule(program: ESTree.Program): boolean {
 
 /** `Object.entries|keys|values(await import(icons))`, directly or through one stable const binding. */
 function enumeratedIconImport(node: ESTree.CallExpression, sourceCode: SourceCode): ESTree.ImportExpression | null {
-  const { callee } = node;
-  if (callee.type !== "MemberExpression" || callee.computed || callee.object.type !== "Identifier" ||
-    callee.object.name !== "Object" || !ICON_ENUMERATION_METHODS.has(callee.property.name) ||
-    hasLocalValueBinding(sourceCode, callee.object)) return null;
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression") return null;
+  const object = unwrapExpression(callee.object);
+  const method = getPropertyName(callee);
+  if (
+    object.type !== "Identifier" ||
+    object.name !== "Object" ||
+    method === null ||
+    !ICON_ENUMERATION_METHODS.has(method) ||
+    hasLocalValueBinding(sourceCode, object)
+  ) {
+    return null;
+  }
   const first = node.arguments[0];
   let argument = first === undefined ? null : unwrapExpression(first);
   if (argument?.type === "Identifier") {

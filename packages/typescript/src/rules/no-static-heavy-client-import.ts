@@ -40,6 +40,7 @@ const ALWAYS_LAZY_SCOPE_PREFIXES: readonly string[] = ["@lexical/"];
 
 const ENTRYPOINT_HEAVY_CLIENT_PACKAGES: readonly string[] = [
   "@livekit/components-react",
+  "@livekit/components-styles",
   "framer-motion",
   "livekit-client",
   "motion",

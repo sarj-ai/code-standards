@@ -403,6 +403,12 @@ ruleTester({ lang: "tsx" }).run("no-barrel-icon-import", rule, {
       output: null,
       errors: enumerated,
     },
+    {
+      name: "unguarded computed Object['keys'] enumeration of dynamic icon import in client module",
+      code: client(`return Object["keys"](await import(${HUGE}));`),
+      output: null,
+      errors: enumerated,
+    },
   ],
 });
 
