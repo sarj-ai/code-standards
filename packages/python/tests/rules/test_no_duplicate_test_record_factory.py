@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 from sarj_python_lint.rules.no_duplicate_test_record_factory import NoDuplicateTestRecordFactory
 
 
@@ -82,3 +83,28 @@ def test_ignores_a_service_without_annotated_fields(tmp_path: Path) -> None:
     modules = {"app/client.py": service, **{f"tests/test_{n}.py": source for n in range(3)}}
 
     assert _findings(tmp_path, modules) == []
+
+
+@pytest.mark.parametrize("focus_name", ["service.py", "test_service.py"])
+def test_skips_other_test_units_when_focus_has_no_factory(tmp_path: Path, focus_name: str) -> None:
+    focus = SourceUnit.lazy(tmp_path / focus_name, "focus", "value = 1\n")
+    other = SourceUnit.lazy(tmp_path / "test_other.py", "test_other", _PRIVATE.format(call=_KEYWORDS))
+    rule = NoDuplicateTestRecordFactory()
+    rule.prepare(ProjectIndexSet({focus.path: focus, other.path: other}))
+
+    assert rule.check(focus.path, focus.source) == []
+    assert other.parsed_tree_if_loaded() is None
+
+
+def test_duplicate_factory_scan_leaves_unrelated_application_unit_unparsed(tmp_path: Path) -> None:
+    record = SourceUnit.lazy(tmp_path / "orders.py", "app.orders", _RECORD)
+    unrelated = SourceUnit.lazy(tmp_path / "service.py", "app.service", "value = 1\n")
+    tests = [
+        SourceUnit.lazy(tmp_path / f"test_{n}.py", f"tests.test_{n}", _PRIVATE.format(call=_KEYWORDS)) for n in range(3)
+    ]
+    rule = NoDuplicateTestRecordFactory()
+    rule.prepare(ProjectIndexSet({unit.path: unit for unit in [record, unrelated, *tests]}))
+    focus = tests[0]
+
+    assert len(rule.check(focus.path, focus.source)) == 1
+    assert unrelated.parsed_tree_if_loaded() is None
