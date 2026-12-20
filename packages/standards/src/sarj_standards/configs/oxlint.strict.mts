@@ -1160,7 +1160,7 @@ const RULES = {
   "@sarj/prefer-zod-parse-output-type": "warn",
   "@sarj/production-derived-test-cases": "error",
   "@sarj/react-prefer-updater-function": "error",
-  "@sarj/repeated-single-assertion-tests": "error",
+  "@sarj/repeated-single-assertion-tests": "warn",
   "@sarj/repeated-static-call-cases": "error",
   "@sarj/require-assert-never": "error",
   "@sarj/require-branded-id-schema": "error",

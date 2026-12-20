@@ -7,7 +7,7 @@ export const REPEATED_SINGLE_ASSERTION_TESTS_DOCUMENTATION = {
   rationale: "Repeated test declarations obscure the changing input and expectation, and the copied assertion scaffolding grows independently.",
   remediation: "Use a named it.each or test.each table that preserves every original title, input and expected result. Retain separate tests when their setup or collection contracts differ.",
   category: "testing",
-  defaultLevel: "error",
+  defaultLevel: "warning",
   requiresTypeInformation: false,
   runtimeImports: ["vitest"],
   filePatterns: ["**/*.test.*", "**/*.spec.*", "**/tests/**", "**/__tests__/**"],
