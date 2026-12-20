@@ -193,6 +193,19 @@ export function Recorder({ blob }: { blob: Blob }) {
   };`),
       errors: [error("first"), error("second")],
     },
+    {
+      name: "lazy useState initializer storing URL.createObjectURL with no release",
+      filename,
+      code: component(`  const [preview] = useState(() => URL.createObjectURL(blob));`),
+      errors: [error("preview")],
+    },
+    {
+      name: "updater callback storing URL.createObjectURL in object property with no release",
+      filename,
+      code: component(`  const [take, setTake] = useState<{ url: string } | null>(null);
+  const choose = (file: File) => setTake((prev) => ({ ...prev, url: URL.createObjectURL(file) }));`),
+      errors: [error("take")],
+    },
   ],
 });
 

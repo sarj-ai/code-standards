@@ -10,6 +10,7 @@ import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { isAuthSecretName, tokenize } from "../utils/secret-names.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, scopedStaticString, staticPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-credential-in-browser-storage";
@@ -69,7 +70,7 @@ export default defineRule({
           globalMemberName(sourceCode, target.object) === "document"
         ) {
           if (node.operator === "=" && clearsCookie(node.right, sourceCode)) return;
-          report(node, cookieName(node.right));
+          report(node, cookieName(node.right, sourceCode));
         }
       },
     };
@@ -102,26 +103,50 @@ function storedPropertyKey(sourceCode: SourceCode, target: ESTree.MemberExpressi
   return scopedStaticString(target.property, sourceCode);
 }
 
-function cookieName(value: Node): string | null {
-  const text = cookiePrefix(value);
+function cookieName(value: Node, source: Readonly<SourceCode>): string | null {
+  const text = cookiePrefix(value, source);
   if (text === null || !text.includes("=")) return null;
   return text.slice(0, text.indexOf("=")).trim();
 }
 
-function cookiePrefix(value: Node): string | null {
+function cookiePrefix(value: Node, source: Readonly<SourceCode>): string | null {
   let expression: Node = unwrapExpression(value);
+  if (expression.type === "Identifier") {
+    const init = stableConstInitializer(source, expression)?.value;
+    if (init !== undefined) expression = unwrapExpression(init);
+  }
   while (expression.type === "BinaryExpression" && expression.operator === "+") {
+    const leftStatic = scopedStaticString(expression.left, source);
+    if (leftStatic !== null && !leftStatic.includes("=")) {
+      const rightPart = cookiePrefix(expression.right, source);
+      return rightPart !== null ? leftStatic + rightPart : leftStatic;
+    }
     expression = unwrapExpression(expression.left);
   }
-  let text: string | null = null;
-  if (expression.type === "Literal" && typeof expression.value === "string") text = expression.value;
-  if (expression.type === "TemplateLiteral") text = expression.quasis[0]?.value.cooked ?? null;
-  return text;
+  if (expression.type === "Literal" && typeof expression.value === "string") return expression.value;
+  if (expression.type === "TemplateLiteral") return templateCookiePrefix(expression, source);
+  return scopedStaticString(expression, source);
+}
+
+function templateCookiePrefix(expression: ESTree.TemplateLiteral, source: Readonly<SourceCode>): string {
+  const parts: string[] = [];
+  for (let i = 0; i < expression.quasis.length; i += 1) {
+    const cooked = expression.quasis[i]?.value.cooked ?? "";
+    parts.push(cooked);
+    if (cooked.includes("=")) break;
+    const expr = expression.expressions[i];
+    if (expr === undefined) break;
+    const part = scopedStaticString(expr, source);
+    if (part === null) break;
+    parts.push(part);
+    if (part.includes("=")) break;
+  }
+  return parts.join("");
 }
 
 function clearsCookie(value: Node, source: Readonly<SourceCode>): boolean {
   const complete = scopedStaticString(value, source);
-  const text = complete ?? cookiePrefix(value);
+  const text = complete ?? cookiePrefix(value, source);
   if (text === null) return false;
   const end = text.indexOf(";");
   const pair = end === -1 ? text : text.slice(0, end);
