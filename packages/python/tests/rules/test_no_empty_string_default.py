@@ -84,6 +84,11 @@ def test_documented_examples() -> None:
         pytest.param(
             "@dataclass\nclass A:\n    name: str = dataclasses.field(default='')\n", id="dataclass-qualified-field"
         ),
+        pytest.param("class A(BaseModel):\n    name: str = str()\n", id="str-call-default"),
+        pytest.param("class A(BaseModel):\n    name: str = f''\n", id="empty-fstring-default"),
+        pytest.param(
+            "class A(BaseModel):\n    name: str = Field(default_factory=lambda: '')\n", id="lambda-empty-factory"
+        ),
     ],
 )
 def test_reports_dataclass_field_calls(body: str) -> None:

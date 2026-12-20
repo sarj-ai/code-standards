@@ -171,17 +171,31 @@ def _is_dataclass(context: PythonFileContext, node: ast.ClassDef) -> bool:
 
 def _is_plain_str(annotation: ast.expr) -> bool:
     unwrapped = unwrap_annotation(annotation)
-    return not unwrapped.optional and isinstance(unwrapped.core, ast.Name) and unwrapped.core.id == "str"
+    return not unwrapped.optional and unwrapped.core is not None and terminal_name(unwrapped.core) == "str"
 
 
 def _empty_default(value: ast.expr | None) -> bool:
     call = field_call(value)
     if call is not None and any(
-        keyword.arg == "default_factory" and terminal_name(keyword.value) == "str" for keyword in call.keywords
+        keyword.arg == "default_factory" and _is_empty_str_factory(keyword.value) for keyword in call.keywords
     ):
         return True
     return _is_empty_literal(field_default(value))
 
 
+def _is_empty_str_factory(factory: ast.expr) -> bool:
+    if terminal_name(factory) == "str":
+        return True
+    return isinstance(factory, ast.Lambda) and not factory.args.args and _is_empty_literal(factory.body)
+
+
 def _is_empty_literal(value: ast.expr | None) -> bool:
-    return isinstance(value, ast.Constant) and isinstance(value.value, str) and not value.value
+    match value:
+        case ast.Constant(value=str(text)):
+            return not text
+        case ast.JoinedStr(values=[]):
+            return True
+        case ast.Call(func=func, args=[], keywords=[]):
+            return terminal_name(func) == "str"
+        case _:
+            return False

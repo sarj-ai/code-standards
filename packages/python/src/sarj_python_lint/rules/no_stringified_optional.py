@@ -102,12 +102,19 @@ class NoStringifiedOptional(ProjectRule):
 
 def _stringified(node: ast.Call | ast.JoinedStr, context: PythonFileContext) -> ast.Name | ast.Attribute | None:
     match node:
-        case ast.Call(func=ast.Name(id="str"), args=[ast.Name() | ast.Attribute() as value], keywords=[]) if (
-            context.module_imports.builtin_is_unshadowed("str")
-        ):
+        case (
+            ast.Call(func=ast.Name(id="str"), args=[ast.Name() | ast.Attribute() as value], keywords=[])
+            | ast.Call(
+                func=ast.Name(id="str"),
+                args=[],
+                keywords=[ast.keyword(arg="object", value=ast.Name() | ast.Attribute() as value)],
+            )
+        ) if context.module_imports.builtin_is_unshadowed("str"):
             return value
         case ast.JoinedStr(
-            values=[ast.FormattedValue(value=ast.Name() | ast.Attribute() as value, conversion=-1, format_spec=None)]
+            values=[
+                ast.FormattedValue(value=ast.Name() | ast.Attribute() as value, conversion=-1 | 115, format_spec=None)
+            ]
         ):
             return value
         case _:
@@ -159,6 +166,8 @@ def _tested_texts(node: ast.AST) -> set[str]:
             return {ast.unparse(item) for item in ast.walk(subject) if isinstance(item, ast.Name | ast.Attribute)}
         case ast.BoolOp(values=items) | ast.Assign(targets=items):
             return {ast.unparse(item) for item in items}
+        case ast.AnnAssign(target=target, value=ast.expr()):
+            return {ast.unparse(target)}
         case _:
             return set()
 
@@ -172,7 +181,10 @@ def _scope(node: ast.AST, context: PythonFileContext) -> ast.AST:
 
 def _reaches_sink(node: ast.AST, context: PythonFileContext, contracts: DeclaredContracts) -> bool:
     match context.parents.get(node):
-        case ast.Assign(targets=[ast.Name(id=name) as target], value=assigned) if assigned is node:
+        case (
+            ast.Assign(targets=[ast.Name(id=name) as target], value=assigned)
+            | ast.AnnAssign(target=ast.Name(id=name) as target, value=assigned)
+        ) if assigned is node:
             return any(
                 _sink(read, context, contracts)
                 for read in context.static_resource_provenance.binding_reads(name, target)
