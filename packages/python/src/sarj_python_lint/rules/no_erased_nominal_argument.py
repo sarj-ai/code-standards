@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet
+from sarj_python_lint.rules._suite_flow import previous_statements
 from sarj_python_lint.rules.no_erased_enum_argument import (
     _Argument,  # pyright: ignore[reportPrivateUsage] -- same resolved argument record.
     _ArgumentResolver,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party call slot resolver.
@@ -594,6 +595,8 @@ def _is_conversion(argument: ast.expr, resolver: _ArgumentResolver) -> bool:
     match argument:
         case ast.Call(func=ast.Name() as function):
             return any(resolver.local.builtin(function, name, argument) for name in ("str", "int"))
+        case ast.Call(func=function):
+            return resolver.local.qualified(function, argument) in {"builtins.str", "builtins.int"}
         case _:
             return False
 
@@ -612,21 +615,59 @@ def _slot_carrier(slot: _Slot) -> _Carrier | None:
     ):
         return _Carrier(f"builtins.{member.id}", optional)
     qualified = slot.facts.qualified(member, slot.annotation)
-    return _Carrier(qualified, optional) if qualified == "uuid.UUID" else None
+    return _Carrier(qualified, optional) if qualified in {"builtins.str", "builtins.int", "uuid.UUID"} else None
 
 
-def _guarded(node: ast.expr, resolver: _ArgumentResolver) -> bool:
+def _guarded(node: ast.expr, resolver: _ArgumentResolver, value: ast.expr | None = None) -> bool:
+    target = node if value is None else value
     parents = resolver.local.context.parents
     current: ast.AST = node
     while (parent := parents.get(current)) is not None:
-        match parent:
-            case ast.If(test=test, body=body) if current in body and _asserts_present(test, node):
-                return True
-            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda() | ast.ClassDef():
-                return False
-            case _:
-                current = parent
+        if _branch_guards_present(parent, current, target) or (
+            isinstance(current, ast.stmt)
+            and any(_guard_statement(statement, target) for statement in previous_statements(current, parent))
+        ):
+            return True
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            return False
+        current = parent
     return False
+
+
+def _branch_guards_present(parent: ast.AST, current: ast.AST, target: ast.expr) -> bool:
+    match parent:
+        case ast.If(test=test, body=body) if current in body:
+            return _asserts_present(test, target)
+        case ast.If(test=test, orelse=orelse) if current in orelse:
+            return _asserts_absent(test, target)
+        case ast.IfExp(test=test, body=body) if current is body:
+            return _asserts_present(test, target)
+        case ast.IfExp(test=test, orelse=orelse) if current is orelse:
+            return _asserts_absent(test, target)
+        case _:
+            return False
+
+
+def _guard_statement(statement: ast.stmt, value: ast.expr) -> bool:
+    match statement:
+        case ast.Assert(test=test):
+            return _asserts_present(test, value)
+        case ast.If(test=test, body=[*_, ast.Return() | ast.Raise() | ast.Continue() | ast.Break()]):
+            return _asserts_absent(test, value)
+        case _:
+            return False
+
+
+def _asserts_absent(test: ast.expr, value: ast.expr) -> bool:
+    match test:
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return ast.compare(operand, value)
+        case ast.Compare(left=left, ops=[ast.Is()], comparators=[ast.Constant(value=None)]):
+            return ast.compare(left, value)
+        case ast.Compare(left=ast.Constant(value=None), ops=[ast.Is()], comparators=[right]):
+            return ast.compare(right, value)
+        case _:
+            return False
 
 
 def _asserts_present(test: ast.expr, value: ast.expr) -> bool:

@@ -190,3 +190,29 @@ def show(client: Client, cycle: CycleA, unavailable: Unavailable) -> tuple[Shipm
     return ShipmentId(client), ShipmentId(cycle), ShipmentId(unavailable)
 """
     assert _analyze(tmp_path, routes) == ["routes.py:23"]
+
+
+def test_skips_aliased_default_depends_and_handles_qualified_builtins_carrier(tmp_path: Path) -> None:
+    routes = """\
+import builtins
+
+from fastapi import APIRouter, Depends as Dep
+
+from app.ids import ShipmentId
+
+router = APIRouter()
+
+
+def current() -> str:
+    return "shipment"
+
+
+def load(shipment_id: ShipmentId) -> None: ...
+
+
+@router.get("/shipments/{shipment_id}")
+async def show(shipment_id: builtins.str, injected: str = Dep(current)) -> None:
+    load(ShipmentId(shipment_id))
+    load(ShipmentId(injected))
+"""
+    assert _analyze(tmp_path, routes) == ["routes.py:18"]
