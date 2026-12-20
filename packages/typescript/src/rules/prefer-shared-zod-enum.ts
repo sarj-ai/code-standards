@@ -7,16 +7,14 @@
  * Examples: https://github.com/sarj-ai/code-standards/blob/main/packages/typescript/tests/rules/prefer-shared-zod-enum.test.ts
  */
 
-import { defineRule, type ESTree, type Node, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
-import { isZodModule } from "../utils/zod.js";
+import { staticString } from "../utils/static-string.js";
+import { zodFactory } from "./_zod-schema.js";
 
 const NAME = "prefer-shared-zod-enum";
-type Identifier = Extract<Node, { type: "Identifier" }>;
 interface Candidate { readonly node: ESTree.CallExpression; readonly named: boolean }
 
 function literalDomain(node: ESTree.CallExpression): readonly string[] | null {
@@ -71,40 +69,19 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    const zodBindings = new Set<TsVariable>();
     const candidates = new Map<string, Candidate[]>();
-    const bindingOf = (node: Identifier): TsVariable | null => findVariable(context.sourceCode.getScope(node), node.name);
 
     return {
       before() {
-        zodBindings.clear();
         candidates.clear();
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         return undefined;
       },
-      ImportDeclaration(node) {
-        if (!isZodModule(node.source.value)) return;
-        for (const specifier of node.specifiers) {
-          if (
-            specifier.type === "ImportNamespaceSpecifier" ||
-            specifier.type === "ImportDefaultSpecifier" ||
-            (specifier.type === "ImportSpecifier" && importSpecifierName(specifier) === "z")
-          ) {
-            const binding = bindingOf(specifier.local);
-            if (binding !== null) zodBindings.add(binding);
-          }
-        }
-      },
       CallExpression(node) {
-        const callee = unwrapExpression(node.callee);
-        if (callee.type !== "MemberExpression") return;
-        const receiver = unwrapExpression(callee.object);
-        if (receiver.type !== "Identifier" || getPropertyName(callee) !== "enum") return;
+        if (node.optional || zodFactory(node.callee, context.sourceCode) !== "enum") return;
         const domain = literalDomain(node);
         if (domain === null) return;
-        const binding = bindingOf(receiver);
-        if (binding === null || !zodBindings.has(binding)) return;
         const key = JSON.stringify(domain);
         const group = candidates.get(key) ?? [];
         group.push({ node, named: isModuleLevelNamedSchema(node) });

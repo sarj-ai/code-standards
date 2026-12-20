@@ -3,14 +3,12 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
-import { isZodModule, SCHEMA_INTEGER_FIELD_MINIMUMS } from "../utils/zod.js";
-
-type IdentifierNode = Extract<Node, { type: "Identifier" }>;
+import { getPropertyName } from "../utils/static-string.js";
+import { SCHEMA_INTEGER_FIELD_MINIMUMS } from "../utils/zod.js";
+import { unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodObjectShape } from "./_zod-schema.js";
 
 const NAME = "require-constrained-schema-integer";
 const MAX_PORT = 65_535;
@@ -18,7 +16,6 @@ const MAX_PERCENTAGE = 100;
 
 const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "coerce.number", "int", "int32", "uint32", "float32", "float64"]);
 const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"]);
-const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const LOWER_BOUNDS: ReadonlySet<string> = new Set(["min", "gte", "gt"]);
 const UPPER_BOUNDS: ReadonlySet<string> = new Set(["max", "lte", "lt"]);
 const PRESERVING: ReadonlySet<string> = new Set([
@@ -41,7 +38,6 @@ const PERCENTAGE_FIELD = /^(?:percentage|percent)$|(?:Percentage|Percent|_percen
 const DURATION_FIELD =
   /^(?:timeoutMs|timeout_ms|durationMs|duration_ms|durationSeconds|duration_seconds|delayMs|delay_ms)$|(?:TimeoutMs|DurationMs|DurationSeconds|DelayMs|_timeout_ms|_duration_ms|_duration_seconds|_delay_ms)$/u;
 
-type ImportClause = ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | ESTree.ImportDefaultSpecifier;
 interface ChainCall {
   readonly method: string;
   readonly call: ESTree.CallExpression;
@@ -163,58 +159,18 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    function factory(node: Node): string | null {
-      node = unwrapExpression(node);
-      if (node.type === "Identifier") {
-        const definition = imported(node);
-        return definition?.type === "ImportSpecifier" ? importSpecifierName(definition) : null;
-      }
-      if (node.type !== "MemberExpression") return null;
-      const method = getPropertyName(node);
-      let receiver = unwrapExpression(node.object);
-      let coerce = false;
-      if (receiver.type === "MemberExpression" && getPropertyName(receiver) === "coerce") {
-        coerce = true;
-        receiver = unwrapExpression(receiver.object);
-      }
-      if (receiver.type !== "Identifier") return null;
-      const definition = imported(receiver);
-      if (definition === null) return null;
-      const namespace = definition.type === "ImportSpecifier" ? importSpecifierName(definition) : "z";
-      if (coerce ? namespace === "z" : namespace === "coerce") return method === "number" ? "coerce.number" : null;
-      return !coerce && namespace === "z" ? method : null;
-    }
-
-    function imported(identifier: IdentifierNode): ImportClause | null {
-      const variable = findVariable(context.sourceCode.getScope(identifier), identifier.name);
-      const definition = variable?.defs[0]?.node;
-      if (
-        variable?.defs.length !== 1 ||
-        (definition?.type !== "ImportSpecifier" &&
-          definition?.type !== "ImportNamespaceSpecifier" &&
-          definition?.type !== "ImportDefaultSpecifier")
-      ) {
-        return null;
-      }
-      const declaration = parentOf(definition);
-      if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type" || !isZodModule(declaration.source.value)) {
-        return null;
-      }
-      return definition.type === "ImportSpecifier" && definition.importKind === "type" ? null : definition;
-    }
-
     function constrained(value: Node, policy: FieldPolicy | null): boolean | null {
       const calls: ChainCall[] = [];
-      value = unwrapExpression(value);
-      while (value.type === "CallExpression") {
-        const name = factory(value.callee);
+      let current = unwrapZodFieldWrappers(value, context.sourceCode);
+      while (current.type === "CallExpression") {
+        const name = zodFactory(current.callee, context.sourceCode);
         if (name !== null) return policy === null ? explicitDomain(name, calls) : chainContract(name, calls, policy);
-        const callee = unwrapExpression(value.callee);
+        const callee = unwrapExpression(current.callee);
         if (callee.type !== "MemberExpression") return null;
         const method = getPropertyName(callee);
         if (method === null) return null;
-        calls.push({ method, call: value });
-        value = unwrapExpression(callee.object);
+        calls.push({ method, call: current });
+        current = unwrapExpression(callee.object);
       }
       return null;
     }
@@ -225,10 +181,8 @@ export default defineRule({
         return undefined;
       },
       CallExpression(node: ESTree.CallExpression): void {
-        const [shape] = node.arguments;
-        if (node.arguments.length !== 1 || shape?.type !== "ObjectExpression") return;
-        const name = factory(node.callee);
-        if (name === null || !OBJECT_FACTORIES.has(name)) return;
+        const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
+        if (shape === null) return;
         for (const property of shape.properties) {
           if (property.type !== "Property" || property.computed || property.kind !== "init" || property.method) continue;
           const field = getPropertyName(property);
