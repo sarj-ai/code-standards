@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f70bdabc77e0e74f77d4606c9c9edca5371d1d8b2488d6d35b90e171a2ec68a6",
+  "catalogSha256": "3f02940dc835bab4ed231d8300ccb6ad3e7516661e9ea6064d2499bb16bee4d9",
   "cliSha256": "0ee9173221b7719be2f83428681cfefad6bd44b903e7e7e8580bd3c22c3aa1b5",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -8953,6 +8953,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/highlight.ts",
+              "source": "export function highlight(id: string) {\n  const element = document.getElementById(id);\n  if (!element) return;\n  element.classList.add(\"highlight\");\n  setTimeout(() => {\n    if (element.isConnected) element.classList.remove(\"highlight\");\n  }, 2000);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/highlight.ts",
+          "id": "discarded-class-reset",
+          "outcome": "reject",
+          "scenarioId": "dom-class",
+          "title": "An earlier timer can remove the renewed DOM highlight"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/feedback.tsx",
               "source": "import { useState } from \"react\";\nexport function Feedback() {\n  const [active, update] = useState(false);\n  function show() {\n    update(true);\n    setTimeout(() => update(false), 2000);\n  }\n  return <button onClick={show}>{String(active)}</button>;\n}\n"
             }
@@ -8978,6 +8993,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Rearm feedback with a distinct token and effect cleanup"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/highlight.ts",
+              "source": "const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>();\nexport function highlight(id: string) {\n  const element = document.getElementById(id);\n  if (!element) return;\n  clearTimeout(timers.get(element));\n  element.classList.add(\"highlight\");\n  const timer = setTimeout(() => {\n    element.classList.remove(\"highlight\");\n    timers.delete(element);\n  }, 2000);\n  timers.set(element, timer);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/highlight.ts",
+          "id": "per-element-class-reset",
+          "outcome": "accept",
+          "scenarioId": "dom-class",
+          "title": "Replace the pending expiry for the same DOM element"
         }
       ],
       "optionsSchemaSource": null
