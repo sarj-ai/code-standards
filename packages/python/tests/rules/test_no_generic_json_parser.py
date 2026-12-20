@@ -29,6 +29,8 @@ def test_documented_examples() -> None:
         "from pydantic import TypeAdapter as Parser\nfrom typing import Any\nparser = Parser(type=dict[str, Any])\n",
         "import pydantic as p\ntype Payload = dict[str, p.JsonValue]\nparser = p.TypeAdapter(Payload)\n",
         "from pydantic import RootModel\nclass Response(RootModel[dict[str, object]]): pass\n",
+        "import builtins\nfrom pydantic import RootModel\nclass Response(RootModel[dict[str, builtins.object]]): pass\n",
+        "from typing import TypeAlias\nfrom pydantic import JsonValue, TypeAdapter\nPayload: TypeAlias = dict[str, JsonValue]\nparser = TypeAdapter(Payload)\n",
     ],
 )
 def test_open_parsers(rule: Rule, source: str) -> None:
@@ -68,6 +70,7 @@ _RECURSIVE_JSON = "type Value = bool | str | list[Value] | dict[str, Value] | No
         "decoder: Callable[[str], Value] = partial(json.loads, object_hook=dict)\n",
         "def decode(text: str) -> dict[str, Value]:\n    return object_value(json.loads(text))\n",
         "def decode(text: str, *, decoder=json) -> Value:\n    return decoder.loads(text)\n",
+        "def decode(text: str, decoder=json) -> Value:\n    return decoder.loads(text)\n",
         "def decode(text: str) -> dict[str, Value]:\n    return tomllib.loads(text)\n",
     ],
 )
@@ -112,6 +115,7 @@ _OPTIONAL_RECORD = (
     [
         "RootModel[Fields].model_validate(value)",
         "RootModel[Fields].model_validate_json(value)",
+        "RootModel[Fields].model_validate_strings(value)",
         "RootModel[Fields](value)",
         "TypeAdapter(Fields)",
         "TypeAdapter(type=Fields)",

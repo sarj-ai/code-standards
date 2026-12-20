@@ -132,7 +132,7 @@ def environment_name(source: str) -> str:
             return []
         candidates: dict[ast.expr, str] = {}
         if any(name in context.symbol_source for name in ("TypeAdapter", "RootModel")):
-            aliases = _type_aliases(context.tree)
+            aliases = _type_aliases(context.tree, context)
             candidates.update(dict.fromkeys(_open_parser_nodes(context, context.imports, aliases), _PARSER_MESSAGE))
         candidates.update(dict.fromkeys(_recursive_decoder_aliases(context), _ALIAS_MESSAGE))
         return [
@@ -212,7 +212,12 @@ def _default_decoder(call: ast.Call, function: Function, facts: AnnotationOrigin
             binding = facts.binding(receiver.id, receiver)
         case _:
             return False
-    for parameter, default in zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True):
+    positional = [*function.args.posonlyargs, *function.args.args]
+    positional_defaults = zip(
+        positional[len(positional) - len(function.args.defaults) :], function.args.defaults, strict=True
+    )
+    keyword_defaults = zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True)
+    for parameter, default in (*positional_defaults, *keyword_defaults):
         if parameter is binding and default is not None:
             reference = ast.Attribute(value=default, attr=method, ctx=ast.Load())
             return _known_decoder(facts.qualified(reference, default), facts)
@@ -225,15 +230,26 @@ def open_root_model(owner: ast.ClassDef, context: PythonFileContext) -> bool:
         _open_root_bases(
             owner,
             context.imports,
-            _type_aliases(tree),
+            _type_aliases(tree, context),
             context=context,
             records=_optional_records(tree, context.imports),
         )
     )
 
 
-def _type_aliases(tree: ast.Module) -> dict[str, ast.expr]:
-    return {statement.name.id: statement.value for statement in tree.body if isinstance(statement, ast.TypeAlias)}
+def _type_aliases(tree: ast.Module, context: PythonFileContext) -> dict[str, ast.expr]:
+    aliases: dict[str, ast.expr] = {}
+    for statement in tree.body:
+        match statement:
+            case ast.TypeAlias(name=ast.Name(id=alias_name), value=value):
+                aliases[alias_name] = value
+            case ast.AnnAssign(target=ast.Name(id=alias_name), annotation=annotation, value=ast.expr() as value) if (
+                context.imports.resolves(annotation, sources=_TYPING, symbol="TypeAlias")
+            ):
+                aliases[alias_name] = value
+            case _:
+                pass
+    return aliases
 
 
 def _optional_records(tree: ast.Module, imports: ImportIndex) -> dict[str, ast.ClassDef]:
@@ -315,9 +331,10 @@ def _open_schema(
             "pydantic.types.JsonValue",
             "pydantic.Json",
             "pydantic.types.Json",
+            "typing.Any",
+            "typing_extensions.Any",
+            "builtins.object",
         }:
-            return True
-        if facts.qualified(item, item) in {"typing.Any", "typing_extensions.Any"}:
             return True
         if isinstance(item, ast.Name):
             record = records.get(item.id)
@@ -338,7 +355,11 @@ def _open_schema(
 
 def _inline_root_schema(call: ast.Call, context: PythonFileContext) -> ast.expr | None:
     target = call.func
-    if isinstance(target, ast.Attribute) and target.attr in {"model_validate", "model_validate_json"}:
+    if isinstance(target, ast.Attribute) and target.attr in {
+        "model_validate",
+        "model_validate_json",
+        "model_validate_strings",
+    }:
         target = target.value
     if not isinstance(target, ast.Subscript):
         return None

@@ -336,3 +336,29 @@ def test_flags_dataclass_field_defaults_and_reversed_none_guard(tmp_path: Path) 
         "            self._committed = True\n"
     )
     assert _lines(tmp_path, body) == [12]
+
+
+def test_flags_explicit_bool_identity_guards_and_latches(tmp_path: Path) -> None:
+    body = (
+        "class Latch:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._ready = False\n"
+        "        self._value: str | None = None\n"
+        "    def initialize(self, value: str) -> None:\n"
+        "        if self._ready is False:\n"
+        "            self._ready = True\n"
+        "            self._value = value\n"
+    )
+    assert _lines(tmp_path, body) == [6]
+    early_exit = (
+        "class Guarded:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._ready = False\n"
+        "        self._value: str | None = None\n"
+        "    def initialize(self, value: str) -> None:\n"
+        "        if True is self._ready:\n"
+        "            return\n"
+        "        self._ready = True\n"
+        "        self._value = value\n"
+    )
+    assert _lines(tmp_path, early_exit, name="app/guarded.py") == [6]

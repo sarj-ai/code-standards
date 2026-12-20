@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -372,27 +373,23 @@ def _flipped_flags(writes: _BlockWrites, activity: _LiveActivity) -> list[str]:
 
 
 def _initial_flag_test(node: ast.expr, activity: _LiveActivity) -> str | None:
-    match node:
-        case ast.UnaryOp(op=ast.Not(), operand=ast.Attribute(value=ast.Name(id="self"), attr=attr)) if (
-            attr in activity.live_false_flags
-        ):
-            return attr
-        case ast.Attribute(value=ast.Name(id="self"), attr=attr) if attr in activity.live_true_flags:
-            return attr
-        case _:
-            return None
+    if (polarity := _self_flag_polarity(node, activity.all_flags)) is None:
+        return None
+    if (not polarity.truthy and polarity.attr in activity.live_false_flags) or (
+        polarity.truthy and polarity.attr in activity.live_true_flags
+    ):
+        return polarity.attr
+    return None
 
 
 def _latched_flag_test(node: ast.expr, activity: _LiveActivity) -> str | None:
-    match node:
-        case ast.Attribute(value=ast.Name(id="self"), attr=attr) if attr in activity.live_false_flags:
-            return attr
-        case ast.UnaryOp(op=ast.Not(), operand=ast.Attribute(value=ast.Name(id="self"), attr=attr)) if (
-            attr in activity.live_true_flags
-        ):
-            return attr
-        case _:
-            return None
+    if (polarity := _self_flag_polarity(node, activity.all_flags)) is None:
+        return None
+    if (polarity.truthy and polarity.attr in activity.live_false_flags) or (
+        not polarity.truthy and polarity.attr in activity.live_true_flags
+    ):
+        return polarity.attr
+    return None
 
 
 def _terminating_flag_guard(stmt: ast.stmt, all_flags: frozenset[str]) -> list[str]:
@@ -461,12 +458,49 @@ def _bool_guard_evidence(
             yield _Evidence(expr, flag, payload)
 
 
+@dataclass(frozen=True, slots=True)
+class _FlagPolarity:
+    attr: str
+    truthy: bool
+
+
 def _self_flag_read(node: ast.expr, flags: frozenset[str]) -> str | None:
+    polarity = _self_flag_polarity(node, flags)
+    return None if polarity is None else polarity.attr
+
+
+def _self_flag_polarity(node: ast.expr, flags: frozenset[str]) -> _FlagPolarity | None:
     match node:
         case ast.Attribute(value=ast.Name(id="self"), attr=attr) if attr in flags:
-            return attr
+            return _FlagPolarity(attr, truthy=True)
         case ast.UnaryOp(op=ast.Not(), operand=ast.Attribute(value=ast.Name(id="self"), attr=attr)) if attr in flags:
-            return attr
+            return _FlagPolarity(attr, truthy=False)
+        case (
+            ast.Compare(
+                left=ast.Attribute(value=ast.Name(id="self"), attr=attr),
+                ops=[ast.Is() | ast.Eq()],
+                comparators=[ast.Constant(value=bool() as expected)],
+            )
+            | ast.Compare(
+                left=ast.Constant(value=bool() as expected),
+                ops=[ast.Is() | ast.Eq()],
+                comparators=[ast.Attribute(value=ast.Name(id="self"), attr=attr)],
+            )
+        ) if attr in flags:
+            return _FlagPolarity(attr, truthy=expected)
+        case (
+            ast.Compare(
+                left=ast.Attribute(value=ast.Name(id="self"), attr=attr),
+                ops=[ast.IsNot() | ast.NotEq()],
+                comparators=[ast.Constant(value=bool() as expected)],
+            )
+            | ast.Compare(
+                left=ast.Constant(value=bool() as expected),
+                ops=[ast.IsNot() | ast.NotEq()],
+                comparators=[ast.Attribute(value=ast.Name(id="self"), attr=attr)],
+            )
+        ) if attr in flags:
+            return _FlagPolarity(attr, truthy=not expected)
         case _:
             return None
 
