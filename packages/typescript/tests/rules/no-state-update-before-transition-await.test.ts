@@ -116,6 +116,20 @@ export function Modal({ send }) {
   return <button onClick={() => isPending(async () => { setResult(null); await send(); })}>{String(result)}</button>;
 }`,
     },
+    {
+      name: "void-prefixed reset after await is left alone",
+      filename,
+      code: `import { useState, useTransition } from "react";
+export function Modal({ send }) {
+  const [result, setResult] = useState(null);
+  const [, startTransition] = useTransition();
+  const submit = () => startTransition(async () => {
+    const data = await send();
+    void setResult(data);
+  });
+  return <button onClick={submit}>{String(result)}</button>;
+}`,
+    },
   ],
   invalid: [
     {
@@ -205,6 +219,48 @@ export function Modal({ send }) {
   return <button onClick={submit}>{String(state)}</button>;
 }`,
       errors: [error("dispatch")],
+    },
+    {
+      name: "void-prefixed setter before first await in async transition",
+      filename,
+      code: `import { useState, useTransition } from "react";
+export function Modal({ send }) {
+  const [error, setError] = useState(null);
+  const [, startTransition] = useTransition();
+  const submit = () => startTransition(async () => {
+    void setError(null);
+    await send();
+  });
+  return <button onClick={submit}>{String(error)}</button>;
+}`,
+      errors: [error("setError")],
+    },
+    {
+      name: "nested try and block statements before first await",
+      filename,
+      code: `import { useState, useTransition } from "react";
+export function Modal({ send }) {
+  const [error, setError] = useState(null);
+  const [data, setData] = useState(null);
+  const [, startTransition] = useTransition();
+  const submit = () => startTransition(async () => {
+    try {
+      {
+        setError(null);
+      }
+      try {
+        setData(null);
+        await send();
+      } catch {
+        setError("inner");
+      }
+    } catch {
+      setError("outer");
+    }
+  });
+  return <button onClick={submit}>{String(error)}{String(data)}</button>;
+}`,
+      errors: [error("setError"), error("setData")],
     },
   ],
 });

@@ -20,11 +20,6 @@ type HookKind = "Controller" | "useController" | "useForm";
 type Identifier = Extract<Node, { type: "Identifier" }>;
 const UNSAFE_FORM_MEMBERS: ReadonlySet<string> = new Set(["__defineGetter__", "__defineSetter__", "__proto__", "valueOf"]);
 
-/** A non-computed property's static name. */
-function staticPropertyName(property: ESTree.ObjectProperty | ESTree.AssignmentTargetProperty | ESTree.BindingProperty): string | null {
-  return property.computed ? null : getPropertyName(property);
-}
-
 function readonlyFormReference(reference: TsReference): boolean {
   if (typeOnlyReference(reference)) return true;
   const receiver = outerExpression(reference.identifier);
@@ -82,6 +77,7 @@ export default defineRule({
   },
   createOnce(context) {
     const imported = new Map<TsVariable, HookKind>();
+    const importedNamespaces = new Set<TsVariable>();
     const uninitializedForms = new Set<TsVariable>();
     const uninitializedControls = new Set<TsVariable>();
     const bindingNamed = (node: Node, name: string): TsVariable | null => findVariable(context.sourceCode.getScope(node), name);
@@ -90,6 +86,27 @@ export default defineRule({
       const variable = bindingNamed(node, node.name);
       return variable === null ? null : imported.get(variable) ?? null;
     };
+    const isImportedNamespace = (node: Identifier | ESTree.JSXIdentifier): boolean => {
+      const variable = bindingNamed(node, node.name);
+      return variable !== null && importedNamespaces.has(variable);
+    };
+    const importedCallKind = (callee: Node): HookKind | null => {
+      const target = unwrapExpression(callee);
+      if (target.type === "Identifier") return importedKind(target);
+      if (target.type !== "MemberExpression") return null;
+      const object = unwrapExpression(target.object);
+      if (object.type !== "Identifier" || !isImportedNamespace(object)) return null;
+      const name = getPropertyName(target);
+      return name === "useForm" || name === "useController" ? name : null;
+    };
+    const isImportedControllerTag = (name: ESTree.JSXOpeningElement["name"]): boolean => {
+      if (name.type === "JSXIdentifier") return importedKind(name) === "Controller";
+      return name.type === "JSXMemberExpression" &&
+        name.object.type === "JSXIdentifier" &&
+        name.property.type === "JSXIdentifier" &&
+        name.property.name === "Controller" &&
+        isImportedNamespace(name.object);
+    };
     const isDefinitelyUndefined = (node: Node): boolean => {
       const value = unwrapExpression(node);
       return (value.type === "UnaryExpression" && value.operator === "void") ||
@@ -97,9 +114,7 @@ export default defineRule({
     };
     const uninitializedUseFormCall = (node: Node): boolean => {
       node = unwrapExpression(node);
-      if (node.type !== "CallExpression") return false;
-      const callee = unwrapExpression(node.callee);
-      if (callee.type !== "Identifier" || importedKind(callee) !== "useForm") return false;
+      if (node.type !== "CallExpression" || importedCallKind(node.callee) !== "useForm") return false;
       const options = node.arguments[0];
       return options?.type !== "SpreadElement" && initializationState(options) === "uninitialized";
     };
@@ -109,9 +124,10 @@ export default defineRule({
       if (node.type !== "ObjectExpression") return "unknown";
       const initialization = new Map<string, boolean>();
       for (const property of node.properties) {
-        if (property.type === "SpreadElement" || property.computed) return "unknown";
+        if (property.type === "SpreadElement") return "unknown";
         if (property.type !== "Property") continue;
-        const name = staticPropertyName(property);
+        const name = getPropertyName(property);
+        if (property.computed && name === null) return "unknown";
         if (name === "defaultValues" || name === "values") initialization.set(name, !isDefinitelyUndefined(property.value));
       }
       return [...initialization.values()].some(Boolean) ? "initialized" : "uninitialized";
@@ -135,9 +151,10 @@ export default defineRule({
       let control: Node | null = null;
       let hasDefault = false;
       for (const property of node.properties) {
-        if (property.type === "SpreadElement" || property.computed) return false;
+        if (property.type === "SpreadElement") return false;
         if (property.type !== "Property") continue;
-        const name = staticPropertyName(property);
+        const name = getPropertyName(property);
+        if (property.computed && name === null) return false;
         if (name === "control") control = property.value;
         if (name === "defaultValue") hasDefault = !isDefinitelyUndefined(property.value);
       }
@@ -153,7 +170,7 @@ export default defineRule({
     };
     const trackDestructuredControl = (pattern: ESTree.ObjectPattern): void => {
       for (const property of pattern.properties) {
-        if (property.type !== "Property" || staticPropertyName(property) !== "control" || property.value.type !== "Identifier") continue;
+        if (property.type !== "Property" || getPropertyName(property) !== "control" || property.value.type !== "Identifier") continue;
         const variable = bindingOf(property.value);
         if (variable !== null && stableValueBinding(variable)) uninitializedControls.add(variable);
       }
@@ -162,6 +179,7 @@ export default defineRule({
     return {
       before() {
         imported.clear();
+        importedNamespaces.clear();
         uninitializedForms.clear();
         uninitializedControls.clear();
         if (!context.sourceCode.ast.body.some((statement) => statement.type === "ImportDeclaration" && statement.source.value === "react-hook-form")) return false;
@@ -170,6 +188,11 @@ export default defineRule({
       ImportDeclaration(node) {
         if (node.source.value !== "react-hook-form") return;
         for (const specifier of node.specifiers) {
+          if (specifier.type === "ImportNamespaceSpecifier") {
+            const variable = bindingOf(specifier.local);
+            if (variable !== null && stableValueBinding(variable)) importedNamespaces.add(variable);
+            continue;
+          }
           if (specifier.type !== "ImportSpecifier") continue;
           const name = importSpecifierName(specifier);
           if (name !== "Controller" && name !== "useController" && name !== "useForm") continue;
@@ -198,14 +221,13 @@ export default defineRule({
         }
       },
       CallExpression(node) {
-        const callee = unwrapExpression(node.callee);
         const options = node.arguments[0];
-        if (callee.type !== "Identifier" || importedKind(callee) !== "useController" ||
+        if (importedCallKind(node.callee) !== "useController" ||
           !fieldOptionsNeedDefault(options?.type === "SpreadElement" ? undefined : options)) return;
         context.report({ node, messageId: "requireUseFormDefaultValues" });
       },
       JSXOpeningElement(node) {
-        if (node.name.type !== "JSXIdentifier" || importedKind(node.name) !== "Controller" || node.attributes.some((attribute) => attribute.type === "JSXSpreadAttribute")) return;
+        if (!isImportedControllerTag(node.name) || node.attributes.some((attribute) => attribute.type === "JSXSpreadAttribute")) return;
         const control = jsxAttribute(node, "control");
         if (control?.value?.type !== "JSXExpressionContainer" || control.value.expression.type === "JSXEmptyExpression" || !isUninitializedControl(control.value.expression)) return;
         const defaultValue = jsxAttribute(node, "defaultValue");

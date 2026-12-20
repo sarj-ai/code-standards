@@ -71,9 +71,9 @@ const zodReceiverRoot = (node: Node): Identifier | null => {
 
 /** Match an optionally awaited `<x>.formData()` call. */
 const isFormDataMethodCall = (node: Node): boolean => {
-  let current: Node = node;
+  let current: Node = unwrapExpression(node);
   if (current.type === "AwaitExpression") {
-    current = current.argument;
+    current = unwrapExpression(current.argument);
   }
   if (current.type !== "CallExpression") return false;
   const callee = unwrapExpression(current.callee);
@@ -121,7 +121,7 @@ export default defineRule({
     const isFormDataGetCall = (node: ESTree.CallExpression): boolean => {
       const callee = unwrapExpression(node.callee);
       if (callee.type !== "MemberExpression" || !FORM_VALUE_METHODS.has(getPropertyName(callee) ?? "")) return false;
-      return isFormSourceIdentifier(callee.object);
+      return isFormDataMethodCall(callee.object) || isFormSourceIdentifier(callee.object);
     };
 
     // Recognize conventional names and bindings initialized by `.formData()`.

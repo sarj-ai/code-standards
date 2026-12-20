@@ -106,6 +106,14 @@ RULE_TESTER.run("require-zod-form-validation", rule, {
       name: "accepts a Blob binding narrowed with instanceof",
       code: "const blob = formData.get('blob');\nif (blob instanceof Blob) { await upload(blob); }",
     },
+    {
+      name: "accepts validated direct awaited formData().get() chain",
+      code: "async function f(req: Request) { return UserSchema.parse({ name: (await req.formData()).get('name') }); }",
+    },
+    {
+      name: "accepts direct awaited formData().get() validated via later binding",
+      code: "async function f(req: Request) { const name = (await req.formData()).get('name'); return UserSchema.parse({ name }); }",
+    },
   ],
   invalid: [
     { name: "shadowed coercion can consume before validation", code: "function submit(Number) { UserSchema.parse(Number(formData.get('count'))); }", errors: [{ messageId: "missingZodValidation" }] },
@@ -205,6 +213,16 @@ RULE_TESTER.run("require-zod-form-validation", rule, {
     {
       name: "does not treat an unawaited async parse as successful validation",
       code: "const value = formData.get('value');\nUserSchema.parseAsync(value);\nsink(value);",
+      errors: [{ messageId: "missingZodValidation" }],
+    },
+    {
+      name: "reports unvalidated direct awaited formData().get() chain",
+      code: "async function f(req: Request) { return save((await req.formData()).get('name')); }",
+      errors: [{ messageId: "missingZodValidation" }],
+    },
+    {
+      name: "reports unvalidated computed awaited formData().getAll() chain",
+      code: "async function f(req: Request) { return save((await req['formData']())['getAll']('tags')); }",
       errors: [{ messageId: "missingZodValidation" }],
     },
   ],
