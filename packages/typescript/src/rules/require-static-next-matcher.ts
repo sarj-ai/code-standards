@@ -10,7 +10,7 @@
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { staticMatcherFix } from "./_static-matcher-fix.js";
 
 const NAME = "require-static-next-matcher";
@@ -42,11 +42,6 @@ function isStaticValue(node: Node): boolean {
   return false;
 }
 
-function propertyName(property: ESTree.ObjectProperty): string | null {
-  if (!property.computed && property.key.type === "Identifier") return property.key.name;
-  return property.key.type === "Literal" && typeof property.key.value === "string" ? property.key.value : null;
-}
-
 export default defineRule({
   meta: {
     type: "problem",
@@ -63,12 +58,12 @@ export default defineRule({
   },
   createOnce(context) {
     function inspectConfigInit(init: Node): void {
-      const config = unwrapExpression(init);
-      if (config.type !== "ObjectExpression") return;
+      const config = resolveConfigObject(init);
+      if (config === null) return;
       for (const property of config.properties) {
         if (
           property.type !== "Property" ||
-          propertyName(property) !== "matcher" ||
+          getPropertyName(property) !== "matcher" ||
           (property.value as Node).type === "AssignmentPattern"
         ) {
           continue;
@@ -82,6 +77,18 @@ export default defineRule({
           });
         }
       }
+    }
+
+    function resolveConfigObject(init: Node): ESTree.ObjectExpression | null {
+      let config = unwrapExpression(init);
+      if (config.type === "Identifier") {
+        const variable = findVariable(context.sourceCode.getScope(config), config.name);
+        const def = variable?.defs.length === 1 ? variable.defs[0] : undefined;
+        if (def?.node.type === "VariableDeclarator" && def.node.init !== null) {
+          config = unwrapExpression(def.node.init);
+        }
+      }
+      return config.type === "ObjectExpression" ? config : null;
     }
 
     function exportedConfigInit(specifier: ESTree.ExportSpecifier): Node | null {

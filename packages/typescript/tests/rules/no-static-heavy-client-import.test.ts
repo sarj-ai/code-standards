@@ -210,6 +210,12 @@ ruleTester().run("no-static-heavy-client-import", rule, {
       code: "const { AreaChart } = require('recharts'); export default function Page() { return AreaChart; }",
       errors: flagged,
     },
+    {
+      name: "static side-effect import of @livekit/components-styles in page.tsx",
+      filename: "src/app/(playground)/page.tsx",
+      code: "import '@livekit/components-styles'; export default function Page() { return null; }",
+      errors: flagged,
+    },
   ],
 });
 
