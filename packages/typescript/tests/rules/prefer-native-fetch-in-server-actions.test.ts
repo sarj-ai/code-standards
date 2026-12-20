@@ -43,5 +43,20 @@ RULE_TESTER.run("prefer-native-fetch-in-server-actions", rule, {
       code: "'use server'; import ky from 'ky/distribution/index.js';",
       errors: [{ messageId: "preferNativeFetchInServerActions" }],
     },
+    {
+      name: "dynamic import of ky in server action",
+      code: "'use server'; export async function load() { const { default: ky } = await import('ky'); return ky.get('/x'); }",
+      errors: [{ messageId: "preferNativeFetchInServerActions" }],
+    },
+    {
+      name: "CommonJS require of ky in server action",
+      code: "'use server'; const ky = require('ky'); export async function load() { return ky.get('/x'); }",
+      errors: [{ messageId: "preferNativeFetchInServerActions" }],
+    },
+    {
+      name: "runtime re-export from ky in server action",
+      code: "'use server'; export { default as ky } from 'ky';",
+      errors: [{ messageId: "preferNativeFetchInServerActions" }],
+    },
   ],
 });

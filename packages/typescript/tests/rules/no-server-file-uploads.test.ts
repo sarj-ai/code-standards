@@ -62,5 +62,7 @@ RULE_TESTER.run("no-server-file-uploads", rule, {
     { name: "destructured buffer constructor", code: "'use server'; import * as binary from 'buffer'; const { File: NativeFile } = binary;", errors: [{ messageId: "serverFile" }] },
     { name: "multiple directives", code: "'use strict'; 'use server'; const file = File;", errors: [{ messageId: "serverFile" }] },
     { name: "JavaScript upload validation", filename: "server.js", code: "import 'server-only'; const valid = input instanceof File;", errors: [{ messageId: "serverFile" }] },
+    { name: "Node global namespace", code: "'use server'; const valid = input instanceof global.File;", errors: [{ messageId: "serverFile" }] },
+    { name: "self global namespace", code: "'use server'; const valid = input instanceof self.File;", errors: [{ messageId: "serverFile" }] },
   ],
 });

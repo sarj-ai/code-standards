@@ -13,6 +13,7 @@ import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { findVariable, staticPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-server-file-uploads";
+const GLOBAL_NAMESPACES: ReadonlySet<string> = new Set(["globalThis", "global", "self"]);
 
 type Identifier = ESTree.IdentifierReference | ESTree.BindingIdentifier | ESTree.IdentifierName;
 
@@ -79,7 +80,7 @@ export default defineRule({
 
     function nativeNamespace(identifier: Identifier): boolean {
       const variable = findVariable(context.sourceCode.getScope(identifier), identifier.name);
-      if (variable === null || variable.defs.length === 0) return identifier.name === "globalThis";
+      if (variable === null || variable.defs.length === 0) return GLOBAL_NAMESPACES.has(identifier.name);
       return variable.defs.length === 1 && variable.defs.some((definition) =>
         definition.type === "ImportBinding" && definition.parent?.type === "ImportDeclaration" && isBufferImport(definition.parent) &&
         (definition.node.type === "ImportNamespaceSpecifier" || definition.node.type === "ImportDefaultSpecifier"),

@@ -15,6 +15,7 @@ import { isImportedCall } from "./_import-binding.js";
 
 const NAME = "no-search-param-filter-read-outside-parser";
 const READ_METHODS: ReadonlySet<string> = new Set(["get", "getAll", "has"]);
+const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const NAVIGATION_MODULES: ReadonlySet<string> = new Set(["next/navigation"]);
 const SEARCH_PARAMS_HOOKS: ReadonlySet<string> = new Set(["useSearchParams"]);
 
@@ -71,7 +72,12 @@ export default defineRule({
       if (value.type === "CallExpression") return isImportedCall(sourceCode, value, SEARCH_PARAMS_HOOKS, NAVIGATION_MODULES);
       if (value.type === "NewExpression") {
         const callee = unwrapExpression(value.callee);
-        return callee.type === "Identifier" && callee.name === "URLSearchParams";
+        if (callee.type === "Identifier") return callee.name === "URLSearchParams";
+        if (callee.type === "MemberExpression" && getPropertyName(callee) === "URLSearchParams") {
+          const receiver = unwrapExpression(callee.object);
+          return receiver.type === "Identifier" && GLOBAL_RECEIVERS.has(receiver.name);
+        }
+        return false;
       }
       return value.type === "MemberExpression" && getPropertyName(value) === "searchParams";
     }
@@ -111,6 +117,16 @@ export default defineRule({
       context.report({ node, messageId: "noSearchParamFilterRead", data: { key } });
     }
 
+    function isDestructuredReadMethod(identifier: Extract<Node, { type: "Identifier" }>): boolean {
+      const definition = findVariable(sourceCode.getScope(identifier), identifier.name)?.defs[0];
+      if (definition?.node.type !== "VariableDeclarator" || definition.node.id.type !== "ObjectPattern" || definition.node.init === null) {
+        return false;
+      }
+      const property = parentOf(definition.name);
+      const method = property?.type === "Property" ? getPropertyName(property) : null;
+      return method !== null && READ_METHODS.has(method) && isSearchParamsReceiver(definition.node.init);
+    }
+
     return {
       before() {
         sourceCode = context.sourceCode;
@@ -121,13 +137,17 @@ export default defineRule({
         return !matchesAnyPattern(scopedFilename(file).replace(/^\.\//u, ""), options.parserModules ?? []);
       },
       CallExpression(node: ESTree.CallExpression) {
-        const callee = unwrapExpression(node.callee);
-        if (callee.type !== "MemberExpression") return;
-        const method = getPropertyName(callee);
         const [argument] = node.arguments;
         const key = argument === undefined ? null : scopedStaticString(argument, sourceCode);
-        if (method === null || !READ_METHODS.has(method) || key === null || !filterKeys.has(key)) return;
-        if (isSearchParamsReceiver(callee.object)) report(node, key);
+        if (key === null || !filterKeys.has(key)) return;
+        const callee = unwrapExpression(node.callee);
+        if (callee.type === "Identifier") {
+          if (isDestructuredReadMethod(callee)) report(node, key);
+          return;
+        }
+        if (callee.type !== "MemberExpression") return;
+        const method = getPropertyName(callee);
+        if (method !== null && READ_METHODS.has(method) && isSearchParamsReceiver(callee.object)) report(node, key);
       },
       MemberExpression(node: ESTree.MemberExpression) {
         const key = node.computed ? scopedStaticString(node.property, sourceCode) : getPropertyName(node);
