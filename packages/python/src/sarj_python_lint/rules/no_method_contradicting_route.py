@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -16,9 +17,8 @@ from sarj_python_lint.rules._api_contract import route_functions
 
 
 if TYPE_CHECKING:
-    import ast
-
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._fastapi import Route
 
 
 _DELETE_CONTRADICTIONS: Final = frozenset({"create", "add", "update", "edit", "modify", "replace", "upload", "patch"})
@@ -62,7 +62,8 @@ class NoMethodContradictingRoute(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Only literal paths and function names on a FastAPI or APIRouter receiver created in the same file "
+                "Only literal paths (including literal `APIRouter(prefix=...)` prefixes for empty or root route paths) "
+                "and function names on a FastAPI or APIRouter receiver created in the same file "
                 "are checked. POST create segments are covered by `no-create-verb-in-post-path`."
             ),
             (
@@ -101,11 +102,21 @@ class NoMethodContradictingRoute(Rule):
         for function, routes in route_functions(context):
             first_word = function.name.lstrip("_").split("_", maxsplit=1)[0].lower()
             for route in routes:
-                message = _contradiction(route.method, route.path, first_word)
+                message = _contradiction(route.method, _effective_path(route), first_word)
                 if message is None or context.suppressions.is_suppressed(route.decorator.lineno, self.code):
                     continue
                 findings.append(_diagnostic(context, route.decorator, self.code, message))
         return findings
+
+
+def _effective_path(route: Route) -> str | None:
+    if route.path is None:
+        return None
+    if route.path.strip("/"):
+        return route.path
+    if isinstance(route.inherited_prefix, ast.Constant) and isinstance(route.inherited_prefix.value, str):
+        return route.inherited_prefix.value
+    return route.path
 
 
 def _diagnostic(context: PythonFileContext, node: ast.Call, code: str, message: str) -> Diagnostic:

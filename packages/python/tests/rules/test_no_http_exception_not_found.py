@@ -116,6 +116,26 @@ def test_file_exclusions(path: str, prefix: str) -> None:
             id="value",
         ),
         pytest.param(
+            "from fastapi import HTTPException\nfrom http import HTTPStatus\n"
+            "raise HTTPException(status_code=int(HTTPStatus.NOT_FOUND))\n",
+            id="int-wrapped-http-status",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException, status\n"
+            "raise HTTPException(status_code=int(status.HTTP_404_NOT_FOUND))\n",
+            id="int-wrapped-starlette-status",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\nfrom http import HTTPStatus\n"
+            "raise HTTPException(status_code=HTTPStatus(404))\n",
+            id="http-status-call",
+        ),
+        pytest.param(
+            "from fastapi import HTTPException\nfrom http import HTTPStatus\n"
+            "raise HTTPException(status_code=HTTPStatus(404).value)\n",
+            id="http-status-call-value",
+        ),
+        pytest.param(
             "from fastapi import HTTPException\nimport http\nraise HTTPException(status_code=http.HTTPStatus.NOT_FOUND)\n",
             id="module-attribute",
         ),
@@ -138,6 +158,16 @@ def test_local_object_named_status_is_not_the_status_module() -> None:
     source = (
         "from fastapi import HTTPException\nclass Codes:\n    HTTP_404_NOT_FOUND = 404\nstatus = Codes()\n"
         "raise HTTPException(status_code=status.HTTP_404_NOT_FOUND)\n"
+    )
+
+    assert not _check(source)
+
+
+def test_shadowed_int_wrapper_is_not_resolved() -> None:
+    source = (
+        "from fastapi import HTTPException\nfrom http import HTTPStatus\n"
+        "def int(value): return 400\n"
+        "raise HTTPException(status_code=int(HTTPStatus.NOT_FOUND))\n"
     )
 
     assert not _check(source)
