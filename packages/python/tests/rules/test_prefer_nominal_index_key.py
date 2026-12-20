@@ -86,6 +86,35 @@ def test_documented_examples() -> None:
             "        self.orders: dict[UUID, Order] = {order.id: order for order in rows}\n",
             id="attribute-comprehension",
         ),
+        pytest.param(
+            "def index(pairs: list[tuple[int, Order]]) -> dict[UUID, Order]:\n"
+            "    return {order.id: order for _, order in pairs}\n",
+            id="unpacked-comprehension-target",
+        ),
+        pytest.param(
+            "def index(groups: list[list[Order]]) -> dict[UUID, Order]:\n"
+            "    return {order.id: order for group in groups for order in group}\n",
+            id="multi-generator-comprehension",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> dict[UUID, Order]:\n"
+            "    return dict((order.id, order) for order in rows)\n",
+            id="dict-generator-expression",
+        ),
+        pytest.param(
+            "def merge(rows: list[Order]) -> list[Order]:\n"
+            "    by_id: dict[UUID, Order] = {}\n"
+            "    by_id.update({order.id: order for order in rows})\n"
+            "    return list(by_id.values())\n",
+            id="update-comprehension",
+        ),
+        pytest.param(
+            "def merge(rows: list[Order]) -> list[Order]:\n"
+            "    by_id: dict[UUID, Order] = {}\n"
+            "    by_id |= {order.id: order for order in rows}\n"
+            "    return list(by_id.values())\n",
+            id="bitor-comprehension",
+        ),
     ],
 )
 def test_reports_index_that_erases_the_stored_value_key(body: str) -> None:
@@ -169,6 +198,26 @@ def test_resolves_records_and_ids_from_other_modules(tmp_path: Path) -> None:
         "def index(rows: list[Order]) -> list[Order]:\n"
         "    orders: dict[UUID, Order] = {order.id: order for order in rows}\n"
         "    return list(orders.values())\n",
+        encoding="utf-8",
+    )
+    diagnostics = analyze([PreferNominalIndexKey.id], [consumer])
+    assert [(item.path.name, item.line, item.code) for item in diagnostics] == [("store.py", 7, "SARJ603")]
+
+
+def test_reports_builtins_dict_annotation(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
+    (tmp_path / "ids.py").write_text(
+        'from typing import NewType\nfrom uuid import UUID\n\nOrderId = NewType("OrderId", UUID)\n', encoding="utf-8"
+    )
+    (tmp_path / "models.py").write_text(
+        "from pydantic import BaseModel\n\nfrom ids import OrderId\n\n\nclass Order(BaseModel):\n    id: OrderId\n",
+        encoding="utf-8",
+    )
+    consumer = tmp_path / "store.py"
+    consumer.write_text(
+        "import builtins\nfrom uuid import UUID\n\nfrom models import Order\n\n\n"
+        "def index(rows: list[Order]) -> builtins.dict[UUID, Order]:\n"
+        "    return builtins.dict((order.id, order) for order in rows)\n",
         encoding="utf-8",
     )
     diagnostics = analyze([PreferNominalIndexKey.id], [consumer])

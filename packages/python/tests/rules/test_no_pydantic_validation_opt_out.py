@@ -359,3 +359,35 @@ def test_dict_union_config_opt_outs() -> None:
     )
     findings = NoPydanticValidationOptOut().check(_MODEL_PATH, source)
     assert [finding.line for finding in findings] == [6, 9, 11, 12]
+
+
+def test_dict_spread_generic_models_and_wrapped_adapter_schemas() -> None:
+    source = (
+        _IMPORTS
+        + "from typing import Annotated, Generic, Optional, TypeVar, Union\n"
+        + "from pydantic import Field, Strict, TypeAdapter, validate_call\n"
+        + "T = TypeVar('T')\n"
+        + "_LAX_DICT = {'strict': False}\n"
+        + "_FROZEN_DICT = {'frozen': True}\n"
+        + "_STRICT_DICT = {'strict': True}\n"
+        + "class SpreadModel(BaseModel):\n"
+        + "    model_config = {**_LAX_DICT, 'frozen': True}\n"
+        + "class OverriddenSpread(BaseModel):\n"
+        + "    model_config = {**_LAX_DICT, **_STRICT_DICT}\n"
+        + "class Box(BaseModel, Generic[T]):\n"
+        + "    model_config = {'strict': False}\n"
+        + "    item: T\n"
+        + "Box[int].model_validate({'item': '1'}, strict=False)\n"
+        + "opt_adapter = TypeAdapter(Optional[int])\n"
+        + "union_adapter = TypeAdapter(Union[int, None])\n"
+        + "ann_adapter = TypeAdapter(Annotated[int, Field(gt=0)])\n"
+        + "strict_ann_adapter = TypeAdapter(Annotated[int, Strict()])\n"
+        + "spread_adapter = TypeAdapter(int, config={**_FROZEN_DICT, 'extra': 'forbid'})\n"
+        + "strict_spread_adapter = TypeAdapter(int, config={**_LAX_DICT, **_STRICT_DICT})\n"
+        + "opt_str_json = TypeAdapter(Optional[str]).validate_json('\"ok\"')\n"
+        + "@validate_call(config={**_FROZEN_DICT, 'extra': 'forbid'})\n"
+        + "def parse(value: int) -> int:\n"
+        + "    return value\n"
+    )
+    findings = NoPydanticValidationOptOut().check(_MODEL_PATH, source)
+    assert [finding.line for finding in findings] == [9, 13, 15, 16, 17, 18, 20, 23]
