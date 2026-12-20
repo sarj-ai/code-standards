@@ -6,9 +6,22 @@ import { defineRule, type ESTree } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-boolean-state-soup";
 const DEFAULT_MAX = 4;
+const BOOLEAN_BINARY_OPERATORS: ReadonlySet<string> = new Set([
+  "===",
+  "!==",
+  "==",
+  "!=",
+  "<",
+  "<=",
+  ">",
+  ">=",
+  "in",
+  "instanceof",
+]);
 
 type FnNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
@@ -50,12 +63,7 @@ function extractBooleanState(declarator: ESTree.VariableDeclarator): BooleanStat
 function isUseStateCall(call: ESTree.CallExpression): boolean {
   const callee = unwrapExpression(call.callee);
   if (callee.type === "Identifier") return callee.name === "useState";
-  return (
-    callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property.type === "Identifier" &&
-    callee.property.name === "useState"
-  );
+  return callee.type === "MemberExpression" && getPropertyName(callee) === "useState";
 }
 
 function isBooleanStateCall(call: ESTree.CallExpression): boolean {
@@ -88,6 +96,7 @@ function isBooleanExpression(node: ESTree.Node): boolean {
   return (
     (unwrapped.type === "Literal" && typeof unwrapped.value === "boolean") ||
     (unwrapped.type === "UnaryExpression" && unwrapped.operator === "!") ||
+    (unwrapped.type === "BinaryExpression" && BOOLEAN_BINARY_OPERATORS.has(unwrapped.operator)) ||
     (unwrapped.type === "CallExpression" &&
       unwrapped.callee.type === "Identifier" &&
       unwrapped.callee.name === "Boolean")
