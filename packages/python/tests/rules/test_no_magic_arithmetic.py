@@ -36,6 +36,10 @@ def test_documented_examples() -> None:
         "def elapsed_ms(delay):\n    return delay * 37\n",
         "def scale(values):\n    return [value * 1000 for value in values][:1]\n",
         "def total(count, size):\n    return f'{count}' * size * 1000\n",
+        "import anyio\ndef run():\n    with anyio.fail_after(15):\n        pass\n",
+        "import anyio\ndef run():\n    with anyio.move_on_after(30):\n        pass\n",
+        "import trio\ndef run():\n    with trio.fail_after(20):\n        pass\n",
+        "import trio\ndef run():\n    with trio.move_on_after(45):\n        pass\n",
     ],
 )
 def test_runtime_factors_and_limits_are_named(source: str) -> None:
