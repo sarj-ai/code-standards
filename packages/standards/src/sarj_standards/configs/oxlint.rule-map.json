@@ -3763,7 +3763,15 @@
       {
         "allow": []
       }
-    ]
+    ],
+    "oxlintOptions": [
+      {
+        "allow": [
+          "arrowFunctions"
+        ]
+      }
+    ],
+    "reason": "Allow empty arrows produced by the unicorn/no-useless-undefined autofix."
   },
   "@typescript-eslint/no-empty-object-type": {
     "kind": "native",
