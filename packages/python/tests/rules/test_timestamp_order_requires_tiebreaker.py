@@ -323,3 +323,183 @@ def test_unrelated_suppression_code_does_not_remove_the_warning() -> None:
     source = 'QUERY = "SELECT id FROM task ORDER BY created_at DESC LIMIT 20"  # sarj-noqa: SARJ025\n'
 
     assert len(_kept(source)) == 1
+
+
+_KEYSET_PAGE = """
+from psycopg.sql import SQL
+
+
+async def list_items(cur, args):
+    conditions = [SQL("organization_id = %s")]
+    if args.cursor:
+        conditions.append(SQL("{predicate}"))
+    await cur.execute(
+        SQL(\"\"\"
+            SELECT id, created_at FROM item
+            WHERE {{where}}
+            ORDER BY {order}
+            {{limit}}
+        \"\"\").format(where=SQL(" AND ").join(conditions), limit=SQL("LIMIT %s")),
+        [args.organization_id, args.cursor, args.limit + 1],
+    )
+    rows = await cur.fetchall()
+    {emit}
+    return rows[: args.limit], next_cursor
+"""
+
+
+def _keyset_page(
+    predicate: str,
+    order: str = "item.created_at DESC, item.id DESC",
+    emit: str = "next_cursor = rows[args.limit].created_at.isoformat() if len(rows) > args.limit else None",
+) -> str:
+    return _KEYSET_PAGE.format(predicate=predicate, order=order, emit=emit)
+
+
+@pytest.mark.parametrize(
+    "predicate",
+    [
+        "created_at <= %s",
+        "item.created_at <= %s::timestamp",
+        "item.created_at > %s::timestamptz",
+        "created_at < %(cursor)s",
+        "created_at >= %s",
+    ],
+    ids=["bare", "qualified-timestamp-cast", "timestamptz-cast", "named-placeholder", "inclusive-lower"],
+)
+def test_reports_scalar_cursor_predicate_for_a_tie_broken_timestamp_order(predicate: str) -> None:
+    diagnostics = _check(_keyset_page(predicate))
+
+    assert [(diagnostic.line, diagnostic.code) for diagnostic in diagnostics] == [(8, "SARJ407")]
+    assert "Keyset cursor compares only `created_at`" in diagnostics[0].message
+
+
+@pytest.mark.parametrize(
+    "emit",
+    [
+        "next_cursor = rows[args.limit].created_at if len(rows) > args.limit else None",
+        "next_cursor: str | None = rows[-1].created_at.isoformat()",
+        "return Page(items=rows, cursor=rows[-1].created_at)",
+    ],
+    ids=["assignment", "annotated-assignment", "keyword"],
+)
+def test_reports_each_way_a_row_timestamp_becomes_the_cursor(emit: str) -> None:
+    assert len(_check(_keyset_page("created_at <= %s", emit=emit))) == 1
+
+
+def test_reports_each_function_with_a_scalar_cursor_predicate() -> None:
+    source = _keyset_page("created_at <= %s") + dedent(
+        """
+        async def previous_page(cur, cursor):
+            where = SQL("created_at > %s")
+            query = "SELECT created_at, id FROM item WHERE {w} ORDER BY created_at ASC, id ASC LIMIT 5"
+            await cur.execute(SQL(query).format(w=where), [cursor])
+            prev_cursor = (await cur.fetchall())[-1].created_at
+            return prev_cursor
+        """
+    )
+
+    assert [diagnostic.line for diagnostic in _check(source)] == [8, 23]
+
+
+@pytest.mark.parametrize(
+    ("predicate", "order", "emit"),
+    [
+        pytest.param(
+            "(item.created_at, item.id) <= (%s::timestamptz, %s::uuid)",
+            "item.created_at DESC, item.id DESC",
+            "next_cursor = encode(rows[args.limit].created_at, rows[args.limit].id)",
+            id="row-comparison",
+        ),
+        pytest.param(
+            "created_at <= %s",
+            "created_at DESC, id DESC",
+            "next_cursor = encode(rows[args.limit].id)",
+            id="cursor-not-from-timestamp",
+        ),
+        pytest.param(
+            "created_at <= %s",
+            "created_at DESC",
+            "next_cursor = rows[args.limit].created_at",
+            id="timestamp-is-the-only-key",
+        ),
+        pytest.param(
+            "created_at <= %s",
+            "updated_at DESC, id DESC",
+            "next_cursor = rows[args.limit].created_at",
+            id="different-ordering-timestamp",
+        ),
+        pytest.param(
+            "created_at <= %s",
+            "created_at DESC, random()",
+            "next_cursor = rows[args.limit].created_at",
+            id="volatile-pseudo-key",
+        ),
+        pytest.param(
+            "created_at <= NOW() - %s::interval",
+            "created_at DESC, id DESC",
+            "next_cursor = rows[args.limit].created_at",
+            id="range-filter-expression",
+        ),
+        pytest.param(
+            "created_at <= %s",
+            "created_at DESC, id DESC",
+            "window_end = rows[args.limit].created_at",
+            id="timestamp-not-emitted-as-cursor",
+        ),
+    ],
+)
+def test_skips_keyset_pages_without_a_scalar_cursor_on_a_tie_broken_timestamp(
+    predicate: str, order: str, emit: str
+) -> None:
+    source = _keyset_page(predicate, order, emit).replace("return rows[: args.limit], next_cursor", "return rows")
+
+    assert _check(source) == []
+
+
+def test_scalar_cursor_needs_its_order_in_the_same_function() -> None:
+    source = dedent(
+        """
+        from psycopg.sql import SQL
+
+        QUERY = "SELECT id, created_at FROM item WHERE {w} ORDER BY created_at DESC, id DESC LIMIT %s"
+
+
+        def predicate():
+            return SQL("created_at <= %s")
+
+
+        async def list_items(cur, after):
+            await cur.execute(SQL(QUERY).format(w=predicate()), [after, 11])
+            next_cursor = (await cur.fetchall())[-1].created_at
+            return next_cursor
+        """
+    )
+
+    assert _check(source) == []
+
+
+def test_scalar_cursor_ignores_nested_function_scopes_and_docstrings() -> None:
+    source = dedent(
+        '''
+        from psycopg.sql import SQL
+
+
+        async def list_items(cur, after):
+            """created_at <= %s"""
+
+            def order():
+                return "SELECT id FROM item ORDER BY created_at DESC, id DESC LIMIT 5"
+
+            await cur.execute(SQL(order()), [after])
+            next_cursor = (await cur.fetchall())[-1].created_at
+            return next_cursor
+        '''
+    )
+
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize("path", ["app/service.py", "tests/item_store.py"])
+def test_scalar_cursor_is_checked_only_in_production_store_modules(path: str) -> None:
+    assert _check(_keyset_page("created_at <= %s"), path) == []
