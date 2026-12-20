@@ -6474,6 +6474,14 @@
       "state": "pending",
       "evidence": "Complements no-raising-protocol-method and Ruff B027 (which exempts raise NotImplementedError) by flagging non-dunder methods on abc.ABC / ABCMeta classes whose sole body is raise NotImplementedError without @abstractmethod or @overload. Calibrated on consumer Python codebase (3,630+ modules): 1 finding, 1 true positive and 0 false positives (100% precision); 0 dogfood findings in this repository.",
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+    },
+    {
+      "task": "rule-audit/python/no-raw-feature-flag-key",
+      "family": "python",
+      "ruleId": "no-raw-feature-flag-key",
+      "state": "pending",
+      "evidence": "Calibrated on 3,727 tracked consumer Python files and 264 tracked non-generated Python library files with zero findings. Labeled examples cover direct SDK calls, evaluation-result calls, aliases, shadowed types, and unrelated APIs, including analytics. Live precision is unmeasured because the corpus had no findings.",
+      "outcome": "Introduce at WARNING without autofix for import-proven single-key calls. Require labeled live evidence before evaluating error promotion."
     }
   ]
 }

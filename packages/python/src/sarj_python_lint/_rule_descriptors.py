@@ -1419,6 +1419,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-raw-feature-flag-key"),
+        module="sarj_python_lint.rules.no_raw_feature_flag_key",
+        class_name="NoRawFeatureFlagKey",
+        code="SARJ779",
+        description="Pass typed catalog flag definitions instead of raw string-literal keys to feature-flag evaluation calls.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("server-proxied-file-upload"),
         module="sarj_python_lint.rules.server_proxied_file_upload",
         class_name="ServerProxiedFileUpload",
