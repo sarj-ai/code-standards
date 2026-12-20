@@ -44,7 +44,13 @@ function isStaticOrEmptyInitializer(call: ESTree.CallExpression): boolean {
 
 function isStaticExpression(input: Node): boolean {
   const node = unwrapExpression(input);
-  if (node.type === "Literal" || (node.type === "Identifier" && node.name === "undefined")) return true;
+  if (
+    node.type === "Literal" ||
+    (node.type === "TemplateLiteral" && node.expressions.length === 0) ||
+    (node.type === "Identifier" && node.name === "undefined")
+  ) {
+    return true;
+  }
   if (node.type === "UnaryExpression" && (node.operator === "-" || node.operator === "+")) {
     return isStaticExpression(node.argument);
   }

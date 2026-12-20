@@ -52,6 +52,12 @@ ruleTester().run("prefer-url-search-params-for-view-state", rule, {
       code: "import { useState } from 'react'; export function Analytics() { const [statusFilter] = useState('all'); const [period] = useState('7d'); return <div>{statusFilter}{period}</div>; }",
       errors: [{ messageId: "preferUrlSearchParams" }, { messageId: "preferUrlSearchParams" }],
     },
+    {
+      name: "activeTab initialized with static template literal",
+      filename: "src/app/admin/organizations/organization-tabs.tsx",
+      code: "import { useState } from 'react'; export function OrgTabs() { const [activeTab] = useState(`overview`); return <div>{activeTab}</div>; }",
+      errors: [{ messageId: "preferUrlSearchParams" }],
+    },
   ],
 });
 

@@ -155,6 +155,33 @@ export function Recorder({ blob }: { blob: Blob }) {
 `,
       errors: [error("first"), error("second")],
     },
+    {
+      name: "window.URL.createObjectURL stored with no release",
+      filename,
+      code: component(`  const [preview, setPreview] = useState<string | null>(null);
+  const choose = (file: File) => setPreview(window.URL.createObjectURL(file));`),
+      errors: [error("preview")],
+    },
+    {
+      name: "globalThis.URL.createObjectURL via intermediate const binding with no release",
+      filename,
+      code: component(`  const [preview, setPreview] = useState<string | null>(null);
+  const choose = (file: File) => {
+    const nextUrl = globalThis.URL.createObjectURL(file);
+    setPreview(nextUrl);
+  };`),
+      errors: [error("preview")],
+    },
+    {
+      name: "intermediate const binding stored as object property with no release",
+      filename,
+      code: component(`  const [take, setTake] = useState<{ url: string } | null>(null);
+  const choose = (file: File) => {
+    const url = URL.createObjectURL(file);
+    setTake({ url });
+  };`),
+      errors: [error("take")],
+    },
   ],
 });
 
