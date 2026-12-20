@@ -16,7 +16,13 @@ from sarj_sql_lint.rule_base import (
     RuleExample,
     dbmate_section_boundaries,
 )
-from sarj_sql_lint.rules._index_analysis import IndexDefinition, IndexSignature, authored_indexes, index_namespace_key
+from sarj_sql_lint.rules._index_analysis import (
+    IndexDefinition,
+    IndexSignature,
+    authored_indexes,
+    index_namespace_key,
+    normalize_column_spelling,
+)
 
 
 if TYPE_CHECKING:
@@ -135,10 +141,11 @@ def _distinct_indexes(indexes: tuple[IndexDefinition, ...]) -> list[IndexDefinit
     for index in indexes:
         namespace_key = index_namespace_key(index)
         has_reused_name = namespace_key is not None and namespace_key in seen_names
-        if has_reused_name or index.signature in seen_signatures:
+        signature = normalize_column_spelling(index).signature
+        if has_reused_name or signature in seen_signatures:
             continue
         if namespace_key is not None:
             seen_names.add(namespace_key)
-        seen_signatures.add(index.signature)
+        seen_signatures.add(signature)
         distinct_indexes.append(index)
     return distinct_indexes

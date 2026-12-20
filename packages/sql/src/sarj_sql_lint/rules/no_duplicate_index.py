@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
-    POSTGRES_IDENTIFIER_CONTINUATION,
-    POSTGRES_IDENTIFIER_PART,
     AutofixPolicy,
     DefaultLevel,
     Diagnostic,
@@ -18,7 +16,6 @@ from sarj_sql_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     mask_sql_literals_and_comments,
-    normalize_sql_identifier,
     source_location,
     sql_comments,
     sql_relation_key,
@@ -31,6 +28,7 @@ from sarj_sql_lint.rules._index_analysis import (
     authored_index_operations,
     drop_namespace_keys,
     index_namespace_key,
+    normalize_column_spelling,
 )
 from sarj_sql_lint.rules.require_fk_index import constraint_index_keys
 
@@ -40,19 +38,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-_ORDER_KEYWORD_BOUNDARY = r'(?: |(?<="))'
-_MODIFIER_BOUNDARY = r'(?: |(?<=")(?!")|(?<!")(?="))'
-_MODIFIER_NAME = rf"{POSTGRES_IDENTIFIER_PART}(?: *\. *{POSTGRES_IDENTIFIER_PART}){{0,2}}"
-_NON_ORDERING_OPCLASS_NAME = rf"(?!(?:asc|desc|collate|nulls)(?!{POSTGRES_IDENTIFIER_CONTINUATION})){_MODIFIER_NAME}"
-_BTREE_COLUMN_ORDER = re.compile(
-    rf"(?P<column>{POSTGRES_IDENTIFIER_PART})"
-    rf"(?:{_ORDER_KEYWORD_BOUNDARY}collate{_MODIFIER_BOUNDARY}(?P<collation>{_MODIFIER_NAME}))?"
-    rf"(?:{_MODIFIER_BOUNDARY}(?P<opclass>{_NON_ORDERING_OPCLASS_NAME}))?"
-    rf"(?:{_ORDER_KEYWORD_BOUNDARY}(?P<direction>asc|desc))?"
-    rf"(?:{_ORDER_KEYWORD_BOUNDARY}nulls (?P<nulls>first|last))?"
-)
-_SIMPLE_COLUMN = re.compile(POSTGRES_IDENTIFIER_PART)
-_COLUMN_WITH_MODIFIERS = re.compile(rf"(?P<column>{POSTGRES_IDENTIFIER_PART})(?P<tail> [^(.].*)?", re.DOTALL)
 _MIGRATION_DIRECTION = re.compile(r"^\s*(?:migrate:|\+goose\s+)(up|down)\b", re.IGNORECASE)
 
 
@@ -115,7 +100,7 @@ class NoDuplicateIndex(Rule):
         findings = [
             finding
             for indexes in _active_indexes_by_direction(path, source)
-            for finding in self._check_active(path, source, [_normalize_column_spelling(index) for index in indexes])
+            for finding in self._check_active(path, source, [normalize_column_spelling(index) for index in indexes])
         ]
         findings.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return findings
@@ -171,46 +156,6 @@ class NoDuplicateIndex(Rule):
             )
         _find_constraint_backed_copies(source, indexes, reported, findings, path, code=self.code)
         return findings
-
-
-def _normalize_column_spelling(index: IndexDefinition) -> IndexDefinition:
-    normalize_key = _normalize_btree_key if index.method == "btree" else _normalize_key_column
-    keys = tuple(normalize_key(key) for key in index.keys)
-    include = tuple(_normalize_simple_column(column) for column in index.include)
-    if keys == index.keys and include == index.include:
-        return index
-    return replace(index, keys=keys, include=include)
-
-
-def _normalize_simple_column(column: str) -> str:
-    return normalize_sql_identifier(column) if _SIMPLE_COLUMN.fullmatch(column) else column
-
-
-def _normalize_key_column(key: str) -> str:
-    if not key.startswith('"'):
-        return key
-    match = _COLUMN_WITH_MODIFIERS.fullmatch(key)
-    if match is None:
-        return key
-    return normalize_sql_identifier(match["column"]) + (match["tail"] or "")
-
-
-def _normalize_btree_key(key: str) -> str:
-    if '"' not in key and not key.endswith(("asc", "desc", " first", " last")):
-        return key
-    match = _BTREE_COLUMN_ORDER.fullmatch(key)
-    if match is None:
-        return _normalize_key_column(key)
-    column = normalize_sql_identifier(match["column"])
-    if collation := match["collation"]:
-        column = f"{column} collate {collation}"
-    if opclass := match["opclass"]:
-        column = f"{column} {opclass}"
-    descending = match["direction"] == "desc"
-    nulls = match["nulls"]
-    default_nulls = "first" if descending else "last"
-    ordered = f"{column} desc" if descending else column
-    return f"{ordered} nulls {nulls}" if nulls and nulls != default_nulls else ordered
 
 
 def _find_constraint_backed_copies(
