@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
 from sarj_sql_lint.rule_base import (
+    POSTGRES_IDENTIFIER_CONTINUATION,
     POSTGRES_IDENTIFIER_PART,
     SQL_ASCII_LOWER,
     SQL_WHITESPACE,
@@ -26,6 +27,20 @@ from sarj_sql_lint.rule_base import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+
+_ORDER_KEYWORD_BOUNDARY = r'(?: |(?<="))'
+_MODIFIER_BOUNDARY = r'(?: |(?<=")(?!")|(?<!")(?="))'
+_MODIFIER_NAME = rf"{POSTGRES_IDENTIFIER_PART}(?: *\. *{POSTGRES_IDENTIFIER_PART}){{0,2}}"
+_NON_ORDERING_OPCLASS_NAME = rf"(?!(?:asc|desc|collate|nulls)(?!{POSTGRES_IDENTIFIER_CONTINUATION})){_MODIFIER_NAME}"
+_BTREE_COLUMN_ORDER = re.compile(
+    rf"(?P<column>{POSTGRES_IDENTIFIER_PART})"
+    rf"(?:{_ORDER_KEYWORD_BOUNDARY}collate{_MODIFIER_BOUNDARY}(?P<collation>{_MODIFIER_NAME}))?"
+    rf"(?:{_MODIFIER_BOUNDARY}(?P<opclass>{_NON_ORDERING_OPCLASS_NAME}))?"
+    rf"(?:{_ORDER_KEYWORD_BOUNDARY}(?P<direction>asc|desc))?"
+    rf"(?:{_ORDER_KEYWORD_BOUNDARY}nulls (?P<nulls>first|last))?"
+)
+_SIMPLE_COLUMN = re.compile(POSTGRES_IDENTIFIER_PART)
+_COLUMN_WITH_MODIFIERS = re.compile(rf"(?P<column>{POSTGRES_IDENTIFIER_PART})(?P<tail> [^(.].*)?", re.DOTALL)
 
 _IDENTIFIER_PART = POSTGRES_IDENTIFIER_PART
 _QUALIFIED_IDENTIFIER = rf"{_IDENTIFIER_PART}(?:\s*\.\s*{_IDENTIFIER_PART})*"
@@ -123,6 +138,46 @@ class IndexDefinition:
             self.tablespace,
             self.predicate,
         )
+
+
+def normalize_column_spelling(index: IndexDefinition) -> IndexDefinition:
+    normalize_key = _normalize_btree_key if index.method == "btree" else _normalize_key_column
+    keys = tuple(normalize_key(key) for key in index.keys)
+    include = tuple(_normalize_simple_column(column) for column in index.include)
+    if keys == index.keys and include == index.include:
+        return index
+    return replace(index, keys=keys, include=include)
+
+
+def _normalize_simple_column(column: str) -> str:
+    return normalize_sql_identifier(column) if _SIMPLE_COLUMN.fullmatch(column) else column
+
+
+def _normalize_key_column(key: str) -> str:
+    if not key.startswith('"'):
+        return key
+    match = _COLUMN_WITH_MODIFIERS.fullmatch(key)
+    if match is None:
+        return key
+    return normalize_sql_identifier(match["column"]) + (match["tail"] or "")
+
+
+def _normalize_btree_key(key: str) -> str:
+    if '"' not in key and not key.endswith(("asc", "desc", " first", " last")):
+        return key
+    match = _BTREE_COLUMN_ORDER.fullmatch(key)
+    if match is None:
+        return _normalize_key_column(key)
+    column = normalize_sql_identifier(match["column"])
+    if collation := match["collation"]:
+        column = f"{column} collate {collation}"
+    if opclass := match["opclass"]:
+        column = f"{column} {opclass}"
+    descending = match["direction"] == "desc"
+    nulls = match["nulls"]
+    default_nulls = "first" if descending else "last"
+    ordered = f"{column} desc" if descending else column
+    return f"{ordered} nulls {nulls}" if nulls and nulls != default_nulls else ordered
 
 
 @dataclass(frozen=True, slots=True)

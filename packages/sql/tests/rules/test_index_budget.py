@@ -85,6 +85,97 @@ CREATE INDEX event_a_idx ON event(a, created_at);
     assert _check(source) == []
 
 
+@pytest.mark.parametrize(
+    ("first", "second"), [("language", '"language" ASC NULLS LAST'), ('"language" ASC NULLS LAST', "language")]
+)
+def test_equivalent_index_keys_share_one_table_budget_slot(first: str, second: str) -> None:
+    source = (
+        "CREATE INDEX idx_agent_profile_organization_id ON agent_profile(organization_id);\n"
+        f"CREATE INDEX idx_agent_profile_language ON agent_profile({first});\n"
+        f"CREATE INDEX equivalent_language ON agent_profile({second});\n"
+        "CREATE INDEX idx_agent_profile_created_at ON agent_profile(created_at);\n"
+    )
+    assert _check(source) == []
+    [finding] = _check(source + "CREATE INDEX idx_agent_profile_name ON agent_profile(name);\n")
+    assert (finding.line, finding.col) == (5, 1)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ('(name COLLATE "C" text_pattern_ops)', '(name COLLATE "C" text_pattern_ops ASC NULLS LAST)'),
+        (
+            '("name" COLLATE pg_catalog."C" pg_catalog.text_pattern_ops DESC, id)',
+            '(name COLLATE pg_catalog."C" pg_catalog.text_pattern_ops DESC NULLS FIRST, id ASC)',
+        ),
+        ('(owner_id) INCLUDE ("payload")', "(owner_id ASC) INCLUDE (payload)"),
+        ('USING hash ("owner_id")', "USING hash (owner_id)"),
+    ],
+)
+def test_equivalent_index_modifiers_share_one_budget_slot(first: str, second: str) -> None:
+    source = (
+        f"CREATE INDEX first_idx ON event {first};\n"
+        f"CREATE INDEX second_idx ON event {second};\n"
+        "CREATE INDEX created_idx ON event(created_at);\n"
+        "CREATE INDEX updated_idx ON event(updated_at);\n"
+    )
+    assert _check(source) == []
+
+
+def test_equivalent_index_keys_share_one_migration_budget_slot() -> None:
+    source = "\n".join(f"CREATE INDEX table_{i}_idx ON table_{i}(owner_id);" for i in range(1, 9))
+    source += '\nCREATE INDEX ON table_8("owner_id" ASC NULLS LAST);\n'
+    assert _check(source) == []
+    [finding] = _check(source + "CREATE INDEX ON table_9(owner_id);\n")
+    assert (finding.line, finding.col) == (10, 1)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("(a, b)", "(a ASC, b DESC)"),
+        ("(a)", "(a ASC NULLS FIRST)"),
+        ("(a)", '("A")'),
+        ("(a)", "(a, b)"),
+        ("(a) WHERE active", "(a ASC) WHERE NOT active"),
+        ("(a text_ops)", "(a text_pattern_ops ASC)"),
+        ("(a) INCLUDE (b)", "(a ASC) INCLUDE (c)"),
+        ("(a) WITH (fillfactor = 70)", "(a ASC) WITH (fillfactor = 80)"),
+        ("(a) TABLESPACE fast", "(a ASC) TABLESPACE slow"),
+    ],
+)
+def test_distinct_index_signatures_still_consume_separate_slots(first: str, second: str) -> None:
+    source = (
+        f"CREATE INDEX first_idx ON event {first};\n"
+        f"CREATE INDEX second_idx ON event {second};\n"
+        "CREATE INDEX created_idx ON event(created_at);\n"
+        "  CREATE INDEX updated_idx ON event(updated_at);\n"
+    )
+    [finding] = _check(source)
+    assert (finding.line, finding.col) == (4, 3)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("CREATE UNIQUE INDEX first_idx ON event(a);", "CREATE INDEX second_idx ON event(a ASC);"),
+        ("CREATE INDEX first_idx ON ONLY event(a);", "CREATE INDEX second_idx ON event(a ASC);"),
+        ("CREATE INDEX first_idx ON event USING hash(a);", "CREATE INDEX second_idx ON event(a ASC);"),
+        (
+            "CREATE UNIQUE INDEX first_idx ON event(a) NULLS NOT DISTINCT;",
+            "CREATE UNIQUE INDEX second_idx ON event(a ASC) NULLS DISTINCT;",
+        ),
+    ],
+)
+def test_distinct_index_options_still_consume_separate_slots(first: str, second: str) -> None:
+    source = (
+        f"{first}\n{second}\n"
+        "CREATE INDEX created_idx ON event(created_at);\n"
+        "CREATE INDEX updated_idx ON event(updated_at);\n"
+    )
+    assert [finding.line for finding in _check(source)] == [4]
+
+
 def test_supports_quoted_qualified_identifiers_and_unnamed_indexes() -> None:
     source = """
 CREATE INDEX "event a" ON "audit" . "Event Log"("owner id");
