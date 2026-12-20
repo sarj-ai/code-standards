@@ -1810,9 +1810,10 @@ def _shell_assignment_token(token: str) -> bool:
 
 def _drop_environment_command(argv: list[str]) -> list[str]:
     argv = _drop_env_prefix(argv[1:])
-    while argv and _shell_assignment_token(argv[0]):
-        argv.pop(0)
-    return argv
+    index = 0
+    while index < len(argv) and _shell_assignment_token(argv[index]):
+        index += 1
+    return argv[index:]
 
 
 def _drop_env_prefix(arguments: Sequence[str]) -> list[str]:

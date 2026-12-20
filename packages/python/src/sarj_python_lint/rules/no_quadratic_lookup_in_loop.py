@@ -18,6 +18,8 @@ from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -92,23 +94,25 @@ class NoQuadraticLookupInLoop(Rule):
         default_level=Severity.ERROR,
         summary="Hoist repeated list or tuple lookups out of loops into a set or dict.",
         rationale=(
-            "`x in items`, `items.index(x)`, `items.count(x)`, `items.remove(x)` and `items.pop(0)` scan or shift "
-            "a list or tuple linearly. Inside a loop or comprehension over another collection that work runs on "
-            "every iteration, turning a join, filter, worklist drain or duplicate check into O(n*m) or O(n^2) work."
+            "`x in items`, `items.index(x)`, `items.count(x)`, `items.remove(x)`, `items.pop(0)` and `del items[0]` "
+            "scan or shift a list or tuple linearly. Inside a loop or comprehension over another collection that work "
+            "runs on every iteration, turning a join, filter, worklist drain or duplicate check into O(n*m) or O(n^2) work."
         ),
         remediation=(
             "Build a `set`/`frozenset` once for membership, a `dict` index for positions or keyed lookups, a "
-            "`collections.Counter` for counts, `collections.deque.popleft()` for FIFO draining, or a single-pass "
-            "comprehension/filter instead of repeated `.remove()`; `dict.fromkeys()` keeps first-seen order."
+            "`collections.Counter` for counts, `collections.deque.popleft()` for FIFO draining (instead of `.pop(0)` or "
+            "`del items[0]`), or a single-pass comprehension/filter instead of repeated `.remove()`; `dict.fromkeys()` "
+            "keeps first-seen order."
         ),
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "The container must be a local name whose every binding in the enclosing function is a list "
-                "comprehension, a `list()`/`tuple()`/`sorted()` call, a display with a starred element, or a "
-                "list literal grown with `append`/`extend`/`insert`/`+=`. Parameters, attributes, globals and "
-                "non-grown literal displays are bounded or unknown and are not reported."
+                "For `in` / `not in`, the container must be a local name whose every binding in the enclosing function "
+                "is a list comprehension, a `list()`/`tuple()`/`sorted()` call, a display with a starred element, or a "
+                "list literal grown with `append`/`extend`/`insert`/`+=`. For O(n) list operations (`.pop(0)`, "
+                "`del items[0]`, `.remove()`, `.index()`, `.count()`), un-rebound parameters explicitly annotated "
+                "`list` or `list[...]` are also checked."
             ),
             (
                 "Loops and comprehensions whose every iteration source is a literal display or `range()` of at most "
@@ -194,7 +198,7 @@ class NoQuadraticLookupInLoop(Rule):
             or context.generated
             or is_test_path(context.path)
             or is_test_support_path(context.path)
-            or not any(token in context.source for token in (" in ", ".index(", ".count(", ".pop(", ".remove("))
+            or not any(token in context.source for token in (" in ", ".index(", ".count(", ".pop(", ".remove(", "del "))
         ):
             return []
         names = RuntimeNames(context)
@@ -220,10 +224,11 @@ class _FunctionScan:
         self._function = function
         self._constants = constants
         self._sequences = _proven_sequences(function, names)
+        self._list_params = _list_parameters(function, names)
         self._rebound: dict[ast.AST, frozenset[str]] = {}
 
     def findings(self) -> Iterator[tuple[ast.expr, str]]:
-        if not self._sequences:
+        if not self._sequences and not self._list_params:
             return
         pending: list[tuple[ast.AST, tuple[ast.AST, ...]]] = [(statement, ()) for statement in self._function.body]
         while pending:
@@ -275,7 +280,7 @@ class _FunctionScan:
                             "build a set (or frozenset) once before the loop."
                         )
             case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=[_], keywords=[]) if (
-                method in _SCAN_METHODS and self._scanned(receiver, loops)
+                method in _SCAN_METHODS and self._scanned_list_op(receiver, loops)
             ):
                 remedy = "a `collections.Counter`" if method == "count" else "a dict index"
                 return node, (
@@ -286,7 +291,7 @@ class _FunctionScan:
                 func=ast.Attribute(value=receiver, attr="pop"),
                 args=[ast.Constant(value=int() as index)],
                 keywords=[],
-            ) if not isinstance(index, bool) and index == 0 and self._scanned(receiver, loops):
+            ) if not isinstance(index, bool) and index == 0 and self._scanned_list_op(receiver, loops):
                 return node, (
                     f"`{ast.unparse(receiver)}.pop(0)` shifts the whole list on every iteration; "
                     "use `collections.deque` and `popleft()` instead."
@@ -295,19 +300,44 @@ class _FunctionScan:
                 func=ast.Attribute(value=receiver, attr="remove"),
                 args=[_],
                 keywords=[],
-            ) if self._scanned(receiver, loops):
+            ) if self._scanned_list_op(receiver, loops):
                 return node, (
                     f"`{ast.unparse(receiver)}.remove()` scans and shifts the whole list on every iteration; "
                     "filter into a new list or use a set instead."
                 )
+            case ast.Delete(targets=targets):
+                return self._delete_zero_finding(targets, loops)
             case _:
                 pass
+        return None
+
+    def _delete_zero_finding(
+        self, targets: Sequence[ast.expr], loops: tuple[ast.AST, ...]
+    ) -> tuple[ast.expr, str] | None:
+        for target in targets:
+            match target:
+                case ast.Subscript(value=receiver, slice=ast.Constant(value=int() as index)) if (
+                    not isinstance(index, bool) and index == 0 and self._scanned_list_op(receiver, loops)
+                ):
+                    return target, (
+                        f"`del {ast.unparse(receiver)}[0]` shifts the whole list on every iteration; "
+                        "use `collections.deque` and `popleft()` instead."
+                    )
+                case _:
+                    pass
         return None
 
     def _scanned(self, container: ast.expr, loops: tuple[ast.AST, ...]) -> bool:
         return (
             isinstance(container, ast.Name)
             and container.id in self._sequences
+            and not any(container.id in self._rebound_in(loop) for loop in loops)
+        )
+
+    def _scanned_list_op(self, container: ast.expr, loops: tuple[ast.AST, ...]) -> bool:
+        return (
+            isinstance(container, ast.Name)
+            and (container.id in self._sequences or container.id in self._list_params)
             and not any(container.id in self._rebound_in(loop) for loop in loops)
         )
 
@@ -355,6 +385,40 @@ def _proven_sequences(function: _Function, names: RuntimeNames) -> frozenset[str
     return frozenset(proven - disproven - (empty - grown))
 
 
+def _list_parameters(function: _Function, names: RuntimeNames) -> frozenset[str]:
+    parameters = function.args
+    candidates = {
+        argument.arg
+        for argument in (*parameters.posonlyargs, *parameters.args, *parameters.kwonlyargs)
+        if argument.annotation is not None and _is_list_annotation(argument.annotation, names)
+    }
+    if not candidates:
+        return frozenset()
+    rebound: set[str] = set()
+    for node in _scope_nodes(function):
+        match node:
+            case ast.Assign(targets=targets):
+                for target in targets:
+                    rebound.update(_target_names(target))
+            case ast.AnnAssign(target=target):
+                rebound.update(_target_names(target))
+            case ast.Global(names=declared) | ast.Nonlocal(names=declared):
+                rebound.update(declared)
+            case _:
+                rebound.update(_other_bindings(node))
+    return frozenset(candidates - rebound)
+
+
+def _is_list_annotation(annotation: ast.expr, names: RuntimeNames) -> bool:
+    match annotation:
+        case ast.Name(id="list") as target:
+            return names.builtin(target)
+        case ast.Subscript(value=ast.Name(id="list") as target):
+            return names.builtin(target)
+        case _:
+            return False
+
+
 def _scope_nodes(function: _Function) -> Iterator[ast.AST]:
     pending: list[ast.AST] = list(function.body)
     while pending:
@@ -391,7 +455,8 @@ def _other_bindings(node: ast.AST) -> Iterator[str]:
                 yield alias.asname or alias.name.split(".")[0]
         case ast.Delete(targets=targets):
             for target in targets:
-                yield from _target_names(target)
+                if isinstance(target, ast.Name):
+                    yield target.id
         case _:
             pass
 
