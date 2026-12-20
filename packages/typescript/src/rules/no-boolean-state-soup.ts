@@ -62,13 +62,36 @@ function isBooleanStateCall(call: ESTree.CallExpression): boolean {
   const firstArg = call.arguments[0];
   if (firstArg !== undefined && firstArg.type !== "SpreadElement") {
     const unwrapped = unwrapExpression(firstArg);
-    if (unwrapped.type === "Literal" && typeof unwrapped.value === "boolean") return true;
+    if (isBooleanExpression(unwrapped) || isBooleanLazyInitializer(unwrapped)) return true;
   }
   const typeArgs = call.typeArguments;
   if (typeArgs?.params.length === 1 && typeArgs.params[0]?.type === "TSBooleanKeyword") {
     return true;
   }
   return false;
+}
+
+function isBooleanLazyInitializer(node: ESTree.Node): boolean {
+  if ((node.type !== "ArrowFunctionExpression" && node.type !== "FunctionExpression") || node.async || node.generator || node.params.length !== 0 || node.body === null) return false;
+  if (node.body.type !== "BlockStatement") return isBooleanExpression(node.body);
+  const [first] = node.body.body;
+  return (
+    node.body.body.length === 1 &&
+    first?.type === "ReturnStatement" &&
+    first.argument !== null &&
+    isBooleanExpression(first.argument)
+  );
+}
+
+function isBooleanExpression(node: ESTree.Node): boolean {
+  const unwrapped = unwrapExpression(node);
+  return (
+    (unwrapped.type === "Literal" && typeof unwrapped.value === "boolean") ||
+    (unwrapped.type === "UnaryExpression" && unwrapped.operator === "!") ||
+    (unwrapped.type === "CallExpression" &&
+      unwrapped.callee.type === "Identifier" &&
+      unwrapped.callee.name === "Boolean")
+  );
 }
 
 export default defineRule({

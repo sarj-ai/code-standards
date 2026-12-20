@@ -24,8 +24,15 @@ function unmarked(fn: FunctionNode): boolean {
   return fn.async && !(body?.type === "BlockStatement" && (body.body as readonly Node[]).some(isUseServerDirective));
 }
 
-function isExportedAsyncFunction(node: ESTree.ExportNamedDeclaration): boolean {
-  const declaration = node.declaration;
+function isExportedAsyncFunction(statement: Node): boolean {
+  if (statement.type === "ExportDefaultDeclaration") {
+    const decl = statement.declaration;
+    return decl.type === "FunctionDeclaration" || decl.type === "FunctionExpression" || decl.type === "ArrowFunctionExpression"
+      ? unmarked(decl)
+      : false;
+  }
+  if (statement.type !== "ExportNamedDeclaration") return false;
+  const declaration = statement.declaration;
   if (declaration?.type === "FunctionDeclaration") return unmarked(declaration);
   return (
     declaration?.type === "VariableDeclaration" &&
@@ -57,9 +64,7 @@ export default defineRule({
       Program(node) {
         const body = node.body as readonly Node[];
         if (body.some(isUseServerDirective)) return;
-        const exportedAction = body.find(
-          (statement) => statement.type === "ExportNamedDeclaration" && isExportedAsyncFunction(statement),
-        );
+        const exportedAction = body.find(isExportedAsyncFunction);
         if (exportedAction) context.report({ node: exportedAction, messageId: "requireUseServerInActionsFile" });
       },
     };
