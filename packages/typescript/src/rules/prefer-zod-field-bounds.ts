@@ -43,6 +43,19 @@ const PRIMITIVE_FACTORIES: ReadonlySet<string> = new Set([
   "cuid2",
   "xid",
   "ksuid",
+  "mac",
+  "hex",
+  "hash",
+  "ipv4",
+  "ipv6",
+  "cidrv4",
+  "cidrv6",
+  "e164",
+  "emoji",
+  "jwt",
+  "hostname",
+  "base64",
+  "base64url",
 ]);
 const REVERSED: ReadonlyMap<string, string> = new Map([
   [">", "<"],
@@ -136,19 +149,23 @@ export default defineRule({
       if (receiver.type !== "Identifier") return null;
       const definition = imported(receiver);
       return definition !== null &&
-        (definition.type === "ImportNamespaceSpecifier" || importSpecifierName(definition) === "z")
+        (definition.type === "ImportNamespaceSpecifier" ||
+          definition.type === "ImportDefaultSpecifier" ||
+          importSpecifierName(definition) === "z")
         ? getPropertyName(node)
         : null;
     }
 
     function imported(
       identifier: Identifier,
-    ): ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | null {
+    ): ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | ESTree.ImportDefaultSpecifier | null {
       const variable = findVariable(context.sourceCode.getScope(identifier), identifier.name);
       const definition = variable?.defs[0]?.node;
       if (
         variable?.defs.length !== 1 ||
-        (definition?.type !== "ImportSpecifier" && definition?.type !== "ImportNamespaceSpecifier")
+        (definition?.type !== "ImportSpecifier" &&
+          definition?.type !== "ImportNamespaceSpecifier" &&
+          definition?.type !== "ImportDefaultSpecifier")
       )
         return null;
       const declaration = parentOf(definition);

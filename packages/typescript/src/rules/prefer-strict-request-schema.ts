@@ -6,13 +6,13 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
-import { typeShapesZodImport } from "./_type-shapes-zod-import.js";
+import { zodFactory } from "./_zod-schema.js";
 
 const NAME = "prefer-strict-request-schema";
 const REQUEST_PARTS: ReadonlySet<string> = new Set(["query", "params", "headers", "cookies"]);
 const VALIDATOR_TARGETS: ReadonlySet<string> = new Set(["query", "json", "param", "form", "header", "cookie"]);
 const OPTIONAL_METHODS: ReadonlySet<string> = new Set(["optional", "default", "nullish", "prefault", "catch"]);
-const OPTIONAL_WRAPPER_FACTORIES: ReadonlySet<string> = new Set(["optional", "nullish"]);
+const OPTIONAL_WRAPPER_FACTORIES: ReadonlySet<string> = new Set(["optional", "nullish", "prefault", "catch"]);
 const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
 const MODE_METHODS: ReadonlySet<string> = new Set(["strict", "loose", "passthrough", "catchall", "strip"]);
 
@@ -33,17 +33,24 @@ function requestSchemaReferences(node: ESTree.ObjectExpression, inBody = false):
 function objectMode(declaration: ESTree.VariableDeclarator, source: SourceCode): Mode | null {
   const methods: string[] = [];
   const extensionCalls: ESTree.CallExpression[] = [];
+  let factory: string | null = null;
   let root: ESTree.CallExpression | null = null;
   let node = declaration.init === null ? null : unwrapExpression(declaration.init);
-  while (node?.type === "CallExpression" && node.callee.type === "MemberExpression") {
-    const method = getPropertyName(node.callee) ?? "";
+  while (node?.type === "CallExpression" && !node.optional) {
+    const matchedFactory = zodFactory(node.callee, source);
+    if (matchedFactory !== null) {
+      factory = matchedFactory;
+      root = node;
+      break;
+    }
+    const callee = unwrapExpression(node.callee);
+    if (callee.type !== "MemberExpression" || callee.optional) return null;
+    const method = getPropertyName(callee) ?? "";
     methods.push(method);
     if (EXTENSION_METHODS.has(method)) extensionCalls.push(node);
-    root = node;
-    node = unwrapExpression(node.callee.object);
+    node = unwrapExpression(callee.object);
   }
-  const factory = methods.pop();
-  if (root === null || node === null || typeShapesZodImport(node, source) === undefined || (factory !== "object" && factory !== "strictObject")) return null;
+  if (root === null || (factory !== "object" && factory !== "strictObject")) return null;
   const modifier = methods.find((method) => MODE_METHODS.has(method));
   if (modifier !== undefined) return modifier === "strict" ? "strict" : "other";
   if (factory === "strictObject") return "strict";
@@ -55,10 +62,14 @@ function hasOptionalKey(call: ESTree.CallExpression, source: SourceCode): boolea
   const shape = call.arguments[0] === undefined ? null : unwrapExpression(call.arguments[0]);
   return shape?.type === "ObjectExpression" && shape.properties.some((property) => {
     let value = property.type === "Property" ? unwrapExpression(property.value) : null;
-    while (value?.type === "CallExpression" && value.callee.type === "MemberExpression") {
-      const method = getPropertyName(value.callee) ?? "";
-      if (OPTIONAL_METHODS.has(method) || (OPTIONAL_WRAPPER_FACTORIES.has(method) && typeShapesZodImport(unwrapExpression(value.callee.object), source) !== undefined)) return true;
-      value = unwrapExpression(value.callee.object);
+    while (value?.type === "CallExpression" && !value.optional) {
+      const factory = zodFactory(value.callee, source);
+      if (factory !== null) return OPTIONAL_WRAPPER_FACTORIES.has(factory);
+      const callee = unwrapExpression(value.callee);
+      if (callee.type !== "MemberExpression" || callee.optional) return false;
+      const method = getPropertyName(callee) ?? "";
+      if (OPTIONAL_METHODS.has(method)) return true;
+      value = unwrapExpression(callee.object);
     }
     return false;
   });
