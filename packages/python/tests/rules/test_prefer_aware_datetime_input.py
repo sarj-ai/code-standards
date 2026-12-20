@@ -153,3 +153,32 @@ def test_skips_fields_rewritten_before_parsing(tmp_path: Path) -> None:
     assert [diagnostic.message.split(" accepts")[0] for diagnostic in diagnostics] == [
         "Request field `VendorEvent.seen_at`"
     ]
+
+
+def test_skips_nested_or_aliased_injected_datetimes_and_wildcard_before_validators(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/routes.py": (
+            "from datetime import datetime\n"
+            "from typing import Annotated, Optional\n\n"
+            "from fastapi import APIRouter, Depends as Dep\n"
+            "from pydantic import BaseModel, field_validator\n\n"
+            "router = APIRouter()\n\n\n"
+            "class WildcardEvent(BaseModel):\n"
+            "    created_at: datetime\n"
+            "    sent_at: datetime\n\n"
+            '    @field_validator("*", mode="before")\n'
+            "    @classmethod\n"
+            "    def attach_zone(cls, value: object) -> object:\n"
+            "        return value\n\n\n"
+            '@router.post("/events")\n'
+            "async def handle(\n"
+            "    event: WildcardEvent,\n"
+            '    quoted_now: "Annotated[datetime, Dep(get_now)]" = None,\n'
+            "    opt_now: Optional[Annotated[datetime, Dep(get_now)]] = None,\n"
+            "    union_now: Annotated[datetime, Dep(get_now)] | None = None,\n"
+            "    default_now: datetime = Dep(get_now),\n"
+            ") -> None: ...\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == []

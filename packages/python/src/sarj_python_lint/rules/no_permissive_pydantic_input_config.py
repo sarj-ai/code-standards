@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
 
 _BODY_METHODS: Final = frozenset({"post", "put", "patch"})
+_FASTAPI_SOURCES: Final = frozenset({"fastapi", "fastapi.params"})
 _NON_BODY_MARKERS: Final = frozenset({"Cookie", "Depends", "File", "Form", "Header", "Path", "Query", "Security"})
 _BATCH_CONTAINERS: Final = frozenset({"list", "List", "Sequence", "tuple", "Tuple"})
 _PATH = "app/routes.py"
@@ -221,19 +222,19 @@ def _route_bodies(context: PythonFileContext) -> Iterator[str]:
     for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
         if not any(route.method in _BODY_METHODS for route in context.fastapi.routes(function)):
             continue
-        positional = function.args.args
+        positional = [*function.args.posonlyargs, *function.args.args]
         defaults = (None,) * (len(positional) - len(function.args.defaults)) + tuple(function.args.defaults)
         for argument, default in (
             *zip(positional, defaults, strict=True),
             *zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True),
         ):
-            if isinstance(default, ast.Call) and terminal_name(default.func) in _NON_BODY_MARKERS:
+            if default is not None and _is_non_body_marker(default, context):
                 continue
             if argument.annotation is not None:
-                yield from _body_annotations(argument.annotation)
+                yield from _body_annotations(argument.annotation, context)
 
 
-def _body_annotations(annotation: ast.expr) -> Iterator[str]:
+def _body_annotations(annotation: ast.expr, context: PythonFileContext) -> Iterator[str]:
     pending: list[ast.expr] = [annotation]
     while pending:
         current = parse_annotation(pending.pop())
@@ -243,18 +244,22 @@ def _body_annotations(annotation: ast.expr) -> Iterator[str]:
             case ast.BinOp(op=ast.BitOr()):
                 pending.extend(union_members(current))
             case ast.Subscript(value=wrapper, slice=inner):
-                pending.extend(_unwrap_body_subscript(current, wrapper, inner))
+                pending.extend(_unwrap_body_subscript(current, wrapper, inner, context))
             case _:
                 continue
 
 
-def _unwrap_body_subscript(node: ast.Subscript, wrapper: ast.expr, inner: ast.expr) -> tuple[ast.expr, ...]:
+def _unwrap_body_subscript(
+    node: ast.Subscript, wrapper: ast.expr, inner: ast.expr, context: PythonFileContext
+) -> tuple[ast.expr, ...]:
     name = terminal_name(wrapper)
     if name in {"Optional", "Union"}:
         return tuple(union_members(node))
     if name == "Annotated":
         match inner:
-            case ast.Tuple(elts=[target, *metadata]) if not any(_is_non_body_marker(item) for item in metadata):
+            case ast.Tuple(elts=[target, *metadata]) if not any(
+                _is_non_body_marker(item, context) for item in metadata
+            ):
                 return (target,)
             case _:
                 return ()
@@ -269,25 +274,44 @@ def _unwrap_body_subscript(node: ast.Subscript, wrapper: ast.expr, inner: ast.ex
     return ()
 
 
-def _is_non_body_marker(node: ast.expr) -> bool:
-    return isinstance(node, ast.Call) and terminal_name(node.func) in _NON_BODY_MARKERS
+def _is_non_body_marker(node: ast.expr, context: PythonFileContext) -> bool:
+    if not isinstance(node, ast.Call):
+        return False
+    return (
+        terminal_name(node.func) in _NON_BODY_MARKERS
+        or context.imports.resolved_symbol(node.func, sources=_FASTAPI_SOURCES) in _NON_BODY_MARKERS
+    )
 
 
 def _tool_schemas(context: PythonFileContext) -> Iterator[str]:
     for call in context.nodes(ast.Call):
-        match call:
-            case ast.Call(func=func, args=[ast.Name(id=name), *_]) if terminal_name(func) == "pydantic_function_tool":
+        if terminal_name(call.func) == "pydantic_function_tool":
+            yield from _pydantic_function_tool_models(call)
+            continue
+        for keyword in call.keywords:
+            match keyword:
+                case ast.keyword(
+                    arg="parameters",
+                    value=ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="model_json_schema")),
+                ):
+                    yield name
+                case _:
+                    continue
+
+
+def _pydantic_function_tool_models(call: ast.Call) -> Iterator[str]:
+    match call.args:
+        case [ast.Name(id=name), *_]:
+            yield name
+            return
+        case _:
+            pass
+    for keyword in call.keywords:
+        match keyword:
+            case ast.keyword(arg="model", value=ast.Name(id=name)):
                 yield name
-            case ast.Call(keywords=keywords):
-                for keyword in keywords:
-                    match keyword:
-                        case ast.keyword(
-                            arg="parameters",
-                            value=ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="model_json_schema")),
-                        ):
-                            yield name
-                        case _:
-                            continue
+            case _:
+                continue
 
 
 def _text(node: ast.expr | None) -> str | None:

@@ -90,3 +90,25 @@ def test_unwraps_nullable_union_batch_and_annotated_route_bodies() -> None:
     )
     findings = NoPermissivePydanticInputConfig().check(Path("app/routes.py"), source)
     assert [(f.line, f.code) for f in findings] == [(5, "SARJ708"), (7, "SARJ708"), (9, "SARJ708"), (11, "SARJ708")]
+
+
+def test_checks_posonly_route_bodies_keyword_tool_models_and_aliased_markers() -> None:
+    source = (
+        "from typing import Annotated\n"
+        "from fastapi import APIRouter, Depends as Dep\n"
+        "from pydantic import BaseModel\n"
+        "router = APIRouter()\n"
+        "class PosBody(BaseModel):\n    name: str = 'a'\n"
+        "class ToolArg(BaseModel):\n    query: str = 'b'\n"
+        "class InjectedCtx(BaseModel):\n    tenant: str = 't'\n"
+        "@router.post('/items')\n"
+        "async def create(\n"
+        "    body: PosBody,\n"
+        "    /,\n"
+        "    ctx_ann: Annotated[InjectedCtx, Dep(get_ctx)],\n"
+        "    ctx_def: InjectedCtx = Dep(get_ctx),\n"
+        ") -> None: ...\n"
+        "tool = pydantic_function_tool(model=ToolArg)\n"
+    )
+    findings = NoPermissivePydanticInputConfig().check(Path("app/routes.py"), source)
+    assert [(f.line, f.code) for f in findings] == [(5, "SARJ708"), (7, "SARJ708")]
