@@ -82,6 +82,7 @@ _COMMENT_CODES = frozenset({"SARJ016", "SARJ089"})
 _JWT_POSITIONAL_PREFIX_ARGUMENTS = 3
 _STREAM_MIN_BODY_LENGTH = 3
 _GUARD_LINE_LENGTH = 100
+_GUARD_MAX_BOOLEAN_TERMS = 5
 _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
 _MAX_FIX_PASSES: Final = 256
@@ -579,8 +580,6 @@ def _guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
                 return []
             case _:
                 pass
-        header = source.lines[kept.lineno - 1].rstrip("\r\n")
-        condition = " or ".join(_guard_operand(source, test) for test in (first, second))
         if (
             any(
                 isinstance(test, ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom)
@@ -588,7 +587,7 @@ def _guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
             )
             or not kept.lineno == first.lineno == first.end_lineno
             or second.lineno != second.end_lineno
-            or len(header) - len(source.segment(first)) + len(condition) > _GUARD_LINE_LENGTH
+            or (condition := _guard_condition(source, kept, joined)) is None
             or (statement_span := source.full_statement(joined)) is None
         ):
             return []
@@ -597,6 +596,36 @@ def _guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
             start = gap
         return [source.replace(first, condition), TextEdit(start, end, "")]
     return []
+
+
+def _guard_condition(source: _Source, kept: ast.If, joined: ast.If) -> str | None:
+    first, second = (_guard_operand(source, node.test) for node in (kept, joined))
+    header = source.lines[kept.lineno - 1].rstrip("\r\n")
+    inline = f"{first} or {second}"
+    if len(header) - len(source.segment(kept.test)) + len(inline) <= _GUARD_LINE_LENGTH:
+        return inline
+    if kept.lineno - 1 in source.comments:
+        return None
+    boolean_terms = 2 + sum(
+        len(node.values) - 1
+        for test in (kept.test, joined.test)
+        for node in ast.walk(test)
+        if isinstance(node, ast.BoolOp)
+    )
+    if boolean_terms > _GUARD_MAX_BOOLEAN_TERMS:
+        return None
+    indent = " " * kept.col_offset
+    if any(
+        source.lines[node.lineno - 1].rstrip("\r\n") != f"{indent}if {source.segment(node.test)}:"
+        for node in (kept, joined)
+    ):
+        return None
+    continuation = indent + "    "
+    operands = (f"{continuation}{first}", f"{continuation}or {second}")
+    if any(len(operand) > _GUARD_LINE_LENGTH for operand in operands):
+        return None
+    newline = "\r\n" if source.lines[kept.lineno - 1].endswith("\r\n") else "\n"
+    return newline.join(("(", *operands, f"{indent})"))
 
 
 def _guard_operand(source: _Source, test: ast.expr) -> str:

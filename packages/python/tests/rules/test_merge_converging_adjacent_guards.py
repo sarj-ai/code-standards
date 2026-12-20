@@ -84,6 +84,22 @@ def test_fix_joins_conditions_in_order(source: str, fixed: str) -> None:
     assert fix_source(path, fixed, rule_ids=_RULE_IDS) == fixed
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_fix_wraps_long_header_without_reordering_conditions(newline: str) -> None:
+    first = "first_condition_with_a_long_name(a) and second_condition_with_a_long_name(b)"
+    second = "(result := third_condition_with_a_long_name(a, b)) is None"
+    source = _BASE.replace("if a:", f"if {first}:").replace("if b:", f"if {second}:")
+    expected = (
+        f"def select(a, b):\n    if (\n        ({first})\n        or {second}\n    ):\n"
+        "        return None\n    return a\n"
+    ).replace("\n", newline)
+    path = Path("app/service.py")
+    fixed = fix_source(path, source.replace("\n", newline), rule_ids=_RULE_IDS)
+    assert fixed == expected
+    assert MergeConvergingAdjacentGuards().check(path, fixed) == []
+    assert fix_source(path, fixed, rule_ids=_RULE_IDS) == fixed
+
+
 @pytest.mark.parametrize(
     "source",
     [
@@ -92,8 +108,23 @@ def test_fix_joins_conditions_in_order(source: str, fixed: str) -> None:
         _BASE.replace("if a:", "if a if b else b:"),
         _BASE.replace("if b:", "if (\n        b\n        and a\n    ):"),
         _BASE.replace("if b:", f"if {'b' * 95}:"),
+        _BASE.replace("if a:", "if first_long_condition or second_long_condition or third_long_condition:").replace(
+            "if b:", "if fourth_long_condition or fifth_long_condition or sixth_long_condition:"
+        ),
+        _BASE.replace(
+            "if a:",
+            "# Existing rationale.\n    if first_condition_with_a_long_name and second_condition_with_a_long_name:",
+        ).replace("if b:", "if third_condition_with_a_long_name:"),
     ],
-    ids=["boolean-return", "assignment-expression", "conditional-expression", "multiline", "long-header"],
+    ids=[
+        "boolean-return",
+        "assignment-expression",
+        "conditional-expression",
+        "multiline",
+        "long-header",
+        "boolean-limit",
+        "preceding-comment",
+    ],
 )
 def test_fix_abstains(source: str) -> None:
     assert fix_source(Path("app/service.py"), source, rule_ids=_RULE_IDS) == source
