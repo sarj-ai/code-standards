@@ -2,11 +2,13 @@
  * @fileoverview prefer-readonly-component-props — Require readonly properties on exported React component prop contracts.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachAstChild, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
+import { nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "prefer-readonly-component-props";
 const DESCRIPTION = "Require readonly properties on exported React component prop contracts.";
@@ -14,6 +16,7 @@ const PROPS_NAME_PATTERN = /^(?:[A-Z][A-Za-z0-9]*)?Props$/u;
 const PASCAL_CASE_PATTERN = /^[A-Z][A-Za-z0-9]*$/u;
 const NON_TS_JS_EXT = /\.[cm]?jsx?$/i;
 const NON_JSX_TS_EXT = /\.[cm]?ts$/i;
+const NO_DEFAULT_LIB = /^\/\s*<reference\b[^>]*\bno-default-lib\s*=\s*["']true["']/u;
 const FC_TYPE_NAMES: ReadonlySet<string> = new Set([
   "FC",
   "FunctionComponent",
@@ -190,7 +193,7 @@ export default defineRule({
     function inspectTypeNode(typeNode: ESTree.TSType, collectRefs: boolean): void {
       if (isReadonlyWrapped(typeNode)) return;
       if (typeNode.type === "TSTypeLiteral") {
-        reportMutableMembers(typeNode.members);
+        reportMutableMembers(typeNode.members, typeNode);
         return;
       }
       if (typeNode.type === "TSParenthesizedType") {
@@ -212,18 +215,36 @@ export default defineRule({
       }
     }
 
-    function reportMutableMembers(members: readonly ESTree.TSSignature[]): void {
+    function reportMutableMembers(members: readonly ESTree.TSSignature[], literal?: ESTree.TSTypeLiteral): void {
+      const source = context.sourceCode;
+      let wrapped: string | null | undefined;
       for (const member of members) {
         if (member.type !== "TSPropertySignature" || member.readonly || member.computed || reported.has(member)) {
           continue;
         }
         reported.add(member);
-        const name = member.key.type === "Identifier" ? member.key.name : context.sourceCode.getText(member.key);
+        const name = member.key.type === "Identifier" ? member.key.name : source.getText(member.key);
         context.report({
           node: member,
           messageId: "mutableComponentProp",
           data: { name },
-          fix: (fixer) => fixer.insertTextBefore(member.key, "readonly "),
+          fix(fixer) {
+            if (literal !== undefined) {
+              if (wrapped === undefined) {
+                const builtin = canWrapLiteral(literal, source) && tsrsServices(context)?.run((file) => {
+                  const native = nativeTypes(file);
+                  const location = native.node(literal);
+                  return location !== undefined && file.program.getCompilerOptions().noLib !== true &&
+                    file.isDefaultLibrarySymbol(
+                      native.checker.resolveName("Readonly", native.sync.SymbolFlags.Type, location, false)
+                    );
+                }) === true;
+                wrapped = builtin ? `Readonly<${source.getText(literal)}>` : null;
+              }
+              if (wrapped !== null) return fixer.replaceText(literal, wrapped);
+            }
+            return fixer.insertTextBefore(member.key, "readonly ");
+          },
         });
       }
     }
@@ -249,6 +270,21 @@ export default defineRule({
     };
   },
 });
+
+function canWrapLiteral(literal: ESTree.TSTypeLiteral, source: SourceCode): boolean {
+  const { start, end } = literal.loc;
+  return end.line > start.line &&
+    literal.members.every((member) => {
+      if (member.type !== "TSPropertySignature" || member.computed ||
+        member.loc.start.line <= start.line || member.loc.end.line >= end.line) return false;
+      let type = member.typeAnnotation?.typeAnnotation;
+      while (type?.type === "TSParenthesizedType") type = type.typeAnnotation;
+      return member.readonly || type?.type !== "TSTypeOperator" || type.operator !== "unique";
+    }) &&
+    source.getCommentsInside(literal).length === 0 &&
+    source.getDisableDirectives().directives.length === 0 &&
+    !source.getAllComments().some((comment) => comment.type === "Line" && NO_DEFAULT_LIB.test(comment.value));
+}
 
 function firstParamType(params: readonly ESTree.ParamPattern[]): ESTree.TSType | undefined {
   const firstParam = params[0];
