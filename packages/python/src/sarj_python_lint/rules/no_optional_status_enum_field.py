@@ -124,10 +124,11 @@ class NoOptionalStatusEnumField(Rule):
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
         enums = _local_enums(context)
+        local_names = _local_names(context)
         findings: list[Diagnostic] = []
         for field in _fields(context):
             name = ast.unparse(field.target)
-            if not _FIELD_NAME.match(name) or not _optional_enum(context, field, enums):
+            if not _FIELD_NAME.match(name) or not _optional_enum(context, field, enums, local_names):
                 continue
             if context.suppressions.is_suppressed(field.lineno, self.code):
                 continue
@@ -170,25 +171,35 @@ def _name_words(name: str) -> list[str]:
 
 def _local_enums(context: PythonFileContext) -> frozenset[str]:
     tree = context.tree
-    names: set[str] = set()
     if tree is None:
         return frozenset()
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and any(
-            (isinstance(base, ast.Name) and base.id in names)
-            or context.module_imports.resolved_symbol(base, sources=_ENUM_SOURCES) in _ENUM_BASES
-            for base in node.bases
-        ):
-            names.add(node.name)
+    classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    names: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for node in classes:
+            if node.name in names:
+                continue
+            if any(
+                (isinstance(base, ast.Name) and base.id in names)
+                or context.module_imports.resolved_symbol(base, sources=_ENUM_SOURCES) in _ENUM_BASES
+                for base in node.bases
+            ):
+                names.add(node.name)
+                changed = True
     return frozenset(names)
 
 
-def _optional_enum(context: PythonFileContext, field: ast.AnnAssign, enums: frozenset[str]) -> bool:
+def _optional_enum(
+    context: PythonFileContext, field: ast.AnnAssign, enums: frozenset[str], local_names: frozenset[str]
+) -> bool:
     unwrapped = unwrap_annotation(field.annotation)
-    if unwrapped.core is None:
+    if unwrapped.core is None or (name := terminal_name(unwrapped.core)) is None:
         return False
-    name = terminal_name(unwrapped.core)
-    if name is None or not (name in enums or (name not in _local_names(context) and _TYPE_NAME.search(name))):
+    resolved = context.module_imports.resolved_qualified_name(unwrapped.core)
+    imported_symbol = resolved.rsplit(".", 1)[-1] if resolved is not None else name
+    if not (name in enums or (name not in local_names and _TYPE_NAME.search(imported_symbol))):
         return False
     default = field_default(field.value)
     return unwrapped.optional or (default is not None and is_none(default))

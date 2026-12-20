@@ -111,3 +111,28 @@ def test_non_enum_names_and_list_models(body: str) -> None:
 @pytest.mark.parametrize("name", ["Playlist", "Listener", "Checklist"])
 def test_names_containing_list_letters_are_inspected(name: str) -> None:
     assert _lines(_HEAD + f"class {name}(BaseModel):\n    status: Phase | None = None\n")
+
+
+def test_reports_aliased_imported_status_enum() -> None:
+    source = (
+        "from pydantic import BaseModel\n"
+        "from app.kinds import RunStatus as _Current\n"
+        "class Job(BaseModel):\n"
+        "    status: _Current | None = None\n"
+    )
+    assert _lines(source) == [4]
+
+
+def test_reports_enum_subclass_declared_before_base() -> None:
+    source = (
+        "from __future__ import annotations\n"
+        "from enum import StrEnum\n"
+        "from pydantic import BaseModel\n"
+        "class Sub(Phase):\n"
+        "    pass\n"
+        "class Phase(StrEnum):\n"
+        "    A = 'a'\n"
+        "class Job(BaseModel):\n"
+        "    status: Sub | None = None\n"
+    )
+    assert _lines(source) == [9]

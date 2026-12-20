@@ -131,7 +131,7 @@ class NoNullableCollaborator(ProjectRule):
             return []
         diagnostics: list[Diagnostic] = []
         for parameter in _candidates(context, self.code):
-            absent = _absent_member(parameter.annotation, context)
+            absent = None if parameter.annotation is None else _absent_member(parameter.annotation, context)
             name = _collaborator(project, unit, absent[0]) if absent is not None else None
             if absent is None or name is None:
                 continue
@@ -180,16 +180,30 @@ def _lazy_parameters(node: ast.ClassDef) -> set[ast.arg]:
 
 
 def _assigned(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
-    return {name for node in ast.walk(method) if isinstance(node, ast.Assign) for name in _self_targets(node)}
+    names: set[str] = set()
+    for node in ast.walk(method):
+        match node:
+            case ast.Assign():
+                names.update(_self_targets(node))
+            case ast.AnnAssign(target=ast.Attribute(value=ast.Name(id="self"), attr=attr), value=ast.expr()):
+                names.add(attr)
+            case _:
+                pass
+    return names
 
 
 def _stored(init: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, str]:
-    return {
-        statement.value.id: name
-        for statement in init.body
-        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Name)
-        for name in _self_targets(statement)
-    }
+    stored: dict[str, str] = {}
+    for statement in init.body:
+        match statement:
+            case ast.Assign(value=ast.Name(id=param)):
+                for name in _self_targets(statement):
+                    stored[param] = name
+            case ast.AnnAssign(target=ast.Attribute(value=ast.Name(id="self"), attr=name), value=ast.Name(id=param)):
+                stored[param] = name
+            case _:
+                pass
+    return stored
 
 
 def _self_targets(statement: ast.Assign) -> list[str]:
@@ -200,21 +214,36 @@ def _self_targets(statement: ast.Assign) -> list[str]:
     ]
 
 
-def _absent_member(annotation: ast.expr | None, context: PythonFileContext) -> tuple[ast.expr, str] | None:
+def _absent_member(annotation: ast.expr, context: PythonFileContext) -> tuple[ast.expr, str] | None:
+    while (
+        isinstance(annotation, ast.Subscript)
+        and isinstance(annotation.slice, ast.Tuple)
+        and annotation.slice.elts
+        and context.module_imports.resolves(annotation.value, sources=TYPING_SOURCES, symbol="Annotated")
+    ):
+        annotation = annotation.slice.elts[0]
     match annotation:
         case ast.Subscript(value=value, slice=member) if context.module_imports.resolves(
             value, sources=TYPING_SOURCES, symbol="Optional"
         ):
             return member, "None"
+        case ast.Subscript(value=value, slice=ast.Tuple(elts=[left, right])) if context.module_imports.resolves(
+            value, sources=TYPING_SOURCES, symbol="Union"
+        ):
+            return _absent_pair(left, right, context)
         case ast.BinOp(left=left, op=ast.BitOr(), right=right):
-            for member, other in ((left, right), (right, left)):
-                if isinstance(other, ast.Constant) and other.value is None:
-                    return member, "None"
-                if (sentinel := _enum_sentinel(other, context)) is not None:
-                    return member, f"the sentinel `{sentinel}`"
-            return None
+            return _absent_pair(left, right, context)
         case _:
             return None
+
+
+def _absent_pair(left: ast.expr, right: ast.expr, context: PythonFileContext) -> tuple[ast.expr, str] | None:
+    for member, other in ((left, right), (right, left)):
+        if isinstance(other, ast.Constant) and other.value is None:
+            return member, "None"
+        if (sentinel := _enum_sentinel(other, context)) is not None:
+            return member, f"the sentinel `{sentinel}`"
+    return None
 
 
 def _enum_sentinel(annotation: ast.expr, context: PythonFileContext) -> str | None:
@@ -258,20 +287,37 @@ def _collaborator(project: ProjectIndexSet, unit: SourceUnit, member: ast.expr) 
 
 
 def _optional_self_factory(item: ast.stmt, name: str) -> bool:
-    match item:
-        case (
-            ast.FunctionDef(
-                decorator_list=decorators,
-                returns=ast.BinOp(left=ast.Name(id=left), op=ast.BitOr(), right=ast.Constant(value=None)),
-            )
-            | ast.AsyncFunctionDef(
-                decorator_list=decorators,
-                returns=ast.BinOp(left=ast.Name(id=left), op=ast.BitOr(), right=ast.Constant(value=None)),
-            )
+    if (
+        not isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
+        or item.returns is None
+        or not any(
+            isinstance(decorator, ast.Name) and decorator.id in {"staticmethod", "classmethod"}
+            for decorator in item.decorator_list
+        )
+    ):
+        return False
+    return _returns_optional_self(item.returns, name)
+
+
+def _returns_optional_self(returns: ast.expr, name: str) -> bool:
+    targets = {name, "Self"}
+    match returns:
+        case ast.BinOp(left=ast.Name(id=target), op=ast.BitOr(), right=ast.Constant(value=None)):
+            return target in targets
+        case ast.BinOp(left=ast.Constant(value=None), op=ast.BitOr(), right=ast.Name(id=target)):
+            return target in targets
+        case ast.Subscript(value=ast.Name(id="Optional") | ast.Attribute(attr="Optional"), slice=ast.Name(id=target)):
+            return target in targets
+        case ast.Subscript(
+            value=ast.Name(id="Union") | ast.Attribute(attr="Union"),
+            slice=ast.Tuple(elts=[left, right]),
         ):
-            return left in {name, "Self"} and any(
-                isinstance(decorator, ast.Name) and decorator.id in {"staticmethod", "classmethod"}
-                for decorator in decorators
+            return any(
+                isinstance(first, ast.Name)
+                and first.id in targets
+                and isinstance(second, ast.Constant)
+                and second.value is None
+                for first, second in ((left, right), (right, left))
             )
         case _:
             return False
