@@ -304,3 +304,36 @@ Summary.model_validate({'duration': payload.get('duration')})
 )
 def test_preserves_wire_validation_boundaries(source: str) -> None:
     assert NoDictLiteralFromDict().check(Path("app/model.py"), source) == []
+
+
+_DISPATCH = (
+    "from typing import Annotated, Literal\nfrom pydantic import BaseModel, ConfigDict, Discriminator, Field\n"
+    "class Card(BaseModel):\n    model_config = ConfigDict(strict=True)\n    kind: Literal['card']\n"
+    "class Wire(BaseModel):\n    model_config = ConfigDict(strict=True)\n    kind: Literal['wire']\n"
+    "type Method = Annotated[Card | Wire, Discriminator('kind')]\n"
+    "class Payment(BaseModel):\n    model_config = ConfigDict(strict=True)\n    total: int\n"
+    "    method: Annotated[Card | Wire, Field(discriminator='kind')] | None\n    fallback: Method | None = None\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("Payment.model_validate({'total': 1, 'method': {'kind': row.kind}})", 0),
+        ("Payment.model_validate({'total': 1, 'method': None if row.kind is None else fields})", 0),
+        ("Payment.model_validate({'total': 1, 'fallback': fields})", 0),
+        ("Payment.model_validate({'total': 1, 'method': None})", 1),
+        ("Payment.model_validate({'total': 1, 'method': Card(kind='card')})", 1),
+        ("Payment.model_validate({'total': 1})", 1),
+    ],
+    ids=(
+        "tag-dict",
+        "optional-tag-dict",
+        "aliased-discriminator",
+        "constant-variant",
+        "constructed-variant",
+        "no-union-key",
+    ),
+)
+def test_skips_dicts_that_dispatch_a_discriminated_union(body: str, expected: int) -> None:
+    assert len(NoDictLiteralFromDict().check(Path("app/model.py"), _DISPATCH + body + "\n")) == expected

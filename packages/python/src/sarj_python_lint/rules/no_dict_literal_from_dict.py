@@ -18,6 +18,8 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import SourceUnit
 
@@ -42,6 +44,7 @@ class NoDictLiteralFromDict(ProjectRule):
             "model_validate is checked only for source-proven Pydantic BaseModel subclasses with an explicit or inherited native strict=True configuration (including annotated ClassVar model_config), known field-name keys and no call options. Coercing or unresolved models, alias-key boundaries, input-transforming validators or Json fields (including imported Annotated aliases), explicit try/except ValidationError boundaries, dynamic mapping .get() lookups, spread literals and context/strict overrides are excluded. This preserves intentional wire-data validation that motivated the original model_validate exclusion.",
             "When every value is an attribute of one object, consider model_validate(obj, from_attributes=True), retaining validation aliases for renamed fields. This is manual advice: constructor typing may require narrowing, and attribute validation can read defaults or trigger validators differently. No automatic fix is offered.",
             "**{...} and validate_python literals remain excluded.",
+            "A model_validate dict is skipped when it feeds a value other than a call or constant to a field typed as a discriminated union (Field(discriminator=...) or Discriminator, directly or through an alias): the dict lets Pydantic pick the variant from its tag, which no constructor does.",
             "Test and test-support paths are skipped.",
         ),
         examples={
@@ -160,8 +163,10 @@ def _model_message(call: ast.Call, contracts: DeclaredContracts, context: Python
     if model is None or not contracts.inherits(model, MODEL_BASES) or not _strict_model(model, contracts):
         return None
     fields = contracts.model_fields(model, inherited=True)
-    if any(not isinstance(key, ast.Constant) or key.value not in fields for key in literal.keys) or _input_boundary(
-        model, contracts
+    if (
+        any(not isinstance(key, ast.Constant) or key.value not in fields for key in literal.keys)
+        or _input_boundary(model, contracts)
+        or _dispatches_variant(literal, fields, model, contracts)
     ):
         return None
     message = "Construct this strict Pydantic model with named keyword fields instead of passing a dict literal to model_validate."
@@ -301,6 +306,40 @@ def _handles_validation_error(handled: ast.expr | None, context: PythonFileConte
         )
         for item in types
     )
+
+
+def _dispatches_variant(
+    literal: ast.Dict, fields: Mapping[str, ast.AnnAssign], model: DeclaredClass, contracts: DeclaredContracts
+) -> bool:
+    return any(
+        isinstance(key, ast.Constant)
+        and isinstance(key.value, str)
+        and not isinstance(value, ast.Call | ast.Constant)
+        and _discriminated(fields[key.value].annotation, model.unit, contracts)
+        for key, value in zip(literal.keys, literal.values, strict=True)
+    )
+
+
+def _discriminated(annotation: ast.expr, unit: SourceUnit, contracts: DeclaredContracts, depth: int = 0) -> bool:
+    if depth >= _MAX_DEPTH:
+        return False
+    imports = contracts.imports_for(unit)
+    for node in ast.walk(annotation):
+        if isinstance(node, ast.Call):
+            name = imports.resolved_symbol(
+                node.func, sources=frozenset({"pydantic", "pydantic.fields", "pydantic.types"})
+            )
+            if name == "Discriminator" or (
+                name == "Field" and any(keyword.arg == "discriminator" for keyword in node.keywords)
+            ):
+                return True
+        if (
+            isinstance(node, ast.Name | ast.Attribute)
+            and (alias := contracts.alias_value(node, unit)) is not None
+            and _discriminated(alias.expression, alias.unit, contracts, depth + 1)
+        ):
+            return True
+    return False
 
 
 def _input_transform(annotation: ast.expr, unit: SourceUnit, contracts: DeclaredContracts, depth: int = 0) -> bool:

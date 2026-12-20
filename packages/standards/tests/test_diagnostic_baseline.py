@@ -1047,6 +1047,20 @@ _GUARDED_VARIABLES = (
             "def load():\n    # old note\n    value = read()\n    # new note\n    return value\n",
             [3],
         ),
+        (
+            "app.py",
+            "python:excessive-commentary",
+            "def load():\n    # old note\n    value = read()\n    return value\n",
+            "# old  note\n\n\ndef load(other):\n    value = read()\n    return value + other\n",
+            [],
+        ),
+        (
+            "app.py",
+            "python:excessive-commentary",
+            "def load():\n    # old note\n    value = read()\n    return value\n",
+            "# old note, edited\n\n\ndef load(other):\n    value = read()\n    return value + other\n",
+            [0],
+        ),
         ("main.tf", "iac:no-terraform-guard-blocks", _GUARDED_VARIABLES % "string", _GUARDED_VARIABLES % "any", []),
     ],
     ids=(
@@ -1055,6 +1069,8 @@ _GUARDED_VARIABLES = (
         "new-untouched",
         "old-in-touched-function",
         "new-in-touched-function",
+        "old-moved-to-module",
+        "edited-on-move",
         "old-terraform-guard",
     ),
 )
