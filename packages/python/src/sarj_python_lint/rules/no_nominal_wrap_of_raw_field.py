@@ -177,8 +177,8 @@ class NoNominalWrapOfRawField(ProjectRule):
         findings: list[Diagnostic] = []
         for call in candidate_calls:
             match call:
-                case ast.Call(args=[ast.Name() as item], keywords=[]) if nominal:
-                    finding = self._list_wrap(call, item, bindings, sources)
+                case ast.Call(args=[ast.Name() as item], keywords=[]):
+                    finding = self._list_wrap(call, item, bindings, sources, nominal=nominal)
                 case ast.Call(args=[ast.Attribute() as value], keywords=[]) if not context.suppressions.is_suppressed(
                     call.lineno, self.code
                 ):
@@ -190,11 +190,20 @@ class NoNominalWrapOfRawField(ProjectRule):
         return findings
 
     def _list_wrap(
-        self, call: ast.Call, item: ast.Name, bindings: _NominalBindings, sources: _AnnotatedSources
+        self,
+        call: ast.Call,
+        item: ast.Name,
+        bindings: _NominalBindings,
+        sources: _AnnotatedSources,
+        *,
+        nominal: bool,
     ) -> Diagnostic | None:
         context = bindings.context
         comprehension = context.parents.get(call)
-        if not isinstance(comprehension, ast.ListComp | ast.SetComp) or comprehension.elt is not call:
+        if (
+            not isinstance(comprehension, ast.ListComp | ast.SetComp | ast.GeneratorExp)
+            or comprehension.elt is not call
+        ):
             return None
         match comprehension.generators:
             case [ast.comprehension(target=ast.Name(id=name), iter=ast.Attribute() as field, ifs=[], is_async=0)] if (
@@ -208,11 +217,24 @@ class NoNominalWrapOfRawField(ProjectRule):
             constructor_root is None
             or constructor_root.id == name
             or context.suppressions.is_suppressed(call.lineno, self.code)
-            or (brand := bindings.brand(call.func, comprehension, runtime=True)) is None
-            or (record := sources.raw_field(field, brand.carrier, list_at=comprehension)) is None
         ):
             return None
-        target = brand.declaration.id
+        in_generator = isinstance(comprehension, ast.GeneratorExp)
+        if nominal and (brand := bindings.brand(call.func, comprehension, runtime=not in_generator)) is not None:
+            carrier, target = brand.carrier, brand.declaration.id
+        elif (
+            enum := _closed_enum(
+                call.func,
+                sources.contracts,
+                context,
+                module_lookup=in_generator and not bindings.origins.shadowed(constructor_root.id, comprehension),
+            )
+        ) is not None and not _parse_guarded(call, item, context):
+            carrier, target = enum.carrier, enum.name
+        else:
+            return None
+        if (record := sources.raw_field(field, carrier, list_at=comprehension)) is None:
+            return None
         return self._finding(
             context, call, f"`{record.name}.{field.attr}` has elements wrapped in `{target}`", f"list[{target}]"
         )
@@ -261,14 +283,26 @@ _MIN_MEMBERS: Final = 2
 _CARRIERS: Final = {"StrEnum": "builtins.str", "IntEnum": "builtins.int"}
 
 
-def _closed_enum(expression: ast.expr, contracts: DeclaredContracts, context: PythonFileContext) -> _Enum | None:
+def _closed_enum(
+    expression: ast.expr, contracts: DeclaredContracts, context: PythonFileContext, *, module_lookup: bool = False
+) -> _Enum | None:
     provenance = context.static_resource_provenance
     root = expression.value if isinstance(expression, ast.Attribute) else expression
     at: ast.AST = expression
-    while isinstance(
-        scope := provenance.scope(at), ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
-    ) and not (isinstance(root, ast.Name) and root.id in provenance.bindings.get(scope, {})):
-        at = scope
+    if module_lookup:
+        if (
+            not isinstance(root, ast.Name)
+            or root.id in provenance.mutated | provenance.external_bindings
+            or context.tree is None
+            or not context.tree.body
+        ):
+            return None
+        at = context.tree.body[0]
+    else:
+        while isinstance(
+            scope := provenance.scope(at), ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
+        ) and not (isinstance(root, ast.Name) and root.id in provenance.bindings.get(scope, {})):
+            at = scope
     if (enum := closed_enum_class(expression, contracts, at=at)) is None or len(enum.members) < _MIN_MEMBERS:
         return None
     declaration = enum.declared.declaration
@@ -283,7 +317,7 @@ def _parse_guarded(call: ast.Call, value: ast.expr, context: PythonFileContext) 
     while (parent := context.parents.get(node)) is not None and not isinstance(
         parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Module
     ):
-        if isinstance(parent, ast.Try) and node in parent.body and parent.handlers:
+        if isinstance(parent, ast.Try | ast.TryStar) and node in parent.body and parent.handlers:
             return True
         node = parent
     return parent is not None and any(

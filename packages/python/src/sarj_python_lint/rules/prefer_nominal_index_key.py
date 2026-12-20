@@ -23,7 +23,7 @@ from sarj_python_lint.rules.no_optional_nominal_rewrap import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
 _MAPPINGS: Final = frozenset(
     {
+        "builtins.dict",
         "typing.Dict",
         "typing.Mapping",
         "typing.MutableMapping",
@@ -130,7 +131,7 @@ class PreferNominalIndexKey(ProjectRule):
             if mapping is None or context.suppressions.is_suppressed(declaration.anchor.lineno, self.code):
                 continue
             carrier = _carrier_identity(mapping.key, bindings.origins)
-            for path in _stored_key_paths(declaration, context):
+            for path in _stored_key_paths(declaration, bindings.origins, context):
                 brand = sources.field_brand(mapping.value, path)
                 if brand is None or brand.carrier != carrier:
                     continue
@@ -200,30 +201,44 @@ def _mapping(annotation: ast.expr, origins: AnnotationOrigins, context: PythonFi
             return None
 
 
-def _stored_key_paths(declaration: _Declaration, context: PythonFileContext) -> Iterator[tuple[str, ...]]:
+def _stored_key_paths(
+    declaration: _Declaration, origins: AnnotationOrigins, context: PythonFileContext
+) -> Iterator[tuple[str, ...]]:
     if declaration.target is None:
-        for node in ast.walk(declaration.scope):
-            match node:
-                case ast.Return(value=ast.DictComp() as comprehension) if _scope(node, context) is declaration.scope:
-                    yield from _comprehension_path(comprehension)
-                case _:
-                    pass
+        yield from _returned_mapping_paths(declaration.scope, origins, context)
         return
-    match declaration.anchor:
-        case ast.AnnAssign(value=ast.DictComp() as comprehension):
-            yield from _comprehension_path(comprehension)
-        case _:
-            pass
-    for node in ast.walk(declaration.scope):
+    if isinstance(declaration.anchor, ast.AnnAssign) and declaration.anchor.value is not None:
+        yield from _mapping_expression_paths(declaration.anchor.value, origins)
+    yield from _target_write_paths(declaration.scope, declaration.target, origins)
+
+
+def _returned_mapping_paths(
+    scope: ast.AST, origins: AnnotationOrigins, context: PythonFileContext
+) -> Iterator[tuple[str, ...]]:
+    for node in ast.walk(scope):
+        if isinstance(node, ast.Return) and node.value is not None and _scope(node, context) is scope:
+            yield from _mapping_expression_paths(node.value, origins)
+
+
+def _target_write_paths(
+    scope: ast.AST, target: str | _Attribute, origins: AnnotationOrigins
+) -> Iterator[tuple[str, ...]]:
+    for node in ast.walk(scope):
         match node:
             case ast.Assign(targets=[ast.Subscript(value=mapping, slice=key)], value=ast.Name(id=stored)) if _is_target(
-                mapping, declaration.target
+                mapping, target
             ):
                 yield from _own_path(key, stored)
+            case ast.AugAssign(target=mapping, op=ast.BitOr(), value=value) if _is_target(mapping, target):
+                yield from _mapping_expression_paths(value, origins)
             case ast.Call(
                 func=ast.Attribute(value=mapping, attr="setdefault"), args=[key, ast.Name(id=stored)], keywords=[]
-            ) if _is_target(mapping, declaration.target):
+            ) if _is_target(mapping, target):
                 yield from _own_path(key, stored)
+            case ast.Call(func=ast.Attribute(value=mapping, attr="update"), args=[value], keywords=[]) if _is_target(
+                mapping, target
+            ):
+                yield from _mapping_expression_paths(value, origins)
             case _:
                 pass
 
@@ -238,14 +253,39 @@ def _is_target(expression: ast.expr, target: str | _Attribute) -> bool:
             return False
 
 
+def _mapping_expression_paths(expression: ast.expr, origins: AnnotationOrigins) -> Iterator[tuple[str, ...]]:
+    match expression:
+        case ast.DictComp():
+            yield from _comprehension_path(expression)
+        case ast.Call(
+            func=constructor,
+            args=[ast.GeneratorExp(elt=ast.Tuple(elts=[key, ast.Name(id=stored)]), generators=generators)],
+            keywords=[],
+        ) if (
+            origins.builtin(constructor, "dict", expression)
+            or origins.qualified(constructor, expression) == "builtins.dict"
+        ):
+            if stored in _generator_targets(generators):
+                yield from _own_path(key, stored)
+        case _:
+            pass
+
+
 def _comprehension_path(comprehension: ast.DictComp) -> Iterator[tuple[str, ...]]:
     match comprehension:
-        case ast.DictComp(value=ast.Name(id=stored), generators=[ast.comprehension(target=ast.Name(id=item))]) if (
-            stored == item
-        ):
+        case ast.DictComp(value=ast.Name(id=stored), generators=generators) if stored in _generator_targets(generators):
             yield from _own_path(comprehension.key, stored)
         case _:
             pass
+
+
+def _generator_targets(generators: Sequence[ast.comprehension]) -> set[str]:
+    return {
+        node.id
+        for generator in generators
+        for node in ast.walk(generator.target)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+    }
 
 
 def _own_path(key: ast.expr, stored: str) -> Iterator[tuple[str, ...]]:

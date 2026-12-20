@@ -134,6 +134,8 @@ class Curation(BaseModel):
     [
         pytest.param("{LedgerId(raw) for raw in curation.attach_ids}", id="set-comprehension"),
         pytest.param("[LedgerId(raw) for raw in curation.aliased_ids]", id="list-comprehension-with-alias"),
+        pytest.param("tuple(LedgerId(raw) for raw in curation.attach_ids)", id="generator-expression"),
+        pytest.param("frozenset(LedgerId(raw) for raw in curation.aliased_ids)", id="frozenset-generator"),
     ],
 )
 def test_reports_list_field_whose_elements_are_wrapped(expression: str) -> None:
@@ -346,6 +348,8 @@ class AttemptRow:
 class Attempt(BaseModel):
     family: Family
     kind: str
+    families: list[str]
+    ranks: list[int]
 
 
 def use(value: object) -> None: ...
@@ -366,6 +370,14 @@ def _check_enum(body: str) -> list[str]:
             "class Holder:\n    row: AttemptRow\n\n    def run(self) -> None:\n        use(Family(self.row.family))\n",
             id="nested-self-field",
         ),
+        pytest.param(
+            "def run(attempt: Attempt) -> None:\n    use([Family(raw) for raw in attempt.families])\n",
+            id="enum-list-comprehension",
+        ),
+        pytest.param(
+            "def run(attempt: Attempt) -> None:\n    use(tuple(Priority(raw) for raw in attempt.ranks))\n",
+            id="enum-generator-expression",
+        ),
     ],
 )
 def test_reports_enum_wrap_of_raw_field(body: str) -> None:
@@ -384,6 +396,16 @@ def test_reports_enum_wrap_of_raw_field(body: str) -> None:
             "def run(row: AttemptRow) -> None:\n    try:\n        use(Family(row.family))\n    except ValueError:\n"
             "        use(None)\n",
             id="caught-parse",
+        ),
+        pytest.param(
+            "def run(row: AttemptRow) -> None:\n    try:\n        use(Family(row.family))\n    except* ValueError:\n"
+            "        use(None)\n",
+            id="caught-parse-exception-group",
+        ),
+        pytest.param(
+            "def run(attempt: Attempt) -> None:\n    try:\n        use(tuple(Family(raw) for raw in attempt.families))\n"
+            "    except ValueError:\n        use(())\n",
+            id="caught-enum-generator",
         ),
         pytest.param(
             "def run(row: AttemptRow) -> None:\n    if row.family not in set(Family):\n        raise ValueError\n"
