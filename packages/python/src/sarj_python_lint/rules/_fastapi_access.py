@@ -46,13 +46,26 @@ _SECURITY_SCHEMES = frozenset(
 class FastapiAccessFacts:
     def __init__(self) -> None:
         self.project: ProjectIndexSet | None = None
-        self.graph: FastapiAccessGraph | None = None
+        self._graph: FastapiAccessGraph | None = None
 
-    def for_context(self, context: PythonFileContext) -> FastapiAccessGraph:
+    @property
+    def graph(self) -> FastapiAccessGraph | None:
+        if self._graph is not None:
+            self._graph.ensure_topology()
+        return self._graph
+
+    @graph.setter
+    def graph(
+        self,
+        graph: FastapiAccessGraph | None,  # sarj-noqa: SARJ751 -- Preserve the existing optional cache assignment API.
+    ) -> None:
+        self._graph = graph
+
+    def for_context(self, context: PythonFileContext, *, defer_topology: bool = False) -> FastapiAccessGraph:
         project = context.session.project
         if project is None:
             return FastapiAccessGraph((context,), None)
-        if self.project is not project or self.graph is None:
+        if self.project is not project or self._graph is None:
             from sarj_python_lint._file_context import PythonFileContext  # ruff: ignore[import-outside-top-level] -- file contexts own this session's lazy facts.
 
             contexts = tuple(
@@ -62,9 +75,13 @@ class FastapiAccessFacts:
                 and project.unit_may_contain_any(unit, ("fastapi", "include_router", "uvicorn"))
                 and unit.tree is not None
             )
-            self.graph = FastapiAccessGraph(contexts, project)
+            self._graph = FastapiAccessGraph(contexts, project, defer_topology=defer_topology)
             self.project = project
-        return self.graph
+        if defer_topology:
+            self._graph.prepare_context(context)
+        else:
+            self._graph.ensure_topology()
+        return self._graph
 
 
 @dataclass(frozen=True)
@@ -100,7 +117,13 @@ class _ImportTarget:
 
 
 class FastapiAccessGraph:
-    def __init__(self, contexts: tuple[PythonFileContext, ...], project: ProjectIndexSet | None) -> None:
+    def __init__(
+        self,
+        contexts: tuple[PythonFileContext, ...],
+        project: ProjectIndexSet | None,  # sarj-noqa: SARJ751 -- Standalone source checks have no prepared project.
+        *,
+        defer_topology: bool = False,  # sarj-noqa: SARJ468 -- Preserve eager initialization for existing callers.
+    ) -> None:
         contexts = tuple(sorted(contexts, key=lambda context: context.path))
         self.contexts = {context.path.resolve(): context for context in contexts}
         self.project = project
@@ -109,17 +132,47 @@ class FastapiAccessGraph:
         self.uncertain: set[tuple[Path, str]] = set()
         self.included: set[tuple[Path, str]] = set()
         self._mutations: dict[Path, frozenset[ast.AST]] = {}
-        for context in contexts:
-            self.uncertain.update(
-                (context.path.resolve(), f"{key.scope}:{key.name}") for key in context.fastapi.unpacked_receivers
-            )
-            for receiver, dependency in context.fastapi.access_dependencies.items():
-                self.defaults[context.path.resolve(), receiver] = dependency is not None and self.resolver(
-                    context
-                ).declares(dependency)
-        for context in contexts:
-            self._read_gates(context)
-            self._read_mounts(context)
+        self._topology_contexts: tuple[PythonFileContext, ...] | None = contexts
+        if not defer_topology:
+            self.ensure_topology()
+
+    def prepare_context(self, context: PythonFileContext) -> None:
+        if self._topology_contexts is None:
+            return
+        prepared = self.contexts.get(context.path.resolve())
+        if prepared is None or prepared.tree is not context.tree:
+            self.ensure_topology()
+
+    def ensure_topology(self) -> None:
+        contexts = self._topology_contexts
+        if contexts is None:
+            return
+        resolved_contexts = self.contexts
+        resolved_mutations = self._mutations
+        self.contexts = {context.path.resolve(): context for context in contexts}
+        self._mutations = {}
+        self.defaults.clear()
+        self.mounts.clear()
+        self.uncertain.clear()
+        self.included.clear()
+        try:
+            for context in contexts:
+                self.uncertain.update(
+                    (context.path.resolve(), f"{key.scope}:{key.name}") for key in context.fastapi.unpacked_receivers
+                )
+                for receiver, dependency in context.fastapi.access_dependencies.items():
+                    self.defaults[context.path.resolve(), receiver] = dependency is not None and self.resolver(
+                        context
+                    ).declares(dependency)
+            for context in contexts:
+                self._read_gates(context)
+                self._read_mounts(context)
+            self._topology_contexts = None
+        finally:
+            for path, context in resolved_contexts.items():
+                self.contexts.setdefault(path, context)
+            for path, facts in resolved_mutations.items():
+                self._mutations.setdefault(path, facts)
 
     def _receiver(
         self,
@@ -341,9 +394,13 @@ class FastapiAccessGraph:
         )
 
     def mounted(self, path: Path, receiver: str) -> bool:
-        return self.project is None or (path.resolve(), receiver) in self.included
+        if self.project is None:
+            return True
+        self.ensure_topology()
+        return (path.resolve(), receiver) in self.included
 
     def protected(self, path: Path, receiver: str) -> bool | None:
+        self.ensure_topology()
         return self._protected((path.resolve(), receiver), frozenset(), _MountEvaluation())
 
     def _protected(

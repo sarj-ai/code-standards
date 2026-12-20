@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -8,7 +9,11 @@ from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._analysis_session import AnalysisSession
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules._fastapi import FastapiIndex
+from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 from sarj_python_lint.rules.fastapi_route_declares_security import FastapiRouteDeclaresSecurity
 
 
@@ -700,3 +705,117 @@ def test_project_router_that_nothing_includes_is_not_served(tmp_path: Path, moun
     (tmp_path / "app.py").write_text("from fastapi import FastAPI\nfrom items import ItemRouter\n" + mount)
 
     assert len(analyze([FastapiRouteDeclaresSecurity.id], [tmp_path])) == expected
+
+
+@pytest.fixture
+def indexed_fastapi_paths(monkeypatch: pytest.MonkeyPatch) -> set[Path]:
+    indexed: set[Path] = set()
+    constructor = FastapiIndex.__init__
+
+    def record_index(index: FastapiIndex, tree: ast.Module, *, path: Path | None = None) -> None:
+        if path is not None:
+            indexed.add(path)
+        constructor(index, tree, path=path)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Observe the real index construction boundary; injecting an index would bypass the measured work.
+        FastapiIndex, "__init__", record_index
+    )
+    return indexed
+
+
+def test_route_local_decision_defers_unrelated_topology(tmp_path: Path, indexed_fastapi_paths: set[Path]) -> None:
+    local = SourceUnit.lazy(
+        tmp_path / "local.py",
+        "app.local",
+        "from fastapi import FastAPI, Security\napp = FastAPI()\n"
+        "@app.post('/items', dependencies=[Security(require_user)])\ndef create(): ...\n",
+    )
+    other = SourceUnit.lazy(
+        tmp_path / "other.py",
+        "app.other",
+        "from fastapi import FastAPI\napp = FastAPI()\n@app.post('/items')\ndef create(): ...\n",
+    )
+    session = AnalysisSession()
+    session.single_file_analysis = True
+    session.project = ProjectIndexSet({unit.path: unit for unit in (local, other)})
+    local_context = PythonFileContext(local.path, local.source, session)
+    rule = FastapiRouteDeclaresSecurity()
+    assert rule.check_context(local_context) == []
+    assert other.path not in indexed_fastapi_paths
+    graph = session.fastapi_access.for_context(local_context)
+    receiver = next(iter(local_context.fastapi.access_dependencies))
+    assert graph.defaults[local.path, receiver] is False
+    assert other.path in indexed_fastapi_paths
+    assert graph.protected(local.path, receiver) is False
+    assert len(rule.check_context(graph.contexts[other.path])) == 1
+
+
+def test_divergent_focus_retains_prepared_mutation_facts(tmp_path: Path) -> None:
+    snapshot = SourceUnit.lazy(tmp_path / "app.py", "app", "import fastapi\nitems = []\n")
+    session = AnalysisSession()
+    session.project = ProjectIndexSet({snapshot.path: snapshot})
+    focus = PythonFileContext(snapshot.path, snapshot.source + "items.append(1)\n", session)
+
+    graph = session.fastapi_access.for_context(focus, defer_topology=True)
+    assert graph.mutations(focus) == frozenset()
+
+
+def test_eager_context_retains_prepared_mutation_facts(tmp_path: Path) -> None:
+    snapshot = SourceUnit.lazy(tmp_path / "app.py", "app", "import fastapi\nitems = []\n")
+    session = AnalysisSession()
+    session.project = ProjectIndexSet({snapshot.path: snapshot})
+    prepared = PythonFileContext(snapshot.path, snapshot.source, session)
+    focus = PythonFileContext(snapshot.path, snapshot.source + "items.append(1)\n", session)
+
+    graph = session.fastapi_access.for_context(prepared)
+    assert graph.mutations(focus) == frozenset()
+
+
+def test_deferred_lookup_preserves_eager_context_order(tmp_path: Path) -> None:
+    roots = [
+        SourceUnit.lazy(
+            tmp_path / f"{name}.py",
+            f"app.{name}",
+            f"from fastapi import APIRouter\nfrom app.helper_{name} import build\n"
+            "router = APIRouter()\nguards = []\nbuild().include_router(router, dependencies=guards)\n",
+        )
+        for name in ("a", "z")
+    ]
+    helpers = [
+        SourceUnit.lazy(tmp_path / f"helper_{name}.py", f"app.helper_{name}", "def build(): return external_app\n")
+        for name in ("a", "z")
+    ]
+    session = AnalysisSession()
+    session.project = ProjectIndexSet({unit.path: unit for unit in [*roots, *helpers]})
+    focus = PythonFileContext(roots[1].path, roots[1].source, session)
+    graph = session.fastapi_access.for_context(focus, defer_topology=True)
+    graph.resolver(focus)
+    assert helpers[1].path in graph.contexts
+    assert helpers[0].path not in graph.contexts
+
+    assert session.fastapi_access.for_context(focus) is graph
+    assert tuple(graph.contexts) == tuple(unit.path for unit in [*roots, *helpers])
+
+
+def test_deferred_lookup_retains_imported_source_context(tmp_path: Path) -> None:
+    source = SourceUnit.lazy(
+        tmp_path / "main.py",
+        "app.main",
+        "from fastapi import FastAPI\nfrom app.helper import build\napp = FastAPI()\ndef run(): build()\n",
+    )
+    helper = SourceUnit.lazy(
+        tmp_path / "helper.py", "app.helper", "items = []\nitems.append(1)\ndef build(): return external_app\n"
+    )
+    session = AnalysisSession()
+    session.project = ProjectIndexSet({unit.path: unit for unit in (source, helper)})
+    focus = PythonFileContext(source.path, source.source, session)
+    graph = session.fastapi_access.for_context(focus, defer_topology=True)
+    call = next(node for node in focus.nodes(ast.Call) if isinstance(node.func, ast.Name) and node.func.id == "build")
+    assert graph.callee(focus, call.func) is not None
+    imported_context = graph.contexts[helper.path]
+    mutation_facts = graph.mutations(imported_context)
+    assert mutation_facts
+
+    assert session.fastapi_access.for_context(focus) is graph
+    assert graph.contexts[helper.path] is imported_context
+    assert graph.mutations(imported_context) is mutation_facts
