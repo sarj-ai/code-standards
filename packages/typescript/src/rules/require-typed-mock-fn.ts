@@ -6,6 +6,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { contextualMockType } from "./_contextual-mock-type.js";
 import { testVitestMockMethod } from "./_test-vitest-mock-method.js";
 
 const NAME = "require-typed-mock-fn";
@@ -51,6 +52,7 @@ export default defineRule({
     schema: [],
     messages: {
       mockSignature: "This Vitest mock has no function signature. Give vi.fn a type argument from the collaborator method or supply a typed implementation.",
+      typeFromContext: "Type this mock from the collaborator contract `{{type}}`.",
       typeFromModule: "Type this mock as `{{type}}`, the member of '{{spec}}' it replaces.",
     },
   },
@@ -74,11 +76,19 @@ export default defineRule({
           factoryProperty(source, parent);
         if (untypedBinding || configuredMock(node) || untypedFactoryMember) {
           mocks ??= moduleMocks(source);
-          const member = mockedMember(source, mocks, node);
+          let chain: Node = node;
+          for (let next = configuration(chain); next !== null; next = configuration(chain)) chain = next;
+          const member = mockedMember(source, mocks, node, chain);
+          const contextual = member === null && /\.(?:[cm]?ts|tsx)$/iu.test(context.filename)
+            ? contextualMockType(source, chain) : null;
           context.report({
             node,
             messageId: "mockSignature",
-            suggest: member === null ? [] : [{
+            suggest: member === null ? (contextual === null ? [] : [{
+              messageId: "typeFromContext",
+              data: { type: contextual },
+              fix: (fixer) => fixer.insertTextAfter(node.callee, `<${contextual}>`),
+            }]) : [{
               messageId: "typeFromModule",
               data: { ...member },
               fix: (fixer) => fixer.insertTextAfter(node.callee, `<${member.type}>`),
@@ -170,9 +180,7 @@ function referenceName(node: Node): string | null {
   return property === null ? null : `${node.object.name}.${property}`;
 }
 
-function mockedMember(source: SourceCode, mocks: ModuleMocks, node: ESTree.CallExpression): ModuleMember | null {
-  let chain: Node = node;
-  for (let next = configuration(chain); next !== null; next = configuration(chain)) chain = next;
+function mockedMember(source: SourceCode, mocks: ModuleMocks, node: ESTree.CallExpression, chain: Node): ModuleMember | null {
   const direct = mocks.direct.get(node);
   if (direct !== undefined) return direct;
   const parent = parentOf(outerExpression(chain));

@@ -113,3 +113,92 @@ ruleTester().run("require-typed-mock-fn suggestions", rule, {
     },
   ],
 });
+
+const CONTEXT = (output: string) => [{ messageId: "mockSignature", suggestions: [{ messageId: "typeFromContext", output: VITEST + output }] }];
+const NO_SUGGESTION = [{ messageId: "mockSignature", suggestions: [] }];
+
+ruleTester().run("require-typed-mock-fn contextual suggestions", rule, {
+  valid: [
+    { filename: FILE, code: VITEST + "import { run } from './runner'; const save = vi.fn<NonNullable<NonNullable<Parameters<typeof run>[0]>[\"save\"]>>(); run({ save });" },
+  ],
+  invalid: [
+    {
+      name: "stored mock passed to imported function",
+      filename: FILE,
+      code: VITEST + "import { run } from './runner'; const save = vi.fn(); run(save);",
+      errors: CONTEXT("import { run } from './runner'; const save = vi.fn<NonNullable<Parameters<typeof run>[0]>>(); run(save);"),
+    },
+    {
+      name: "configured mock in a callable's object argument",
+      filename: FILE,
+      code: VITEST + "import { run } from './runner'; const save = vi.fn().mockResolvedValue(true); run(1, { onSave: save });",
+      errors: CONTEXT("import { run } from './runner'; const save = vi.fn<NonNullable<NonNullable<Parameters<typeof run>[1]>[\"onSave\"]>>().mockResolvedValue(true); run(1, { onSave: save });"),
+    },
+    {
+      name: "jsx prop of a local component",
+      filename: "store.test.tsx",
+      code: VITEST + "function Panel(props: Props) { return <div />; } const save = vi.fn(); const view = <Panel onSave={save} />;",
+      errors: CONTEXT("function Panel(props: Props) { return <div />; } const save = vi.fn<NonNullable<import(\"react\").ComponentProps<typeof Panel>[\"onSave\"]>>(); const view = <Panel onSave={save} />;"),
+    },
+    {
+      name: "jsx prop of imported component inside a test",
+      filename: "store.test.tsx",
+      code: VITEST + "import { Panel } from './panel'; it('x', () => { const save = vi.fn(); render(<Panel onSave={save} />); expect(save).toHaveBeenCalled(); });",
+      errors: CONTEXT("import { Panel } from './panel'; it('x', () => { const save = vi.fn<NonNullable<import(\"react\").ComponentProps<typeof Panel>[\"onSave\"]>>(); render(<Panel onSave={save} />); expect(save).toHaveBeenCalled(); });"),
+    },
+    {
+      name: "two distinct contextual contracts",
+      filename: FILE,
+      code: VITEST + "import { run, stop } from './runner'; const save = vi.fn(); run(save); stop(save);",
+      errors: NO_SUGGESTION,
+    },
+    {
+      name: "callable shadowed at annotation site",
+      filename: FILE,
+      code: VITEST + "import { run } from './runner'; const save = vi.fn(); function f(run: Local) { run(save); }",
+      errors: NO_SUGGESTION,
+    },
+    {
+      name: "assertions do not supply collaborator contracts",
+      filename: FILE,
+      code: VITEST + "import { expect } from 'vitest'; const save = vi.fn(); expect(save).toHaveBeenCalled();",
+      errors: NO_SUGGESTION,
+    },
+    {
+      name: "spread arguments obscure parameter index",
+      filename: FILE,
+      code: VITEST + "import { run } from './runner'; const save = vi.fn(); run(...args, save);",
+      errors: NO_SUGGESTION,
+    },
+    {
+      name: "asserted argument",
+      filename: FILE,
+      code: VITEST + "import { run } from './runner'; const save = vi.fn(); run(save as Other);",
+      errors: NO_SUGGESTION,
+    },
+    {
+      name: "object property overridden by later spread",
+      filename: FILE,
+      code: VITEST + "import { run } from './runner'; const save = vi.fn(); run({ save, ...other });",
+      errors: NO_SUGGESTION,
+    },
+    {
+      name: "jsx prop overridden by later spread",
+      filename: "store.test.tsx",
+      code: VITEST + "import { Panel } from './panel'; const save = vi.fn(); const view = <Panel onSave={save} {...other} />;",
+      errors: NO_SUGGESTION,
+    },
+    {
+      name: "JavaScript cannot receive a TypeScript generic",
+      filename: "store.test.js",
+      code: VITEST + "import { run } from './runner'; const save = vi.fn(); run(save);",
+      errors: NO_SUGGESTION,
+    },
+    {
+      name: "reassigned mock",
+      filename: FILE,
+      code: VITEST + "import { run } from './runner'; let save = vi.fn(); save = other; run(save);",
+      errors: NO_SUGGESTION,
+    },
+  ],
+});
