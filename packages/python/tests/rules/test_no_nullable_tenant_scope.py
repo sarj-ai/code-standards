@@ -188,3 +188,30 @@ def test_skips_tests_and_respects_suppression(tmp_path: Path) -> None:
         "        return 0\n"
     )
     assert _run(tmp_path, suppressed) == []
+
+
+def test_reports_stringified_and_aliased_tenant_scope_and_allows_nested_fastapi_marker(tmp_path: Path) -> None:
+    stringified = (
+        'from typing import NewType\n\nOrganizationId = NewType("OrganizationId", str)\n\n'
+        "class OrderStore:\n"
+        '    def list_orders(self, organization_id: "OrganizationId | None" = None) -> list[str]:\n'
+        "        return []\n"
+    )
+    assert len(_run(tmp_path, stringified)) == 1
+
+    aliased = (
+        "from app.types import OrganizationId as _OrgRef\n\n"
+        "class OrderStore:\n"
+        "    def list_orders(self, organization_id: _OrgRef | None = None) -> list[str]:\n"
+        "        return []\n"
+    )
+    assert len(_run(tmp_path, aliased)) == 1
+
+    nested_fastapi = (
+        'from typing import Annotated, NewType\n\nOrganizationId = NewType("OrganizationId", str)\n\n'
+        "class Query:\n"
+        "    def __init__(self, description: str = '') -> None: ...\n\n"
+        "def dependency(organization_id: Annotated[OrganizationId, Query(description='org')] | None = None) -> str | None:\n"
+        "    return organization_id\n"
+    )
+    assert _run(tmp_path, nested_fastapi, rel="app/auth_service.py") == []

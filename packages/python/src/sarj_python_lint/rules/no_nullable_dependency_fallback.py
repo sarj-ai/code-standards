@@ -292,14 +292,17 @@ def _scope_nodes(statement: ast.AST) -> Iterator[ast.AST]:
 def _guarded_fallback(statement: ast.stmt, candidates: set[str]) -> tuple[str, ast.expr] | None:
     if not isinstance(statement, ast.If) or statement.orelse or len(statement.body) != 1:
         return None
-    name = _none_guard(statement.test)
-    assignment = statement.body[0]
-    if name not in candidates or not isinstance(assignment, ast.Assign) or len(assignment.targets) != 1:
+    name = _absent_guard(statement.test)
+    if name not in candidates:
         return None
-    target = assignment.targets[0]
-    if isinstance(target, ast.Name) and target.id == name:
-        return name, assignment.value
-    return None
+    match statement.body[0]:
+        case (
+            ast.Assign(targets=[ast.Name(id=target)], value=value)
+            | ast.AnnAssign(target=ast.Name(id=target), value=ast.expr() as value)
+        ) if target == name:
+            return name, value
+        case _:
+            return None
 
 
 def _fallback(node: ast.AST, candidates: set[str]) -> tuple[str, ast.expr] | None:
@@ -308,14 +311,26 @@ def _fallback(node: ast.AST, candidates: set[str]) -> tuple[str, ast.expr] | Non
         if isinstance(value, ast.Name) and value.id in candidates:
             return value.id, fallback
     if isinstance(node, ast.IfExp):
-        name = _none_guard(node.test)
+        name = _absent_guard(node.test)
         value, fallback = node.orelse, node.body
         if name is None:
-            name = _none_guard(node.test, inverse=True)
+            name = _present_guard(node.test)
             value, fallback = node.body, node.orelse
         if name in candidates and isinstance(value, ast.Name) and value.id == name:
             return name, fallback
     return None
+
+
+def _absent_guard(node: ast.AST) -> str | None:
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not) and isinstance(node.operand, ast.Name):
+        return node.operand.id
+    return _none_guard(node)
+
+
+def _present_guard(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    return _none_guard(node, inverse=True)
 
 
 def _none_guard(node: ast.AST, *, inverse: bool = False) -> str | None:

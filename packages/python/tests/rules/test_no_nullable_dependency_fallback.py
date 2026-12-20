@@ -420,3 +420,24 @@ def test_read_only_global_settings_stays_proven(tmp_path: Path) -> None:
     path = tmp_path / "service.py"
     path.write_text(source)
     assert len(_check(source, path)) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def run(token=None):\n    if not token:\n        token = settings.token\n    return token\n",
+        "def run(token=None):\n    if token is None:\n        token: str = settings.token\n    return token\n",
+        "def run(token=None):\n    return token if token else settings.token\n",
+        "def run(token=None):\n    return settings.token if not token else token\n",
+    ],
+    ids=("if-not-guard", "annotated-guarded-assign", "ternary-truthy", "ternary-not"),
+)
+def test_reports_truthy_and_annotated_settings_fallbacks(tmp_path: Path, body: str) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='example'\nversion='0.1.0'\n")
+    (tmp_path / "settings_provider.py").write_text(
+        "from pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n    token: str='ambient'\nsettings = Settings()\n"
+    )
+    source = f"from settings_provider import settings\n{body}"
+    path = tmp_path / "service.py"
+    path.write_text(source)
+    assert len(_check(source, path)) == 1
