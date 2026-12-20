@@ -272,6 +272,7 @@ import { PREFER_ZOD_PARSE_OUTPUT_TYPE_DOCUMENTATION } from "./prefer-zod-parse-o
 import { PREFER_ZOD_URL_FIELD_DOCUMENTATION } from "./prefer-zod-url-field.js";
 import { PRODUCTION_DERIVED_TEST_CASES_DOCUMENTATION } from "./production-derived-test-cases.js";
 import { REACT_PREFER_UPDATER_FUNCTION_DOCUMENTATION } from "./react-prefer-updater-function.js";
+import { REPEATED_SINGLE_ASSERTION_TESTS_DOCUMENTATION } from "./repeated-single-assertion-tests.js";
 import { REPEATED_STATIC_CALL_CASES_DOCUMENTATION } from "./repeated-static-call-cases.js";
 import { REPEATED_TEST_COMPOSITION_DOCUMENTATION } from "./repeated-test-composition.js";
 import { REPEATED_WIDE_OBJECT_ARGUMENT_IN_TEST_DOCUMENTATION } from "./repeated-wide-object-argument-in-test.js";
@@ -579,6 +580,7 @@ export const RULE_DOCUMENTATION = {
   "prefer-zod-url-field": PREFER_ZOD_URL_FIELD_DOCUMENTATION,
   "production-derived-test-cases": PRODUCTION_DERIVED_TEST_CASES_DOCUMENTATION,
   "react-prefer-updater-function": REACT_PREFER_UPDATER_FUNCTION_DOCUMENTATION,
+  "repeated-single-assertion-tests": REPEATED_SINGLE_ASSERTION_TESTS_DOCUMENTATION,
   "repeated-static-call-cases": REPEATED_STATIC_CALL_CASES_DOCUMENTATION,
   "repeated-test-composition": REPEATED_TEST_COMPOSITION_DOCUMENTATION,
   "repeated-wide-object-argument-in-test": REPEATED_WIDE_OBJECT_ARGUMENT_IN_TEST_DOCUMENTATION,

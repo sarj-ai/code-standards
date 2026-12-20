@@ -29,6 +29,8 @@ interface AssertionShape {
   statement: ESTree.ExpressionStatement;
   skeleton: string;
   values: string;
+  matcher: string;
+  modifiers: readonly string[];
 }
 
 interface PendingFinding {
@@ -104,7 +106,7 @@ interface StaticCallAssertion {
   readonly matcher: string;
 }
 
-function assertionShape(statement: Node, context: Context, callback: FunctionNode): AssertionShape | null {
+export function assertionShape(statement: Node, context: Context, callback: FunctionNode): AssertionShape | null {
   if (statement.type !== "ExpressionStatement") return null;
   const assertion = staticCallAssertion(statement, context);
   if (assertion === null) return null;
@@ -116,7 +118,7 @@ function assertionShape(statement: Node, context: Context, callback: FunctionNod
   )) return null;
   const skeleton = `${observedCallee.name}/${observed.arguments.map((item) => staticShape(item)).join(",")}/${modifiers.join(".")}/${matcher}/${staticShape(expected)}`;
   const values = [...observed.arguments, expected].map((item) => context.sourceCode.getText(item)).join("\u0000");
-  return { statement, skeleton, values };
+  return { statement, skeleton, values, matcher, modifiers };
 }
 
 /** `expect(fn(...static))[.modifiers].matcher(static)` from an imported `expect`. */

@@ -71,22 +71,17 @@ describe("createSqlListener hands each whole statement over exactly once", () =>
     expect(dispatched(`const names = ["a", "b"];`)).toEqual(["a", "b"]);
   });
 
-  it("preserves an empty join separator instead of inserting spaces", () => {
-    expect(dispatched(`db.query(["SEL", "ECT id FROM users"].join(""));`)).toEqual(["SELECT id FROM users"]);
-  });
-
-  it("preserves a newline join separator after a line comment", () => {
-    expect(dispatched(`db.query(["SELECT id FROM users -- note", "LIMIT 1 OFFSET 1"].join("\\n"));`)).toEqual([
-      "SELECT id FROM users        \nLIMIT 1 OFFSET 1",
-    ]);
-  });
-
-  it("uses the native comma separator when join has no arguments", () => {
-    expect(dispatched(`db.query(["SELECT id", "name FROM users"].join());`)).toEqual(["SELECT id,name FROM users"]);
-  });
-
-  it("does not scan an unused single-element join separator as SQL", () => {
-    expect(dispatched(`const note = ["ready"].join("SELECT * FROM users");`)).toEqual(["ready"]);
+  it.each([
+    ["preserves an empty join separator instead of inserting spaces", `db.query(["SEL", "ECT id FROM users"].join(""));`, ["SELECT id FROM users"]],
+    [
+      "preserves a newline join separator after a line comment",
+      `db.query(["SELECT id FROM users -- note", "LIMIT 1 OFFSET 1"].join("\\n"));`,
+      ["SELECT id FROM users        \nLIMIT 1 OFFSET 1"],
+    ],
+    ["uses the native comma separator when join has no arguments", `db.query(["SELECT id", "name FROM users"].join());`, ["SELECT id,name FROM users"]],
+    ["does not scan an unused single-element join separator as SQL", `const note = ["ready"].join("SELECT * FROM users");`, ["ready"]],
+  ])("%s", (_name, input, expected) => {
+    expect(dispatched(input)).toEqual(expected);
   });
 
   it("abstains from reconstructed fragments when the separator is unknown", () => {
@@ -105,22 +100,20 @@ describe("createSqlListener hands each whole statement over exactly once", () =>
     expect(dispatched('db.query([(["SELECT * FROM users"] as string[])].join(" "));')).toEqual([]);
   });
 
-  it("does not consume executed queries inside a template substitution", () => {
-    expect(dispatched('logger.info(`value ${db.query("SELECT * FROM users")}`);')).toEqual([
-      "value ?", "SELECT * FROM users",
-    ]);
-  });
-
-  it("does not consume executed queries inside a joined template substitution", () => {
-    expect(dispatched('logger.info([`value ${db.query("SELECT * FROM users")}`].join(" "));')).toEqual([
-      "value ?", "SELECT * FROM users",
-    ]);
-  });
-
-  it("dispatches distinct outer and inner SQL statements once each", () => {
-    expect(dispatched('db.query(`SELECT * FROM users WHERE id = ${db.query("SELECT * FROM audit")}`);')).toEqual([
-      "SELECT * FROM users WHERE id = ?", "SELECT * FROM audit",
-    ]);
+  it.each([
+    ["does not consume executed queries inside a template substitution", 'logger.info(`value ${db.query("SELECT * FROM users")}`);', ["value ?", "SELECT * FROM users"]],
+    [
+      "does not consume executed queries inside a joined template substitution",
+      'logger.info([`value ${db.query("SELECT * FROM users")}`].join(" "));',
+      ["value ?", "SELECT * FROM users"],
+    ],
+    [
+      "dispatches distinct outer and inner SQL statements once each",
+      'db.query(`SELECT * FROM users WHERE id = ${db.query("SELECT * FROM audit")}`);',
+      ["SELECT * FROM users WHERE id = ?", "SELECT * FROM audit"],
+    ],
+  ])("%s", (_name, input, expected) => {
+    expect(dispatched(input)).toEqual(expected);
   });
 });
 
@@ -241,21 +234,12 @@ describe("stripSqlNoise masks values and comments, in one left-to-right pass", (
     expect(stripSqlNoise(input)).toBe(expected);
   });
 
-  it("does not let a quote inside a comment swallow following SQL", () => {
-    expect(stripSqlNoise("-- don't scan this\nSELECT COUNT(*) FROM t")).toBe(
-      "                  \nSELECT COUNT(*) FROM t",
-    );
-  });
-
-  it("stays inside a literal across a doubled quote", () => {
-    expect(stripSqlNoise("WHERE p = 'it''s' AND q = 1")).toBe("WHERE p =         AND q = 1");
-  });
-
-  it("stays inside a double-quoted literal across a doubled double quote", () => {
-    expect(stripSqlNoise('WHERE p = "a "" JOIN b" AND q = 1')).toBe("WHERE p =               AND q = 1");
-  });
-
-  it("preserves newlines inside a masked region", () => {
-    expect(stripSqlNoise("SELECT 'a\nb'")).toBe("SELECT   \n  ");
+  it.each([
+    ["does not let a quote inside a comment swallow following SQL", "-- don't scan this\nSELECT COUNT(*) FROM t", "                  \nSELECT COUNT(*) FROM t"],
+    ["stays inside a literal across a doubled quote", "WHERE p = 'it''s' AND q = 1", "WHERE p =         AND q = 1"],
+    ["stays inside a double-quoted literal across a doubled double quote", 'WHERE p = "a "" JOIN b" AND q = 1', "WHERE p =               AND q = 1"],
+    ["preserves newlines inside a masked region", "SELECT 'a\nb'", "SELECT   \n  "],
+  ])("%s", (_name, input, expected) => {
+    expect(stripSqlNoise(input)).toBe(expected);
   });
 });
