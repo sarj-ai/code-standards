@@ -101,6 +101,18 @@ ruleTester().run("no-raw-history-search-manipulation", rule, {
       code: "export function clearFilters() { window.history['replaceState'](null, '', '/quality'); }",
       errors: [{ messageId: "noRawHistoryManipulation" }],
     },
+    {
+      name: "self.history.pushState with URL",
+      filename: TANSTACK,
+      code: "export function go(nextUrl: string) { self.history.pushState({}, '', nextUrl); }",
+      errors: [{ messageId: "noRawHistoryManipulation" }],
+    },
+    {
+      name: "computed window['history'].replaceState with URL",
+      filename: TANSTACK,
+      code: "export function clearFilters() { window['history'].replaceState(null, '', '/quality'); }",
+      errors: [{ messageId: "noRawHistoryManipulation" }],
+    },
   ],
 });
 
