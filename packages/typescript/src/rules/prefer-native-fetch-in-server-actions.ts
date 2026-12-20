@@ -6,7 +6,9 @@
  */
 
 import { defineRule, type ESTree } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { findVariable, staticString } from "../utils/static-string.js";
 
 const NAME = "prefer-native-fetch-in-server-actions";
 
@@ -27,6 +29,13 @@ export default defineRule({
     },
   },
   createOnce(context) {
+    function checkStaticSource(node: ESTree.Node, source: ESTree.Node | undefined): void {
+      const specifier = staticString(source);
+      if (specifier !== null && KY_MODULE.test(specifier)) {
+        context.report({ node, messageId: "preferNativeFetchInServerActions" });
+      }
+    }
+
     return {
       before() {
         if (!hasUseServerDirective(context.sourceCode.ast)) return false;
@@ -36,6 +45,31 @@ export default defineRule({
         if (KY_MODULE.test(node.source.value) && !isTypeOnly(node)) {
           context.report({ node, messageId: "preferNativeFetchInServerActions" });
         }
+      },
+      ExportNamedDeclaration(node: ESTree.ExportNamedDeclaration): void {
+        if (node.source === null || node.source === undefined) return;
+        const typeOnly =
+          node.exportKind === "type" ||
+          (node.specifiers.length > 0 && node.specifiers.every((specifier) => specifier.exportKind === "type"));
+        if (!typeOnly && KY_MODULE.test(node.source.value)) {
+          context.report({ node, messageId: "preferNativeFetchInServerActions" });
+        }
+      },
+      ExportAllDeclaration(node: ESTree.ExportAllDeclaration): void {
+        if (node.exportKind !== "type" && KY_MODULE.test(node.source.value)) {
+          context.report({ node, messageId: "preferNativeFetchInServerActions" });
+        }
+      },
+      ImportExpression(node: ESTree.ImportExpression): void {
+        checkStaticSource(node, node.source);
+      },
+      CallExpression(node: ESTree.CallExpression): void {
+        if (node.arguments.length === 0) return;
+        const callee = unwrapExpression(node.callee);
+        if (callee.type !== "Identifier" || callee.name !== "require") return;
+        const variable = findVariable(context.sourceCode.getScope(callee), "require");
+        if (variable !== null && variable.defs.length > 0) return;
+        checkStaticSource(node, node.arguments[0]);
       },
     };
   },

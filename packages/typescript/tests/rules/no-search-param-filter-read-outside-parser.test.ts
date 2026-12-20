@@ -37,6 +37,8 @@ ruleTester().run("no-search-param-filter-read-outside-parser", rule, {
     { name: "constant key", options: OPTIONS, code: `${HEAD}const KEY = 'status';\nfunction F() { const sp = useSearchParams(); return sp.get(KEY); }`, errors: read },
     { name: "optional chain receiver", options: OPTIONS, code: "function f(params?: URLSearchParams) { return params?.get('status'); }", errors: read },
     { name: "outside a different directory", options: OPTIONS, filename: "src/components/list.tsx", code: `${HEAD}function F() { const sp = useSearchParams(); return sp.get('status'); }`, errors: read },
+    { name: "globalThis URLSearchParams constructor", options: OPTIONS, code: "function f(search: string) { const p = new globalThis.URLSearchParams(search); return p.get('direction'); }", errors: read },
+    { name: "destructured get method from useSearchParams", options: OPTIONS, code: `${HEAD}function F() { const { get } = useSearchParams(); return get('status'); }`, errors: read },
   ],
 });
 
