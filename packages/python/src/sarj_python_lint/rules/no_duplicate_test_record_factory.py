@@ -103,11 +103,16 @@ class NoDuplicateTestRecordFactory(ProjectRule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         project = self.project_indexes
-        if project is None or context.tree is None or (unit := project.unit(context.path)) is None:
+        if (
+            project is None
+            or context.tree is None
+            or (unit := project.unit(context.path)) is None
+            or not (factories := _private_factories(project, unit))
+        ):
             return []
         modules = _project_factories(project)
         findings: list[Diagnostic] = []
-        for factory in _private_factories(project, unit):
+        for factory in factories:
             owners = modules.get(factory.record, ())
             if len(owners) < _MINIMUM_MODULES or context.suppressions.is_suppressed(factory.node.lineno, self.code):
                 continue
@@ -139,7 +144,7 @@ def _project_factories(project: ProjectIndexSet) -> Mapping[SymbolRef, tuple[str
 
 
 def _private_factories(project: ProjectIndexSet, unit: SourceUnit) -> list[_Factory]:
-    if unit.tree is None or unit.module is None or not _test_module(unit.path) or is_generated(unit.path, unit.source):
+    if not _test_module(unit.path) or unit.module is None or unit.tree is None or is_generated(unit.path, unit.source):
         return []
     return [
         _Factory(statement, record.symbol)
