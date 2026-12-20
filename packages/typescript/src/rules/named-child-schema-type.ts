@@ -23,8 +23,15 @@ const UNRESOLVED_TYPE_NODES: ReadonlySet<string> = new Set([
 ]);
 
 const WRAPPER_TYPES: ReadonlyMap<string, string> = new Map([
-  ["optional", "ZodOptional"], ["nullable", "ZodNullable"], ["default", "ZodDefault"], ["readonly", "ZodReadonly"],
+  ["optional", "ZodOptional"],
+  ["nullable", "ZodNullable"],
+  ["default", "ZodDefault"],
+  ["prefault", "ZodPrefault"],
+  ["catch", "ZodCatch"],
+  ["readonly", "ZodReadonly"],
 ]);
+
+const RECORD_FACTORIES: ReadonlySet<string> = new Set(["record", "looseRecord", "partialRecord"]);
 
 function typeName(type: ESTree.TSTypeReference): string | null {
   return type.typeName.type === "TSQualifiedName" ? type.typeName.right.name : null;
@@ -63,16 +70,17 @@ export default defineRule({
       return !forEachOwnAstChild(node, (child) => !closedType(child, namespace));
     }
 
-    function inspectChild(argument: Node, repeated: ESTree.TSType, namespace: TsVariable, parent: ESTree.VariableDeclarator): void {
-      if (argument.type !== "Identifier" || repeated.type !== "TSTypeReference" || (repeated.typeArguments === undefined || repeated.typeArguments === null) || repeated.typeName.type !== "TSQualifiedName" || /^(?:ZodType|ZodSchema|ZodTypeAny)$/u.test(repeated.typeName.right.name)) return;
+    function inspectChild(argument: Node, repeated: ESTree.TSType, namespace: TsVariable, parent: ESTree.VariableDeclarator): boolean {
+      if (argument.type !== "Identifier" || repeated.type !== "TSTypeReference" || (repeated.typeArguments === undefined || repeated.typeArguments === null) || repeated.typeName.type !== "TSQualifiedName" || /^(?:ZodType|ZodSchema|ZodTypeAny)$/u.test(repeated.typeName.right.name)) return false;
       const annotation = earlierChildAnnotation(argument, namespace, parent);
-      if (annotation === null || source.getCommentsInside(repeated).length > 0 || source.getCommentsBefore(repeated).length > 0 || !sameTokens(annotation, repeated)) return;
+      if (annotation === null || source.getCommentsInside(repeated).length > 0 || source.getCommentsBefore(repeated).length > 0 || !sameTokens(annotation, repeated)) return false;
       context.report({
         node: repeated,
         messageId: "namedChildType",
         data: { name: argument.name },
         fix: (fixer) => fixer.replaceText(repeated, `typeof ${source.getText(argument)}`),
       });
+      return true;
     }
 
     /** The closed explicit annotation of a module schema `argument` names, declared above `parent` from the same namespace. */
@@ -115,10 +123,11 @@ export default defineRule({
       return null;
     }
 
-    /** The record call and its annotation's type arguments, when `ns.record(k, v)` matches `ns.ZodRecord<K, V>`. */
+    /** The record call and its annotation's type arguments, when `ns.record`/`looseRecord`/`partialRecord` matches `ns.ZodRecord<K, V>`. */
     function recordCall(annotation: ESTree.TSTypeReference, call: ESTree.CallExpression, callee: ESTree.MemberExpression, namespace: TsVariable) {
-      if (call.arguments.length !== 2 || callee.object.type !== "Identifier" || getPropertyName(callee) !== "record" || bindingOf(callee.object) !== namespace || annotation.typeArguments?.params.length !== 2) return null;
-      return { call, namespace, typeArguments: annotation.typeArguments.params };
+      const factory = getPropertyName(callee);
+      if (call.arguments.length !== 2 || callee.object.type !== "Identifier" || factory === null || !RECORD_FACTORIES.has(factory) || bindingOf(callee.object) !== namespace || annotation.typeArguments?.params.length !== 2) return null;
+      return { call, factory, namespace, typeArguments: annotation.typeArguments.params };
     }
 
     /** The wrapped schema and annotation inside `ns.ZodPreprocess<T>` = `ns.preprocess(fn, t)`, or a wrapper type paired with its method call. */
@@ -144,7 +153,7 @@ export default defineRule({
       ImportDeclaration(node: ESTree.ImportDeclaration): void {
         if (node.importKind === "type" || !isZodModule(node.source.value)) return;
         for (const specifier of node.specifiers) {
-          if (specifier.type !== "ImportNamespaceSpecifier" &&
+          if (specifier.type !== "ImportNamespaceSpecifier" && specifier.type !== "ImportDefaultSpecifier" &&
             (specifier.type !== "ImportSpecifier" || specifier.importKind === "type" || importSpecifierName(specifier) !== "z")) continue;
           const binding = bindingOf(specifier.local);
           if (binding !== null) namespaces.add(binding);
@@ -155,7 +164,12 @@ export default defineRule({
         if (record === null) return;
         for (const [index, argument] of record.call.arguments.entries()) {
           const repeated = record.typeArguments[index];
-          if (repeated !== undefined) inspectChild(argument, repeated, record.namespace, node);
+          if (repeated === undefined || inspectChild(argument, repeated, record.namespace, node)) continue;
+          if (record.factory === "partialRecord" && index === 1 && repeated.type === "TSTypeReference" &&
+            namespaceOf(repeated) === record.namespace && typeName(repeated) === "ZodOptional" &&
+            repeated.typeArguments?.params.length === 1 && repeated.typeArguments.params[0] !== undefined) {
+            inspectChild(argument, repeated.typeArguments.params[0], record.namespace, node);
+          }
         }
       },
     };
