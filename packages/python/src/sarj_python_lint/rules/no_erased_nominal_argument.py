@@ -47,6 +47,9 @@ if TYPE_CHECKING:
 
 
 _ID_SLOT: Final = re.compile(r"(^|_)id$")
+_SAFE_METHOD_DECORATORS: Final = frozenset(
+    {"typing.final", "typing.override", "typing_extensions.final", "typing_extensions.override"}
+)
 _PLAIN: Final = "plain"
 _CONVERSION_DEPTH: Final = 2
 _WORD: Final = re.compile(r"[A-Z]+(?![a-z])|[A-Z][a-z0-9]*|[a-z0-9]+")
@@ -538,7 +541,12 @@ def _resolve_own_method(callee: ast.expr, resolver: _ArgumentResolver) -> _Metho
     if len(found) != 1:
         return None
     function = found[0]
-    match function.decorator_list:
+    remaining = [
+        decorator
+        for decorator in function.decorator_list
+        if resolver.local.qualified(decorator, decorator) not in _SAFE_METHOD_DECORATORS
+    ]
+    match remaining:
         case []:
             return _Method(function, 1)
         case [ast.Name() as decorator] if resolver.local.builtin(decorator, "staticmethod", decorator):
@@ -557,11 +565,9 @@ def _receiver_class(binding: ast.AST | None, resolver: _ArgumentResolver) -> ast
     caller = parents.get(arguments) if arguments is not None else None
     owner = parents.get(caller) if caller is not None else None
     match caller:
-        case (
-            ast.FunctionDef(args=ast.arguments(args=[first, *_]))
-            | ast.AsyncFunctionDef(args=ast.arguments(args=[first, *_]))
-        ) if first is binding and isinstance(owner, ast.ClassDef):
-            return owner
+        case ast.FunctionDef(args=args) | ast.AsyncFunctionDef(args=args) if isinstance(owner, ast.ClassDef):
+            positional = (*args.posonlyargs, *args.args)
+            return owner if positional and positional[0] is binding else None
         case _:
             return None
 
@@ -630,5 +636,7 @@ def _asserts_present(test: ast.expr, value: ast.expr) -> bool:
             return any(_asserts_present(item, value) for item in values)
         case ast.Compare(left=left, ops=[ast.IsNot()], comparators=[ast.Constant(value=None)]):
             return ast.compare(left, value)
+        case ast.Compare(left=ast.Constant(value=None), ops=[ast.IsNot()], comparators=[right]):
+            return ast.compare(right, value)
         case _:
             return ast.compare(test, value)

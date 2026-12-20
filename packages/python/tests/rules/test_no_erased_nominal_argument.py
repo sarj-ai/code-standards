@@ -403,3 +403,18 @@ def test_imported_classmethod_requires_unambiguous_runtime_contract(
 ) -> None:
     factory = _CLIENT_FACTORY["app/gateway.py"].replace(original, replacement)
     assert _analyze(tmp_path, {**_CLIENT_FACTORY, "app/gateway.py": factory}) == []
+
+
+def test_swapped_none_guard_and_final_own_method_with_posonly_self(tmp_path: Path) -> None:
+    source = (
+        "from typing import NewType, final\n\n"
+        'CarrierId = NewType("CarrierId", str)\n\n\n'
+        "class Dispatcher:\n"
+        "    def dispatch(self, /, carrier_id: CarrierId | None) -> None:\n"
+        "        if None is not carrier_id:\n"
+        "            self._record(carrier_id)\n\n"
+        "    @final\n"
+        "    def _record(self, carrier_id: str) -> None:\n"
+        "        print(carrier_id)\n"
+    )
+    assert _analyze(tmp_path, {"app/dispatch.py": source}) == ["dispatch.py:9"]

@@ -43,7 +43,15 @@ _RECORD_BASES: Final = frozenset(
     }
 )
 _MIN_MEMBERS: Final = 2
-_SIGNATURE_DECORATORS: Final = frozenset({"abc.abstractmethod", "typing.override", "typing_extensions.override"})
+_SIGNATURE_DECORATORS: Final = frozenset(
+    {
+        "abc.abstractmethod",
+        "typing.final",
+        "typing.override",
+        "typing_extensions.final",
+        "typing_extensions.override",
+    }
+)
 _CLASS_LEVEL: Final = ("staticmethod", "classmethod")
 _DATACLASS: Final = frozenset({"dataclasses.dataclass", "pydantic.dataclasses.dataclass"})
 _OPEN_PARAMETER: Final = re.compile(
@@ -427,7 +435,15 @@ class _ArgumentResolver(ClassResolver):
                 owner := self._receiver_class("self", receiver)
             ) is not None and _enclosing_class(owner.node, call, self.local):
                 method = _method(owner.node, name)
-                return method if method is not None and not method.decorator_list else None
+                return (
+                    method
+                    if method is not None
+                    and all(
+                        self.local.qualified(decorator, decorator) in _SIGNATURE_DECORATORS
+                        for decorator in method.decorator_list
+                    )
+                    else None
+                )
             case _:
                 return None
 
@@ -703,7 +719,10 @@ def _module_level(function: _Function, facts: AnnotationOrigins) -> bool:
 def _init_attribute(declaration: ast.ClassDef, field: str) -> ast.expr | None:
     if (init := _method(declaration, "__init__")) is None:
         return None
-    parameters = {parameter.arg: parameter.annotation for parameter in [*init.args.args, *init.args.kwonlyargs]}
+    parameters = {
+        parameter.arg: parameter.annotation
+        for parameter in [*init.args.posonlyargs, *init.args.args, *init.args.kwonlyargs]
+    }
     found: list[ast.expr | None] = []
     for statement in ast.walk(init):
         match statement:
