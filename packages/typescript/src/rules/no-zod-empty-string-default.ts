@@ -8,7 +8,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
-import { type ZodMethod, unwrapZodFieldWrappers, zodSchemaChain } from "./_zod-schema.js";
+import { type ZodMethod, unwrapZodFieldWrappers, zodFactory, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-zod-empty-string-default";
 const SUMMARY = "Avoid empty-string defaults on Zod string schemas; model absence with optional() or nullable().";
@@ -45,6 +45,36 @@ const STRING_FORMAT_FACTORIES: ReadonlySet<string> = new Set([
   "iso.time",
 ]);
 const TYPE_CHANGING_METHODS: ReadonlySet<string> = new Set(["pipe", "transform"]);
+
+function emptyStringDefaultTarget(
+  call: ESTree.CallExpression,
+  sourceCode: Parameters<typeof zodFactory>[1],
+): Node | null {
+  const callee = unwrapExpression(call.callee);
+  if (zodFactory(callee, sourceCode) === "prefault") {
+    if (call.arguments.length !== 2) return null;
+    const [target, fallback] = call.arguments;
+    if (
+      target === undefined ||
+      target.type === "SpreadElement" ||
+      fallback === undefined ||
+      fallback.type === "SpreadElement" ||
+      staticString(fallback) !== ""
+    ) {
+      return null;
+    }
+    return target;
+  }
+  if (
+    callee.type !== "MemberExpression" ||
+    callee.optional ||
+    !DEFAULT_METHODS.has(getPropertyName(callee) ?? "") ||
+    !isEmptyStringDefaultArg(call)
+  ) {
+    return null;
+  }
+  return callee.object;
+}
 
 function isEmptyStringDefaultArg(call: ESTree.CallExpression): boolean {
   if (call.arguments.length !== 1) return false;
@@ -109,18 +139,10 @@ export default defineRule({
         }
       },
       CallExpression(node: ESTree.CallExpression) {
-        if (!hasZodImport || node.optional) return;
-        const callee = unwrapExpression(node.callee);
-        if (
-          callee.type !== "MemberExpression" ||
-          callee.optional ||
-          !DEFAULT_METHODS.has(getPropertyName(callee) ?? "") ||
-          !isEmptyStringDefaultArg(node) ||
-          hasOuterTypeChange(node)
-        ) {
-          return;
-        }
-        const chain = zodSchemaChain(unwrapZodFieldWrappers(callee.object, context.sourceCode), context.sourceCode);
+        if (!hasZodImport || node.optional || hasOuterTypeChange(node)) return;
+        const target = emptyStringDefaultTarget(node, context.sourceCode);
+        if (target === null) return;
+        const chain = zodSchemaChain(unwrapZodFieldWrappers(target, context.sourceCode), context.sourceCode);
         if (
           chain === null ||
           chain.methods.some((method) => TYPE_CHANGING_METHODS.has(method.name)) ||

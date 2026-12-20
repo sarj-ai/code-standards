@@ -295,5 +295,10 @@ TESTER.run("prefer-zod-field-bounds", rule, {
       code: "import { z } from 'zod/v4'; const CountSchema = z.object({ value: z.uint32() }).refine(row => row.value <= 100);",
       errors: [{ messageId: "fieldBounds" }],
     },
+    {
+      name: "default Zod import with additional Zod v4 format siblings",
+      code: "import z from 'zod'; const HostSchema = z.strictObject({ ip: z.ipv4(), mac: z.mac(), value: z.int() }).refine(row => row.value >= 1);",
+      errors: [{ messageId: "fieldBounds" }],
+    },
   ],
 });
