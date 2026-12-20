@@ -6,7 +6,7 @@ from dataclasses import (
     asdict,  # ruff: ignore[banned-api] -- serialize canonical guard contract dataclass entries to JSON.
     dataclass,
 )
-from functools import cache, cached_property, partial
+from functools import cache, cached_property, lru_cache, partial
 from itertools import batched, groupby
 import json
 import posixpath
@@ -38,8 +38,22 @@ _WORKTREE = "worktree"
 _PENDING = "pending"
 _PROMOTION_PARENT_COUNT = 2
 _TREE_BATCH_SIZE = 64
+_PARSE_CACHE_SIZE = 128
 
 type _Sources = Callable[[str], Mapping[str, str]]
+type _ParseContracts = Callable[[str, str], tuple[GuardContract, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class _OriginalSource:
+    revision: str
+    mode: str
+
+
+@dataclass(frozen=True, slots=True)
+class _OriginalSources:
+    revision: str
+    by_path: Mapping[str, _OriginalSource]
 
 
 class CoreIAC:
@@ -57,7 +71,9 @@ class CoreIAC:
         if self._git("rev-parse", "--verify", "HEAD").strip() != original_revision:
             message = "initial contracts require the exact immutable original HEAD"
             raise ValueError(message)
-        entries = self._original_entries(original_revision, tuple(paths))
+        from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- load only for guard contract initialization.
+
+        entries = self._original_entries(original_revision, tuple(paths), contracts_for_source)
         self._verify_current(entries)
         return self._serialize(entries)
 
@@ -68,25 +84,30 @@ class CoreIAC:
         introductions, current = active
         self._check_staged_manifest(current)
         paths = self._manifest_paths(current)
-        sources = self._original_sources(introductions, current, paths)
+        originals = self._original_sources(introductions, current, paths)
+        sources = originals.by_path
+        from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- load only for configured guard contract analysis.
+
+        parse = lru_cache(maxsize=_PARSE_CACHE_SIZE)(contracts_for_source)
+        modes = {path: source.mode for path, source in sources.items()}
         entries = tuple(
             entry
-            for revision, grouped_paths in groupby(paths, key=sources.__getitem__)
-            for entry in self._original_entries(revision, tuple(grouped_paths))
+            for revision, grouped_paths in groupby(paths, key=lambda path: sources[path].revision)
+            for entry in self._original_entries(revision, tuple(grouped_paths), parse, modes=modes)
         )
-        original = self._original_revision(introductions, current)
-        inherited = frozenset(path for path in paths if sources[path] != original)
+        original = originals.revision if introductions else self._original_revision(introductions, current)
+        inherited = frozenset(path for path in paths if sources[path].revision != original)
         entries = self._preserve_relocated_guards(entries, current, inherited)
         if parse_unique_json(current) != parse_unique_json(self._serialize(entries)):
             message = "guard contracts differ from immutable original source"
             raise ValueError(message)
-        return self._policy(entries)
+        return self._policy(entries, parse)
 
-    def _policy(self, entries: tuple[GuardContract, ...]) -> GuardContracts:
+    def _policy(self, entries: tuple[GuardContract, ...], parse: _ParseContracts) -> GuardContracts:
         from sarj_iac_lint.guard_contracts import GuardContracts  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
 
         recorded = frozenset(entries)
-        found = self._current_contracts(entries)
+        found = self._current_contracts(entries, parse)
         gone, added = recorded - found, found - recorded
         follow = cache(self._follow_relocations)
 
@@ -143,19 +164,19 @@ class CoreIAC:
             raise ValueError(message)
         return self._git("rev-parse", "--verify", f"{introduced}^1").strip()
 
-    def _original_sources(self, introductions: tuple[str, ...], current: str, paths: Sequence[str]) -> dict[str, str]:
+    def _original_sources(self, introductions: tuple[str, ...], current: str, paths: Sequence[str]) -> _OriginalSources:
         revision = self._original_revision(introductions, current)
         modes = self._tree_modes(revision, paths)
-        sources = {path: revision for path in paths if path in modes}
+        sources = {path: _OriginalSource(revision, modes[path]) for path in paths if path in modes}
         missing = tuple(path for path in paths if path not in sources)
         if not missing:
-            return sources
+            return _OriginalSources(revision, sources)
         if not introductions:
             message = "guard original must be a regular immutable Git blob"
             raise ValueError(message)
         imported = self._imported_contract_source(introductions[0], current)
-        sources.update(self._original_sources(self._introductions(imported), current, missing))
-        return sources
+        sources.update(self._original_sources(self._introductions(imported), current, missing).by_path)
+        return _OriginalSources(revision, sources)
 
     def _imported_contract_source(self, introduced: str, current: str) -> str:
         parents = self._git("show", "--no-patch", "--format=%P", introduced).split()
@@ -211,8 +232,15 @@ class CoreIAC:
             raise ValueError(message)
         return tuple(sorted({_entry_path(guard) for guard in guards}))
 
-    def _original_entries(self, revision: str, paths: Sequence[str]) -> tuple[GuardContract, ...]:
-        from sarj_iac_lint.guard_contracts import contracts_for_source, relative_tf_path  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
+    def _original_entries(
+        self,
+        revision: str,
+        paths: Sequence[str],
+        parse: _ParseContracts,
+        *,
+        modes: Mapping[str, str] | None = None,
+    ) -> tuple[GuardContract, ...]:
+        from sarj_iac_lint.guard_contracts import relative_tf_path  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
 
         if not paths or len(set(paths)) != len(paths):
             message = "guard contract capture needs unique existing paths"
@@ -220,14 +248,15 @@ class CoreIAC:
         for path in sorted(paths):
             relative_tf_path(path)
             self._contained(path)
-        modes = self._tree_modes(revision, paths)
+        if modes is None:
+            modes = self._tree_modes(revision, paths)
         if any(modes.get(path) != "100644" for path in paths):
             message = "guard original must be a regular immutable Git blob"
             raise ValueError(message)
         entries: list[GuardContract] = []
         ordered = sorted(paths)
         for path, source in zip(ordered, self._blobs([f"{revision}:{path}" for path in ordered]), strict=True):
-            found = contracts_for_source(path, source)
+            found = parse(path, source)
             if not found:
                 message = "unowned or stale guard contract path"
                 raise ValueError(message)
@@ -242,25 +271,21 @@ class CoreIAC:
             )
         return modes
 
-    def _current_contracts(self, entries: Sequence[GuardContract]) -> frozenset[GuardContract]:
-        from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- use the native guard parser after immutable provenance is verified.
-
+    def _current_contracts(self, entries: Sequence[GuardContract], parse: _ParseContracts) -> frozenset[GuardContract]:
         paths = sorted({entry.path for entry in entries})
         present = [path for path in paths if self._exists(path)]
         present_set = frozenset(present)
-        current = frozenset(entry for path in present for entry in contracts_for_source(path, self._read_file(path)))
+        current = frozenset(entry for path in present for entry in parse(path, self._read_file(path)))
         if self.staged:
-            self._check_staged_contracts(current, present, [path for path in paths if path not in present_set])
+            self._check_staged_contracts(current, present, [path for path in paths if path not in present_set], parse)
         return current
 
     def _check_staged_contracts(
-        self, current: frozenset[GuardContract], present: Sequence[str], absent: Sequence[str]
+        self, current: frozenset[GuardContract], present: Sequence[str], absent: Sequence[str], parse: _ParseContracts
     ) -> None:
-        from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- use the native guard parser after immutable provenance is verified.
-
         sources = self._index_files(present) if present else ()
         indexed = frozenset(
-            entry for path, source in zip(present, sources, strict=True) for entry in contracts_for_source(path, source)
+            entry for path, source in zip(present, sources, strict=True) for entry in parse(path, source)
         )
         if indexed != current or (absent and self._git("ls-files", "-z", "--", *absent)):
             message = "staged guard contracts differ from analyzed worktree"

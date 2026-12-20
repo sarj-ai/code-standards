@@ -305,6 +305,34 @@ def test_retired_guard_keeps_the_original_contract(guard_adapter: _GuardFixture,
     assert (guard_adapter.adapter.root / CONTRACT_PATH).read_bytes() == original
 
 
+@pytest.mark.parametrize("changed", [False, True])
+def test_prepare_reuses_only_exact_source_parses(
+    guard_adapter: _GuardFixture, monkeypatch: pytest.MonkeyPatch, *, changed: bool
+) -> None:
+    guard_adapter.adapter.staged = True
+    guard_adapter.state.introduced = True
+    source = _ORIGINAL.replace('input = "unchanged"', 'input = "changed"') if changed else _ORIGINAL
+    (guard_adapter.adapter.root / "main.tf").write_text(source)
+    guard_adapter.state.index_source = source
+    calls: list[str] = []
+
+    def parse(path: str, text: str) -> tuple[GuardContract, ...]:
+        assert path == "main.tf"
+        calls.append(text)
+        return contracts_for_source(path, text)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count the independent native parser while preserving actual contract validation.
+        "sarj_iac_lint.guard_contracts.contracts_for_source", parse
+    )
+    expected = [_ORIGINAL, source] if changed else [_ORIGINAL]
+    first = guard_adapter.adapter.prepare()
+    second = guard_adapter.adapter.prepare()
+    assert first is not None
+    assert second == first
+    assert first.entries == _entries()
+    assert calls == expected * 2
+
+
 def test_staged_guard_and_option_cannot_hide_behind_worktree(guard_adapter: _GuardFixture) -> None:
     guard_adapter.adapter.staged = True
     assert guard_adapter.adapter.prepare() is not None
@@ -441,14 +469,16 @@ def _commit(root: Path, message: str) -> None:
     _git(root, "commit", "--quiet", "-m", message)
 
 
-@pytest.mark.parametrize(
-    ("name", "count"),
-    [("second.tf", 2), ("space name.tf", 2), ("tab\tname.tf", 2), ("literal[1].tf", 2), ("last.tf", 66)],
-)
-@pytest.mark.parametrize("staged", [False, True])
-def test_guard_provenance_batches_literal_paths(tmp_path: Path, name: str, count: int, *, staged: bool) -> None:
+@dataclass(frozen=True, slots=True)
+class _RecordedGuardProof:
+    revision: str
+    introduction: str
+    calls: tuple[tuple[str, ...], ...]
+    reads: tuple[tuple[str, ...], ...]
+
+
+def _record_guard_proof(tmp_path: Path, paths: Sequence[str], *, staged: bool) -> _RecordedGuardProof:
     _git(tmp_path, "init", "--quiet", "--template=", "--initial-branch=main")
-    paths = ["main.tf", name, *(f"extra-{index}.tf" for index in range(count - 2))]
     for path in paths:
         (tmp_path / path).write_text(_ORIGINAL)
     _commit(tmp_path, "Original guards")
@@ -461,6 +491,7 @@ def test_guard_provenance_batches_literal_paths(tmp_path: Path, name: str, count
         ).render()
     )
     _commit(tmp_path, "Adopt guards")
+    introduction = _git(tmp_path, "rev-parse", "HEAD")
     calls: list[tuple[str, ...]] = []
     reads: list[tuple[str, ...]] = []
 
@@ -476,13 +507,26 @@ def test_guard_provenance_batches_literal_paths(tmp_path: Path, name: str, count
             return super()._blobs(names)
 
     assert RecordingCoreIAC(tmp_path, staged=staged).prepare() is not None
-    tree_reads = [arguments for arguments in calls if arguments[0] == "ls-tree"]
-    assert len(tree_reads) == (2 if count == 2 else 4)
-    assert all(arguments[:4] == ("ls-tree", "-z", revision, "--") for arguments in tree_reads)
+    return _RecordedGuardProof(revision, introduction, tuple(calls), tuple(reads))
+
+
+@pytest.mark.parametrize(
+    ("name", "count"),
+    [("second.tf", 2), ("space name.tf", 2), ("tab\tname.tf", 2), ("literal[1].tf", 2), ("last.tf", 66)],
+)
+@pytest.mark.parametrize("staged", [False, True])
+def test_guard_provenance_batches_literal_paths(tmp_path: Path, name: str, count: int, *, staged: bool) -> None:
+    paths = ["main.tf", name, *(f"extra-{index}.tf" for index in range(count - 2))]
+    proof = _record_guard_proof(tmp_path, paths, staged=staged)
+    tree_reads = [arguments for arguments in proof.calls if arguments[0] == "ls-tree"]
+    assert len(tree_reads) == (1 if count == 2 else 2)
+    assert all(arguments[:4] == ("ls-tree", "-z", proof.revision, "--") for arguments in tree_reads)
     assert all(len(arguments) <= 68 for arguments in tree_reads)
-    assert [path for arguments in tree_reads for path in arguments[4:]] == sorted(paths) * 2
-    assert reads[0] == tuple(f"{revision}:{path}" for path in sorted(paths))
-    assert reads[1:] == ([tuple(f":{path}" for path in sorted(paths))] if staged else [])
+    assert [path for arguments in tree_reads for path in arguments[4:]] == sorted(paths)
+    assert proof.calls.count(("show", f"{proof.introduction}:{CONTRACT_PATH}")) == 1
+    assert proof.calls.count(("rev-parse", "--verify", f"{proof.introduction}^1")) == 1
+    assert proof.reads[0] == tuple(f"{proof.revision}:{path}" for path in sorted(paths))
+    assert proof.reads[1:] == ((tuple(f":{path}" for path in sorted(paths)),) if staged else ())
 
 
 @pytest.mark.parametrize("kind", ["symlink", "directory", "missing"])
