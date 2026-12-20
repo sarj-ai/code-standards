@@ -115,6 +115,11 @@ RULE_TESTER.run("prefer-millisecond-control-duration-schema", rule, {
       code: 'import { object as shape, coerce } from "zod"; const Schema = shape({ ttl_seconds: coerce.number() });',
       errors: [ERROR],
     },
+    {
+      name: "reports seconds fields on extend, safeExtend, and standalone optional wrappers",
+      code: 'import { z } from "zod/v4"; const Base = z.strictObject({ id: z.uuid() }); const A = Base.extend({ timeout_seconds: z.optional(z.int().positive()) }); const B = Base.safeExtend({ backoffSeconds: z.nullable(z.number()) });',
+      errors: [ERROR, ERROR],
+    },
   ],
 });
 

@@ -11,16 +11,22 @@ import { buildsLocalizedText, closesOverNothing, outermostEnclosingFunction, rea
 const NAME = "no-inline-zod-refinement";
 const SUMMARY = "Use declarative constraints or a named schema for inline Zod refinements.";
 const SINGLE_VALUE_COLLECTIONS: ReadonlySet<string> = new Set(["array", "set"]);
-const VALUE_SECOND_COLLECTIONS: ReadonlySet<string> = new Set(["map", "partialRecord", "record"]);
+const VALUE_SECOND_COLLECTIONS: ReadonlySet<string> = new Set(["looseRecord", "map", "partialRecord", "record"]);
+const STANDALONE_WRAPPERS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "readonly", "nonoptional"]);
 const CHECK_REFINEMENT_FACTORIES: ReadonlySet<string> = new Set(["refine", "superRefine"]);
 
-function schemaTail(node: ESTree.CallExpression): Node {
+function schemaTail(node: ESTree.CallExpression, source: Readonly<SourceCode>): Node {
   let current = outerExpression(node);
   for (;;) {
-    const member = parentOf(current);
-    if (member?.type !== "MemberExpression" || member.optional || member.object !== current) return current;
-    const call = parentOf(outerExpression(member));
-    if (call?.type !== "CallExpression" || call.optional || call.callee !== outerExpression(member)) return current;
+    const parent = parentOf(current);
+    if (parent?.type === "CallExpression" && !parent.optional && parent.arguments[0] === current &&
+      STANDALONE_WRAPPERS.has(zodFactory(parent.callee, source) ?? "")) {
+      current = outerExpression(parent);
+      continue;
+    }
+    if (parent?.type !== "MemberExpression" || parent.optional || parent.object !== current) return current;
+    const call = parentOf(outerExpression(parent));
+    if (call?.type !== "CallExpression" || call.optional || call.callee !== outerExpression(parent)) return current;
     current = outerExpression(call);
   }
 }
@@ -76,9 +82,9 @@ export default defineRule({
         if (member.type !== "MemberExpression") return;
         const method = getPropertyName(member);
         if (method !== "refine" && method !== "superRefine" && method !== "check") return;
-        const shapeMember = schemaTail(node);
+        const shapeMember = schemaTail(node, context.sourceCode);
         if (!usedInline(shapeMember, context.sourceCode)) return;
-        const chain = zodSchemaChain(shapeMember, context.sourceCode);
+        const chain = zodSchemaChain(node, context.sourceCode);
         if (chain?.methods.find((link) => refinement(link, context.sourceCode))?.call !== node) return;
         const owner = outermostEnclosingFunction(shapeMember);
         if (owner !== undefined && (readsReceiver(shapeMember) || buildsLocalizedText(shapeMember) ||
