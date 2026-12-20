@@ -1033,9 +1033,30 @@ _GUARDED_VARIABLES = (
             "# one\n# two\n# three\ndef test_app():\n    assert True\n",
             [0],
         ),
+        (
+            "app.py",
+            "python:excessive-commentary",
+            "def load():\n    # old note\n    value = read()\n    return value\n",
+            "def load(other):\n    # old note\n    value = read()\n    return value + other\n",
+            [],
+        ),
+        (
+            "app.py",
+            "python:excessive-commentary",
+            "def load():\n    # old note\n    value = read()\n    return value\n",
+            "def load():\n    # old note\n    value = read()\n    # new note\n    return value\n",
+            [3],
+        ),
         ("main.tf", "iac:no-terraform-guard-blocks", _GUARDED_VARIABLES % "string", _GUARDED_VARIABLES % "any", []),
     ],
-    ids=("old-untouched", "new-touched", "new-untouched", "old-terraform-guard"),
+    ids=(
+        "old-untouched",
+        "new-touched",
+        "new-untouched",
+        "old-in-touched-function",
+        "new-in-touched-function",
+        "old-terraform-guard",
+    ),
 )
 @pytest.mark.parametrize("staged", [True, False], ids=("staged", "committed"))
 def test_changed_files_report_only_findings_new_against_the_base(
@@ -2471,7 +2492,7 @@ def test_historical_paths_share_baseline_path_validation(tmp_path: Path, relativ
             baseline.historical_paths(path)
 
 
-@pytest.mark.parametrize(("changed", "reported"), [(2, True), (4, True), (8, False)])
+@pytest.mark.parametrize(("changed", "reported"), [(1, False), (2, True), (3, True), (4, False), (8, False)])
 def test_function_scoped_comment_keeps_its_baseline_fingerprint(tmp_path: Path, changed: int, reported: bool) -> None:
     source = "def load():\n    # cached note\n    value = read()\n    return value\n\n\ndef other():\n    return 1\n"
     path = tmp_path / "app.py"
@@ -2496,7 +2517,7 @@ def test_function_scoped_comment_keeps_its_baseline_fingerprint(tmp_path: Path, 
         widened, baseline.load(recorded), changed_scope=scope
     )
 
-    assert [item.end_line for item in native] == [4]
+    assert [item.end_line for item in native] == [3]
     assert [item.fingerprint for item in widened.diagnostics] == [item.fingerprint for item in line_scoped.diagnostics]
-    assert widened.diagnostics[0].location.region == Region(Position(1, 4, 16), Position(4, 0, 66))
+    assert widened.diagnostics[0].location.region == Region(Position(1, 4, 16), Position(3, 0, 49))
     assert bool(visible.diagnostics) is reported
