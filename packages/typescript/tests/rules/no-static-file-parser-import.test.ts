@@ -18,6 +18,7 @@ ruleTester().run("no-static-file-parser-import", rule, {
     { name: "server-only module", code: "import 'server-only'; import ExcelJS from 'exceljs'; export function buildWorkbook() { return new ExcelJS.Workbook(); }" },
     { name: "test file", filename: "src/app/batch-calls/parse-preview.test.ts", code: "import Papa from 'papaparse'; export const parse = Papa.parse;" },
     { name: "script file", filename: "scripts/import-csv.ts", code: "import Papa from 'papaparse'; export const parse = Papa.parse;" },
+    { name: "shadowed require call", code: "function load(require: (s: string) => unknown) { return require('papaparse'); } export const x = load;" },
     { name: "unrelated package", code: "import { z } from 'zod'; export const schema = z.string();" },
   ],
   invalid: [
@@ -30,6 +31,9 @@ ruleTester().run("no-static-file-parser-import", rule, {
     { name: "side-effect import of papaparse", code: "import 'papaparse';", errors: flagged },
     { name: "value re-export from papaparse", code: "export { parse } from 'papaparse';", errors: flagged },
     { name: "wildcard value re-export from xlsx", code: "export * from 'xlsx';", errors: flagged },
+    { name: "static import of mammoth", code: "import mammoth from 'mammoth'; export const extract = mammoth.extractRawText;", errors: flagged },
+    { name: "static import of pdf-lib", code: "import { PDFDocument } from 'pdf-lib'; export const create = PDFDocument.create;", errors: flagged },
+    { name: "CommonJS require of papaparse", code: "const Papa = require('papaparse'); export const parse = Papa.parse;", errors: flagged },
   ],
 });
 

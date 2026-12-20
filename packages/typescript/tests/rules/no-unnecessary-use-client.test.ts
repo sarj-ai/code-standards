@@ -203,3 +203,34 @@ RULE_TESTER.run("no-unnecessary-use-client", rule, {
     },
   ],
 });
+
+ruleTester({ lang: "tsx" }).run("no-unnecessary-use-client typescript", rule, {
+  valid: [
+    {
+      name: "keeps value imports from client-only packages alongside type imports",
+      code: "'use client'; import { useForm, type UseFormReturn } from 'react-hook-form'; export function X() { const f: UseFormReturn = useForm(); return <form data-f={Boolean(f)} />; }",
+    },
+  ],
+  invalid: [
+    {
+      name: "reports type-only import from client-only package with no runtime client features",
+      code: "'use client'; import type { UseFormReturn } from 'react-hook-form'; export function X(_props: { form?: UseFormReturn }) { return <div />; }",
+      errors: [{ messageId: "unnecessaryUseClient" }],
+    },
+    {
+      name: "reports inline type-only specifier from client-only package",
+      code: "'use client'; import { type TooltipProps } from 'recharts'; export function X(_props: { tip?: TooltipProps<number, string> }) { return <div />; }",
+      errors: [{ messageId: "unnecessaryUseClient" }],
+    },
+    {
+      name: "reports type-only re-exports without client runtime usage",
+      code: "'use client'; export type { Props } from './props'; export function X() { return <div />; }",
+      errors: [{ messageId: "unnecessaryUseClient" }],
+    },
+    {
+      name: "reports type-only export-all without client runtime usage",
+      code: "'use client'; export type * from './types'; export function X() { return <div />; }",
+      errors: [{ messageId: "unnecessaryUseClient" }],
+    },
+  ],
+});

@@ -46,6 +46,26 @@ RULE_TESTER.run("no-router-refresh-polling", rule, {
       code: `import { useRouter } from "next/navigation"; const router = useRouter(); setInterval(() => { router.refresh(); if (stale) router.refresh(); }, POLL_MS);`,
       errors: [{ messageId: "routerRefreshPolling" }],
     },
+    {
+      name: "reports destructured refresh called inside setInterval",
+      code: `import { useRouter } from "next/navigation"; const { refresh } = useRouter(); setInterval(() => refresh(), POLL_MS);`,
+      errors: [{ messageId: "routerRefreshPolling" }],
+    },
+    {
+      name: "reports aliased destructured refresh passed directly to setInterval",
+      code: `import { useRouter } from "next/navigation"; const { refresh: pollRoute } = useRouter(); setInterval(pollRoute, POLL_MS);`,
+      errors: [{ messageId: "routerRefreshPolling" }],
+    },
+    {
+      name: "reports router.refresh passed directly to setInterval",
+      code: `import { useRouter } from "next/navigation"; const router = useRouter(); setInterval(router.refresh, POLL_MS);`,
+      errors: [{ messageId: "routerRefreshPolling" }],
+    },
+    {
+      name: "reports namespace-imported useRouter polling",
+      code: `import * as NextNavigation from "next/navigation"; const router = NextNavigation.useRouter(); setInterval(() => router.refresh(), POLL_MS);`,
+      errors: [{ messageId: "routerRefreshPolling" }],
+    },
   ],
 });
 

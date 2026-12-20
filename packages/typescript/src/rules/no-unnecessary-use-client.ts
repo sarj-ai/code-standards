@@ -186,10 +186,19 @@ export default defineRule({
         }
       },
       ImportDeclaration(node: ESTree.ImportDeclaration): void {
-        if (hasClientIndicator) return;
+        if (
+          hasClientIndicator ||
+          node.importKind === "type" ||
+          (node.specifiers.length > 0 &&
+            node.specifiers.every(
+              (specifier) => specifier.type === "ImportSpecifier" && specifier.importKind === "type",
+            ))
+        ) {
+          return;
+        }
         const source = node.source.value;
         if (
-          (node.importKind !== "type" && node.specifiers.length === 0) ||
+          node.specifiers.length === 0 ||
           CLIENT_ONLY_PACKAGES_REGEX.test(source) ||
           CLIENT_REQUIRED_MODULES.has(source)
         ) {
@@ -198,6 +207,7 @@ export default defineRule({
         }
         const external = isBareSpecifier(source);
         for (const specifier of node.specifiers) {
+          if (specifier.type === "ImportSpecifier" && specifier.importKind === "type") continue;
           importedLocals.add(specifier.local.name);
           if (external) externalLocals.add(specifier.local.name);
         }
@@ -220,7 +230,15 @@ export default defineRule({
         }
       },
       ExportNamedDeclaration(node: ESTree.ExportNamedDeclaration): void {
-        if (hasClientIndicator) return;
+        if (
+          hasClientIndicator ||
+          node.exportKind === "type" ||
+          (node.source !== null &&
+            node.specifiers.length > 0 &&
+            node.specifiers.every((specifier) => specifier.exportKind === "type"))
+        ) {
+          return;
+        }
         // Indicator 2: `export const X = SomeImport.X` — a re-export written
         // the long way, so it must agree with the `export … from` branch.
         if (
@@ -230,7 +248,8 @@ export default defineRule({
           hasClientIndicator = true;
         }
       },
-      ExportAllDeclaration(): void {
+      ExportAllDeclaration(node: ESTree.ExportAllDeclaration): void {
+        if (node.exportKind === "type") return;
         hasClientIndicator = true;
       },
       ExportDefaultDeclaration(node: ESTree.ExportDefaultDeclaration): void {
