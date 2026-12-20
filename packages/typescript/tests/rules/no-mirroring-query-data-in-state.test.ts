@@ -60,6 +60,18 @@ ruleTester().run("no-mirroring-query-data-in-state", rule, {
       code: "import { useEffect, useState } from 'react'; import { useQuery } from '@tanstack/react-query'; export function Users() { const query = useQuery(opts); const [items, setItems] = useState([]); useEffect(() => { const rows = query.data; if (rows) setItems(rows); }, [query.data]); return <div>{items.length}</div>; }",
       errors: [{ messageId: "noMirroringQueryData" }],
     },
+    {
+      name: "mirrors query data into useReducer dispatch inside useEffect",
+      filename: "src/components/users.tsx",
+      code: "import { useEffect, useReducer } from 'react'; import { useQuery } from '@tanstack/react-query'; export function Users() { const { data } = useQuery(opts); const [state, dispatch] = useReducer(reducer, []); useEffect(() => { if (data) dispatch({ type: 'set', data }); }, [data]); return <div>{state.length}</div>; }",
+      errors: [{ messageId: "noMirroringQueryData" }],
+    },
+    {
+      name: "mirrors rest-destructured query data inside useEffect",
+      filename: "src/components/users.tsx",
+      code: "import { useEffect, useState } from 'react'; import { useQuery } from '@tanstack/react-query'; export function Users() { const { data } = useQuery(opts); const [restState, setRestState] = useState({}); useEffect(() => { if (data) { const { id, ...rest } = data; setRestState(rest); } }, [data]); return <div>{String(restState)}</div>; }",
+      errors: [{ messageId: "noMirroringQueryData" }],
+    },
   ],
 });
 

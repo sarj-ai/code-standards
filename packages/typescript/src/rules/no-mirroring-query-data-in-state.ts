@@ -18,6 +18,7 @@ const QUERY_HOOK_NAMES: ReadonlySet<string> = new Set([
 ]);
 const CACHE_READ_NAMES: ReadonlySet<string> = new Set(["getQueryData", "takeQueryData"]);
 const EFFECT_HOOK_NAMES: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect"]);
+const STATE_HOOK_NAMES: ReadonlySet<string> = new Set(["useState", "useReducer"]);
 
 type FnNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
@@ -71,7 +72,7 @@ function recordHookDeclarator(declarator: ESTree.VariableDeclarator, tracking: S
   if (declarator.init === null) return;
   const init = unwrapExpression(declarator.init);
   if (init.type === "CallExpression") {
-    if (isNamedHookCall(init, "useState")) {
+    if (isStateHookCall(init)) {
       const setter = extractStateSetterName(declarator.id);
       if (setter !== null) tracking.setters.add(setter);
       return;
@@ -222,12 +223,14 @@ function collectBoundNames(pattern: Node, out: Set<string>): void {
   if (pattern.type === "ObjectPattern") {
     for (const property of pattern.properties) {
       if (property.type === "Property") collectBoundNames(property.value, out);
+      else if (property.type === "RestElement") collectBoundNames(property.argument, out);
     }
     return;
   }
   if (pattern.type === "ArrayPattern") {
     for (const element of pattern.elements) {
-      if (element !== null) collectBoundNames(element, out);
+      if (element === null) continue;
+      collectBoundNames(element.type === "RestElement" ? element.argument : element, out);
     }
   }
 }
@@ -247,8 +250,9 @@ function isEffectHookCall(call: ESTree.CallExpression): boolean {
   return name !== null && EFFECT_HOOK_NAMES.has(name);
 }
 
-function isNamedHookCall(call: ESTree.CallExpression, expected: string): boolean {
-  return callIdentifierName(call) === expected;
+function isStateHookCall(call: ESTree.CallExpression): boolean {
+  const name = callIdentifierName(call);
+  return name !== null && STATE_HOOK_NAMES.has(name);
 }
 
 function callIdentifierName(call: ESTree.CallExpression): string | null {
@@ -286,7 +290,10 @@ export default defineRule({
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         const text = context.sourceCode.text;
-        return text.includes("useState") && (text.includes("useEffect") || text.includes("useLayoutEffect"));
+        return (
+          (text.includes("useState") || text.includes("useReducer")) &&
+          (text.includes("useEffect") || text.includes("useLayoutEffect"))
+        );
       },
       FunctionDeclaration: checkFn,
       FunctionExpression: checkFn,

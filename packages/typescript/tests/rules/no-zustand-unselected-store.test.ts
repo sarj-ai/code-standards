@@ -42,6 +42,10 @@ ruleTester().run("no-zustand-unselected-store", rule, {
     { name: "selector returning Array.from without useShallow", code: "import { useAuthStore } from '@/stores/auth'; const list = useAuthStore((s) => Array.from(s.selected));", errors: unmemoized },
     { name: "selector returning fresh object inside conditional expression", code: "import { useAuthStore } from '@/stores/auth'; const slice = useAuthStore((s) => (s.ready ? { user: s.user } : null));", errors: unmemoized },
     { name: "block-body selector returning fresh array inside if branch", code: "import { useAuthStore } from '@/stores/auth'; const slice = useAuthStore((s) => { if (s.ready) return [s.user]; return null; });", errors: unmemoized },
+    { name: "selector returning nullish-coalesced fresh array literal without useShallow", code: "import { useAuthStore } from '@/stores/auth'; const items = useAuthStore((s) => s.items ?? []);", errors: unmemoized },
+    { name: "selector returning logical-or fresh object literal without useShallow", code: "import { useAuthStore } from '@/stores/auth'; const cfg = useAuthStore((s) => s.config || {});", errors: unmemoized },
+    { name: "selector returning fresh Set instance without useShallow", code: "import { useAuthStore } from '@/stores/auth'; const ids = useAuthStore((s) => new Set(s.ids));", errors: unmemoized },
+    { name: "selector returning fresh Map instance without useShallow", code: "import { useAuthStore } from '@/stores/auth'; const map = useAuthStore((s) => new Map(s.entries));", errors: unmemoized },
   ],
 });
 
