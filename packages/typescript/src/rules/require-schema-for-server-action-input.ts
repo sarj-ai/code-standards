@@ -9,6 +9,7 @@ import { getPropertyName } from "../utils/static-string.js";
 
 import { hasDirective } from "./_import-binding.js";
 import { inputFunctionExports } from "./_input-function-exports.js";
+import { ZOD_PARSE_METHODS, ZOD_STANDALONE_PARSE_FUNCTIONS, zodFactory } from "./_zod-schema.js";
 
 const NAME = "require-schema-for-server-action-input";
 
@@ -53,7 +54,6 @@ function destructuresArgument(parameter: Node): boolean {
   return target.type === "ObjectPattern" || target.type === "ArrayPattern";
 }
 
-const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
 const REDIRECTS: ReadonlySet<string> = new Set(["redirect", "permanentRedirect"]);
 
 /** A positional parameter reaches an object index, a cookie name or a redirect, and no schema parses it. */
@@ -74,13 +74,19 @@ function localUse(reference: Node, source: SourceCode): "parsed" | "local" | nul
     if (parent.type === "MemberExpression" && parent.computed && parent.property === node) found = "local";
     else if (parent.type === "CallExpression" && parent.arguments.some((argument) => argument === node)) {
       const callee = unwrapExpression(parent.callee);
-      if (callee.type === "MemberExpression" && PARSE_METHODS.has(getPropertyName(callee) ?? "")) return "parsed";
+      if (isSchemaParseCall(callee, parent, node, source)) return "parsed";
       if (callee.type === "Identifier" && REDIRECTS.has(callee.name) || parent.arguments[0] === node && isCookieWrite(callee, source)) found = "local";
     } else if (!isExpressionStep(parent)) {
       return found;
     }
   }
   return found;
+}
+
+function isSchemaParseCall(callee: Node, call: Extract<Node, { type: "CallExpression" }>, argument: Node, source: SourceCode): boolean {
+  if (callee.type === "MemberExpression" && ZOD_PARSE_METHODS.has(getPropertyName(callee) ?? "")) return true;
+  const standalone = zodFactory(callee, source);
+  return standalone !== null && ZOD_STANDALONE_PARSE_FUNCTIONS.has(standalone) && call.arguments[1] === argument;
 }
 
 function isExpressionStep(node: Node): boolean {

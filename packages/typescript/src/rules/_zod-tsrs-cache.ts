@@ -14,10 +14,8 @@ import { unwrapExpression } from "../utils/ast.js";
 import type { NativeTypes, TsNode } from "../utils/checked-native-source.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import type { TsrsFile, TsrsProgram, TsrsRequest } from "../utils/tsrs-services.js";
-import { zodFactory } from "./_zod-schema.js";
+import { ZOD_PARSE_METHODS, ZOD_STANDALONE_PARSE_FUNCTIONS, zodFactory } from "./_zod-schema.js";
 
-const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
-const STANDALONE_PARSE_FUNCTIONS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
 const NON_ZOD_GLOBALS: ReadonlySet<string> = new Set(["JSON", "Date"]);
 
 export interface ZodParseCandidate {
@@ -495,7 +493,7 @@ export function zodParseCandidate(node: ESTree.CallExpression, sourceCode: Sourc
   if (node.optional) return null;
   const callee = unwrapExpression(node.callee);
   const standalone = zodFactory(callee, sourceCode);
-  if (standalone !== null && STANDALONE_PARSE_FUNCTIONS.has(standalone)) {
+  if (standalone !== null && ZOD_STANDALONE_PARSE_FUNCTIONS.has(standalone)) {
     const [schema, argument] = node.arguments;
     if (schema === undefined || schema.type === "SpreadElement" ||
       argument === undefined || argument.type === "SpreadElement" ||
@@ -505,7 +503,7 @@ export function zodParseCandidate(node: ESTree.CallExpression, sourceCode: Sourc
   const [argument] = node.arguments;
   if (argument === undefined || argument.type === "SpreadElement" ||
     isSyntacticallyPrimitive(unwrapExpression(argument)) ||
-    callee.type !== "MemberExpression" || callee.optional || !PARSE_METHODS.has(getPropertyName(callee) ?? "")) return null;
+    callee.type !== "MemberExpression" || callee.optional || !ZOD_PARSE_METHODS.has(getPropertyName(callee) ?? "")) return null;
   const receiver = unwrapExpression(callee.object);
   if (receiver.type === "Identifier" && NON_ZOD_GLOBALS.has(receiver.name) &&
     (findVariable(sourceCode.getScope(receiver), receiver.name)?.defs.length ?? 0) === 0) return null;

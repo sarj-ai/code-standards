@@ -53,6 +53,11 @@ ruleTester().run("require-request-schema-length-bounds", rule, {
       code: "import { z } from 'zod'; const Base = z.object({ id: z.uuid() }); export const CheckedInputSchema = Base.safeExtend({ note: z.string().check(z.maxLength(200)), code: z.string().check(z.length(6)), counts: z.int().array().max(10), roles: z.enum(['a', 'b']).array().check(z.maxLength(5)), items: z.object({ name: z.string().max(40) }).array().max(20) });",
     },
     {
+      name: "bounded standalone v4 wrappers and standalone parse in route",
+      filename: "src/app/api/bounded/route.ts",
+      code: "import { z, parse } from 'zod'; const Body = z.object({ note: z.nonoptional(z.string().max(120)), label: z.prefault(z.string().max(40), 'a'), fallback: z.catch(z.string().max(40), 'b') }); export async function POST(req: Request) { return Response.json(parse(Body, await req.json())); }",
+    },
+    {
       name: "non-Zod file abstains cleanly",
       code: "export const CreateRequestSchema = { name: 'unbounded' };",
     },
@@ -150,6 +155,24 @@ ruleTester().run("require-request-schema-length-bounds", rule, {
         { messageId: "unboundedArray" },
         { messageId: "unboundedString" },
       ],
+    },
+    {
+      name: "standalone Zod v4 parse in route and server action, xor union, and nonoptional/prefault/catch wrappers",
+      filename: "src/app/api/standalone/route.ts",
+      code: "import { z, parse, safeParse } from 'zod'; const Exclusive = z.xor([z.object({ note: z.string() }), z.object({ tags: z.array(z.string().max(8)) })]); const Wrapped = z.object({ label: z.nonoptional(z.string()), title: z.prefault(z.string(), 'x'), backup: z.catch(z.array(z.string().max(8)), []) }); export async function POST(req: Request) { return Response.json(parse(Exclusive, await req.json())); } export async function PUT(req: Request) { return Response.json(safeParse(Wrapped, await req.json())); }",
+      errors: [
+        { messageId: "unboundedString" },
+        { messageId: "unboundedArray" },
+        { messageId: "unboundedString" },
+        { messageId: "unboundedString" },
+        { messageId: "unboundedArray" },
+      ],
+    },
+    {
+      name: "standalone Zod v4 safeParse in server action",
+      filename: "src/actions/standalone.ts",
+      code: "'use server';\nimport { z } from 'zod'; const Payload = z.object({ note: z.string() }); export async function submit(raw: unknown) { return z.safeParse(Payload, raw); }",
+      errors: [{ messageId: "unboundedString" }],
     },
   ],
 });

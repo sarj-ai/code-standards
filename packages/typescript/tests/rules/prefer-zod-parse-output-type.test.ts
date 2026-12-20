@@ -563,6 +563,31 @@ TYPED_RULE_TESTER.run("prefer-zod-parse-output-type", rule, typed({
         }`,
       errors: [{ messageId: "handWrittenParsedOutput" }],
     },
+    {
+      name: "reports standalone z.parse return",
+      filename: "zod-standalone-parse-output.ts",
+      code: `${IMPORT}
+        import type { TrialChannelRecord } from "./zod-infer-cross-module-contracts.js";
+        const RowSchema = z.strictObject({ applicationId: z.string(), channelId: z.string().nullable() });
+        function load(raw: unknown): TrialChannelRecord {
+          return z.parse(RowSchema, raw);
+        }`,
+      output: null,
+      errors: [{ messageId: "handWrittenParsedOutput" }],
+    },
+    {
+      name: "reports named Zod v4 object and safeParse imports",
+      filename: "zod-named-standalone-safe-parse-output.ts",
+      code: `import { object, safeParse, string } from "zod";
+        import type { TrialChannelRecord } from "./zod-infer-cross-module-contracts.js";
+        const RowSchema = object({ applicationId: string(), channelId: string().nullable() });
+        function load(raw: unknown): TrialChannelRecord | null {
+          const parsed = safeParse(RowSchema, raw);
+          return parsed.success ? parsed.data : null;
+        }`,
+      output: null,
+      errors: [{ messageId: "handWrittenParsedOutput" }],
+    },
   ],
 }));
 
