@@ -17,6 +17,7 @@ import { findVariable } from "../utils/static-string.js";
 
 const NAME = "no-unreleased-object-url-state";
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect"] as const;
+const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 
 /** The `useState` value that holds the URL, and the object property it sits under, if any. */
 interface StoredUrl {
@@ -56,19 +57,63 @@ export default defineRule({
   },
 });
 
-/** A one-argument `URL.<method>(...)` call on the unshadowed global `URL`. */
+/** A one-argument `URL.<method>(...)` or `window/globalThis/self.URL.<method>(...)` call on the unshadowed global `URL`. */
 function isUrlCall(source: SourceCode, node: ESTree.CallExpression, method: string): boolean {
   if (node.optional || node.arguments.length !== 1) return false;
   const callee = unwrapExpression(node.callee);
   if (callee.type !== "MemberExpression" || callee.computed || callee.optional || callee.property.type !== "Identifier" ||
     callee.property.name !== method) return false;
-  const url = unwrapExpression(callee.object);
-  return url.type === "Identifier" && url.name === "URL" && !findVariable(source.getScope(url), "URL")?.defs.length;
+  return isGlobalUrlReceiver(source, callee.object);
 }
 
-/** The URL passed straight to a `useState` setter, alone or as a plain property of an object literal. */
+function isGlobalUrlReceiver(source: SourceCode, node: Node): boolean {
+  const receiver = unwrapExpression(node);
+  if (receiver.type === "Identifier" && receiver.name === "URL") {
+    return !findVariable(source.getScope(receiver), "URL")?.defs.length;
+  }
+  if (
+    receiver.type === "MemberExpression" &&
+    !receiver.computed &&
+    !receiver.optional &&
+    receiver.property.type === "Identifier" &&
+    receiver.property.name === "URL"
+  ) {
+    const root = unwrapExpression(receiver.object);
+    return root.type === "Identifier" && GLOBAL_RECEIVERS.has(root.name) &&
+      !findVariable(source.getScope(root), root.name)?.defs.length;
+  }
+  return false;
+}
+
+/** The URL passed to a `useState` setter (inline or via one unrevoked stable `const` binding), alone or as a plain property of an object literal. */
 function storedUrl(source: SourceCode, call: ESTree.CallExpression): StoredUrl | null {
-  let value = outerExpression(call);
+  const direct = storedExpression(source, call);
+  if (direct !== null) return direct;
+  const outer = outerExpression(call);
+  const declarator = parentOf(outer);
+  if (declarator?.type !== "VariableDeclarator" || declarator.init !== outer || declarator.id.type !== "Identifier") {
+    return null;
+  }
+  const variable = (source.getDeclaredVariables(declarator) as TsVariable[])[0];
+  if (variable === undefined || !stableValueBinding(variable) || isRevokedDirectly(source, variable)) return null;
+  for (const reference of variable.references) {
+    if (reference.identifier === declarator.id || !reference.isRead()) continue;
+    const stored = storedExpression(source, reference.identifier);
+    if (stored !== null) return stored;
+  }
+  return null;
+}
+
+function isRevokedDirectly(source: SourceCode, variable: TsVariable): boolean {
+  return variable.references.some((reference) => {
+    const outer = outerExpression(reference.identifier);
+    const parent = parentOf(outer);
+    return parent?.type === "CallExpression" && parent.arguments[0] === outer && isUrlCall(source, parent, "revokeObjectURL");
+  });
+}
+
+function storedExpression(source: SourceCode, expr: Node): StoredUrl | null {
+  let value = outerExpression(expr);
   let parent = parentOf(value);
   let property: string | null = null;
   if (parent?.type === "Property") {
