@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "624e05228b42c4bf8540518c8612f6c3dd0cad6e880d36a009540a4b55a1939a",
+  "catalogSha256": "a2a2f3add00ea7558e97d19e76ee6ae28c9da176583fec337e98efa3a6907d3f",
   "cliSha256": "4098d621ca3e3d1270985a87b53abe5ea87ab4d7c28a97b5080e58b970cc371e",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -31288,6 +31288,36 @@
           "outcome": "reject",
           "scenarioId": "constructor-dict",
           "title": "Build constructor-valued dictionaries directly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/metrics.py",
+              "source": "def count_active(items):\n    total = 0\n    for item in items:\n        if item.active:\n            total += 1\n    return total\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/metrics.py",
+          "id": "counting-accumulator-loop",
+          "outcome": "reject",
+          "scenarioId": "counting-loop",
+          "title": "A loop counts matching items imperatively instead of using sum()"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/metrics.py",
+              "source": "def count_active(items):\n    return sum(1 for item in items if item.active)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/metrics.py",
+          "id": "counting-sum-expression",
+          "outcome": "accept",
+          "scenarioId": "counting-loop",
+          "title": "sum() expresses the filtered count declaratively"
         },
         {
           "expectedCount": 1,

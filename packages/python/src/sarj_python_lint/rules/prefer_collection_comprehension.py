@@ -127,8 +127,10 @@ class PreferCollectionComprehension(Rule):
             ),
             (
                 "Imperative boolean-search loops (`found = False; for x in xs: if cond: found = True; break` and "
-                "`for x in xs: if cond: return True; return False`, plus their `all(...)` duals) are reported as "
-                "warnings and remain review-only."
+                "`for x in xs: if cond: return True; return False`, plus their `all(...)` duals), filtered counting "
+                "loops (`count = 0; for x in xs: if cond: count += 1`), and first-match search loops "
+                "(`found = None; for x in xs: if cond: found = expr; break`) are reported as warnings and remain "
+                "review-only."
             ),
         ),
         examples={
@@ -270,6 +272,28 @@ class PreferCollectionComprehension(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "counting-accumulator-loop": RuleExample(
+                scenario="counting-loop",
+                title="A loop counts matching items imperatively instead of using sum()",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/metrics.py": "def count_active(items):\n    total = 0\n    for item in items:\n        if item.active:\n            total += 1\n    return total\n"
+                },
+                focus_path="app/metrics.py",
+                expected_count=1,
+                public=True,
+            ),
+            "counting-sum-expression": RuleExample(
+                scenario="counting-loop",
+                title="sum() expresses the filtered count declaratively",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/metrics.py": "def count_active(items):\n    return sum(1 for item in items if item.active)\n"
+                },
+                focus_path="app/metrics.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -288,6 +312,8 @@ class PreferCollectionComprehension(Rule):
         diagnostics: list[Diagnostic] = []
         set_shadowed = _set_is_shadowed(tree, node_index=context.node_index)
         any_all_shadowed = _names_are_shadowed(tree, frozenset({"any", "all"}), node_index=context.node_index)
+        sum_shadowed = _names_are_shadowed(tree, frozenset({"sum"}), node_index=context.node_index)
+        next_shadowed = _names_are_shadowed(tree, frozenset({"next"}), node_index=context.node_index)
         namespace_observers = _namespace_observer_calls(context)
         for owner in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             for finding, loop in _owner_candidates(
@@ -313,6 +339,17 @@ class PreferCollectionComprehension(Rule):
                     comments,
                     namespace_observers,
                     any_all_shadowed=any_all_shadowed,
+                    existing=diagnostics,
+                )
+            )
+            diagnostics.extend(
+                _count_and_first_match_findings(
+                    context,
+                    owner,
+                    comments,
+                    namespace_observers,
+                    sum_shadowed=sum_shadowed,
+                    next_shadowed=next_shadowed,
                     existing=diagnostics,
                 )
             )
@@ -525,6 +562,206 @@ def _boolean_return_message(*, is_any: bool) -> str:
     if is_any:
         return "This loop only searches for a match to return a boolean — prefer `return any(...)`."
     return "This loop only checks every item to return a boolean — prefer `return all(...)` (or `return not any(...)`)."
+
+
+@dataclass(frozen=True, slots=True)
+class _CountLoopMatch:
+    init_stmt: _Init
+    loop: ast.For
+    counter_name: str
+    test: ast.expr
+
+
+@dataclass(frozen=True, slots=True)
+class _FirstMatchLoop:
+    init_stmt: _Init
+    loop: ast.For
+    result_name: str
+    test: ast.expr
+    value: ast.expr
+
+
+def _count_and_first_match_findings(
+    context: PythonFileContext,
+    owner: _Callable,
+    comments: frozenset[int],
+    namespace_observers: frozenset[int],
+    *,
+    sum_shadowed: bool,
+    next_shadowed: bool,
+    existing: Sequence[Diagnostic],
+) -> Iterator[Diagnostic]:
+    if sum_shadowed and next_shadowed:
+        return
+    occupied = {finding.line for finding in existing}
+    bindings: _OwnerBindings | None = None
+    for block in _statement_blocks(owner.body):
+        for first, second in pairwise(block):
+            candidate = _accumulator_pair_candidate(
+                first,
+                second,
+                occupied=occupied,
+                sum_shadowed=sum_shadowed,
+                next_shadowed=next_shadowed,
+                context=context,
+            )
+            if candidate is None:
+                continue
+            bindings = bindings or _owner_bindings(owner, namespace_observers)
+            diagnostic = _evaluate_accumulator_candidate(
+                candidate, bindings=bindings, comments=comments, context=context
+            )
+            if diagnostic is not None:
+                occupied.add(diagnostic.line)
+                yield diagnostic
+
+
+def _accumulator_pair_candidate(
+    first: ast.stmt,
+    second: ast.stmt,
+    *,
+    occupied: AbstractSet[int],
+    sum_shadowed: bool,
+    next_shadowed: bool,
+    context: PythonFileContext,
+) -> _CountLoopMatch | _FirstMatchLoop | None:
+    if not sum_shadowed and (count_match := _count_loop_match(first, second)) is not None:
+        return (
+            None
+            if count_match.loop.lineno in occupied
+            or context.suppressions.is_suppressed(count_match.loop.lineno, "SARJ430")
+            else count_match
+        )
+    if not next_shadowed and (first_match := _first_match_loop(first, second)) is not None:
+        return (
+            None
+            if first_match.loop.lineno in occupied
+            or context.suppressions.is_suppressed(first_match.loop.lineno, "SARJ430")
+            else first_match
+        )
+    return None
+
+
+def _evaluate_accumulator_candidate(
+    candidate: _CountLoopMatch | _FirstMatchLoop,
+    *,
+    bindings: _OwnerBindings,
+    comments: frozenset[int],
+    context: PythonFileContext,
+) -> Diagnostic | None:
+    if isinstance(candidate, _CountLoopMatch):
+        if not _valid_boolean_flag_loop(
+            candidate.init_stmt,
+            candidate.loop,
+            candidate.counter_name,
+            candidate.test,
+            bindings=bindings,
+            comments=comments,
+        ):
+            return None
+        return Diagnostic(
+            context.path,
+            candidate.loop.lineno,
+            candidate.loop.col_offset + 1,
+            "SARJ430",
+            f"This loop only counts matching items into {candidate.counter_name!r} — prefer `{candidate.counter_name} = sum(1 for ... if ...)`.",
+            severity=Severity.WARNING,
+        )
+    if (
+        not _valid_boolean_flag_loop(
+            candidate.init_stmt,
+            candidate.loop,
+            candidate.result_name,
+            candidate.test,
+            bindings=bindings,
+            comments=comments,
+        )
+        or _loads_name(candidate.value, candidate.result_name)
+        or _contains_prohibited_expression(candidate.value)
+    ):
+        return None
+    return Diagnostic(
+        context.path,
+        candidate.loop.lineno,
+        candidate.loop.col_offset + 1,
+        "SARJ430",
+        f"This loop only searches for the first match to set {candidate.result_name!r} — prefer `{candidate.result_name} = next((... for ... if ...), None)`.",
+        severity=Severity.WARNING,
+    )
+
+
+def _count_loop_match(first: ast.stmt, second: ast.stmt) -> _CountLoopMatch | None:
+    if not isinstance(first, _Init) or not isinstance(second, ast.For) or second.orelse:
+        return None
+    match first:
+        case (
+            ast.Assign(targets=[ast.Name(id=counter_name)], value=ast.Constant(value=init_value))
+            | ast.AnnAssign(target=ast.Name(id=counter_name), value=ast.Constant(value=init_value), simple=1)
+        ) if type(init_value) is int and init_value == 0:
+            pass
+        case _:
+            return None
+    match second.body:
+        case [ast.If(test=test, body=[increment], orelse=[])] if _increments_by_one(increment, counter_name):
+            return _CountLoopMatch(first, second, counter_name, test)
+        case [ast.If(test=test, body=[ast.Continue()], orelse=[]), increment] if _increments_by_one(
+            increment, counter_name
+        ):
+            return _CountLoopMatch(first, second, counter_name, test)
+        case _:
+            return None
+
+
+def _increments_by_one(statement: ast.stmt, name: str) -> bool:
+    match statement:
+        case ast.AugAssign(target=ast.Name(id=target), op=ast.Add(), value=ast.Constant(value=step)) if (
+            target == name and type(step) is int and step == 1
+        ):
+            return True
+        case ast.Assign(
+            targets=[ast.Name(id=target)],
+            value=ast.BinOp(left=left, op=ast.Add(), right=right),
+        ) if target == name:
+            return _is_name_plus_one(left, right, name) or _is_name_plus_one(right, left, name)
+        case _:
+            return False
+
+
+def _is_name_plus_one(left: ast.expr, right: ast.expr, name: str) -> bool:
+    return (
+        isinstance(left, ast.Name)
+        and left.id == name
+        and isinstance(right, ast.Constant)
+        and type(right.value) is int
+        and right.value == 1
+    )
+
+
+def _first_match_loop(first: ast.stmt, second: ast.stmt) -> _FirstMatchLoop | None:
+    if not isinstance(first, _Init) or not isinstance(second, ast.For) or second.orelse:
+        return None
+    match first:
+        case (
+            ast.Assign(targets=[ast.Name(id=result_name)], value=ast.Constant(value=None))
+            | ast.AnnAssign(target=ast.Name(id=result_name), value=ast.Constant(value=None), simple=1)
+        ):
+            pass
+        case _:
+            return None
+    match second.body:
+        case [
+            ast.If(
+                test=test,
+                body=[
+                    ast.Assign(targets=[ast.Name(id=updated)], value=value),
+                    ast.Break(),
+                ],
+                orelse=[],
+            )
+        ] if updated == result_name and not (isinstance(value, ast.Constant) and value.value is None):
+            return _FirstMatchLoop(first, second, result_name, test, value)
+        case _:
+            return None
 
 
 def _prepared_list_findings(

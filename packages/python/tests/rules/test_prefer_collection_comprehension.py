@@ -966,3 +966,48 @@ def test_computed_filtered_list_detects_reversed_none_identity() -> None:
     )
     assert len(_check(source)) == 1
     assert len(_check(inverted_source)) == 1
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_snippet"),
+    [
+        (
+            "def count_active(rows):\n    total = 0\n    for row in rows:\n        if row.active:\n            total += 1\n    return total\n",
+            "sum(1 for ... if ...)",
+        ),
+        (
+            "def count_active(rows):\n    total: int = 0\n    for row in rows:\n        if not row.active:\n            continue\n        total = total + 1\n    return total\n",
+            "sum(1 for ... if ...)",
+        ),
+        (
+            "def first_ready(rows):\n    matched = None\n    for row in rows:\n        if row.ready:\n            matched = row.id\n            break\n    return matched\n",
+            "next((... for ... if ...), None)",
+        ),
+        (
+            "def first_ready(rows):\n    matched: str | None = None\n    for row in rows:\n        if row.ready:\n            matched = row.name\n            break\n    return matched\n",
+            "next((... for ... if ...), None)",
+        ),
+    ],
+)
+def test_counting_and_first_match_loops_warn(source: str, expected_snippet: str) -> None:
+    findings = _check(source)
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.WARNING
+    assert expected_snippet in findings[0].message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def shadowed_sum(rows, sum):\n    total = 0\n    for row in rows:\n        if row.active:\n            total += 1\n    return total\n",
+        "def shadowed_next(rows, next):\n    matched = None\n    for row in rows:\n        if row.ready:\n            matched = row\n            break\n    return matched\n",
+        "def non_unit_step(rows):\n    total = 0\n    for row in rows:\n        if row.active:\n            total += 2\n    return total\n",
+        "def bool_zero_init(rows):\n    total = False\n    for row in rows:\n        if row.active:\n            total += 1\n    return total\n",
+        "async def async_first(rows):\n    matched = None\n    for row in rows:\n        if row.ready:\n            matched = await load(row)\n            break\n    return matched\n",
+        "def leaks_target(rows):\n    matched = None\n    for row in rows:\n        if row.ready:\n            matched = row.id\n            break\n    return matched, row\n",
+        "def assigns_none(rows):\n    matched = None\n    for row in rows:\n        if row.ready:\n            matched = None\n            break\n    return matched\n",
+        "def suppressed(rows):\n    total = 0\n    for row in rows:  # sarj-noqa: SARJ430 -- keep loop\n        if row.active:\n            total += 1\n    return total\n",
+    ],
+)
+def test_counting_and_first_match_loop_boundaries(source: str) -> None:
+    assert _check(source) == []
