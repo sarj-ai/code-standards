@@ -473,10 +473,16 @@ def _call_binds(shape: _CallShape, singleton: Function, bulk: Function, *, fan_o
 
 
 def _passed_through(argument: ast.expr, target: ast.expr) -> bool:
-    reference = argument
-    while isinstance(reference, ast.Attribute):
-        reference = reference.value
-    return isinstance(reference, ast.Name) and not depends_on_target(argument, target)
+    match argument:
+        case ast.Constant():
+            return True
+        case ast.Tuple(elts=elts):
+            return all(not isinstance(elt, ast.Starred) and _passed_through(elt, target) for elt in elts)
+        case _:
+            reference = argument
+            while isinstance(reference, ast.Attribute):
+                reference = reference.value
+            return isinstance(reference, ast.Name) and not depends_on_target(argument, target)
 
 
 def _comprehension_shape(node: ast.ListComp | ast.DictComp | ast.GeneratorExp) -> _CallShape | None:

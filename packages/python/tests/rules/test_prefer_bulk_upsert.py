@@ -1535,3 +1535,50 @@ def test_ignores_unproven_task_group_create_task_fanout() -> None:
         "    return [group.create_task(store.get(user_id)) for user_id in users]\n"
     )
     assert _check(body, "import asyncio\n" + READ_CONTRACT) == []
+
+
+@pytest.mark.parametrize(
+    "context_arg",
+    ["(org_id,)", "None"],
+    ids=["singleton-tuple-context", "constant-none-context"],
+)
+def test_flags_invariant_tuple_and_constant_shared_context(context_arg: str) -> None:
+    contract = """
+import asyncio
+from collections.abc import Collection
+
+class ProfileStore:
+    async def get(self, profile_id: ProfileId, *, organization_ids: Collection[OrgId] | None) -> Profile | None:
+        ...
+    async def get_many(
+        self, profile_ids: Collection[ProfileId], *, organization_ids: Collection[OrgId] | None
+    ) -> dict[ProfileId, Profile]:
+        ...
+"""
+    body = (
+        "async def load(store: ProfileStore, org_id: OrgId, profile_ids):\n"
+        f"    return await asyncio.gather(*(store.get(ident, organization_ids={context_arg}) for ident in profile_ids))\n"
+    )
+    findings = _check(body, contract)
+    assert len(findings) == 1
+    assert findings[0].code == "SARJ516"
+
+
+def test_ignores_loop_dependent_tuple_context() -> None:
+    contract = """
+import asyncio
+from collections.abc import Collection
+
+class ProfileStore:
+    async def get(self, profile_id: ProfileId, *, organization_ids: Collection[OrgId] | None) -> Profile | None:
+        ...
+    async def get_many(
+        self, profile_ids: Collection[ProfileId], *, organization_ids: Collection[OrgId] | None
+    ) -> dict[ProfileId, Profile]:
+        ...
+"""
+    body = (
+        "async def load(store: ProfileStore, items):\n"
+        "    return await asyncio.gather(*(store.get(item.id, organization_ids=(item.org_id,)) for item in items))\n"
+    )
+    assert _check(body, contract) == []
