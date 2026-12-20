@@ -34,6 +34,7 @@ import { tsrsServices } from "../utils/tsrs-services.js";
 import { retainsNamedTypeUses } from "../utils/type-binding.js";
 import { isUnusedPrivateBinding } from "../utils/unused-private-binding.js";
 import { isZodModule } from "../utils/zod.js";
+import { ZOD_PARSE_METHODS, ZOD_STANDALONE_PARSE_FUNCTIONS, zodFactory } from "./_zod-schema.js";
 import type { Contracts, TsNode, TsSymbol } from "./_prefer-zod-parse-output-type-contracts.js";
 import { contractsOf, equivalentZodOutputContracts, hasAuthoritativeOutputContract } from "./_prefer-zod-parse-output-type-contracts.js";
 import {
@@ -72,23 +73,18 @@ type ZodParseMethod = "parse" | "parseAsync" | "safeParse" | "safeParseAsync" | 
 
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject"]);
 const DIRECT_PARSE_METHODS: ReadonlySet<ZodParseMethod> = new Set(["parse", "parseAsync"]);
-const ZOD_PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 
-/** True only for a call chain rooted at `z.object()`, `z.strictObject()`, or `z.looseObject()`. */
-function isLocalZodObjectSchema(node: Node, namespaces: ReadonlySet<string>): boolean {
-  let current = node;
-  while (current.type === "CallExpression") {
+/** True only for a call chain rooted at `z.object()` or `z.strictObject()` (or named Zod imports). */
+function isLocalZodObjectSchema(node: Node, sourceCode: Readonly<SourceCode>): boolean {
+  let current = unwrapExpression(node);
+  while (current.type === "CallExpression" && !current.optional) {
+    const factory = zodFactory(current.callee, sourceCode);
+    if (factory !== null) return OBJECT_FACTORIES.has(factory);
     const callee = unwrapExpression(current.callee);
-    if (callee.type !== "MemberExpression") return false;
-    const name = getPropertyName(callee);
-    if (name === null) return false;
-    const calleeReceiver = unwrapExpression(callee.object);
-    if (calleeReceiver.type === "Identifier") {
-      return namespaces.has(calleeReceiver.name) && OBJECT_FACTORIES.has(name);
-    }
-    current = calleeReceiver;
+    if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) === null) return false;
+    current = unwrapExpression(callee.object);
   }
   return false;
 }
@@ -99,9 +95,17 @@ interface ZodParseCall {
   readonly schema: ESTree.IdentifierReference;
 }
 
-function zodParseCall(node: ESTree.CallExpression): ZodParseCall | null {
+function zodParseCall(node: ESTree.CallExpression, sourceCode: Readonly<SourceCode>): ZodParseCall | null {
+  if (node.optional) return null;
   const callee = unwrapExpression(node.callee);
-  if (callee.type !== "MemberExpression") return null;
+  const standalone = zodFactory(callee, sourceCode);
+  if (standalone !== null && ZOD_STANDALONE_PARSE_FUNCTIONS.has(standalone)) {
+    const [schemaArg] = node.arguments;
+    const schema = schemaArg !== undefined && schemaArg.type !== "SpreadElement" ? unwrapExpression(schemaArg) : null;
+    if (schema?.type !== "Identifier") return null;
+    return { call: node, method: standalone as ZodParseMethod, schema: schema as ESTree.IdentifierReference };
+  }
+  if (callee.type !== "MemberExpression" || callee.optional) return null;
   const calleeReceiver = unwrapExpression(callee.object);
   if (calleeReceiver.type !== "Identifier") return null;
   const method = getPropertyName(callee);
@@ -126,8 +130,8 @@ function returnedOutputCandidate(parsed: ZodParseCall, output: Node): ParsedRetu
   };
 }
 
-function directParseReturnCandidate(node: ESTree.CallExpression): ParsedReturnCandidate | null {
-  const parsed = zodParseCall(node);
+function directParseReturnCandidate(node: ESTree.CallExpression, sourceCode: Readonly<SourceCode>): ParsedReturnCandidate | null {
+  const parsed = zodParseCall(node, sourceCode);
   if (parsed === null || !DIRECT_PARSE_METHODS.has(parsed.method)) return null;
   if (parsed.method === "parse") return returnedOutputCandidate(parsed, node);
   const parent = parentOf(node);
@@ -143,7 +147,7 @@ function localParseReturnCandidates(node: ESTree.VariableDeclarator, sourceCode:
   const init = unwrapExpression(node.init);
   const callNode = init.type === "AwaitExpression" ? unwrapExpression(init.argument) : init;
   if (callNode.type !== "CallExpression") return [];
-  const parsed = zodParseCall(callNode);
+  const parsed = zodParseCall(callNode, sourceCode);
   const needsAwait =
     parsed !== null &&
     (parsed.method === "parseAsync" || parsed.method === "safeParseAsync" || parsed.method === "spa");
@@ -436,13 +440,13 @@ export default defineRule({
         recordZodNamespaces(node, namespaces);
       },
       VariableDeclarator(node) {
-        if (node.id.type === "Identifier" && node.init !== null && isModuleLevelConst(node) && isLocalZodObjectSchema(node.init, namespaces)) {
+        if (node.id.type === "Identifier" && node.init !== null && isModuleLevelConst(node) && isLocalZodObjectSchema(node.init, context.sourceCode)) {
           schemas.push({ identifier: node.id, initializer: node.init, name: node.id.name });
         }
         candidates.push(...localParseReturnCandidates(node, context.sourceCode));
       },
       CallExpression(node) {
-        const candidate = directParseReturnCandidate(node);
+        const candidate = directParseReturnCandidate(node, context.sourceCode);
         if (candidate !== null) candidates.push(candidate);
       },
       MemberExpression(node) {

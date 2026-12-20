@@ -19,7 +19,14 @@ import { findVariable, getPropertyName, staticString } from "../utils/static-str
 import { isZodModule } from "../utils/zod.js";
 import { hasDirective } from "./_import-binding.js";
 import { inputFunctionExports } from "./_input-function-exports.js";
-import { type ZodMethod, zodFactory, zodObjectFields, zodSchemaChain } from "./_zod-schema.js";
+import {
+  ZOD_PARSE_METHODS,
+  ZOD_STANDALONE_PARSE_FUNCTIONS,
+  type ZodMethod,
+  zodFactory,
+  zodObjectFields,
+  zodSchemaChain,
+} from "./_zod-schema.js";
 
 const NAME = "require-request-schema-length-bounds";
 const SUMMARY = "Require explicit max() or length() bounds on string and array fields in inbound request schemas.";
@@ -35,9 +42,10 @@ const HTTP_HANDLER_NAMES: ReadonlySet<string> = new Set([
 ]);
 const VALIDATOR_TARGETS: ReadonlySet<string> = new Set(["query", "json", "param", "form", "header", "cookie"]);
 const REQUEST_PARTS: ReadonlySet<string> = new Set(["query", "params", "headers", "cookies"]);
-const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
 const STRING_FACTORIES: ReadonlySet<string> = new Set(["string", "coerce.string"]);
-const WRAPPER_FACTORIES: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "readonly"]);
+const WRAPPER_FACTORIES: ReadonlySet<string> = new Set([
+  "optional", "nullable", "nullish", "nonoptional", "readonly", "prefault", "catch",
+]);
 const STRICT_OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject"]);
 const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
 const CHECK_BOUND_FACTORIES: ReadonlySet<string> = new Set(["length", "maxLength"]);
@@ -164,14 +172,16 @@ export default defineRule({
           }
           return;
         }
-        if (
-          (isRouteFile || isServerActionFile) &&
-          callee.type === "MemberExpression" &&
-          !callee.optional &&
-          node.arguments.length >= 1
-        ) {
-          const method = getPropertyName(callee);
-          if (method !== null && PARSE_METHODS.has(method)) {
+        if (isRouteFile || isServerActionFile) {
+          const isMemberParse =
+            callee.type === "MemberExpression" &&
+            !callee.optional &&
+            node.arguments.length >= 1 &&
+            ZOD_PARSE_METHODS.has(getPropertyName(callee) ?? "");
+          const isStandaloneParse =
+            node.arguments.length >= 2 &&
+            ZOD_STANDALONE_PARSE_FUNCTIONS.has(zodFactory(callee, context.sourceCode) ?? "");
+          if (isMemberParse || isStandaloneParse) {
             boundaryParseCalls.push(node);
           }
         }
@@ -261,18 +271,32 @@ function collectBoundaryParseSchemas(
     if (owner === null) continue;
     const paramVars = boundaryParams.get(owner);
     if (paramVars === undefined || paramVars.size === 0) continue;
-    const [firstArg] = call.arguments;
-    if (firstArg === undefined || firstArg.type === "SpreadElement") continue;
+    const target = boundaryParseTarget(call, sourceCode);
+    if (target === null) continue;
     const state: RequestDerivationState = {
       paramVars,
       sourceCode,
       seenVars: new Set(),
       awaited: false,
     };
-    if (!isRequestDerived(firstArg, state)) continue;
-    const callee = unwrapExpression(call.callee);
-    if (callee.type === "MemberExpression") out.push(callee.object);
+    if (!isRequestDerived(target.input, state)) continue;
+    out.push(target.schema);
   }
+}
+
+function boundaryParseTarget(
+  call: ESTree.CallExpression,
+  sourceCode: Readonly<SourceCode>,
+): { readonly schema: Node; readonly input: Node } | null {
+  const callee = unwrapExpression(call.callee);
+  const standalone = zodFactory(callee, sourceCode);
+  if (standalone !== null && ZOD_STANDALONE_PARSE_FUNCTIONS.has(standalone)) {
+    const schema = nonSpreadArg(call, 0);
+    const input = nonSpreadArg(call, 1);
+    return schema !== null && input !== null ? { schema, input } : null;
+  }
+  const input = nonSpreadArg(call, 0);
+  return callee.type === "MemberExpression" && input !== null ? { schema: callee.object, input } : null;
 }
 
 function collectBoundaryParamVars(
@@ -465,7 +489,7 @@ function collectFactoryShapes(
     if (shape !== null) out.push(shape);
     return;
   }
-  if (options.allowUnions && (factory === "discriminatedUnion" || factory === "union")) {
+  if (options.allowUnions && (factory === "discriminatedUnion" || factory === "union" || factory === "xor")) {
     collectUnionBranchShapes(call, factory === "discriminatedUnion" ? 1 : 0, sourceCode, options, visited, out);
     return;
   }

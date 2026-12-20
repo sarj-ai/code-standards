@@ -13,13 +13,21 @@ const NAMESPACED_FACTORIES: ReadonlySet<string> = new Set(["coerce", "iso"]);
 const SCHEMA_FACTORIES: ReadonlySet<string> = new Set([
   "any", "array", "base64", "base64url", "bigint", "boolean", "catch", "cidrv4", "cidrv6", "codec", "cuid",
   "cuid2", "custom", "date", "discriminatedUnion", "e164", "email", "emoji", "enum", "file", "float32",
-  "float64", "guid", "hostname", "httpUrl", "int", "int32", "int64", "intersection", "ipv4", "ipv6", "json",
-  "jwt", "ksuid", "lazy", "literal", "looseObject", "mac", "map", "nan", "nanoid", "nativeEnum", "never",
-  "null", "nullable", "nullish", "number", "object", "optional", "partialRecord", "preprocess", "promise",
-  "record", "set", "strictObject", "string", "stringbool", "symbol", "templateLiteral", "tuple", "uint32",
-  "uint64", "ulid", "undefined", "union", "unknown", "url", "uuid", "uuidv4", "uuidv6", "uuidv7", "void", "xid",
+  "float64", "guid", "hash", "hex", "hostname", "httpUrl", "int", "int32", "int64", "intersection", "ipv4",
+  "ipv6", "json", "jwt", "ksuid", "lazy", "literal", "looseObject", "looseRecord", "mac", "map", "nan",
+  "nanoid", "nativeEnum", "never", "nonoptional", "null", "nullable", "nullish", "number", "object",
+  "optional", "partialRecord", "prefault", "preprocess", "promise", "record", "set", "strictObject",
+  "string", "stringFormat", "stringbool", "symbol", "templateLiteral", "tuple", "uint32", "uint64",
+  "ulid", "undefined", "union", "unknown", "url", "uuid", "uuidv4", "uuidv6", "uuidv7", "void", "xid",
+  "xor",
   "coerce.bigint", "coerce.boolean", "coerce.date", "coerce.number", "coerce.string",
   "iso.date", "iso.datetime", "iso.duration", "iso.time",
+]);
+export const ZOD_PARSE_METHODS: ReadonlySet<string> = new Set([
+  "parse", "parseAsync", "safeParse", "safeParseAsync", "spa",
+]);
+export const ZOD_STANDALONE_PARSE_FUNCTIONS: ReadonlySet<string> = new Set([
+  "parse", "parseAsync", "safeParse", "safeParseAsync",
 ]);
 const NON_SCHEMA_METHODS: ReadonlySet<string> = new Set([
   "decode", "decodeAsync", "encode", "encodeAsync", "isNullable", "isOptional",

@@ -13,6 +13,9 @@ ruleTester().run("require-schema-for-server-action-input", rule, withDefaults({ 
     SERVER + "export async function save(input: unknown) { const { id } = InputSchema.parse(input); return service.save(id); }",
     SERVER + "export async function save(id: string) { return service.save(id); }",
     SERVER + "export async function open(key: Key) { const parsed = KeySchema.parse(key); const store = await cookies(); store.set(cookieName(parsed), '1'); }",
+    SERVER + "export async function openSpa(key: Key) { await KeySchema.spa(key); const store = await cookies(); store.set(cookieName(key), '1'); }",
+    SERVER + "import { z } from 'zod'; export async function openStandalone(key: Key) { z.parse(KeySchema, key); const store = await cookies(); store.set(cookieName(key), '1'); }",
+    SERVER + "import { safeParse } from 'zod'; export async function openNamedSafeParse(key: Key) { if (!safeParse(KeySchema, key).success) return; const store = await cookies(); store.set(cookieName(key), '1'); }",
     SERVER + "export async function refresh(id: string) { revalidatePath(`/items/${id}`); }",
   ],
   invalid: [
@@ -22,5 +25,6 @@ ruleTester().run("require-schema-for-server-action-input", rule, withDefaults({ 
     { code: SERVER + "export default async ({ id } = defaultInput) => service.save(id);", errors: ERROR },
     { code: SERVER + "export async function open(key: Key, open: boolean) { const store = await cookies(); store.set(cookieName(key), String(open)); }", errors: [{ messageId: "unparsedActionInput" }] },
     { code: SERVER + "export async function check(token: string, provider: Provider) { return checkers[provider]?.check(token); }", errors: [{ messageId: "unparsedActionInput" }] },
+    { code: SERVER + "declare function parse(schema: unknown, value: unknown): Key; export async function openUnrelated(key: Key) { parse(KeySchema, key); const store = await cookies(); store.set(cookieName(key), '1'); }", errors: [{ messageId: "unparsedActionInput" }] },
   ],
 }));
