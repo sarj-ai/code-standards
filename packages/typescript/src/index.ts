@@ -276,6 +276,7 @@ import preferZodParseOutputType from "./rules/prefer-zod-parse-output-type.js";
 import preferZodUrlField from "./rules/prefer-zod-url-field.js";
 import productionDerivedTestCases from "./rules/production-derived-test-cases.js";
 import reactPreferUpdaterFunction from "./rules/react-prefer-updater-function.js";
+import repeatedSingleAssertionTests from "./rules/repeated-single-assertion-tests.js";
 import repeatedStaticCallCases from "./rules/repeated-static-call-cases.js";
 import repeatedTestComposition from "./rules/repeated-test-composition.js";
 import repeatedWideObjectArgumentInTest from "./rules/repeated-wide-object-argument-in-test.js";
@@ -583,6 +584,7 @@ const RULES = {
   "prefer-zod-url-field": preferZodUrlField,
   "production-derived-test-cases": productionDerivedTestCases,
   "react-prefer-updater-function": reactPreferUpdaterFunction,
+  "repeated-single-assertion-tests": repeatedSingleAssertionTests,
   "repeated-static-call-cases": repeatedStaticCallCases,
   "repeated-test-composition": repeatedTestComposition,
   "repeated-wide-object-argument-in-test": repeatedWideObjectArgumentInTest,

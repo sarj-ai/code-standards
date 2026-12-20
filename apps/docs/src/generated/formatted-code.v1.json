@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "b45a889cc9d8cde3c3fccff63b2fe5e3add826786aa8c059476e1efb3108033e",
+  "catalogSha256": "e2ee3aa94e67caa595bf6434d240d69986b05937cbacfcd65077f79d2ae4d3a4",
   "cliSha256": "41cfe6ac47482ea721cb5b33827750407ae651b23d973185740c55205ac591e9",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -17506,6 +17506,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Append to the latest state through an updater"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:repeated-single-assertion-tests": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/parser.test.ts",
+              "source": "import { it, expect } from \"vitest\";\nit.each([\n  [\"empty\", \"\", 0],\n  [\"one\", \"a\", 1],\n  [\"two\", \"ab\", 2],\n])(\"%s\", (_name, input, expected) => {\n  expect(parse(input)).toBe(expected);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/parser.test.ts",
+          "id": "named-table",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Preserve the original case names"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/parser.test.ts",
+              "source": "import { it, expect } from \"vitest\";\nit(\"empty\", () => {\n  expect(parse(\"\")).toBe(0);\n});\nit(\"one\", () => {\n  expect(parse(\"a\")).toBe(1);\n});\nit(\"two\", () => {\n  expect(parse(\"ab\")).toBe(2);\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/parser.test.ts",
+          "id": "repeated-declarations",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One assertion repeats with literal inputs"
         }
       ],
       "optionsSchemaSource": null
