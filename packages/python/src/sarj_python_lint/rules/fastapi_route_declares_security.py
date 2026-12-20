@@ -226,7 +226,7 @@ class FastapiRouteDeclaresSecurity(ProjectRule):
             for route in context.fastapi.routes(function)
         ):
             return []
-        graph = context.session.fastapi_access.for_context(context)
+        graph = context.session.fastapi_access.for_context(context, defer_topology=context.session.single_file_analysis)
         findings: list[Diagnostic] = []
         for function in functions:
             for routes in _routes_without_security(context, function, graph):
