@@ -47,6 +47,10 @@ ruleTester().run("no-client-server-action-error-inspection", rule, {
     { name: "configured module", options: [{ actionModules: ["/mutations$"] }], code: "'use client';\nimport { save } from './mutations';\nasync function run() { try { await save(); } catch (error) { notify(error.message); } }", errors: error() },
     { name: "promise then rejection handler", code: `${CLIENT}save().then(done, (error) => notify(error.message));`, errors: error() },
     { name: "destructured message inside catch body", code: `${CLIENT}async function run() { try { await save(); } catch (error) { const { message } = error as Error; notify(message); } }`, errors: error() },
+    { name: "computed destructured message in catch param", code: `${CLIENT}async function run() { try { await save(); } catch ({ ["message"]: msg }) { notify(msg); } }`, errors: error() },
+    { name: "computed destructured message inside catch body", code: `${CLIENT}async function run() { try { await save(); } catch (error) { const { ["message"]: msg } = error as Error; notify(msg); } }`, errors: error() },
+    { name: "promise finally then catch", code: `${CLIENT}save().finally(done).catch((error) => notify(error.message));`, errors: error() },
+    { name: "promise then finally catch", code: `${CLIENT}save().then(done).finally(cleanup).catch((error) => notify(error.message));`, errors: error() },
   ],
 });
 

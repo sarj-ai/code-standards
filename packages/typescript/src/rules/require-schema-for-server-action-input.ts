@@ -7,7 +7,7 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 
-import { hasDirective } from "./_import-binding.js";
+import { hasDirective, importBinding } from "./_import-binding.js";
 import { inputFunctionExports } from "./_input-function-exports.js";
 import { ZOD_PARSE_METHODS, ZOD_STANDALONE_PARSE_FUNCTIONS, zodFactory } from "./_zod-schema.js";
 
@@ -75,7 +75,7 @@ function localUse(reference: Node, source: SourceCode): "parsed" | "local" | nul
     else if (parent.type === "CallExpression" && parent.arguments.some((argument) => argument === node)) {
       const callee = unwrapExpression(parent.callee);
       if (isSchemaParseCall(callee, parent, node, source)) return "parsed";
-      if (callee.type === "Identifier" && REDIRECTS.has(callee.name) || parent.arguments[0] === node && isCookieWrite(callee, source)) found = "local";
+      if (isRedirectCall(callee, source) || parent.arguments[0] === node && isCookieWrite(callee, source)) found = "local";
     } else if (!isExpressionStep(parent)) {
       return found;
     }
@@ -94,6 +94,16 @@ function isExpressionStep(node: Node): boolean {
     node.type === "TemplateLiteral" || node.type === "Property" || node.type === "SpreadElement";
 }
 
+function isRedirectCall(callee: Node, source: SourceCode): boolean {
+  if (callee.type === "Identifier") return REDIRECTS.has(callee.name);
+  if (callee.type !== "MemberExpression") return false;
+  const method = getPropertyName(callee);
+  const object = unwrapExpression(callee.object);
+  if (method === null || !REDIRECTS.has(method) || object.type !== "Identifier") return false;
+  const binding = importBinding(source, object);
+  return binding?.imported === "*" && binding.source === "next/navigation";
+}
+
 /** `store.set(name, …)` / `store.delete(name)` where the store is `cookies()` or a const bound to it. */
 function isCookieWrite(callee: Node, source: SourceCode): boolean {
   if (callee.type !== "MemberExpression" || !["set", "delete"].includes(getPropertyName(callee) ?? "")) return false;
@@ -101,5 +111,11 @@ function isCookieWrite(callee: Node, source: SourceCode): boolean {
   if (store.type === "Identifier") store = unwrapExpression(stableConstInitializer(source, store)?.value ?? store);
   if (store.type === "AwaitExpression") store = unwrapExpression(store.argument);
   const factory = store.type === "CallExpression" ? unwrapExpression(store.callee) : null;
-  return factory?.type === "Identifier" && factory.name === "cookies";
+  if (factory === null) return false;
+  if (factory.type === "Identifier") return factory.name === "cookies";
+  if (factory.type !== "MemberExpression" || getPropertyName(factory) !== "cookies") return false;
+  const object = unwrapExpression(factory.object);
+  if (object.type !== "Identifier") return false;
+  const binding = importBinding(source, object);
+  return binding?.imported === "*" && binding.source === "next/headers";
 }
