@@ -12,7 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._route_shapes import final_segment_words, route_decorators
+from sarj_python_lint.rules._route_shapes import effective_route_path, final_segment_words, route_decorators
 
 
 if TYPE_CHECKING:
@@ -42,7 +42,7 @@ class NoCreateVerbInPostPath(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only literal route paths on a FastAPI or APIRouter receiver created in the same file are checked.",
+            "Only literal route paths (including a router's literal `prefix` when the route path is empty or `/`) on a FastAPI or APIRouter receiver created in the same file are checked.",
             "The final path segment is read; its first word (split on '-', '_' or '.') must be create, add or new.",
             "A final path parameter is accepted, and tests and generated files are excluded.",
             "Deliberate RPC-style integration endpoints exist; keep them with an exact suppression and its reason.",
@@ -87,8 +87,8 @@ class NoCreateVerbInPostPath(Rule):
             )
             for route in route_decorators(context)
             if "post" in route.methods
-            and route.path is not None
-            and _is_create_segment(final_segment_words(route.path))
+            and (path := effective_route_path(route)) is not None
+            and _is_create_segment(final_segment_words(path))
         ]
 
 

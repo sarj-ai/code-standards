@@ -96,3 +96,15 @@ def test_resource_path_policy_blocks_cli_and_retains_external_rpc_exception(tmp_
 def test_unproven_or_reassigned_receivers_are_not_resource_path_evidence(source: str) -> None:
     source += "@router.post('/create')\nasync def handler(): pass\n"
     assert NoCreateVerbInPostPath().check(Path("api.py"), source) == []
+
+
+@pytest.mark.parametrize("route_path", ["''", "'/'"])
+def test_reports_create_verb_in_router_prefix_for_root_post(route_path: str) -> None:
+    source = (
+        "from fastapi import APIRouter\n\n"
+        "router = APIRouter(prefix='/tickets/create')\n\n"
+        f"@router.post({route_path})\n"
+        "async def handler() -> None:\n"
+        "    return None\n"
+    )
+    assert [finding.line for finding in NoCreateVerbInPostPath().check(Path("api.py"), source)] == [5]
