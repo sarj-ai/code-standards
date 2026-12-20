@@ -5,6 +5,10 @@ import rule from "../../src/rules/prefer-readonly-component-props.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
+function buttonSource(annotation: string, prefix = "", typeParameters = ""): string {
+  return `${prefix}function Button${typeParameters}({ label }: ${annotation}) { return <div>{label}</div>; }\nexport const view = <Button label="ok" />;`;
+}
+
 ruleTester().run("prefer-readonly-component-props", rule, {
   valid: [
     {
@@ -102,7 +106,7 @@ ruleTester().run("prefer-readonly-component-props", rule, {
       ],
     },
     {
-      name: "wraps a multiline props literal without editing its members",
+      name: "uses explicit modifiers in an exported multiline props alias",
       filename: "src/button.tsx",
       code: [
         "export type ButtonProps = {",
@@ -112,11 +116,11 @@ ruleTester().run("prefer-readonly-component-props", rule, {
         "};",
       ].join("\n"),
       output: [
-        "export type ButtonProps = Readonly<{",
-        "  label: string;",
-        "  onClick?: () => void;",
+        "export type ButtonProps = {",
+        "  readonly label: string;",
+        "  readonly onClick?: () => void;",
         "  readonly details: { value: string };",
-        "}>;",
+        "};",
       ].join("\n"),
       errors: [
         { messageId: "mutableComponentProp", data: { name: "label" } },
@@ -124,75 +128,84 @@ ruleTester().run("prefer-readonly-component-props", rule, {
       ],
     },
     {
-      name: "wraps only the multiline literal in an inline intersection",
-      filename: "src/editor.tsx",
-      code: [
-        "export function Editor({ label }: Options & {",
-        "  label: string;",
-        "}) { return <div>{label}</div>; }",
-      ].join("\n"),
-      output: [
-        "export function Editor({ label }: Options & Readonly<{",
-        "  label: string;",
-        "}>) { return <div>{label}</div>; }",
-      ].join("\n"),
+      name: "wraps only the multiline literal of a private component used as JSX",
+      filename: "src/button.tsx",
+      code: buttonSource("Options & {\n  label: string;\n  onClick?: () => void;\n}"),
+      output: buttonSource("Options & Readonly<{\n  label: string;\n  onClick?: () => void;\n}>"),
+      errors: [
+        { messageId: "mutableComponentProp", data: { name: "label" } },
+        { messageId: "mutableComponentProp", data: { name: "onClick" } },
+      ],
+    },
+    {
+      name: "uses explicit modifiers when a private component supplies an exported type",
+      filename: "src/button.tsx",
+      code: buttonSource("{\n  label: string;\n}") + "\nexport type PublicInput = Parameters<typeof Button>[0];",
+      output: buttonSource("{\n  readonly label: string;\n}") + "\nexport type PublicInput = Parameters<typeof Button>[0];",
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
+    },
+    {
+      name: "uses explicit modifiers when a component is exported by name",
+      filename: "src/button.tsx",
+      code: buttonSource("{\n  label: string;\n}") + "\nexport { Button };",
+      output: buttonSource("{\n  readonly label: string;\n}") + "\nexport { Button };",
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
     },
     {
       name: "uses property modifiers when the utility name is shadowed by a type parameter",
       filename: "src/button.tsx",
-      code: "export type ButtonProps<Readonly> = {\n  label: Readonly;\n};",
-      output: "export type ButtonProps<Readonly> = {\n  readonly label: Readonly;\n};",
+      code: buttonSource("{\n  label: Readonly;\n}", "", "<Readonly>"),
+      output: buttonSource("{\n  readonly label: Readonly;\n}", "", "<Readonly>"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
     },
     {
       name: "uses property modifiers when the utility name is a local alias",
       filename: "src/button.tsx",
-      code: "type Readonly<T> = T;\nexport type ButtonProps = {\n  label: string;\n};",
-      output: "type Readonly<T> = T;\nexport type ButtonProps = {\n  readonly label: string;\n};",
+      code: buttonSource("{\n  label: string;\n}", "type Readonly<T> = T;\n"),
+      output: buttonSource("{\n  readonly label: string;\n}", "type Readonly<T> = T;\n"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
     },
     {
       name: "uses property modifiers when type information is disabled",
       filename: "src/button.tsx",
       settings: { sarj: { typeAware: false } },
-      code: "export type ButtonProps = {\n  label: string;\n};",
-      output: "export type ButtonProps = {\n  readonly label: string;\n};",
+      code: buttonSource("{\n  label: string;\n}"),
+      output: buttonSource("{\n  readonly label: string;\n}"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
     },
     {
       name: "uses property modifiers when the standard utility is unavailable",
       filename: "src/no-default-lib.tsx",
-      code: '/// <reference no-default-lib="true" />\nexport type ButtonProps = {\n  label: string;\n};',
-      output: '/// <reference no-default-lib="true" />\nexport type ButtonProps = {\n  readonly label: string;\n};',
+      code: buttonSource("{\n  label: string;\n}", '/// <reference no-default-lib="true" />\n'),
+      output: buttonSource("{\n  readonly label: string;\n}", '/// <reference no-default-lib="true" />\n'),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
     },
     {
       name: "fixes only named properties in a literal with a computed property",
       filename: "src/button.tsx",
-      code: 'const KEY = "extra";\nexport type ButtonProps = {\n  label: string;\n  [KEY]: boolean;\n};',
-      output: 'const KEY = "extra";\nexport type ButtonProps = {\n  readonly label: string;\n  [KEY]: boolean;\n};',
+      code: buttonSource("{\n  label: string;\n  [KEY]: boolean;\n}", 'const KEY = "extra";\n'),
+      output: buttonSource("{\n  readonly label: string;\n  [KEY]: boolean;\n}", 'const KEY = "extra";\n'),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
     },
     {
       name: "keeps per-property fixes where comments may scope a lint directive",
       filename: "src/button.tsx",
-      code: "export type ButtonProps = {\n  // Internal label.\n  label: string;\n};",
-      output: "export type ButtonProps = {\n  // Internal label.\n  readonly label: string;\n};",
+      code: buttonSource("{\n  // Internal label.\n  label: string;\n}"),
+      output: buttonSource("{\n  // Internal label.\n  readonly label: string;\n}"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
     },
     {
       name: "keeps per-property fixes when a lint directive precedes the literal",
       filename: "src/button.tsx",
-      code: "export type ButtonProps = /* eslint-disable-next-line other/rule */ {\n  label: string;\n};",
-      output: "export type ButtonProps = /* eslint-disable-next-line other/rule */ {\n  readonly label: string;\n};",
+      code: buttonSource("/* eslint-disable-next-line other/rule */ {\n  label: string;\n}"),
+      output: buttonSource("/* eslint-disable-next-line other/rule */ {\n  readonly label: string;\n}"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" } }],
     },
     {
       name: "supplies the explicit modifier required by a unique symbol property",
       filename: "src/button.tsx",
-      code: "export type ButtonProps = {\n  id: unique symbol;\n  label: string;\n};",
-      output: "export type ButtonProps = {\n  readonly id: unique symbol;\n  readonly label: string;\n};",
+      code: buttonSource("{\n  id: unique symbol;\n  label: string;\n}"),
+      output: buttonSource("{\n  readonly id: unique symbol;\n  readonly label: string;\n}"),
       errors: [
         { messageId: "mutableComponentProp", data: { name: "id" } },
         { messageId: "mutableComponentProp", data: { name: "label" } },

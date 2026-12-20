@@ -3,7 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
+import { forEachAstChild, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
 import { nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -234,7 +234,8 @@ export default defineRule({
                 const builtin = canWrapLiteral(literal, source) && tsrsServices(context)?.run((file) => {
                   const native = nativeTypes(file);
                   const location = native.node(literal);
-                  return location !== undefined && file.program.getCompilerOptions().noLib !== true &&
+                  return location !== undefined && native.ast.isExternalModule(native.source) &&
+                    file.program.getCompilerOptions()["noLib"] !== true &&
                     file.isDefaultLibrarySymbol(
                       native.checker.resolveName("Readonly", native.sync.SymbolFlags.Type, location, false)
                     );
@@ -281,9 +282,24 @@ function canWrapLiteral(literal: ESTree.TSTypeLiteral, source: SourceCode): bool
       while (type?.type === "TSParenthesizedType") type = type.typeAnnotation;
       return member.readonly || type?.type !== "TSTypeOperator" || type.operator !== "unique";
     }) &&
+    isPrivateJsxParameter(literal, source) &&
     source.getCommentsInside(literal).length === 0 &&
     source.getDisableDirectives().directives.length === 0 &&
     !source.getAllComments().some((comment) => comment.type === "Line" && NO_DEFAULT_LIB.test(comment.value));
+}
+
+function isPrivateJsxParameter(literal: ESTree.TSTypeLiteral, source: SourceCode): boolean {
+  let declaration = parentOf(literal);
+  while (declaration !== null && declaration.type !== "FunctionDeclaration") declaration = parentOf(declaration);
+  if (declaration === null || declaration.id === null || parentOf(declaration)?.type !== "Program") return false;
+  const name = declaration.id.name;
+  const binding = source.getDeclaredVariables(declaration).find((variable) => variable.name === name);
+  if (binding?.defs.length !== 1 || binding.references.length === 0) return false;
+  return binding.references.every(({ identifier }) => {
+    const tag = parentOf(identifier);
+    return (tag?.type === "JSXOpeningElement" || tag?.type === "JSXClosingElement") &&
+      tag.name.type === "JSXIdentifier" && tag.name.range[0] === identifier.range[0];
+  });
 }
 
 function firstParamType(params: readonly ESTree.ParamPattern[]): ESTree.TSType | undefined {
