@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -25,8 +26,6 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet
 
-
-type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 _STORE = (
     "class PromptChangeCheck:\n"
@@ -253,11 +252,9 @@ def _is_bool_literal(value: ast.expr) -> bool:
             return False
 
 
-def _tested_flags(function: _Function) -> Iterator[ast.arg]:
+def _tested_flags(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.arg]:
     flags = {
-        parameter.arg: parameter
-        for parameter in function.args.kwonlyargs
-        if isinstance(parameter.annotation, ast.Name) and parameter.annotation.id == "bool"
+        parameter.arg: parameter for parameter in function.args.kwonlyargs if _is_bool_annotation(parameter.annotation)
     }
     if not flags:
         return
@@ -270,9 +267,34 @@ def _tested_flags(function: _Function) -> Iterator[ast.arg]:
     yield from (parameter for name, parameter in flags.items() if name in tested)
 
 
+def _is_bool_annotation(annotation: ast.expr | None) -> bool:
+    current = annotation
+    while (
+        isinstance(current, ast.Subscript)
+        and terminal_name(current.value) == "Annotated"
+        and isinstance(current.slice, ast.Tuple)
+        and current.slice.elts
+    ):
+        current = current.slice.elts[0]
+    return current is not None and terminal_name(current) == "bool"
+
+
 def _test_names(test: ast.expr) -> Iterator[str]:
     match test:
         case ast.Name(id=name) | ast.UnaryOp(op=ast.Not(), operand=ast.Name(id=name)):
+            yield name
+        case (
+            ast.Compare(
+                left=ast.Name(id=name),
+                ops=[ast.Is() | ast.IsNot() | ast.Eq() | ast.NotEq()],
+                comparators=[ast.Constant(value=bool())],
+            )
+            | ast.Compare(
+                left=ast.Constant(value=bool()),
+                ops=[ast.Is() | ast.IsNot() | ast.Eq() | ast.NotEq()],
+                comparators=[ast.Name(id=name)],
+            )
+        ):
             yield name
         case ast.BoolOp(values=values):
             for value in values:

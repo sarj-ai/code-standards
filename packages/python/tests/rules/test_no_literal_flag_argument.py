@@ -89,3 +89,24 @@ def test_flag_must_select_a_branch(body: str, count: int) -> None:
 def test_positional_and_unannotated_flags_are_left_to_ruff() -> None:
     source = "def run(flag: bool, *, other=False) -> int:\n    if flag or other:\n        return 1\n    return 2\n\n\nrun(True, other=True)\n"
     assert NoLiteralFlagArgument().check(Path("app/run.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("annotation", "condition"),
+    [
+        ("Annotated[bool, 'mode']", "flag is True"),
+        ("bool", "flag is False"),
+        ("bool", "True is flag"),
+    ],
+    ids=["annotated-is-true", "is-false", "swapped-is-true"],
+)
+def test_reports_annotated_bool_and_identity_flag_tests(annotation: str, condition: str) -> None:
+    source = (
+        "from typing import Annotated\n\n"
+        f"def run(*, flag: {annotation}) -> int:\n"
+        f"    if {condition}:\n"
+        "        return 1\n"
+        "    return 2\n\n\n"
+        "run(flag=True)\n"
+    )
+    assert len(NoLiteralFlagArgument().check(Path("app/run.py"), source)) == 1

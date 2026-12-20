@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import parameters_with_defaults, terminal_name
+from sarj_python_lint.rules._model_scope import field_default
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -24,8 +25,6 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._ast_index import NodeIndex
 
 
-type _Function = ast.FunctionDef | ast.AsyncFunctionDef
-
 _TOKEN: Final = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[._:/-][A-Za-z0-9]+)*")
 _MAX_TOKEN: Final = 64
 _OPEN_SLOT: Final = re.compile(
@@ -33,7 +32,7 @@ _OPEN_SLOT: Final = re.compile(
 )
 _MAPPING_TYPES: Final = frozenset({"Dict", "Mapping", "MappingProxyType", "dict"})
 _MAPPING_FACTORIES: Final = frozenset({"MappingProxyType", "dict"})
-_MAPPING_WRITES: Final = frozenset({"__ior__", "__setitem__", "setdefault", "update"})
+_MAPPING_WRITES: Final = frozenset({"__ior__", "__setitem__", "clear", "pop", "popitem", "setdefault", "update"})
 _MIN_VALUES: Final = 2
 _PREVIEW: Final = 4
 
@@ -315,8 +314,10 @@ def _bound_lookups(
 
 def _mapping_write(receiver: ast.Name, parents: Mapping[ast.AST, ast.AST]) -> bool:
     match parents.get(receiver):
-        case ast.Subscript(value=value, ctx=ast.Store()):
+        case ast.Subscript(value=value, ctx=ast.Store() | ast.Del()):
             return value is receiver
+        case ast.AugAssign(target=target):
+            return target is receiver
         case ast.Attribute(value=value, attr=method) as attribute if value is receiver and method in _MAPPING_WRITES:
             call = parents.get(attribute)
             return isinstance(call, ast.Call) and call.func is attribute
@@ -369,7 +370,7 @@ class _Sinks:
             return self._parameter_sink(function, slot)
         owner = self._classes.get(callee)
         field = None if owner is None or _OPEN_SLOT.search(slot) else _field(owner, slot)
-        if field is None or not _str_slot(field.annotation) or not self._closed(field.value):
+        if field is None or not _str_slot(field.annotation) or not self._closed(field_default(field.value)):
             return None
         calls = self._calls.get(callee, [])
         if any(call.args or _unpacks(call) for call in calls):
@@ -384,7 +385,7 @@ class _Sinks:
             return None
         return self._parameter_sink(function, positional[position])
 
-    def _parameter_sink(self, function: _Function, name: str) -> _Sink | None:
+    def _parameter_sink(self, function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> _Sink | None:
         arguments = function.args
         parameters = parameters_with_defaults(arguments)
         index = next((index for index, item in enumerate(parameters) if item.parameter.arg == name), None)
@@ -409,7 +410,7 @@ class _Sinks:
     def _closed(self, node: ast.expr | None) -> bool:
         return node is None or _closed_constant(node) or node in self._lookups
 
-    def _enclosing_function(self, node: ast.AST) -> _Function | None:
+    def _enclosing_function(self, node: ast.AST) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
         current = self._parents.get(node)
         while current is not None and not isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             current = self._parents.get(current)
@@ -434,6 +435,10 @@ def _str_slot(annotation: ast.expr | None) -> bool:
             return (_str_slot(left) and _is_none(right)) or (_is_none(left) and _str_slot(right))
         case ast.Subscript(value=head, slice=inner) if terminal_name(head) == "Optional":
             return _str_slot(inner)
+        case ast.Subscript(value=head, slice=ast.Tuple(elts=[left, right])) if terminal_name(head) == "Union":
+            return (_str_slot(left) and _is_none(right)) or (_is_none(left) and _str_slot(right))
+        case ast.Subscript(value=head, slice=ast.Tuple(elts=[first, *_])) if terminal_name(head) == "Annotated":
+            return _str_slot(first)
         case _:
             return False
 
@@ -446,7 +451,7 @@ def _unpacks(call: ast.Call) -> bool:
     return any(isinstance(item, ast.Starred) for item in call.args) or any(item.arg is None for item in call.keywords)
 
 
-def _positional(function: _Function) -> list[str]:
+def _positional(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[str]:
     return [item.arg for item in (*function.args.posonlyargs, *function.args.args)]
 
 
@@ -458,7 +463,7 @@ def _argument(call: ast.Call, position: int | None, keyword: str | None, default
     return next((item.value for item in call.keywords if item.arg == keyword), default)
 
 
-def _own_returns(function: _Function) -> Iterator[ast.Return]:
+def _own_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.Return]:
     pending: list[ast.AST] = list(function.body)
     while pending:
         match pending.pop():
