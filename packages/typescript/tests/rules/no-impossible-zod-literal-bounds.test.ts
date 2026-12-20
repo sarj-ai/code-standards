@@ -302,6 +302,12 @@ RULE_TESTER.run("no-impossible-zod-literal-bounds", rule, {
       errors: [{ messageId: "impossibleBounds" }],
     },
     {
+      name: "native integer check retains impossible interval detection",
+      code: withZod("const S = z.number().check(z.int()).gt(0).lt(1);"),
+      filename: PRODUCTION,
+      errors: [{ messageId: "impossibleBounds" }],
+    },
+    {
       name: "fractional closed interval contains no integer",
       code: withZod("const S = z.number().int().min(0.1).max(0.9);"),
       filename: PRODUCTION,

@@ -71,6 +71,14 @@ export interface ZodMethod {
   readonly call: ESTree.CallExpression;
 }
 
+/** Recognize a native Zod integer schema installed as a single check. */
+export function zodIntegerCheck(call: ESTree.CallExpression, source: Readonly<SourceCode>): boolean {
+  const callee = unwrapExpression(call.callee);
+  const [check] = call.arguments;
+  return !call.optional && callee.type === "MemberExpression" && !callee.optional && getPropertyName(callee) === "check" &&
+    call.arguments.length === 1 && check?.type === "CallExpression" && !check.optional && zodFactory(check.callee, source) === "int";
+}
+
 export interface ZodSchemaChain {
   readonly factory: string;
   readonly base: ESTree.CallExpression;

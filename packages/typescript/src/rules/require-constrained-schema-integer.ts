@@ -8,7 +8,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { SCHEMA_INTEGER_FIELD_MINIMUMS } from "../utils/zod.js";
-import { unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodObjectShape } from "./_zod-schema.js";
+import { unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodIntegerCheck, zodObjectShape } from "./_zod-schema.js";
 
 const NAME = "require-constrained-schema-integer";
 const MAX_PORT = 65_535;
@@ -169,7 +169,8 @@ export default defineRule({
         if (callee.type !== "MemberExpression") return null;
         const method = getPropertyName(callee);
         if (method === null) return null;
-        calls.push({ method, call: current });
+        const integerCheck = method === "check" && zodIntegerCheck(current, context.sourceCode);
+        calls.push({ method: integerCheck ? "int" : method, call: current });
         current = unwrapExpression(callee.object);
       }
       return null;

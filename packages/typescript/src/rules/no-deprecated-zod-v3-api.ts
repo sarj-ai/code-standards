@@ -1,12 +1,12 @@
 /** @fileoverview no-deprecated-zod-v3-api — report deprecated Zod v3 chained APIs replaced by Zod v4 native idioms. */
 
-import type { FixFn as ReportFix } from "@oxlint/plugins";
+import type { Fix, Fixer } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 import { zodFactory, zodSchemaChain, type ZodMethod, type ZodSchemaChain } from "./_zod-schema.js";
 
@@ -74,10 +74,12 @@ export default defineRule({
   createOnce(context) {
     let hasZodImport = false;
     const reportedNodes = new Set<Node>();
+    let reports: PendingReport[] = [];
     return {
       before() {
         hasZodImport = false;
         reportedNodes.clear();
+        reports = [];
         const file = { filename: context.filename, cwd: context.cwd };
         return !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text);
       },
@@ -89,12 +91,20 @@ export default defineRule({
       CallExpression(node: Node) {
         if (!hasZodImport || node.type !== "CallExpression") return;
         inspectZodCall(node, context.sourceCode, reportedNodes, (report) => {
-          context.report(report);
+          reports.push(report);
         });
+      },
+      "Program:exit"() {
+        const compose = reports.length > 1 && canComposeFixes(context.sourceCode);
+        for (const report of reports) {
+          context.report(compose ? withNestedObjectFix(report, reports) : report);
+        }
       },
     };
   },
 });
+
+type ReportFix = (fixer: Fixer) => Fix | Fix[];
 
 interface PendingReport {
   readonly node: Node;
@@ -106,6 +116,59 @@ interface PendingReport {
     | "deprecatedErrorMap";
   readonly data?: Readonly<Record<string, string>>;
   readonly fix?: ReportFix;
+}
+
+function canComposeFixes(source: SourceCode): boolean {
+  // A composite edit must not independently apply a disabled nested report.
+  const { directives, problems } = source.getDisableDirectives();
+  return directives.length === 0 && problems.length === 0;
+}
+
+function withNestedObjectFix(report: PendingReport, reports: readonly PendingReport[]): PendingReport {
+  const fix = report.fix;
+  if (report.messageId !== "deprecatedObjectMethod" || fix === undefined) return report;
+  const nested = reports.filter((candidate) =>
+    candidate !== report && candidate.fix !== undefined &&
+    candidate.node.range[0] > report.node.range[0] && candidate.node.range[1] < report.node.range[1],
+  );
+  if (nested.length === 0 || nested.some((candidate) =>
+    candidate.messageId !== "deprecatedNumberInt" || !isDirectIntegerField(candidate.node, report.node),
+  )) return report;
+  return {
+    ...report,
+    fix: (fixer) => {
+      const own = fix(fixer);
+      const edits = [...(Array.isArray(own) ? own : [own]), ...nested.flatMap((candidate) => candidate.fix?.(fixer) ?? [])];
+      edits.sort((left, right) => left.range[0] - right.range[0]);
+      // The engine merges a diagnostic's edits into a single span. Include the
+      // nested fixes only when all their actual replacements are disjoint.
+      return edits.some((edit, index) => index > 0 && edit.range[0] < (edits[index - 1]?.range[1] ?? 0)) ? own : edits;
+    },
+  };
+}
+
+/** A direct field of this object, optionally followed by numeric literal bounds. */
+function isDirectIntegerField(node: Node, objectMode: Node): boolean {
+  if (node.type !== "CallExpression" || node.arguments.length !== 0) return false;
+  let expression = node;
+  for (;;) {
+    const access = parentOf(expression);
+    if (access?.type !== "MemberExpression" || access.object !== expression) break;
+    const call = parentOf(access);
+    const bound = getPropertyName(access);
+    if (call?.type !== "CallExpression" || call.callee !== access || call.optional || access.optional || access.computed ||
+      (bound !== "min" && bound !== "max") || call.arguments.length !== 1 ||
+      call.arguments[0]?.type !== "Literal" || typeof call.arguments[0].value !== "number") return false;
+    expression = call;
+  }
+  const field = parentOf(expression);
+  if (field?.type !== "Property" || field.value !== expression || field.computed || field.method || field.kind !== "init") return false;
+  const shape = parentOf(field);
+  if (shape?.type !== "ObjectExpression") return false;
+  const base = parentOf(shape);
+  if (base?.type !== "CallExpression" || base.arguments.length !== 1 || base.arguments[0] !== shape) return false;
+  const member = parentOf(base);
+  return member?.type === "MemberExpression" && member.object === base && parentOf(member) === objectMode;
 }
 
 function inspectZodCall(
@@ -192,13 +255,18 @@ function fixDirectFactoryReplacement(
   target: string,
   source: Readonly<SourceCode>,
 ): ReportFix | undefined {
-  if (chain.methods.length !== 1 || chain.base.arguments.length !== 0) return undefined;
-  const member = zodNamespaceMember(chain.base);
-  if (member === null || source.getCommentsInside(call).length !== 0) return undefined;
+  if (chain.methods.length !== 1 || chain.base.arguments.length !== 0 || target === "mac") return undefined;
+  const member = zodNamespaceMember(chain.base, source);
+  const callee = call.callee;
+  if (member === null || callee.type !== "MemberExpression" || callee.computed || callee.optional ||
+    source.getTokenAfter(callee)?.value !== "(" || source.getCommentsInside(call).length !== 0) return undefined;
   const argsText = callArgumentsSource(call, source);
   if (argsText === null) return undefined;
   const namespace = source.getText(member.object);
-  return (fixer) => fixer.replaceText(call, `${namespace}.${target}(${argsText})`);
+  // Zod v4 implements these methods by checking the corresponding format or
+  // integer schema. Keep the receiver and its concrete schema type, as well as
+  // the check's error options and the methods available later in the chain.
+  return (fixer) => fixer.replaceTextRange([callee.property.range[0], call.range[1]], `check(${namespace}.${target}(${argsText}))`);
 }
 
 function fixObjectModeModifier(
@@ -211,11 +279,12 @@ function fixObjectModeModifier(
     chain.factory !== "object" ||
     replacementFactory === undefined ||
     chain.methods.length !== 1 ||
-    method.call.arguments.length !== 0
+    method.call.arguments.length !== 0 ||
+    source.getTokenAfter(chain.base)?.value !== "."
   ) {
     return undefined;
   }
-  const member = zodNamespaceMember(chain.base);
+  const member = zodNamespaceMember(chain.base, source);
   if (
     member === null ||
     source.getCommentsInside(method.call).length !== source.getCommentsInside(chain.base).length
@@ -255,9 +324,19 @@ function fixStringNonempty(
   return (fixer) => fixer.replaceTextRange([callee.property.range[0], call.range[1]], replacement);
 }
 
-function zodNamespaceMember(base: ESTree.CallExpression): ESTree.MemberExpression | null {
-  const callee = unwrapExpression(base.callee);
-  return callee.type === "MemberExpression" && !callee.computed && !callee.optional ? callee : null;
+function zodNamespaceMember(base: ESTree.CallExpression, source: Readonly<SourceCode>): ESTree.MemberExpression | null {
+  const callee = base.callee;
+  if (callee.type !== "MemberExpression" || callee.computed || callee.optional) return null;
+  // The replacement prints the namespace as a member receiver; erased wrappers
+  // would require retaining their own parentheses and possibly their type contract.
+  const namespace = callee.object;
+  if (namespace.type !== "Identifier") return null;
+  const binding = findVariable(source.getScope(namespace), namespace.name);
+  const definition = binding?.defs[0]?.node;
+  const declaration = definition === undefined ? null : parentOf(definition);
+  if (declaration?.type !== "ImportDeclaration") return null;
+  // The top-level Zod v4 factories are absent from the explicit v3 entrypoint.
+  return declaration.source.value === "zod" || declaration.source.value === "zod/v4" ? callee : null;
 }
 
 function callArgumentsSource(call: ESTree.CallExpression, source: Readonly<SourceCode>): string | null {

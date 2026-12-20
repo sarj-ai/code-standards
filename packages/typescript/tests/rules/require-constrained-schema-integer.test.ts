@@ -11,6 +11,7 @@ const CONSTRAINED_FIELDS_EXAMPLE =
 TESTER.run("require-constrained-schema-integer", rule, {
   valid: [
     CONSTRAINED_FIELDS_EXAMPLE,
+    { name: "native integer checks preserve the numeric domain", code: "import { z } from 'zod'; const S = z.object({ limit: z.number().check(z.int()).min(1), port: z.number().check(z.int()).min(0).max(65535) });" },
     { name: "unrelated numeric domain", code: "import { z } from 'zod'; const S = z.object({ temperature: z.number() });" },
     { name: "signed count and trend percentage", code: "import { z } from 'zod'; const S = z.object({ deltaCount: z.number(), change_count: z.number(), growthPercentage: z.number(), successRateTrendPercentage: z.number() });" },
     { name: "Zod 4 numeric domain", code: "import { z } from 'zod/v4'; const S = z.strictObject({ rowCount: z.int().nonnegative(), threshold: z.coerce.number().min(0).max(1) });" },
@@ -49,6 +50,7 @@ TESTER.run("require-constrained-schema-integer", rule, {
       ["unbounded offset", "import { z } from 'zod'; const S = z.object({ offset: z.number() });"],
       ["unbounded maxRetries", "import { z } from 'zod'; const S = z.object({ maxRetries: z.number().max(5) });"],
       ["unbounded rowCount int", "import { z } from 'zod/v4'; const S = z.strictObject({ rowCount: z.int() });"],
+      ["unbounded native integer check", "import { z } from 'zod'; const S = z.object({ limit: z.number().check(z.int()) });"],
       ["negative version", "import { z } from 'zod'; const S = z.object({ version: z.int().min(-1) });"],
       ["upper bound only", "import { z } from 'zod'; const S = z.object({ version: z.number().int().max(100) });"],
       ["default without validation", "import { z } from 'zod'; const S = z.strictObject({ version: z.number().default(1) });"],

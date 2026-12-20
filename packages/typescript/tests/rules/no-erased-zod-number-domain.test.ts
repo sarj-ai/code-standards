@@ -66,6 +66,11 @@ ruleTester({ cwd: root }).run("no-erased-zod-number-domain", rule, {
   invalid: [
     {
       filename: at,
+      code: `${head}const LineSchema = z.strictObject({ lineId: z.string(), holdTimeoutMs: z.number().check(z.int()), label: z.string() });\n`,
+      errors: [{ messageId: "erasedDomain", data: { field: "holdTimeoutMs", missing: "lower bound and upper bound", schema: "zLineSummary" } }],
+    },
+    {
+      filename: at,
       code: `${head}export const LineSchema = z.object({\n  lineId: z.string(),\n  seatCount: z.number(),\n  label: z.string(),\n});\n`,
       errors: [{ messageId: "erasedDomain", data: { field: "seatCount", missing: "integer and lower bound", schema: "zLineSummary" } }],
     },

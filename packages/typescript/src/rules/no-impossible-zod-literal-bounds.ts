@@ -11,6 +11,7 @@ import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
+import { zodIntegerCheck } from "./_zod-schema.js";
 
 const NAME = "no-impossible-zod-literal-bounds";
 
@@ -234,7 +235,12 @@ export default defineRule({
         const receiver = unwrapExpression(callee.object);
         const method = getPropertyName(callee);
         if (receiver.type !== "CallExpression" || method === null) return null;
-        calls.push({ method, node: current });
+        const check = current.arguments[0];
+        if (method === "check" && check?.type === "CallExpression" && zodIntegerCheck(current, sourceCode)) {
+          calls.push({ method: "int", node: check });
+        } else {
+          calls.push({ method, node: current });
+        }
         current = receiver;
       }
     }

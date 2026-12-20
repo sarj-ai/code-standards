@@ -395,5 +395,8 @@ ruleTester().run("established-identifier-contract", rule, {
   invalid: [{
     code: "type UserId = string & { readonly user: unique symbol }; interface Users { load: (userId: string) => void; update: (input: { userId: UserId }) => void }",
     errors: [{ messageId: "useEstablishedId" }],
+  }, {
+    code: "import { z } from 'zod'; const UserIdSchema = z.number().check(z.int()).brand<'UserId'>(); type UserId = z.infer<typeof UserIdSchema>; interface Users { load: (userId: number) => void; update: (input: { userId: UserId }) => void }",
+    errors: [{ messageId: "useEstablishedId" }],
   }],
 });

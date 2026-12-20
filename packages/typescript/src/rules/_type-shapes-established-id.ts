@@ -8,6 +8,7 @@ import { getPropertyName } from "../utils/static-string.js";
 import { findTypeBinding, typeBinding } from "../utils/type-binding.js";
 import { identifierRole, type Carrier } from "./_nominal-id-roles.js";
 import { typeShapesZodImport } from "./_type-shapes-zod-import.js";
+import { zodIntegerCheck } from "./_zod-schema.js";
 
 type Scalar = "string" | "number";
 const STRING_SCHEMAS: ReadonlySet<string> = new Set(["string", "uuid", "uuidv4", "uuidv7", "ulid", "cuid", "cuid2"]);
@@ -87,7 +88,7 @@ function brandedSchema(node: Node, provider: TsVariable, source: SourceCode): Sc
     if (typeShapesZodImport(receiver, source) === provider && branded)
       return brandedCarrier(method, refinements);
     if (method === "brand") branded = isPresent(current.typeArguments);
-    else refinements.add(method);
+    else refinements.add(method === "check" && zodIntegerCheck(current, source) ? "int" : method);
     current = receiver;
   }
   return undefined;
