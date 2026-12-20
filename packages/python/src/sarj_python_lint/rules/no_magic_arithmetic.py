@@ -30,7 +30,11 @@ _TIMING_CALLS = frozenset(
         "asyncio.wait_for",
         "time.sleep",
         "anyio.sleep",
+        "anyio.fail_after",
+        "anyio.move_on_after",
         "trio.sleep",
+        "trio.fail_after",
+        "trio.move_on_after",
     }
 )
 _FACTOR_OPERATIONS = (ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow, ast.LShift, ast.RShift)
@@ -123,7 +127,10 @@ class NoMagicArithmetic(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
-        call_signal = any(symbol in context.symbol_source for symbol in ("range", "sleep", "timeout", "wait_for"))
+        call_signal = any(
+            symbol in context.symbol_source
+            for symbol in ("range", "sleep", "timeout", "wait_for", "fail_after", "move_on_after")
+        )
         facts = AnnotationOrigins(context) if call_signal else None
         return [
             Diagnostic(

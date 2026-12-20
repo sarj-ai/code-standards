@@ -402,3 +402,46 @@ def test_equivalent_callee_spelling_does_not_guess_custom_regex_receivers(call: 
 def test_parenthesized_compiled_regex_callee_remains_proven() -> None:
     source = 'import re\npattern = re.compile("x")\nresult = (pattern.search)(text)\nif result:\n    consume(result)\n'
     assert len(_check(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "from re import search\n\ndef parse(text: str):\n    m = search(r'\\d+', text)\n    if m:\n        return m.group(0)\n    return None\n",
+            id="direct-re-search",
+        ),
+        pytest.param(
+            "from re import fullmatch as match_all\n\ndef parse(text: str):\n    m = match_all(r'\\d+', text)\n    if m is not None:\n        return m.group(0)\n    return None\n",
+            id="aliased-re-fullmatch",
+        ),
+        pytest.param(
+            "from re import Pattern\n\ndef parse(pat: Pattern[str], text: str):\n    m = pat.search(text)\n    if m:\n        return m.group(0)\n    return None\n",
+            id="direct-re-pattern-annotation",
+        ),
+        pytest.param(
+            "from typing import Pattern as RegexPattern\n\ndef parse(pat: RegexPattern[str], text: str):\n    m = pat.match(text)\n    if m is not None:\n        return m.group(0)\n    return None\n",
+            id="aliased-typing-pattern-annotation",
+        ),
+        pytest.param(
+            "import re\n\ndef parse(flag: bool, text: str):\n    if flag:\n        return None\n    else:\n        m = re.search(r'\\d+', text)\n        if m:\n            return m.group(0)\n    return None\n",
+            id="else-branch",
+        ),
+    ],
+)
+def test_flags_direct_imports_pattern_annotations_and_else_branches(source: str) -> None:
+    assert len(_check(source)) == 1
+
+
+def test_does_not_flag_shadowed_direct_re_search() -> None:
+    source = (
+        "from re import search\n\n"
+        "def parse(text: str):\n"
+        "    def search(pattern, value):\n"
+        "        return value\n"
+        "    m = search(r'\\d+', text)\n"
+        "    if m:\n"
+        "        return m\n"
+        "    return None\n"
+    )
+    assert _check(source) == []

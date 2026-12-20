@@ -29,11 +29,15 @@ if TYPE_CHECKING:
 class _RegexImports(NamedTuple):
     modules: frozenset[str]
     compile_functions: frozenset[str]
+    match_functions: frozenset[str]
+    pattern_types: frozenset[str]
 
 
 class _RegexEnvironment(NamedTuple):
     modules: frozenset[str]
     compile_functions: frozenset[str]
+    match_functions: frozenset[str]
+    pattern_types: frozenset[str]
     compiled_names: frozenset[str]
 
 
@@ -54,8 +58,9 @@ class _BodyState(NamedTuple):
     binding_counts: Mapping[str, int]
 
 
-_CALL_CANDIDATE_RE = re.compile(r"\.\s*(?:search|match|fullmatch)\b")
+_CALL_CANDIDATE_RE = re.compile(r"(?:\.\s*(?:search|match|fullmatch)\b|\bfrom\s+(?:re|regex)\s+import\b)")
 _MATCH_METHODS = frozenset({"search", "match", "fullmatch"})
+_PATTERN_MODULES = frozenset({"re", "regex", "typing", "typing_extensions"})
 _MAX_REWRITE_COLUMNS = 100
 
 
@@ -75,7 +80,7 @@ class PreferWalrusRegexMatch(Rule):
         limitations=(
             "Safe fixes preserve the original regex expression, identifier spelling, condition and body.",
             "Only a short, single-line assignment physically followed by a truthy or `is not None` check is analyzed.",
-            "The receiver must resolve to an imported `re` or `regex` module, a unique compile binding, or a parameter annotated as its Pattern type.",
+            "The receiver or callee must resolve to an imported `re` or `regex` module or function, a unique compile binding, or a parameter annotated as `Pattern`.",
             "Tests, generated files, comments or blank lines between statements, rewrites over 100 columns, rebindings, and later result uses are excluded.",
         ),
         examples={
@@ -151,6 +156,8 @@ class PreferWalrusRegexMatch(Rule):
         module_non_imports = _scope_non_import_bindings(tree.body)
         module_names = regex_imports.modules - module_non_imports
         compile_functions = regex_imports.compile_functions - module_non_imports
+        match_functions = regex_imports.match_functions - module_non_imports
+        pattern_types = regex_imports.pattern_types - module_non_imports
         module_compiled = _compiled_bindings(
             tree.body,
             module_names,
@@ -158,7 +165,7 @@ class PreferWalrusRegexMatch(Rule):
             binding_counts=_scope_binding_counts(tree.body),
         )
         analysis_context = _AnalysisContext(
-            _RegexEnvironment(module_names, compile_functions, module_compiled),
+            _RegexEnvironment(module_names, compile_functions, match_functions, pattern_types, module_compiled),
             tuple(tree.body),
             module_non_imports,
             parents,
@@ -179,14 +186,15 @@ class PreferWalrusRegexMatch(Rule):
 def _candidate_bodies(tree: ast.Module) -> list[tuple[ast.AST, list[ast.stmt]]]:
     candidates: list[tuple[ast.AST, list[ast.stmt]]] = []
     for node in walk(tree):
-        raw_body: object = getattr(  # sarj-noqa: SARJ557 -- Inspect optional statement-list fields across heterogeneous AST node types.
-            node, "body", None
-        )
-        if not object_list(raw_body):
-            continue
-        body = [statement for statement in raw_body if isinstance(statement, ast.stmt)]
-        if any(_is_candidate_pair(body[index], body[index + 1]) for index in range(len(body) - 1)):
-            candidates.append((node, body))
+        for field in ("body", "orelse", "finalbody"):
+            raw_body: object = getattr(  # sarj-noqa: SARJ557 -- Inspect optional statement-list fields across heterogeneous AST node types.
+                node, field, None
+            )
+            if not object_list(raw_body):
+                continue
+            body = [statement for statement in raw_body if isinstance(statement, ast.stmt)]
+            if any(_is_candidate_pair(body[index], body[index + 1]) for index in range(len(body) - 1)):
+                candidates.append((node, body))
     return candidates
 
 
@@ -202,6 +210,18 @@ def _is_candidate_pair(assignment: ast.stmt, condition: ast.stmt) -> bool:
             return (
                 method in _MATCH_METHODS
                 and assignment.end_lineno == assignment.lineno
+                and condition.lineno == assignment.lineno + 1
+                and _condition_kind(test, name) is not None
+            )
+        case (
+            ast.Assign(
+                targets=[ast.Name(id=name)],
+                value=ast.Call(func=ast.Name()),
+            ),
+            ast.If(test=test),
+        ):
+            return (
+                assignment.end_lineno == assignment.lineno
                 and condition.lineno == assignment.lineno + 1
                 and _condition_kind(test, name) is not None
             )
@@ -239,18 +259,20 @@ def _body_state(
     )
     environment = context.environment
     if isinstance(owner, ast.ClassDef) or (isinstance(owner, ast.Module) and node is owner):
-        inherited = _RegexEnvironment(frozenset(), frozenset(), frozenset())
+        inherited = _RegexEnvironment(frozenset(), frozenset(), frozenset(), frozenset(), frozenset())
     elif isinstance(owner, ast.Module):
         inherited = _module_environment_before(node, context)
     else:
         inherited = _RegexEnvironment(
             environment.modules - shadowed,
             environment.compile_functions - shadowed,
+            environment.match_functions - shadowed,
+            environment.pattern_types - shadowed,
             environment.compiled_names - shadowed,
         )
     return _BodyState(
         inherited,
-        _annotated_pattern_parameters(owner, inherited.modules),
+        _annotated_pattern_parameters(owner, inherited.modules, inherited.pattern_types),
         _scope_binding_counts(body),
     )
 
@@ -260,22 +282,24 @@ def _module_environment_before(node: ast.AST, context: _AnalysisContext) -> _Reg
     while not isinstance(context.parents.get(top_level), ast.Module):
         parent = context.parents.get(top_level)
         if parent is None:  # pragma: no cover - node is known to be below the parsed module.
-            return _RegexEnvironment(frozenset(), frozenset(), frozenset())
+            return _RegexEnvironment(frozenset(), frozenset(), frozenset(), frozenset(), frozenset())
         top_level = parent
     if (index := next((i for i, statement in enumerate(context.module_body) if statement is top_level), None)) is None:
-        return _RegexEnvironment(frozenset(), frozenset(), frozenset())
+        return _RegexEnvironment(frozenset(), frozenset(), frozenset(), frozenset(), frozenset())
     prefix = context.module_body[:index]
     imports = _regex_imports(prefix)
     non_imports = _scope_non_import_bindings(prefix)
     modules = imports.modules - non_imports
     compile_functions = imports.compile_functions - non_imports
+    match_functions = imports.match_functions - non_imports
+    pattern_types = imports.pattern_types - non_imports
     compiled_names = _compiled_bindings(
         prefix,
         modules,
         compile_functions,
         binding_counts=_scope_binding_counts(context.module_body),
     )
-    return _RegexEnvironment(modules, compile_functions, compiled_names)
+    return _RegexEnvironment(modules, compile_functions, match_functions, pattern_types, compiled_names)
 
 
 def _diagnostic_for_pair(
@@ -300,6 +324,7 @@ def _diagnostic_for_pair(
     if not _is_regex_call(
         assignment.value,
         module_names=environment.modules,
+        match_functions=environment.match_functions,
         compiled_names=environment.compiled_names,
         annotated_names=state.annotated_names,
     ):
@@ -322,12 +347,15 @@ def _is_regex_call(
     node: ast.AST,
     *,
     module_names: frozenset[str],
+    match_functions: frozenset[str],
     compiled_names: frozenset[str],
     annotated_names: frozenset[str],
 ) -> bool:
     if not isinstance(node, ast.Call):
         return False
     func = node.func
+    if isinstance(func, ast.Name):
+        return func.id in match_functions
     return (
         isinstance(func, ast.Attribute)
         and func.attr in _MATCH_METHODS
@@ -342,21 +370,25 @@ def _environment_before(body: list[ast.stmt], index: int, state: _BodyState) -> 
     non_imports = _scope_non_import_bindings(prefix)
     modules = state.environment.modules | (local_imports.modules - non_imports)
     compile_functions = state.environment.compile_functions | (local_imports.compile_functions - non_imports)
+    match_functions = state.environment.match_functions | (local_imports.match_functions - non_imports)
+    pattern_types = state.environment.pattern_types | (local_imports.pattern_types - non_imports)
     compiled_names = state.environment.compiled_names | _compiled_bindings(
         prefix,
         modules,
         compile_functions,
         binding_counts=state.binding_counts,
     )
-    return _RegexEnvironment(modules, compile_functions, compiled_names)
+    return _RegexEnvironment(modules, compile_functions, match_functions, pattern_types, compiled_names)
 
 
 def _regex_imports(body: Sequence[ast.stmt]) -> _RegexImports:
     modules: set[str] = set()
     functions: set[str] = set()
+    match_functions: set[str] = set()
+    pattern_types: set[str] = set()
     for statement in body:
-        _collect_regex_imports(statement, modules, functions)
-    return _RegexImports(frozenset(modules), frozenset(functions))
+        _collect_regex_imports(statement, modules, functions, match_functions, pattern_types)
+    return _RegexImports(frozenset(modules), frozenset(functions), frozenset(match_functions), frozenset(pattern_types))
 
 
 def _compiled_bindings(
@@ -411,6 +443,7 @@ def _lexical_owner(
 def _annotated_pattern_parameters(
     owner: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef,
     module_names: frozenset[str],
+    pattern_types: frozenset[str],
 ) -> frozenset[str]:
     if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)):
         return frozenset()
@@ -419,12 +452,15 @@ def _annotated_pattern_parameters(
     return frozenset(
         parameter.arg
         for parameter in parameters
-        if parameter.annotation is not None and _is_pattern_annotation(parameter.annotation, module_names)
+        if parameter.annotation is not None
+        and _is_pattern_annotation(parameter.annotation, module_names, pattern_types)
     )
 
 
-def _is_pattern_annotation(annotation: ast.expr, module_names: frozenset[str]) -> bool:
+def _is_pattern_annotation(annotation: ast.expr, module_names: frozenset[str], pattern_types: frozenset[str]) -> bool:
     value = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    if isinstance(value, ast.Name):
+        return value.id in pattern_types
     return (
         isinstance(value, ast.Attribute)
         and value.attr == "Pattern"
@@ -545,11 +581,22 @@ def _is_compile_call(
     )
 
 
-def _collect_regex_imports(statement: ast.stmt, modules: set[str], functions: set[str]) -> None:
-    match statement:
-        case ast.Import(names=names):
-            modules.update(alias.asname or alias.name for alias in names if alias.name in {"re", "regex"})
-        case ast.ImportFrom(module=module, level=0, names=names) if module in {"re", "regex"}:
-            functions.update(alias.asname or alias.name for alias in names if alias.name == "compile")
-        case _:
-            return
+def _collect_regex_imports(
+    statement: ast.stmt,
+    modules: set[str],
+    functions: set[str],
+    match_functions: set[str],
+    pattern_types: set[str],
+) -> None:
+    if isinstance(statement, ast.Import):
+        modules.update(alias.asname or alias.name for alias in statement.names if alias.name in {"re", "regex"})
+        return
+    if not isinstance(statement, ast.ImportFrom) or statement.level != 0 or statement.module not in _PATTERN_MODULES:
+        return
+    buckets: dict[str, set[str]] = {"Pattern": pattern_types}
+    if statement.module in {"re", "regex"}:
+        buckets["compile"] = functions
+        buckets.update(dict.fromkeys(_MATCH_METHODS, match_functions))
+    for alias in statement.names:
+        if (target := buckets.get(alias.name)) is not None:
+            target.add(alias.asname or alias.name)
