@@ -21,5 +21,6 @@ ruleTester().run("prefer-strict-request-schema", rule, {
     { code: "import { z } from 'zod'; const A = z.object({ a: z.string() }).strict(); const B = z.object({ b: z.string().default('') }); app.get('/a', zValidator('query', A)); app.post('/b', zValidator('json', B));", errors: [error] },
     { code: "import { z } from 'zod'; const A = z.strictObject({ a: z.string() }); const B = z.object({ b: z.string() }).safeExtend({ c: z.string().optional() }); export const routes = [{ request: { query: A } }, { request: { query: B } }];", errors: [error] },
     { code: "import { z } from 'zod'; const A = z.strictObject({ a: z.string() }); const B = z.object({ b: z.optional(z.string()) }); export const routes = [{ request: { query: A } }, { request: { query: B } }];", errors: [error] },
+    { code: "import { object, prefault, strictObject, string } from 'zod/v4'; const A = strictObject({ a: string() }); const B = object({ b: prefault(string(), 'x') }); export const routes = [{ request: { query: A } }, { request: { query: B } }];", errors: [error] },
   ],
 });

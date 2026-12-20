@@ -37,6 +37,8 @@ ruleTester({ lang: "tsx" }).run("require-hook-memo-justification", rule, {
     { name: "doc comment above", code: `${HEAD}function F() {\n  /** Profiled: the sort is slow. */\n  const a = useMemo(() => sort(d), [d]);\n}` },
     { name: "test file", filename: "form.test.tsx", code: `${HEAD}function F() { const a = useMemo(() => 1, []); }` },
     { name: "custom marker", options: [{ marker: "PERF-\\d+" }], code: `${HEAD}function F() {\n  // PERF-12 measured\n  const a = useMemo(() => 1, []);\n}` },
+    { name: "computed React.memo child", code: "import * as React from 'react';\nconst Child = React['memo'](function Child(p) { return null; });\nfunction F() { const go = React['useCallback'](() => 1, []); return <Child onPick={go} />; }" },
+    { name: "computed custom hook call argument", code: `${HEAD}import * as Hooks from './hooks';\nfunction F() { const update = useCallback((v) => set(v), []); return Hooks['useRefresh'](update); }` },
   ],
   invalid: [
     { name: "bare useMemo", code: `${HEAD}function F() { const a = useMemo(() => 1, []); }`, errors: missing },
@@ -57,6 +59,8 @@ ruleTester({ lang: "tsx" }).run("require-hook-memo-justification", rule, {
     { name: "memoized callback called inside a custom hook argument", code: `${HEAD}function F() { const f = useCallback(() => 1, []); useThing(f()); }`, errors: missing },
     { name: "plain function argument", code: `${HEAD}function F() { const f = useCallback(() => 1, []); register(f); }`, errors: missing },
     { name: "custom marker rejects default words", options: [{ marker: "PERF-\\d+" }], code: `${HEAD}function F() {\n  // Reference equality\n  const a = useMemo(() => 1, []);\n}`, errors: missing },
+    { name: "computed namespace useMemo", code: "import * as React from 'react';\nfunction F() { const a = React['useMemo'](() => 1, []); }", errors: [{ messageId: "requireMemoJustification", data: { hook: "useMemo" } }] },
+    { name: "computed default React useCallback", code: "import React from 'react';\nfunction F() { const a = React['useCallback'](() => 1, []); }", errors: [{ messageId: "requireMemoJustification", data: { hook: "useCallback" } }] },
   ],
 });
 

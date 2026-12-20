@@ -11,7 +11,7 @@ import { defineRule, type Context, type ESTree, type Node, type Scope, type TsDe
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { isValidBasePath, NON_REACT_FRAMEWORK_RE } from "./no-raw-fetch-outside-clients.js";
 
 const NAME = "prefer-server-actions";
@@ -27,6 +27,7 @@ const SKIP_FILE_REGEX =
   /(?:\.test\.[jt]sx?$|\.spec\.[jt]sx?$|-(?:test|spec)\.[jt]sx?$|\/tests?\/|\/__tests__\/|\/__testfixtures__\/|\/scripts?\/|(?:^|\/)app(?:\/.*)?\/route\.[jt]sx?$|(?:^|\/)middleware\.[jt]sx?$|\/pages\/api\/)/;
 
 const LOCAL_AXIOS_FORBIDDEN_OPTIONS: ReadonlySet<string> = new Set(["baseURL", "adapter"]);
+const GLOBAL_FETCH_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "self", "window"]);
 
 type Ctx = Readonly<Context>;
 
@@ -34,7 +35,17 @@ function getScope(context: Ctx, node: Node): Scope {
   return context.sourceCode.getScope(node);
 }
 
-function resolvesToGlobalFetch(
+/** Direct unshadowed `fetch` or `window/globalThis/self.fetch` (excluding local alias bindings owned by `no-raw-fetch-outside-clients`). */
+function isDirectGlobalFetch(callee: Node, context: Ctx): boolean {
+  if (callee.type === "Identifier") {
+    return callee.name === "fetch" && resolvesToGlobal(context, callee);
+  }
+  if (callee.type !== "MemberExpression" || staticPropertyName(callee, context.sourceCode) !== "fetch") return false;
+  const receiver = unwrapExpression(callee.object);
+  return receiver.type === "Identifier" && GLOBAL_FETCH_RECEIVERS.has(receiver.name) && resolvesToGlobal(context, receiver);
+}
+
+function resolvesToGlobal(
   context: Ctx,
   identifier: { readonly name: string } & Node,
 ): boolean {
@@ -251,8 +262,8 @@ export default defineRule({
 
     function isMutation(node: ESTree.CallExpression): boolean {
       const callee = unwrapExpression(node.callee);
+      if (isDirectGlobalFetch(callee, context)) return isFetchMutation(node);
       if (callee.type === "Identifier") {
-        if (callee.name === "fetch" && resolvesToGlobalFetch(context, callee)) return isFetchMutation(node);
         // Check the arguments before resolving the callee's provenance.
         return isAxiosConfigMutation(node) && isAxiosClient(callee, context);
       }

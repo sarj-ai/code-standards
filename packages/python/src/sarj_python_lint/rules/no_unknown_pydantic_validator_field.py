@@ -128,7 +128,11 @@ def _declared_fields(model: ast.ClassDef) -> frozenset[str]:
     return frozenset(
         node.target.id
         for node in model.body
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and not is_classvar(node.annotation)
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and not node.target.id.startswith("_")
+        and node.target.id != "model_config"
+        and not is_classvar(node.annotation)
     )
 
 

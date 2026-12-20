@@ -32,9 +32,14 @@ const ITERATION_CALLBACK_METHODS: ReadonlySet<string> = new Set([
   "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flatMap", "forEach", "map", "reduce", "reduceRight", "some",
 ]);
 const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
-  "filter", "map", "slice", "toSorted", "toReversed", "sort", "reverse",
+  "filter", "map", "slice", "toSorted", "toReversed", "sort", "reverse", "with",
 ]);
 const OBJECT_COLLECTION_METHODS: ReadonlySet<string> = new Set(["keys", "values", "entries"]);
+const STATIC_ITERATION_CALLBACKS: ReadonlyMap<string, string> = new Map([
+  ["Array", "from"],
+  ["Map", "groupBy"],
+  ["Object", "groupBy"],
+]);
 
 type LookupMethod =
   | "includes"
@@ -207,15 +212,19 @@ function staticObjectCallLength(
   const callee = unwrapChain(node.callee);
   if (
     first === undefined ||
-    extra !== undefined ||
     first.type === "SpreadElement" ||
     callee.type !== "MemberExpression" ||
-    callee.optional ||
-    !isUnshadowedGlobal(callee.object, "Object", sourceCode)
+    callee.optional
   ) {
     return null;
   }
   const method = getPropertyName(callee);
+  if (method === "from" && isUnshadowedGlobal(callee.object, "Array", sourceCode)) {
+    return staticNodeArrayLength(first, sourceCode, depth + 1);
+  }
+  if (extra !== undefined || !isUnshadowedGlobal(callee.object, "Object", sourceCode)) {
+    return null;
+  }
   if (method === "freeze") return staticNodeArrayLength(first, sourceCode, depth + 1);
   if (method !== null && OBJECT_COLLECTION_METHODS.has(method)) {
     return staticObjectPropertyCount(first, sourceCode, depth + 1);
@@ -274,11 +283,11 @@ function staticArrayLength(
   return total;
 }
 
-function enclosingIteration(node: Node): IterationContext | null {
+function enclosingIteration(node: Node, sourceCode: Readonly<SourceCode>): IterationContext | null {
   for (let current = parentOf(node); current !== null; current = parentOf(current)) {
     if (LOOP_TYPES.has(current.type)) return loopIteration(node, current);
     if (current.type === "ArrowFunctionExpression" || current.type === "FunctionExpression") {
-      return callbackIteration(current);
+      return callbackIteration(current, sourceCode);
     }
     if (current.type === "FunctionDeclaration") return null;
   }
@@ -292,15 +301,27 @@ function loopIteration(node: Node, loop: Node): IterationContext | null {
   return { node: loop, iterable, isLoopStatement: true };
 }
 
-function callbackIteration(fn: Node): IterationContext | null {
+function callbackIteration(fn: Node, sourceCode: Readonly<SourceCode>): IterationContext | null {
   const outer = parentOf(fn);
-  if (outer?.type !== "CallExpression" || outer.arguments[0] !== fn) return null;
+  if (outer?.type !== "CallExpression") return null;
   const callee = unwrapChain(outer.callee);
   if (callee.type !== "MemberExpression") return null;
   const method = getPropertyName(callee);
-  return method !== null && ITERATION_CALLBACK_METHODS.has(method)
-    ? { node: fn, iterable: callee.object, isLoopStatement: false }
-    : null;
+  if (outer.arguments[0] === fn) {
+    return method !== null && ITERATION_CALLBACK_METHODS.has(method)
+      ? { node: fn, iterable: callee.object, isLoopStatement: false }
+      : null;
+  }
+  if (outer.arguments[1] === fn && method !== null) {
+    const [firstArg] = outer.arguments;
+    const iterable = firstArg !== undefined && firstArg.type !== "SpreadElement" ? firstArg : null;
+    for (const [globalName, expectedMethod] of STATIC_ITERATION_CALLBACKS) {
+      if (method === expectedMethod && isUnshadowedGlobal(callee.object, globalName, sourceCode)) {
+        return { node: fn, iterable, isLoopStatement: false };
+      }
+    }
+  }
+  return null;
 }
 
 function isUnconditionalLoopExitAfter(call: Node, loop: Node, sourceCode: Readonly<SourceCode>): boolean {
@@ -529,13 +550,40 @@ function equalityPredicate(argument: Node, sourceCode: Readonly<SourceCode>): { 
     body = body.body[0].argument;
   }
   if (body === null) return null;
-  const expr = unwrapChain(body);
-  if (expr.type !== "BinaryExpression" || (expr.operator !== "===" && expr.operator !== "==")) return null;
-  if (isParamKeyAccess(expr.left, paramNames) && !referencesAnyParam(expr.right, paramNames, sourceCode)) {
-    return { keyExpr: expr.right };
+  const operands = equalityOperands(unwrapChain(body), sourceCode);
+  if (operands === null) return null;
+  const { left, right } = operands;
+  if (isParamKeyAccess(left, paramNames) && !referencesAnyParam(right, paramNames, sourceCode)) {
+    return { keyExpr: right };
   }
-  if (isParamKeyAccess(expr.right, paramNames) && !referencesAnyParam(expr.left, paramNames, sourceCode)) {
-    return { keyExpr: expr.left };
+  if (isParamKeyAccess(right, paramNames) && !referencesAnyParam(left, paramNames, sourceCode)) {
+    return { keyExpr: left };
+  }
+  return null;
+}
+
+function equalityOperands(
+  expr: Node,
+  sourceCode: Readonly<SourceCode>,
+): { readonly left: Node; readonly right: Node } | null {
+  if (expr.type === "BinaryExpression" && (expr.operator === "===" || expr.operator === "==")) {
+    return { left: expr.left, right: expr.right };
+  }
+  if (expr.type === "CallExpression" && !expr.optional && expr.arguments.length === 2) {
+    const callee = unwrapChain(expr.callee);
+    const [first, second] = expr.arguments;
+    if (
+      callee.type === "MemberExpression" &&
+      !callee.optional &&
+      getPropertyName(callee) === "is" &&
+      isUnshadowedGlobal(callee.object, "Object", sourceCode) &&
+      first !== undefined &&
+      first.type !== "SpreadElement" &&
+      second !== undefined &&
+      second.type !== "SpreadElement"
+    ) {
+      return { left: first, right: second };
+    }
   }
   return null;
 }
@@ -832,7 +880,7 @@ export default defineRule({
     function checkCall(node: ESTree.CallExpression): void {
       const lookup = resolveLookupCall(node, sourceCode);
       if (lookup === null) return;
-      const iteration = enclosingIteration(node);
+      const iteration = enclosingIteration(node, sourceCode);
       if (
         iteration === null ||
         (iteration.isLoopStatement && isUnconditionalLoopExitAfter(node, iteration.node, sourceCode))

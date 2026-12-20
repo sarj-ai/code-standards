@@ -77,3 +77,51 @@ def test_reports_model_validator_checking_a_self_field(tmp_path: Path) -> None:
 )
 def test_skips_conversions_outcomes_and_unproven_inputs(tmp_path: Path, source: str) -> None:
     assert _lines(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "def validate_tz(v: str) -> str:\n"
+            "    try:\n"
+            "        _ = ZoneInfo(v)\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        raise ValueError('bad tz') from None\n"
+            "    return v\n",
+            [3],
+            id="underscore-discarded-zoneinfo",
+        ),
+        pytest.param(
+            "def validate_tz(v: str) -> str:\n"
+            "    try:\n"
+            "        ZoneInfo(key=v)\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        raise ValueError('bad tz') from None\n"
+            "    return v\n",
+            [3],
+            id="keyword-key-zoneinfo",
+        ),
+        pytest.param(
+            "def validate_tz(v: str) -> str:\n"
+            "    try:\n"
+            "        ZoneInfo(v.strip())\n"
+            "        return v\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        raise ValueError('bad tz') from None\n",
+            [3],
+            id="stripped-value-with-return-inside-try",
+        ),
+        pytest.param(
+            "def parse_tz(v: str) -> ZoneInfo:\n"
+            "    try:\n"
+            "        return ZoneInfo(v)\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        raise ValueError('bad tz') from None\n",
+            [],
+            id="returning-zoneinfo-is-allowed",
+        ),
+    ],
+)
+def test_underscore_keyword_strip_and_inline_return_variants(tmp_path: Path, source: str, expected: list[int]) -> None:
+    assert _lines(tmp_path, source) == expected

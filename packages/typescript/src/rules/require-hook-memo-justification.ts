@@ -12,7 +12,7 @@ import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } 
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, staticPropertyName } from "../utils/static-string.js";
 import { isImportedCall } from "./_import-binding.js";
 
 const NAME = "require-hook-memo-justification";
@@ -146,7 +146,7 @@ export default defineRule({
 
     function customHookCall(call: ESTree.CallExpression): boolean {
       const callee = unwrapExpression(call.callee);
-      const name = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" && callee.property.type === "Identifier" ? callee.property.name : "";
+      const name = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" ? (staticPropertyName(callee, sourceCode) ?? "") : "";
       return /^use[A-Z0-9]/u.test(name) && !VALUE_HOOKS.has(name);
     }
 
@@ -191,8 +191,8 @@ export default defineRule({
       },
       CallExpression(node: ESTree.CallExpression) {
         if (!isImportedCall(sourceCode, node, HOOKS, REACT_MODULES) || justified(node) || identityUse(node)) return;
-        const callee = node.callee;
-        const hook = callee.type === "MemberExpression" && callee.property.type === "Identifier" ? callee.property.name : sourceCode.getText(callee);
+        const callee = unwrapExpression(node.callee);
+        const hook = callee.type === "MemberExpression" ? (staticPropertyName(callee, sourceCode) ?? sourceCode.getText(callee)) : sourceCode.getText(callee);
         context.report({ node, messageId: "requireMemoJustification", data: { hook } });
       },
     };

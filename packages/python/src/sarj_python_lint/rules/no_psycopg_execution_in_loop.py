@@ -59,7 +59,7 @@ class NoPsycopgExecutionInLoop(Rule):
             "Generated/vendor sources are excluded; maintained tests are checked. Stable aliases and cursors acquired through context managers are intentionally outside the initial proof boundary.",
             "Cursor state reads, iteration and opaque cursor escapes are excluded: executemany accumulates rowcount and can change observable execution interleaving.",
             "In statement loops the general message skips a query built from the loop target, a literal PostgreSQL advisory-lock call, chunk-shaped iteration identified by batch, chunk or page names, and a fixed iteration count: a literal container or a range of integer literals. Comprehension detection and the specific executemany message retain their existing scope.",
-            "A statement loop that awaits a same-module helper with an argument built from the loop target is reported when the helper's own body executes an import-proven Psycopg statement other than an advisory lock. Tests, test support and loops over uppercase constants are outside this helper proof. Helpers resolve to module functions, methods reached through self, and methods of a same-module class constructed in the call or bound once to a local. Loops with an early exit, an else clause, or a try around the call are excluded because they often isolate failures or stop at the first match, and so is a one-item literal collection passed to a bulk helper as a per-item fallback.",
+            "A statement loop that awaits or schedules (`asyncio.TaskGroup.create_task`, `asyncio.create_task`) a same-module helper, or fans it out via `asyncio.gather` / task-creation comprehension, with an argument built from the loop target is reported when the helper's own body executes an import-proven Psycopg statement other than an advisory lock. Tests, test support and loops over uppercase constants are outside this helper proof. Helpers resolve to module functions, methods reached through self, and methods of a same-module class constructed in the call or bound once to a local. Loops with an early exit, an else clause, or a try around the call are excluded because they often isolate failures or stop at the first match, and so is a one-item literal collection passed to a bulk helper as a per-item fallback.",
         ),
         examples={
             "per-item-write": RuleExample(
@@ -205,24 +205,157 @@ class _HelperCall:
 
 
 def _helper_calls_in_loops(context: PythonFileContext, executions: Sequence[ast.Call]) -> Iterator[_HelperCall]:
-    helpers = {
+    helpers = frozenset(
         function
         for call in executions
         if (function := _enclosing_function(call, context)) is not None and not _advisory_lock(call, context)
-    }
+    )
     if not helpers or context.tree is None or is_test_path(context.path) or is_test_support_path(context.path):
         return
     resolver = _HelperResolver(context.tree)
+    task_group_names_by_fn: dict[_Function, frozenset[str]] = {}
     for loop in context.nodes(ast.For, ast.AsyncFor):
         if not _open_item_loop(loop):
             continue
         owner = _enclosing_function(loop, context)
+        task_groups = _task_group_names(owner, context, task_group_names_by_fn)
         for node in _loop_body_nodes(loop):
-            if not isinstance(node, ast.Await) or not isinstance(node.value, ast.Call):
+            scheduled = _awaited_or_scheduled_call(node, context, task_groups)
+            if scheduled is None:
                 continue
-            helper = resolver.resolve(node.value, owner)
-            if helper in helpers and helper is not owner and _per_item_argument(node.value, loop):
-                yield _HelperCall(node.value, helper)
+            helper = resolver.resolve(scheduled, owner)
+            if helper in helpers and helper is not owner and _per_item_argument(scheduled, loop.target):
+                yield _HelperCall(scheduled, helper)
+    yield from _gather_helper_calls(context, helpers, resolver)
+    yield from _task_comp_helper_calls(context, helpers, resolver, task_group_names_by_fn)
+
+
+def _task_group_names(
+    owner: _Function | None,
+    context: PythonFileContext,
+    cache: dict[_Function, frozenset[str]],
+) -> frozenset[str]:
+    if owner is None:
+        return frozenset()
+    if (value := cache.get(owner)) is not None:
+        return value
+    names: set[str] = set()
+    for node in ast.walk(owner):
+        if not isinstance(node, ast.AsyncWith):
+            continue
+        for item in node.items:
+            if (
+                isinstance(item.context_expr, ast.Call)
+                and isinstance(item.optional_vars, ast.Name)
+                and context.module_imports.resolved_qualified_name(item.context_expr.func) == "asyncio.TaskGroup"
+            ):
+                names.add(item.optional_vars.id)
+    found = frozenset(names)
+    cache[owner] = found
+    return found
+
+
+def _awaited_or_scheduled_call(
+    node: ast.AST,
+    context: PythonFileContext,
+    task_groups: frozenset[str],
+) -> ast.Call | None:
+    match node:
+        case ast.Await(value=ast.Call() as call):
+            return call
+        case ast.Call() as call:
+            return _scheduled_coroutine_call(call, context, task_groups)
+        case _:
+            return None
+
+
+def _scheduled_coroutine_call(
+    call: ast.Call,
+    context: PythonFileContext,
+    task_groups: frozenset[str],
+) -> ast.Call | None:
+    if not call.args or not isinstance(call.args[0], ast.Call):
+        return None
+    if context.module_imports.resolved_qualified_name(call.func) == "asyncio.create_task":
+        return call.args[0]
+    match call.func:
+        case ast.Attribute(value=ast.Name(id=group_name), attr="create_task") if group_name in task_groups:
+            return call.args[0]
+        case _:
+            return None
+
+
+def _gather_helper_calls(
+    context: PythonFileContext,
+    helpers: frozenset[_Function],
+    resolver: _HelperResolver,
+) -> Iterator[_HelperCall]:
+    for call in context.nodes(ast.Call):
+        if context.module_imports.resolved_qualified_name(call.func) != "asyncio.gather":
+            continue
+        owner = _enclosing_function(call, context)
+        for arg in call.args:
+            if not isinstance(arg, ast.Starred) or not isinstance(arg.value, ast.GeneratorExp | ast.ListComp):
+                continue
+            comp = arg.value
+            if (
+                isinstance(comp.elt, ast.Call)
+                and (found := _matched_comp_helper(comp.elt, comp.generators, owner, helpers, resolver)) is not None
+            ):
+                yield found
+
+
+def _task_comp_helper_calls(
+    context: PythonFileContext,
+    helpers: frozenset[_Function],
+    resolver: _HelperResolver,
+    task_group_names_by_fn: dict[_Function, frozenset[str]],
+) -> Iterator[_HelperCall]:
+    for comp in context.nodes(ast.ListComp, ast.GeneratorExp):
+        if not isinstance(comp.elt, ast.Call):
+            continue
+        owner = _enclosing_function(comp, context)
+        task_groups = _task_group_names(owner, context, task_group_names_by_fn)
+        scheduled = _scheduled_coroutine_call(comp.elt, context, task_groups)
+        if (
+            scheduled is not None
+            and (found := _matched_comp_helper(scheduled, comp.generators, owner, helpers, resolver)) is not None
+        ):
+            yield found
+
+
+def _matched_comp_helper(
+    call: ast.Call,
+    generators: Sequence[ast.comprehension],
+    owner: _Function | None,
+    helpers: frozenset[_Function],
+    resolver: _HelperResolver,
+) -> _HelperCall | None:
+    if not _open_comp_generators(generators):
+        return None
+    helper = resolver.resolve(call, owner)
+    if helper in helpers and helper is not owner and any(_per_item_argument(call, gen.target) for gen in generators):
+        return _HelperCall(call, helper)
+    return None
+
+
+def _open_comp_generators(generators: Sequence[ast.comprehension]) -> bool:
+    if not generators or _at_most_once(generators):
+        return False
+    return not any(
+        _fixed_iteration(gen.iter) or _constant_name(gen.iter) or _chunk_comp_generator(gen) for gen in generators
+    )
+
+
+def _chunk_comp_generator(gen: ast.comprehension) -> bool:
+    if isinstance(gen.iter, ast.Call):
+        return _chunk_name(unqualified_name(gen.iter.func))
+    return (
+        isinstance(gen.target, ast.Name)
+        and isinstance(gen.iter, ast.Name)
+        and _chunk_name(gen.target.id)
+        and _chunk_name(gen.iter.id)
+    )
 
 
 def _open_item_loop(loop: ast.For | ast.AsyncFor) -> bool:
@@ -237,9 +370,9 @@ def _open_item_loop(loop: ast.For | ast.AsyncFor) -> bool:
     )
 
 
-def _per_item_argument(call: ast.Call, loop: ast.For | ast.AsyncFor) -> bool:
+def _per_item_argument(call: ast.Call, target: ast.expr) -> bool:
     return any(
-        depends_on_target(argument, loop.target) and not known_single_iteration(argument)
+        depends_on_target(argument, target) and not known_single_iteration(argument)
         for argument in (*call.args, *(keyword.value for keyword in call.keywords))
     )
 

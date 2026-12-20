@@ -10,6 +10,7 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pydantic_field_contract import immutable_module_configs
 
@@ -136,10 +137,7 @@ class NoFrozenAfterValidatorFieldWrite(Rule):
 
 
 def _is_frozen_direct_model(node: ast.ClassDef, imports: ImportIndex, module_configs: Mapping[str, ast.expr]) -> bool:
-    if len(node.bases) != 1 or not (
-        imports.resolves(node.bases[0], sources=_PYDANTIC_BASE_MODEL_SOURCES, symbol="BaseModel")
-        or imports.resolves(node.bases[0], sources=_SETTINGS_SOURCES, symbol="BaseSettings")
-    ):
+    if not _is_direct_model_bases(node.bases, imports):
         return False
     configs: list[ast.expr] = []
     for statement in node.body:
@@ -162,6 +160,22 @@ def _is_frozen_direct_model(node: ast.ClassDef, imports: ImportIndex, module_con
     return values == {True}
 
 
+def _is_direct_model_bases(bases: Sequence[ast.expr], imports: ImportIndex) -> bool:
+    has_model = False
+    for base in bases:
+        if imports.resolves(base, sources=_PYDANTIC_BASE_MODEL_SOURCES, symbol="BaseModel") or imports.resolves(
+            base, sources=_SETTINGS_SOURCES, symbol="BaseSettings"
+        ):
+            has_model = True
+        elif (
+            isinstance(base, ast.Subscript) and imports.resolves(base.value, sources=_TYPING_SOURCES, symbol="Generic")
+        ) or imports.resolves(base, sources=_TYPING_SOURCES, symbol="Generic"):
+            continue
+        else:
+            return False
+    return has_model
+
+
 def _model_config_frozen(
     node: ast.expr,
     imports: ImportIndex,
@@ -176,7 +190,7 @@ def _model_config_frozen(
             return right_val if right_val is not None else _model_config_frozen(left, imports, module_configs, seen)
         case ast.Call() if _is_config_dict_call(node.func, imports):
             return _call_frozen_value(node.keywords)
-        case ast.Dict() if all(key is not None for key in node.keys):
+        case ast.Dict():
             return _dictionary_frozen_value(node)
         case _:
             pass
@@ -213,8 +227,13 @@ def _direct_public_fields(node: ast.ClassDef, imports: ImportIndex) -> frozenset
 
 
 def _is_class_only_annotation(node: ast.expr, imports: ImportIndex) -> bool:
-    return isinstance(node, ast.Subscript) and any(
-        imports.resolves(node.value, sources=_TYPING_SOURCES, symbol=symbol) for symbol in ("ClassVar", "Final")
+    current = parse_annotation(node)
+    while isinstance(current, ast.Subscript) and imports.resolves(
+        current.value, sources=_TYPING_SOURCES, symbol="Annotated"
+    ):
+        current = current.slice.elts[0] if isinstance(current.slice, ast.Tuple) and current.slice.elts else None
+    return isinstance(current, ast.Subscript) and any(
+        imports.resolves(current.value, sources=_TYPING_SOURCES, symbol=symbol) for symbol in ("ClassVar", "Final")
     )
 
 
@@ -277,6 +296,8 @@ def _matching_attributes(node: ast.expr, receiver: str, fields: frozenset[str]) 
     match node:
         case ast.Attribute() if isinstance(node.value, ast.Name) and node.value.id == receiver and node.attr in fields:
             return [node]
+        case ast.Starred(value=inner):
+            return _matching_attributes(inner, receiver, fields)
         case ast.Tuple() | ast.List():
             return [match for element in node.elts for match in _matching_attributes(element, receiver, fields)]
         case _:
@@ -285,9 +306,13 @@ def _matching_attributes(node: ast.expr, receiver: str, fields: frozenset[str]) 
 
 
 def _dictionary_frozen_value(node: ast.Dict) -> bool | None:
+    last_spread = max((idx for idx, key in enumerate(node.keys) if key is None), default=-1)
     values = [
         value
-        for key, raw_value in zip(node.keys, node.values, strict=True)
-        if isinstance(key, ast.Constant) and key.value == "frozen" and (value := _literal_bool(raw_value)) is not None
+        for idx, (key, raw_value) in enumerate(zip(node.keys, node.values, strict=True))
+        if idx > last_spread
+        and isinstance(key, ast.Constant)
+        and key.value == "frozen"
+        and (value := _literal_bool(raw_value)) is not None
     ]
     return values[0] if len(values) == 1 else None

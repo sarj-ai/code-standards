@@ -6,6 +6,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile, scopedFilename } from "../utils/paths.js";
+import { getPropertyName } from "../utils/static-string.js";
 
 const NAME = "prefer-url-search-params-for-view-state";
 const ROUTE_OR_VIEW_PATH_RE =
@@ -27,19 +28,25 @@ const SHAREABLE_VIEW_STATE_NAMES: ReadonlySet<string> = new Set([
 function isUseStateCall(call: ESTree.CallExpression): boolean {
   const callee = unwrapExpression(call.callee);
   if (callee.type === "Identifier") return callee.name === "useState";
-  return (
-    callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property.type === "Identifier" &&
-    callee.property.name === "useState"
-  );
+  return callee.type === "MemberExpression" && getPropertyName(callee) === "useState";
 }
 
 function isStaticOrEmptyInitializer(call: ESTree.CallExpression): boolean {
   const firstArg = call.arguments[0];
   if (firstArg === undefined) return true;
   if (firstArg.type === "SpreadElement") return false;
-  return isStaticExpression(firstArg);
+  return isStaticExpression(firstArg) || isStaticLazyInitializer(firstArg);
+}
+
+function isStaticLazyInitializer(input: Node): boolean {
+  const node = unwrapExpression(input);
+  if ((node.type !== "ArrowFunctionExpression" && node.type !== "FunctionExpression") || node.params.length !== 0 || node.async || node.generator || node.body === null) {
+    return false;
+  }
+  if (node.body.type !== "BlockStatement") return isStaticExpression(node.body);
+  if (node.body.body.length !== 1) return false;
+  const [statement] = node.body.body;
+  return statement?.type === "ReturnStatement" && (statement.argument === null || isStaticExpression(statement.argument));
 }
 
 function isStaticExpression(input: Node): boolean {

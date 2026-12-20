@@ -100,5 +100,10 @@ ruleTester().run("require-branded-id-schema", rule, {
       code: zod("const Base = z.strictObject({ name: z.string() }); Base.extend({ accountId: z.optional(z.uuid()), teamId: z.nullish(z.string()) }); Base.safeExtend({ taskId: TaskIdSchema, videoId: z.nullable(z.uuid()) });"),
       errors: [interchangeableIdSchemas, mixedBrandedIds],
     },
+    {
+      name: "reports Zod v4 nonoptional, readonly, prefault, and catch wrapped ID schemas",
+      code: zod("const MerchantIdSchema = z.readonly(z.uuid()); const TeamIdSchema = z.nonoptional(z.uuid()); const AccountIdSchema = z.prefault(z.string(), 'a'); const UserIdSchema = z.catch(z.uuid(), 'b');"),
+      errors: [unbrandedIdSchema, unbrandedIdSchema, unbrandedIdSchema, unbrandedIdSchema],
+    },
   ],
 });

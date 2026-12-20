@@ -16,7 +16,7 @@ const SCHEMA_FACTORIES: ReadonlySet<string> = new Set([
   "float64", "guid", "hash", "hex", "hostname", "httpUrl", "int", "int32", "int64", "intersection", "ipv4",
   "ipv6", "json", "jwt", "ksuid", "lazy", "literal", "looseObject", "looseRecord", "mac", "map", "nan",
   "nanoid", "nativeEnum", "never", "nonoptional", "null", "nullable", "nullish", "number", "object",
-  "optional", "partialRecord", "prefault", "preprocess", "promise", "record", "set", "strictObject",
+  "optional", "partialRecord", "prefault", "preprocess", "promise", "readonly", "record", "set", "strictObject",
   "string", "stringFormat", "stringbool", "symbol", "templateLiteral", "tuple", "uint32", "uint64",
   "ulid", "undefined", "union", "unknown", "url", "uuid", "uuidv4", "uuidv6", "uuidv7", "void", "xid",
   "xor",
@@ -137,12 +137,14 @@ export function zodObjectFields(shape: ESTree.ObjectExpression): readonly ZodObj
 }
 
 export const ZOD_FIELD_WRAPPERS: ReadonlySet<string> = new Set([
-  "brand", "catch", "default", "describe", "meta", "nullable", "nullish", "optional", "prefault", "readonly",
+  "brand", "catch", "default", "describe", "meta", "nonoptional", "nullable", "nullish", "optional", "prefault", "readonly",
 ]);
 
-const STANDALONE_FIELD_WRAPPERS: ReadonlySet<string> = new Set(["nullable", "nullish", "optional"]);
+const STANDALONE_FIELD_WRAPPERS: ReadonlySet<string> = new Set([
+  "catch", "nonoptional", "nullable", "nullish", "optional", "prefault", "readonly",
+]);
 
-/** Unwrap standalone Zod v4 wrapper calls (`z.optional(inner)`, `z.nullable(inner)`, `z.nullish(inner)`). */
+/** Unwrap standalone Zod v4 wrapper calls (`z.optional`, `z.nullable`, `z.nullish`, `z.nonoptional`, `z.readonly`, `z.prefault`, `z.catch`). */
 export function unwrapZodFieldWrappers(input: Node, source: Readonly<SourceCode>): Node {
   let current = unwrapExpression(input);
   for (;;) {

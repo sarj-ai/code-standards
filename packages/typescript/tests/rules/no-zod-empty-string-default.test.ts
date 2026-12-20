@@ -102,5 +102,13 @@ ruleTester().run("no-zod-empty-string-default", rule, {
         { messageId: "noZodEmptyFormatDefault", data: { factory: "mac" } },
       ],
     },
+    {
+      name: "standalone Zod v4 prefault with empty string",
+      code: 'import { z, prefault, email } from "zod/v4"; const S = z.object({ a: z.prefault(z.string(), ""), b: prefault(email(), "") });',
+      errors: [
+        { messageId: "noZodEmptyStringDefault" },
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "email" } },
+      ],
+    },
   ],
 });

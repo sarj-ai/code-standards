@@ -161,6 +161,11 @@ RULE_TESTER.run("no-raw-fetch-outside-clients", rule, {
       options: [{ basePath: "/demo" }],
     },
     {
+      name: "defers globalThis.fetch internal API mutation to prefer-server-actions",
+      code: "'use client'; globalThis.fetch('/api/items', { method: 'POST' });",
+      filename: "/repo/app/ui/items.tsx",
+    },
+    {
       name: "defers a GET inside an effect to no-client-side-data-fetching",
       code: "useEffect(() => { fetch('/api/items'); }, []);",
       filename: "/repo/src/page.tsx",
