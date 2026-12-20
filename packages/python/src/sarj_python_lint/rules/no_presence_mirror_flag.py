@@ -20,6 +20,7 @@ from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class
 from sarj_python_lint.rules._imports import ambiguous_import_names
+from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._numeric_proof import native_builtin
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
@@ -309,14 +310,16 @@ def _fields(record: ast.ClassDef) -> dict[str, ast.AnnAssign] | None:
 
 
 def _is_class_var(annotation: ast.expr) -> bool:
-    match annotation:
+    match parse_annotation(annotation):
+        case None:
+            return False
         case ast.Subscript(value=value) | value:
             return terminal_name(value) in {"ClassVar", "InitVar"}
 
 
 def _is_bool(annotation: ast.expr) -> bool:
-    match annotation:
-        case ast.Name(id="bool") | ast.Constant(value="bool"):
+    match parse_annotation(annotation):
+        case ast.Name(id="bool") | ast.Attribute(value=ast.Name(id="builtins"), attr="bool"):
             return True
         case ast.Subscript(
             value=ast.Name(id="Annotated") | ast.Attribute(attr="Annotated"), slice=ast.Tuple(elts=elts)
@@ -499,7 +502,11 @@ def _presence_test(value: ast.expr | None) -> _PresenceTest | None:
             | ast.Compare(left=ast.Constant(value=None), ops=[ast.Is()], comparators=[left])
         ):
             return _PresenceTest(left, _Polarity.ABSENT)
-        case ast.Call(func=ast.Name(id="bool"), args=[argument], keywords=[]):
+        case ast.Call(
+            func=ast.Name(id="bool") | ast.Attribute(value=ast.Name(id="builtins"), attr="bool"),
+            args=[argument],
+            keywords=[],
+        ):
             return _PresenceTest(argument, _Polarity.TRUTHY)
         case _:
             return None
@@ -509,7 +516,11 @@ def _bool_default(value: ast.expr | None) -> bool | None:
     match value:
         case ast.Constant(value=bool() as literal):
             return literal
-        case ast.Call(func=ast.Name(id="Field") | ast.Attribute(attr="Field"), keywords=keywords):
+        case ast.Call(func=ast.Name(id="Field") | ast.Attribute(attr="Field"), args=args, keywords=keywords):
+            if (default := next((keyword.value for keyword in keywords if keyword.arg == "default"), None)) is not None:
+                return _bool_default(default)
+            return _bool_default(args[0]) if args else None
+        case ast.Call(func=ast.Name(id="field") | ast.Attribute(attr="field"), keywords=keywords):
             return _bool_default(next((keyword.value for keyword in keywords if keyword.arg == "default"), None))
         case _:
             return None

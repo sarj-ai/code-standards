@@ -320,3 +320,19 @@ def test_flags_tuple_unpacking_bool_and_slot_reset(tmp_path: Path) -> None:
         "        self._closed, self._session = True, None\n"
     )
     assert _lines(tmp_path, body) == [8]
+
+
+def test_flags_dataclass_field_defaults_and_reversed_none_guard(tmp_path: Path) -> None:
+    body = (
+        "from dataclasses import dataclass, field\n\n"
+        "@dataclass\n"
+        "class Ownership:\n"
+        "    _owner: str | None = field(default=None, init=False)\n"
+        "    _committed: bool = field(default=False, init=False)\n\n"
+        "    def reserve(self, owner: str) -> None:\n"
+        "        self._owner = owner\n\n"
+        "    def commit(self) -> None:\n"
+        "        if None is not self._owner and not self._committed:\n"
+        "            self._committed = True\n"
+    )
+    assert _lines(tmp_path, body) == [12]

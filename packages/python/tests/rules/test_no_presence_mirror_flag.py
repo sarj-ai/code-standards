@@ -400,3 +400,32 @@ def test_same_terminal_name_in_another_module_still_counts_as_a_construction(pro
     )
     _write(project, "app/other.py", "def other():\n    return other_module.MethodSnapshot('x', False)\n")
     assert analyze([_RULE], [record]) == []
+
+
+def test_handles_builtins_bool_stringified_annotated_and_field_defaults(project: Path) -> None:
+    record = (
+        "import builtins\n"
+        "from dataclasses import dataclass, field\n"
+        "from typing import Annotated\n"
+        "from pydantic import BaseModel, Field\n\n"
+        "@dataclass(frozen=True)\n"
+        "class DcRow:\n"
+        "    has_err: builtins.bool = field(default=False)\n"
+        "    err: str | None = None\n\n"
+        "class ModelRow(BaseModel):\n"
+        "    has_err: 'Annotated[builtins.bool, \"meta\"]' = Field(False)\n"
+        "    err: str | None = None\n"
+    )
+    callers = (
+        "    DcRow(err=None)\n"
+        "    DcRow(has_err=builtins.bool(err), err=err)\n"
+        "    ModelRow(err=None)\n"
+        "    ModelRow(has_err=err is not None, err=err)\n"
+    )
+    record_path = _write(project, "app/records.py", record)
+    _write(
+        project,
+        "app/build.py",
+        f"import builtins\nfrom app.records import DcRow, ModelRow\ndef build(err: str | None):\n{callers}",
+    )
+    assert sorted(d.line for d in analyze([_RULE], [record_path])) == [8, 12]

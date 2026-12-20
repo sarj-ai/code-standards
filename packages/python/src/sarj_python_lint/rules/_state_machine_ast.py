@@ -37,8 +37,17 @@ def dataclass_field_defaults(cls: ast.ClassDef) -> Iterator[SelfWrite]:
             isinstance(statement, ast.AnnAssign)
             and isinstance(statement.target, ast.Name)
             and statement.value is not None
+            and (default := _dataclass_field_default(statement.value)) is not None
         ):
-            yield SelfWrite(statement.target.id, statement.value)
+            yield SelfWrite(statement.target.id, default)
+
+
+def _dataclass_field_default(value: ast.expr) -> ast.expr | None:
+    match value:
+        case ast.Call(func=ast.Name(id="field") | ast.Attribute(attr="field"), keywords=keywords):
+            return next((kw.value for kw in keywords if kw.arg == "default"), None)
+        case _:
+            return value
 
 
 def _is_frozen_dataclass_decorator(decorator: ast.expr) -> bool:
@@ -82,11 +91,21 @@ def self_is_none(node: ast.expr, slots: frozenset[str]) -> str | None:
 
 def _self_none_compare(node: ast.expr, slots: frozenset[str], *, op: type[ast.Is | ast.IsNot]) -> str | None:
     match node:
-        case ast.Compare(
-            left=ast.Attribute(value=ast.Name(id="self"), attr=attr)
-            | ast.NamedExpr(value=ast.Attribute(value=ast.Name(id="self"), attr=attr)),
-            ops=[cmp_op],
-            comparators=[ast.Constant(value=None)],
+        case (
+            ast.Compare(
+                left=ast.Attribute(value=ast.Name(id="self"), attr=attr)
+                | ast.NamedExpr(value=ast.Attribute(value=ast.Name(id="self"), attr=attr)),
+                ops=[cmp_op],
+                comparators=[ast.Constant(value=None)],
+            )
+            | ast.Compare(
+                left=ast.Constant(value=None),
+                ops=[cmp_op],
+                comparators=[
+                    ast.Attribute(value=ast.Name(id="self"), attr=attr)
+                    | ast.NamedExpr(value=ast.Attribute(value=ast.Name(id="self"), attr=attr))
+                ],
+            )
         ) if isinstance(cmp_op, op) and attr in slots:
             return attr
         case _:
