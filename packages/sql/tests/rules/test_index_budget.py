@@ -85,6 +85,48 @@ CREATE INDEX event_a_idx ON event(a, created_at);
     assert _check(source) == []
 
 
+@pytest.mark.parametrize("alias_key", ["a", '"a" ASC NULLS LAST'])
+def test_replacing_duplicate_index_name_preserves_table_budget(alias_key: str) -> None:
+    source = (
+        "CREATE INDEX a_idx ON event(a);\n"
+        f"CREATE INDEX alias_idx ON event({alias_key});\n"
+        "CREATE INDEX b_idx ON event(b);\n"
+        "CREATE INDEX c_idx ON event(c);\n"
+        "DROP INDEX alias_idx;\n"
+        "DROP INDEX a_idx;\n"
+        "CREATE INDEX alias_idx ON event(d);\n"
+    )
+    assert _check(source) == []
+    [finding] = _check(source + "DROP INDEX alias_idx;\nCREATE INDEX d_idx ON event(d);\n")
+    assert (finding.line, finding.col) == (9, 1)
+
+
+def test_replacing_duplicate_index_name_preserves_migration_budget() -> None:
+    source = "\n".join(f"CREATE INDEX table_{i}_idx ON table_{i}(owner_id);" for i in range(1, 9))
+    source += (
+        '\nCREATE INDEX alias_idx ON table_8("owner_id" ASC NULLS LAST);\n'
+        "DROP INDEX alias_idx;\n"
+        "DROP INDEX table_8_idx;\n"
+        "CREATE INDEX alias_idx ON table_8(created_at);\n"
+    )
+    assert _check(source) == []
+    [finding] = _check(source + "CREATE INDEX table_9_idx ON table_9(owner_id);\n")
+    assert (finding.line, finding.col) == (13, 1)
+
+
+def test_duplicate_index_names_remain_schema_scoped() -> None:
+    source = (
+        "CREATE INDEX a_idx ON one.event(a);\n"
+        'CREATE INDEX "alias_idx" ON one.event(a);\n'
+        "CREATE INDEX b_idx ON two.event(b);\n"
+        "CREATE INDEX c_idx ON two.event(c);\n"
+        "CREATE INDEX d_idx ON two.event(d);\n"
+        "CREATE INDEX alias_idx ON two.event(a);\n"
+    )
+    [finding] = _check(source)
+    assert (finding.line, finding.col) == (6, 1)
+
+
 @pytest.mark.parametrize(
     ("first", "second"), [("language", '"language" ASC NULLS LAST'), ('"language" ASC NULLS LAST', "language")]
 )

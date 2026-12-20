@@ -141,11 +141,11 @@ def _distinct_indexes(indexes: tuple[IndexDefinition, ...]) -> list[IndexDefinit
     for index in indexes:
         namespace_key = index_namespace_key(index)
         has_reused_name = namespace_key is not None and namespace_key in seen_names
+        if namespace_key is not None:
+            seen_names.add(namespace_key)
         signature = normalize_column_spelling(index).signature
         if has_reused_name or signature in seen_signatures:
             continue
-        if namespace_key is not None:
-            seen_names.add(namespace_key)
         seen_signatures.add(signature)
         distinct_indexes.append(index)
     return distinct_indexes
