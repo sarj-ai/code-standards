@@ -52,6 +52,14 @@ def _check(body: str, path: Path = _PATH, header: str = _HEADER) -> list[int]:
         ),
         pytest.param(["return FileResponse(path)"], id="file-response"),
         pytest.param(["return FileResponse(path, media_type='text/plain')"], id="file-response-text"),
+        pytest.param(["return Response(Path(p).read_text(), media_type='text/plain')"], id="read-text"),
+        pytest.param(
+            [
+                "if (data := bucket.blob(key).download_as_bytes()):",
+                "    return Response(content=data, media_type='application/pdf')",
+            ],
+            id="walrus-download",
+        ),
     ],
 )
 def test_reports_stored_bytes(lines: list[str]) -> None:
@@ -137,3 +145,9 @@ def test_file_response_for_a_computed_path_is_reported() -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(NoBlobBytesResponse, analyze)
+
+
+def test_reports_anyio_open_file_read() -> None:
+    header = "import anyio\nfrom fastapi import APIRouter, Response\nrouter = APIRouter()\n"
+    body = "@router.get('/x')\nasync def f(p):\n    async with await anyio.open_file(p, 'rb') as handle:\n        return Response(await handle.read())\n"
+    assert _check(body, header=header) == [7]
