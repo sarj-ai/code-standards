@@ -19,6 +19,68 @@ ${body}
 ruleTester().run("no-unreleased-object-url-state", rule, {
   valid: [
     {
+      name: "an await confined to the other branch does not establish ordering",
+      filename,
+      code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
+  useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
+  async function show(wait: boolean) {
+    if (wait) { await record(); }
+    else { publish({ url: URL.createObjectURL(blob) }); }
+  }`),
+    },
+    {
+      name: "a property allocation in a deferred callback after an await is outside the boundary",
+      filename,
+      code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
+  useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
+  async function show() {
+    await record();
+    queueMicrotask(() => { publish({ url: URL.createObjectURL(blob) }); });
+  }`),
+    },
+    {
+      name: "an await in a different switch case does not establish ordering",
+      filename,
+      code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
+  useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
+  async function show(step: string) {
+    switch (step) {
+      case "prepare": await record(); break;
+      case "audio": publish({ url: URL.createObjectURL(blob) }); break;
+    }
+  }`),
+    },
+    {
+      name: "a shadowed URL in an asynchronous property publication",
+      filename,
+      code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
+  useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
+  async function show(URL: { createObjectURL(blob: Blob): string }) {
+    await record();
+    publish({ url: URL.createObjectURL(blob) });
+  }`),
+    },
+    {
+      name: "an asynchronous property publication through a custom setter",
+      filename,
+      code: component(`  const [playback, publish] = useCustomPlayback();
+  useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
+  async function show() {
+    await record();
+    publish({ url: URL.createObjectURL(blob) });
+  }`),
+    },
+    {
+      name: "an effect owns the exact URL published as a property",
+      filename,
+      code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
+  useEffect(() => {
+    const url = URL.createObjectURL(blob);
+    requestAnimationFrame(() => publish({ url }));
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);`),
+    },
+    {
       name: "a nested callback's await does not establish an asynchronous continuation",
       filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
@@ -125,6 +187,50 @@ import { flushSync } from "react-dom";`),
     },
   ],
   invalid: [
+    {
+      name: "a guarded property publication after an await in a switch case",
+      filename,
+      code: component(`  const [playback, publish] = state<{ url: string; saved: boolean } | null>(null);
+  effect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
+  async function advance(step: string, mounted: boolean) {
+    switch (step) {
+      case "audio": {
+        const audio = await record();
+        if (mounted) {
+          publish({ url: URL.createObjectURL(audio), saved: true });
+        }
+        return;
+      }
+    }
+  }`, `import { useState as state, useEffect as effect } from "react";`),
+      errors: [{ messageId: "uncommittedObjectUrl" as const, data: { state: "playback" } }],
+    },
+    {
+      name: "a property publication following a definite await in the same block",
+      filename,
+      code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
+  useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
+  async function show() {
+    const audio = await record();
+    publish({ url: URL.createObjectURL(audio) });
+  }`),
+      errors: [{ messageId: "uncommittedObjectUrl" as const, data: { state: "playback" } }],
+    },
+    {
+      name: "a switch consequent without an extra block",
+      filename,
+      code: component(`  const [playback, publish] = useState<{ url: string } | null>(null);
+  useEffect(() => () => { if (playback) URL.revokeObjectURL(playback.url); }, [playback]);
+  async function show(step: string) {
+    switch (step) {
+      case "audio":
+        await prepare();
+        publish({ url: URL.createObjectURL(blob) });
+        break;
+    }
+  }`),
+      errors: [{ messageId: "uncommittedObjectUrl" as const, data: { state: "playback" } }],
+    },
     {
       name: "renamed setter and namespace cleanup after an await expression",
       filename,
