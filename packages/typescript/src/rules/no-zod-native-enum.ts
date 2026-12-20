@@ -66,8 +66,8 @@ export default defineRule({
     /** Import bindings, not spellings: shadowed locals must not inherit Zod provenance. */
     let zodImportedBindings = new Map<TsVariable, string>();
     let zodNamespaceBindings = new Set<TsVariable>();
-    /** `z.enum(identifier)` calls whose argument may be an imported enum. */
-    let pending: { readonly node: ESTree.CallExpression; readonly argument: Identifier }[] = [];
+    /** `z.enum(identifier)` or `z.enum(ns.Enum)` calls whose argument may be an imported enum. */
+    let pending: { readonly node: ESTree.CallExpression; readonly symbolNode: Identifier; readonly name: string }[] = [];
 
     function resolvedBinding(identifier: Identifier): TsVariable | null {
       return findVariable(sourceCode.getScope(identifier), identifier.name);
@@ -89,15 +89,15 @@ export default defineRule({
       return binding !== null && zodNamespaceBindings.has(binding) ? api : null;
     }
 
-    function reportEnum(node: ESTree.CallExpression, argument: Identifier): void {
-      context.report({ node, messageId: "enumOfTsEnum", data: { name: argument.name } });
+    function reportEnum(node: ESTree.CallExpression, name: string): void {
+      context.report({ node, messageId: "enumOfTsEnum", data: { name } });
     }
 
     /** The original's `resolvesToImportedEnum` for every pending argument, in two tsrs requests. */
     function importedEnums(file: TsrsFile): boolean[] {
       const flags = file.sync.SymbolFlags;
       const checker = file.checker as unknown as AliasChecker;
-      const symbols = file.symbolsOf(pending.map((entry) => entry.argument));
+      const symbols = file.symbolsOf(pending.map((entry) => entry.symbolNode));
       const aliases = symbols.filter((symbol) => symbol !== undefined).filter((symbol) => (symbol.flags & flags.Alias) !== 0);
       const targets = file.batch(aliases.map((symbol) => checker.getAliasedSymbol.gen(symbol)));
       const targetOf = new Map(aliases.map((symbol, i) => [symbol, targets[i]]));
@@ -148,15 +148,20 @@ export default defineRule({
         const argument = node.arguments[0];
         if (argument === undefined || argument.type === "SpreadElement") return;
         const arg = unwrap(argument);
-        if (arg.type !== "Identifier") return;
-        if (resolvesToLocalEnum(arg, sourceCode.getScope(arg))) reportEnum(node, arg);
-        else if (tsrs !== null) pending.push({ node, argument: arg });
+        if (arg.type === "Identifier") {
+          if (resolvesToLocalEnum(arg, sourceCode.getScope(arg))) reportEnum(node, arg.name);
+          else if (tsrs !== null) pending.push({ node, symbolNode: arg, name: arg.name });
+          return;
+        }
+        if (tsrs !== null && arg.type === "MemberExpression" && !arg.optional && !arg.computed && arg.property.type === "Identifier") {
+          pending.push({ node, symbolNode: arg.property, name: sourceCode.getText(arg) });
+        }
       },
       "Program:exit"() {
         if (pending.length === 0 || tsrs === null) return;
         const found = tsrs.run(importedEnums);
         pending.forEach((entry, i) => {
-          if (found?.[i] === true) reportEnum(entry.node, entry.argument);
+          if (found?.[i] === true) reportEnum(entry.node, entry.name);
         });
       },
     };
