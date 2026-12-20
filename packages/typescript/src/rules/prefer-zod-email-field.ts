@@ -8,7 +8,10 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
-import { ZOD_FIELD_WRAPPERS, type ZodMethod, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import {
+  ZOD_FIELD_WRAPPERS, type ZodMethod, unwrapZodFieldWrappers, zodExtensionShape, zodObjectFields, zodObjectShape,
+  zodSchemaChain,
+} from "./_zod-schema.js";
 
 const NAME = "prefer-zod-email-field";
 const SUMMARY = "Validate email-named Zod fields with z.email() or a named email schema.";
@@ -22,7 +25,7 @@ const PLAIN_STRING_CHECKS: ReadonlySet<string> = new Set([
   ...ZOD_FIELD_WRAPPERS, ...LENGTH_CHECKS, "toLowerCase", "toUpperCase", "trim",
 ]);
 const PLAIN_ARRAY_CHECKS: ReadonlySet<string> = new Set([...ZOD_FIELD_WRAPPERS, ...LENGTH_CHECKS]);
-const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
+const LIST_FACTORIES: ReadonlySet<string> = new Set(["array", "set"]);
 
 type EmailFieldKind = "list" | "single";
 
@@ -36,14 +39,14 @@ function plainMethods(methods: readonly ZodMethod[], allowed: ReadonlySet<string
 }
 
 function isPlainString(value: Node, source: Readonly<SourceCode>): boolean {
-  const chain = zodSchemaChain(value, source);
+  const chain = zodSchemaChain(unwrapZodFieldWrappers(value, source), source);
   return chain !== null && STRING_FACTORIES.has(chain.factory) && plainMethods(chain.methods, PLAIN_STRING_CHECKS);
 }
 
 function isPlainStringList(value: Node, source: Readonly<SourceCode>): boolean {
-  const chain = zodSchemaChain(value, source);
+  const chain = zodSchemaChain(unwrapZodFieldWrappers(value, source), source);
   if (chain === null) return false;
-  if (chain.factory === "array") {
+  if (LIST_FACTORIES.has(chain.factory)) {
     const [element] = chain.base.arguments;
     return element !== undefined && element.type !== "SpreadElement" &&
       plainMethods(chain.methods, PLAIN_ARRAY_CHECKS) && isPlainString(element, source);
@@ -68,13 +71,6 @@ function namesEmailField(shape: ESTree.ObjectExpression): boolean {
     const name = getPropertyName(property);
     return name !== null && emailFieldKind(name) !== null;
   });
-}
-
-function extensionShape(call: ESTree.CallExpression, shape: ESTree.ObjectExpression): ESTree.ObjectExpression | null {
-  const callee = unwrapExpression(call.callee);
-  if (call.optional || callee.type !== "MemberExpression" || callee.optional) return null;
-  const method = getPropertyName(callee);
-  return method !== null && EXTENSION_METHODS.has(method) ? shape : null;
 }
 
 export default defineRule({
@@ -108,7 +104,7 @@ export default defineRule({
         if (!hasZodImport) return;
         const literal = objectArgument(node);
         if (literal === null || !namesEmailField(literal)) return;
-        const shape = zodObjectShape(node, context.sourceCode) ?? extensionShape(node, literal);
+        const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
         if (shape === null) return;
         for (const { name, property } of zodObjectFields(shape)) {
           const kind = emailFieldKind(name);

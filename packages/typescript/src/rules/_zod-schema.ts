@@ -17,7 +17,7 @@ const SCHEMA_FACTORIES: ReadonlySet<string> = new Set([
   "jwt", "ksuid", "lazy", "literal", "looseObject", "mac", "map", "nan", "nanoid", "nativeEnum", "never",
   "null", "nullable", "nullish", "number", "object", "optional", "partialRecord", "preprocess", "promise",
   "record", "set", "strictObject", "string", "stringbool", "symbol", "templateLiteral", "tuple", "uint32",
-  "uint64", "ulid", "undefined", "union", "unknown", "url", "uuid", "void", "xid",
+  "uint64", "ulid", "undefined", "union", "unknown", "url", "uuid", "uuidv4", "uuidv6", "uuidv7", "void", "xid",
   "coerce.bigint", "coerce.boolean", "coerce.date", "coerce.number", "coerce.string",
   "iso.date", "iso.datetime", "iso.duration", "iso.time",
 ]);
@@ -131,3 +131,21 @@ export function zodObjectFields(shape: ESTree.ObjectExpression): readonly ZodObj
 export const ZOD_FIELD_WRAPPERS: ReadonlySet<string> = new Set([
   "brand", "catch", "default", "describe", "meta", "nullable", "nullish", "optional", "prefault", "readonly",
 ]);
+
+const STANDALONE_FIELD_WRAPPERS: ReadonlySet<string> = new Set(["nullable", "nullish", "optional"]);
+
+/** Unwrap standalone Zod v4 wrapper calls (`z.optional(inner)`, `z.nullable(inner)`, `z.nullish(inner)`). */
+export function unwrapZodFieldWrappers(input: Node, source: Readonly<SourceCode>): Node {
+  let current = unwrapExpression(input);
+  for (;;) {
+    const chain = zodSchemaChain(current, source);
+    if (
+      chain === null ||
+      !STANDALONE_FIELD_WRAPPERS.has(chain.factory) ||
+      !chain.methods.every(({ name }) => name !== "brand" && ZOD_FIELD_WRAPPERS.has(name))
+    ) return current;
+    const [inner] = chain.base.arguments;
+    if (inner === undefined || inner.type === "SpreadElement") return current;
+    current = unwrapExpression(inner);
+  }
+}
