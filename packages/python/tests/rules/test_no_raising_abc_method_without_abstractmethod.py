@@ -22,11 +22,11 @@ def test_documented_examples() -> None:
     verify_native_rule(NoRaisingAbcMethodWithoutAbstractmethod, analyze)
 
 
-def test_warning_without_autofix_is_enabled_by_default() -> None:
+def test_error_without_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY["no-raising-abc-method-without-abstractmethod"]
     assert rule is NoRaisingAbcMethodWithoutAbstractmethod
     assert rule.documentation is not None
-    assert rule.documentation.default_level is Severity.WARNING
+    assert rule.documentation.default_level is Severity.ERROR
     assert rule.documentation.autofix is AutofixPolicy.NONE
     assert rule.documentation.category is RuleCategory.ARCHITECTURE
 
@@ -69,6 +69,16 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
             8,
             "Port.fetch",
         ),
+        (
+            "import builtins\nfrom abc import ABC\n\nclass Port(ABC):\n    def fetch(self) -> str:\n        raise builtins.NotImplementedError('missing')\n",
+            5,
+            "Port.fetch",
+        ),
+        (
+            "from abc import ABC\n\nclass BasePort[T](ABC):\n    pass\n\nclass SubPort(BasePort[str]):\n    def fetch(self) -> str:\n        raise NotImplementedError\n",
+            7,
+            "SubPort.fetch",
+        ),
     ],
     ids=[
         "abc-bare-raise",
@@ -78,6 +88,8 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
         "qualified-abcmeta",
         "generic-abc-base",
         "shadowed-module-abstractmethod",
+        "qualified-builtins-not-implemented-error",
+        "same-file-abc-subclass",
     ],
 )
 def test_reports_raising_abc_stub_without_abstractmethod(
@@ -87,7 +99,7 @@ def test_reports_raising_abc_stub_without_abstractmethod(
     expected_symbol: str,
 ) -> None:
     [finding] = _analyze(tmp_path, "app/ports/port.py", source)
-    assert (finding.line, finding.code, finding.severity) == (expected_line, "SARJ759", Severity.WARNING)
+    assert (finding.line, finding.code, finding.severity) == (expected_line, "SARJ759", Severity.ERROR)
     assert expected_symbol in finding.message
 
 

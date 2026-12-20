@@ -17,7 +17,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Collection, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 
 _MIN_DUNDER_LENGTH: Final = 5
+_BUILTINS_SOURCES: Final = frozenset({"builtins"})
 _ABSTRACT_DECORATORS: Final = frozenset(
     {"abstractmethod", "abstractproperty", "abstractclassmethod", "abstractstaticmethod"}
 )
@@ -61,7 +62,7 @@ class NoRaisingAbcMethodWithoutAbstractmethod(Rule):
     id = "no-raising-abc-method-without-abstractmethod"
     code = "SARJ759"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Decorate raising NotImplementedError stubs on ABC classes with `@abstractmethod`.",
         rationale=(
             "A method on an `abc.ABC` class whose body only raises `NotImplementedError` without `@abstractmethod` "
@@ -75,9 +76,10 @@ class NoRaisingAbcMethodWithoutAbstractmethod(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Checks non-dunder methods defined directly on non-local classes inheriting from `abc.ABC` or using "
-                "`metaclass=abc.ABCMeta` (excluding `Protocol` subclasses) whose body (after an optional docstring) is "
-                "a single `raise NotImplementedError` without `@abstractmethod`, `@overload`, or `@final`."
+                "Checks non-dunder methods defined directly on non-local classes inheriting from `abc.ABC`, using "
+                "`metaclass=abc.ABCMeta`, or subclassing a same-file ABC class (excluding `Protocol` subclasses) "
+                "whose body (after an optional docstring) is a single `raise NotImplementedError` (or "
+                "`builtins.NotImplementedError`) without `@abstractmethod`, `@overload`, or `@final`."
             ),
             "Test files and test support modules are excluded.",
         ),
@@ -109,7 +111,6 @@ class NoRaisingAbcMethodWithoutAbstractmethod(Rule):
             or context.generated
             or _is_skipped_path(context.path)
             or "NotImplementedError" not in context.symbol_source
-            or not context.imports.builtin_is_unshadowed("NotImplementedError")
         ):
             return []
         return [
@@ -118,7 +119,7 @@ class NoRaisingAbcMethodWithoutAbstractmethod(Rule):
                 line=finding.method.lineno,
                 col=finding.method.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=_MESSAGE.format(owner=finding.owner, method=finding.method.name),
             )
             for finding in _findings(context)
@@ -138,37 +139,51 @@ def _is_suppressed(method: ast.FunctionDef | ast.AsyncFunctionDef, context: Pyth
 def _findings(context: PythonFileContext) -> Iterator[_MissingAbstractMethod]:
     imports = context.module_imports
     parents = context.parents
-    for node in context.nodes(ast.ClassDef):
-        if _is_inside_function(node, parents) or not _is_abc_class(node, imports):
-            continue
+    classes = [node for node in context.nodes(ast.ClassDef) if not _is_inside_function(node, parents)]
+    for node in _abc_classes(classes, imports):
         for item in node.body:
             if (
                 isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
                 and not _is_dunder(item.name)
                 and not _has_exempt_decorator(item, imports)
-                and _only_raises_not_implemented(item)
+                and _only_raises_not_implemented(item, context)
             ):
                 yield _MissingAbstractMethod(owner=node.name, method=item)
 
 
-def _is_inside_function(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    current = parents.get(node)
-    while current is not None:
-        if isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef):
-            return True
-        current = parents.get(current)
-    return False
+def _abc_classes(classes: Sequence[ast.ClassDef], imports: ImportIndex) -> list[ast.ClassDef]:
+    abc_nodes: list[ast.ClassDef] = []
+    abc_ids: set[int] = set()
+    abc_names: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for node in classes:
+            if id(node) in abc_ids or any(_is_protocol_base(base, imports) for base in node.bases):
+                continue
+            if _is_direct_abc_class(node, imports) or _inherits_local_abc(node, abc_names):
+                abc_nodes.append(node)
+                abc_ids.add(id(node))
+                abc_names.add(node.name)
+                changed = True
+    return abc_nodes
 
 
-def _is_abc_class(node: ast.ClassDef, imports: ImportIndex) -> bool:
-    if any(_is_protocol_base(base, imports) for base in node.bases):
-        return False
+def _is_direct_abc_class(node: ast.ClassDef, imports: ImportIndex) -> bool:
     if any(imports.resolves(base, sources=ABC_SOURCES, symbol="ABC") for base in node.bases):
         return True
     return any(
         kw.arg == "metaclass" and imports.resolves(kw.value, sources=ABC_SOURCES, symbol="ABCMeta")
         for kw in node.keywords
     )
+
+
+def _inherits_local_abc(node: ast.ClassDef, abc_names: Collection[str]) -> bool:
+    for base in node.bases:
+        target = base.value if isinstance(base, ast.Subscript) else base
+        if isinstance(target, ast.Name) and target.id in abc_names:
+            return True
+    return False
 
 
 def _is_protocol_base(base: ast.expr, imports: ImportIndex) -> bool:
@@ -190,7 +205,16 @@ def _has_exempt_decorator(method: ast.FunctionDef | ast.AsyncFunctionDef, import
     )
 
 
-def _only_raises_not_implemented(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+def _is_inside_function(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    current = parents.get(node)
+    while current is not None:
+        if isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef):
+            return True
+        current = parents.get(current)
+    return False
+
+
+def _only_raises_not_implemented(method: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
     body = method.body
     match body:
         case [ast.Expr(value=ast.Constant(value=str())), *rest]:
@@ -198,12 +222,19 @@ def _only_raises_not_implemented(method: ast.FunctionDef | ast.AsyncFunctionDef)
         case _:
             pass
     match body:
-        case [
-            ast.Raise(
-                exc=ast.Name(id="NotImplementedError") | ast.Call(func=ast.Name(id="NotImplementedError")),
-                cause=None,
-            )
-        ]:
-            return True
+        case [ast.Raise(exc=ast.Call(func=target), cause=None)] | [ast.Raise(exc=target, cause=None)] if (
+            target is not None
+        ):
+            return _is_not_implemented_error(target, context)
         case _:
             return False
+
+
+def _is_not_implemented_error(target: ast.expr, context: PythonFileContext) -> bool:
+    if context.module_imports.resolves(target, sources=_BUILTINS_SOURCES, symbol="NotImplementedError"):
+        return True
+    return (
+        isinstance(target, ast.Name)
+        and target.id == "NotImplementedError"
+        and context.imports.builtin_is_unshadowed("NotImplementedError")
+    )
