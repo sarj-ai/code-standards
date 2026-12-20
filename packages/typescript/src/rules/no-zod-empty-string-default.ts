@@ -8,7 +8,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
-import { type ZodMethod, zodSchemaChain } from "./_zod-schema.js";
+import { type ZodMethod, unwrapZodFieldWrappers, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-zod-empty-string-default";
 const SUMMARY = "Avoid empty-string defaults on Zod string schemas; model absence with optional() or nullable().";
@@ -30,10 +30,14 @@ const STRING_FORMAT_FACTORIES: ReadonlySet<string> = new Set([
   "ipv6",
   "jwt",
   "ksuid",
+  "mac",
   "nanoid",
   "ulid",
   "url",
   "uuid",
+  "uuidv4",
+  "uuidv6",
+  "uuidv7",
   "xid",
   "iso.date",
   "iso.datetime",
@@ -116,10 +120,10 @@ export default defineRule({
         ) {
           return;
         }
-        const chain = zodSchemaChain(node, context.sourceCode);
+        const chain = zodSchemaChain(unwrapZodFieldWrappers(callee.object, context.sourceCode), context.sourceCode);
         if (
           chain === null ||
-          chain.methods.some((method) => method.call !== node && TYPE_CHANGING_METHODS.has(method.name)) ||
+          chain.methods.some((method) => TYPE_CHANGING_METHODS.has(method.name)) ||
           acceptsEmptyByRegex(chain.methods)
         ) {
           return;
