@@ -18,14 +18,16 @@ const STRING_FACTORIES: ReadonlySet<string> = new Set([
   "string", "coerce.string", "uuid", "guid", "uuidv4", "uuidv6", "uuidv7",
   "nanoid", "cuid", "cuid2", "ulid", "xid", "ksuid",
 ]);
-const WRAPPER_FACTORIES: ReadonlySet<string> = new Set(["nullable", "nullish", "optional"]);
+const WRAPPER_FACTORIES: ReadonlySet<string> = new Set([
+  "catch", "nonoptional", "nullable", "nullish", "optional", "prefault", "readonly",
+]);
 const SCALAR_METHODS: ReadonlySet<string> = new Set([
   ...STRING_FACTORIES,
   "min", "max", "length", "nonempty", "regex", "includes", "startsWith", "endsWith",
   "lowercase", "uppercase", "trim", "normalize", "toLowerCase", "toUpperCase",
   "int", "gt", "gte", "lt", "lte", "positive", "nonnegative", "negative",
   "nonpositive", "multipleOf", "step", "finite", "safe",
-  "optional", "nullable", "nullish", "default", "prefault", "catch", "readonly",
+  "optional", "nonoptional", "nullable", "nullish", "default", "prefault", "catch", "readonly",
   "refine", "superRefine", "check", "describe", "meta",
 ]);
 

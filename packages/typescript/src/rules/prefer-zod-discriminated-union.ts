@@ -1,6 +1,6 @@
 /** @fileoverview prefer-zod-discriminated-union — Use a shared discriminator in Zod object unions. */
 
-import { defineRule, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type Node, type SourceCode } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -9,13 +9,14 @@ import { getPropertyName, staticString } from "../utils/static-string.js";
 import { importBinding } from "./_import-binding.js";
 import { type RelativeModule, relativeModule, relativeModulePath } from "./_relative-module.js";
 import { typeShapesZodImport } from "./_type-shapes-zod-import.js";
+import { zodFactory as zodSchemaFactory } from "./_zod-schema.js";
 
 const NAME = "prefer-zod-discriminated-union";
 const SUMMARY = "Declare shared literal discriminators on Zod object unions.";
 const MAX_DEPTH = 8;
 /** Zod 4 methods that keep an object's shape visible to `z.discriminatedUnion`. */
 const SHAPE_PRESERVING: ReadonlySet<string> = new Set([
-  "transform", "refine", "superRefine", "check", "describe", "meta", "readonly", "strict", "passthrough", "strip",
+  "transform", "refine", "superRefine", "check", "describe", "meta", "readonly", "strict", "loose", "passthrough", "strip",
 ]);
 const EXTENSION_METHODS: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
 const TAG_WRAPPERS: ReadonlySet<string> = new Set(["describe", "meta", "readonly"]);
@@ -24,7 +25,7 @@ type Tag = string | number | boolean;
 
 /** Where a schema expression was written: Zod recognition and const resolution differ between the linted file and an imported module. */
 interface Scope {
-  readonly isZod: (node: Node) => boolean;
+  readonly factoryOf: (callee: Node) => string | null;
   readonly resolve: (identifier: Node & { type: "Identifier" }) => Located | undefined;
 }
 
@@ -35,9 +36,9 @@ interface Located {
 
 type Fields = ReadonlyMap<string, Located>;
 
-function lintedFileScope(source: SourceCode, owner: TsVariable, filename: string): Scope {
+function lintedFileScope(source: SourceCode, filename: string): Scope {
   const scope: Scope = {
-    isZod: (node) => typeShapesZodImport(unwrapExpression(node), source) === owner,
+    factoryOf: (callee) => zodSchemaFactory(callee, source),
     resolve: (identifier) => {
       const initializer = stableConstInitializer(source, identifier)?.value;
       if (initializer !== undefined) return { node: initializer, scope };
@@ -58,9 +59,11 @@ function localValue(module: RelativeModule, name: string, depth: number): Locate
 
 function moduleScope(module: RelativeModule, depth: number): Scope {
   const scope: Scope = {
-    isZod: (node) => {
-      const value = unwrapExpression(node);
-      return value.type === "Identifier" && module.zodNames.has(value.name);
+    factoryOf: (callee) => {
+      const value = unwrapExpression(callee);
+      if (value.type !== "MemberExpression" || value.optional) return null;
+      const receiver = unwrapExpression(value.object);
+      return receiver.type === "Identifier" && module.zodNames.has(receiver.name) ? getPropertyName(value) : null;
     },
     resolve: (identifier) => localValue(module, identifier.name, depth),
   };
@@ -74,13 +77,6 @@ function exportedValue(path: string, name: string, depth: number): Located | und
   return typeof local === "string" ? localValue(module, local, depth) : exportedValue(local.path, local.imported, depth + 1);
 }
 
-function zodFactory(node: Node, scope: Scope): string | null {
-  const value = unwrapExpression(node);
-  if (value.type !== "CallExpression" || value.optional) return null;
-  const callee = unwrapExpression(value.callee);
-  return callee.type === "MemberExpression" && !callee.optional && scope.isZod(unwrapExpression(callee.object)) ? getPropertyName(callee) : null;
-}
-
 /** The shape of an object schema, also through a const, a relative import, a refinement or a `.transform(...)` pipe. */
 function objectFields(node: Node, scope: Scope, depth = 0): Fields | undefined {
   const value = unwrapExpression(node);
@@ -90,14 +86,19 @@ function objectFields(node: Node, scope: Scope, depth = 0): Fields | undefined {
     return located === undefined ? undefined : objectFields(located.node, located.scope, depth + 1);
   }
   if (value.type !== "CallExpression" || value.optional) return undefined;
+  const factory = scope.factoryOf(value.callee);
+  if (factory !== null) {
+    return value.arguments.length > 0 && ["object", "strictObject", "looseObject"].includes(factory)
+      ? shapeFields(value.arguments[0], scope)
+      : undefined;
+  }
   const callee = unwrapExpression(value.callee);
-  if (callee.type === "MemberExpression" && !callee.optional && !scope.isZod(callee.object)) {
+  if (callee.type === "MemberExpression" && !callee.optional) {
     const method = getPropertyName(callee);
     if (method !== null && SHAPE_PRESERVING.has(method)) return objectFields(callee.object, scope, depth + 1);
     if (method !== null && EXTENSION_METHODS.has(method)) return extendedObjectFields(callee.object, value.arguments[0], scope, depth + 1);
   }
-  if (value.arguments.length === 0 || !["object", "strictObject", "looseObject"].includes(zodFactory(value, scope) ?? "")) return undefined;
-  return shapeFields(value.arguments[0], scope);
+  return undefined;
 }
 
 function extendedObjectFields(
@@ -127,8 +128,8 @@ function shapeFields(argument: Node | undefined, scope: Scope): Fields | undefin
 
 function tagValues(field: Located | undefined): readonly Tag[] | undefined {
   const node = field === undefined ? undefined : unwrapTagWrappers(field.node, field.scope);
-  if (node?.type !== "CallExpression" || node.arguments.length !== 1 || field === undefined) return undefined;
-  const factory = zodFactory(node, field.scope);
+  if (node?.type !== "CallExpression" || node.optional || node.arguments.length !== 1 || field === undefined) return undefined;
+  const factory = field.scope.factoryOf(node.callee);
   const input = node.arguments[0];
   if ((factory !== "literal" && factory !== "enum") || input === undefined) return undefined;
   const value = unwrapExpression(input);
@@ -146,8 +147,9 @@ function tagValues(field: Located | undefined): readonly Tag[] | undefined {
 function unwrapTagWrappers(node: Node, scope: Scope): Node {
   let current = unwrapExpression(node);
   while (current.type === "CallExpression" && !current.optional) {
+    if (scope.factoryOf(current.callee) !== null) break;
     const callee = unwrapExpression(current.callee);
-    if (callee.type !== "MemberExpression" || callee.optional || scope.isZod(callee.object)) break;
+    if (callee.type !== "MemberExpression" || callee.optional) break;
     const method = getPropertyName(callee);
     if (method === null || !TAG_WRAPPERS.has(method)) break;
     current = unwrapExpression(callee.object);
@@ -211,13 +213,18 @@ export default defineRule({
       CallExpression(node) {
         const source = context.sourceCode;
         const callee = unwrapExpression(node.callee);
-        if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "union" || node.arguments.length !== 1) return;
-        const owner = typeShapesZodImport(unwrapExpression(callee.object), source);
         const [input] = node.arguments;
         const alternatives = input === undefined ? null : unwrapExpression(input);
-        if (owner === undefined || alternatives?.type !== "ArrayExpression" || alternatives.elements.length < 2 || node.optional || callee.optional)
+        if (
+          node.optional ||
+          node.arguments.length !== 1 ||
+          zodSchemaFactory(callee, source) !== "union" ||
+          alternatives?.type !== "ArrayExpression" ||
+          alternatives.elements.length < 2
+        ) {
           return;
-        const scope = lintedFileScope(source, owner, context.filename);
+        }
+        const scope = lintedFileScope(source, context.filename);
         const variants: Fields[] = [];
         for (const element of alternatives.elements) {
           const fields = element === null ? undefined : objectFields(element, scope);
@@ -229,7 +236,10 @@ export default defineRule({
         if (tag === undefined) return;
         const canFix =
           tags.length === 1 &&
+          callee.type === "MemberExpression" &&
+          !callee.optional &&
           !callee.computed &&
+          typeShapesZodImport(unwrapExpression(callee.object), source) !== undefined &&
           (node.typeArguments === null || node.typeArguments === undefined) &&
           input !== undefined &&
           !hasExplicitTypeAnnotation(node);

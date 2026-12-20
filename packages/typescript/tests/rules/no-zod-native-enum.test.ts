@@ -271,6 +271,12 @@ TESTER.run("no-zod-native-enum", rule, typed({
       errors: [{ messageId: "nativeEnum" }],
     },
     {
+      name: "recognizes string-literal ESM zod imports",
+      code: 'import { "nativeEnum" as ne } from "zod/v4";\nconst S = ne(Fruits);',
+      output: null,
+      errors: [{ messageId: "nativeEnum" }],
+    },
+    {
       name: "reports without rewriting nativeEnum inside a chained schema",
       code: withZod(
         'const S = z.object({ s: z.nativeEnum({ A: "a" }).optional() });',
