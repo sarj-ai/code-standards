@@ -56,5 +56,10 @@ ruleTester().run("prefer-zod-discriminated-union", rule, {
       output: 'import { z } from \'zod\'; const Base = z.strictObject({ id: z.uuid() }); const A = Base.extend({ kind: z.literal(\'a\').describe(\'A\') }).readonly(); const B = Base.safeExtend({ kind: z.literal(\'b\') }).readonly(); z.discriminatedUnion("kind", [A, B]);',
       errors: [error],
     },
+    {
+      code: "import { literal, object, strictObject, union } from 'zod/v4'; const A = strictObject({ kind: literal('a') }).loose(); const B = object({ kind: literal('b') }); union([A, B]);",
+      output: null,
+      errors: [error],
+    },
   ],
 });

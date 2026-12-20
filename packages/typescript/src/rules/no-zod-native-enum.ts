@@ -12,6 +12,7 @@
 import { defineRule, type ESTree, type Node, type Scope, type SourceCode, type TsVariable } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import type { TsrsFile, TsrsRequest, TsrsServices, TsrsSymbol } from "../utils/tsrs-services.js";
@@ -126,15 +127,14 @@ export default defineRule({
       ImportDeclaration(node) {
         if (!isZodModule(node.source.value)) return;
         for (const spec of node.specifiers) {
-          if (spec.type === "ImportNamespaceSpecifier" || spec.type === "ImportDefaultSpecifier" ||
-            (spec.type === "ImportSpecifier" &&
-              (spec.imported.type === "Identifier" ? spec.imported.name === "z" : spec.imported.value === "z"))) {
+          const importedName = spec.type === "ImportSpecifier" ? importSpecifierName(spec) : null;
+          if (spec.type === "ImportNamespaceSpecifier" || spec.type === "ImportDefaultSpecifier" || importedName === "z") {
             const binding = resolvedBinding(spec.local);
             if (binding !== null) zodNamespaceBindings.add(binding);
           }
-          if (spec.type === "ImportSpecifier" && spec.imported.type === "Identifier") {
+          if (importedName !== null) {
             const binding = resolvedBinding(spec.local);
-            if (binding !== null) zodImportedBindings.set(binding, spec.imported.name);
+            if (binding !== null) zodImportedBindings.set(binding, importedName);
           }
         }
       },

@@ -101,7 +101,8 @@ function classifyWeakFieldSchema(expression: ESTree.Expression, source: Readonly
     (chain.factory === "record" &&
       (isZodAnyArg(chain.base.arguments[1], source) ||
         (chain.base.arguments.length === 1 && isZodAnyArg(chain.base.arguments[0], source)))) ||
-    ((chain.factory === "partialRecord" || chain.factory === "map") && isZodAnyArg(chain.base.arguments[1], source))
+    ((chain.factory === "partialRecord" || chain.factory === "looseRecord" || chain.factory === "map") &&
+      isZodAnyArg(chain.base.arguments[1], source))
   ) {
     return "any";
   }

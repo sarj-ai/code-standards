@@ -102,9 +102,19 @@ ruleTester().run("no-zod-any-unknown-field", rule, {
           payload: z.optional(z.any()),
           meta: z.nullish(z.unknown()),
           items: z.optional(z.array(z.nullable(z.any()))),
+          frozen: z.readonly(z.unknown()),
+          required: z.nonoptional(z.any()),
+          extras: z.looseRecord(z.string(), z.any()),
         });
       `,
-      errors: [{ messageId: "noZodAnyField" }, { messageId: "noZodUnknownField" }, { messageId: "noZodAnyField" }],
+      errors: [
+        { messageId: "noZodAnyField" },
+        { messageId: "noZodUnknownField" },
+        { messageId: "noZodAnyField" },
+        { messageId: "noZodUnknownField" },
+        { messageId: "noZodAnyField" },
+        { messageId: "noZodAnyField" },
+      ],
     },
   ],
 });
