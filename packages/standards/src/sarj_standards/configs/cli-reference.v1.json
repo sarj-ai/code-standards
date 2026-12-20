@@ -641,6 +641,50 @@
         {
           "choices": [],
           "kind": "option",
+          "metavar": "PYTEST_COVERAGE",
+          "names": [
+            "--pytest-coverage"
+          ],
+          "repeatable": false,
+          "required": false,
+          "summary": "read a pytest-cov branch data file with test contexts"
+        },
+        {
+          "choices": [],
+          "kind": "option",
+          "metavar": "COVERAGE_SOURCE",
+          "names": [
+            "--coverage-source"
+          ],
+          "repeatable": false,
+          "required": false,
+          "summary": "compare arcs in this repository-relative source file"
+        },
+        {
+          "choices": [],
+          "kind": "option",
+          "metavar": "COVERAGE_SOURCE_TEXT",
+          "names": [
+            "--coverage-source-text"
+          ],
+          "repeatable": false,
+          "required": false,
+          "summary": "read the UTF-8 source text compiled by a custom loader"
+        },
+        {
+          "choices": [],
+          "kind": "option",
+          "metavar": "PYTEST_ROOT",
+          "names": [
+            "--pytest-root"
+          ],
+          "repeatable": false,
+          "required": false,
+          "summary": "root of the recorded pytest test paths, relative to the repository"
+        },
+        {
+          "choices": [],
+          "kind": "option",
           "metavar": "BASE",
           "names": [
             "--base"
@@ -714,7 +758,7 @@
         "observe"
       ],
       "summary": "report warning-stage findings with exit 0; invalid input or execution still exits 2",
-      "usage": "code-standards observe [-h] [--rule SELECTED_RULES ...] [--test-value] [--base BASE] [--format OUTPUT_FORMAT] [--output OUTPUT] [--trust-repository-code] [--max-annotations-per-level MAX_ANNOTATIONS_PER_LEVEL] [FILES ...]"
+      "usage": "code-standards observe [-h] [--rule SELECTED_RULES ...] [--test-value] [--pytest-coverage PYTEST_COVERAGE] [--coverage-source COVERAGE_SOURCE] [--coverage-source-text COVERAGE_SOURCE_TEXT] [--pytest-root PYTEST_ROOT] [--base BASE] [--format OUTPUT_FORMAT] [--output OUTPUT] [--trust-repository-code] [--max-annotations-per-level MAX_ANNOTATIONS_PER_LEVEL] [FILES ...]"
     },
     {
       "commands": [],

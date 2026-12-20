@@ -4,6 +4,7 @@ from dataclasses import (
     asdict,  # ruff: ignore[banned-api] -- serialize internal CLI diagnostic report dataclass to JSON output.
     dataclass,
     field,
+    replace,
 )
 from datetime import timedelta
 from enum import StrEnum
@@ -36,11 +37,12 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
 
     from sarj_standards.libs.adoption import doctor, lifecycle, manifest, service, upgrade
-    from sarj_standards.libs.diagnostics import AnalysisReport, Diagnostic, ExecutionIssue
+    from sarj_standards.libs.diagnostics import AnalysisReport, Diagnostic, ExecutionIssue, ToolReport
     from sarj_standards.libs.diagnostics.baseline import Budget
     from sarj_standards.libs.linting import autofix
     from sarj_standards.libs.linting.external import UpstreamRules
     from sarj_standards.libs.linting.policy import Policy
+    from sarj_standards.libs.linting.pytest_coverage import CoverageInput
     from sarj_standards.libs.repository import rule_catalog_artifact
     from sarj_standards.libs.rules import RuleSelector
 else:
@@ -95,6 +97,14 @@ _REACT_DOCTOR_RULE_PREFIXES: Final = tuple(f"{source}/" for source in sorted(_RE
 class _EvaluationScope(StrEnum):
     CORPUS = "corpus"
     EFFECTIVE = "effective"
+
+
+@dataclass(frozen=True, slots=True)
+class _PytestCoverageArguments:
+    artifact: Path | None
+    source: Path | None
+    root: Path | None
+    text_snapshot: Path | None
 
 
 @dataclass
@@ -177,6 +187,7 @@ class _Args:
     selected_rules: list[RuleSelector] = field(default_factory=list)
     test_value: bool = False
     observation_base: str | None = None
+    pytest_coverage: _PytestCoverageArguments | None = None
     corpus_manifest: Path | None = None
     private_overlay: Path | None = None
     selector: RuleSelector | None = None
@@ -1747,6 +1758,7 @@ def _corpus_diagnostic(
 
 def cmd_observe(args: _Args) -> int:
     from sarj_standards.api import AnalysisMode, Standards, TrustMode  # ruff: ignore[import-outside-top-level] -- load sarj_standards.api only when this selected operation executes.
+    from sarj_standards.libs.diagnostics import AnalysisReport  # ruff: ignore[import-outside-top-level] -- load diagnostics for this selected operation.
     from sarj_standards.libs.linting.external import UpstreamRules  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting.external only when this selected operation executes.
     from sarj_standards.libs.linting.test_value import UPSTREAM_RULES  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting.test_value only when this selected operation executes.
 
@@ -1754,25 +1766,43 @@ def cmd_observe(args: _Args) -> int:
     if _validate_analysis_output(args, root):
         return 2
     try:
+        if _coverage_output_overlaps_input(args, root):
+            print("error: --output must differ from the pytest coverage input", file=sys.stderr)
+            return 2
+    except OSError as exc:
+        print(f"error: could not verify the report output and coverage inputs: {exc}", file=sys.stderr)
+        return 2
+    requested = args.pytest_coverage
+    coverage_input = None
+    if requested is not None:
+        if not args.test_value or requested.artifact is None or requested.source is None or requested.root is None:
+            msg = "--pytest-coverage, --coverage-source, and --pytest-root must be supplied together with --test-value"
+            print(f"error: {msg}", file=sys.stderr)
+            return _emit_analysis_report(args, root, _machine_input_error(root, msg))
+        from sarj_standards.libs.linting.pytest_coverage import CoverageInput  # ruff: ignore[import-outside-top-level] -- load the artifact reader only when requested.
+
+        coverage_input = CoverageInput(requested.artifact, requested.source, requested.root, requested.text_snapshot)
+    if args.observation_base is not None and args.files:
+        msg = "observe --base cannot be combined with explicit paths"
+        print(f"error: {msg}", file=sys.stderr)
+        return _emit_analysis_report(args, root, _machine_input_error(root, msg))
+    try:
         selected_rules = _observation_rules(args)
-        files = _observation_paths(args, root)
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        paths = _observation_paths(args, root)
+        coverage = _observation_coverage(root, coverage_input, paths.scopes) if coverage_input is not None else None
+    except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return _emit_analysis_report(args, root, _machine_input_error(root, str(exc)))
-    if files == []:
-        from sarj_standards.libs.diagnostics import (  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
-            AnalysisReport,
-            Completion,
-            Conclusion,
+    if paths.static_files == ():
+        return _emit_analysis_report(
+            args, root, AnalysisReport.from_tools(root, (coverage,) if coverage is not None else ())
         )
-
-        return _emit_analysis_report(args, root, AnalysisReport(root, Completion.COMPLETE, Conclusion.PASSED, ()))
     from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- defer rules package off CLI startup
         RuleEngine,
     )
 
     report = Standards(root).analyze(
-        files,
+        paths.static_files,
         jobs=args.jobs,
         external=args.test_value or any(selector.engine is RuleEngine.OXLINT for selector in selected_rules),
         trust=TrustMode.TRUSTED if args.trust_repository_code else TrustMode.SAFE,
@@ -1780,6 +1810,8 @@ def cmd_observe(args: _Args) -> int:
         rules=selected_rules,
         upstream_rules=UpstreamRules(UPSTREAM_RULES, warning_only=True) if args.test_value else UpstreamRules(),
     )
+    if coverage is not None:
+        report = AnalysisReport.from_tools(root, (*report.tools, coverage), coverage=report.coverage)
     return _emit_analysis_report(args, root, report)
 
 
@@ -1804,19 +1836,51 @@ def _observation_rules(args: _Args) -> list[RuleSelector]:
     return selected_rules
 
 
-def _observation_paths(args: _Args, root: Path) -> list[str] | None:
+@dataclass(frozen=True, slots=True)
+class _ObservationPaths:
+    static_files: tuple[str, ...] | None
+    scopes: tuple[str, ...]
+
+
+def _observation_paths(args: _Args, root: Path) -> _ObservationPaths:
     from sarj_standards.libs.linting.test_value import select_test_paths  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting.test_value only when this selected operation executes.
 
     files = args.files or None
     if args.observation_base is not None:
-        if args.files:
-            msg = "observe --base cannot be combined with explicit paths"
-            raise ValueError(msg)
         files = _changed_file_paths(root, args.observation_base)
-    if args.test_value:
-        candidates = _selected_paths(root, files) if files is not None else _selected_paths(root, ["."])
-        return select_test_paths(root, candidates)
-    return files
+    if not args.test_value:
+        return _ObservationPaths(None if files is None else tuple(files), ())
+    scopes = _selected_paths(root, ["."] if files is None else files)
+    return _ObservationPaths(tuple(select_test_paths(root, scopes)), tuple(scopes))
+
+
+def _coverage_output_overlaps_input(args: _Args, root: Path) -> bool:
+    requested = args.pytest_coverage
+    if requested is None or args.output is None or args.output == Path("-"):
+        return False
+    output = (root / args.output).resolve()
+    source = root / requested.source if requested.source is not None else None
+    return any(
+        path is not None and _same_coverage_path(path, output)
+        for path in (requested.artifact, source, requested.text_snapshot)
+    )
+
+
+def _same_coverage_path(path: Path, output: Path) -> bool:
+    if path.resolve() == output:
+        return True
+    try:
+        return path.samefile(output)
+    except FileNotFoundError:
+        return False
+
+
+def _observation_coverage(root: Path, request: CoverageInput, scopes: Sequence[str]) -> ToolReport:
+    from sarj_standards.libs.linting.pytest_coverage import observe_coverage  # ruff: ignore[import-outside-top-level] -- load the artifact reader only when requested.
+
+    (source,) = _selected_paths(root, [str(request.source)])
+    (test_root,) = _selected_paths(root, [str(request.pytest_root)])
+    return observe_coverage(root, replace(request, source=Path(source), pytest_root=Path(test_root)), scopes)
 
 
 def _rule_evaluation_summary(report: object, selectors: Sequence[RuleSelector]) -> str:
@@ -3727,6 +3791,20 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
         test_value: Annotated[
             bool, typer.Option("--test-value", help="report curated test-oracle and redundancy advisories")
         ] = False,
+        pytest_coverage: Annotated[
+            Path | None, typer.Option("--pytest-coverage", help="read a pytest-cov branch data file with test contexts")
+        ] = None,
+        coverage_source: Annotated[
+            Path | None, typer.Option("--coverage-source", help="compare arcs in this repository-relative source file")
+        ] = None,
+        coverage_source_text: Annotated[
+            Path | None,
+            typer.Option("--coverage-source-text", help="read the UTF-8 source text compiled by a custom loader"),
+        ] = None,
+        pytest_root: Annotated[
+            Path | None,
+            typer.Option("--pytest-root", help="root of the recorded pytest test paths, relative to the repository"),
+        ] = None,
         base: Annotated[
             str | None, typer.Option("--base", help="observe existing paths changed from this Git base")
         ] = None,
@@ -3741,6 +3819,11 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
             list[str] | None, typer.Argument(help="selected paths; defaults to adopted verification paths")
         ] = None,
     ) -> int:
+        coverage = (
+            _PytestCoverageArguments(pytest_coverage, coverage_source, pytest_root, coverage_source_text)
+            if any(path is not None for path in (pytest_coverage, coverage_source, pytest_root, coverage_source_text))
+            else None
+        )
         return handler(
             _Args(
                 dest=_command_root(ctx),
@@ -3748,6 +3831,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 selected_rules=selected_rules or [],
                 test_value=test_value,
                 observation_base=base,
+                pytest_coverage=coverage,
                 output_format=output_format.value,
                 output=output if output is not None else None,
                 trust_repository_code=trust_repository_code,

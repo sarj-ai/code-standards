@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "catalogSha256": "624e05228b42c4bf8540518c8612f6c3dd0cad6e880d36a009540a4b55a1939a",
-  "cliSha256": "f06654312205f099b48e4a2fca939d7b68189792db7903b948cb004397dc371d",
+  "cliSha256": "4098d621ca3e3d1270985a87b53abe5ea87ab4d7c28a97b5080e58b970cc371e",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -43896,7 +43896,7 @@
       "check": "code-standards check [-h] [--trust-repository-code] [--jobs JOBS] [--skip-python-type-check] [--skip-typescript] [--staged] [--fix] [--rule SELECTED_RULES ...] [--format OUTPUT_FORMAT] [--output OUTPUT] [--max-annotations-per-level MAX_ANNOTATIONS_PER_LEVEL] [FILES ...]\n",
       "web-security": "code-standards web-security [-h] POLICY\n",
       "validate-slack-automations": "code-standards validate-slack-automations [-h] PATH\n",
-      "observe": "code-standards observe [-h] [--rule SELECTED_RULES ...] [--test-value] [--base BASE] [--format OUTPUT_FORMAT] [--output OUTPUT] [--trust-repository-code] [--max-annotations-per-level MAX_ANNOTATIONS_PER_LEVEL] [FILES ...]\n",
+      "observe": "code-standards observe [-h] [--rule SELECTED_RULES ...] [--test-value] [--pytest-coverage PYTEST_COVERAGE] [--coverage-source COVERAGE_SOURCE] [--coverage-source-text COVERAGE_SOURCE_TEXT] [--pytest-root PYTEST_ROOT] [--base BASE] [--format OUTPUT_FORMAT] [--output OUTPUT] [--trust-repository-code] [--max-annotations-per-level MAX_ANNOTATIONS_PER_LEVEL] [FILES ...]\n",
       "fix": "code-standards fix [-h] [--staged] [FILES ...]\n",
       "update": "code-standards update [-h] [--check] [--offline] [--to VERSION] [--no-install] [--preserve-baselines]\n",
       "baseline": "code-standards baseline [-h] {init,update,fix}\n",
