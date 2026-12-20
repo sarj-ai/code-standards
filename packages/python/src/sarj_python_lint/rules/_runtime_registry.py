@@ -148,11 +148,10 @@ class _RegistryState:
             return cached
         if entry.module in sys.modules and entry.module not in self._internal_modules:
             self.external_modules.add(entry.module)
-        before_rules = {name for name in sys.modules if name.startswith("sarj_python_lint.rules.")}
+        before_modules = sys.modules.copy()
         module = import_module(entry.module)
-        self._internal_modules.update(
-            name for name in sys.modules if name.startswith("sarj_python_lint.rules.") and name not in before_rules
-        )
+        added_modules = sys.modules.copy().keys() - before_modules.keys()
+        self._internal_modules.update(name for name in added_modules if name.startswith("sarj_python_lint.rules."))
         value: object = getattr(  # sarj-noqa: SARJ557 -- Validate dynamically imported plugin classes and optional native constructor metadata.
             module, entry.class_name, None
         )
