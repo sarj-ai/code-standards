@@ -547,5 +547,25 @@ RULE_TESTER.run("no-string-concat-in-loop", rule, {
       `,
       errors: [{ messageId: "noStringConcatInLoop" }],
     },
+    {
+      name: "reports string.concat accumulation in a loop",
+      code: `
+        let out = "";
+        for (const chunk of chunks) {
+          out = out.concat(chunk);
+        }
+      `,
+      errors: [{ messageId: "noStringConcatInLoop" }],
+    },
+    {
+      name: "reports reduceRight string accumulation",
+      code: "const text = values.reduceRight((acc, value) => acc + value, '');",
+      errors: [{ messageId: "noStringReduce" }],
+    },
+    {
+      name: "reports reduce using string.concat",
+      code: "const text = values.reduce((acc, value) => acc.concat(value), '');",
+      errors: [{ messageId: "noStringReduce" }],
+    },
   ],
 });
