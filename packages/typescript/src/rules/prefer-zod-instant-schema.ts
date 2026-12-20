@@ -3,7 +3,9 @@
 import { defineRule } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { ZOD_FIELD_WRAPPERS, zodExtensionShape, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import {
+  ZOD_FIELD_WRAPPERS, unwrapZodFieldWrappers, zodExtensionShape, zodObjectFields, zodObjectShape, zodSchemaChain,
+} from "./_zod-schema.js";
 
 const NAME = "prefer-zod-instant-schema";
 const SUMMARY = "Declare a datetime format or explicit time unit on Zod instant fields.";
@@ -38,7 +40,7 @@ export default defineRule({
         if (shape === null) return;
         for (const { name, property } of zodObjectFields(shape)) {
           if (!INSTANT_FIELD.test(name)) continue;
-          const chain = zodSchemaChain(property.value, context.sourceCode);
+          const chain = zodSchemaChain(unwrapZodFieldWrappers(property.value, context.sourceCode), context.sourceCode);
           if (chain === null) continue;
           if (STRING_FACTORIES.has(chain.factory) && chain.methods.every(({ name: method }) => method !== "brand" && ZOD_FIELD_WRAPPERS.has(method))) {
             context.report({ node: property, messageId: "stringInstant", data: { field: name } });

@@ -20,6 +20,7 @@ ruleTester().run("prefer-zod-email-field", rule, {
     { name: "extension with validated email", code: "import { z } from 'zod'; const S = Base.extend({ email: z.email().optional() });" },
     { name: "refined list elements", code: "import { z } from 'zod'; const S = z.object({ emails: z.array(z.string().regex(/@/u)) });" },
     { name: "no zod import", code: "const S = v.object({ emails: v.array(v.string()) });" },
+    { name: "standalone wrapper with validated email or brand", code: "import { z } from 'zod/v4'; const S = z.object({ email: z.optional(z.email()), contactEmail: z.nullable(z.string()).brand<'Email'>(), emails: z.optional(z.set(z.email())) });" },
   ],
   invalid: [
     {
@@ -45,5 +46,7 @@ ruleTester().run("prefer-zod-email-field", rule, {
     { name: "camel and snake email lists", code: "import { z } from 'zod'; const S = z.object({ excludedEmails: z.array(z.string().min(1)).optional(), cc_emails: z.string().array() });", errors: [{ messageId: "preferZodEmailList" }, { messageId: "preferZodEmailList" }] },
     { name: "email address suffix", code: "import { z } from 'zod'; const S = z.object({ email_address: z.string().nullish(), contactEmailAddress: z.string(), BILLING_EMAIL_ADDRESS: z.string() });", errors: [{ messageId: "preferZodEmailField" }, { messageId: "preferZodEmailField" }, { messageId: "preferZodEmailField" }] },
     { name: "extend shape", code: "import { z } from 'zod'; const S = Base.extend({ email: z.string().optional() });", errors: [{ messageId: "preferZodEmailField" }] },
+    { name: "standalone wrapper around plain email", code: "import { z } from 'zod/v4'; const S = z.object({ email: z.optional(z.string().trim()), backupEmail: z.nullish(z.string()) });", errors: [{ messageId: "preferZodEmailField" }, { messageId: "preferZodEmailField" }] },
+    { name: "set and wrapped email lists", code: "import { z } from 'zod/v4'; const S = z.object({ emails: z.set(z.string()), ccEmails: z.optional(z.array(z.nullable(z.string()))) });", errors: [{ messageId: "preferZodEmailList" }, { messageId: "preferZodEmailList" }] },
   ],
 });

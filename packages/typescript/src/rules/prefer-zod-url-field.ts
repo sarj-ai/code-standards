@@ -3,7 +3,9 @@
 import { defineRule } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { ZOD_FIELD_WRAPPERS, zodExtensionShape, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import {
+  ZOD_FIELD_WRAPPERS, unwrapZodFieldWrappers, zodExtensionShape, zodObjectFields, zodObjectShape, zodSchemaChain,
+} from "./_zod-schema.js";
 
 const NAME = "prefer-zod-url-field";
 const SUMMARY = "Validate URL-named Zod fields with a URL or path schema.";
@@ -33,7 +35,7 @@ export default defineRule({
         if (shape === null) return;
         for (const { name, property } of zodObjectFields(shape)) {
           if (!URL_FIELD.test(name) || EXEMPT_FIELD.test(name)) continue;
-          const chain = zodSchemaChain(property.value, context.sourceCode);
+          const chain = zodSchemaChain(unwrapZodFieldWrappers(property.value, context.sourceCode), context.sourceCode);
           if (chain === null || !STRING_FACTORIES.has(chain.factory) ||
             !chain.methods.every(({ name: method }) => method !== "brand" && PLAIN_STRING_CHECKS.has(method))) continue;
           context.report({ node: property, messageId: "urlField", data: { field: name } });

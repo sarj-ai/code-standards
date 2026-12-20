@@ -9,8 +9,11 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         import { z } from "zod";
         export const UserSchema = z.strictObject({
           id: z.uuid(),
+          versionedId: z.uuidv7(),
           email: z.email(),
           homepage: z.url(),
+          ip: z.ipv4(),
+          phone: z.e164(),
           createdAt: z.iso.datetime(),
           birthDate: z.iso.date(),
           count: z.int().min(0),
@@ -196,6 +199,78 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
       `,
       output: null,
       errors: [{ messageId: "deprecatedErrorMap" }],
+    },
+    {
+      filename: "src/network.ts",
+      code: `
+        import { z } from "zod";
+        export const IpSchema = z.string().ipv4();
+      `,
+      output: `
+        import { z } from "zod";
+        export const IpSchema = z.ipv4();
+      `,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      filename: "src/network.ts",
+      code: `
+        import { z } from "zod";
+        export const CidrSchema = z.string().cidrv6().optional();
+      `,
+      output: `
+        import { z } from "zod";
+        export const CidrSchema = z.cidrv6().optional();
+      `,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      filename: "src/ids.ts",
+      code: `
+        import { z } from "zod";
+        export const IdSchema = z.string().uuidv7();
+      `,
+      output: `
+        import { z } from "zod";
+        export const IdSchema = z.uuidv7();
+      `,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      filename: "src/contact.ts",
+      code: `
+        import { z } from "zod";
+        export const PhoneSchema = z.string().e164();
+      `,
+      output: `
+        import { z } from "zod";
+        export const PhoneSchema = z.e164();
+      `,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      filename: "src/tokens.ts",
+      code: `
+        import { z } from "zod";
+        export const EmojiSchema = z.string().emoji();
+      `,
+      output: `
+        import { z } from "zod";
+        export const EmojiSchema = z.emoji();
+      `,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      filename: "src/tokens.ts",
+      code: `
+        import { z } from "zod";
+        export const KsuidSchema = z.string().ksuid();
+      `,
+      output: `
+        import { z } from "zod";
+        export const KsuidSchema = z.ksuid();
+      `,
+      errors: [{ messageId: "deprecatedFormat" }],
     },
   ],
 });
