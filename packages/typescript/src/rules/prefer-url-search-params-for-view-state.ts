@@ -40,7 +40,7 @@ function isStaticOrEmptyInitializer(call: ESTree.CallExpression): boolean {
 
 function isStaticLazyInitializer(input: Node): boolean {
   const node = unwrapExpression(input);
-  if ((node.type !== "ArrowFunctionExpression" && node.type !== "FunctionExpression") || node.params.length !== 0 || node.async || node.generator) {
+  if ((node.type !== "ArrowFunctionExpression" && node.type !== "FunctionExpression") || node.params.length !== 0 || node.async || node.generator || node.body === null) {
     return false;
   }
   if (node.body.type !== "BlockStatement") return isStaticExpression(node.body);
