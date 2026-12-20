@@ -21,6 +21,7 @@ class AnalysisSession:
         self.project: ProjectIndexSet | None = None
         self.source_inputs = source_inputs
         self.lazy_project_sources = source_inputs is None
+        self.single_file_analysis = False
         self.judged_rule_codes: frozenset[str] = frozenset()
         self.first_party = FirstPartyFacts()
         self.fastapi_access = FastapiAccessFacts()
