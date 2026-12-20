@@ -405,6 +405,34 @@ ruleTester({ lang: "tsx" }).run("no-react-fc", rule, {
       output: null,
       errors: flagged,
     },
+    {
+      name: "flags and autofixes legacy React.VFC annotation",
+      languageOptions: JSX,
+      code: "const Badge: React.VFC<{ label: string }> = ({ label }) => <span>{label}</span>;",
+      output: "const Badge = ({ label }: { label: string }) => <span>{label}</span>;",
+      errors: flagged,
+    },
+    {
+      name: "flags and autofixes imported VoidFunctionComponent",
+      languageOptions: JSX,
+      code: "import type { VoidFunctionComponent } from 'react';\nconst Badge: VoidFunctionComponent<{ label: string }> = ({ label }) => <span>{label}</span>;",
+      output: "const Badge = ({ label }: { label: string }) => <span>{label}</span>;",
+      errors: flagged,
+    },
+    {
+      name: "flags and autofixes legacy React.SFC annotation",
+      languageOptions: JSX,
+      code: "const Badge: React.SFC<{ label: string }> = ({ label }) => <span>{label}</span>;",
+      output: "const Badge = ({ label }: { label: string }) => <span>{label}</span>;",
+      errors: flagged,
+    },
+    {
+      name: "flags and autofixes imported StatelessComponent",
+      languageOptions: JSX,
+      code: "import type { StatelessComponent } from 'react';\nconst Badge: StatelessComponent<{ label: string }> = ({ label }) => <span>{label}</span>;",
+      output: "const Badge = ({ label }: { label: string }) => <span>{label}</span>;",
+      errors: flagged,
+    },
   ],
 });
 
