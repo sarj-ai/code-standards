@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import filecmp
+from importlib.resources import files
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING, Final
@@ -16,7 +19,7 @@ from sarj_standards.libs.diagnostics import Completion, Severity
 from sarj_standards.libs.linting import oxlint
 from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR
 from sarj_standards.libs.linting.process import ProcessOutput, ProcessRequest
-from tests.oxlint_project import OXLINT, analyze, environment, local, project, run_native
+from tests.oxlint_project import OXLINT, analyze, commands, environment, local, project, run_native
 from tests.process_fakes import FakeProcessExecutor
 
 
@@ -381,6 +384,93 @@ def test_explicit_config_disables_nested_config_lookup(tmp_path: Path) -> None:
     )
     assert report.issues == ()
     assert report.diagnostics == ()
+
+
+@pytest.fixture
+def managed_return_policy_project(tmp_path: Path) -> Path:
+    config = """\
+import { createConfig } from "./oxlint.strict.ts";
+const { rules } = createConfig();
+export default {
+  categories: { correctness: "off" },
+  plugins: ["eslint", "unicorn"],
+  rules: {
+    "no-empty-function": rules["no-empty-function"],
+    "no-useless-return": rules["no-useless-return"],
+    "unicorn/no-useless-undefined": rules["unicorn/no-useless-undefined"],
+  },
+};
+"""
+    callbacks = (
+        "export const noop: () => void = () => undefined;\n"
+        "export function stopEarly(stop: boolean, record: () => void): void {\n"
+        "  if (stop) return undefined;\n"
+        "  record();\n"
+        "}\n"
+    )
+    root = project(
+        tmp_path / "repo",
+        {
+            "callbacks.ts": callbacks,
+            "guards.ts": (
+                "declare function work(): void;\n"
+                "export function empty() {}\n"
+                "export const redundant = () => { work(); return; };\n"
+            ),
+        },
+        config=config,
+    )
+    (root / "oxlint.strict.ts").write_bytes(files("sarj_standards").joinpath("configs/oxlint.strict.mts").read_bytes())
+    return root
+
+
+def test_useless_undefined_fixes_agree_with_managed_empty_function_policy(managed_return_policy_project: Path) -> None:
+    root = managed_return_policy_project
+    before = analyze(root, oxlint.OxlintRequest(forced={}), "callbacks.ts")
+    assert before.issues == ()
+    assert [item.rule_id for item in before.diagnostics] == ["unicorn/no-useless-undefined"] * 2
+
+    (fix,) = commands(root, "callbacks.ts", fix=True)
+    first = run_native(fix)
+    assert first.returncode == 0, first.stdout + first.stderr
+    path = root / "callbacks.ts"
+    snapshot = root / "fixed.snapshot"
+    shutil.copyfile(path, snapshot)
+    second = run_native(fix)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert filecmp.cmp(path, snapshot, shallow=False)
+
+    runtime = run_native(
+        Command(
+            "Execute fixed callbacks",
+            (
+                "node",
+                "--input-type=module",
+                "--eval",
+                """
+import assert from "node:assert/strict";
+import { noop, stopEarly } from "./callbacks.ts";
+let calls = 0;
+const record = () => { calls += 1; };
+assert.equal(noop(), undefined);
+stopEarly(true, record);
+assert.equal(calls, 0);
+stopEarly(false, record);
+assert.equal(calls, 1);
+""",
+            ),
+            root,
+        )
+    )
+    assert runtime.returncode == 0, runtime.stdout + runtime.stderr
+
+
+def test_managed_return_policy_still_rejects_empty_named_functions_and_redundant_returns(
+    managed_return_policy_project: Path,
+) -> None:
+    guards = analyze(managed_return_policy_project, oxlint.OxlintRequest(forced={}), "guards.ts")
+    assert guards.issues == ()
+    assert {item.rule_id for item in guards.diagnostics} == {"no-empty-function", "no-useless-return"}
 
 
 def test_selection_skips_skill_payloads_links_generated_trees_and_lint_configs(tmp_path: Path) -> None:
