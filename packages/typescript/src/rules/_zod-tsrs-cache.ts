@@ -9,9 +9,22 @@
 
 import type { Signature, Symbol as TsSymbol, Type, TypeReference, UnionType } from "tsrs/sync";
 
-import type { Node } from "../types.js";
+import type { ESTree, Node, SourceCode } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import type { NativeTypes, TsNode } from "../utils/checked-native-source.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import type { TsrsFile, TsrsProgram, TsrsRequest } from "../utils/tsrs-services.js";
+import { zodFactory } from "./_zod-schema.js";
+
+const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
+const STANDALONE_PARSE_FUNCTIONS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
+const NON_ZOD_GLOBALS: ReadonlySet<string> = new Set(["JSON", "Date"]);
+
+export interface ZodParseCandidate {
+  readonly node: ESTree.CallExpression;
+  readonly schema: Node;
+  readonly argument: Node;
+}
 
 export type IndexInfoList = ReturnType<NativeTypes["checker"]["getIndexInfosOfType"]>;
 
@@ -475,4 +488,26 @@ export function cachedIsAssignable(native: NativeTypes, cache: ZodTypeCache, sou
     cache.assignable.set(key, answer);
   }
   return answer;
+}
+
+/** Matches `schema.parse(value)` / `schema.spa(value)` and Zod v4 standalone `parse(schema, value)` / `z.parse(schema, value)`. */
+export function zodParseCandidate(node: ESTree.CallExpression, sourceCode: SourceCode): ZodParseCandidate | null {
+  if (node.optional) return null;
+  const callee = unwrapExpression(node.callee);
+  const standalone = zodFactory(callee, sourceCode);
+  if (standalone !== null && STANDALONE_PARSE_FUNCTIONS.has(standalone)) {
+    const [schema, argument] = node.arguments;
+    if (schema === undefined || schema.type === "SpreadElement" ||
+      argument === undefined || argument.type === "SpreadElement" ||
+      isSyntacticallyPrimitive(unwrapExpression(argument))) return null;
+    return { node, schema, argument };
+  }
+  const [argument] = node.arguments;
+  if (argument === undefined || argument.type === "SpreadElement" ||
+    isSyntacticallyPrimitive(unwrapExpression(argument)) ||
+    callee.type !== "MemberExpression" || callee.optional || !PARSE_METHODS.has(getPropertyName(callee) ?? "")) return null;
+  const receiver = unwrapExpression(callee.object);
+  if (receiver.type === "Identifier" && NON_ZOD_GLOBALS.has(receiver.name) &&
+    (findVariable(sourceCode.getScope(receiver), receiver.name)?.defs.length ?? 0) === 0) return null;
+  return { node, schema: callee.object, argument };
 }

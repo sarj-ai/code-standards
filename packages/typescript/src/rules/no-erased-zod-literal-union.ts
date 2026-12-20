@@ -10,12 +10,11 @@
 
 import type { Symbol as TsSymbol, Type } from "tsrs/sync";
 
-import { defineRule } from "../types.js";
+import { defineRule, type ESTree } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { type NativeTypes, nativeTypes, type TsNode } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 import {
   cachedPropertyMap,
@@ -27,28 +26,26 @@ import {
   ensureUnions,
   ensureZodContracts,
   getTypesAtLocations,
-  isSyntacticallyPrimitive,
   type RelativeErasure,
   type PairEdge,
+  type ZodParseCandidate,
+  zodParseCandidate,
   type ZodTypeCache,
   zodTypeCache,
 } from "./_zod-tsrs-cache.js";
-import type { Candidate } from "./no-zod-parse-typed-object.js";
 
 const NAME = "no-erased-zod-literal-union";
-const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
-const NON_ZOD_GLOBALS: ReadonlySet<string> = new Set(["JSON", "Date"]);
 const MAX_DEPTH = 4;
 const MAX_PROPERTIES = 128;
 
 interface Erasure {
-  readonly candidate: Candidate;
+  readonly candidate: ZodParseCandidate;
   readonly path: string;
   readonly domain: string;
 }
 
 interface RootEntry {
-  readonly candidate: Candidate;
+  readonly candidate: ZodParseCandidate;
   readonly location: TsNode;
   readonly from: Type;
   readonly to: Type;
@@ -70,7 +67,7 @@ interface ObjectPair {
   readonly target: Type;
 }
 
-function resolve(native: NativeTypes, candidates: readonly Candidate[]): Erasure[] {
+function resolve(native: NativeTypes, candidates: readonly ZodParseCandidate[]): Erasure[] {
   const cache = zodTypeCache(native.file);
   const roots = initialRoots(native, cache, candidates);
   if (roots.length === 0) return [];
@@ -103,11 +100,11 @@ function resolve(native: NativeTypes, candidates: readonly Candidate[]): Erasure
   return erasures;
 }
 
-function initialRoots(native: NativeTypes, cache: ZodTypeCache, candidates: readonly Candidate[]): RootEntry[] {
+function initialRoots(native: NativeTypes, cache: ZodTypeCache, candidates: readonly ZodParseCandidate[]): RootEntry[] {
   const flags = native.sync.TypeFlags;
   const located = candidates.flatMap((candidate) => {
     const value = native.outerNode(unwrapExpression(candidate.argument));
-    const receiver = native.outerNode(candidate.callee.object);
+    const receiver = native.outerNode(candidate.schema);
     return value === undefined || receiver === undefined ? [] : [{ candidate, value, receiver }];
   });
   if (located.length === 0) return [];
@@ -351,7 +348,7 @@ export default defineRule({
   },
   createOnce(context) {
     let tsrs: TsrsServices | null = null;
-    let candidates: Candidate[] = [];
+    let candidates: ZodParseCandidate[] = [];
 
     return {
       before() {
@@ -363,16 +360,9 @@ export default defineRule({
         tsrs = tsrsServices(context);
         return tsrs !== null;
       },
-      CallExpression(node) {
-        const callee = unwrapExpression(node.callee);
-        const argument = node.arguments[0];
-        if (node.optional || argument === undefined || argument.type === "SpreadElement" ||
-          isSyntacticallyPrimitive(unwrapExpression(argument)) ||
-          callee.type !== "MemberExpression" || callee.optional || !PARSE_METHODS.has(getPropertyName(callee) ?? "")) return;
-        const receiver = unwrapExpression(callee.object);
-        if (receiver.type === "Identifier" && NON_ZOD_GLOBALS.has(receiver.name) &&
-          (findVariable(context.sourceCode.getScope(receiver), receiver.name)?.defs.length ?? 0) === 0) return;
-        candidates.push({ node, callee, argument });
+      CallExpression(node: ESTree.CallExpression) {
+        const candidate = zodParseCandidate(node, context.sourceCode);
+        if (candidate !== null) candidates.push(candidate);
       },
       "Program:exit"() {
         if (candidates.length === 0 || tsrs === null) return;
@@ -382,7 +372,7 @@ export default defineRule({
         if (erasures === null) return;
         const seen = new Set<string>();
         for (const { candidate, path, domain } of erasures) {
-          const key = `${context.sourceCode.getText(candidate.callee.object)}\u0000${path}`;
+          const key = `${context.sourceCode.getText(candidate.schema)}\u0000${path}`;
           if (seen.has(key)) continue;
           seen.add(key);
           context.report({ node: candidate.node, messageId: "erased", data: { path, domain } });
