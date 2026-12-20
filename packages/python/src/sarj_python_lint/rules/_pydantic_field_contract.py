@@ -196,8 +196,58 @@ def _inert_config_ref(
             return _inert_config_ref(
                 context, left, provenance, module_configs, seen, allow_direct=True
             ) and _inert_config_ref(context, right, provenance, module_configs, seen, allow_direct=True)
+        case ast.Dict(keys=keys) if any(key is None for key in keys):
+            return _inert_config_dict_spread(context, value, provenance, module_configs, seen)
+        case ast.Call(args=[], func=func, keywords=keywords) if any(
+            keyword.arg is None for keyword in keywords
+        ) and _is_config_dict_constructor(func, context):
+            return _inert_config_call_spread(context, value, provenance, module_configs, seen)
         case _:
             return allow_direct and inert_class_value(context, value, provenance, pydantic_fields=True)
+
+
+def _is_config_dict_constructor(func: ast.expr, context: PythonFileContext) -> bool:
+    return context.module_imports.resolves(
+        func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
+    ) or context.module_imports.resolves(func, sources=SETTINGS_CONFIG_SOURCES, symbol="SettingsConfigDict")
+
+
+def _inert_config_dict_spread(
+    context: PythonFileContext,
+    node: ast.Dict,
+    provenance: ResourceProvenance,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool:
+    for key, item in zip(node.keys, node.values, strict=True):
+        match key:
+            case ast.Constant(value=str()):
+                if not literal_value(item):
+                    return False
+            case None:
+                if not _inert_config_ref(context, item, provenance, module_configs, seen, allow_direct=True):
+                    return False
+            case _:
+                return False
+    return True
+
+
+def _inert_config_call_spread(
+    context: PythonFileContext,
+    node: ast.Call,
+    provenance: ResourceProvenance,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool:
+    for keyword in node.keywords:
+        match keyword.arg:
+            case str():
+                if not literal_value(keyword.value):
+                    return False
+            case None:
+                if not _inert_config_ref(context, keyword.value, provenance, module_configs, seen, allow_direct=True):
+                    return False
+    return True
 
 
 def inert_annotation(node: ast.expr, context: PythonFileContext) -> bool:

@@ -252,35 +252,56 @@ def _configuration_options(
             right_opts = _configuration_options(right, context, module_configs, seen)
             return None if left_opts is None or right_opts is None else {**left_opts, **right_opts}
         case ast.Dict():
-            return _dict_configuration_options(value)
+            return _dict_configuration_options(value, context, module_configs, seen)
         case ast.Call():
-            return _call_configuration_options(value, context)
+            return _call_configuration_options(value, context, module_configs, seen)
         case _:
             return None
 
 
-def _dict_configuration_options(node: ast.Dict) -> dict[str, ast.expr] | None:
+def _dict_configuration_options(
+    node: ast.Dict,
+    context: PythonFileContext,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> dict[str, ast.expr] | None:
     options: dict[str, ast.expr] = {}
     for key, item in zip(node.keys, node.values, strict=True):
-        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-            return None
-        options[key.value] = item
+        match key:
+            case ast.Constant(value=str() as name):
+                options[name] = item
+            case None:
+                if (spread := _configuration_options(item, context, module_configs, seen)) is None:
+                    return None
+                options.update(spread)
+            case _:
+                return None
     return options
 
 
-def _call_configuration_options(node: ast.Call, context: PythonFileContext) -> dict[str, ast.expr] | None:
-    if (
-        node.args
-        or not (
-            context.module_imports.resolves(
-                node.func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
-            )
-            or context.module_imports.resolves(node.func, sources=SETTINGS_CONFIG_SOURCES, symbol="SettingsConfigDict")
+def _call_configuration_options(
+    node: ast.Call,
+    context: PythonFileContext,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> dict[str, ast.expr] | None:
+    if node.args or not (
+        context.module_imports.resolves(
+            node.func, sources=frozenset({"pydantic", "pydantic.config"}), symbol="ConfigDict"
         )
-        or any(keyword.arg is None for keyword in node.keywords)
+        or context.module_imports.resolves(node.func, sources=SETTINGS_CONFIG_SOURCES, symbol="SettingsConfigDict")
     ):
         return None
-    return {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg is not None}
+    options: dict[str, ast.expr] = {}
+    for keyword in node.keywords:
+        match keyword.arg:
+            case str() as name:
+                options[name] = keyword.value
+            case None:
+                if (spread := _configuration_options(keyword.value, context, module_configs, seen)) is None:
+                    return None
+                options.update(spread)
+    return options
 
 
 def _immutable_module_type_aliases(tree: ast.Module) -> dict[str, ast.expr]:

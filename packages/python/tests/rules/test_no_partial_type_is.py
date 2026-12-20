@@ -389,6 +389,58 @@ _DIRECT_CASES = (
         Language.PYTHON,
         "Literal = custom\n" + _direct_source('value == "red"', 'Literal["red", "blue"]', "str"),
     ),
+    EvaluationCase(
+        "reversed-order-int",
+        Language.PYTHON,
+        _direct_source("0 < value"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "reversed-len-list",
+        Language.PYTHON,
+        _direct_source("0 < len(value)", "list[str]", "list[str]"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "reversed-len-total",
+        Language.PYTHON,
+        _direct_source("0 <= len(value)", "list[str]", "list[str]"),
+    ),
+    EvaluationCase(
+        "reversed-literal-eq",
+        Language.PYTHON,
+        _direct_source('"red" == value', 'Literal["red", "blue"]', "str"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "literal-subset-membership",
+        Language.PYTHON,
+        _direct_source('value in {"red", "blue"}', 'Literal["red", "blue", "green"]', "str"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "literal-total-membership",
+        Language.PYTHON,
+        _direct_source('value in {"red", "blue"}', 'Literal["red", "blue"]', "str"),
+    ),
+    EvaluationCase(
+        "literal-not-in-rejects-member",
+        Language.PYTHON,
+        _direct_source('value not in {"red"}', 'Literal["red", "blue"]', "str"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "typing-union-input",
+        Language.PYTHON,
+        "from typing import TypeIs, Union\ndef identifies(value: Union[int, str]) -> TypeIs[int]:\n    return isinstance(value, int) and 0 < value\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "typing-optional-input",
+        Language.PYTHON,
+        "from typing import Optional, TypeIs\ndef identifies(value: Optional[int]) -> TypeIs[int]:\n    return isinstance(value, int) and value > 0\n",
+        ExpectedOutcome.MATCH,
+    ),
 )
 
 

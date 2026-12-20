@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 _PAIR_ARITY = 2
 _MAX_INPUT_NODES = 256
 _MAX_LITERAL_MEMBERS = 256
-_TYPING_SYMBOLS = frozenset({"TypeGuard", "TypeIs", "Literal"})
+_TYPING_SYMBOLS = frozenset({"TypeGuard", "TypeIs", "Literal", "Union", "Optional"})
 _SCALARS = frozenset({"int", "str", "bytes", "bool"})
 _CONTAINERS = frozenset({"list", "dict", "set"})
 _BUILTINS = _SCALARS | _CONTAINERS | {"object", "isinstance", "len"}
@@ -194,7 +194,7 @@ def _partial_return(function: ast.FunctionDef, context: PythonFileContext) -> as
             )
             and any(
                 builtin_guard_symbol(member, context.module_imports, _BUILTINS) == "int"
-                for member in _union_members(annotation.slice)
+                for member in _union_members(annotation.slice, context.module_imports)
             )
         ):
             return statement
@@ -238,12 +238,39 @@ def _partial_literal_expression(
         node = predicate
     if isinstance(node, ast.Constant) and isinstance(node.value, bool):
         return not node.value and bool(literals)
-    if not isinstance(node, ast.Compare) or len(node.ops) != 1 or not isinstance(node.ops[0], (ast.Eq, ast.NotEq)):
+    if not isinstance(node, ast.Compare) or len(node.ops) != 1:
         return False
-    if not isinstance(node.left, ast.Name) or node.left.id != parameter.arg:
+    op = node.ops[0]
+    left, right = node.left, node.comparators[0]
+    if isinstance(op, (ast.In, ast.NotIn)) and isinstance(left, ast.Name) and left.id == parameter.arg:
+        if (members := _string_literal_container(right)) is None:
+            return False
+        return any((value in members) is isinstance(op, ast.NotIn) for value in literals)
+    if not isinstance(op, (ast.Eq, ast.NotEq)):
         return False
-    bound = _literal(node.comparators[0])
-    return isinstance(bound, str) and any(_comparison(value, node.ops[0], bound) is False for value in literals)
+    bound = _oriented_equality_literal(left, right, parameter.arg)
+    return isinstance(bound, str) and any(_comparison(value, op, bound) is False for value in literals)
+
+
+def _string_literal_container(node: ast.expr) -> frozenset[str] | None:
+    match node:
+        case ast.Set(elts=elts) | ast.Tuple(elts=elts) | ast.List(elts=elts):
+            pass
+        case _:
+            return None
+    if len(elts) > _MAX_LITERAL_MEMBERS or not all(
+        isinstance(elt, ast.Constant) and isinstance(elt.value, str) for elt in elts
+    ):
+        return None
+    return frozenset(elt.value for elt in elts if isinstance(elt, ast.Constant) and isinstance(elt.value, str))
+
+
+def _oriented_equality_literal(left: ast.expr, right: ast.expr, parameter: str) -> int | str | bytes | bool | None:
+    if isinstance(left, ast.Name) and left.id == parameter:
+        return _literal(right)
+    if isinstance(right, ast.Name) and right.id == parameter:
+        return _literal(left)
+    return None
 
 
 def _partial_expression(node: ast.expr | None, parameter: ast.arg, kind: str, context: PythonFileContext) -> bool:
@@ -257,7 +284,11 @@ def _partial_expression(node: ast.expr | None, parameter: ast.arg, kind: str, co
     if not isinstance(node, ast.Compare):
         return False
     same_input = _target_kind(parameter.annotation, context.module_imports) == kind
-    equality = len(node.ops) == 1 and isinstance(node.ops[0], (ast.Eq, ast.NotEq)) and isinstance(node.left, ast.Name)
+    equality = (
+        len(node.ops) == 1
+        and isinstance(node.ops[0], (ast.Eq, ast.NotEq))
+        and _oriented_equality_literal(node.left, node.comparators[0], parameter.arg) is not None
+    )
     return (same_input or equality) and _rejects_member(node, parameter.arg, kind, context.imports)
 
 
@@ -272,11 +303,11 @@ def _target_kind(node: ast.expr | None, imports: ImportIndex) -> str | None:
 def _input_admits(node: ast.expr | None, kind: str, imports: ImportIndex) -> bool:
     return any(
         builtin_guard_symbol(current, imports, _BUILTINS) == "object" or _target_kind(current, imports) == kind
-        for current in _union_members(node)
+        for current in _union_members(node, imports)
     )
 
 
-def _union_members(node: ast.expr | None) -> Iterator[ast.expr]:
+def _union_members(node: ast.expr | None, imports: ImportIndex) -> Iterator[ast.expr]:
     pending = [node] if node is not None else []
     inspected = 0
     while pending and inspected < _MAX_INPUT_NODES:
@@ -285,6 +316,15 @@ def _union_members(node: ast.expr | None) -> Iterator[ast.expr]:
         match current:
             case ast.BinOp(left=left, op=ast.BitOr(), right=right):
                 pending.extend((right, left))
+            case ast.Subscript(value=value, slice=slice_node) if imports.resolves(
+                value, sources=TYPING_SOURCES, symbol="Optional"
+            ):
+                pending.append(slice_node)
+            case ast.Subscript(value=value, slice=slice_node) if imports.resolves(
+                value, sources=TYPING_SOURCES, symbol="Union"
+            ):
+                members = slice_node.elts if isinstance(slice_node, ast.Tuple) else [slice_node]
+                pending.extend(reversed(members))
             case _:
                 yield current
 
@@ -306,10 +346,11 @@ def _rejects_member(node: ast.expr, parameter: str, kind: str, imports: ImportIn
         return True
     if not isinstance(node, ast.Compare) or len(node.ops) != 1:
         return False
-    left, right = node.left, node.comparators[0]
-    bound = _literal(right)
-    if bound is None:
-        return False
+    left, op, right = node.left, node.ops[0], node.comparators[0]
+    if (bound := _literal(right)) is None:
+        if (bound := _literal(left)) is None or (op := _flip_comparison(op)) is None:
+            return False
+        left = right
     match left:
         case ast.Call(func=func, args=[ast.Name(id=name)], keywords=[]) if (
             name == parameter
@@ -317,7 +358,7 @@ def _rejects_member(node: ast.expr, parameter: str, kind: str, imports: ImportIn
             and kind in _CONTAINERS | {"str", "bytes"}
             and type(bound) is int
         ):
-            return _comparison(0, node.ops[0], bound) is False
+            return _comparison(0, op, bound) is False
         case _:
             pass
     if not isinstance(left, ast.Name) or left.id != parameter or type(bound).__name__ != kind:
@@ -332,7 +373,23 @@ def _rejects_member(node: ast.expr, parameter: str, kind: str, imports: ImportIn
             candidates.extend(("", bound + "x"))
         case bytes():
             candidates.extend((b"", bound + b"x"))
-    return any(_comparison(value, node.ops[0], bound) is False for value in candidates)
+    return any(_comparison(value, op, bound) is False for value in candidates)
+
+
+def _flip_comparison(op: ast.cmpop) -> ast.cmpop | None:
+    match op:
+        case ast.Eq() | ast.NotEq():
+            return op
+        case ast.Lt():
+            return ast.Gt()
+        case ast.LtE():
+            return ast.GtE()
+        case ast.Gt():
+            return ast.Lt()
+        case ast.GtE():
+            return ast.LtE()
+        case _:
+            return None
 
 
 def _rejects_truthiness(node: ast.expr | None, parameter: str, kind: str, imports: ImportIndex) -> bool:

@@ -189,9 +189,9 @@ def _model_config_frozen(
             right_val = _model_config_frozen(right, imports, module_configs, seen)
             return right_val if right_val is not None else _model_config_frozen(left, imports, module_configs, seen)
         case ast.Call() if _is_config_dict_call(node.func, imports):
-            return _call_frozen_value(node.keywords)
+            return _call_frozen_value(node.keywords, imports, module_configs, seen)
         case ast.Dict():
-            return _dictionary_frozen_value(node)
+            return _dictionary_frozen_value(node, imports, module_configs, seen)
         case _:
             pass
     return None
@@ -203,11 +203,47 @@ def _is_config_dict_call(func: ast.expr, imports: ImportIndex) -> bool:
     )
 
 
-def _call_frozen_value(keywords: Sequence[ast.keyword]) -> bool | None:
-    values = [
-        value for keyword in keywords if keyword.arg == "frozen" if (value := _literal_bool(keyword.value)) is not None
-    ]
-    return values[0] if len(values) == 1 else None
+def _call_frozen_value(
+    keywords: Sequence[ast.keyword],
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool | None:
+    frozen: bool | None = None
+    for keyword in keywords:
+        match keyword.arg:
+            case "frozen":
+                if (value := _literal_bool(keyword.value)) is None:
+                    return None
+                frozen = value
+            case None:
+                spread = _model_config_frozen(keyword.value, imports, module_configs, seen)
+                if spread is not None:
+                    frozen = spread
+                elif not _is_known_non_frozen_config(keyword.value, imports, module_configs, seen):
+                    frozen = None
+            case _:
+                pass
+    return frozen
+
+
+def _is_known_non_frozen_config(
+    node: ast.expr,
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool:
+    match node:
+        case ast.Name(id=name) if name in module_configs and name not in seen:
+            return _is_known_non_frozen_config(module_configs[name], imports, module_configs, seen | {name})
+        case ast.Call(args=[], keywords=keywords) if _is_config_dict_call(node.func, imports):
+            return all(keyword.arg is not None and keyword.arg != "frozen" for keyword in keywords)
+        case ast.Dict(keys=keys):
+            return all(
+                isinstance(key, ast.Constant) and isinstance(key.value, str) and key.value != "frozen" for key in keys
+            )
+        case _:
+            return False
 
 
 def _literal_bool(node: ast.expr) -> bool | None:
@@ -305,14 +341,28 @@ def _matching_attributes(node: ast.expr, receiver: str, fields: frozenset[str]) 
     return []
 
 
-def _dictionary_frozen_value(node: ast.Dict) -> bool | None:
-    last_spread = max((idx for idx, key in enumerate(node.keys) if key is None), default=-1)
-    values = [
-        value
-        for idx, (key, raw_value) in enumerate(zip(node.keys, node.values, strict=True))
-        if idx > last_spread
-        and isinstance(key, ast.Constant)
-        and key.value == "frozen"
-        and (value := _literal_bool(raw_value)) is not None
-    ]
-    return values[0] if len(values) == 1 else None
+def _dictionary_frozen_value(
+    node: ast.Dict,
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+    seen: frozenset[str],
+) -> bool | None:
+    frozen: bool | None = None
+    explicit_count = 0
+    for key, raw_value in zip(node.keys, node.values, strict=True):
+        match key:
+            case ast.Constant(value="frozen"):
+                if (value := _literal_bool(raw_value)) is None:
+                    return None
+                explicit_count += 1
+                frozen = value
+            case None:
+                explicit_count = 0
+                spread = _model_config_frozen(raw_value, imports, module_configs, seen)
+                if spread is not None:
+                    frozen = spread
+                elif not _is_known_non_frozen_config(raw_value, imports, module_configs, seen):
+                    frozen = None
+            case _:
+                pass
+    return frozen if explicit_count <= 1 else None
