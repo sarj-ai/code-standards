@@ -35,20 +35,20 @@ const BENCHMARK_PATH_RE = /(^|[/\\])(?:benchmarks?|bench)[/\\]/;
 // lazy is intentionally absent because its callback defers construction.
 const FACTORIES: ReadonlySet<string> = new Set([
   "array", "base64", "base64url", "bigint", "boolean", "catch", "cidrv4",
-  "cidrv6", "codec", "cuid", "cuid2", "custom", "date", "datetime", "duration",
+  "cidrv6", "codec", "cuid", "cuid2", "custom", "date", "datetime", "default", "duration",
   "e164", "email", "emoji", "enum", "file", "float32", "float64",
   "function", "guid", "hash", "hex", "hostname", "httpUrl", "instanceof",
   "int", "int32", "int64", "ipv4", "ipv6",
-  "json", "jwt", "ksuid", "literal", "map", "nan", "nanoid", "nativeEnum",
+  "json", "jwt", "ksuid", "literal", "looseRecord", "mac", "map", "nan", "nanoid", "nativeEnum",
   "never", "nonoptional", "null", "nullable", "nullish", "number", "optional",
-  "partialRecord", "prefault", "preprocess", "promise", "readonly", "set",
-  "string", "stringbool", "symbol", "templateLiteral",
+  "partialRecord", "pipe", "prefault", "preprocess", "promise", "readonly", "set",
+  "string", "stringFormat", "stringbool", "symbol", "templateLiteral",
   "time", "uint32", "uint64", "ulid", "undefined", "url", "uuid", "uuidv4",
   "uuidv6", "uuidv7", "void", "xid",
 ]);
 const COMPOSITE_FACTORIES: ReadonlySet<string> = new Set([
   "discriminatedUnion", "intersection", "looseObject", "object", "record",
-  "strictObject", "tuple", "union",
+  "strictObject", "tuple", "union", "xor",
 ]);
 const SCHEMA_FACTORIES: ReadonlySet<string> = new Set([...FACTORIES, ...COMPOSITE_FACTORIES]);
 const FACTORY_NAMESPACES: ReadonlySet<string> = new Set(["coerce", "iso"]);

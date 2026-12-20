@@ -117,6 +117,11 @@ RULE_TESTER.run("prefer-module-level-refined-schema", rule, {
       errors: [ERROR, ERROR, ERROR, ERROR],
     },
     {
+      name: "reports Zod v4 mac, looseRecord, and stringFormat factories",
+      code: `${ZOD_IMPORT} export function parseMac(v: unknown) { return z.mac().parse(v); } export function parseLoose(v: unknown) { return z.looseRecord(z.string(), z.number()).parse(v); } export function parseFmt(v: unknown) { return z.stringFormat("slug", /^[a-z]+$/).parse(v); }`,
+      errors: [ERROR, ERROR, ERROR],
+    },
+    {
       name: "reports aliased Zod imports",
       code: `import { z as schema } from "zod/v4"; export function parse(v: unknown) { return schema.boolean().parse(v); }`,
       errors: [ERROR],
