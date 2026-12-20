@@ -4,7 +4,7 @@
  *
  * A Blob URL keeps its Blob alive until `URL.revokeObjectURL` runs. When the URL lives in `useState`, replacing the
  * state, clearing it or unmounting the component drops the only reference without releasing the Blob. An effect
- * keyed on the state whose cleanup revokes it covers every one of those paths.
+ * keyed on the state whose cleanup revokes it covers committed values, but cannot own an allocation that never commits.
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
@@ -34,8 +34,10 @@ export default defineRule({
     },
     schema: [],
     messages: {
+      uncommittedObjectUrl:
+        "This Blob URL is allocated after an await and passed to the `{{state}}` setter. The update can be discarded before its keyed effect runs. Store the Blob and allocate the URL in an effect that revokes the exact URL it creates.",
       noUnreleasedObjectUrlState:
-        "This Blob URL is stored in `{{state}}`, but no effect keyed on `{{state}}` revokes it, so replacing the state or unmounting keeps the Blob alive. Store the Blob and create the URL in an effect that revokes it, or revoke it in a cleanup keyed on `{{state}}`.",
+        "This Blob URL is stored in `{{state}}`, but no effect keyed on `{{state}}` revokes it, so replacing the state or unmounting keeps the Blob alive. Store the Blob and create the URL in an effect that revokes it.",
     },
   },
   createOnce(context) {
@@ -50,12 +52,39 @@ export default defineRule({
         const source = context.sourceCode;
         if (node.type !== "CallExpression" || !isUrlCall(source, node, "createObjectURL")) return;
         const stored = storedUrl(source, node);
-        if (stored === null || releasedByEffect(source, stored)) return;
-        context.report({ node, messageId: "noUnreleasedObjectUrlState", data: { state: stored.state.name } });
+        if (stored === null) return;
+        if (!releasedByEffect(source, stored)) {
+          context.report({ node, messageId: "noUnreleasedObjectUrlState", data: { state: stored.state.name } });
+        } else if (stored.property === null && inlinePublicationAfterAwait(node)) {
+          context.report({ node, messageId: "uncommittedObjectUrl", data: { state: stored.state.name } });
+        }
       },
     };
   },
 });
+
+/** Direct setter expression statement after a definitely awaited sibling in the same block. */
+function inlinePublicationAfterAwait(allocation: ESTree.CallExpression): boolean {
+  const argument = outerExpression(allocation);
+  const setter = parentOf(argument);
+  if (setter?.type !== "CallExpression" || setter.arguments[0] !== argument) return false;
+  const statement = parentOf(outerExpression(setter));
+  if (statement?.type !== "ExpressionStatement") return false;
+  const block = parentOf(statement);
+  if (block?.type !== "BlockStatement") return false;
+  const position = block.body.indexOf(statement);
+  return block.body.slice(0, position).some((previous) => {
+    if (previous.type === "ExpressionStatement") return definitelyAwaits(previous.expression);
+    return previous.type === "VariableDeclaration" && previous.declarations.some((declaration) =>
+      declaration.init !== null && definitelyAwaits(declaration.init));
+  });
+}
+
+function definitelyAwaits(expression: Node): boolean {
+  const value = unwrapExpression(expression);
+  if (value.type === "AwaitExpression") return true;
+  return value.type === "ConditionalExpression" && definitelyAwaits(value.consequent) && definitelyAwaits(value.alternate);
+}
 
 /** A one-argument `URL.<method>(...)` or `window/globalThis/self.URL.<method>(...)` call on the unshadowed global `URL`. */
 function isUrlCall(source: SourceCode, node: ESTree.CallExpression, method: string): boolean {

@@ -19,6 +19,42 @@ ${body}
 ruleTester().run("no-unreleased-object-url-state", rule, {
   valid: [
     {
+      name: "a nested callback's await does not establish an asynchronous continuation",
+      filename,
+      code: component(`  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const show = async () => {
+    const later = async () => await record();
+    setUrl(URL.createObjectURL(blob));
+  };`),
+    },
+    {
+      name: "explicit synchronous publication in a nested callback",
+      filename,
+      code: component(`  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const show = async () => {
+    const next = await record();
+    flushSync(() => setUrl(URL.createObjectURL(next)));
+  };`, `import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";`),
+    },
+    {
+      name: "a URL owned independently of React state after an await",
+      filename,
+      code: component(`  const [url, setUrl] = useState<string | null>(null);
+  const owner = useRef<string | null>(null);
+  useEffect(() => () => { if (owner.current) URL.revokeObjectURL(owner.current); }, []);
+  const show = async () => {
+    const next = await record();
+    const allocated = URL.createObjectURL(next);
+    if (owner.current) URL.revokeObjectURL(owner.current);
+    owner.current = allocated;
+    setUrl(allocated);
+    return () => URL.revokeObjectURL(allocated);
+  };`, `import { useEffect, useState, useRef } from "react";`),
+    },
+    {
       name: "a cleanup keyed on the URL state revokes it",
       filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
@@ -52,7 +88,7 @@ ruleTester().run("no-unreleased-object-url-state", rule, {
       filename,
       code: component(`  const URL = { createObjectURL: (value: Blob) => String(value.size) };
   const [url, setUrl] = useState<string | null>(null);
-  const show = () => setUrl(URL.createObjectURL(blob));`),
+  const show = async () => { await record(); setUrl(URL.createObjectURL(blob)); };`),
     },
     {
       name: "a setter that is not from useState",
@@ -89,6 +125,36 @@ ruleTester().run("no-unreleased-object-url-state", rule, {
     },
   ],
   invalid: [
+    {
+      name: "renamed setter and namespace cleanup after an await expression",
+      filename,
+      code: component(`  const [url, publish] = state<string | null>(null);
+  React.useLayoutEffect(() => () => { if (url) globalThis.URL.revokeObjectURL(url); }, [url]);
+  async function show() {
+    await prepare();
+    publish(window.URL.createObjectURL(blob));
+  }`, `import * as React from "react";
+import { useState as state } from "react";`),
+      errors: [{ messageId: "uncommittedObjectUrl" as const, data: { state: "url" } }],
+    },
+    {
+      name: "an awaited result stored before commit escapes a state-keyed cleanup",
+      filename,
+      code: component(`  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => () => {
+    if (url) URL.revokeObjectURL(url);
+  }, [url]);
+  async function show(live: boolean) {
+    try {
+      const next = live ? await record() : await read();
+      if (!next) return;
+      setUrl(URL.createObjectURL(next));
+    } catch {
+      setUrl(null);
+    }
+  }`),
+      errors: [{ messageId: "uncommittedObjectUrl" as const, data: { state: "url" } }],
+    },
     {
       name: "the URL is stored with the take and revoked only after a save",
       filename,

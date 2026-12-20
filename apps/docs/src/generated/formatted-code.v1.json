@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "73ccf61a09bcd546a1b386870e0a0f20796f5f62a45c7b8210babb74fd0f186e",
+  "catalogSha256": "4b834455dc89c9c4c75639563c4560e4f0dca0576455da94a4a127cb8d9023b2",
   "cliSha256": "413e6fe41e89a0d307db1adc00bd6f16f11ed9e24af639fd35433206f55296c3",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -12865,15 +12865,15 @@
           "files": [
             {
               "path": "take-preview.tsx",
-              "source": "import { useState } from \"react\";\n\nexport function TakePreview({\n  record,\n  save,\n}: {\n  record: () => Promise<Blob>;\n  save: (take: Blob) => Promise<void>;\n}) {\n  const [take, setTake] = useState<{ blob: Blob; url: string } | null>(null);\n  async function stop() {\n    const blob = await record();\n    setTake({ blob, url: URL.createObjectURL(blob) });\n  }\n  async function submit() {\n    if (take === null) return;\n    await save(take.blob);\n    URL.revokeObjectURL(take.url);\n  }\n  return (\n    <>\n      <button onClick={stop}>Record</button>\n      {take ? <audio controls src={take.url} /> : null}\n      <button onClick={submit}>Save</button>\n    </>\n  );\n}\n"
+              "source": "import { useEffect, useState } from \"react\";\n\nexport function TakePreview({ record }: { record: () => Promise<Blob> }) {\n  const [url, setUrl] = useState<string | null>(null);\n  useEffect(\n    () => () => {\n      if (url) URL.revokeObjectURL(url);\n    },\n    [url],\n  );\n  async function show() {\n    const blob = await record();\n    setUrl(URL.createObjectURL(blob));\n  }\n  return <button onClick={show}>Record</button>;\n}\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "take-preview.tsx",
-          "id": "rejects-url-in-state",
+          "id": "rejects-uncommitted-url",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Store the URL in state and revoke it only after a save"
+          "title": "An asynchronous allocation can escape state-keyed cleanup"
         }
       ],
       "optionsSchemaSource": null
