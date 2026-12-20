@@ -273,3 +273,19 @@ def test_resolves_sibling_script_imports(tmp_path: Path, argument: str, expected
         "scripts/bundle/overlay.py": f"from render import read_sources\n\n\nread_sources({argument})\n",
     }
     assert _analyze(tmp_path, files) == expected
+
+
+def test_resolves_posonly_init_parameter_and_final_method(tmp_path: Path) -> None:
+    source = (
+        "from typing import final\n"
+        + _KINDS
+        + "\n\nclass Speaker:\n"
+        + "    def __init__(self, kind: ReportKind, /) -> None:\n"
+        + "        self.kind = kind\n\n"
+        + "    def announce(self) -> None:\n"
+        + "        self._send(self.kind.value)\n\n"
+        + "    @final\n"
+        + "    def _send(self, kind: str) -> None:\n"
+        + "        print(kind)\n"
+    )
+    assert _analyze(tmp_path, {"app/speaker.py": source}) == ["speaker.py:33"]
