@@ -30,6 +30,7 @@ ruleTester({ lang: "tsx" }).run("prefer-effect-event-over-latest-ref", rule, {
     { name: "namespace import", code: "import * as React from 'react';\nfunction F({ v }) { const r = React.useRef(v); React.useEffect(() => { r.current = v; }); React.useEffect(() => tick(() => r.current), []); }", errors: preferred },
     { name: "concise arrow void assignment", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => void (r.current = v), [v]); useEffect(() => tick(() => r.current), []); }`, errors: preferred },
     { name: "concise arrow direct assignment", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => (r.current = v), [v]); useEffect(() => tick(() => r.current), []); }`, errors: preferred },
+    { name: "computed current access", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => { r["current"] = v; }, [v]); useEffect(() => tick(() => r["current"]), []); }`, errors: preferred },
   ],
 });
 

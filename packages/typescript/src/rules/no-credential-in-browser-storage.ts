@@ -10,7 +10,7 @@ import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { isAuthSecretName, tokenize } from "../utils/secret-names.js";
-import { findVariable, scopedStaticString } from "../utils/static-string.js";
+import { findVariable, scopedStaticString, staticPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-credential-in-browser-storage";
 const STORAGE_NAMES: ReadonlySet<string> = new Set(["localStorage", "sessionStorage"]);
@@ -47,9 +47,7 @@ export default defineRule({
         const callee = unwrapExpression(node.callee);
         if (
           callee.type !== "MemberExpression" ||
-          callee.computed ||
-          callee.property.type !== "Identifier" ||
-          callee.property.name !== "setItem" ||
+          staticPropertyName(callee, sourceCode) !== "setItem" ||
           !isStorage(sourceCode, callee.object)
         ) {
           return;
@@ -67,9 +65,7 @@ export default defineRule({
           return;
         }
         if (
-          !target.computed &&
-          target.property.type === "Identifier" &&
-          target.property.name === "cookie" &&
+          staticPropertyName(target, sourceCode) === "cookie" &&
           globalMemberName(sourceCode, target.object) === "document"
         ) {
           if (node.operator === "=" && clearsCookie(node.right, sourceCode)) return;
@@ -88,17 +84,12 @@ function isStorage(sourceCode: SourceCode, node: Node): boolean {
 function globalMemberName(sourceCode: SourceCode, node: Node): string | null {
   const value = unwrapExpression(node);
   if (value.type === "Identifier") return isUnshadowed(sourceCode, value) ? value.name : null;
-  if (
-    value.type === "MemberExpression" &&
-    !value.computed &&
-    value.object.type === "Identifier" &&
-    GLOBAL_OBJECTS.has(value.object.name) &&
-    value.property.type === "Identifier" &&
-    isUnshadowed(sourceCode, value.object)
-  ) {
-    return value.property.name;
+  if (value.type !== "MemberExpression") return null;
+  const object = unwrapExpression(value.object);
+  if (object.type !== "Identifier" || !GLOBAL_OBJECTS.has(object.name) || !isUnshadowed(sourceCode, object)) {
+    return null;
   }
-  return null;
+  return staticPropertyName(value, sourceCode);
 }
 
 function isUnshadowed(sourceCode: SourceCode, node: Node & { name: string }): boolean {
