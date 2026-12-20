@@ -100,7 +100,7 @@ export default defineRule({
 
     function reportReads(param: Node | null, body: Node): void {
       if (param?.type === "ObjectPattern") {
-        const destructured = param.properties.find((property) => property.type === "Property" && getPropertyName(property) === "message" && !property.computed);
+        const destructured = param.properties.find((property) => property.type === "Property" && getPropertyName(property) === "message");
         if (destructured !== undefined) context.report({ node: destructured, messageId: "noServerActionErrorInspection", data: { read: "{ message }" } });
         return;
       }
@@ -143,7 +143,8 @@ export default defineRule({
       if (isActionCall(value)) return true;
       if (value.type !== "CallExpression") return false;
       const callee = unwrapExpression(value.callee);
-      return callee.type === "MemberExpression" && getPropertyName(callee) === "then" && isActionPromise(callee.object);
+      const method = callee.type === "MemberExpression" ? getPropertyName(callee) : null;
+      return (method === "then" || method === "finally") && isActionPromise((callee as ESTree.MemberExpression).object);
     }
   },
 });
@@ -160,7 +161,7 @@ function errorRead(identifier: Node): { readonly node: Node; readonly label: str
   }
   if (parent?.type === "VariableDeclarator" && parent.init === subject && parent.id.type === "ObjectPattern") {
     const destructured = parent.id.properties.find(
-      (property) => property.type === "Property" && getPropertyName(property) === "message" && !property.computed,
+      (property) => property.type === "Property" && getPropertyName(property) === "message",
     );
     if (destructured !== undefined) return { node: destructured, label: "{ message }" };
   }

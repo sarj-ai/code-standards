@@ -3,9 +3,10 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
-import { forEachAstChild, type VisitorKeys } from "../utils/ast.js";
+import { forEachAstChild, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { getPropertyName } from "../utils/static-string.js";
 
 const NAME = "prefer-readonly-component-props";
 const DESCRIPTION = "Require readonly properties on exported React component prop contracts.";
@@ -13,7 +14,14 @@ const PROPS_NAME_PATTERN = /^(?:[A-Z][A-Za-z0-9]*)?Props$/u;
 const PASCAL_CASE_PATTERN = /^[A-Z][A-Za-z0-9]*$/u;
 const NON_TS_JS_EXT = /\.[cm]?jsx?$/i;
 const NON_JSX_TS_EXT = /\.[cm]?ts$/i;
-const FC_TYPE_NAMES: ReadonlySet<string> = new Set(["FC", "FunctionComponent"]);
+const FC_TYPE_NAMES: ReadonlySet<string> = new Set([
+  "FC",
+  "FunctionComponent",
+  "VFC",
+  "VoidFunctionComponent",
+  "SFC",
+  "StatelessComponent",
+]);
 
 type PropsDeclaration = ESTree.TSInterfaceDeclaration | ESTree.TSTypeAliasDeclaration;
 type ComponentFunction = ESTree.Function | ESTree.ArrowFunctionExpression;
@@ -95,7 +103,10 @@ export default defineRule({
       if (
         declaration.type === "ArrowFunctionExpression" ||
         declaration.type === "FunctionExpression" ||
-        declaration.type === "CallExpression"
+        declaration.type === "CallExpression" ||
+        declaration.type === "TSAsExpression" ||
+        declaration.type === "TSSatisfiesExpression" ||
+        declaration.type === "TSNonNullExpression"
       ) {
         const unwrapped = unwrapComponentInit(declaration);
         if (unwrapped !== null) {
@@ -262,9 +273,10 @@ function fcPropsType(id: ESTree.BindingIdentifier): ESTree.TSType | undefined {
 }
 
 function unwrapComponentInit(init: ESTree.Expression | null): UnwrappedComponent | null {
-  let current = init;
+  let current: Node | null = init;
   let forwardRefPropsType: ESTree.TSType | undefined;
   while (current !== null) {
+    current = unwrapExpression(current);
     if (current.type === "ArrowFunctionExpression" || current.type === "FunctionExpression") {
       return { fn: current, forwardRefPropsType };
     }
@@ -281,18 +293,17 @@ function unwrapComponentInit(init: ESTree.Expression | null): UnwrappedComponent
   return null;
 }
 
-function callWrapperKind(callee: ESTree.Expression): "memo" | "forwardRef" | null {
-  if (callee.type === "Identifier") {
-    return callee.name === "memo" || callee.name === "forwardRef" ? callee.name : null;
+function callWrapperKind(callee: Node): "memo" | "forwardRef" | null {
+  const target = unwrapExpression(callee);
+  if (target.type === "Identifier") {
+    return target.name === "memo" || target.name === "forwardRef" ? target.name : null;
   }
-  if (
-    callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.object.type === "Identifier" &&
-    callee.object.name === "React" &&
-    callee.property.type === "Identifier"
-  ) {
-    return callee.property.name === "memo" || callee.property.name === "forwardRef" ? callee.property.name : null;
+  if (target.type === "MemberExpression") {
+    const object = unwrapExpression(target.object);
+    const property = getPropertyName(target);
+    if (object.type === "Identifier" && object.name === "React" && (property === "memo" || property === "forwardRef")) {
+      return property;
+    }
   }
   return null;
 }

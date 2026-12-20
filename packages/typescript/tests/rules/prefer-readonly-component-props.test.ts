@@ -263,6 +263,29 @@ ruleTester().run("prefer-readonly-component-props", rule, {
       output: "export function Names({ items }: { readonly items: string[] }) { return items.map((x) => <span key={x}>{x}</span>); }",
       errors: [{ messageId: "mutableComponentProp", data: { name: "items" } }],
     },
+    {
+      name: "reports and autofixes computed React['memo'] / React['forwardRef'], assertion-wrapped defaults, and VFC/SFC",
+      filename: "src/computed-and-wrapped.tsx",
+      code: [
+        "interface BannerProps { text: string; }",
+        "interface LegacyProps { label: string; }",
+        'export const Banner = React["memo"](function Banner({ text }: BannerProps) { return <div>{text}</div>; });',
+        "export const Legacy: React.VFC<LegacyProps> = ({ label }) => <span>{label}</span>;",
+        "export default (({ count }: { count: number }) => <b>{count}</b>) satisfies React.ComponentType<{ count: number }>;",
+      ].join("\n"),
+      output: [
+        "interface BannerProps { readonly text: string; }",
+        "interface LegacyProps { readonly label: string; }",
+        'export const Banner = React["memo"](function Banner({ text }: BannerProps) { return <div>{text}</div>; });',
+        "export const Legacy: React.VFC<LegacyProps> = ({ label }) => <span>{label}</span>;",
+        "export default (({ count }: { readonly count: number }) => <b>{count}</b>) satisfies React.ComponentType<{ count: number }>;",
+      ].join("\n"),
+      errors: [
+        { messageId: "mutableComponentProp", data: { name: "text" } },
+        { messageId: "mutableComponentProp", data: { name: "label" } },
+        { messageId: "mutableComponentProp", data: { name: "count" } },
+      ],
+    },
   ],
 });
 
