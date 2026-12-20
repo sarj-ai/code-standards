@@ -842,3 +842,29 @@ def test_project_analysis_fixes_non_subclassed_public_class_and_skips_subclassed
     assert "class Leaf:\n    def count(self, items: Sequence[str]) -> int:" in apply_fixes(
         base_source, findings[1].fixes
     )
+
+
+def test_union_none_annotated_slot_yield_from_and_reversed_none_guard(tmp_path: Path) -> None:
+    body = """\
+from collections.abc import Iterator, Sequence
+from typing import Annotated, Union
+
+
+def helper(items: Annotated[Union[Sequence[str], None], "meta"]) -> int:
+    return len(items) if items is not None else 0
+
+
+def forwarder(items: Union[list[str], None]) -> int:
+    return helper(items)
+
+
+def stream(items: list[str]) -> Iterator[str]:
+    yield from items
+
+
+def guarded_lookup(key: str | None, table: dict[str, int]) -> int:
+    if None is not key and key in table:
+        return table[key]
+    return 0
+"""
+    assert _check(tmp_path, body) == [9, 13, 17]

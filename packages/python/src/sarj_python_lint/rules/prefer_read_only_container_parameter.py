@@ -20,6 +20,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._pydantic_strictness import single_non_none
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 from sarj_python_lint.rules.no_erased_enum_argument import (
     _ArgumentResolver,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party call slot resolver.
@@ -134,6 +135,8 @@ _SIGNATURE_KEEPING_DECORATORS: Final = frozenset(
 )
 _PROTOCOLS: Final = frozenset({"typing.Protocol", "typing_extensions.Protocol"})
 _OPTIONAL: Final = frozenset({"typing.Optional", "typing_extensions.Optional"})
+_UNION: Final = frozenset({"typing.Union", "typing_extensions.Union"})
+_ANNOTATED: Final = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
 _FINAL_DECORATORS: Final = frozenset({"typing.final", "typing_extensions.final"})
 _ABC_MODULES: Final = frozenset({"collections.abc", "typing"})
 _BUILTIN_CONTAINERS: Final = frozenset({"list", "dict", "set"})
@@ -646,22 +649,37 @@ def _read_only_slot(slot: _Slot, kind: _ReadOnlyType) -> bool:
     declaration = slot.declaration
     if not isinstance(declaration, ast.FunctionDef | ast.AsyncFunctionDef) or declaration.decorator_list:
         return False
-    annotation = slot.annotation
-    match annotation:
-        case (
-            ast.BinOp(op=ast.BitOr(), left=member, right=ast.Constant(value=None))
-            | ast.BinOp(op=ast.BitOr(), left=ast.Constant(value=None), right=member)
-        ):
-            annotation = member
-        case _:
-            pass
+    annotation = _unwrap_slot_annotation(slot.annotation, slot.facts, slot.annotation)
+    if annotation is None:
+        return False
     head = annotation.value if isinstance(annotation, ast.Subscript) else annotation
-    qualified = slot.facts.qualified(head, slot.annotation)
-    if qualified in _OPTIONAL and isinstance(annotation, ast.Subscript):
-        inner = annotation.slice
-        head = inner.value if isinstance(inner, ast.Subscript) else inner
-        qualified = slot.facts.qualified(head, slot.annotation)
-    return qualified in _READ_ONLY_SLOTS[kind]
+    return slot.facts.qualified(head, slot.annotation) in _READ_ONLY_SLOTS[kind]
+
+
+def _unwrap_slot_annotation(annotation: ast.expr, facts: AnnotationOrigins, at: ast.expr) -> ast.expr | None:
+    current = annotation
+    for _ in range(_MAX_REFERENCE):
+        match current:
+            case (
+                ast.BinOp(op=ast.BitOr(), left=member, right=ast.Constant(value=None))
+                | ast.BinOp(op=ast.BitOr(), left=ast.Constant(value=None), right=member)
+            ):
+                current = member
+            case ast.Subscript(value=head, slice=inner):
+                qualified = facts.qualified(head, at)
+                if qualified in _OPTIONAL:
+                    current = inner
+                elif qualified in _ANNOTATED:
+                    current = inner.elts[0] if isinstance(inner, ast.Tuple) and inner.elts else inner
+                elif qualified in _UNION:
+                    if (single := single_non_none(inner)) is None:
+                        return None
+                    current = single
+                else:
+                    return current
+            case _:
+                return current
+    return current
 
 
 def _set_annotation(annotation: ast.expr, facts: AnnotationOrigins) -> bool:
@@ -685,6 +703,7 @@ def _none_check(value: ast.expr, reference: ast.expr) -> bool:
         case (
             ast.UnaryOp(op=ast.Not(), operand=checked)
             | ast.Compare(left=checked, ops=[ast.Is() | ast.IsNot()], comparators=[ast.Constant(value=None)])
+            | ast.Compare(left=ast.Constant(value=None), ops=[ast.Is() | ast.IsNot()], comparators=[checked])
         ):
             pass
         case ast.Call(func=ast.Name(id="isinstance"), args=[checked, _]):
@@ -766,6 +785,9 @@ def _container_annotation(annotation: ast.expr, names: RuntimeNames) -> _Contain
             return _container_annotation(left, names)
         case ast.Subscript(value=head, slice=inner) if names.qualified(head) in _OPTIONAL:
             return _container_annotation(inner, names)
+        case ast.Subscript(value=head, slice=inner) if names.qualified(head) in _UNION:
+            single = single_non_none(inner)
+            return None if single is None else _container_annotation(single, names)
         case ast.Subscript(value=head):
             qualified = names.qualified(head)
             kind = None if qualified is None else _READ_ONLY_TYPE.get(qualified)
@@ -812,9 +834,12 @@ def _read(node: ast.expr, kind: _ReadOnlyType, reader: _Reader) -> bool:
             return _read_method(parent, kind, reader.parents)
         case ast.Subscript(value=value, slice=index, ctx=ast.Load()) if value is node:
             return not isinstance(index, ast.Slice) or _read(parent, kind, reader)
-        case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable) if (
-            iterable is node
-        ):
+        case (
+            ast.For(iter=iterable)
+            | ast.AsyncFor(iter=iterable)
+            | ast.comprehension(iter=iterable)
+            | ast.YieldFrom(value=iterable)
+        ) if iterable is node:
             return True
         case ast.Compare():
             return _membership_or_identity(node, parent) and not reader.narrows_nullable(parent, node)

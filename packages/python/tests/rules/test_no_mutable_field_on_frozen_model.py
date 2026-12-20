@@ -998,3 +998,26 @@ class Snapshot:
 )
 def test_skips_immutable_or_normalized_read_only_defaults(source: str) -> None:
     assert _check(source) == []
+
+
+def test_flags_mutable_field_with_dict_union_model_config() -> None:
+    source = """\
+from pydantic import BaseModel, ConfigDict
+
+_BASE = ConfigDict(extra="forbid")
+_FROZEN_BASE = ConfigDict(frozen=True)
+
+
+class FrozenViaUnion(BaseModel):
+    model_config = _BASE | {"frozen": True}
+    items: list[str]
+
+
+class MutableOverrideViaUnion(BaseModel):
+    model_config = _FROZEN_BASE | {"frozen": False}
+    items: list[str]
+"""
+    findings = _check(source)
+    assert [(finding.line, finding.code, finding.severity) for finding in findings] == [
+        (9, "SARJ728", Severity.ERROR),
+    ]
