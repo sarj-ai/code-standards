@@ -21,3 +21,95 @@ ruleTester().run("require-typed-mock-fn", rule, {
     { name: "hoisted mock property", filename: FILE, code: VITEST + "const { save } = vi.hoisted(() => ({ save: vi.fn() }));", errors: ERRORS },
   ],
 });
+
+const SUGGESTION = (output: string) => [{ messageId: "mockSignature", suggestions: [{ messageId: "typeFromModule", output: VITEST + output }] }];
+
+ruleTester().run("require-typed-mock-fn suggestions", rule, {
+  valid: [],
+  invalid: [
+    {
+      name: "factory property",
+      filename: FILE,
+      code: VITEST + "vi.mock('./http', () => ({ get: vi.fn() }));",
+      errors: SUGGESTION("vi.mock('./http', () => ({ get: vi.fn<typeof import(\"./http\").get>() }));"),
+    },
+    {
+      name: "configured factory property in a block factory",
+      filename: FILE,
+      code: VITEST + "vi.mock('./http', async () => { return { get: vi.fn().mockResolvedValue(1) }; });",
+      errors: SUGGESTION("vi.mock('./http', async () => { return { get: vi.fn<typeof import(\"./http\").get>().mockResolvedValue(1) }; });"),
+    },
+    {
+      name: "stored mock wired into a factory",
+      filename: FILE,
+      code: VITEST + "const get = vi.fn(); vi.mock('./http', () => ({ fetchUser: get }));",
+      errors: SUGGESTION("const get = vi.fn<typeof import(\"./http\").fetchUser>(); vi.mock('./http', () => ({ fetchUser: get }));"),
+    },
+    {
+      name: "destructured hoisted mock",
+      filename: FILE,
+      code: VITEST + "const { get } = vi.hoisted(() => ({ get: vi.fn() })); vi.mock('./http', () => ({ get }));",
+      errors: SUGGESTION("const { get } = vi.hoisted(() => ({ get: vi.fn<typeof import(\"./http\").get>() })); vi.mock('./http', () => ({ get }));"),
+    },
+    {
+      name: "hoisted mock object member",
+      filename: FILE,
+      code: VITEST + "const mocks = vi.hoisted(() => { return { get: vi.fn() }; }); vi.mock('./http', () => ({ load: mocks.get }));",
+      errors: SUGGESTION("const mocks = vi.hoisted(() => { return { get: vi.fn<typeof import(\"./http\").load>() }; }); vi.mock('./http', () => ({ load: mocks.get }));"),
+    },
+    {
+      name: "nested factory member",
+      filename: FILE,
+      code: VITEST + "vi.mock('./services', () => ({ Services: { forRequest: vi.fn() } }));",
+      errors: SUGGESTION("vi.mock('./services', () => ({ Services: { forRequest: vi.fn<typeof import(\"./services\").Services.forRequest>() } }));"),
+    },
+    {
+      name: "member of a returned object",
+      filename: FILE,
+      code: VITEST + "const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() })); vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));",
+      errors: SUGGESTION("const { refresh } = vi.hoisted(() => ({ refresh: vi.fn<ReturnType<typeof import(\"next/navigation\").useRouter>[\"refresh\"]>() })); vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));"),
+    },
+    {
+      name: "member of a resolved object",
+      filename: FILE,
+      code: VITEST + "const list = vi.fn(); vi.mock('./services', () => ({ Services: { forRequest: () => Promise.resolve({ organization: { list } }) } }));",
+      errors: SUGGESTION("const list = vi.fn<Awaited<ReturnType<typeof import(\"./services\").Services.forRequest>>[\"organization\"][\"list\"]>(); vi.mock('./services', () => ({ Services: { forRequest: () => Promise.resolve({ organization: { list } }) } }));"),
+    },
+    {
+      name: "async factory member",
+      filename: FILE,
+      code: VITEST + "const { run } = vi.hoisted(() => ({ run: vi.fn() })); vi.mock('./jobs', () => ({ start: async () => ({ run }) }));",
+      errors: SUGGESTION("const { run } = vi.hoisted(() => ({ run: vi.fn<Awaited<ReturnType<typeof import(\"./jobs\").start>>[\"run\"]>() })); vi.mock('./jobs', () => ({ start: async () => ({ run }) }));"),
+    },
+    {
+      name: "renamed hoisted binding",
+      filename: FILE,
+      code: VITEST + "const { get: load } = vi.hoisted(() => ({ get: vi.fn() })); vi.mock('./http', () => ({ fetch: load }));",
+      errors: SUGGESTION("const { get: load } = vi.hoisted(() => ({ get: vi.fn<typeof import(\"./http\").fetch>() })); vi.mock('./http', () => ({ fetch: load }));"),
+    },
+    {
+      name: "configured stored mock",
+      filename: FILE,
+      code: VITEST + "const get = vi.fn().mockReturnValue(1); vi.mock('./http', () => ({ get }));",
+      errors: SUGGESTION("const get = vi.fn<typeof import(\"./http\").get>().mockReturnValue(1); vi.mock('./http', () => ({ get }));"),
+    },
+    {
+      name: "no suggestion for a nested binding that shadows a factory reference",
+      filename: FILE,
+      code: VITEST + "vi.mock('./http', () => ({ get })); it('x', () => { const get = vi.fn(); });",
+      errors: [{ messageId: "mockSignature", suggestions: [] }],
+    },
+    {
+      name: "no suggestion when a mock replaces two members",
+      filename: FILE,
+      code: VITEST + "const get = vi.fn(); vi.mock('./a', () => ({ get })); vi.mock('./b', () => ({ get }));",
+      errors: [{ messageId: "mockSignature", suggestions: [] }],
+    },
+    {
+      name: "no suggestion without a module factory",
+      filename: FILE,
+      code: VITEST + "const save = vi.fn();",
+      errors: [{ messageId: "mockSignature", suggestions: [] }],
+    },
+  ],
+});
