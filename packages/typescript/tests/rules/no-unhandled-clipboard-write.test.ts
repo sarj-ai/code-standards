@@ -29,6 +29,7 @@ ruleTester({ lang: "tsx" }).run("no-unhandled-clipboard-write", rule, withDefaul
     `<button onClick={() => { const later = async () => ${WRITE}; useLater(later); }}>Copy</button>`,
     `const copy = async () => ${WRITE}; <button onClick={copy}>Copy</button>`,
     `function example(navigator: Navigator) { return ${BUTTON}; }`,
+    `function example(window: Window) { return <button onClick={async () => window.navigator.clipboard.writeText("example")}>Copy</button>; }`,
     `declare function offerManualCopy(): void;
     function Action({ onClick }: { onClick: () => Promise<void> }) {
       return <button onClick={async () => {
@@ -87,6 +88,14 @@ ruleTester({ lang: "tsx" }).run("no-unhandled-clipboard-write", rule, withDefaul
     {
       code: `import { Button as Action } from "@design/actions"; <Action onClick={async () => ${WRITE}}>Copy</Action>`,
       options: OPTIONS,
+      errors: [ERROR],
+    },
+    {
+      code: `<button onClick={async () => window.navigator.clipboard.writeText("example")}>Copy</button>`,
+      errors: [ERROR],
+    },
+    {
+      code: `<button onClick={async () => globalThis.navigator.clipboard.writeText("example")}>Copy</button>`,
       errors: [ERROR],
     },
   ],

@@ -12,7 +12,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isImportedCall } from "./_import-binding.js";
 
 const NAME = "prefer-effect-event-over-latest-ref";
@@ -51,7 +51,7 @@ function assignedCurrentTarget(node: Node): ESTree.IdentifierReference | null {
 }
 
 function currentMember(node: Node): ESTree.IdentifierReference | null {
-  if (node.type !== "MemberExpression" || node.computed || node.property.type !== "Identifier" || node.property.name !== "current" || node.object.type !== "Identifier") return null;
+  if (node.type !== "MemberExpression" || getPropertyName(node) !== "current" || node.object.type !== "Identifier") return null;
   return node.object;
 }
 
@@ -120,7 +120,7 @@ export default defineRule({
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
-        return !(isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) && context.sourceCode.text.includes(".current");
+        return !(isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) && context.sourceCode.text.includes("current");
       },
       CallExpression(node: ESTree.CallExpression) {
         if (!isEffectCall(node)) return;

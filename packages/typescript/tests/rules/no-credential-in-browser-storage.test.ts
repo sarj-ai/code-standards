@@ -69,5 +69,15 @@ ruleTester().run("no-credential-in-browser-storage", rule, {
       code: "export function remember(token: string): void {\n  localStorage.setItem(\"accessToken\", token);\n}\n",
       errors: [{ messageId: "noCredentialInBrowserStorage" }],
     },
+    {
+      name: "computed setItem and storage receiver",
+      code: "window['localStorage']['setItem']('authToken', token);",
+      errors: [{ messageId: "noCredentialInBrowserStorage", data: { key: "authToken" } }],
+    },
+    {
+      name: "computed document and cookie property",
+      code: "window['document']['cookie'] = 'session_token=' + token;",
+      errors: [{ messageId: "noCredentialInBrowserStorage", data: { key: "session_token" } }],
+    },
   ],
 });
