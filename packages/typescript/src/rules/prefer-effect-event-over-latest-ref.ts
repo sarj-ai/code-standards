@@ -22,20 +22,32 @@ const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 
 type Callback = ESTree.ArrowFunctionExpression | ESTree.Function;
 
-/** The `X` of each `X.current = value;` statement, or null when the body does anything else. */
+/** The `X` of each `X.current = value;` statement or concise arrow body, or null when the body does anything else. */
 function mirroredRefs(callback: Callback): ESTree.IdentifierReference[] | null {
   const { body } = callback;
-  if (body?.type !== "BlockStatement" || body.body.length === 0) return null;
+  if (body == null) return null;
+  if (body.type !== "BlockStatement") {
+    const target = assignedCurrentTarget(body);
+    return target === null ? null : [target];
+  }
+  if (body.body.length === 0) return null;
   const refs: ESTree.IdentifierReference[] = [];
   for (const statement of body.body) {
     if (statement.type !== "ExpressionStatement") return null;
-    const expression = unwrapExpression(statement.expression);
-    if (expression.type !== "AssignmentExpression" || expression.operator !== "=") return null;
-    const target = currentMember(expression.left);
+    const target = assignedCurrentTarget(statement.expression);
     if (target === null) return null;
     refs.push(target);
   }
   return refs;
+}
+
+function assignedCurrentTarget(node: Node): ESTree.IdentifierReference | null {
+  let expression = unwrapExpression(node);
+  if (expression.type === "UnaryExpression" && expression.operator === "void") {
+    expression = unwrapExpression(expression.argument);
+  }
+  if (expression.type !== "AssignmentExpression" || expression.operator !== "=") return null;
+  return currentMember(expression.left);
 }
 
 function currentMember(node: Node): ESTree.IdentifierReference | null {
