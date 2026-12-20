@@ -59,6 +59,18 @@ ruleTester().run("prefer-use-over-promise-effect", rule, {
       code: "import { useEffect, useState } from 'react'; export function Filters({ orgs, roles }: { orgs: Promise<string[]>; roles: Promise<string[]> }) { const [ready, setReady] = useState(false); useEffect(() => { void (async () => { await Promise.allSettled([orgs, roles]); setReady(true); })(); }, [orgs, roles]); return <div>{String(ready)}</div>; }",
       errors: [{ messageId: "preferUseOverPromiseEffect" }],
     },
+    {
+      name: "Promise.resolve wrapping streamed Promise prop in useEffect",
+      filename: "src/app/filters.tsx",
+      code: "import { useEffect, useState } from 'react'; export function Filters({ orgs }: { orgs: Promise<string[]> }) { const [list, setList] = useState<string[]>([]); useEffect(() => { void Promise.resolve(orgs).then(setList); }, [orgs]); return <div>{list.length}</div>; }",
+      errors: [{ messageId: "preferUseOverPromiseEffect" }],
+    },
+    {
+      name: "streamed Promise prop resolved into useReducer dispatch in useEffect",
+      filename: "src/app/filters.tsx",
+      code: "import { useEffect, useReducer } from 'react'; export function Filters({ orgs }: { orgs: Promise<string[]> }) { const [state, dispatch] = useReducer(reducer, []); useEffect(() => { void orgs.then((items) => dispatch({ type: 'loaded', items })); }, [orgs]); return <div>{state.length}</div>; }",
+      errors: [{ messageId: "preferUseOverPromiseEffect" }],
+    },
   ],
 });
 

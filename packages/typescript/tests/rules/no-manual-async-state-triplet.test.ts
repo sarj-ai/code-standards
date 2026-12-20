@@ -36,6 +36,12 @@ ruleTester().run("no-manual-async-state-triplet", rule, {
       code: "import { useEffect, useState } from 'react'; export function Runs() { const [runs, setRuns] = useState([]); const [isFetching, setIsFetching] = useState(true); const [loadError, setLoadError] = useState<string | null>(null); useEffect(() => { fetchRuns().then((res) => setRuns(res)).catch((err) => setLoadError(String(err))).finally(() => setIsFetching(false)); }, []); return <div>{isFetching ? '...' : loadError ?? runs.length}</div>; }",
       errors: [{ messageId: "manualAsyncStateTriplet" }],
     },
+    {
+      name: "useEffect delegating to component-scoped async helper function",
+      filename: "src/components/voices.tsx",
+      code: "import { useEffect, useState } from 'react'; export function Voices() { const [items, setItems] = useState([]); const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null); async function load() { setLoading(true); try { setItems(await loadItems()); } catch (e) { setError(String(e)); } finally { setLoading(false); } } useEffect(() => { void load(); }, []); return <div>{loading ? '...' : error ?? items.length}</div>; }",
+      errors: [{ messageId: "manualAsyncStateTriplet" }],
+    },
   ],
 });
 

@@ -51,5 +51,23 @@ RULE_TESTER.run("no-numeric-search-param-coercion", rule, typed({
       errors: [{ messageId: "noNumericSearchParamCoercion", data: { parser: "parseInt" } }],
     },
     { name: "parse-int-page", code: PARSE_INT_PAGE_EXAMPLE, filename: "src/page.ts", errors: [{ messageId: "noNumericSearchParamCoercion" }] },
+    {
+      name: "logical-or fallback inside Number",
+      code: "declare const params: URLSearchParams; const page = Number(params.get('page') || '1');",
+      errors: [{ messageId: "noNumericSearchParamCoercion", data: { parser: "Number" } }],
+    },
+    {
+      name: "unary plus coercion",
+      code: "declare const params: URLSearchParams; const page = +(params.get('page') ?? '1');",
+      errors: [{ messageId: "noNumericSearchParamCoercion", data: { parser: "unary +" } }],
+    },
+    {
+      name: "window.parseInt and globalThis.Number.parseInt",
+      code: "declare const params: URLSearchParams; const a = window.parseInt(params.get('a') ?? '1', 10); const b = globalThis.Number.parseInt(params.get('b') ?? '1', 10);",
+      errors: [
+        { messageId: "noNumericSearchParamCoercion", data: { parser: "window.parseInt" } },
+        { messageId: "noNumericSearchParamCoercion", data: { parser: "globalThis.Number.parseInt" } },
+      ],
+    },
   ],
 }));

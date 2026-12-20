@@ -25,6 +25,13 @@ interface TripletCandidate {
   readonly error: StateSlot[];
   readonly data: StateSlot[];
   readonly effects: ESTree.CallExpression[];
+  readonly helpers: Map<string, Node>;
+}
+
+interface SetterBuckets {
+  readonly loading: ReadonlySet<string>;
+  readonly error: ReadonlySet<string>;
+  readonly data: ReadonlySet<string>;
 }
 
 function inspectFunction(node: FnNode, report: (target: Node) => void): void {
@@ -39,34 +46,56 @@ function inspectFunction(node: FnNode, report: (target: Node) => void): void {
     return;
   }
 
-  const loadingSetters = new Set(candidate.loading.map((slot) => slot.setterName));
-  const errorSetters = new Set(candidate.error.map((slot) => slot.setterName));
-  const dataSetters = new Set(candidate.data.map((slot) => slot.setterName));
+  const buckets: SetterBuckets = {
+    loading: new Set(candidate.loading.map((slot) => slot.setterName)),
+    error: new Set(candidate.error.map((slot) => slot.setterName)),
+    data: new Set(candidate.data.map((slot) => slot.setterName)),
+  };
 
   for (const effect of candidate.effects) {
-    const callback = effect.arguments[0];
-    if (callback === undefined) continue;
-    const fn = unwrapExpression(callback);
-    if (
-      (fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") ||
-      fn.body === null ||
-      !containsAsyncWork(fn.body)
-    ) {
-      continue;
-    }
-    const calledSetters = collectCalledIdentifiers(fn.body);
-    const touchesLoading = hasIntersection(calledSetters, loadingSetters);
-    const touchesError = hasIntersection(calledSetters, errorSetters);
-    const touchesData = hasIntersection(calledSetters, dataSetters);
-    if (touchesData && (touchesLoading || touchesError)) {
+    if (effectDrivesAsyncTriplet(effect, candidate.helpers, buckets)) {
       report(effect);
       return;
     }
   }
 }
 
+function effectDrivesAsyncTriplet(
+  effect: ESTree.CallExpression,
+  helpers: ReadonlyMap<string, Node>,
+  buckets: SetterBuckets,
+): boolean {
+  const callback = effect.arguments[0];
+  if (callback === undefined) return false;
+  const fn = unwrapExpression(callback);
+  if ((fn.type !== "ArrowFunctionExpression" && fn.type !== "FunctionExpression") || fn.body === null) {
+    return false;
+  }
+  const calledInEffect = collectCalledIdentifiers(fn.body);
+  const helperBodies = [...calledInEffect].flatMap((name) => {
+    const body = helpers.get(name);
+    return body === undefined ? [] : [body];
+  });
+  const expandedBodies: Node[] = [fn.body, ...helperBodies];
+  if (!expandedBodies.some(containsAsyncWork)) return false;
+  const calledSetters = new Set(calledInEffect);
+  for (const helperBody of helperBodies) {
+    for (const name of collectCalledIdentifiers(helperBody)) calledSetters.add(name);
+  }
+  return (
+    hasIntersection(calledSetters, buckets.data) &&
+    (hasIntersection(calledSetters, buckets.loading) || hasIntersection(calledSetters, buckets.error))
+  );
+}
+
 function collectCandidate(body: ESTree.BlockStatement): TripletCandidate {
-  const candidate: TripletCandidate = { loading: [], error: [], data: [], effects: [] };
+  const candidate: TripletCandidate = {
+    loading: [],
+    error: [],
+    data: [],
+    effects: [],
+    helpers: new Map(),
+  };
   for (const statement of body.body) {
     recordStatement(statement, candidate);
   }
@@ -74,19 +103,34 @@ function collectCandidate(body: ESTree.BlockStatement): TripletCandidate {
 }
 
 function recordStatement(statement: ESTree.Statement, candidate: TripletCandidate): void {
+  if (statement.type === "FunctionDeclaration" && statement.id !== null && statement.body !== null) {
+    candidate.helpers.set(statement.id.name, statement.body);
+    return;
+  }
   if (statement.type === "VariableDeclaration") {
     for (const declarator of statement.declarations) {
       const slot = extractStateSlot(declarator);
-      if (slot === null) continue;
-      if (LOADING_NAME_RE.test(slot.stateName)) candidate.loading.push(slot);
-      else if (ERROR_NAME_RE.test(slot.stateName)) candidate.error.push(slot);
-      else candidate.data.push(slot);
+      if (slot !== null) {
+        if (LOADING_NAME_RE.test(slot.stateName)) candidate.loading.push(slot);
+        else if (ERROR_NAME_RE.test(slot.stateName)) candidate.error.push(slot);
+        else candidate.data.push(slot);
+        continue;
+      }
+      recordHelperDeclarator(declarator, candidate.helpers);
     }
     return;
   }
   if (statement.type === "ExpressionStatement") {
     const expr = unwrapExpression(statement.expression);
     if (expr.type === "CallExpression" && isEffectCall(expr)) candidate.effects.push(expr);
+  }
+}
+
+function recordHelperDeclarator(declarator: ESTree.VariableDeclarator, helpers: Map<string, Node>): void {
+  if (declarator.id.type !== "Identifier" || declarator.init === null) return;
+  const init = unwrapExpression(declarator.init);
+  if ((init.type === "ArrowFunctionExpression" || init.type === "FunctionExpression") && init.body !== null) {
+    helpers.set(declarator.id.name, init.body);
   }
 }
 
@@ -106,7 +150,9 @@ function containsAsyncWork(node: Node): boolean {
     node.callee.type === "MemberExpression" &&
     !node.callee.computed &&
     node.callee.property.type === "Identifier" &&
-    (node.callee.property.name === "then" || node.callee.property.name === "catch");
+    (node.callee.property.name === "then" ||
+      node.callee.property.name === "catch" ||
+      node.callee.property.name === "finally");
   if (node.type === "AwaitExpression" || isPromiseMethod) return true;
   return forEachOwnAstChild(node, containsAsyncWork, (key) => key !== "tokens" && key !== "comments");
 }
