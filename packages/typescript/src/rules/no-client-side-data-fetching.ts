@@ -66,7 +66,10 @@ function isEffectHookCall(node: ESTree.CallExpression): boolean {
 
 function isFetchCall(node: ESTree.CallExpression): boolean {
   const callee = unwrapExpression(node.callee);
-  if (callee.type === "MemberExpression") return isFetchLibraryMethod(callee);
+  if (callee.type === "MemberExpression") {
+    if (isGlobalFetchMember(callee)) return isGetRequest(node.arguments[1]);
+    return isFetchLibraryMethod(callee);
+  }
   if (callee.type !== "Identifier") return false;
   if (callee.name === "fetch") return isGetRequest(node.arguments[1]);
   // axios(config) / ky(config) — treat as request unless method is explicitly non-GET.
@@ -75,6 +78,16 @@ function isFetchCall(node: ESTree.CallExpression): boolean {
     return isGetRequest(first?.type === "ObjectExpression" ? first : second);
   }
   return false;
+}
+
+function isGlobalFetchMember(callee: ESTree.MemberExpression): boolean {
+  return (
+    !callee.computed &&
+    callee.object.type === "Identifier" &&
+    (callee.object.name === "window" || callee.object.name === "globalThis") &&
+    callee.property.type === "Identifier" &&
+    callee.property.name === "fetch"
+  );
 }
 
 // axios.get(...), ky.post(...), superagent.delete(...), ... Only actual HTTP

@@ -1,5 +1,5 @@
 /**
- * @fileoverview no-nested-next-dynamic — require `next/dynamic(...)` calls at module scope rather than inside functions or components.
+ * @fileoverview no-nested-next-dynamic — require `next/dynamic(...)` and `React.lazy(...)` calls at module scope rather than inside functions or components.
  */
 
 import {
@@ -16,55 +16,91 @@ import { findVariable } from "../utils/static-string.js";
 
 const NAME = "no-nested-next-dynamic";
 const NEXT_DYNAMIC_MODULE = "next/dynamic";
+const REACT_MODULE = "react";
 
-function collectNextDynamicBindings(
-  program: ESTree.Program,
-  defaultBindings: Set<string>,
-  namespaceBindings: Set<string>,
-): void {
+interface LazyBindings {
+  readonly dynamicDefault: Set<string>;
+  readonly dynamicNamespace: Set<string>;
+  readonly reactLazy: Set<string>;
+  readonly reactNamespace: Set<string>;
+}
+
+function collectLazyBindings(program: ESTree.Program, bindings: LazyBindings): void {
   for (const statement of program.body) {
-    if (
-      statement.type !== "ImportDeclaration" ||
-      statement.importKind === "type" ||
-      statement.source.value !== NEXT_DYNAMIC_MODULE
-    ) {
+    if (statement.type !== "ImportDeclaration" || statement.importKind === "type") {
       continue;
     }
-    for (const specifier of statement.specifiers) {
-      if (specifier.type === "ImportDefaultSpecifier") {
-        defaultBindings.add(specifier.local.name);
-      } else if (specifier.type === "ImportNamespaceSpecifier") {
-        namespaceBindings.add(specifier.local.name);
-      } else if (
-        specifier.type === "ImportSpecifier" &&
-        specifier.importKind !== "type" &&
-        ((specifier.imported.type === "Identifier" && specifier.imported.name === "default") ||
-          (specifier.imported.type === "Literal" && specifier.imported.value === "default"))
-      ) {
-        defaultBindings.add(specifier.local.name);
-      }
+    if (statement.source.value === NEXT_DYNAMIC_MODULE) {
+      collectNextDynamicSpecifiers(statement.specifiers, bindings);
+    } else if (statement.source.value === REACT_MODULE) {
+      collectReactLazySpecifiers(statement.specifiers, bindings);
     }
   }
 }
 
-function isNextDynamicCallee(
+function collectNextDynamicSpecifiers(
+  specifiers: readonly ESTree.ImportDeclarationSpecifier[],
+  bindings: LazyBindings,
+): void {
+  for (const specifier of specifiers) {
+    if (specifier.type === "ImportDefaultSpecifier") {
+      bindings.dynamicDefault.add(specifier.local.name);
+    } else if (specifier.type === "ImportNamespaceSpecifier") {
+      bindings.dynamicNamespace.add(specifier.local.name);
+    } else if (
+      specifier.type === "ImportSpecifier" &&
+      specifier.importKind !== "type" &&
+      importedName(specifier.imported) === "default"
+    ) {
+      bindings.dynamicDefault.add(specifier.local.name);
+    }
+  }
+}
+
+function collectReactLazySpecifiers(
+  specifiers: readonly ESTree.ImportDeclarationSpecifier[],
+  bindings: LazyBindings,
+): void {
+  for (const specifier of specifiers) {
+    if (specifier.type === "ImportDefaultSpecifier" || specifier.type === "ImportNamespaceSpecifier") {
+      bindings.reactNamespace.add(specifier.local.name);
+    } else if (
+      specifier.type === "ImportSpecifier" &&
+      specifier.importKind !== "type" &&
+      importedName(specifier.imported) === "lazy"
+    ) {
+      bindings.reactLazy.add(specifier.local.name);
+    }
+  }
+}
+
+function importedName(node: ESTree.ImportSpecifier["imported"]): string {
+  return node.type === "Identifier" ? node.name : node.value;
+}
+
+function isNestedLazyCallee(
   calleeNode: Node,
   sourceCode: SourceCode,
-  defaultBindings: ReadonlySet<string>,
-  namespaceBindings: ReadonlySet<string>,
+  bindings: LazyBindings,
 ): boolean {
   const callee = unwrapExpression(calleeNode);
-  if (callee.type === "Identifier" && defaultBindings.has(callee.name)) {
-    return resolvesToImportBinding(sourceCode, callee);
+  if (callee.type === "Identifier") {
+    if (bindings.dynamicDefault.has(callee.name) || bindings.reactLazy.has(callee.name)) {
+      return resolvesToImportBinding(sourceCode, callee);
+    }
+    return false;
   }
   if (
     callee.type === "MemberExpression" &&
     !callee.computed &&
-    callee.property.type === "Identifier" &&
-    callee.property.name === "default"
+    callee.property.type === "Identifier"
   ) {
     const object = unwrapExpression(callee.object);
-    if (object.type === "Identifier" && namespaceBindings.has(object.name)) {
+    if (object.type !== "Identifier") return false;
+    if (
+      (callee.property.name === "default" && bindings.dynamicNamespace.has(object.name)) ||
+      (callee.property.name === "lazy" && bindings.reactNamespace.has(object.name))
+    ) {
       return resolvesToImportBinding(sourceCode, object);
     }
   }
@@ -75,6 +111,24 @@ function resolvesToImportBinding(sourceCode: SourceCode, identifier: Identifier)
   const variable = findVariable(sourceCode.getScope(identifier), identifier.name);
   if (variable === null || variable.defs.length === 0) return false;
   return variable.defs.every((def) => def.type === "ImportBinding");
+}
+
+function emptyBindings(): LazyBindings {
+  return {
+    dynamicDefault: new Set(),
+    dynamicNamespace: new Set(),
+    reactLazy: new Set(),
+    reactNamespace: new Set(),
+  };
+}
+
+function hasAnyBindings(bindings: LazyBindings): boolean {
+  return (
+    bindings.dynamicDefault.size > 0 ||
+    bindings.dynamicNamespace.size > 0 ||
+    bindings.reactLazy.size > 0 ||
+    bindings.reactNamespace.size > 0
+  );
 }
 
 export default defineRule({
@@ -88,12 +142,11 @@ export default defineRule({
     schema: [],
     messages: {
       noNestedNextDynamic:
-        "Move `next/dynamic(...)` to module top-level. Calling `dynamic(...)` inside a component or function creates a new component identity on every call, remounting the lazy subtree and discarding state.",
+        "Move `next/dynamic(...)` or `React.lazy(...)` to module top-level. Declaring a lazy component inside a component or function creates a new component identity on every call, remounting the lazy subtree and discarding state.",
     },
   },
   createOnce(context) {
-    let defaultBindings = new Set<string>();
-    let namespaceBindings = new Set<string>();
+    let bindings = emptyBindings();
     let functionDepth = 0;
 
     const enterFunction = () => {
@@ -106,24 +159,20 @@ export default defineRule({
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
+        const text = context.sourceCode.text;
         if (
           context.filename.endsWith(".d.ts") ||
           isTestFile(file) ||
           isScriptFile(file) ||
-          isGeneratedFile(file, context.sourceCode.text) ||
-          !context.sourceCode.text.includes(NEXT_DYNAMIC_MODULE)
+          isGeneratedFile(file, text) ||
+          (!text.includes(NEXT_DYNAMIC_MODULE) && !text.includes("lazy"))
         ) {
           return false;
         }
-        defaultBindings = new Set();
-        namespaceBindings = new Set();
+        bindings = emptyBindings();
         functionDepth = 0;
-        collectNextDynamicBindings(
-          context.sourceCode.ast,
-          defaultBindings,
-          namespaceBindings,
-        );
-        return defaultBindings.size > 0 || namespaceBindings.size > 0;
+        collectLazyBindings(context.sourceCode.ast, bindings);
+        return hasAnyBindings(bindings);
       },
       FunctionDeclaration: enterFunction,
       "FunctionDeclaration:exit": exitFunction,
@@ -133,14 +182,7 @@ export default defineRule({
       "ArrowFunctionExpression:exit": exitFunction,
       CallExpression(node: ESTree.CallExpression) {
         if (functionDepth === 0) return;
-        if (
-          isNextDynamicCallee(
-            node.callee,
-            context.sourceCode,
-            defaultBindings,
-            namespaceBindings,
-          )
-        ) {
+        if (isNestedLazyCallee(node.callee, context.sourceCode, bindings)) {
           context.report({
             node,
             messageId: "noNestedNextDynamic",
