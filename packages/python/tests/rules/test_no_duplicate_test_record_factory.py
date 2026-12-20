@@ -1,9 +1,11 @@
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 from sarj_python_lint.rules.no_duplicate_test_record_factory import NoDuplicateTestRecordFactory
 
@@ -108,3 +110,72 @@ def test_duplicate_factory_scan_leaves_unrelated_application_unit_unparsed(tmp_p
 
     assert len(rule.check(focus.path, focus.source)) == 1
     assert unrelated.parsed_tree_if_loaded() is None
+
+
+@dataclass(frozen=True, slots=True)
+class _FactoryScanProject:
+    project: ProjectIndexSet
+    focus: SourceUnit
+    unrelated: SourceUnit
+
+
+@pytest.fixture
+def factory_scan_project(tmp_path: Path) -> _FactoryScanProject:
+    record = SourceUnit.lazy(tmp_path / "orders.py", "app.orders", _RECORD + _RECORD.replace("Order", "Customer"))
+    source = _PRIVATE.format(call=_KEYWORDS)
+    aliases = (
+        source,
+        source.replace("from app.orders import Order", "from app.orders import Order as Purchase")
+        .replace("-> Order", "-> Purchase")
+        .replace("return Order(", "return Purchase("),
+        source.replace("from app.orders import Order", "import app.orders as orders")
+        .replace("-> Order", "-> orders.Order")
+        .replace("return Order(", "return orders.Order("),
+        source.replace(
+            "from app.orders import Order", "from app.orders import \uff2f\uff52\uff44\uff45\uff52 as Purchase"
+        )
+        .replace("-> Order", "-> Purchase")
+        .replace("return Order(", "return Purchase("),
+    )
+    tests = [
+        SourceUnit.lazy(tmp_path / f"test_{index}.py", f"tests.test_{index}", text)
+        for index, text in enumerate(aliases)
+    ]
+    unrelated = SourceUnit.lazy(
+        tmp_path / "test_customer.py", "tests.test_customer", source.replace("Order", "Customer")
+    )
+    project = ProjectIndexSet({unit.path: unit for unit in [record, unrelated, *tests]})
+    return _FactoryScanProject(project, tests[0], unrelated)
+
+
+def test_single_file_factory_scan_preserves_direct_imports_and_skips_unrelated_record(
+    factory_scan_project: _FactoryScanProject,
+) -> None:
+    focus = factory_scan_project.focus
+    unrelated = factory_scan_project.unrelated
+    session = AnalysisSession()
+    session.single_file_analysis = True
+    rule = NoDuplicateTestRecordFactory()
+    rule.prepare_session(session)
+    rule.prepare(factory_scan_project.project)
+
+    partial = rule.check(focus.path, focus.source)
+    assert len(partial) == 1
+    assert "like 3 other test modules (`tests.test_1`, `tests.test_2`, `tests.test_3`)" in partial[0].message
+    assert unrelated.parsed_tree_if_loaded() is None
+
+    session.single_file_analysis = False
+    assert rule.check(focus.path, focus.source) == partial
+    assert unrelated.parsed_tree_if_loaded() is not None
+
+
+def test_single_file_entrypoint_matches_full_analysis(tmp_path: Path) -> None:
+    source = _PRIVATE.format(call=_KEYWORDS)
+    modules = {f"tests/test_{index}.py": source for index in range(3)}
+    assert _findings(tmp_path, modules) == sorted(modules)
+    paths = [tmp_path / name for name in modules]
+    focus = paths[0]
+    full = [item for item in analyze([NoDuplicateTestRecordFactory.id], paths) if item.path == focus]
+
+    assert len(full) == 1
+    assert analyze([NoDuplicateTestRecordFactory.id], [focus]) == full

@@ -110,7 +110,12 @@ class NoDuplicateTestRecordFactory(ProjectRule):
             or not (factories := _private_factories(project, unit))
         ):
             return []
-        modules = _project_factories(project)
+        record_names = (
+            tuple(sorted({factory.record.name for factory in factories}))
+            if context.session.single_file_analysis
+            else ()
+        )
+        modules = _project_factories(project, record_names=record_names)
         findings: list[Diagnostic] = []
         for factory in factories:
             owners = modules.get(factory.record, ())
@@ -131,15 +136,24 @@ class NoDuplicateTestRecordFactory(ProjectRule):
         return findings
 
 
-def _project_factories(project: ProjectIndexSet) -> Mapping[SymbolRef, tuple[str, ...]]:
+def _project_factories(
+    project: ProjectIndexSet, *, record_names: tuple[str, ...] = ()
+) -> Mapping[SymbolRef, tuple[str, ...]]:
     if (cached := _PROJECT_FACTORIES.get(project)) is not None:
         return cached
     grouped: dict[SymbolRef, set[str]] = {}
     for unit in project.source_units:
+        if record_names and (
+            not _test_module(unit.path)
+            or unit.module is None
+            or not any(name in unit.prefilter_text for name in record_names)
+        ):
+            continue
         for factory in _private_factories(project, unit):
             grouped.setdefault(factory.record, set()).add(unit.module or "")
     built = {record: tuple(sorted(modules)) for record, modules in grouped.items()}
-    _PROJECT_FACTORIES[project] = built
+    if not record_names:
+        _PROJECT_FACTORIES[project] = built
     return built
 
 

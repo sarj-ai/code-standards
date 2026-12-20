@@ -167,6 +167,7 @@ def _check_retained(
             if source_inputs is None
             else _load_python_sources(expanded, sources, source_inputs=source_inputs)
         )
+        session.single_file_analysis = len(loaded) == 1
         rules = _instantiate_applicable_rules(registry, rule_ids, loaded, session)
         session.lazy_project_sources = source_inputs is None or jobs <= 1 or len(loaded) <= 1
         _prepare_project(rules, expanded, loaded, session, source_inputs=source_inputs)
