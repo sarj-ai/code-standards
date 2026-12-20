@@ -2,7 +2,9 @@
  * @fileoverview prefer-readonly-component-props — Require readonly properties on exported React component prop contracts.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import type { Fixer, Suggestion } from "@oxlint/plugins";
+
+import { type Context, defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachAstChild, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
 import { nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -43,11 +45,17 @@ export default defineRule({
   meta: {
     type: "suggestion",
     fixable: "code",
+    hasSuggestions: true,
     docs: { description: DESCRIPTION, url: docsUrl(NAME) },
-    schema: [],
+    schema: [{
+      type: "object",
+      properties: { fixStyle: { enum: ["property", "private-wrapper"] } },
+      additionalProperties: false,
+    }],
     messages: {
       mutableComponentProp:
         "Mark React component prop `{{name}}` as `readonly` (or wrap the props type in `Readonly<...>`) so props remain immutable.",
+      wrapProps: "Wrap the whole props literal in `Readonly<...>`.",
     },
   },
   createOnce(context) {
@@ -217,35 +225,23 @@ export default defineRule({
 
     function reportMutableMembers(members: readonly ESTree.TSSignature[], literal?: ESTree.TSTypeLiteral): void {
       const source = context.sourceCode;
-      let wrapped: string | null | undefined;
+      const fixOptions = context.options[0] as { readonly fixStyle?: string } | undefined;
+      const preferWrapper = fixOptions?.fixStyle === "private-wrapper";
+      let wrapper: Suggestion | null | undefined;
       for (const member of members) {
         if (member.type !== "TSPropertySignature" || member.readonly || member.computed || reported.has(member)) {
           continue;
         }
         reported.add(member);
         const name = member.key.type === "Identifier" ? member.key.name : source.getText(member.key);
+        const firstFinding = wrapper === undefined;
+        if (firstFinding) wrapper = literal === undefined ? null : readonlyWrapperSuggestion(literal, context) ?? null;
         context.report({
           node: member,
           messageId: "mutableComponentProp",
           data: { name },
-          fix(fixer) {
-            if (literal !== undefined) {
-              if (wrapped === undefined) {
-                const builtin = canWrapLiteral(literal, source) && tsrsServices(context)?.run((file) => {
-                  const native = nativeTypes(file);
-                  const location = native.node(literal);
-                  return location !== undefined && native.ast.isExternalModule(native.source) &&
-                    file.program.getCompilerOptions()["noLib"] !== true &&
-                    file.isDefaultLibrarySymbol(
-                      native.checker.resolveName("Readonly", native.sync.SymbolFlags.Type, location, false)
-                    );
-                }) === true;
-                wrapped = builtin ? `Readonly<${source.getText(literal)}>` : null;
-              }
-              if (wrapped !== null) return fixer.replaceText(literal, wrapped);
-            }
-            return fixer.insertTextBefore(member.key, "readonly ");
-          },
+          ...(!(preferWrapper && wrapper) && ({ fix: (fixer: Fixer) => fixer.insertTextBefore(member.key, "readonly ") })),
+          ...(!!(firstFinding && wrapper) && ({ suggest: [wrapper] })),
         });
       }
     }
@@ -271,6 +267,20 @@ export default defineRule({
     };
   },
 });
+
+function readonlyWrapperSuggestion(literal: ESTree.TSTypeLiteral, context: Context): Suggestion | undefined {
+  const source = context.sourceCode;
+  if (!canWrapLiteral(literal, source)) return undefined;
+  const builtin = tsrsServices(context)?.run((file) => {
+    const native = nativeTypes(file);
+    const location = native.node(literal);
+    return location !== undefined && native.ast.isExternalModule(native.source) &&
+      file.program.getCompilerOptions()["noLib"] !== true &&
+      file.isDefaultLibrarySymbol(native.checker.resolveName("Readonly", native.sync.SymbolFlags.Type, location, false));
+  });
+  if (builtin !== true) return undefined;
+  return { messageId: "wrapProps", fix: (fixer) => fixer.replaceText(literal, `Readonly<${source.getText(literal)}>`) };
+}
 
 function canWrapLiteral(literal: ESTree.TSTypeLiteral, source: SourceCode): boolean {
   const { start, end } = literal.loc;
