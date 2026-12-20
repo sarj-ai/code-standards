@@ -40,7 +40,7 @@ class MergeConvergingAdjacentGuards(Rule):
         limitations=(
             "Only sibling if statements without else branches whose bodies are AST-identical and end in return, raise, continue or break are compared; elif chains belong to Ruff SIM114.",
             "Guards with comments anywhere in the run and generated sources are excluded.",
-            "The safe fix joins one-line conditions when the joined header fits 100 columns, parenthesizing each `and` operand. It leaves a lone boolean return, which Ruff would then flag as SIM103 or SIM110, and assignment, conditional, lambda and yield expressions.",
+            "The safe fix joins one-line conditions, parenthesizing each `and` operand and wrapping long headers when both operands fit separate 100-column lines, contain at most five Boolean terms combined, and the first guard has no immediately preceding comment. It leaves a lone boolean return, which Ruff would then flag as SIM103 or SIM110, and assignment, conditional, lambda and yield expressions.",
         ),
         examples={
             "repeated-guard-exit": RuleExample(
