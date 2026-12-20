@@ -71,6 +71,30 @@ def test_allows_distinct_nominal_operational_and_wire_ids(source: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("parameters", "claim"),
+    [
+        (
+            "call_id: CallId, trunk_id: str, sip_call_id: SipCallId",
+            "`trunk_id` uses a raw carrier (a raw slot also accepts the nominal `call_id`, `sip_call_id`);",
+        ),
+        (
+            "call_id: CallId, trunk_id: str, room_id: str",
+            "`trunk_id`, `room_id` are swappable ID-shaped roles with the same carrier (a raw slot also accepts the nominal `call_id`);",
+        ),
+    ],
+)
+def test_does_not_call_distinct_nominal_ids_swappable(parameters: str, claim: str) -> None:
+    source = (
+        "from typing import NewType\nCallId = NewType('CallId', str)\nSipCallId = NewType('SipCallId', str)\n"
+        f"def verify({parameters}) -> None: ...\n"
+    )
+
+    [finding] = _check(source)
+
+    assert finding.message.startswith(claim)
+
+
+@pytest.mark.parametrize(
     "path",
     [
         "app/generated/client.py",

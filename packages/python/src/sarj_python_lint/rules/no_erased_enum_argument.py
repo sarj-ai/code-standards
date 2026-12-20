@@ -206,6 +206,13 @@ class _ProjectCalls:
                 if caller.renamed.get(callee := terminal_name(call.func) or "", callee) == name
             )
 
+    def slot_sites(self, context: PythonFileContext, slot: _Slot) -> Iterator[_CallSite]:
+        names = {slot.owner}
+        if isinstance(slot.declaration, ast.ClassDef) and (unit := self.project.unit(slot.facts.context.path)):
+            names.update(name for _, name in self.project.direct_subclasses(unit, slot.owner))
+        for name in sorted(names):
+            yield from self.sites(context, name)
+
     def _caller_units(self, name: str) -> tuple[SourceUnit, ...]:
         if self._callers is not None:
             return self._callers.get(name, ())
@@ -266,8 +273,9 @@ class NoErasedEnumArgument(ProjectRule):
                 "A receiver stays silent when any call in the project outside tests passes it a value outside the "
                 "enum: a string literal that is not a member value, an f-string, a concatenation, an open-text "
                 "attribute such as `error.message`, a `str`-annotated parameter, local, `self` attribute or model "
-                "field, or a member of a different enum. Typing a receiver shared with such callers with the enum "
-                "would be wrong. Callers in a script directory without `__init__.py` may import the receiver from "
+                "field, a local assigned one of these, or a member of a different enum. Calls of a direct subclass "
+                "of the declaring record count for its fields. Typing a receiver shared with such callers with "
+                "the enum would be wrong. Callers in a script directory without `__init__.py` may import the receiver from "
                 "a sibling script (`from bundle import read_sources`)."
             ),
             (
@@ -356,7 +364,7 @@ class NoErasedEnumArgument(ProjectRule):
     ) -> bool:
         receiver = _receiver(slot)
         local = (_CallSite(resolver, call) for call in context.nodes(ast.Call))
-        project = () if self.project_indexes is None or self._calls is None else self._calls.sites(context, slot.owner)
+        project = () if self.project_indexes is None or self._calls is None else self._calls.slot_sites(context, slot)
         return any(
             found.slot.name == slot.name
             and _receiver(found.slot) == receiver
@@ -400,7 +408,18 @@ class _ArgumentResolver(ClassResolver):
                 pass
         if (found := self.erased_enum(argument)) is not None:
             return self.qualified_name(found) != self.qualified_name(enum)
+        if (value := self._assigned(argument)) is not None:
+            return self.outside(value, enum, depth + 1)
         return self._str_typed(argument)
+
+    def _assigned(self, argument: ast.expr) -> ast.expr | None:
+        if not isinstance(argument, ast.Name):
+            return None
+        provenance = self.local.provenance
+        binding = provenance.runtime_binding(argument.id, argument)
+        if not isinstance(binding, ast.Name) or isinstance(self.local.context.parents.get(binding), ast.AnnAssign):
+            return None
+        return provenance.assignment_value(binding, argument)
 
     def _str_typed(self, argument: ast.expr) -> bool:
         return (declared := self.declared(argument)) is not None and _str_annotation(*declared)
@@ -423,11 +442,17 @@ class _ArgumentResolver(ClassResolver):
                 owner := self._receiver_class(name, receiver, decorated=True)
             ) is not None:
                 annotation = _init_attribute(owner.node, field) or _class_field(owner.node, field)
-            case ast.Attribute(value=receiver, attr=field) if (model := self.value_type(receiver)) is not None:
+            case ast.Attribute(value=receiver, attr=field) if (model := self._declared_model(receiver)) is not None:
                 annotation, facts = _class_field(model.node, field), model.facts
             case _:
                 pass
         return None if annotation is None else (annotation, facts)
+
+    def _declared_model(self, receiver: ast.expr) -> ResolvedClass | None:
+        if (model := self.value_type(receiver)) is not None or not isinstance(receiver, ast.Name):
+            return model
+        declared = self.declared(receiver)
+        return None if declared is None else self._annotation_type(*declared)
 
     def _own_method(self, call: ast.Call) -> _Function | None:
         match call.func:

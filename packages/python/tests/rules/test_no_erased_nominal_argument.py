@@ -326,6 +326,22 @@ def test_reports_slot_named_for_its_id_although_another_module_passes_raw_values
     assert _analyze(tmp_path, files) == ["runs.py:10", "runs.py:6", "start.py:6"]
 
 
+def test_ignores_inherited_field_a_subclass_caller_feeds_another_id(tmp_path: Path) -> None:
+    files = {
+        **_QUEUE,
+        "app/items.py": (
+            "from app.ids import RunId\nfrom app.queue import QueueItem\n\n\n"
+            "class RetryItem(QueueItem):\n    attempt: int\n\n\n"
+            "def retry(run_id: RunId) -> RetryItem:\n    return RetryItem(job_id=run_id, attempt=1)\n"
+        ),
+        "app/sweep.py": (
+            "from app.ids import SweepId\nfrom app.items import RetryItem\n\n\n"
+            "def sweep(sweep_id: SweepId) -> RetryItem:\n    return RetryItem(job_id=sweep_id, attempt=1)\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == ["runs.py:10"]
+
+
 _CLIENT_FACTORY = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/__init__.py": "",

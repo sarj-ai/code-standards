@@ -136,8 +136,8 @@ class _Writers:
         self._assigns_by_name: dict[str, tuple[SourceUnit, ...]] = {}
         self._modules: dict[Path, _Module | None] = {}
 
-    def called(self, context: PythonFileContext, name: str, receiver: _Receiver) -> Iterator[_Received]:
-        for site in self.calls.sites(context, name):
+    def called(self, context: PythonFileContext, slot: _Slot, receiver: _Receiver) -> Iterator[_Received]:
+        for site in self.calls.slot_sites(context, slot):
             if (module := self._module(site.resolver)) is None:
                 continue
             for found in _slots(site.call, site.resolver):
@@ -235,9 +235,10 @@ class NoErasedNominalArgument(ProjectRule):
                 "to SARJ775. Tests and generated files are skipped."
             ),
             (
-                "A slot stays silent when another writer outside tests, a call anywhere in the project or an "
-                "assignment to the field, passes a different NewType, also through `str(x)` or `UUID(x)`: a generic "
-                "slot that callers feed several ID kinds cannot take any one of them. Raw values (literals, values "
+                "A slot stays silent when another writer outside tests, a call anywhere in the project (also of a "
+                "direct subclass of the declaring record) or an assignment to the field, passes a different "
+                "NewType, also through `str(x)` or `UUID(x)`: a generic slot that callers feed several ID kinds "
+                "cannot take any one of them. Raw values (literals, values "
                 "typed with the bare carrier, conversions of raw values) silence it when they come from the same "
                 "module, or when the slot's name does not name the NewType (`task_id` receiving `RunId`). A slot "
                 "named for its NewType (`run_id` receiving `RunId`, or `id`) keeps firing: its raw writers wrap the "
@@ -311,9 +312,7 @@ class NoErasedNominalArgument(ProjectRule):
         if self._writers is None or self._writers.calls.project is not project:
             self._writers = _Writers(project)
         writers = self._writers
-        values = chain(
-            writers.called(context, slot.owner, receiver), writers.assigned(context, receiver) if field else ()
-        )
+        values = chain(writers.called(context, slot, receiver), writers.assigned(context, receiver) if field else ())
         return _differs(values, item, tolerate_plain=_names(slot.name, erased))
 
     def _diagnostic(self, context: PythonFileContext, item: _Received, erased: _Erased) -> Diagnostic:
