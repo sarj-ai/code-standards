@@ -130,3 +130,30 @@ def test_allows_unproven_or_unrelated_patterns(source: str) -> None:
 
 def test_syntax_error_is_ignored() -> None:
     assert _check("from fastapi import FastAPI\napp = FastAPI(\n") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "from fastapi import FastAPI\n"
+            "class Server:\n"
+            "    def build(self) -> FastAPI:\n"
+            "        app = FastAPI()\n"
+            '        @app.on_event("startup")\n'
+            "        async def start() -> None:\n"
+            "            pass\n"
+            "        return app\n",
+            id="class-method-on-event",
+        ),
+        pytest.param(
+            "from fastapi import FastAPI\n"
+            "def configure(app: FastAPI, enabled: bool) -> None:\n"
+            "    if enabled:\n"
+            '        app.add_event_handler("shutdown", stop)\n',
+            id="conditional-add-event-handler",
+        ),
+    ],
+)
+def test_reports_class_method_and_nested_block_lifecycle_events(source: str) -> None:
+    assert len(_check(source)) == 1

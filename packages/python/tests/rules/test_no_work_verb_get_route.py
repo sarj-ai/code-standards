@@ -57,3 +57,15 @@ def test_allows_reads_and_posts(decorator: str) -> None:
 
 def test_skips_test_modules() -> None:
     assert _lines("@router.get('/run')", path="tests/test_api.py") == []
+
+
+@pytest.mark.parametrize("route_path", ["''", "'/'"])
+def test_reports_work_verb_in_router_prefix_for_root_get(route_path: str) -> None:
+    source = (
+        "from fastapi import APIRouter\n\n"
+        "router = APIRouter(prefix='/batches/{batch_id}/retry')\n\n"
+        f"@router.get({route_path})\n"
+        "async def handler(batch_id: str) -> None:\n"
+        "    return None\n"
+    )
+    assert [finding.line for finding in NoWorkVerbGetRoute().check(Path("api.py"), source)] == [5]

@@ -63,3 +63,13 @@ def final_segment_words(path: str) -> list[str]:
     if not segment or segment.startswith("{"):
         return []
     return [word for word in _SEGMENT_WORD.split(segment.lower()) if word]
+
+
+def effective_route_path(route: RouteDecorator) -> str | None:
+    if route.path is None:
+        return None
+    if route.path.strip("/"):
+        return route.path
+    if isinstance(route.prefix, ast.Constant) and isinstance(route.prefix.value, str):
+        return route.prefix.value
+    return route.path
