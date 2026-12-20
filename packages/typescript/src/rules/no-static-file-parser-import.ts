@@ -5,13 +5,16 @@
 import { defineRule, type ESTree } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
+import { findVariable, staticString } from "../utils/static-string.js";
 
 const NAME = "no-static-file-parser-import";
 
 const HEAVY_FILE_PARSERS: readonly string[] = [
   "exceljs",
   "jszip",
+  "mammoth",
   "papaparse",
+  "pdf-lib",
   "pdfjs-dist",
   "read-excel-file",
   "xlsx",
@@ -99,6 +102,27 @@ export default defineRule({
       ExportAllDeclaration(node: ESTree.ExportAllDeclaration) {
         if (node.exportKind === "type") return;
         const source = node.source.value;
+        const pkg = matchHeavyParser(source);
+        if (pkg === null) return;
+        context.report({
+          node,
+          messageId: "noStaticFileParserImport",
+          data: { pkg, source },
+        });
+      },
+      CallExpression(node: ESTree.CallExpression) {
+        if (
+          node.callee.type !== "Identifier" ||
+          node.callee.name !== "require" ||
+          node.arguments.length === 0
+        ) {
+          return;
+        }
+        const requireVar = findVariable(context.sourceCode.getScope(node.callee), "require");
+        if (requireVar !== null && requireVar.defs.length > 0) return;
+        const firstArg = node.arguments[0];
+        const source = firstArg === undefined ? null : staticString(firstArg);
+        if (source === null) return;
         const pkg = matchHeavyParser(source);
         if (pkg === null) return;
         context.report({
