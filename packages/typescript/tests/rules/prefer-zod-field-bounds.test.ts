@@ -285,5 +285,15 @@ TESTER.run("prefer-zod-field-bounds", rule, {
       code: "import { z } from 'zod'; const CountSchema = z.looseObject({ value: z.int() }).refine(row => row.value >= 1);",
       errors: [{ messageId: "fieldBounds" }],
     },
+    {
+      name: "Zod v4 z.int32() and z.uint32() with Zod v4 format siblings",
+      code: "import { z } from 'zod/v4'; const CountSchema = z.strictObject({ id: z.uuidv7(), email: z.email(), value: z.int32() }).refine(row => row.value >= 1);",
+      errors: [{ messageId: "fieldBounds" }],
+    },
+    {
+      name: "Zod v4 z.uint32() field bound",
+      code: "import { z } from 'zod/v4'; const CountSchema = z.object({ value: z.uint32() }).refine(row => row.value <= 100);",
+      errors: [{ messageId: "fieldBounds" }],
+    },
   ],
 });

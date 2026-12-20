@@ -120,6 +120,26 @@ RULE_TESTER.run("modern Zod integer and length domains", rule, {
       errors: [{ messageId: "impossibleBounds" }],
     },
     {
+      code: withZod("const S = z.uuidv7().min(40).max(20);"),
+      filename: PRODUCTION,
+      errors: [{ messageId: "impossibleBounds" }],
+    },
+    {
+      code: withZod("const S = z.e164().min(20).max(10);"),
+      filename: PRODUCTION,
+      errors: [{ messageId: "impossibleBounds" }],
+    },
+    {
+      code: withZod("const S = z.ipv4().min(20).max(10);"),
+      filename: PRODUCTION,
+      errors: [{ messageId: "impossibleBounds" }],
+    },
+    {
+      code: withZod("const S = z.base64().min(32).max(16);"),
+      filename: PRODUCTION,
+      errors: [{ messageId: "impossibleBounds" }],
+    },
+    {
       code: withZod("const S = z.string().min(.2).max(.8);"),
       filename: PRODUCTION,
       errors: [{ messageId: "impossibleBounds" }],
