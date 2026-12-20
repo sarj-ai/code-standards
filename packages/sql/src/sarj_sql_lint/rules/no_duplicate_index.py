@@ -45,6 +45,7 @@ _BTREE_COLUMN_ORDER = re.compile(
     rf"(?:{_ORDER_KEYWORD_BOUNDARY}nulls (?P<nulls>first|last))?"
 )
 _SIMPLE_COLUMN = re.compile(POSTGRES_IDENTIFIER_PART)
+_COLUMN_WITH_MODIFIERS = re.compile(rf"(?P<column>{POSTGRES_IDENTIFIER_PART})(?P<tail> [^(.].*)?", re.DOTALL)
 _MIGRATION_DIRECTION = re.compile(r"^\s*(?:migrate:|\+goose\s+)(up|down)\b", re.IGNORECASE)
 
 
@@ -166,7 +167,7 @@ class NoDuplicateIndex(Rule):
 
 
 def _normalize_column_spelling(index: IndexDefinition) -> IndexDefinition:
-    normalize_key = _normalize_btree_key if index.method == "btree" else _normalize_simple_column
+    normalize_key = _normalize_btree_key if index.method == "btree" else _normalize_key_column
     keys = tuple(normalize_key(key) for key in index.keys)
     include = tuple(_normalize_simple_column(column) for column in index.include)
     if keys == index.keys and include == index.include:
@@ -178,12 +179,21 @@ def _normalize_simple_column(column: str) -> str:
     return normalize_sql_identifier(column) if _SIMPLE_COLUMN.fullmatch(column) else column
 
 
+def _normalize_key_column(key: str) -> str:
+    if not key.startswith('"'):
+        return key
+    match = _COLUMN_WITH_MODIFIERS.fullmatch(key)
+    if match is None:
+        return key
+    return normalize_sql_identifier(match["column"]) + (match["tail"] or "")
+
+
 def _normalize_btree_key(key: str) -> str:
     if '"' not in key and not key.endswith(("asc", "desc", " first", " last")):
         return key
     match = _BTREE_COLUMN_ORDER.fullmatch(key)
     if match is None:
-        return key
+        return _normalize_key_column(key)
     column = normalize_sql_identifier(match["column"])
     descending = match["direction"] == "desc"
     nulls = match["nulls"]

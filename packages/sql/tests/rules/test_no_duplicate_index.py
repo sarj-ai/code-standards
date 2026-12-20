@@ -476,6 +476,9 @@ def test_unquoted_index_keys_only_fold_ascii_case(left: str, right: str, expecte
         ('"a" DESC NULLS FIRST', "a desc"),
         ('"é"', "é"),
         ('"Ä"', "Ä"),
+        ('"name" text_pattern_ops', "name text_pattern_ops"),
+        ('"name" COLLATE "C"', 'name COLLATE "C"'),
+        ('"name" text_pattern_ops DESC', "name text_pattern_ops desc"),
     ],
 )
 def test_quoted_and_bare_btree_column_spellings_report_one_exact_duplicate(first: str, second: str) -> None:
@@ -495,6 +498,12 @@ def test_quoted_and_bare_btree_column_spellings_report_one_exact_duplicate(first
         ('"ä"', "Ä"),
         ('"a" text_pattern_ops', "a"),
         ('"a" COLLATE "C"', "a"),
+        ('"Name" text_pattern_ops', "name text_pattern_ops"),
+        ('"a" COLLATE "C"', 'a COLLATE "POSIX"'),
+        ('"a" text_pattern_ops DESC', "a text_pattern_ops"),
+        ('"lower" (a)', "(lower(a))"),
+        ('"lower" (a)', "lower (a)"),
+        ('"pg_catalog" . lower(a)', "pg_catalog . lower(a)"),
         ('"a" NULLS', "a"),
         ('(lower("a"))', "(lower(a))"),
         ('"a") WHERE active', "a) WHERE (NOT active)"),
@@ -511,6 +520,14 @@ def test_quoted_btree_column_comparison_keeps_distinct_keys_and_details(first: s
         ('CREATE UNIQUE INDEX u ON t("a");\nCREATE INDEX i ON t(a);', "unique access path"),
         ('CREATE TABLE t (a text UNIQUE);\nCREATE INDEX i ON t("a");', "constraint access path"),
         ('CREATE INDEX s ON t("a");\nCREATE INDEX l ON t(a, b);', "strict left prefix"),
+        (
+            'CREATE UNIQUE INDEX u ON t("name" text_pattern_ops);\nCREATE INDEX i ON t(name text_pattern_ops);',
+            "unique access path",
+        ),
+        (
+            'CREATE INDEX s ON t(name text_pattern_ops);\nCREATE INDEX l ON t("name" text_pattern_ops, id);',
+            "strict left prefix",
+        ),
     ],
 )
 def test_quoted_btree_column_spelling_keeps_warning_comparisons(source: str, message: str) -> None:
@@ -532,6 +549,20 @@ def test_quoted_btree_column_spelling_keeps_warning_comparisons(source: str, mes
         ('CREATE INDEX a_idx ON t USING gin ("a");\nCREATE INDEX b_idx ON t USING gin (a);', Path("queries/read.sql")),
         ('CREATE INDEX a_idx ON t USING gin ("a");\nCREATE INDEX b_idx ON t USING gist (a);', MIGRATION),
         ('CREATE INDEX a_idx ON t ("a");\nCREATE INDEX b_idx ON t USING gin (a);', MIGRATION),
+        (
+            (
+                'CREATE INDEX a_idx ON t("a" text_pattern_ops);\nDROP INDEX a_idx;\n'
+                "CREATE INDEX b_idx ON t(a text_pattern_ops);"
+            ),
+            MIGRATION,
+        ),
+        (
+            (
+                '-- migrate:up\nCREATE INDEX a_idx ON t("a" text_pattern_ops);\n'
+                "-- migrate:down\nCREATE INDEX b_idx ON t(a text_pattern_ops);"
+            ),
+            MIGRATION,
+        ),
     ],
 )
 def test_quoted_btree_column_spelling_respects_drops_names_sources_and_methods(source: str, path: Path) -> None:
@@ -548,6 +579,12 @@ def test_quoted_btree_column_spelling_respects_drops_names_sources_and_methods(s
         ("USING gin (TAGS)", 'USING gin ("tags")'),
         ('USING gin ("a", b)', 'USING gin (a, "b")'),
         ('USING gist ("span") INCLUDE ("payload")', "USING gist (span) INCLUDE (payload)"),
+        ('USING gin ("tags" jsonb_path_ops)', "USING gin (tags jsonb_path_ops)"),
+        ('USING gist ("span" gist_trgm_ops(siglen=32))', "USING gist (span gist_trgm_ops(siglen=32))"),
+        (
+            'USING gin ("tags" jsonb_path_ops, "name" gin_trgm_ops)',
+            "USING gin (tags jsonb_path_ops, name gin_trgm_ops)",
+        ),
     ],
 )
 def test_quoted_and_bare_non_btree_key_spellings_report_one_exact_duplicate(first: str, second: str) -> None:
@@ -560,12 +597,15 @@ def test_quoted_and_bare_non_btree_key_spellings_report_one_exact_duplicate(firs
     ("first", "second"),
     [
         ('USING gin ("Tags")', "USING gin (tags)"),
-        ('USING gin ("tags" jsonb_path_ops)', "USING gin (tags jsonb_path_ops)"),
+        ('USING gin ("tags" "jsonb_path_ops")', "USING gin (tags jsonb_path_ops)"),
         ("USING gin (tags jsonb_path_ops)", "USING gin (tags)"),
         ('USING gin ("tags")', "USING gist (tags)"),
         ("USING gin ((lower(name)))", "USING gin (name)"),
         ('USING gin ("a", b)', "USING gin (b, a)"),
         ('USING gin ("tags") WHERE active', "USING gin (tags) WHERE NOT active"),
+        ('USING gin ("tags" jsonb_path_ops) WHERE active', "USING gin (tags jsonb_path_ops) WHERE NOT active"),
+        ('USING gin ("span" gin_trgm_ops)', "USING gist (span gist_trgm_ops)"),
+        ('USING gist ("span" gist_trgm_ops(siglen=32))', "USING gist (span gist_trgm_ops(siglen=64))"),
     ],
 )
 def test_non_btree_key_spelling_keeps_distinct_keys_and_details(first: str, second: str) -> None:
@@ -695,6 +735,7 @@ def test_reports_constraint_backed_nonunique_copies(source: str) -> None:
         "CREATE INDEX i ON u(a);",
         "CREATE INDEX i ON t((lower(a)));",
         "CREATE INDEX i ON t(a text_pattern_ops);",
+        'CREATE INDEX i ON t("a" text_pattern_ops);',
         "CREATE INDEX i ON ONLY t(a);",
         "CREATE INDEX i ON t(a) TABLESPACE fast;",
         "CREATE INDEX i ON t(a) WITH (fillfactor = 70);",
