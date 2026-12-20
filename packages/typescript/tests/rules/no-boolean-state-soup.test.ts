@@ -54,6 +54,12 @@ ruleTester().run("no-boolean-state-soup", rule, {
       code: "import { useState } from 'react'; export function Sheet({ raw }: { raw: string }) { const [a] = useState(() => false); const [b] = useState(() => { return true; }); const [c] = useState(Boolean(raw)); const [d] = useState(!raw); return <div>{String(a && b && c && d)}</div>; }",
       errors: [{ messageId: "booleanStateSoup" }],
     },
+    {
+      name: "comparison initializers and computed React['useState'] count toward threshold",
+      filename: "src/components/sheet.tsx",
+      code: "import * as React from 'react'; export function Sheet({ items }: { items: string[] }) { const [a] = React['useState'](items.length > 0); const [b] = React['useState'](items[0] === 'x'); const [c] = React.useState(items !== null); const [d] = React.useState(false); return <div>{String(a && b && c && d)}</div>; }",
+      errors: [{ messageId: "booleanStateSoup" }],
+    },
   ],
 });
 

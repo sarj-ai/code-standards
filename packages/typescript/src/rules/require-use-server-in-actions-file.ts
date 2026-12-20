@@ -8,6 +8,7 @@
  */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 
 const NAME = "require-use-server-in-actions-file";
@@ -24,21 +25,26 @@ function unmarked(fn: FunctionNode): boolean {
   return fn.async && !(body?.type === "BlockStatement" && (body.body as readonly Node[]).some(isUseServerDirective));
 }
 
+function isUnmarkedAsyncExpression(node: Node): boolean {
+  const unwrapped = unwrapExpression(node);
+  return (
+    (unwrapped.type === "FunctionDeclaration" ||
+      unwrapped.type === "FunctionExpression" ||
+      unwrapped.type === "ArrowFunctionExpression") &&
+    unmarked(unwrapped)
+  );
+}
+
 function isExportedAsyncFunction(statement: Node): boolean {
   if (statement.type === "ExportDefaultDeclaration") {
-    const decl = statement.declaration;
-    return decl.type === "FunctionDeclaration" || decl.type === "FunctionExpression" || decl.type === "ArrowFunctionExpression"
-      ? unmarked(decl)
-      : false;
+    return isUnmarkedAsyncExpression(statement.declaration);
   }
   if (statement.type !== "ExportNamedDeclaration") return false;
   const declaration = statement.declaration;
   if (declaration?.type === "FunctionDeclaration") return unmarked(declaration);
   return (
     declaration?.type === "VariableDeclaration" &&
-    declaration.declarations.some((item) =>
-      item.init?.type === "ArrowFunctionExpression" || item.init?.type === "FunctionExpression" ? unmarked(item.init) : false,
-    )
+    declaration.declarations.some((item) => item.init !== null && isUnmarkedAsyncExpression(item.init))
   );
 }
 
