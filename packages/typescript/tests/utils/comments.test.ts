@@ -69,19 +69,12 @@ describe("restatesStatementHead: the narration length budget", () => {
 
 describe("normalizeToken: the plural fold", () => {
 
-  it("folds a trailing plural on a word longer than the minimum", () => {
-    expect(normalizeToken("Users")).toBe("user");
-  });
-
-
-
-  it("leaves a word at the minimum length alone", () => {
-    expect(normalizeToken("bits")).toBe("bits");
-  });
-
-
-  it("never folds a doubled s", () => {
-    expect(normalizeToken("CLASS")).toBe("class");
+  it.each([
+    ["folds a trailing plural on a word longer than the minimum", "Users", "user"],
+    ["leaves a word at the minimum length alone", "bits", "bits"],
+    ["never folds a doubled s", "CLASS", "class"],
+  ])("%s", (_name, input, expected) => {
+    expect(normalizeToken(input)).toBe(expected);
   });
 });
 
@@ -164,18 +157,12 @@ describe("isProtected: the exemption floor", () => {
 
 
 
-  it("does not protect a bare restatement", () => {
-    expect(isProtected("increment the counter")).toBe(false);
-  });
-
-  it("does not treat the exemption floor as a classifier for useful comments", () => {
-    expect(isProtected("the cache key includes the tenant slug")).toBe(false);
-  });
-
-
-
-  it("does not protect a vendor name with no behaviour ascribed to it", () => {
-    expect(isProtected("Create the prompt for Gemini")).toBe(false);
+  it.each([
+    ["does not protect a bare restatement", "increment the counter"],
+    ["does not treat the exemption floor as a classifier for useful comments", "the cache key includes the tenant slug"],
+    ["does not protect a vendor name with no behaviour ascribed to it", "Create the prompt for Gemini"],
+  ])("%s", (_name, input) => {
+    expect(isProtected(input)).toBe(false);
   });
 });
 

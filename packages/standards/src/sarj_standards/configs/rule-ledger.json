@@ -791,6 +791,7 @@
       "prefer-zod-url-field",
       "production-derived-test-cases",
       "react-prefer-updater-function",
+      "repeated-single-assertion-tests",
       "repeated-static-call-cases",
       "repeated-test-composition",
       "repeated-wide-object-argument-in-test",

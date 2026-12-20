@@ -12,7 +12,7 @@ export const NO_UNRELEASED_OBJECT_URL_STATE_DOCUMENTATION = {
   category: "correctness",
   limitations: [
     "Inspects global `URL.createObjectURL(...)` reaching React state directly or through one stable const binding, alone or as a plain property of an object literal. Does not resolve arbitrary transfers through refs, reducers or custom hooks.",
-    "A `URL.revokeObjectURL` of the stored value or the same property inside a `useEffect` or `useLayoutEffect` whose dependency array lists the state normally counts as a release. Direct scalar setter statements after a definite await in the same block are reported even with that cleanup. More complex execution paths and intermediate or property allocations before commit are outside this additional diagnostic.",
+    "A `URL.revokeObjectURL` of the stored value or the same property inside a `useEffect` or `useLayoutEffect` whose dependency array lists the state normally counts as a release. Direct setter statements publishing the URL alone or as a plain object property after a definite await in the same block, switch case or enclosing guard branch are reported even with that cleanup. More complex execution paths and intermediate allocations before commit are outside this additional diagnostic.",
   ],
   examples: [
     {
@@ -69,6 +69,33 @@ export function TakePreview({ record }: { record: () => Promise<Blob> }) {
       focusPath: "take-preview.tsx",
       expectedCount: 1,
       public: true,
+    },
+    {
+      id: "rejects-uncommitted-url-property",
+      title: "A guarded asynchronous preview can escape state-keyed cleanup",
+      outcome: "match",
+      files: [{
+        path: "take-preview.tsx",
+        source: `import { useEffect, useState } from "react";
+
+export function TakePreview({ record, isMounted }: { record: () => Promise<Blob>; isMounted: () => boolean }) {
+  const [take, setTake] = useState<{ url: string } | null>(null);
+  useEffect(() => () => {
+    if (take) URL.revokeObjectURL(take.url);
+  }, [take]);
+  async function show() {
+    const blob = await record();
+    if (isMounted()) {
+      setTake({ url: URL.createObjectURL(blob) });
+    }
+  }
+  return <button onClick={show}>Record</button>;
+}
+`,
+      }],
+      focusPath: "take-preview.tsx",
+      expectedCount: 1,
+      public: false,
     },
     {
       id: "rejects-url-in-state",

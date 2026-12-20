@@ -49,6 +49,9 @@
     "@sarj/prefer-stub-env-in-tests": {
       "level": "error"
     },
+    "@sarj/repeated-single-assertion-tests": {
+      "level": "warn"
+    },
     "@sarj/repeated-test-composition": {
       "level": "error"
     },

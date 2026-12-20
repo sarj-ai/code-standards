@@ -55,7 +55,7 @@ export default defineRule({
         if (stored === null) return;
         if (!releasedByEffect(source, stored)) {
           context.report({ node, messageId: "noUnreleasedObjectUrlState", data: { state: stored.state.name } });
-        } else if (stored.property === null && inlinePublicationAfterAwait(node)) {
+        } else if (inlinePublicationAfterAwait(node)) {
           context.report({ node, messageId: "uncommittedObjectUrl", data: { state: stored.state.name } });
         }
       },
@@ -63,21 +63,39 @@ export default defineRule({
   },
 });
 
-/** Direct setter expression statement after a definitely awaited sibling in the same block. */
+/** Direct setter expression statement publishing the URL alone or as a plain object property. */
 function inlinePublicationAfterAwait(allocation: ESTree.CallExpression): boolean {
-  const argument = outerExpression(allocation);
+  let argument = outerExpression(allocation);
+  const property = parentOf(argument);
+  if (property?.type === "Property") {
+    const object = parentOf(property);
+    if (object?.type !== "ObjectExpression" || plainKey(property as ESTree.ObjectProperty, argument) === null) return false;
+    argument = outerExpression(object);
+  }
   const setter = parentOf(argument);
   if (setter?.type !== "CallExpression" || setter.arguments[0] !== argument) return false;
   const statement = parentOf(outerExpression(setter));
   if (statement?.type !== "ExpressionStatement") return false;
-  const block = parentOf(statement);
-  if (block?.type !== "BlockStatement") return false;
-  const position = block.body.indexOf(statement);
-  return block.body.slice(0, position).some((previous) => {
+  return precededByAwait(statement);
+}
+
+/** Inspect only the current statement list and enclosing guard branches, stopping at other control-flow boundaries. */
+function precededByAwait(statement: ESTree.Statement): boolean {
+  const parent = parentOf(statement);
+  if (parent?.type === "IfStatement" && (parent.consequent === statement || parent.alternate === statement)) {
+    return precededByAwait(parent);
+  }
+  const siblings = parent?.type === "BlockStatement" ? parent.body : parent?.type === "SwitchCase" ? parent.consequent : null;
+  if (siblings === null) return false;
+  const position = siblings.indexOf(statement);
+  if (siblings.slice(0, position).some((previous) => {
     if (previous.type === "ExpressionStatement") return definitelyAwaits(previous.expression);
     return previous.type === "VariableDeclaration" && previous.declarations.some((declaration) =>
       declaration.init !== null && definitelyAwaits(declaration.init));
-  });
+  })) return true;
+  if (parent?.type !== "BlockStatement") return false;
+  const guard = parentOf(parent);
+  return guard?.type === "IfStatement" && (guard.consequent === parent || guard.alternate === parent) && precededByAwait(guard);
 }
 
 function definitelyAwaits(expression: Node): boolean {
