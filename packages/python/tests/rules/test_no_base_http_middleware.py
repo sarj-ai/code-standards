@@ -36,6 +36,8 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
         "from starlette.middleware.base import BaseHTTPMiddleware\napp.add_middleware(middleware_class=BaseHTTPMiddleware, dispatch=dispatch)\n",
         "from starlette.middleware import Middleware\nfrom starlette.middleware.base import BaseHTTPMiddleware\nSTACK = [Middleware(BaseHTTPMiddleware, dispatch=dispatch)]\n",
         "from starlette.middleware import Middleware\nfrom starlette.middleware.base import BaseHTTPMiddleware\nSTACK = [Middleware(cls=BaseHTTPMiddleware, dispatch=dispatch)]\n",
+        'def register(app, fn):\n    app.middleware("http")(fn)\n',
+        'def register(app, fn):\n    app.middleware(middleware_type="http")(fn)\n',
     ],
     ids=[
         "aliased",
@@ -48,6 +50,8 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
         "add-middleware-keyword",
         "middleware-wrapper-positional",
         "middleware-wrapper-keyword",
+        "imperative-http-middleware-call",
+        "imperative-keyword-http-middleware-call",
     ],
 )
 def test_reports_base_http_middleware_shapes(source: str) -> None:
@@ -85,3 +89,19 @@ def test_ignores_look_alike_shapes(source: str) -> None:
 def test_ignores_test_files() -> None:
     source = 'from fastapi import FastAPI\napp = FastAPI()\n@app.middleware("http")\nasync def tag(request, call_next):\n    return await call_next(request)\n'
     assert _check(source, "tests/test_app.py") == []
+
+
+def test_reports_same_file_subclass_and_respects_suppression_and_generated() -> None:
+    subclass_source = (
+        "from starlette.middleware.base import BaseHTTPMiddleware\n"
+        "class BaseGate(BaseHTTPMiddleware):\n"
+        "    pass\n"
+        "class OrgGate(BaseGate):\n"
+        "    pass\n"
+    )
+    findings = _check(subclass_source)
+    assert [f.line for f in findings] == [2, 4]
+    suppressed = 'app.middleware("http")(fn)  # sarj-noqa: SARJ763 -- legacy hook\n'
+    assert _check(suppressed) == []
+    generated = '# @generated\napp.middleware("http")(fn)\n'
+    assert _check(generated) == []
