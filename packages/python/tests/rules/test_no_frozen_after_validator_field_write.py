@@ -482,6 +482,66 @@ def test_skips_tests_generated_files_and_malformed_source() -> None:
         ),
         pytest.param(
             """
+            from pydantic import BaseModel, ConfigDict, model_validator
+            BASE = ConfigDict(frozen=True)
+            class Model(BaseModel):
+                model_config = {**BASE, "extra": "forbid"}
+                value: int
+                @model_validator(mode="after")
+                def normalize(self):
+                    self.value = abs(self.value)
+                    return self
+            """,
+            1,
+            id="dict-spread-inherits-frozen-true",
+        ),
+        pytest.param(
+            """
+            from pydantic import BaseModel, ConfigDict, model_validator
+            BASE = ConfigDict(frozen=True)
+            class Model(BaseModel):
+                model_config = ConfigDict(**BASE, extra="forbid")
+                value: int
+                @model_validator(mode="after")
+                def normalize(self):
+                    self.value = abs(self.value)
+                    return self
+            """,
+            1,
+            id="config-dict-spread-inherits-frozen-true",
+        ),
+        pytest.param(
+            """
+            from pydantic import BaseModel, ConfigDict, model_validator
+            BASE = ConfigDict(extra="forbid")
+            class Model(BaseModel):
+                model_config = {"frozen": True, **BASE}
+                value: int
+                @model_validator(mode="after")
+                def normalize(self):
+                    self.value = abs(self.value)
+                    return self
+            """,
+            1,
+            id="dict-spread-without-frozen-preserves-frozen-true",
+        ),
+        pytest.param(
+            """
+            from pydantic import BaseModel, ConfigDict, model_validator
+            BASE = ConfigDict(frozen=True)
+            class Model(BaseModel):
+                model_config = {**BASE, "frozen": False}
+                value: int
+                @model_validator(mode="after")
+                def normalize(self):
+                    self.value = abs(self.value)
+                    return self
+            """,
+            0,
+            id="dict-spread-overridden-by-frozen-false",
+        ),
+        pytest.param(
+            """
             from __future__ import annotations
             from typing import Annotated, ClassVar, Final
             from pydantic import BaseModel, ConfigDict, model_validator

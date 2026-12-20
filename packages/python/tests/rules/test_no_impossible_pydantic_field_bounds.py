@@ -543,7 +543,10 @@ def test_nested_annotated_and_module_type_aliases(header: str, declaration: str,
     [
         ("BASE | {'strict': True}", "", True),
         ("ConfigDict(frozen=True) | {'extra': 'forbid'}", "", True),
+        ("{**BASE, 'strict': True}", "", True),
+        ("ConfigDict(**BASE, strict=True)", "", True),
         ("BASE | {'str_max_length': 1}", "", False),
+        ("{**BASE, 'str_max_length': 1}", "", False),
         ("BASE | {'strict': True}", "BASE['extra'] = 'ignore'\n", False),
     ],
 )
