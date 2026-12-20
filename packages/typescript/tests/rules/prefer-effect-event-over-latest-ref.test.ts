@@ -28,6 +28,8 @@ ruleTester({ lang: "tsx" }).run("prefer-effect-event-over-latest-ref", rule, {
     { name: "two refs mirrored in one effect", code: `${HEAD}function F({ a, b }) { const ra = useRef(a); const rb = useRef(b); useEffect(() => { ra.current = a; rb.current = b; }); useEffect(() => poll(() => ra.current + rb.current), []); }`, errors: preferred },
     { name: "layout effect reads it", code: `${HEAD}function F({ step }) { const latest = useRef(step); useEffect(() => { latest.current = step; }); useLayoutEffect(() => { const on = () => latest.current(1); window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on); }, []); }`, errors: preferred },
     { name: "namespace import", code: "import * as React from 'react';\nfunction F({ v }) { const r = React.useRef(v); React.useEffect(() => { r.current = v; }); React.useEffect(() => tick(() => r.current), []); }", errors: preferred },
+    { name: "concise arrow void assignment", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => void (r.current = v), [v]); useEffect(() => tick(() => r.current), []); }`, errors: preferred },
+    { name: "concise arrow direct assignment", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => (r.current = v), [v]); useEffect(() => tick(() => r.current), []); }`, errors: preferred },
   ],
 });
 

@@ -8,8 +8,8 @@ import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js"
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { stableConstInitializer } from "../utils/stable-value-binding.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { hasDirective, importBinding } from "./_import-binding.js";
 import { relativeModulePath } from "./_relative-module.js";
 import { fileFingerprint, parseModuleSource, readSmallRegularFile } from "./_shadcn-project.js";
@@ -22,6 +22,8 @@ type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 interface ActionModule {
   /** Local names bound to `next/cache` value imports, mapped to their imported names. */
   readonly cacheFunctions: Map<string, string>;
+  /** Local namespace aliases bound to `import * as ns from "next/cache"`. */
+  readonly cacheNamespaces: Set<string>;
   /** Top-level function declarations and `const` function initializers by local name. */
   readonly functions: Map<string, FunctionNode>;
   /** Exported name to local name. */
@@ -51,9 +53,9 @@ export default defineRule({
         return text.includes("refresh") && text.includes("next/navigation") && !(isTestFile(file) || isGeneratedFile(file, text));
       },
       CallExpression(node) {
-        const action = refreshedAction(node);
-        if (action === null || !isRouter(sourceCode, action.receiver)) return;
-        const binding = importBinding(sourceCode, action.callee);
+        const action = refreshedAction(node, sourceCode);
+        if (action === null) return;
+        const binding = importBinding(sourceCode, action);
         if (binding === null || binding.imported === "default" || binding.imported === "*") return;
         const path = relativeModulePath(context.filename, binding.source);
         if (path !== null && revalidatingActions(path).has(binding.imported)) {
@@ -64,16 +66,41 @@ export default defineRule({
   },
 });
 
-/** The receiver of a `receiver.refresh()` statement and the identifier of the action awaited just before it. */
-function refreshedAction(node: ESTree.CallExpression): { readonly receiver: Identifier; readonly callee: Identifier } | null {
-  const callee = unwrapExpression(node.callee);
-  if (node.arguments.length > 0 || callee.type !== "MemberExpression" || getPropertyName(callee) !== "refresh") return null;
-  const receiver = unwrapExpression(callee.object);
+/** The identifier of the action awaited just before a `router.refresh()` or destructured `refresh()` statement. */
+function refreshedAction(node: ESTree.CallExpression, sourceCode: SourceCode): Identifier | null {
+  if (node.arguments.length > 0 || !isRouterRefreshCall(node, sourceCode)) return null;
   const statement = parentOf(node);
   const block = statement === null ? null : parentOf(statement);
-  if (receiver.type !== "Identifier" || statement?.type !== "ExpressionStatement" || block?.type !== "BlockStatement") return null;
+  if (statement?.type !== "ExpressionStatement" || block?.type !== "BlockStatement") return null;
   const action = precedingAction(block.body, block.body.indexOf(statement));
-  return action?.type === "Identifier" ? { receiver, callee: action } : null;
+  return action?.type === "Identifier" ? action : null;
+}
+
+function isRouterRefreshCall(node: ESTree.CallExpression, sourceCode: SourceCode): boolean {
+  const callee = unwrapExpression(node.callee);
+  if (callee.type === "MemberExpression" && getPropertyName(callee) === "refresh") {
+    const receiver = unwrapExpression(callee.object);
+    return receiver.type === "Identifier" && isRouter(sourceCode, receiver);
+  }
+  return callee.type === "Identifier" && isDestructuredRouterRefresh(sourceCode, callee);
+}
+
+function isDestructuredRouterRefresh(sourceCode: SourceCode, identifier: Identifier): boolean {
+  const variable = findVariable(sourceCode.getScope(identifier), identifier.name);
+  const def = variable?.defs.length === 1 ? variable.defs[0] : undefined;
+  if (variable === null || def === undefined || !stableValueBinding(variable) || def.node.type !== "VariableDeclarator" || def.node.id.type !== "ObjectPattern" || def.node.init === null) return false;
+  const prop = parentOf(def.name);
+  if (prop?.type !== "Property" || prop.value !== def.name) return false;
+  const key = !prop.computed && prop.key.type === "Identifier"
+    ? prop.key.name
+    : prop.key.type === "Literal" && typeof prop.key.value === "string"
+      ? prop.key.value
+      : null;
+  if (key !== "refresh") return false;
+  const value = unwrapExpression(def.node.init);
+  if (value.type !== "CallExpression" || value.arguments.length > 0) return false;
+  const binding = importBinding(sourceCode, value.callee);
+  return binding?.source === "next/navigation" && binding.imported === "useRouter";
 }
 
 /** The awaited action whose completion is the last await before `index` in `statements`. */
@@ -138,7 +165,7 @@ function revalidatingActions(path: string): ReadonlySet<string> {
   const module = readActionModule(path);
   for (const [name, local] of module?.exported ?? []) {
     const action = module?.functions.get(local);
-    if (module !== null && action !== undefined && alwaysRevalidates(action, module.cacheFunctions)) revalidating.add(name);
+    if (module !== null && action !== undefined && alwaysRevalidates(action, module.cacheFunctions, module.cacheNamespaces)) revalidating.add(name);
   }
   actionModules.set(path, { fingerprint, revalidating });
   return revalidating;
@@ -149,19 +176,23 @@ function readActionModule(path: string): ActionModule | null {
   if (source === null || !source.includes("use server") || !(source.includes("revalidate") || source.includes("updateTag"))) return null;
   const program = parseModuleSource({ path, source });
   if (program === null || !hasDirective(program, "use server")) return null;
-  const module: ActionModule = { cacheFunctions: new Map(), functions: new Map(), exported: new Map() };
+  const module: ActionModule = { cacheFunctions: new Map(), cacheNamespaces: new Set(), functions: new Map(), exported: new Map() };
   for (const statement of program.body) {
     if (statement.type === "ImportDeclaration") readCacheImport(module, statement);
     else if (statement.type === "ExportNamedDeclaration") readExport(module, statement);
     else readDeclaration(module, statement, false);
   }
-  return module.cacheFunctions.size === 0 ? null : module;
+  return module.cacheFunctions.size === 0 && module.cacheNamespaces.size === 0 ? null : module;
 }
 
 function readCacheImport(module: ActionModule, statement: ESTree.ImportDeclaration): void {
   if (statement.source.value !== "next/cache" || statement.importKind === "type") return;
   for (const specifier of statement.specifiers) {
-    if (specifier.type === "ImportSpecifier" && specifier.importKind !== "type") module.cacheFunctions.set(specifier.local.name, importSpecifierName(specifier));
+    if (specifier.type === "ImportSpecifier" && specifier.importKind !== "type") {
+      module.cacheFunctions.set(specifier.local.name, importSpecifierName(specifier));
+    } else if (specifier.type === "ImportNamespaceSpecifier") {
+      module.cacheNamespaces.add(specifier.local.name);
+    }
   }
 }
 
@@ -190,11 +221,15 @@ function readDeclaration(module: ActionModule, declaration: Node, exported: bool
 }
 
 /** Whether a top-level `next/cache` revalidation precedes every return of the action's body, including its end. */
-function alwaysRevalidates(action: FunctionNode, cacheFunctions: ReadonlyMap<string, string>): boolean {
+function alwaysRevalidates(
+  action: FunctionNode,
+  cacheFunctions: ReadonlyMap<string, string>,
+  cacheNamespaces: ReadonlySet<string>,
+): boolean {
   if (!action.async || action.generator || action.body?.type !== "BlockStatement") return false;
   const shadowed = declaredNames(action);
   for (const statement of action.body.body) {
-    if (isRevalidation(statement, cacheFunctions, shadowed)) return true;
+    if (isRevalidation(statement, cacheFunctions, cacheNamespaces, shadowed)) return true;
     if (contains(statement, (node) => node.type === "ReturnStatement")) return false;
   }
   return false;
@@ -219,12 +254,36 @@ function declaredNames(action: FunctionNode): ReadonlySet<string> {
   return names;
 }
 
-function isRevalidation(statement: Node, cacheFunctions: ReadonlyMap<string, string>, shadowed: ReadonlySet<string>): boolean {
+function isRevalidation(
+  statement: Node,
+  cacheFunctions: ReadonlyMap<string, string>,
+  cacheNamespaces: ReadonlySet<string>,
+  shadowed: ReadonlySet<string>,
+): boolean {
   if (statement.type !== "ExpressionStatement") return false;
   const call = unwrapExpression(statement.expression);
-  if (call.type !== "CallExpression" || call.optional || call.callee.type !== "Identifier" || shadowed.has(call.callee.name)) return false;
-  const imported = cacheFunctions.get(call.callee.name);
-  if (imported === undefined || !REVALIDATORS.has(imported) || call.arguments.some((argument) => argument.type === "SpreadElement")) return false;
+  if (call.type !== "CallExpression" || call.optional || call.arguments.some((argument) => argument.type === "SpreadElement")) return false;
+  const imported = revalidatorName(call.callee, cacheFunctions, cacheNamespaces, shadowed);
+  if (imported === undefined || !REVALIDATORS.has(imported)) return false;
   // A second `revalidateTag` argument is a stale-while-revalidate profile, which leaves the action response unrendered.
   return imported !== "revalidateTag" || call.arguments.length === 1;
+}
+
+function revalidatorName(
+  calleeNode: Node,
+  cacheFunctions: ReadonlyMap<string, string>,
+  cacheNamespaces: ReadonlySet<string>,
+  shadowed: ReadonlySet<string>,
+): string | undefined {
+  const callee = unwrapExpression(calleeNode);
+  if (callee.type === "Identifier" && !shadowed.has(callee.name)) {
+    return cacheFunctions.get(callee.name);
+  }
+  if (callee.type === "MemberExpression") {
+    const object = unwrapExpression(callee.object);
+    if (object.type === "Identifier" && !shadowed.has(object.name) && cacheNamespaces.has(object.name)) {
+      return getPropertyName(callee) ?? undefined;
+    }
+  }
+  return undefined;
 }

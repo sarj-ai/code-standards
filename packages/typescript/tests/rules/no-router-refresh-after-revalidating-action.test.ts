@@ -10,10 +10,12 @@ import { ruleTester } from "./_tester.js";
 
 const root = mkdtempSync(join(tmpdir(), "no-router-refresh-after-revalidating-action-"));
 writeFileSync(join(root, "actions.ts"), `"use server";
+import * as nextCache from "next/cache";
 import { revalidatePath, revalidateTag as expire, updateTag } from "next/cache";
 import { revalidatePath as rp } from "next/cache";
 import { after } from "next/server";
 export async function remove(id: string): Promise<void> { await api.remove(id); revalidatePath("/items"); }
+export async function removeViaNamespace(id: string): Promise<void> { await api.remove(id); nextCache.revalidatePath("/items"); }
 export async function removeWithDetail(id: string, parent?: string) { await api.remove(id); revalidatePath("/items"); if (parent) { revalidatePath(\`/items/\${parent}\`); } }
 export const create = async (name: string) => { const created = await api.create(name); rp("/items"); return created; };
 export async function tagged() { await api.touch(); expire("items"); }
@@ -89,6 +91,24 @@ ruleTester().run("no-router-refresh-after-revalidating-action", rule, {
       name: "inside startTransition",
       filename,
       code: component(actions, 'startTransition(async () => { await remove("1"); toast("Deleted"); router.refresh(); });'),
+      errors,
+    },
+    {
+      name: "destructured refresh after revalidating action",
+      filename,
+      code: component(actions, 'await remove("1"); refresh();', "const { refresh } = useRouter();"),
+      errors,
+    },
+    {
+      name: "aliased destructured refresh after revalidating action",
+      filename,
+      code: component(actions, 'await remove("1"); reload();', "const { refresh: reload } = useRouter();"),
+      errors,
+    },
+    {
+      name: "namespace next/cache revalidation",
+      filename,
+      code: component('import { removeViaNamespace } from "./actions";', 'await removeViaNamespace("1"); router.refresh();'),
       errors,
     },
   ],
