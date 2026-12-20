@@ -47,5 +47,9 @@ ruleTester().run("no-zod-presence-refinement", rule, {
       code: "import { z } from 'zod/v4';\nconst Base = z.strictObject({ id: z.uuid(), mood: z.enum(['calm', 'bright']).optional() });\nexport const ExtendedStyleSchema = Base.extend({ voice: z.enum(['soft', 'loud']).optional() }).readonly().refine((style) => !(style.mood && style.voice));\n",
       errors: [error],
     },
+    {
+      code: "import { z } from 'zod/v4';\nexport const StandaloneWrappedSchema = z.strictObject({ mood: z.optional(z.enum(['calm', 'bright'])), voice: z.nullable(z.enum(['soft', 'loud'])) }).refine((style) => !(style.mood && style.voice));\n",
+      errors: [error],
+    },
   ],
 });

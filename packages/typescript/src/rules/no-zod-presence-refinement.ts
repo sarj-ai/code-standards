@@ -14,7 +14,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
-import { zodExtensionShape, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
+import { zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
 
 const NAME = "no-zod-presence-refinement";
 const REFINEMENTS: ReadonlySet<string> = new Set(["refine", "superRefine"]);
@@ -45,35 +45,51 @@ function absentableFields(receiver: Node, source: SourceCode, depth: number): Re
     const extensionShape = zodExtensionShape(node);
     if (extensionShape !== null) {
       const base = absentableFields(callee.object, source, depth + 1);
-      return base === null ? null : applyShapeAbsence(base, extensionShape);
+      return base === null ? null : applyShapeAbsence(base, extensionShape, source);
     }
   }
   const shape = zodObjectShape(node, source);
-  return shape === null ? null : applyShapeAbsence(new Set(), shape);
+  return shape === null ? null : applyShapeAbsence(new Set(), shape, source);
 }
 
-function applyShapeAbsence(base: ReadonlySet<string>, shape: ESTree.ObjectExpression): ReadonlySet<string> | null {
+function applyShapeAbsence(base: ReadonlySet<string>, shape: ESTree.ObjectExpression, source: SourceCode): ReadonlySet<string> | null {
   if (shape.properties.some((property) => property.type !== "Property" || property.computed)) return null;
   const fields = new Set(base);
   for (const field of zodObjectFields(shape)) {
-    if (mayBeAbsent(field.property.value)) fields.add(field.name);
+    if (mayBeAbsent(field.property.value, source)) fields.add(field.name);
     else fields.delete(field.name);
   }
   return fields;
 }
 
 /** Whether the outermost absence-relevant wrapper of a field schema leaves the parsed value possibly absent. */
-function mayBeAbsent(value: Node): boolean {
+function mayBeAbsent(value: Node, source: SourceCode): boolean {
   let node = unwrapExpression(value);
   while (node.type === "CallExpression" && !node.optional) {
-    const callee = unwrapExpression(node.callee);
-    if (callee.type !== "MemberExpression") return false;
-    const name = getPropertyName(callee);
-    if (name !== null && ABSENT_MARKERS.has(name)) return true;
-    if (name !== null && PRESENT_MARKERS.has(name)) return false;
-    node = unwrapExpression(callee.object);
+    const step = absenceWrapperStep(node, source);
+    if (step === null) return false;
+    if (step.name !== null) {
+      if (ABSENT_MARKERS.has(step.name)) return true;
+      if (PRESENT_MARKERS.has(step.name)) return false;
+    }
+    if (step.next === null) return false;
+    node = unwrapExpression(step.next);
   }
   return false;
+}
+
+function absenceWrapperStep(
+  node: ESTree.CallExpression,
+  source: SourceCode,
+): { readonly name: string | null; readonly next: Node | null } | null {
+  const factory = zodFactory(node.callee, source);
+  if (factory !== null) {
+    const inner = node.arguments[0];
+    const next = factory === "readonly" && inner !== undefined && inner.type !== "SpreadElement" ? inner : null;
+    return { name: factory, next };
+  }
+  const callee = unwrapExpression(node.callee);
+  return callee.type === "MemberExpression" ? { name: getPropertyName(callee), next: callee.object } : null;
 }
 
 /** A Boolean function of which fields are present. */
