@@ -152,6 +152,39 @@ def test_ignores_other_shapes(body: str) -> None:
     assert _check(body) == []
 
 
+_SIGN_IN = (
+    "class SignInPlan(BaseModel):\n    email_password: bool\n    username_password: bool\n"
+    "    mailer: str | None = None\n"
+    "    @model_validator(mode='after')\n    def check(self) -> Self:\n"
+    "        if self.email_password and self.mailer is None:\n            raise ValueError('mailer')\n"
+    "        if self.email_password and self.username_password:\n            raise ValueError('both')\n"
+    "        return self\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "advice"),
+    [
+        (_SIGN_IN, " Because `mailer` depends on `email_password`, use a discriminated union"),
+        (_SIGN_IN.replace("if self.email_password and self.mailer is None", "if self.mailer"), None),
+        (
+            _SIGN_IN.replace(
+                "        if self.email_password and self.mailer is None:\n            raise ValueError('mailer')",
+                "        def check_other(self):\n"
+                "            if self.email_password and self.mailer is None:\n"
+                "                raise ValueError('mailer')",
+            ),
+            None,
+        ),
+    ],
+    ids=["dependent-nullable", "no-dependent-field", "shadowed-receiver"],
+)
+def test_advises_variant_union_for_state_dependent_fields(body: str, advice: str | None) -> None:
+    [message] = _check(body)
+    assert message.startswith("`SignInPlan` keeps `email_password` and `username_password` as two bools")
+    assert (advice in message) if advice else ("Because" not in message)
+
+
 def test_skips_tests() -> None:
     body = (
         "class Parcel(BaseModel):\n    started: bool = False\n    pending: bool = False\n"

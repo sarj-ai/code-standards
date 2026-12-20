@@ -15,12 +15,14 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._alias_structures import structure
+from sarj_python_lint.rules._ast_names import is_main_guard
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
@@ -35,6 +37,7 @@ _PYDANTIC_MODELS: Final = frozenset({"pydantic.BaseModel", "pydantic.main.BaseMo
 @dataclass(frozen=True, slots=True)
 class _Declaration:
     module: str
+    path: Path
     pydantic: bool
 
 
@@ -104,7 +107,10 @@ class NoDuplicateRecordClass(ProjectRule):
                 "A Pydantic model whose module imports from the module that holds the other copy is left to "
                 "no-mirror-model. Classes that differ in any field, default, method or base are not reported."
             ),
-            "The definition in the first module by dotted name is treated as the shared one; every other copy is reported.",
+            (
+                "The definition in the first module by dotted name is treated as the shared one. Copies in a "
+                "different directory are skipped when that definition is in a standalone script outside a package."
+            ),
         ),
         examples={
             "copied-record": RuleExample(
@@ -154,7 +160,9 @@ class NoDuplicateRecordClass(ProjectRule):
             if copies is None or copies[0].module == unit.module:
                 continue
             original = copies[0]
-            if original.pydantic and _imports_from(unit, original.module):
+            if (original.pydantic and _imports_from(unit, original.module)) or _unimportable(
+                project, unit.path, original.path
+            ):
                 continue
             findings.append(
                 Diagnostic(
@@ -239,7 +247,7 @@ def _collect_unit_records(unit: SourceUnit, grouped: dict[str, list[_Declaration
     for declared in classes:
         if (key := _record_key(declared, imports)) is not None:
             pydantic = any(imports.resolved_qualified_name(base) in _PYDANTIC_MODELS for base in declared.bases)
-            grouped.setdefault(key, []).append(_Declaration(unit.module, pydantic))
+            grouped.setdefault(key, []).append(_Declaration(unit.module, unit.path, pydantic))
 
 
 def _multi_module_records(
@@ -309,6 +317,21 @@ def _docstring(statement: ast.stmt) -> bool:
 def _class_var(annotation: ast.expr, imports: ImportIndex) -> bool:
     target = annotation.value if isinstance(annotation, ast.Subscript) else annotation
     return imports.resolves(target, sources=TYPING_SOURCES, symbol="ClassVar")
+
+
+def _unimportable(project: ProjectIndexSet, copy: Path, original: Path) -> bool:
+    source = project.unit(original)
+    return copy.parent != original.parent and source is not None and _standalone_script(source)
+
+
+def _standalone_script(unit: SourceUnit) -> bool:
+    if (unit.path.parent / "__init__.py").is_file():
+        return False
+    if unit.source.startswith("#!"):
+        return True
+    return unit.tree is not None and any(
+        isinstance(statement, ast.If) and is_main_guard(statement.test) for statement in unit.tree.body
+    )
 
 
 def _imports_from(unit: SourceUnit, module: str) -> bool:

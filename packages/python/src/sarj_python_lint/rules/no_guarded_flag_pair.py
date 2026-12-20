@@ -94,6 +94,12 @@ class _Guard:
 
 
 @dataclass(frozen=True, slots=True)
+class _Dependent:
+    flag: str
+    field: str
+
+
+@dataclass(frozen=True, slots=True)
 class _ScopedStatement:
     node: ast.AST
     scope: ast.FunctionDef | ast.AsyncFunctionDef
@@ -183,10 +189,19 @@ class NoGuardedFlagPair(Rule):
                 if pair in seen or context.suppressions.is_suppressed(guard.node.lineno, self.code):
                     continue
                 seen.add(pair)
-                findings.append(self._diagnostic(context, node, guard))
+                findings.append(self._diagnostic(context, node, guard, _dependent_field(context, node, pair, flags)))
         return findings
 
-    def _diagnostic(self, context: PythonFileContext, cls: ast.ClassDef, guard: _Guard) -> Diagnostic:
+    def _diagnostic(
+        self, context: PythonFileContext, cls: ast.ClassDef, guard: _Guard, dependent: _Dependent | None
+    ) -> Diagnostic:
+        advice = (
+            ""
+            if dependent is None
+            else f" Because `{dependent.field}` depends on `{dependent.flag}`, use a discriminated union of one frozen model "
+            "per state that carries the fields valid in it: a bare Literal would leave that check as a cross-field "
+            "validator."
+        )
         return Diagnostic(
             path=context.path,
             line=guard.node.lineno,
@@ -197,7 +212,8 @@ class NoGuardedFlagPair(Rule):
                 f"`{cls.name}` keeps `{guard.first.name}` and `{guard.second.name}` as two bools and raises on "
                 f"`{guard.first.render()} and {guard.second.render()}`: the three legal combinations are one state. Replace "
                 "both with one Literal or StrEnum field (or a union of frozen state records) and drop the guard."
-            ),
+            )
+            + advice,
         )
 
 
@@ -286,6 +302,46 @@ def _captures_receiver(
         and positional[0].arg == "self"
         and context.runtime_bindings.lookup(scope, "self") == (positional[0],)
     )
+
+
+def _dependent_field(
+    context: PythonFileContext, cls: ast.ClassDef, pair: frozenset[str], flags: frozenset[str]
+) -> _Dependent | None:
+    for method in cls.body:
+        if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        for statement in _method_statements(method):
+            if statement.scope is not method and not _captures_receiver(context, method, statement.scope):
+                continue
+            if (dependent := _guarded_nullable_dependency(statement.node, pair, flags)) is not None:
+                return dependent
+    return None
+
+
+def _guarded_nullable_dependency(node: ast.AST, pair: frozenset[str], flags: frozenset[str]) -> _Dependent | None:
+    match node:
+        case ast.If(test=ast.BoolOp(op=ast.And(), values=[left, right]), body=body) if any(
+            isinstance(item, ast.Raise) for item in body
+        ):
+            for flag, other in ((left, right), (right, left)):
+                term = _term(flag, flags)
+                if term is not None and term.name in pair and (field := _none_check(other, flags)) is not None:
+                    return _Dependent(term.name, field)
+        case _:
+            pass
+    return None
+
+
+def _none_check(value: ast.expr, flags: frozenset[str]) -> str | None:
+    match value:
+        case ast.Compare(
+            left=ast.Attribute(value=ast.Name(id="self"), attr=name),
+            ops=[ast.Is() | ast.IsNot()],
+            comparators=[ast.Constant(value=None)],
+        ) if name not in flags:
+            return name
+        case _:
+            return None
 
 
 def _pair(node: ast.If, flags: frozenset[str]) -> _Guard | None:
