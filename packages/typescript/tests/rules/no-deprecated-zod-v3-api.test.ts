@@ -272,5 +272,17 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
       `,
       errors: [{ messageId: "deprecatedFormat" }],
     },
+    {
+      filename: "src/network.ts",
+      code: `
+        import { z } from "zod";
+        export const MacSchema = z.string().mac();
+      `,
+      output: `
+        import { z } from "zod";
+        export const MacSchema = z.mac();
+      `,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
   ],
 });

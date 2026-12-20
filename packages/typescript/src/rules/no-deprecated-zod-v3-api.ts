@@ -35,6 +35,7 @@ const STRING_FORMAT_TARGETS: ReadonlyMap<string, string> = new Map([
   ["cidrv4", "cidrv4"],
   ["cidrv6", "cidrv6"],
   ["e164", "e164"],
+  ["mac", "mac"],
   ["datetime", "iso.datetime"],
   ["date", "iso.date"],
   ["time", "iso.time"],
