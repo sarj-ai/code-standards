@@ -60,6 +60,18 @@ RULE_TESTER.run("no-server-env-in-client-component", rule, {
       name: "a nested directive does not turn the module into a client entrypoint",
       code: "function helper() { 'use client'; } export * from './server-settings.js';",
     },
+    {
+      name: "server modules may dynamically import server settings",
+      code: "export async function load() { return import('./server-settings.js'); }",
+    },
+    {
+      name: "client modules may dynamically import client settings",
+      code: "'use client'; export async function load() { return import('./client-settings.js'); }",
+    },
+    {
+      name: "shadowed require is not treated as a module load",
+      code: "'use client'; function load(require: (id: string) => unknown) { return require('./server-env'); }",
+    },
   ],
   invalid: [
     {
@@ -112,6 +124,21 @@ RULE_TESTER.run("no-server-env-in-client-component", rule, {
     {
       name: "local forwarding does not duplicate the original import diagnostic",
       code: "'use client'; import { settings } from './server-settings.js'; export { settings };",
+      errors: [{ messageId: "noServerEnvInClientComponent" }],
+    },
+    {
+      name: "dynamic import of server-env inside a client module",
+      code: "'use client'; export async function load() { return import('@/server-env'); }",
+      errors: [{ messageId: "noServerEnvInClientComponent" }],
+    },
+    {
+      name: "static template literal dynamic import of server-settings inside a client module",
+      code: "'use client'; export async function load() { return import(`./server-settings.ts`); }",
+      errors: [{ messageId: "noServerEnvInClientComponent" }],
+    },
+    {
+      name: "CommonJS require of server-env inside a client module",
+      code: "'use client'; const env = require('./server-env');",
       errors: [{ messageId: "noServerEnvInClientComponent" }],
     },
   ],

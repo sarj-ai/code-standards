@@ -18,6 +18,7 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-unchecked-user-media-ref";
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect"] as const;
+const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const MAX_CLEANUP_FUNCTIONS = 16;
 
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
@@ -87,7 +88,7 @@ export default defineRule({
   },
 });
 
-/** `navigator.mediaDevices.getUserMedia(...)` on the unshadowed global `navigator`. */
+/** `navigator.mediaDevices.getUserMedia(...)` (or `window|globalThis|self.navigator...`) on unshadowed globals. */
 function isGetUserMedia(source: SourceCode, node: ESTree.CallExpression): boolean {
   const callee = unwrapExpression(node.callee);
   if (node.optional || callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "getUserMedia") {
@@ -95,9 +96,17 @@ function isGetUserMedia(source: SourceCode, node: ESTree.CallExpression): boolea
   }
   const devices = unwrapExpression(callee.object);
   if (devices.type !== "MemberExpression" || devices.optional || getPropertyName(devices) !== "mediaDevices") return false;
-  const navigator = unwrapExpression(devices.object);
-  return navigator.type === "Identifier" && navigator.name === "navigator" &&
-    !findVariable(source.getScope(navigator), "navigator")?.defs.length;
+  return isGlobalNavigator(source, unwrapExpression(devices.object));
+}
+
+function isGlobalNavigator(source: SourceCode, node: Node): boolean {
+  if (node.type === "Identifier") {
+    return node.name === "navigator" && !findVariable(source.getScope(node), "navigator")?.defs.length;
+  }
+  if (node.type !== "MemberExpression" || node.optional || getPropertyName(node) !== "navigator") return false;
+  const receiver = unwrapExpression(node.object);
+  return receiver.type === "Identifier" && GLOBAL_RECEIVERS.has(receiver.name) &&
+    !findVariable(source.getScope(receiver), receiver.name)?.defs.length;
 }
 
 /** `ref.current = await ...` directly, or the first store of the variable that receives the stream. */
