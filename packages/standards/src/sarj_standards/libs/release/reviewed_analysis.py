@@ -101,8 +101,8 @@ class FreshAnalysis:
 class VerifiedReviewedAnalysis:
     kind: ClassVar[Literal["verified"]] = "verified"
     reason: ClassVar[str] = "verified identical reviewed Git tree"
-    source_run: WorkflowRunId
-    run_attempt: WorkflowRunAttempt
+    source_run: Annotated[WorkflowRunId, Field(gt=0)]
+    run_attempt: Annotated[WorkflowRunAttempt, Field(ge=1)]
     source_commit: SourceCommit
     tree: str
     comparison_base: str

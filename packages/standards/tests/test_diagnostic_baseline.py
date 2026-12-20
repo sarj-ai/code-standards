@@ -1438,21 +1438,21 @@ def test_changed_line_analysis_does_not_execute_text_converters(git_root: Path) 
 
 
 @pytest.mark.parametrize(
-    ("before", "after", "boundaries"),
+    ("before", "after", "cuts"),
     [
-        ("first\nsecond\nremove\nfourth\nfifth\n", "first\nsecond\nfourth\nfifth\n", {2, 3}),
-        ("remove\nsecond\nthird\nfourth\n", "second\nthird\nfourth\n", {1}),
-        ("first\nsecond\nthird\nremove\n", "first\nsecond\nthird\n", {3, 4}),
+        ("first\nsecond\nremove\nfourth\nfifth\n", "first\nsecond\nfourth\nfifth\n", {2}),
+        ("remove\nsecond\nthird\nfourth\n", "second\nthird\nfourth\n", {0}),
+        ("first\nsecond\nthird\nremove\n", "first\nsecond\nthird\n", {3}),
         (
             "first\nremove-one\nsecond\nthird\nfourth\nremove-two\nfifth\n",
             "first\nsecond\nthird\nfourth\nfifth\n",
-            {1, 2, 4, 5},
+            {1, 4},
         ),
     ],
     ids=("middle", "start", "end", "multiple"),
 )
 def test_deletion_hunks_preserve_baselines_away_from_surviving_boundaries(
-    before: str, after: str, boundaries: set[int], tmp_path: Path
+    before: str, after: str, cuts: set[int], tmp_path: Path
 ) -> None:
     subprocess.run(("git", "init", "-q"), cwd=tmp_path, check=True)
     subprocess.run(("git", "config", "user.name", "Standards Test"), cwd=tmp_path, check=True)
@@ -1484,21 +1484,22 @@ def test_deletion_hunks_preserve_baselines_away_from_surviving_boundaries(
     )
 
     assert isinstance(scope, baseline.KnownChangedLines)
-    assert scope.lines == {"app.py": frozenset(boundaries)}
-    assert tuple(
-        finding.location.position.line + 1 for finding in visible.diagnostics if finding.location.position
-    ) == tuple(line for line in range(1, len(after.splitlines()) + 1) if line in boundaries)
+    assert scope.lines == {"app.py": frozenset()}
+    assert scope.cuts == {"app.py": frozenset(cuts)}
+    assert visible.diagnostics == ()
 
 
 def test_deletion_boundaries_affect_spanning_regions_and_file_level_findings() -> None:
-    scope = baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset({3, 4})})
+    scope = baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset()}, cuts={"app.py": frozenset({3})})
     distant = Diagnostic(
         "X", "old", Severity.ERROR, "ruff", Location("app.py", region=Region(Position(0, 0, 0), Position(1, 0, 1)))
     )
+    neighbour = replace(distant, location=Location("app.py", region=Region(Position(3, 0, 3), Position(4, 0, 4))))
     spanning = replace(distant, location=Location("app.py", region=Region(Position(0, 0, 0), Position(4, 0, 4))))
     whole_file = replace(distant, location=Location("app.py"))
 
     assert not baseline.touches_changed_lines(distant, scope)
+    assert not baseline.touches_changed_lines(neighbour, scope)
     assert baseline.touches_changed_lines(spanning, scope)
     assert baseline.touches_changed_lines(whole_file, scope)
 
