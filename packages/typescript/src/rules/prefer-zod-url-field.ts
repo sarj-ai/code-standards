@@ -13,7 +13,7 @@ const URL_FIELD = /^(?:url|uri)$|(?:Url|URL|Uri|URI|_url|_uri)$/u;
 const EXEMPT_FIELD = /(?:redirect(?:_?uri|_?url)|database_?url|(?:^|_)sql_uri|sqlUri|dsn)$/iu;
 const STRING_FACTORIES: ReadonlySet<string> = new Set(["string", "coerce.string"]);
 const PLAIN_STRING_CHECKS: ReadonlySet<string> = new Set([
-  ...ZOD_FIELD_WRAPPERS, "length", "max", "min", "nonempty", "toLowerCase", "toUpperCase", "trim",
+  ...ZOD_FIELD_WRAPPERS, "length", "max", "min", "nonempty", "normalize", "toLowerCase", "toUpperCase", "trim",
 ]);
 
 export default defineRule({
@@ -28,7 +28,8 @@ export default defineRule({
   createOnce(context) {
     return {
       before() {
-        return isGeneratedFile(context, context.sourceCode.text) ? false : undefined;
+        const text = context.sourceCode.text;
+        return !text.includes("zod") || isGeneratedFile(context, text) ? false : undefined;
       },
       CallExpression(node) {
         const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);

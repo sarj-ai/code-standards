@@ -11,7 +11,13 @@ const NAME = "prefer-zod-instant-schema";
 const SUMMARY = "Declare a datetime format or explicit time unit on Zod instant fields.";
 const INSTANT_FIELD = /(?:At|Timestamp|_at|_timestamp)$|^timestamp$/u;
 const STRING_FACTORIES: ReadonlySet<string> = new Set(["string", "coerce.string"]);
-const NUMERIC_FACTORIES: ReadonlySet<string> = new Set(["number", "coerce.number", "int", "int32", "uint32", "float32", "float64"]);
+const PLAIN_STRING_CHECKS: ReadonlySet<string> = new Set([
+  ...ZOD_FIELD_WRAPPERS, "length", "max", "min", "nonempty", "normalize", "toLowerCase", "toUpperCase", "trim",
+]);
+const NUMERIC_FACTORIES: ReadonlySet<string> = new Set([
+  "number", "coerce.number", "int", "int32", "uint32", "float32", "float64",
+  "bigint", "coerce.bigint", "int64", "uint64",
+]);
 const NUMERIC_CHECKS: ReadonlySet<string> = new Set([
   ...ZOD_FIELD_WRAPPERS, "finite", "gt", "gte", "int", "lt", "lte", "max", "min", "multipleOf",
   "negative", "nonnegative", "nonpositive", "positive", "safe", "step",
@@ -42,7 +48,7 @@ export default defineRule({
           if (!INSTANT_FIELD.test(name)) continue;
           const chain = zodSchemaChain(unwrapZodFieldWrappers(property.value, context.sourceCode), context.sourceCode);
           if (chain === null) continue;
-          if (STRING_FACTORIES.has(chain.factory) && chain.methods.every(({ name: method }) => method !== "brand" && ZOD_FIELD_WRAPPERS.has(method))) {
+          if (STRING_FACTORIES.has(chain.factory) && chain.methods.every(({ name: method }) => method !== "brand" && PLAIN_STRING_CHECKS.has(method))) {
             context.report({ node: property, messageId: "stringInstant", data: { field: name } });
           } else if (NUMERIC_FACTORIES.has(chain.factory) &&
             chain.methods.every(({ name: method }) => method !== "brand" && NUMERIC_CHECKS.has(method))) {

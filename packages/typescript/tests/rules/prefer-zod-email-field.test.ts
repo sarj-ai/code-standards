@@ -48,5 +48,6 @@ ruleTester().run("prefer-zod-email-field", rule, {
     { name: "extend shape", code: "import { z } from 'zod'; const S = Base.extend({ email: z.string().optional() });", errors: [{ messageId: "preferZodEmailField" }] },
     { name: "standalone wrapper around plain email", code: "import { z } from 'zod/v4'; const S = z.object({ email: z.optional(z.string().trim()), backupEmail: z.nullish(z.string()) });", errors: [{ messageId: "preferZodEmailField" }, { messageId: "preferZodEmailField" }] },
     { name: "set and wrapped email lists", code: "import { z } from 'zod/v4'; const S = z.object({ emails: z.set(z.string()), ccEmails: z.optional(z.array(z.nullable(z.string()))) });", errors: [{ messageId: "preferZodEmailList" }, { messageId: "preferZodEmailList" }] },
+    { name: "normalized email string and sized email set", code: "import { z } from 'zod/v4'; const S = z.object({ email: z.string().trim().normalize(), emails: z.set(z.string()).size(2) });", errors: [{ messageId: "preferZodEmailField" }, { messageId: "preferZodEmailList" }] },
   ],
 });

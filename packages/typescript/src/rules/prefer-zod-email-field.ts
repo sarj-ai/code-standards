@@ -22,9 +22,9 @@ const EMAIL_TEXT = /email/iu;
 const STRING_FACTORIES: ReadonlySet<string> = new Set(["string", "coerce.string"]);
 const LENGTH_CHECKS = ["length", "max", "min", "nonempty"] as const;
 const PLAIN_STRING_CHECKS: ReadonlySet<string> = new Set([
-  ...ZOD_FIELD_WRAPPERS, ...LENGTH_CHECKS, "toLowerCase", "toUpperCase", "trim",
+  ...ZOD_FIELD_WRAPPERS, ...LENGTH_CHECKS, "normalize", "toLowerCase", "toUpperCase", "trim",
 ]);
-const PLAIN_ARRAY_CHECKS: ReadonlySet<string> = new Set([...ZOD_FIELD_WRAPPERS, ...LENGTH_CHECKS]);
+const PLAIN_ARRAY_CHECKS: ReadonlySet<string> = new Set([...ZOD_FIELD_WRAPPERS, ...LENGTH_CHECKS, "size"]);
 const LIST_FACTORIES: ReadonlySet<string> = new Set(["array", "set"]);
 
 type EmailFieldKind = "list" | "single";
