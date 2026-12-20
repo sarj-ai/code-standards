@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from hashlib import sha256
 from itertools import chain
@@ -209,6 +210,7 @@ def _changed_lines_from_patch(
 ) -> KnownChangedLines:
     parsed: dict[str, set[int]] = {}
     cuts: dict[str, set[int]] = {}
+    bodies: defaultdict[str, list[str]] = defaultdict(list)
     current = ""
     expect_header = False
     for line in patch.split("\n"):
@@ -222,6 +224,7 @@ def _changed_lines_from_patch(
             if current:
                 parsed.setdefault(current, set())
             continue
+        bodies[current].append(line)
         match = _HUNK.match(line)
         if not current or match is None:
             continue
@@ -233,10 +236,35 @@ def _changed_lines_from_patch(
             cuts.setdefault(current, set()).add(start)
     return KnownChangedLines(
         paths,
-        {path: frozenset(lines) for path, lines in parsed.items()},
+        {path: _unmoved(lines, bodies[path], cut=path in cuts) for path, lines in parsed.items()},
         identical_renames,
         {path: frozenset(lines) for path, lines in cuts.items()},
     )
+
+
+def _unmoved(changed: set[int], body: Sequence[str], *, cut: bool) -> frozenset[int]:
+    remaining = changed - _moved_comments(body)
+    return frozenset(remaining if remaining or cut else changed)
+
+
+def _moved_comments(body: Sequence[str]) -> set[int]:
+    removed = Counter(text for line in body if line.startswith("-") and (text := _comment_text(line[1:])))
+    moved: set[int] = set()
+    number = 0
+    for line in body:
+        if (match := _HUNK.match(line)) is not None:
+            number = int(match.group(1))
+        elif line.startswith("+"):
+            text = _comment_text(line[1:])
+            if text and removed[text] > 0:
+                removed[text] -= 1
+                moved.add(number)
+            number += 1
+    return moved
+
+
+def _comment_text(line: str) -> str:
+    return " ".join(line.split()) if line.lstrip().startswith("#") else ""
 
 
 def _patch_path(value: str) -> str:

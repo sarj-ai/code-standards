@@ -166,7 +166,9 @@ class PreferLiteralArgumentDomain(Rule):
             (
                 "Checks parameters annotated `str` or `str | None` of functions and methods whose name starts with "
                 "one underscore, defined once in the module, undecorated (except `staticmethod`/`classmethod`) "
-                "and used only as direct calls (`_f(...)`, `self._f(...)`, `cls._f(...)`) in the same module."
+                "and used only as direct calls (`_f(...)`, `self._f(...)`, `cls._f(...)`) in the same module. A "
+                "parameter read only as f-string replacement fields, directly or through a zero-argument method "
+                "such as `.upper()`, is an open name fragment and is skipped."
             ),
             (
                 "Every call must supply the argument, or the parameter must have a string default. An argument "
@@ -589,12 +591,28 @@ def _string_parameters(function: _Function) -> Iterator[_Parameter]:
     arguments = function.args
     positional = [*arguments.posonlyargs, *arguments.args]
     bound = 1 if positional and positional[0].arg in _RECEIVERS and not _static(function) else 0
+    interpolated = _interpolated_only(function)
     for index, node in enumerate(positional):
-        if index >= bound and _candidate_parameter(node):
+        if index >= bound and _candidate_parameter(node) and node.arg not in interpolated:
             yield _Parameter(node, index - bound)
     for node in arguments.kwonlyargs:
-        if _candidate_parameter(node):
+        if _candidate_parameter(node) and node.arg not in interpolated:
             yield _Parameter(node, None)
+
+
+def _interpolated_only(function: _Function) -> frozenset[str]:
+    interpolated = {_interpolated(node.value) for node in ast.walk(function) if isinstance(node, ast.FormattedValue)}
+    reads = [node for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)]
+    names = {read.id for read in reads if read in interpolated}
+    return frozenset(names - {read.id for read in reads if read not in interpolated})
+
+
+def _interpolated(value: ast.expr) -> ast.expr:
+    match value:
+        case ast.Call(func=ast.Attribute(value=ast.Name() as receiver), args=[], keywords=[]):
+            return receiver
+        case _:
+            return value
 
 
 def _candidate_parameter(node: ast.arg) -> bool:

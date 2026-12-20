@@ -428,3 +428,20 @@ def test_respects_suppression(tmp_path: Path) -> None:
         "def route() -> None:\n    _send('keypad')\n    _send('model')\n"
     )
     assert _check(tmp_path, source) == []
+
+
+_TOGGLE_CALLS = "def build() -> None:\n    _toggle('dark_mode', 'T-1')\n    _toggle('beta_search', 'T-2')\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("    return Toggle(key=f'live_{feature}', env=f'LIVE_{feature.upper()}_ON', ticket=ticket)\n", 0),
+        ("    register(feature)\n    return Toggle(key=f'live_{feature}', ticket=ticket)\n", 1),
+        ("    return Toggle(key=f'live_{lookup(feature)}', ticket=ticket)\n", 1),
+    ],
+    ids=("interpolated-only", "also-passed-on", "interpolated-call-argument"),
+)
+def test_skips_parameters_read_only_as_f_string_fragments(tmp_path: Path, body: str, expected: int) -> None:
+    source = f"def _toggle(feature: str, ticket: str) -> Toggle:\n{body}\n\n{_TOGGLE_CALLS}"
+    assert len(_check(tmp_path, source)) == expected
