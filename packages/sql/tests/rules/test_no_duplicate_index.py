@@ -525,11 +525,51 @@ def test_quoted_btree_column_spelling_keeps_warning_comparisons(source: str, mes
         ('CREATE INDEX a_idx ON t("a");\nDROP INDEX a_idx;\nCREATE INDEX b_idx ON t(a);', MIGRATION),
         ('CREATE INDEX i ON t("a");\nCREATE INDEX IF NOT EXISTS i ON t(a);', MIGRATION),
         ('CREATE INDEX a_idx ON t("a");\nCREATE INDEX b_idx ON t(a);', Path("queries/read.sql")),
-        ('CREATE INDEX a_idx ON t USING hash ("a");\nCREATE INDEX b_idx ON t USING hash (a);', MIGRATION),
+        (
+            'CREATE INDEX a_idx ON t USING gin ("a");\nDROP INDEX a_idx;\nCREATE INDEX b_idx ON t USING gin (a);',
+            MIGRATION,
+        ),
+        ('CREATE INDEX a_idx ON t USING gin ("a");\nCREATE INDEX b_idx ON t USING gin (a);', Path("queries/read.sql")),
+        ('CREATE INDEX a_idx ON t USING gin ("a");\nCREATE INDEX b_idx ON t USING gist (a);', MIGRATION),
+        ('CREATE INDEX a_idx ON t ("a");\nCREATE INDEX b_idx ON t USING gin (a);', MIGRATION),
     ],
 )
 def test_quoted_btree_column_spelling_respects_drops_names_sources_and_methods(source: str, path: Path) -> None:
     assert _check(source, path) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        *(
+            (f'USING {method} ("tags")', f"USING {method} (tags)")
+            for method in ("gin", "gist", "hash", "brin", "spgist")
+        ),
+        ("USING gin (TAGS)", 'USING gin ("tags")'),
+        ('USING gin ("a", b)', 'USING gin (a, "b")'),
+        ('USING gist ("span") INCLUDE ("payload")', "USING gist (span) INCLUDE (payload)"),
+    ],
+)
+def test_quoted_and_bare_non_btree_key_spellings_report_one_exact_duplicate(first: str, second: str) -> None:
+    [finding] = _check(f"CREATE INDEX first_idx ON event {first};\nCREATE INDEX second_idx ON event {second};")
+    assert (finding.line, finding.col, finding.severity) == (2, 1, DefaultLevel.ERROR)
+    assert "duplicates `first_idx`" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ('USING gin ("Tags")', "USING gin (tags)"),
+        ('USING gin ("tags" jsonb_path_ops)', "USING gin (tags jsonb_path_ops)"),
+        ("USING gin (tags jsonb_path_ops)", "USING gin (tags)"),
+        ('USING gin ("tags")', "USING gist (tags)"),
+        ("USING gin ((lower(name)))", "USING gin (name)"),
+        ('USING gin ("a", b)', "USING gin (b, a)"),
+        ('USING gin ("tags") WHERE active', "USING gin (tags) WHERE NOT active"),
+    ],
+)
+def test_non_btree_key_spelling_keeps_distinct_keys_and_details(first: str, second: str) -> None:
+    assert _check(f"CREATE INDEX first_idx ON event {first};\nCREATE INDEX second_idx ON event {second};") == []
 
 
 @pytest.mark.parametrize(
