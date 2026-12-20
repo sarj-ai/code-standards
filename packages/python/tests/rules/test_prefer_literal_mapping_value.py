@@ -227,8 +227,20 @@ def test_parameter_binding(tmp_path: Path, parameters: str, calls: str, *, repor
         ),
         "def route(code: int, raw: str) -> str:\n    _MODES[code] = raw\n    return _MODES[code]\n",
         "def route(code: int, raw: str) -> str:\n    _MODES.update({code: raw})\n    return _MODES[code]\n",
+        "def route(code: int, raw: str) -> str:\n    _MODES |= {code: raw}\n    return _MODES[code]\n",
+        "def route(code: int) -> str:\n    del _MODES[code]\n    return _MODES[code]\n",
+        "def route(code: int) -> str:\n    _MODES.pop(code, None)\n    return _MODES[code]\n",
     ],
-    ids=["shadowed_subscript", "shadowed_with_lookup_default", "shadowed_get_at_shared_sink", "item_write", "update"],
+    ids=[
+        "shadowed_subscript",
+        "shadowed_with_lookup_default",
+        "shadowed_get_at_shared_sink",
+        "item_write",
+        "update",
+        "ior_write",
+        "del_item",
+        "pop_write",
+    ],
 )
 def test_ignores_shadowed_and_written_mappings(tmp_path: Path, body: str) -> None:
     assert _check(tmp_path, f"{_HEADER}{_MODES}{body}") == []
@@ -242,3 +254,16 @@ def test_reports_module_mapping_with_shadowed_write(tmp_path: Path) -> None:
     )
     [message] = _check(tmp_path, f"{_HEADER}{_MODES}{body}")
     assert "feeds the return of `route`" in message
+
+
+def test_reports_annotated_union_and_field_default_sinks(tmp_path: Path) -> None:
+    source = (
+        "from typing import Annotated, Final, Union\nfrom pydantic import BaseModel, Field\n\n"
+        '_MODES: Final[dict[int, str]] = {1: "udp", 2: "tls"}\n\n\n'
+        "class Delivery(BaseModel):\n"
+        "    mode: Annotated[Union[str, None], Field(description='transport')] = Field(default=None)\n\n\n"
+        "def make(code: int) -> Delivery:\n"
+        "    return Delivery(mode=_MODES.get(code))\n"
+    )
+    [message] = _check(tmp_path, source)
+    assert "feeds `Delivery.mode`" in message
