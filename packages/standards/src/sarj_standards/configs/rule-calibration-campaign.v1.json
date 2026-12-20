@@ -6482,6 +6482,14 @@
       "state": "pending",
       "evidence": "Calibrated on 3,727 tracked consumer Python files and 264 tracked non-generated Python library files with zero findings. Labeled examples cover direct SDK calls, evaluation-result calls, aliases, shadowed types, and unrelated APIs, including analytics. Live precision is unmeasured because the corpus had no findings.",
       "outcome": "Introduce at WARNING without autofix for import-proven single-key calls. Require labeled live evidence before evaluating error promotion."
+    },
+    {
+      "task": "rule-audit/typescript/repeated-single-assertion-tests",
+      "family": "typescript",
+      "ruleId": "repeated-single-assertion-tests",
+      "state": "pending",
+      "evidence": "An immutable consumer census of 889 tracked web test modules (5,785,943 bytes) yielded seven manually inspected consecutive literal-case families and 18 redundant declaration findings, with zero known false positives. Two interleaved families intentionally abstain. Five interleaved isolated native scan pairs retained identical existing diagnostics and 18 new findings: baseline 1.753 s median (1.708-1.793), candidate 1.775 s (1.765-1.813). The new rule has 23 focused tests; the neighboring TypeScript rule has 29 passing tests. Six dogfood table conversions removed 14 declarations and 35 lines while preserving all 113 named cases, their order and outcomes, and identical line, branch, function and statement coverage maps in five interleaved runs per variant. The independent review found no substantive defect.",
+      "outcome": "Release at WARNING as required by the judgment-rule lifecycle. Each redundant declaration after the first receives a finding in a matching run of at least three distinct-title, comment-free cases. Parameterization preserves case names but can affect collection hooks or contextual types, so reviewed rewrites require type and runner validation; there is no unattended autofix. Promote in a separate qualified change after publication."
     }
   ]
 }
