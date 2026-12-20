@@ -189,3 +189,58 @@ def test_skips_typed_open_and_unresolved_slots(body: str) -> None:
 def test_skips_tests() -> None:
     body = "def run(pending: PendingJob) -> JobMessage:\n    return JobMessage(job_id=str(pending.job_id))\n"
     assert _check(body, "tests/test_jobs.py") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "def run(pending: PendingJob) -> JobMessage:\n    return JobMessage(job_id=f'{pending.job_id!s}')\n",
+            id="fstring-str-conversion",
+        ),
+        pytest.param(
+            "def run(pending: PendingJob) -> JobMessage:\n    return JobMessage(job_id=str(object=pending.job_id))\n",
+            id="keyword-object-str-call",
+        ),
+        pytest.param(
+            "def run(job_id: JobId | None) -> JobUpdate | None:\n"
+            "    if job_id is None:\n        return None\n"
+            "    return JobUpdate(job_id=str(job_id))\n",
+            id="early-return-none-guard",
+        ),
+        pytest.param(
+            "def run(job_id: JobId | None) -> JobUpdate | None:\n"
+            "    if job_id is None:\n        return None\n"
+            "    else:\n        return JobUpdate(job_id=str(job_id))\n",
+            id="else-branch-after-is-none",
+        ),
+        pytest.param(
+            "def run(job_id: JobId | None) -> JobUpdate:\n"
+            "    assert job_id is not None\n"
+            "    return JobUpdate(job_id=str(job_id))\n",
+            id="assert-present-guard",
+        ),
+    ],
+)
+def test_detects_conversion_keyword_and_control_flow_guards(body: str) -> None:
+    assert len(_check(body)) == 1
+
+
+def test_detects_qualified_builtins_str_call(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
+    models = tmp_path / "app" / "models.py"
+    models.write_text(
+        "from typing import NewType\nfrom uuid import UUID\nfrom pydantic import BaseModel\n"
+        "JobId = NewType('JobId', UUID)\n"
+        "class JobMessage(BaseModel):\n    job_id: str\n",
+        encoding="utf-8",
+    )
+    jobs = tmp_path / "app" / "jobs.py"
+    jobs.write_text(
+        "import builtins\nfrom app.models import JobId, JobMessage\n"
+        "def run(job_id: JobId) -> JobMessage:\n    return JobMessage(job_id=builtins.str(job_id))\n",
+        encoding="utf-8",
+    )
+    assert len(analyze([NoStringifiedNominalId.id], [models, jobs])) == 1
