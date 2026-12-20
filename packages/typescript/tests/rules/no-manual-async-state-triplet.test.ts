@@ -42,6 +42,18 @@ ruleTester().run("no-manual-async-state-triplet", rule, {
       code: "import { useEffect, useState } from 'react'; export function Voices() { const [items, setItems] = useState([]); const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null); async function load() { setLoading(true); try { setItems(await loadItems()); } catch (e) { setError(String(e)); } finally { setLoading(false); } } useEffect(() => { void load(); }, []); return <div>{loading ? '...' : error ?? items.length}</div>; }",
       errors: [{ messageId: "manualAsyncStateTriplet" }],
     },
+    {
+      name: "useEffect delegating to useCallback-wrapped async helper",
+      filename: "src/components/voices.tsx",
+      code: "import { useCallback, useEffect, useState } from 'react'; export function Voices() { const [items, setItems] = useState([]); const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null); const load = useCallback(async () => { setLoading(true); try { setItems(await loadItems()); } catch (e) { setError(String(e)); } finally { setLoading(false); } }, []); useEffect(() => { void load(); }, [load]); return <div>{loading ? '...' : error ?? items.length}</div>; }",
+      errors: [{ messageId: "manualAsyncStateTriplet" }],
+    },
+    {
+      name: "for-await-of loop and computed React hooks updating triplet",
+      filename: "src/components/voices.tsx",
+      code: "import * as React from 'react'; export function Voices() { const [items, setItems] = React['useState']([]); const [loading, setLoading] = React['useState'](false); const [error, setError] = React['useState']<string | null>(null); React['useEffect'](() => { void (async () => { setLoading(true); try { for await (const chunk of streamItems()) setItems(chunk); } catch (e) { setError(String(e)); } finally { setLoading(false); } })(); }, []); return <div>{loading ? '...' : error ?? items.length}</div>; }",
+      errors: [{ messageId: "manualAsyncStateTriplet" }],
+    },
   ],
 });
 

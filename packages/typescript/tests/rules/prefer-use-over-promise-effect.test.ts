@@ -71,6 +71,18 @@ ruleTester().run("prefer-use-over-promise-effect", rule, {
       code: "import { useEffect, useReducer } from 'react'; export function Filters({ orgs }: { orgs: Promise<string[]> }) { const [state, dispatch] = useReducer(reducer, []); useEffect(() => { void orgs.then((items) => dispatch({ type: 'loaded', items })); }, [orgs]); return <div>{state.length}</div>; }",
       errors: [{ messageId: "preferUseOverPromiseEffect" }],
     },
+    {
+      name: "static computed props['organizations']['then'](setOrgs) with React['useEffect']",
+      filename: "src/app/filters.tsx",
+      code: "import * as React from 'react'; export function Filters(props: { organizations: Promise<string[]> }) { const [orgs, setOrgs] = React['useState']<string[]>([]); React['useEffect'](() => { void props['organizations']['then'](setOrgs); }, [props]); return <div>{orgs.length}</div>; }",
+      errors: [{ messageId: "preferUseOverPromiseEffect" }],
+    },
+    {
+      name: "static computed Promise['all'] on streamed Promise props",
+      filename: "src/app/filters.tsx",
+      code: "import { useEffect, useState } from 'react'; export function Filters({ orgs, roles }: { orgs: Promise<string[]>; roles: Promise<string[]> }) { const [data, setData] = useState<string[]>([]); useEffect(() => { void Promise['all']([orgs, roles])['then'](([o]) => setData(o)); }, [orgs, roles]); return <div>{data.length}</div>; }",
+      errors: [{ messageId: "preferUseOverPromiseEffect" }],
+    },
   ],
 });
 

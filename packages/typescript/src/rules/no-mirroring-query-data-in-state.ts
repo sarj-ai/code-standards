@@ -6,6 +6,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-mirroring-query-data-in-state";
 const QUERY_HOOK_NAMES: ReadonlySet<string> = new Set([
@@ -175,12 +176,7 @@ function expressionReadsQueryData(
     }
     return queryDataVars.has(node.name);
   }
-  if (
-    node.type === "MemberExpression" &&
-    !node.computed &&
-    node.property.type === "Identifier" &&
-    node.property.name === "data"
-  ) {
+  if (node.type === "MemberExpression" && getPropertyName(node) === "data") {
     const obj = unwrapExpression(node.object);
     if (obj.type === "Identifier" && queryObjects.has(obj.name)) return true;
   }
@@ -198,8 +194,8 @@ function recordQueryBinding(id: ESTree.BindingPattern, tracking: ScopeTracking):
   }
   if (id.type !== "ObjectPattern") return;
   for (const property of id.properties) {
-    if (property.type !== "Property" || property.computed) continue;
-    if (property.key.type === "Identifier" && property.key.name === "data") {
+    if (property.type !== "Property") continue;
+    if (getPropertyName(property) === "data") {
       collectBoundNames(property.value, tracking.queryDataVars);
     }
   }
@@ -258,9 +254,7 @@ function isStateHookCall(call: ESTree.CallExpression): boolean {
 function callIdentifierName(call: ESTree.CallExpression): string | null {
   const callee = unwrapExpression(call.callee);
   if (callee.type === "Identifier") return callee.name;
-  if (callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier") {
-    return callee.property.name;
-  }
+  if (callee.type === "MemberExpression") return getPropertyName(callee);
   return null;
 }
 
