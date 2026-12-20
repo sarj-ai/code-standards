@@ -28,6 +28,9 @@ RULE_TESTER.run("no-client-side-data-fetching", rule, {
     {
       code: "useEffect(() => { ky('/api/x', { method: 'PUT' }); }, []);",
     },
+    {
+      code: "useEffect(() => { fetch('/api/x', { method: `POST` }); }, []);",
+    },
 
     {
       code: "useEffect(() => { const instance = axios.create({ baseURL: '/' }); }, []);",
@@ -139,6 +142,22 @@ RULE_TESTER.run("no-client-side-data-fetching", rule, {
     },
     {
       code: "useEffect(() => { globalThis.fetch('/api/items'); }, []);",
+      errors: [{ messageId: "noClientFetch" }],
+    },
+    {
+      code: "useEffect(() => { self.fetch('/api/items'); }, []);",
+      errors: [{ messageId: "noClientFetch" }],
+    },
+    {
+      code: "useEffect(() => { window['fetch']('/api/items'); }, []);",
+      errors: [{ messageId: "noClientFetch" }],
+    },
+    {
+      code: "useEffect(() => { ky['get']('/api/items'); }, []);",
+      errors: [{ messageId: "noClientFetch" }],
+    },
+    {
+      code: "React['useEffect'](() => { fetch('/api/items', { method: `GET` }); }, []);",
       errors: [{ messageId: "noClientFetch" }],
     },
   ],

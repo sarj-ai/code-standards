@@ -88,6 +88,16 @@ ${RELEASE}
   return start;`),
     },
     {
+      name: "a local window shadows window.navigator.mediaDevices.getUserMedia",
+      filename,
+      code: hook(`${RELEASE}
+  async function start(window: { navigator: { mediaDevices: { getUserMedia(constraints: object): Promise<MediaStream> } } }) {
+    const stream = await window.navigator.mediaDevices.getUserMedia({ audio: true });
+    streamRef.current = stream;
+  }
+  return start;`),
+    },
+    {
       name: "the stream is published from a promise callback, not after await",
       filename,
       code: hook(`${RELEASE}
@@ -215,6 +225,37 @@ export function useMicrophone() {
   };
 }
 `,
+      errors: [error("streamRef")],
+    },
+    {
+      name: "window.navigator.mediaDevices.getUserMedia without a session check",
+      filename,
+      code: hook(`${RELEASE}
+  async function start() {
+    const stream = await window.navigator.mediaDevices.getUserMedia({ audio: true });
+    streamRef.current = stream;
+  }
+  return start;`),
+      errors: [error("streamRef")],
+    },
+    {
+      name: "globalThis.navigator.mediaDevices.getUserMedia without a session check",
+      filename,
+      code: hook(`${RELEASE}
+  async function start() {
+    streamRef.current = await globalThis.navigator.mediaDevices.getUserMedia({ audio: true });
+  }
+  return start;`),
+      errors: [error("streamRef")],
+    },
+    {
+      name: "self.navigator.mediaDevices.getUserMedia without a session check",
+      filename,
+      code: hook(`${RELEASE}
+  async function start() {
+    streamRef.current = await self.navigator.mediaDevices.getUserMedia({ audio: true });
+  }
+  return start;`),
       errors: [error("streamRef")],
     },
   ],

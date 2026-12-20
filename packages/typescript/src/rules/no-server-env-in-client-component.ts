@@ -8,7 +8,9 @@
  */
 
 import { defineRule, type ESTree } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { findVariable, staticString } from "../utils/static-string.js";
 
 const SERVER_ENV_MODULE_RE = /(?:^|\/)(?:server-env|server-settings)(?:\.[cm]?[jt]sx?)?$/;
 
@@ -69,6 +71,14 @@ export default defineRule({
       }
     }
 
+    function checkStaticModuleSource(node: ESTree.Node, source: ESTree.Node | undefined): void {
+      if (!clientModule) return;
+      const specifier = staticString(source);
+      if (specifier !== null && SERVER_ENV_MODULE_RE.test(specifier)) {
+        context.report({ node, messageId: "noServerEnvInClientComponent" });
+      }
+    }
+
     return {
       before(): boolean | void {
         const text = context.sourceCode.text;
@@ -83,6 +93,17 @@ export default defineRule({
       ImportDeclaration: checkDependency,
       ExportNamedDeclaration: checkDependency,
       ExportAllDeclaration: checkDependency,
+      ImportExpression(node: ESTree.ImportExpression): void {
+        checkStaticModuleSource(node, node.source);
+      },
+      CallExpression(node: ESTree.CallExpression): void {
+        if (!clientModule || node.arguments.length === 0) return;
+        const callee = unwrapExpression(node.callee);
+        if (callee.type !== "Identifier" || callee.name !== "require") return;
+        const variable = findVariable(context.sourceCode.getScope(callee), "require");
+        if (variable !== null && variable.defs.length > 0) return;
+        checkStaticModuleSource(node, node.arguments[0]);
+      },
     };
   },
 });

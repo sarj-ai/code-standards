@@ -8,10 +8,12 @@
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { getPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "no-client-side-data-fetching";
 
 const FETCH_LIBS: ReadonlySet<string> = new Set(["axios", "ky", "superagent"]);
+const GLOBAL_FETCH_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 
 const HTTP_METHOD_NAMES: ReadonlySet<string> = new Set([
   "get",
@@ -47,18 +49,14 @@ function isEffectHookCall(node: ESTree.CallExpression): boolean {
     return callee.name === "useEffect" || callee.name === "useLayoutEffect";
   }
 
-  // React.useEffect(...) / React.useLayoutEffect(...)
+  // React.useEffect(...) / React.useLayoutEffect(...) (dot or static bracket access)
   if (
     callee.type === "MemberExpression" &&
-    !callee.computed &&
     callee.object.type === "Identifier" &&
-    callee.object.name === "React" &&
-    callee.property.type === "Identifier"
+    callee.object.name === "React"
   ) {
-    return (
-      callee.property.name === "useEffect" ||
-      callee.property.name === "useLayoutEffect"
-    );
+    const property = getPropertyName(callee);
+    return property === "useEffect" || property === "useLayoutEffect";
   }
 
   return false;
@@ -82,11 +80,9 @@ function isFetchCall(node: ESTree.CallExpression): boolean {
 
 function isGlobalFetchMember(callee: ESTree.MemberExpression): boolean {
   return (
-    !callee.computed &&
     callee.object.type === "Identifier" &&
-    (callee.object.name === "window" || callee.object.name === "globalThis") &&
-    callee.property.type === "Identifier" &&
-    callee.property.name === "fetch"
+    GLOBAL_FETCH_RECEIVERS.has(callee.object.name) &&
+    getPropertyName(callee) === "fetch"
   );
 }
 
@@ -94,8 +90,13 @@ function isGlobalFetchMember(callee: ESTree.MemberExpression): boolean {
 // method calls — NOT `axios.create`, `axios.defaults`, `axios.interceptors`,
 // `axios.isAxiosError`, etc.
 function isFetchLibraryMethod(callee: ESTree.MemberExpression): boolean {
-  return !callee.computed && callee.object.type === "Identifier" && FETCH_LIBS.has(callee.object.name) &&
-    callee.property.type === "Identifier" && HTTP_METHOD_NAMES.has(callee.property.name);
+  const property = getPropertyName(callee);
+  return (
+    callee.object.type === "Identifier" &&
+    FETCH_LIBS.has(callee.object.name) &&
+    property !== null &&
+    HTTP_METHOD_NAMES.has(property)
+  );
 }
 
 /** Whether a request's options leave the method GET: no options object, no static method, or an explicit GET. */
@@ -108,8 +109,9 @@ function readMethodProperty(options: Node | undefined): string | null {
   if (options?.type !== "ObjectExpression") return null;
   const property = options.properties.find((prop) => prop.type === "Property" && !prop.computed &&
     (prop.key.type === "Identifier" && prop.key.name === "method" || prop.key.type === "Literal" && prop.key.value === "method"));
-  const value = property?.type === "Property" ? property.value : null;
-  return value?.type === "Literal" && typeof value.value === "string" ? value.value.toUpperCase() : null;
+  if (property?.type !== "Property") return null;
+  const value = staticString(property.value);
+  return value === null ? null : value.toUpperCase();
 }
 
 function isAnalyticsCall(node: ESTree.CallExpression): boolean {
