@@ -15,7 +15,7 @@ import { zodFactory, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-silent-zod-recovery";
 const CONFIG_FILE = /(?:^|[/\\-_.])(?:env|settings|config)\.[cm]?[jt]sx?$/u;
-const UNTYPED_ROW_FACTORIES: ReadonlySet<string> = new Set(["unknown", "any"]);
+const UNTYPED_ROW_FACTORIES: ReadonlySet<string> = new Set(["unknown", "any", "json"]);
 
 function findNode(root: Node, predicate: (node: Node) => boolean): Node | null {
   let found: Node | null = null;
@@ -25,6 +25,15 @@ function findNode(root: Node, predicate: (node: Node) => boolean): Node | null {
   };
   visit(root);
   return found;
+}
+
+/** `(row) => Row.safeParse(row).success` or `(row) => { const p = Row.safeParse(row); return p.success; }`. */
+function filtersFailedRows(callback: Node, source: Readonly<SourceCode>): boolean {
+  if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") return false;
+  const [param] = callback.params;
+  const body = callback.body;
+  if (param?.type !== "Identifier" || body === null) return false;
+  return findNode(body, (node) => isRowSafeParseCall(node, param.name, source)) !== null;
 }
 
 /** `(row) => { const p = S.safeParse(row); … return []; }` or `… ? [p.data] : []` or `!p.success ? [] : [p.data]`. */
@@ -135,7 +144,11 @@ export default defineRule({
         if (callee.type !== "MemberExpression") return;
         const method = getPropertyName(callee);
         const [argument] = node.arguments;
-        if (method === "flatMap" && argument !== undefined && dropsFailedRows(unwrapExpression(argument), context.sourceCode)) {
+        if (
+          argument !== undefined &&
+          ((method === "flatMap" && dropsFailedRows(unwrapExpression(argument), context.sourceCode)) ||
+            (method === "filter" && filtersFailedRows(unwrapExpression(argument), context.sourceCode)))
+        ) {
           const schema = transformedSchema(node, context.sourceCode);
           const rows = schema === null ? null : findNode(schema, (child) => isUnknownArray(child, context.sourceCode));
           if (rows !== null) context.report({ node: rows, messageId: "droppedRows" });

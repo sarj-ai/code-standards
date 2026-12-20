@@ -11,6 +11,7 @@ ruleTester().run("no-silent-zod-recovery", rule, {
     { filename: "src/routes/list.tsx", code: "import { z } from 'zod'; export const Search = z.object({ page: z.number().catch(0) });" },
     { filename: "src/settings.ts", code: "import { z } from 'zod'; const Ssl = z.enum(['disable', 'require']).optional().catch((context) => { report(context.issues); return undefined; });" },
     "import { z } from 'zod'; const Rows = z.array(Row).transform((rows) => rows.flatMap((row) => (Row.safeParse(row).success ? [row] : [])));",
+    "import { z } from 'zod'; const Rows = z.array(Row).transform((rows) => rows.filter((row) => Row.safeParse(row).success));",
     { filename: "src/settings.ts", code: "export const load = () => fetch(url).catch(() => null);" },
     { filename: "src/batches.test.ts", code: droppedRows.files[0].source },
   ],
@@ -34,6 +35,14 @@ ruleTester().run("no-silent-zod-recovery", rule, {
       filename: "src/env.ts",
       code: "import { z } from 'zod'; export const Port = z.catch(z.int(), 8080);",
       errors: [{ messageId: "configCatch" }],
+    },
+    {
+      code: "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.filter((row) => Row.safeParse(row).success));",
+      errors: [{ messageId: "droppedRows" }],
+    },
+    {
+      code: "import { z } from 'zod'; const Rows = z.array(z.json()).transform((rows) => rows.flatMap((row) => { const p = z.safeParse(Row, row); return p.success ? [p.data] : []; }));",
+      errors: [{ messageId: "droppedRows" }],
     },
   ],
 });

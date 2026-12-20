@@ -11,6 +11,8 @@ ruleTester().run("no-zod-presence-refinement", rule, {
     "import { z } from 'zod';\nexport const DraftSchema = z.object({ removed: z.boolean(), ownerId: z.string() }).refine((draft) => draft.removed || draft.ownerId.length > 0);\n",
     "import { z } from 'zod';\nexport const CountSchema = z.object({ count: z.number().optional(), label: z.string() }).refine((value) => value.count === undefined || value.label !== undefined);\n",
     "import { z } from 'zod';\nexport const LimitSchema = z.object({ low: z.number().optional().default(0), high: z.number().optional() }).refine((limit) => limit.low === undefined || limit.high === undefined);\n",
+    "import { z } from 'zod';\nexport const RequiredAfterNonoptionalSchema = z.object({ low: z.number().optional().nonoptional(), high: z.number().optional() }).refine((limit) => limit.low === undefined || limit.high === undefined);\n",
+    "import { z } from 'zod/v4';\nexport const StandaloneNonoptionalSchema = z.object({ low: z.nonoptional(z.number().optional()), high: z.number().optional() }).refine((limit) => limit.low === undefined || limit.high === undefined);\n",
     "import { z } from 'zod';\nimport { Base } from './base';\nexport const LinkSchema = Base.refine((link) => !(link.url && link.path));\n",
     "import { z } from 'zod';\nexport const PairSchema = z.object({ first: z.string().optional(), second: z.string().optional() }).superRefine((pair, ctx) => { if (pair.first && pair.second) console.log(ctx); });\n",
     "import { z } from 'zod';\nexport const NamedSchema = z.object({ first: z.string().optional(), second: z.string().optional() }).refine(checkPair);\n",
@@ -49,6 +51,10 @@ ruleTester().run("no-zod-presence-refinement", rule, {
     },
     {
       code: "import { z } from 'zod/v4';\nexport const StandaloneWrappedSchema = z.strictObject({ mood: z.optional(z.enum(['calm', 'bright'])), voice: z.nullable(z.enum(['soft', 'loud'])) }).refine((style) => !(style.mood && style.voice));\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod/v4';\nexport const LooseObjectSchema = z.object({ mood: z.enum(['calm', 'bright']).optional(), voice: z.enum(['soft', 'loud']).optional() }).loose().refine((style) => !(style.mood && style.voice));\n",
       errors: [error],
     },
   ],

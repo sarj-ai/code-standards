@@ -19,10 +19,10 @@ import { zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape } from "
 const NAME = "no-zod-presence-refinement";
 const REFINEMENTS: ReadonlySet<string> = new Set(["refine", "superRefine"]);
 const SHAPE_KEEPING: ReadonlySet<string> = new Set([
-  "strict", "strip", "passthrough", "refine", "superRefine", "check", "describe", "meta", "readonly",
+  "strict", "strip", "passthrough", "loose", "refine", "superRefine", "check", "describe", "meta", "readonly",
 ]);
 const ABSENT_MARKERS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish"]);
-const PRESENT_MARKERS: ReadonlySet<string> = new Set(["default", "prefault", "catch"]);
+const PRESENT_MARKERS: ReadonlySet<string> = new Set(["default", "prefault", "catch", "nonoptional"]);
 const EQUALITY: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const MAX_DEPTH = 4;
 const MAX_FIELDS = 8;
