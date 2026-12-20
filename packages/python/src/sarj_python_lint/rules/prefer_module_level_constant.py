@@ -83,6 +83,21 @@ _SAFE_REGEX_METHODS = frozenset(
     }
 )
 
+_RE_FLAGS_INDEX = MappingProxyType(
+    {
+        "findall": 2,
+        "finditer": 2,
+        "fullmatch": 2,
+        "match": 2,
+        "search": 2,
+        "split": 3,
+        "sub": 4,
+        "subn": 4,
+    }
+)
+
+_COMPREHENSION_NODES = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
+
 _FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 _INNER_SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -175,24 +190,47 @@ class PreferModuleLevelConstant(Rule):
             return []
         diags: list[Diagnostic] = []
         for func in _iter_functions(tree, node_index=context.node_index):
-            for stmt, name, candidate in _hoistable_bindings(
+            scope = _scope_of(func)
+            skipped_expr_ids: set[int] = set()
+            for found in _hoistable_bindings(
                 func,
+                scope,
                 imports,
                 unsafe_bindings,
                 re_attribute_mutated=re_attribute_mutated,
             ):
+                skipped_expr_ids.add(id(found.expr))
+                if isinstance(found.expr, ast.Attribute):
+                    skipped_expr_ids.add(id(found.expr.value))
                 diags.append(
                     Diagnostic(
                         path=path,
-                        line=stmt.lineno,
-                        col=stmt.col_offset + 1,
+                        line=found.stmt.lineno,
+                        col=found.stmt.col_offset + 1,
                         code=self.code,
-                        message=_message(name, candidate),
+                        message=_message(found.name, found.candidate),
                         severity=Severity.WARNING
-                        if candidate.kind in {_REGEX_KIND, _REGEX_METHOD_KIND} or context.dynamic_namespace
+                        if found.candidate.kind in {_REGEX_KIND, _REGEX_METHOD_KIND} or context.dynamic_namespace
                         else Severity.ERROR,
                     )
                 )
+            diags.extend(
+                Diagnostic(
+                    path=path,
+                    line=inline.call.lineno,
+                    col=inline.call.col_offset + 1,
+                    code=self.code,
+                    message=f"`{inline.op_name}(...)` repeats a regex-cache lookup on every loop iteration — precompile the pattern at module scope.",
+                    severity=Severity.WARNING,
+                )
+                for inline in _inline_loop_regex_calls(
+                    scope,
+                    imports,
+                    unsafe_bindings,
+                    re_attribute_mutated=re_attribute_mutated,
+                    skipped_expr_ids=frozenset(skipped_expr_ids),
+                )
+            )
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
 
@@ -216,18 +254,32 @@ class _BindingCandidate:
     value: ast.expr
 
 
+@dataclass(frozen=True, slots=True)
+class _HoistableBinding:
+    stmt: ast.stmt
+    name: str
+    candidate: _Candidate
+    expr: ast.expr
+
+
+@dataclass(frozen=True, slots=True)
+class _InlineRegexCall:
+    call: ast.Call
+    op_name: str
+
+
 def _iter_functions(tree: ast.Module, *, node_index: NodeIndex | None = None) -> Iterator[_Function]:
     yield from nodes(tree, *_FUNCTION_NODES, index=node_index)
 
 
 def _hoistable_bindings(
     func: _Function,
+    scope: _Scope,
     imports: ImportIndex,
     unsafe_bindings: frozenset[str],
     *,
     re_attribute_mutated: bool,
-) -> Iterator[tuple[ast.stmt, str, _Candidate]]:
-    scope = _scope_of(func)
+) -> Iterator[_HoistableBinding]:
     if _reads_frame_locals(scope):
         return
     for node in scope.nodes:
@@ -252,7 +304,84 @@ def _hoistable_bindings(
             imports=imports,
             unsafe_bindings=unsafe_bindings,
         ):
-            yield node, binding.target.id, candidate
+            yield _HoistableBinding(node, binding.target.id, candidate, binding.value)
+
+
+def _inline_loop_regex_calls(
+    scope: _Scope,
+    imports: ImportIndex,
+    unsafe_bindings: frozenset[str],
+    *,
+    re_attribute_mutated: bool,
+    skipped_expr_ids: frozenset[int],
+) -> Iterator[_InlineRegexCall]:
+    if re_attribute_mutated:
+        return
+    for node in scope.nodes:
+        if (
+            id(node) in scope.nested
+            or not isinstance(node, ast.Call)
+            or id(node) in skipped_expr_ids
+            or not _in_repeated_loop_body(node, scope.parents)
+        ):
+            continue
+        if (op_name := _inline_regex_op_name(node, imports, unsafe_bindings)) is not None:
+            yield _InlineRegexCall(node, op_name)
+
+
+def _in_repeated_loop_body(node: ast.AST, parents: Mapping[int, ast.AST]) -> bool:
+    child: ast.AST = node
+    while (parent := parents.get(id(child))) is not None:
+        if _is_repeated_child(parent, child, parents):
+            return True
+        child = parent
+    return False
+
+
+def _is_repeated_child(parent: ast.AST, child: ast.AST, parents: Mapping[int, ast.AST]) -> bool:
+    match parent:
+        case ast.While():
+            return True
+        case ast.For() | ast.AsyncFor():
+            return child is not parent.iter
+        case ast.ListComp() | ast.SetComp() | ast.GeneratorExp() | ast.DictComp():
+            return not (parent.generators and child is parent.generators[0])
+        case ast.comprehension():
+            comp = parents.get(id(parent))
+            is_outer = isinstance(comp, _COMPREHENSION_NODES) and bool(comp.generators) and parent is comp.generators[0]
+            return not is_outer or child is not parent.iter
+        case _:
+            return False
+
+
+def _inline_regex_op_name(
+    call: ast.Call,
+    imports: ImportIndex,
+    unsafe_bindings: frozenset[str],
+) -> str | None:
+    if _root_name(call.func) in unsafe_bindings:
+        return None
+    symbol = imports.resolved_symbol(call.func, sources=_RE_SOURCES)
+    if symbol == "compile":
+        return "re.compile" if not call.keywords and _is_constant_pattern(call, imports) else None
+    if (
+        symbol is not None
+        and (flags_index := _RE_FLAGS_INDEX.get(symbol)) is not None
+        and _is_constant_re_op_call(call, flags_index, imports)
+    ):
+        return f"re.{symbol}"
+    return None
+
+
+def _is_constant_re_op_call(call: ast.Call, flags_index: int, imports: ImportIndex) -> bool:
+    if any(isinstance(arg, ast.Starred) for arg in call.args) or any(kw.arg is None for kw in call.keywords):
+        return False
+    kw_map = {kw.arg: kw.value for kw in call.keywords if kw.arg is not None}
+    pattern = call.args[0] if call.args else kw_map.get("pattern")
+    if not isinstance(pattern, ast.Constant) or not isinstance(pattern.value, (str, bytes)):
+        return False
+    flags = kw_map["flags"] if "flags" in kw_map else (call.args[flags_index] if len(call.args) > flags_index else None)
+    return flags is None or _is_constant_flags(flags, imports)
 
 
 def _scope_of(func: _Function) -> _Scope:
