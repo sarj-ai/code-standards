@@ -68,3 +68,29 @@ def test_allows_unprefixed_or_empty_roots(constructor: str, decorator: str) -> N
 
 def test_skips_test_modules() -> None:
     assert _lines(_module("APIRouter(prefix='/tasks')", "@router.get('/')"), path="tests/test_api.py") == []
+
+
+def test_reports_slash_root_under_same_file_include_router_prefix() -> None:
+    source = (
+        "from fastapi import APIRouter, FastAPI\n\n"
+        "app = FastAPI()\n"
+        "router = APIRouter()\n\n"
+        "@router.get('/')\n"
+        "async def list_tasks() -> list[str]:\n"
+        "    return []\n\n"
+        "app.include_router(router, prefix='/tasks')\n"
+    )
+    assert _lines(source) == [6]
+
+
+def test_allows_slash_root_under_include_router_without_prefix() -> None:
+    source = (
+        "from fastapi import APIRouter, FastAPI\n\n"
+        "app = FastAPI()\n"
+        "router = APIRouter()\n\n"
+        "@router.get('/')\n"
+        "async def root() -> dict[str, str]:\n"
+        "    return {'status': 'ok'}\n\n"
+        "app.include_router(router)\n"
+    )
+    assert _lines(source) == []

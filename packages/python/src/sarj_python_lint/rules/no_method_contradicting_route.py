@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 _DELETE_CONTRADICTIONS: Final = frozenset({"create", "add", "update", "edit", "modify", "replace", "upload", "patch"})
 _PATCH_CONTRADICTIONS: Final = frozenset({"create", "add", "delete", "remove", "destroy"})
+_PUT_CONTRADICTIONS: Final = frozenset({"delete", "remove", "destroy"})
 _BAD = (
     "from fastapi import APIRouter\n"
     "router = APIRouter()\n"
@@ -65,11 +66,11 @@ class NoMethodContradictingRoute(Rule):
                 "are checked. POST create segments are covered by `no-create-verb-in-post-path`."
             ),
             (
-                "A PUT route is reported when the final path segment is exactly `create`. A DELETE handler is "
-                "reported when its name starts with create, add, update, edit, modify, replace, upload or patch; a "
-                "PATCH handler when it starts with create, add, delete, remove or destroy. `put`, `post` and `set` "
-                "are not contradictions (`put_on_hold`, `post_delete_cleanup`). Names are split on underscores; "
-                "camel case is not split."
+                "A PUT or DELETE route is reported when the final path segment is exactly `create`. A DELETE handler "
+                "is reported when its name starts with create, add, update, edit, modify, replace, upload or patch; "
+                "a PATCH handler when it starts with create, add, delete, remove or destroy; a PUT handler when it "
+                "starts with delete, remove or destroy. `put`, `post` and `set` are not contradictions "
+                "(`put_on_hold`, `post_delete_cleanup`). Names are split on underscores; camel case is not split."
             ),
             "Tests and generated files are excluded.",
         ),
@@ -112,8 +113,13 @@ def _diagnostic(context: PythonFileContext, node: ast.Call, code: str, message: 
 
 
 def _contradiction(method: str, path: str | None, first_word: str) -> str | None:
-    if method == "put" and path is not None and path.rstrip("/").rsplit("/", 1)[-1].lower() == "create":
+    last_segment = path.rstrip("/").rsplit("/", 1)[-1].lower() if path is not None else ""
+    if method == "put" and last_segment == "create":
         return "A PUT route replaces a known resource. Create with POST on the collection path instead of `/create`."
+    if method == "put" and first_word in _PUT_CONTRADICTIONS:
+        return f"A PUT route is named `{first_word}_*`, which contradicts replacing the resource. Use DELETE or rename the handler."
+    if method == "delete" and last_segment == "create":
+        return "A DELETE route removes a resource. Create with POST on the collection path instead of `/create`."
     if method == "delete" and first_word in _DELETE_CONTRADICTIONS:
         return f"A DELETE route is named `{first_word}_*`, which contradicts removing the resource. Rename the handler."
     if method == "patch" and first_word in _PATCH_CONTRADICTIONS:
