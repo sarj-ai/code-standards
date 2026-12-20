@@ -130,10 +130,23 @@ class NoEmptyNominalId(Rule):
         return findings
 
 
+_MAPPING_DEFAULT_METHODS = frozenset({"get", "pop", "setdefault"})
+_STRIP_METHODS = frozenset({"strip", "lstrip", "rstrip"})
+
+
 def _display_text(value: ast.expr) -> bool:
     match value:
         case ast.Constant(value=str(text)):
             return any(character.isspace() for character in text)
+        case ast.JoinedStr(values=parts):
+            return any(
+                isinstance(part, ast.Constant)
+                and isinstance(part.value, str)
+                and any(character.isspace() for character in part.value)
+                for part in parts
+            )
+        case ast.BinOp(op=ast.Add(), left=left, right=right):
+            return _display_text(left) or _display_text(right)
         case _:
             return False
 
@@ -142,12 +155,22 @@ def _empty(value: ast.expr, context: PythonFileContext) -> bool:
     match value:
         case ast.Constant(value=str(text)) if not text.strip():
             return True
+        case ast.JoinedStr(values=parts) if all(
+            isinstance(part, ast.Constant) and isinstance(part.value, str) and not part.value.strip() for part in parts
+        ):
+            return True
+        case ast.Call(func=ast.Name(id="str"), args=[], keywords=[]) if context.imports.builtin_is_unshadowed("str"):
+            return True
         case ast.BoolOp(op=ast.Or(), values=[*_, fallback]):
             return _empty(fallback, context)
         case ast.IfExp(body=body, orelse=orelse):
             return _empty(body, context) or _empty(orelse, context)
-        case ast.Call(func=ast.Attribute(attr="get"), args=[_, default], keywords=[]):
+        case ast.Call(func=ast.Attribute(attr=method), args=[_, default], keywords=[]) if (
+            method in _MAPPING_DEFAULT_METHODS
+        ):
             return _empty(default, context)
+        case ast.Call(func=ast.Attribute(value=inner, attr=method), args=[], keywords=[]) if method in _STRIP_METHODS:
+            return _empty(inner, context)
         case ast.Call(func=ast.Name(id="getattr"), args=[_, _, default], keywords=[]) if (
             context.imports.builtin_is_unshadowed("getattr")
         ):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from operator import itemgetter
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING, final, override
@@ -307,7 +308,7 @@ def _record_evidence(
     path = context.path
     if path.is_absolute() and path.is_relative_to(Path.cwd()):
         path = path.relative_to(Path.cwd())
-    for read, line in _candidate_reads(context, bindings.origins, names):
+    for read, line in sorted(_candidate_reads(context, bindings.origins, names), key=itemgetter(1)):
         annotation = _read_annotation(read, context, sources, bindings.origins)
         if annotation is not None and annotation in candidates:
             evidence.setdefault(annotation, f"{path}:{line}")
@@ -507,12 +508,38 @@ def _literal_dict(read: ast.Name, context: PythonFileContext, *, only_read: bool
 
 def _checks_empty(read: ast.Attribute, context: PythonFileContext, origins: AnnotationOrigins) -> bool:
     parent = context.parents.get(read)
+    match parent:
+        case ast.Call(func=callee, args=[target], keywords=[]) as len_call if target is read and origins.builtin(
+            callee, "len", len_call
+        ):
+            return _checks_zero_length(len_call, context, origins)
+        case ast.Compare():
+            return _compares_with_empty(read, parent)
+        case _:
+            return _truth_test(read, context, origins)
+
+
+def _checks_zero_length(len_call: ast.Call, context: PythonFileContext, origins: AnnotationOrigins) -> bool:
+    parent = context.parents.get(len_call)
     if isinstance(parent, ast.Compare):
-        return _compares_with_empty(read, parent)
-    return _truth_test(read, context, origins)
+        return _compares_with_zero(len_call, parent)
+    return _truth_test(len_call, context, origins)
 
 
-def _compares_with_empty(read: ast.Attribute, comparison: ast.Compare) -> bool:
+def _compares_with_zero(expression: ast.expr, comparison: ast.Compare) -> bool:
+    operands = [comparison.left, *comparison.comparators]
+    return any(
+        isinstance(operator, ast.Eq | ast.NotEq | ast.Lt | ast.LtE | ast.Gt | ast.GtE)
+        and ((left is expression and _is_zero(right)) or (right is expression and _is_zero(left)))
+        for left, operator, right in zip(operands[:-1], comparison.ops, operands[1:], strict=True)
+    )
+
+
+def _is_zero(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and type(node.value) is int and node.value == 0
+
+
+def _compares_with_empty(read: ast.expr, comparison: ast.Compare) -> bool:
     operands = [comparison.left, *comparison.comparators]
     return any(
         isinstance(operator, ast.Eq | ast.NotEq | ast.Lt | ast.LtE | ast.Gt | ast.GtE)
