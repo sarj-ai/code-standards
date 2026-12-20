@@ -305,16 +305,18 @@ def _elif_guard_evidence(
     if len(active_slots) < _MIN_SLOTS:
         return
     for statement in scope_statements(body):
-        match statement:
-            case ast.If(test=first_test, orelse=[ast.If(test=second_test)]):
-                first = self_is_not_none(first_test, active_slots)
-                second = self_is_not_none(second_test, active_slots)
-                if (
-                    first is not None
-                    and second is not None
-                    and first != second
-                    and (first in activity.cleared or second in activity.cleared)
-                ):
-                    yield _Evidence(statement, first, second)
-            case _:
-                pass
+        if not isinstance(statement, ast.If):
+            continue
+        tested = _elif_chain_slots(statement, active_slots)
+        if len(tested) >= _MIN_SLOTS and any(slot in activity.cleared for slot in tested[:2]):
+            yield _Evidence(statement, tested[0], tested[1])
+
+
+def _elif_chain_slots(statement: ast.If, active_slots: frozenset[str]) -> list[str]:
+    tested: dict[str, None] = {}
+    branch: ast.If | None = statement
+    while branch is not None:
+        if (slot := self_is_not_none(branch.test, active_slots)) is not None:
+            tested.setdefault(slot, None)
+        branch = branch.orelse[0] if len(branch.orelse) == 1 and isinstance(branch.orelse[0], ast.If) else None
+    return list(tested)

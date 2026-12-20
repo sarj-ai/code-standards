@@ -217,3 +217,24 @@ def test_flags_mutable_dataclass_mutually_exclusive_slots(tmp_path: Path) -> Non
         "        self.handle = handle\n"
     )
     assert _lines(tmp_path, body) == [10]
+
+
+def test_flags_multi_branch_elif_chain_with_intervening_guard(tmp_path: Path) -> None:
+    body = (
+        "class Controller:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._timer: object | None = None\n"
+        "        self._task: object | None = None\n"
+        "    def arm(self, timer: object) -> None:\n"
+        "        self._timer = timer\n"
+        "    def run(self, task: object) -> None:\n"
+        "        self._task = task\n"
+        "    def cancel(self, skip: bool) -> None:\n"
+        "        if self._timer is not None:\n"
+        "            self._timer = None\n"
+        "        elif skip:\n"
+        "            return\n"
+        "        elif self._task is not None:\n"
+        "            self._task = None\n"
+    )
+    assert _lines(tmp_path, body) == [10]
