@@ -49,5 +49,20 @@ new RuleTester({ eslintCompat: true, languageOptions: { parserOptions: { lang: "
       errors: [{ messageId: "duplicateLifecycleRefresh" }],
     },
     { name: "documented example duplicate-lifecycle-signals-static-member", filename: "src/refresh.ts", code: "import { useRouter } from \"next/navigation\"; const router = useRouter(); const refresh = () => router[\"refresh\"](); window[\"addEventListener\"](\"focus\", refresh); document[\"addEventListener\"](\"visibilitychange\", refresh);", errors: [{ messageId: "duplicateLifecycleRefresh" }] },
+    {
+      name: "reports destructured refresh passed directly to both focus and visibilitychange",
+      code: `import { useRouter } from "next/navigation"; const { refresh } = useRouter(); window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", refresh);`,
+      errors: [{ messageId: "duplicateLifecycleRefresh" }],
+    },
+    {
+      name: "reports callback invoking destructured refresh registered on both listeners",
+      code: `import { useRouter } from "next/navigation"; const { refresh: reload } = useRouter(); const onActive = () => reload(); window.addEventListener("focus", onActive); document.addEventListener("visibilitychange", onActive);`,
+      errors: [{ messageId: "duplicateLifecycleRefresh" }],
+    },
+    {
+      name: "reports namespace-imported useRouter registered on both listeners",
+      code: `import * as Nav from "next/navigation"; const router = Nav.useRouter(); const onActive = () => router.refresh(); window.addEventListener("focus", onActive); document.addEventListener("visibilitychange", onActive);`,
+      errors: [{ messageId: "duplicateLifecycleRefresh" }],
+    },
   ],
 });

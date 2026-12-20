@@ -191,6 +191,21 @@ export function Insights({ id, load }) {
 }`,
       errors: [error("setFailed")],
     },
+    {
+      name: "useReducer dispatch before first await in async transition",
+      filename,
+      code: `import { useReducer, useTransition } from "react";
+export function Modal({ send }) {
+  const [state, dispatch] = useReducer((s, a) => a, null);
+  const [, startTransition] = useTransition();
+  const submit = () => startTransition(async () => {
+    dispatch({ type: "reset" });
+    dispatch({ type: "loaded", data: await send() });
+  });
+  return <button onClick={submit}>{String(state)}</button>;
+}`,
+      errors: [error("dispatch")],
+    },
   ],
 });
 

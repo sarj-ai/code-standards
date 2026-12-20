@@ -29,7 +29,12 @@ function importsRouterHook(body: readonly Node[]): boolean {
   for (const statement of body) {
     if (statement.type !== "ImportDeclaration" || statement.source.value !== ROUTER_MODULE) continue;
     for (const specifier of statement.specifiers) {
-      if (specifier.type === "ImportSpecifier" && importSpecifierName(specifier) === "useRouter") return true;
+      if (
+        specifier.type === "ImportNamespaceSpecifier" ||
+        (specifier.type === "ImportSpecifier" && importSpecifierName(specifier) === "useRouter")
+      ) {
+        return true;
+      }
     }
   }
   return false;
@@ -63,6 +68,14 @@ function statementContainer(node: ESTree.CallExpression): Node | null {
   return container?.type === "Program" || container?.type === "BlockStatement" ? container : null;
 }
 
+function destructuredPropertyKey(
+  prop: Extract<ESTree.ObjectPattern["properties"][number], { type: "Property" }>,
+): string | null {
+  if (!prop.computed && prop.key.type === "Identifier") return prop.key.name;
+  if (prop.key.type === "Literal" && typeof prop.key.value === "string") return prop.key.value;
+  return null;
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -78,14 +91,41 @@ export default defineRule({
   },
   createOnce(context) {
     const routerHooks = new Set<TsVariable>();
+    const routerNamespaces = new Set<TsVariable>();
     const routerHookNames = new Set<string>();
     const routers = new Set<TsVariable>();
+    const refreshFns = new Set<TsVariable>();
     const functionCallbacks = new Map<Node, TsVariable>();
     const refreshingCallbacks = new Set<TsVariable>();
     const registrations = new Map<Node, Map<TsVariable, Registrations>>();
 
     function lookup(node: Identifier): TsVariable | null {
       return findVariable(context.sourceCode.getScope(node), node.name);
+    }
+
+    function isUseRouterCallee(callee: Node): boolean {
+      if (callee.type === "Identifier" && routerHookNames.has(callee.name)) {
+        const hook = lookup(callee);
+        return hook !== null && routerHooks.has(hook);
+      }
+      if (callee.type === "MemberExpression" && getPropertyName(callee) === "useRouter") {
+        const object = unwrapExpression(callee.object);
+        if (object.type !== "Identifier") return false;
+        const namespace = lookup(object);
+        return namespace !== null && routerNamespaces.has(namespace);
+      }
+      return false;
+    }
+
+    function recordDestructuredRefresh(pattern: ESTree.ObjectPattern): void {
+      for (const prop of pattern.properties) {
+        if (prop.type !== "Property" || prop.value.type !== "Identifier" || destructuredPropertyKey(prop) !== "refresh") continue;
+        const variable = lookup(prop.value);
+        if (variable !== null && !isReassigned(variable)) {
+          refreshFns.add(variable);
+          refreshingCallbacks.add(variable);
+        }
+      }
     }
 
     function recordRegistration(node: ESTree.CallExpression, member: ESTree.MemberExpression, method: string): void {
@@ -118,22 +158,28 @@ export default defineRule({
       return events;
     }
 
-    function recordRefresh(node: ESTree.CallExpression, member: ESTree.MemberExpression): void {
-      const receiver = unwrapExpression(member.object);
-      if (receiver.type !== "Identifier") return;
-      const router = lookup(receiver);
-      if (router === null || !routers.has(router)) return;
+    function markEnclosingRefreshing(node: ESTree.CallExpression): void {
       const fn = enclosingFunction(node);
       if (fn === null) return;
       const callback = functionCallbacks.get(fn);
       if (callback !== undefined) refreshingCallbacks.add(callback);
     }
 
+    function recordRefresh(node: ESTree.CallExpression, member: ESTree.MemberExpression): void {
+      const receiver = unwrapExpression(member.object);
+      if (receiver.type !== "Identifier") return;
+      const router = lookup(receiver);
+      if (router === null || !routers.has(router)) return;
+      markEnclosingRefreshing(node);
+    }
+
     return {
       before() {
         routerHooks.clear();
+        routerNamespaces.clear();
         routerHookNames.clear();
         routers.clear();
+        refreshFns.clear();
         functionCallbacks.clear();
         refreshingCallbacks.clear();
         registrations.clear();
@@ -152,24 +198,27 @@ export default defineRule({
               routerHooks.add(variable);
               routerHookNames.add(variable.name);
             }
+          } else if (specifier.type === "ImportNamespaceSpecifier") {
+            const variable = lookup(specifier.local);
+            if (variable !== null) routerNamespaces.add(variable);
           }
         }
       },
       VariableDeclarator(node) {
-        if (node.id.type !== "Identifier" || node.init === null) return;
+        if (node.init === null) return;
         const initializer = unwrapExpression(node.init);
-        if (initializer.type === "ArrowFunctionExpression" || initializer.type === "FunctionExpression") {
+        if (node.id.type === "Identifier" && (initializer.type === "ArrowFunctionExpression" || initializer.type === "FunctionExpression")) {
           const variable = lookup(node.id);
           if (variable !== null && !isReassigned(variable)) functionCallbacks.set(initializer, variable);
           return;
         }
-        if (initializer.type !== "CallExpression") return;
-        const hookCallee = unwrapExpression(initializer.callee);
-        if (hookCallee.type !== "Identifier" || !routerHookNames.has(hookCallee.name)) return;
-        const variable = lookup(node.id);
-        if (variable === null || isReassigned(variable)) return;
-        const hook = lookup(hookCallee);
-        if (hook !== null && routerHooks.has(hook)) routers.add(variable);
+        if (initializer.type !== "CallExpression" || !isUseRouterCallee(unwrapExpression(initializer.callee))) return;
+        if (node.id.type === "Identifier") {
+          const variable = lookup(node.id);
+          if (variable !== null && !isReassigned(variable)) routers.add(variable);
+        } else if (node.id.type === "ObjectPattern") {
+          recordDestructuredRefresh(node.id);
+        }
       },
       FunctionDeclaration(node) {
         if (node.id === null) return;
@@ -178,6 +227,11 @@ export default defineRule({
       },
       CallExpression(node) {
         const callee = unwrapExpression(node.callee);
+        if (callee.type === "Identifier" && refreshFns.size !== 0) {
+          const variable = lookup(callee);
+          if (variable !== null && refreshFns.has(variable)) markEnclosingRefreshing(node);
+          return;
+        }
         if (callee.type !== "MemberExpression") return;
         const method = getPropertyName(callee);
         if (method === "addEventListener" || method === "removeEventListener") recordRegistration(node, callee, method);

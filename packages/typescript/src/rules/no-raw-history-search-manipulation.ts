@@ -7,7 +7,7 @@ import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { declaresPackage } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-raw-history-search-manipulation";
 const HISTORY_METHODS: ReadonlySet<string> = new Set(["pushState", "replaceState"]);
@@ -84,11 +84,11 @@ export default defineRule({
       },
       CallExpression(node: ESTree.CallExpression) {
         const callee = unwrapExpression(node.callee);
+        if (callee.type !== "MemberExpression") return;
+        const method = getPropertyName(callee);
         if (
-          callee.type !== "MemberExpression" ||
-          callee.computed ||
-          callee.property.type !== "Identifier" ||
-          !HISTORY_METHODS.has(callee.property.name) ||
+          method === null ||
+          !HISTORY_METHODS.has(method) ||
           !hasNonEmptyUrlArgument(node) ||
           !isGlobalHistoryReceiver(callee.object, context.sourceCode)
         ) {
@@ -97,7 +97,7 @@ export default defineRule({
         context.report({
           node,
           messageId: "noRawHistoryManipulation",
-          data: { method: callee.property.name },
+          data: { method },
         });
       },
     };
