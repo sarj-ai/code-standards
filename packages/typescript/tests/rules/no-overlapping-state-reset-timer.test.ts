@@ -61,6 +61,44 @@ ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer", rule, {
   ],
 });
 
+const DOM_LOOKUP = "const element = document.getElementById(id); if (!element) return;";
+const DOM_ADD = "element.classList.add('highlight');";
+const DOM_REMOVE = "setTimeout(() => element.classList.remove('highlight'), 2000);";
+
+function domHandler(body: string, lookup = DOM_LOOKUP): string {
+  return `function show(id: string) { ${lookup} ${body} }`;
+}
+
+ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer DOM classes", rule, {
+  valid: [
+    { name: "different token", code: domHandler(`${DOM_ADD} setTimeout(() => element.classList.remove('other'), 2000);`) },
+    { name: "different binding", code: domHandler(`${DOM_ADD} const other = document.getElementById('other')!; setTimeout(() => other.classList.remove('highlight'), 2000);`) },
+    { name: "fresh element", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`, "const element = document.createElement('div');") },
+    { name: "unknown provenance", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`, "const element = selectElement(id);") },
+    { name: "mutable receiver", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`, "let element = document.getElementById(id)!;") },
+    { name: "shadowed document", code: `function show(document: Document) { ${DOM_LOOKUP} ${DOM_ADD} ${DOM_REMOVE} }` },
+    { name: "shadowed timeout", code: `function show(setTimeout: Timer) { ${DOM_LOOKUP} ${DOM_ADD} ${DOM_REMOVE} }` },
+    { name: "conditional addition", code: domHandler(`if (enabled) ${DOM_ADD} ${DOM_REMOVE}`) },
+    { name: "nested addition", code: domHandler(`function start() { ${DOM_ADD} } ${DOM_REMOVE}`) },
+    { name: "stored timeout", code: domHandler(`${DOM_ADD} const handle = ${DOM_REMOVE} return handle;`) },
+    { name: "returned timeout", code: domHandler(`${DOM_ADD} return ${DOM_REMOVE}`) },
+    { name: "guard checks another element", code: domHandler(`${DOM_ADD} setTimeout(() => { if (other.isConnected) element.classList.remove('highlight'); }, 2000);`) },
+    { name: "first expiry kept explicitly", code: domHandler(`if (element.classList.contains('highlight')) return; ${DOM_ADD} ${DOM_REMOVE}`) },
+    { name: "generation checked", code: domHandler(`${DOM_ADD} setTimeout(() => { if (token === currentToken) element.classList.remove('highlight'); }, 2000);`) },
+    { name: "guard with other work", code: domHandler(`${DOM_ADD} setTimeout(() => { if (element.isConnected) { element.classList.remove('highlight'); log(); } }, 2000);`) },
+    { name: "one-shot top level", code: `${DOM_LOOKUP.replace('if (!element) return;', '')} ${DOM_ADD} ${DOM_REMOVE}` },
+    { name: "effect callback", code: `import { useEffect } from 'react'; useEffect(() => { ${DOM_LOOKUP} ${DOM_ADD} ${DOM_REMOVE} }, []);` },
+    { name: "synchronous removal", code: domHandler(`${DOM_ADD} element.classList.remove('highlight');`) },
+    { name: "test file", filename: "feedback.test.tsx", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`) },
+    { name: "generated file", code: `// @generated\n${domHandler(`${DOM_ADD} ${DOM_REMOVE}`)}` },
+  ],
+  invalid: [
+    { name: "discarded DOM reset", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`), errors: [ERROR] },
+    { name: "connectivity guard in delayed lookup", code: `function scroll(id: string) { setTimeout(() => { ${DOM_LOOKUP} ${DOM_ADD} setTimeout(() => { if (element.isConnected) { element.classList.remove('highlight'); } }, 2000); }, 150); }`, errors: [ERROR] },
+    { name: "global receiver", code: domHandler(`${DOM_ADD} window.setTimeout(() => element.classList.remove('highlight'), 2000);`), errors: [ERROR] },
+  ],
+});
+
 it("executes the documented examples", async () => {
   await expect(verifyRuleExamples(RULES["no-overlapping-state-reset-timer"])).resolves.toBeGreaterThan(0);
 });
