@@ -16,14 +16,33 @@ import { SCHEMA_INTEGER_FIELD_MINIMUMS } from "../utils/zod.js";
 const NAME = "prefer-zod-field-bounds";
 const FULL_ZOD_MODULES: ReadonlySet<string> = new Set(["zod", "zod/v4"]);
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
+const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"]);
 const PRIMITIVE_FACTORIES: ReadonlySet<string> = new Set([
   "string",
   "boolean",
   "number",
   "int",
+  "int32",
+  "uint32",
+  "float32",
+  "float64",
   "bigint",
   "symbol",
   "date",
+  "email",
+  "url",
+  "httpUrl",
+  "uuid",
+  "uuidv4",
+  "uuidv6",
+  "uuidv7",
+  "guid",
+  "ulid",
+  "nanoid",
+  "cuid",
+  "cuid2",
+  "xid",
+  "ksuid",
 ]);
 const REVERSED: ReadonlyMap<string, string> = new Map([
   [">", "<"],
@@ -169,7 +188,8 @@ export default defineRule({
       node = unwrapExpression(node);
       if (node.type !== "CallExpression" || node.optional || node.arguments.length !== 0)
         return false;
-      if (factory(node.callee) === "int") return true;
+      const name = factory(node.callee);
+      if (name !== null && INTEGER_FACTORIES.has(name)) return true;
       const member = unwrapExpression(node.callee);
       if (
         member.type !== "MemberExpression" ||
