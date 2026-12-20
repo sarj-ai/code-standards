@@ -9,6 +9,7 @@ from io import StringIO
 from itertools import pairwise
 import re
 import tokenize
+from types import CodeType
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 from unicodedata import normalize
 
@@ -39,8 +40,9 @@ from sarj_python_lint.rules import (
     prefer_or_pattern as pattern_rule,
 )
 from sarj_python_lint.rules._ast_index import object_list
+from sarj_python_lint.rules._ast_names import argument_names, enclosing_scope
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
-from sarj_python_lint.rules._comments import has_legal_notice
+from sarj_python_lint.rules._comments import has_legal_notice, owned_statement_lists
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
 
@@ -83,6 +85,21 @@ _JWT_POSITIONAL_PREFIX_ARGUMENTS = 3
 _STREAM_MIN_BODY_LENGTH = 3
 _GUARD_LINE_LENGTH = 100
 _GUARD_MAX_BOOLEAN_TERMS = 5
+_GUARD_LOCATION_NAMES = frozenset(
+    {
+        "warnings",
+        "warn",
+        "warn_explicit",
+        "catch_warnings",
+        "simplefilter",
+        "filterwarnings",
+        "__warningregistry__",
+        "f_lineno",
+        "tb_lineno",
+        "co_lines",
+        "co_positions",
+    }
+)
 _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
 _MAX_FIX_PASSES: Final = 256
@@ -569,33 +586,155 @@ def _none_guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 
 
 def _guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    if source.rewrite_checks.observes_namespace or any(
+        _guard_location_observer(node)
+        for node in source.context.nodes(ast.Name, ast.Attribute, ast.alias, ast.ImportFrom, ast.Constant)
+    ):
+        return []
     for kept, joined in _statement_pairs(source.context):
         match kept, joined:
-            case ast.If(test=first), ast.If(test=second, body=body) if _at(joined, diagnostic):
+            case ast.If(), ast.If() if _at(joined, diagnostic):
                 pass
             case _:
                 continue
-        match body:
-            case [ast.Return(value=ast.Constant(value=bool()))]:
-                return []
-            case _:
-                pass
         if (
-            any(
-                isinstance(test, ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom)
-                for test in (first, second)
-            )
-            or not kept.lineno == first.lineno == first.end_lineno
-            or second.lineno != second.end_lineno
-            or (condition := _guard_condition(source, kept, joined)) is None
+            len(kept.body) != 1
+            or source.full_statement(kept) is None
             or (statement_span := source.full_statement(joined)) is None
+            or (header_edit := _guard_header_edit(source, kept, joined)) is None
         ):
             return []
         start, end = statement_span
-        if not source.text[(gap := source.starts[_last_line(kept)]) : start].strip():
-            start = gap
-        return [source.replace(first, condition), TextEdit(start, end, "")]
+        gap = source.starts[_last_line(kept)]
+        if source.text[gap:start].strip():
+            return []
+        return [header_edit, TextEdit(gap, end, "")]
     return []
+
+
+def _guard_location_observer(node: ast.AST) -> bool:
+    match node:
+        case ast.Name(id=name) | ast.Attribute(attr=name) | ast.alias(name=name) | ast.Constant(value=str() as name):
+            return name in _GUARD_LOCATION_NAMES
+        case ast.ImportFrom(module="warnings"):
+            return True
+        case _:
+            return False
+
+
+def _guard_header_edit(source: _Source, kept: ast.If, joined: ast.If) -> TextEdit | None:
+    first, second = kept.test, joined.test
+    if any(
+        isinstance(test, ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom) for test in (first, second)
+    ):
+        return None
+    match joined.body:
+        case [ast.Return(value=ast.Constant(value=bool()))]:
+            if not _guard_followed_by_work(source, joined):
+                return None
+        case _:
+            if (
+                kept.lineno == first.lineno == first.end_lineno
+                and second.lineno == second.end_lineno
+                and (condition := _guard_condition(source, kept, joined)) is not None
+            ):
+                return source.replace(first, condition)
+    try:
+        return _guard_multiline_edit(source, kept, joined)
+    except RecursionError:
+        return None
+
+
+def _guard_followed_by_work(source: _Source, joined: ast.If) -> bool:
+    parent = source.context.parents.get(joined)
+    return parent is not None and any(
+        statement is joined and isinstance(following, ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Expr)
+        for statements in owned_statement_lists(parent)
+        for statement, following in pairwise(statements)
+    )
+
+
+def _guard_multiline_edit(source: _Source, kept: ast.If, joined: ast.If) -> TextEdit | None:
+    indent = " " * kept.col_offset
+    if (
+        not _guard_simple_exit(source, kept)
+        or source.comments_between(kept.lineno - 1, _last_line(joined))
+        or any(not _guard_plain_header(source, guard, indent) for guard in (kept, joined))
+    ):
+        return None
+    operands = [part for guard in (kept, joined) for part in _guard_or_operands(guard.test)]
+    boolean_terms = len(operands) + sum(
+        len(node.values) - 1 for part in operands for node in ast.walk(part) if isinstance(node, ast.BoolOp)
+    )
+    condition = ast.BoolOp(op=ast.Or(), values=operands)
+    if boolean_terms > _GUARD_MAX_BOOLEAN_TERMS or (lines := _guard_operand_lines(source, condition, indent)) is None:
+        return None
+    newline = "\r\n" if source.lines[kept.lineno - 1].endswith("\r\n") else "\n"
+    header = newline.join(("if (", *lines, f"{indent}):", ""))
+    try:
+        parsed = ast.parse(f"{header}{indent}    pass{newline}").body[0]
+    except SyntaxError:
+        return None
+    if not isinstance(parsed, ast.If) or ast.dump(parsed.test) != ast.dump(condition):
+        return None
+    return TextEdit(source.starts[kept.lineno - 1], source.starts[kept.body[0].lineno - 1], indent + header)
+
+
+def _guard_simple_exit(source: _Source, guard: ast.If) -> bool:
+    match guard.body:
+        case [ast.Return(value=None | ast.Constant()) | ast.Raise(exc=None, cause=None) | ast.Break() | ast.Continue()]:
+            return True
+        case [ast.Return(value=ast.Name(id=name))]:
+            owner = enclosing_scope(
+                source.context.parents, guard, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            )
+            return isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef) and name in argument_names(owner.args)
+        case _:
+            return False
+
+
+def _guard_plain_header(source: _Source, guard: ast.If, indent: str) -> bool:
+    header = source.lines[guard.lineno - 1 : guard.body[0].lineno - 1]
+    return (
+        len(guard.body) == 1
+        and guard.body[0].lineno > _last_line(guard.test)
+        and bool(header)
+        and header[0].startswith(f"{indent}if ")
+        and header[-1].rstrip().endswith(":")
+        and not any(line.rstrip("\r\n").endswith("\\") for line in header)
+    )
+
+
+def _guard_operand_lines(source: _Source, condition: ast.BoolOp, indent: str) -> list[str] | None:
+    if any(
+        isinstance(node, ast.Constant | ast.JoinedStr | ast.TemplateStr) and node.lineno != node.end_lineno
+        for node in ast.walk(condition)
+    ):
+        return None
+    operands = condition.values
+    lines: list[str] = []
+    for index, operand in enumerate(operands):
+        first, *rest = _guard_operand(source, operand).splitlines()
+        operand_lines = [
+            f"{indent}    {'or ' if index else ''}{first}",
+            *(f"    {line}" if line else "" for line in rest),
+        ]
+        if any(len(line) > _GUARD_LINE_LENGTH for line in operand_lines):
+            return None
+        if index and operands[index - 1].end_lineno == operand.lineno:
+            lines[-1] += f" or {first}"
+            lines.extend(operand_lines[1:])
+        else:
+            lines.extend(operand_lines)
+    return lines
+
+
+def _guard_or_operands(test: ast.expr) -> Iterator[ast.expr]:
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or):
+        for value in test.values:
+            yield from _guard_or_operands(value)
+    else:
+        yield test
 
 
 def _guard_condition(source: _Source, kept: ast.If, joined: ast.If) -> str | None:
@@ -1712,6 +1851,7 @@ class _FixCandidate:
 class _FixPass:
     edits: tuple[TextEdit, ...]
     codes: tuple[str, ...]
+    preview: _PassPreview | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1720,7 +1860,19 @@ class _PassRules:
     judge_rules: tuple[Rule, ...] | None
 
 
-def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None) -> str:
+@dataclass(frozen=True, slots=True)
+class _PassPreview:
+    context: PythonFileContext
+    rules: _PassRules
+    diagnostics: tuple[Diagnostic, ...]
+
+
+def fix_source(
+    path: Path,
+    source: str,
+    *,
+    rule_ids: Sequence[str] | None = None,  # sarj-noqa: SARJ093 -- Public fixer boundary accepts raw rule names.
+) -> str:
     from sarj_python_lint.__main__ import check_context  # ruff: ignore[import-outside-top-level] -- the CLI imports this entry point lazily.
 
     selected = list(REGISTRY) if rule_ids is None else list(rule_ids)
@@ -1733,18 +1885,28 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
     applied_codes: set[str] = set()
     passes = 0
     current = source
+    preview: _PassPreview | None = None
     while (fingerprint := sha256(current.encode("utf-8")).digest()) not in seen:
         seen.add(fingerprint)
-        context = PythonFileContext(path, current)
-        pass_rules = _pass_rules(current, rules, selected_codes, judge_rules)
-        judge_rules = pass_rules.judge_rules
-        candidates = _candidate_edits(
-            context, _filter_diagnostics(check_context(pass_rules.active, context), selected_codes)
-        )
+        if preview is None:
+            context = PythonFileContext(path, current)
+            pass_rules = _pass_rules(current, rules, selected_codes, judge_rules)
+            prepared = _PassPreview(context, pass_rules, tuple(check_context(pass_rules.active, context)))
+        else:
+            prepared = preview
+        judge_rules = prepared.rules.judge_rules
+        candidates = _candidate_edits(prepared.context, _filter_diagnostics(prepared.diagnostics, selected_codes))
         if not candidates:
             return current
-        selected_pass = _coherent_edits(candidates)
-        updated = _apply_validated_edits(path, current, selected_pass.edits)
+        selected_pass = _guard_safe_pass(prepared.context, candidates, rules, selected_codes, judge_rules)
+        if not selected_pass.edits:
+            return current
+        preview = selected_pass.preview
+        updated = (
+            preview.context.source
+            if preview is not None
+            else _apply_validated_edits(path, current, selected_pass.edits)
+        )
         if updated == current:
             return current
         if passes == _MAX_FIX_PASSES:
@@ -1807,6 +1969,55 @@ def _apply_validated_edits(path: Path, current: str, edits: Sequence[TextEdit]) 
             return current
         raise
     return updated
+
+
+def _guard_safe_pass(
+    context: PythonFileContext,
+    candidates: Sequence[_FixCandidate],
+    rules: Sequence[Rule],
+    selected_codes: frozenset[str],
+    judge_rules: tuple[Rule, ...] | None,
+) -> _FixPass:
+    from sarj_python_lint.__main__ import check_context  # ruff: ignore[import-outside-top-level] -- the CLI imports this entry point lazily.
+
+    selected = _coherent_edits(candidates)
+    if "SARJ615" not in selected.codes:
+        return selected
+    preview: _PassPreview | None = None
+    try:
+        updated = apply_edits(context.source, selected.edits)
+        if _same_frame_names(_compile_source(context.path, context.source), _compile_source(context.path, updated)):
+            updated_context = PythonFileContext(context.path, updated)
+            pass_rules = _pass_rules(updated, rules, selected_codes, judge_rules)
+            preview = _PassPreview(
+                updated_context, pass_rules, tuple(check_context(pass_rules.active, updated_context))
+            )
+    except SyntaxError, RecursionError:
+        preview = None
+    if preview is not None:
+        return _FixPass(selected.edits, selected.codes, preview)
+    return _coherent_edits([candidate for candidate in candidates if candidate.code != "SARJ615"])
+
+
+def _compile_source(path: Path, source: str) -> CodeType:
+    return compile(  # sarj-noqa: SARJ557 -- Validate syntax and compiler scope metadata without executing source.
+        source, str(path), "exec", dont_inherit=True
+    )
+
+
+def _same_frame_names(before: CodeType, after: CodeType) -> bool:
+    before_constants: tuple[object, ...] = before.co_consts
+    after_constants: tuple[object, ...] = after.co_consts
+    before_children = [value for value in before_constants if isinstance(value, CodeType)]
+    after_children = [value for value in after_constants if isinstance(value, CodeType)]
+    return (
+        before.co_qualname == after.co_qualname
+        and before.co_varnames == after.co_varnames
+        and before.co_cellvars == after.co_cellvars
+        and before.co_freevars == after.co_freevars
+        and len(before_children) == len(after_children)
+        and all(map(_same_frame_names, before_children, after_children, strict=True))
+    )
 
 
 def _convergence_error(
