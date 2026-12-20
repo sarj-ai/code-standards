@@ -167,7 +167,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
             and _annotation_uses_builtin(annotation, _NUMERIC_TYPES, facts, contracts)
         ]
         if has_field_candidates:
-            findings.extend(_field_findings(context.tree, facts, contracts, self.code))
+            findings.extend(_field_findings(context, facts, contracts, self.code))
         return findings
 
 
@@ -210,10 +210,9 @@ def _parameter_defaults(arguments: ast.arguments) -> dict[ast.arg, ast.expr | No
 
 
 def _field_findings(
-    tree: ast.Module, facts: AnnotationOrigins, contracts: DeclaredContracts, code: str
+    context: PythonFileContext, facts: AnnotationOrigins, contracts: DeclaredContracts, code: str
 ) -> Iterator[Diagnostic]:
-    context = facts.context
-    for model in _temporal_models(tree, contracts):
+    for model in _temporal_models(context, contracts):
         for field in contracts.model_fields(model).values():
             if context.suppressions.is_suppressed(field.lineno, code):
                 continue
@@ -227,12 +226,10 @@ def _field_findings(
             yield _temporal_diagnostic(field, kind, context, code)
 
 
-def _temporal_models(tree: ast.Module, contracts: DeclaredContracts) -> Iterator[DeclaredClass]:
+def _temporal_models(context: PythonFileContext, contracts: DeclaredContracts) -> Iterator[DeclaredClass]:
     if contracts.unit is None:
         return
-    for declaration in tree.body:
-        if not isinstance(declaration, ast.ClassDef):
-            continue
+    for declaration in context.nodes(ast.ClassDef):
         model = DeclaredClass(contracts.unit, declaration)
         if value_model(model, contracts, include_settings=True, include_typing_records=True):
             yield model

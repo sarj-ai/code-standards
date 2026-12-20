@@ -624,6 +624,9 @@ def _config_frozen_setting(
             return _config_frozen_setting(module_configs[name], module_configs, seen | {name})
         case ast.Call(func=func, keywords=keywords) if terminal_name(func) in _CONFIG_FACTORIES:
             return _call_frozen_setting(keywords, module_configs, seen)
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            right_val = _config_frozen_setting(right, module_configs, seen)
+            return right_val if right_val is not None else _config_frozen_setting(left, module_configs, seen)
         case ast.Dict(keys=keys, values=values):
             return _dict_frozen_setting(keys, values, module_configs, seen)
         case _:

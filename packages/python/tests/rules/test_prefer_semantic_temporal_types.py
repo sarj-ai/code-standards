@@ -322,3 +322,30 @@ def test_cli_option_parameters_are_skipped(parameter: str) -> None:
 def test_nanosecond_durations_stay_numeric() -> None:
     source = "def covered_duration_ns(window: int) -> int: ...\n"
     assert PreferSemanticTemporalTypes().check(Path("app/turns.py"), source) == []
+
+
+def test_nested_models_are_checked() -> None:
+    source = """\
+from dataclasses import dataclass
+from pydantic import BaseModel
+
+
+class Outer:
+    class Inner(BaseModel):
+        timeout_seconds: float
+        queued_at: str
+
+
+def build() -> type:
+    @dataclass(frozen=True)
+    class LocalPolicy:
+        ttl_ms: int
+
+    return LocalPolicy
+"""
+    findings = PreferSemanticTemporalTypes().check(Path("app/nested.py"), source)
+    assert [(finding.line, finding.severity) for finding in findings] == [
+        (7, Severity.ERROR),
+        (8, Severity.WARNING),
+        (14, Severity.ERROR),
+    ]

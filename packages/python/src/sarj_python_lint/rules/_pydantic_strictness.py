@@ -531,7 +531,7 @@ def _unwrap_adapter_schema(schema: ast.expr | None, context: PythonFileContext) 
         ):
             return other
         case ast.Subscript(value=wrapper, slice=inner) if _import_name(wrapper, context) in _TYPING_UNIONS:
-            return _single_non_none(inner) or schema
+            return single_non_none(inner) or schema
         case ast.Subscript(value=wrapper, slice=ast.Tuple(elts=[inner, *metadata])) if (
             _import_name(wrapper, context) in _ANNOTATED
         ):
@@ -540,7 +540,7 @@ def _unwrap_adapter_schema(schema: ast.expr | None, context: PythonFileContext) 
             return schema
 
 
-def _single_non_none(inner: ast.expr) -> ast.expr | None:
+def single_non_none(inner: ast.expr) -> ast.expr | None:
     items = inner.elts if isinstance(inner, ast.Tuple) else [inner]
     non_none = [item for item in items if not (isinstance(item, ast.Constant) and item.value is None)]
     return non_none[0] if len(non_none) == 1 else None
