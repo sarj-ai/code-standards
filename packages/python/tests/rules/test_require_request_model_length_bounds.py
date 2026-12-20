@@ -235,3 +235,30 @@ def test_file_exclusions(path: str, prefix: str) -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(RequireRequestModelLengthBounds, analyze)
+
+
+def test_handles_generic_bases_union_none_annotated_enums_and_quoted_injectors(tmp_path: Path) -> None:
+    source = (
+        "from enum import StrEnum\n"
+        "from typing import Annotated, ClassVar, Generic, TypeVar, Union\n"
+        "from fastapi import APIRouter, Depends\n"
+        "from pydantic import BaseModel, Field\n"
+        "router = APIRouter()\n"
+        "T = TypeVar('T')\n"
+        "class Status(StrEnum):\n"
+        "    ACTIVE = 'active'\n"
+        "class Envelope(BaseModel, Generic[T]):\n"
+        "    pass\n"
+        "class InjectedCtx(BaseModel):\n"
+        "    raw: str\n"
+        "class CreateReq(Envelope[str]):\n"
+        "    kind: 'ClassVar[str]' = 'req'\n"
+        "    statuses: list[Annotated[Status, Field(strict=False)]]\n"
+        "    title: Union[str, None] = None\n"
+        "@router.post('/items')\n"
+        "def create(body: CreateReq, ctx: 'Annotated[InjectedCtx, Depends(get_ctx)]') -> None: ...\n"
+    )
+    path = tmp_path / "routes.py"
+    path.write_text(source, encoding="utf-8")
+    findings = analyze([RequireRequestModelLengthBounds.id], [path])
+    assert [(f.line, f.code) for f in findings] == [(16, "SARJ642")]
