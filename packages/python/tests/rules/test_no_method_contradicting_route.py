@@ -42,6 +42,18 @@ def _check(body: str, path: Path = _PATH, header: str = _HEADER) -> list[int]:
             "@router.api_route('/tickets/{id}', methods=['DELETE'])\nasync def add_ticket(id: str) -> None: ...\n",
             id="api-route-delete",
         ),
+        pytest.param(
+            "@router.put('/tickets/{id}')\nasync def delete_ticket(id: str) -> None: ...\n",
+            id="put-delete-handler",
+        ),
+        pytest.param(
+            "@router.put('/tickets/{id}')\nasync def remove_ticket(id: str) -> None: ...\n",
+            id="put-remove-handler",
+        ),
+        pytest.param(
+            "@router.delete('/tickets/create')\nasync def clear_tickets() -> None: ...\n",
+            id="delete-create-path",
+        ),
     ],
 )
 def test_reports_contradictions(body: str) -> None:
