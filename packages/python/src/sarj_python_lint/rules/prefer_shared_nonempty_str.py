@@ -156,6 +156,8 @@ class PreferSharedNonemptyStr(ProjectRule):
             if resolved is None or not contracts.inherits(resolved, MODEL_BASES | SETTINGS_BASES):
                 continue
             validated = _validated_fields(model, facts)
+            if "*" in validated:
+                continue
             for name, field in contracts.model_fields(resolved).items():
                 if (
                     name in validated
@@ -197,7 +199,9 @@ def _lone_min_length(
         if keyword.arg not in _FIELD_METADATA
     ]
     match constraints:
-        case [(ast.keyword(arg="min_length", value=ast.Constant(value=1)) as keyword, call)]:
+        case [(ast.keyword(arg="min_length", value=ast.Constant(value=int() as raw)) as keyword, call)] if (
+            not isinstance(raw, bool) and raw == 1
+        ):
             return ConstraintRewrite(member.node, keyword, call)
         case _:
             return None
@@ -290,9 +294,22 @@ def _message(alias: AliasDefinition | None) -> str:
 def _alias_fix(
     alias: AliasDefinition | None, rewrite: ConstraintRewrite, field: ast.AnnAssign, facts: AnnotationOrigins
 ) -> tuple[Fix, ...]:
-    if alias is None:
+    if alias is None or (bound_name := _bound_alias_name(alias, field, facts)) is None:
         return ()
-    local = alias.path == facts.context.path and alias.node.lineno < field.lineno
-    if not local and facts.qualified(ast.Name(id=alias.name), field) != f"{alias.module}.{alias.name}":
-        return ()
-    return constraint_fix(rewrite, alias.name, field, facts.context, f"Use {alias.name}")
+    return constraint_fix(rewrite, bound_name, field, facts.context, f"Use {bound_name}")
+
+
+def _bound_alias_name(alias: AliasDefinition, field: ast.AnnAssign, facts: AnnotationOrigins) -> str | None:
+    if alias.path == facts.context.path and alias.node.lineno < field.lineno:
+        return alias.name
+    target = f"{alias.module}.{alias.name}"
+    if facts.qualified(ast.Name(id=alias.name), field) == target:
+        return alias.name
+    return next(
+        (
+            name
+            for name in sorted(facts.context.module_imports.bindings)
+            if facts.qualified(ast.Name(id=name), field) == target
+        ),
+        None,
+    )

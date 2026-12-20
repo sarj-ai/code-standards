@@ -87,3 +87,29 @@ def test_ignores_a_class_that_is_not_an_enum(tmp_path: Path) -> None:
     copy = _HEAD + "class SpokenReason:\n" + _COPIED
 
     assert _project(tmp_path, copy) == []
+
+
+def test_reports_annotated_and_signed_numeric_enum_copies(tmp_path: Path) -> None:
+    original = "from enum import IntEnum\n\nclass ExitCode(IntEnum):\n    OK: int = +0\n    TIMEOUT: int = -1\n"
+    copy = (
+        "from enum import IntEnum\n\nfrom app.telemetry import ExitCode as BaseExit\n\n\n"
+        "class RunExit(IntEnum):\n    OK: int = 0\n    TIMEOUT: int = -1\n    CANCELLED = -2\n"
+    )
+
+    assert _project(tmp_path, copy, original) == [("app/floor.py", 6)]
+
+
+def test_distinguishes_bool_from_int_enum_values(tmp_path: Path) -> None:
+    original = "from enum import IntEnum\n\nclass Flag(IntEnum):\n    OFF = 0\n    ON = 1\n"
+    copy = (
+        "from enum import Enum\n\nfrom app.telemetry import Flag\n\n\n"
+        "class BoolFlag(Enum):\n    OFF = False\n    ON = True\n"
+    )
+
+    assert _project(tmp_path, copy, original) == []
+
+
+def test_ignores_annotated_computed_enum_members(tmp_path: Path) -> None:
+    copy = _HEAD + "class SpokenReason(StrEnum):\n" + _COPIED + "    FILLER: str = enum.auto()\n"
+
+    assert _project(tmp_path, copy) == []
