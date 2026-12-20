@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed read-only git argv.
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Literal
 
 from pydantic import JsonValue
@@ -31,7 +32,7 @@ _GIT_SHA1_HEX_CHARS = 40
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from .models import Diagnostic
+    from .models import Diagnostic, Region
 
 
 SCHEMA_VERSION = 2
@@ -51,6 +52,7 @@ class KnownChangedLines:
     paths: frozenset[str]
     lines: Mapping[str, frozenset[int]]
     identical_renames: frozenset[str] = frozenset()
+    cuts: Mapping[str, frozenset[int]] = MappingProxyType({})
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,10 +178,8 @@ def _read_changed_scope(
     except ValueError:
         return UnavailableChangedLines()
     affected = changes.paths & frozenset(selected) if selected else changes.paths
-    return KnownChangedLines(
-        affected,
-        _changed_lines_from_patch(patch.stdout.decode("utf-8", errors="surrogateescape")),
-        changes.identical_renames,
+    return _changed_lines_from_patch(
+        patch.stdout.decode("utf-8", errors="surrogateescape"), affected, changes.identical_renames
     )
 
 
@@ -204,8 +204,11 @@ def _changed_paths(payload: bytes) -> _ChangedPaths:
     return _ChangedPaths(frozenset(paths), renamed, frozenset(identical_renames))
 
 
-def _changed_lines_from_patch(patch: str) -> dict[str, frozenset[int]]:
+def _changed_lines_from_patch(
+    patch: str, paths: frozenset[str], identical_renames: frozenset[str]
+) -> KnownChangedLines:
     parsed: dict[str, set[int]] = {}
+    cuts: dict[str, set[int]] = {}
     current = ""
     expect_header = False
     for line in patch.split("\n"):
@@ -224,9 +227,16 @@ def _changed_lines_from_patch(patch: str) -> dict[str, frozenset[int]]:
             continue
         start = int(match.group(1))
         count = 1 if match.group(2) is None else int(match.group(2))
-        affected = range(start, start + count) if count else (max(1, start), start + 1)
-        parsed[current].update(affected)
-    return {path: frozenset(lines) for path, lines in parsed.items()}
+        if count:
+            parsed[current].update(range(start, start + count))
+        else:
+            cuts.setdefault(current, set()).add(start)
+    return KnownChangedLines(
+        paths,
+        {path: frozenset(lines) for path, lines in parsed.items()},
+        identical_renames,
+        {path: frozenset(lines) for path, lines in cuts.items()},
+    )
 
 
 def _patch_path(value: str) -> str:
@@ -253,23 +263,30 @@ def touches_changed_lines(diagnostic: Diagnostic, scope: ChangedLineScope | None
         return False
     if diagnostic.source == "shfmt" and diagnostic.rule_id == "format" and diagnostic.location.region is None:
         return True
-    changed = scope.lines.get(path)
+    changed = scope.lines.get(path, frozenset())
+    cuts = scope.cuts.get(path, frozenset())
     if path in scope.identical_renames and not changed:
         return diagnostic.location.region is None and diagnostic.location.position is None
-    if not changed:
+    if not changed and not cuts:
         return True
     location = diagnostic.location
     if location.region is not None:
-        start = location.region.start.line + 1
-        end = location.region.end.line + 1
-        if location.region.end.character == 0 and end > start:
-            end -= 1
-        if end - start + 1 <= len(changed):
-            return not changed.isdisjoint(range(start, end + 1))
-        return any(start <= line <= end for line in changed)
+        return _region_touches(location.region, changed, cuts)
     if location.position is not None:
         return location.position.line + 1 in changed
     return True
+
+
+def _region_touches(region: Region, changed: frozenset[int], cuts: frozenset[int]) -> bool:
+    start = region.start.line + 1
+    end = region.end.line + 1
+    if region.end.character == 0 and end > start:
+        end -= 1
+    if any(start <= cut < end for cut in cuts):
+        return True
+    if end - start + 1 <= len(changed):
+        return not changed.isdisjoint(range(start, end + 1))
+    return any(start <= line <= end for line in changed)
 
 
 def base_sources(root: Path, paths: Iterable[str], *, staged: bool) -> dict[str, bytes]:

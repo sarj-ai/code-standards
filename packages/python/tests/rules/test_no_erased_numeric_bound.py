@@ -686,12 +686,47 @@ _SHARE = "type Share = Annotated[float, Field(ge=0, le=1)]\n"
             + "    return [Settlement(settled=batch.settled) for batch in batches]\n",
             id="named-tuple-elements-into-dataclass",
         ),
+        pytest.param(
+            _IMPORTS
+            + "from typing import NewType\nSlotId = NewType('SlotId', int)\n"
+            + "@dataclass(frozen=True)\nclass Route:\n    slot: SlotId\n"
+            + "class Entry(BaseModel):\n    slot: NonNegativeInt\n"
+            + "def entry(route: Route) -> Entry:\n    return Entry(slot=route.slot)\n",
+            id="new-type-over-int-into-bounded",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _SHARE
+            + "@dataclass(frozen=True)\nclass Tally:\n    share: float\n    total: float\n"
+            + "class Report(BaseModel):\n    share: Share\n"
+            + "def report(tally: Tally) -> Report:\n"
+            + "    if tally.total < 0 or tally.share == 1:\n        raise ValueError\n"
+            + "    return Report(share=tally.share)\n",
+            id="guard-on-another-field",
+        ),
     ],
 )
 def test_reports_bare_source_of_bounded_field(tmp_path: Path, source: str) -> None:
     messages = _messages(tmp_path, {"app/report.py": source}, Severity.ERROR)
     assert len(messages) == 1
     assert "is a bare number but is copied into the bounded" in messages[0]
+
+
+def test_reports_new_type_target_of_bounded_source_across_modules(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/ids.py": "from typing import NewType\nSlotId = NewType('SlotId', int)\n",
+        "app/entry.py": (
+            _IMPORTS
+            + "from app.ids import SlotId\n"
+            + "class Entry(BaseModel):\n    slot: NonNegativeInt\n"
+            + "@dataclass(frozen=True)\nclass Route:\n    slot: SlotId | None\n"
+            + "def route(entry: Entry) -> Route:\n    return Route(slot=entry.slot)\n"
+        ),
+    }
+    messages = _messages(tmp_path, files, Severity.ERROR)
+    assert len(messages) == 1
+    assert "`Route.slot` is a bare number but receives the bounded `Entry.slot`" in messages[0]
 
 
 def test_reports_bare_source_across_modules(tmp_path: Path) -> None:
@@ -753,6 +788,42 @@ def test_reports_bare_source_across_modules(tmp_path: Path) -> None:
             + "class Report(BaseModel):\n    share: Share\n"
             + "def report(tally) -> Report:\n    return Report(share=tally.share)\n",
             id="unannotated-receiver",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "Count = Annotated[int, Field(ge=0)]\n"
+            + "from typing import NewType\nSlotId = NewType('SlotId', Count)\n"
+            + "@dataclass(frozen=True)\nclass Route:\n    slot: SlotId\n"
+            + "class Entry(BaseModel):\n    slot: NonNegativeInt\n"
+            + "def entry(route: Route) -> Entry:\n    return Entry(slot=route.slot)\n",
+            id="new-type-over-bounded-alias",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "class Batch(NamedTuple):\n    settled: int\n"
+            + "@dataclass(frozen=True)\nclass Settlement:\n    settled: PositiveInt\n"
+            + "def settle(batches: list[Batch], plan: list[str]) -> list[Settlement]:\n"
+            + "    return [Settlement(settled=batch.settled) for batch in batches if 1 <= batch.settled <= len(plan)]\n",
+            id="comprehension-range-filter",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _SHARE
+            + "@dataclass(frozen=True)\nclass Tally:\n    share: float\n"
+            + "class Report(BaseModel):\n    share: Share\n"
+            + "def report(tally: Tally) -> Report:\n"
+            + "    if tally.share < 0 or tally.share > 1:\n        raise ValueError\n"
+            + "    return Report(share=tally.share)\n",
+            id="early-raise",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _SHARE
+            + "@dataclass(frozen=True)\nclass Tally:\n    share: float\n"
+            + "class Report(BaseModel):\n    share: Share\n"
+            + "def report(tally: Tally) -> Report | None:\n"
+            + "    if 0 <= tally.share <= 1:\n        return Report(share=tally.share)\n    return None\n",
+            id="dominating-if",
         ),
     ],
 )
