@@ -34,6 +34,7 @@ const DEFAULT_FACTORIES: readonly string[] = [
   "strictObject",
   "tuple",
   "union",
+  "xor",
 ];
 
 const DEFAULT_MIN_PROPERTIES = 2;
@@ -57,13 +58,22 @@ const COERCE_FACTORIES: ReadonlySet<string> = new Set(["bigint", "boolean", "dat
 const MEMO_CALLEES: readonly string[] = ["lazy", "memo", "once", "useMemo"];
 
 const TERMINAL_METHODS: ReadonlySet<string> = new Set([
+  "decode",
+  "decodeAsync",
+  "encode",
+  "encodeAsync",
   "isNullable",
   "isOptional",
   "parse",
   "parseAsync",
+  "safeDecode",
+  "safeDecodeAsync",
+  "safeEncode",
+  "safeEncodeAsync",
   "safeParse",
   "safeParseAsync",
   "spa",
+  "toJSONSchema",
 ]);
 
 const ZOD_COMBINATOR_METHODS: ReadonlySet<string> = new Set([
@@ -71,12 +81,18 @@ const ZOD_COMBINATOR_METHODS: ReadonlySet<string> = new Set([
   "array",
   "catch",
   "catchall",
+  "check",
   "default",
   "extend",
   "merge",
+  "meta",
+  "nonoptional",
   "or",
+  "overwrite",
   "pipe",
+  "prefault",
   "refine",
+  "safeExtend",
   "superRefine",
   "transform",
 ]);

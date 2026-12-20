@@ -19,7 +19,7 @@ const STRING_FACTORIES: ReadonlySet<string> = new Set([
   "nanoid", "cuid", "cuid2", "ulid", "xid", "ksuid",
 ]);
 const WRAPPER_FACTORIES: ReadonlySet<string> = new Set([
-  "catch", "nonoptional", "nullable", "nullish", "optional", "prefault", "readonly",
+  "_default", "catch", "default", "nonoptional", "nullable", "nullish", "optional", "prefault", "readonly",
 ]);
 const SCALAR_METHODS: ReadonlySet<string> = new Set([
   ...STRING_FACTORIES,
@@ -64,7 +64,7 @@ function scalarSchema(input: Node, source: SourceCode): ScalarSchema | undefined
     else if (method === null || !SCALAR_METHODS.has(method)) return undefined;
     node = unwrapExpression(callee.object);
   }
-  return undefined;
+  return node.type === "Identifier" && schemaRole(node.name) !== undefined ? "branded" : undefined;
 }
 
 function classifyScalarFactory(factory: string, branded: boolean): ScalarSchema | undefined {
