@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2b1c743ebd5ba2b1211aec5a2e226e044f5e9c25320a00932516e70982130c3f",
+  "catalogSha256": "0a06b46b548fe61635a1199ccd91a990096e444ff700403b3f576764b757563c",
   "cliSha256": "3c379d1679c2e4e1e467805bace732fe2abbbcd1a479df98f487284307fad333",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -8943,6 +8943,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Reject outline-none without focus-visible indicator"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-overlapping-state-reset-timer": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/feedback.tsx",
+              "source": "import { useState } from \"react\";\nexport function Feedback() {\n  const [active, update] = useState(false);\n  function show() {\n    update(true);\n    setTimeout(() => update(false), 2000);\n  }\n  return <button onClick={show}>{String(active)}</button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/feedback.tsx",
+          "id": "discarded-reset",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Feedback can be cleared by the previous invocation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/feedback.tsx",
+              "source": "import { useEffect, useState } from \"react\";\nexport function Feedback() {\n  const [token, update] = useState<symbol | null>(null);\n  useEffect(() => {\n    if (token === null) return;\n    const timer = setTimeout(\n      () => update((current) => (current === token ? null : current)),\n      2000,\n    );\n    return () => clearTimeout(timer);\n  }, [token]);\n  return <button onClick={() => update(Symbol())}>{String(token !== null)}</button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/feedback.tsx",
+          "id": "effect-cleanup",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Rearm feedback with a distinct token and effect cleanup"
         }
       ],
       "optionsSchemaSource": null

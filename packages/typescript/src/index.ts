@@ -116,6 +116,7 @@ import noOpenRecordFixedKeyRead from "./rules/no-open-record-fixed-key-read.js";
 import noOpenRecordInDomainModel from "./rules/no-open-record-in-domain-model.js";
 import noOpenStatusComparison from "./rules/no-open-status-comparison.js";
 import noOutlineNoneWithoutFocusVisible from "./rules/no-outline-none-without-focus-visible.js";
+import noOverlappingStateResetTimer from "./rules/no-overlapping-state-reset-timer.js";
 import noOxlintDirective from "./rules/no-oxlint-directive.js";
 import noPartialTypePredicate from "./rules/no-partial-type-predicate.js";
 import noPassThroughWrapperComponent from "./rules/no-pass-through-wrapper-component.js";
@@ -422,6 +423,7 @@ const RULES = {
   "no-open-record-in-domain-model": noOpenRecordInDomainModel,
   "no-open-status-comparison": noOpenStatusComparison,
   "no-outline-none-without-focus-visible": noOutlineNoneWithoutFocusVisible,
+  "no-overlapping-state-reset-timer": noOverlappingStateResetTimer,
   "no-oxlint-directive": noOxlintDirective,
   "no-partial-type-predicate": noPartialTypePredicate,
   "no-pass-through-wrapper-component": noPassThroughWrapperComponent,
