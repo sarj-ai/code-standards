@@ -142,6 +142,12 @@ RULE_TESTER.run("prefer-multi-value-zod-literal", rule, {
       output: null,
       errors: [ERROR],
     },
+    {
+      name: "recognizes named union and literal imports from zod/v4",
+      code: "import { union as zUnion, literal as zLiteral } from 'zod/v4'; export const V = zUnion([zLiteral(1), zLiteral(2)]);",
+      output: null,
+      errors: [ERROR],
+    },
   ],
 });
 

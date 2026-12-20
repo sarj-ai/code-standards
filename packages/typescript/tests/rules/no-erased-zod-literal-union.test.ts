@@ -37,5 +37,6 @@ TESTER.run("no-erased-zod-literal-union", rule, typed({
     { name: "union with a plain string still decodes to string", code: LOCALE + "const Schema = z.object({ locale: z.union([LocaleSchema, z.string()]) }); declare const row: { locale: Locale }; Schema.parse(row);", output: null, errors: [error("locale")] },
     { name: "one report per schema field in a file", code: CLIENT + "const RuleSchema = z.object({ locale: z.string() }); export async function a() { return RuleSchema.parse(await client.getRule()); } export async function b() { return RuleSchema.parse(await client.getRule()); }", output: null, errors: [error("locale")] },
     { name: "spa alias erasing literal union", code: LOCALE + "const Schema = z.object({ locale: z.string() }); declare const row: { locale: Locale }; async function f() { return Schema.spa(row); }", output: null, errors: [error("locale")] },
+    { name: "standalone zod v4 parse erasing literal union", code: 'import { object, parse, string } from "zod/v4"; type Locale = "en" | "fr" | "de"; const Schema = object({ locale: string() }); declare const row: { locale: Locale }; parse(Schema, row);', output: null, errors: [error("locale")] },
   ],
 }));

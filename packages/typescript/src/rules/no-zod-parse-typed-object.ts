@@ -14,12 +14,11 @@
 import type { Node as TsNode } from "tsrs/ast";
 import type { Signature, Symbol as TsSymbol, Type } from "tsrs/sync";
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { type NativeTypes, nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 import { hasDirective } from "./_import-binding.js";
@@ -36,24 +35,19 @@ import {
   ensureUnions,
   ensureZodContracts,
   getTypesAtLocations,
-  isSyntacticallyPrimitive,
   type ObjectMeta,
+  type ZodParseCandidate,
+  zodParseCandidate,
   type ZodTypeCache,
   zodTypeCache,
 } from "./_zod-tsrs-cache.js";
 
 const NAME = "no-zod-parse-typed-object";
-const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
-const NON_ZOD_GLOBALS: ReadonlySet<string> = new Set(["JSON", "Date"]);
 const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
 const PREFETCH_MAX_WAVES = 6;
 const PREFETCH_MAX_TYPES = 512;
 
-export interface Candidate {
-  readonly node: ESTree.CallExpression;
-  readonly callee: ESTree.MemberExpression;
-  readonly argument: Node;
-}
+export type Candidate = ZodParseCandidate;
 
 interface Env {
   readonly native: NativeTypes;
@@ -460,7 +454,7 @@ export default defineRule({
       // calling `getResolvedSignature`, so incompatible/transforming adapter parses skip signature IPC.
       const located = candidates.flatMap((candidate) => {
         const value = native.node(unwrapExpression(candidate.argument));
-        const receiver = native.node(candidate.callee.object);
+        const receiver = native.node(candidate.schema);
         return value === undefined || receiver === undefined ? [] : [{ candidate, value, receiver }];
       });
       const actuals = located.length === 0 ? [] : getTypesAtLocations(native, cache, located.map(({ value }) => value));
@@ -532,16 +526,9 @@ export default defineRule({
         tsrs = tsrsServices(context);
         return tsrs !== null;
       },
-      CallExpression(node) {
-        const callee = unwrapExpression(node.callee);
-        const argument = node.arguments[0];
-        if (node.optional || argument === undefined || argument.type === "SpreadElement" ||
-          isSyntacticallyPrimitive(unwrapExpression(argument)) ||
-          callee.type !== "MemberExpression" || callee.optional || !PARSE_METHODS.has(getPropertyName(callee) ?? "")) return;
-        const receiver = unwrapExpression(callee.object);
-        if (receiver.type === "Identifier" && NON_ZOD_GLOBALS.has(receiver.name) &&
-          (findVariable(context.sourceCode.getScope(receiver), receiver.name)?.defs.length ?? 0) === 0) return;
-        candidates.push({ node, callee, argument });
+      CallExpression(node: ESTree.CallExpression) {
+        const candidate = zodParseCandidate(node, context.sourceCode);
+        if (candidate !== null) candidates.push(candidate);
       },
       "Program:exit"() {
         if (candidates.length === 0 || tsrs === null) return;

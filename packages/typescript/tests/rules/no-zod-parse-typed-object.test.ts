@@ -70,6 +70,8 @@ TESTER.run("no-zod-parse-typed-object", rule, typed({
     { name: "use client modules are not Server Action boundaries", code: '"use client";\n' + KNOWN + 'const value = RowSchema.parse(row);', output: null, errors: [ERROR] },
     { name: "one diagnostic per parse", code: KNOWN + 'const first = RowSchema.parse(row); const second = RowSchema.safeParse(row);', output: null, errors: [ERROR, ERROR] },
     { name: "spa alias on known typed object", code: KNOWN + 'const value = await RowSchema.spa(row);', output: null, errors: [ERROR] },
+    { name: "standalone zod v4 parse function", code: 'import { object, parse, string } from "zod/v4"; const RowSchema = object({ id: string() }); declare const row: { id: string }; const value = parse(RowSchema, row);', output: null, errors: [ERROR] },
+    { name: "namespace zod v4 safeParse function", code: 'import { z } from "zod/v4"; const RowSchema = z.object({ id: z.string() }); declare const row: { id: string }; const value = z.safeParse(RowSchema, row);', output: null, errors: [ERROR] },
   ],
 }));
 

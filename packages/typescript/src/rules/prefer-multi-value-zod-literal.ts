@@ -86,6 +86,7 @@ export default defineRule({
     let options: { zodMajorVersion?: 4 } | undefined;
     const zodBindings = new Set<TsVariable>();
     const zod4Bindings = new Set<TsVariable>();
+    const namedBindings = new Map<TsVariable, "literal" | "union">();
 
     function resolvedBinding(
       identifier: Identifier,
@@ -96,9 +97,13 @@ export default defineRule({
       );
     }
 
+    function isZod4Binding(binding: TsVariable): boolean {
+      return options?.zodMajorVersion === 4 || zod4Bindings.has(binding);
+    }
+
     function primitiveLiteralValues(
       argument: ESTree.ArrayExpression,
-      binding: TsVariable,
+      unionBinding: TsVariable | null,
     ): Node[] | null {
       const values: Node[] = [];
       for (const writtenElement of argument.elements) {
@@ -107,7 +112,7 @@ export default defineRule({
         if (
           element === null ||
           element.type !== "CallExpression" ||
-          !directMemberCall(element, binding, "literal") ||
+          !literalCall(element, unionBinding) ||
           element.arguments.length !== 1
         )
           return null;
@@ -119,23 +124,40 @@ export default defineRule({
       return values;
     }
 
-    function directMemberCall(
+    function literalCall(
       node: ESTree.CallExpression,
-      binding: TsVariable,
-      method: string,
+      unionBinding: TsVariable | null,
     ): boolean {
       const callee = unwrapExpression(node.callee);
-      if (callee.type !== "MemberExpression" || getPropertyName(callee) !== method) return false;
+      if (callee.type === "Identifier") {
+        const binding = resolvedBinding(callee);
+        return binding !== null && isZod4Binding(binding) && namedBindings.get(binding) === "literal";
+      }
+      if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "literal") return false;
       const receiver = unwrapExpression(callee.object);
-      return receiver.type === "Identifier" && resolvedBinding(receiver) === binding;
+      if (receiver.type !== "Identifier") return false;
+      const binding = resolvedBinding(receiver);
+      if (unionBinding !== null) return binding === unionBinding;
+      return binding !== null && isZod4Binding(binding) && zodBindings.has(binding);
     }
 
     /** The Zod namespace binding `receiver` names, when that Zod has the multi-value literal API. */
     function zod4Binding(receiver: Identifier): TsVariable | null {
       const binding = resolvedBinding(receiver);
-      return binding !== null && zodBindings.has(binding) && (options?.zodMajorVersion === 4 || zod4Bindings.has(binding))
-        ? binding
-        : null;
+      return binding !== null && isZod4Binding(binding) && zodBindings.has(binding) ? binding : null;
+    }
+
+    function recordZodSpecifier(
+      specifier: ESTree.ImportDeclaration["specifiers"][number],
+      isExplicitV4: boolean,
+    ): void {
+      const binding = resolvedBinding(specifier.local);
+      if (binding === null) return;
+      const imported = specifier.type === "ImportSpecifier" ? importSpecifierName(specifier) : "z";
+      if (imported === "z") zodBindings.add(binding);
+      else if (imported === "union" || imported === "literal") namedBindings.set(binding, imported);
+      else return;
+      if (isExplicitV4) zod4Bindings.add(binding);
     }
 
     return {
@@ -146,38 +168,39 @@ export default defineRule({
         [options] = context.options as unknown as readonly [{ zodMajorVersion?: 4 }?];
         zodBindings.clear();
         zod4Bindings.clear();
+        namedBindings.clear();
       },
       ImportDeclaration(node: ESTree.ImportDeclaration): void {
         if (!isZodModule(node.source.value)) return;
         const isExplicitV4 = /^zod\/v4(?:$|[-/])/.test(node.source.value);
-        for (const specifier of node.specifiers) {
-          if (
-            specifier.type === "ImportDefaultSpecifier" ||
-            specifier.type === "ImportNamespaceSpecifier" ||
-            (specifier.type === "ImportSpecifier" && importSpecifierName(specifier) === "z")
-          ) {
-            const binding = resolvedBinding(specifier.local);
-            if (binding === null) continue;
-            zodBindings.add(binding);
-            if (isExplicitV4) zod4Bindings.add(binding);
-          }
-        }
+        for (const specifier of node.specifiers) recordZodSpecifier(specifier, isExplicitV4);
       },
       CallExpression(node: ESTree.CallExpression): void {
-        const callee = unwrapExpression(node.callee);
-        if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "union" || node.arguments.length !== 1) return;
-        const receiver = unwrapExpression(callee.object);
+        if (node.arguments.length !== 1) return;
         const [written] = node.arguments;
         const argument = written === undefined ? undefined : unwrapExpression(written);
-        if (receiver.type !== "Identifier" || argument?.type !== "ArrayExpression" || argument.elements.length < 2) return;
-        const binding = zod4Binding(receiver);
-        if (binding === null) return;
-        const values = primitiveLiteralValues(argument, binding);
+        if (argument?.type !== "ArrayExpression" || argument.elements.length < 2) return;
+        const callee = unwrapExpression(node.callee);
+        let unionBinding: TsVariable | null = null;
+        let zodName = "z";
+        if (callee.type === "Identifier") {
+          const binding = resolvedBinding(callee);
+          if (binding === null || !isZod4Binding(binding) || namedBindings.get(binding) !== "union") return;
+        } else if (callee.type === "MemberExpression" && getPropertyName(callee) === "union") {
+          const receiver = unwrapExpression(callee.object);
+          if (receiver.type !== "Identifier") return;
+          unionBinding = zod4Binding(receiver);
+          if (unionBinding === null) return;
+          zodName = receiver.name;
+        } else {
+          return;
+        }
+        const values = primitiveLiteralValues(argument, unionBinding);
         if (values === null || values.every(isStaticString)) return;
         context.report({
           node,
           messageId: "useMultiValueLiteral",
-          data: { zod: receiver.name },
+          data: { zod: zodName },
         });
       },
     };
