@@ -139,3 +139,20 @@ def test_uses_first_party_importers_but_reports_only_at_definition(tmp_path: Pat
     caller.write_text('from .accessor import value as read\nfields = read(raw, "host"), read(raw, "user")\n')
     findings = analyze([NoKeyedAccessorHelper.id], [helper, caller], jobs=1)
     assert [(finding.path, finding.line, finding.code) for finding in findings] == [(helper, 1, "SARJ794")]
+
+
+@pytest.mark.parametrize(
+    ("path", "header", "advice"),
+    [
+        ("app/accessors.py", "#!/usr/bin/env python3\nimport json\n", "frozen dataclass"),
+        ("scripts/ops.py", "from collections.abc import Mapping\n", "frozen dataclass"),
+        ("scripts/ops.py", "from pydantic import BaseModel\n", "Pydantic model"),
+        ("scripts/ops.py", "from app.config import Settings\n", "Pydantic model"),
+        ("app/accessors.py", "import json\n", "Pydantic model"),
+    ],
+)
+def test_suggests_a_frozen_dataclass_for_standard_library_scripts(path: str, header: str, advice: str) -> None:
+    [finding] = NoKeyedAccessorHelper().check(Path(path), header + _ACCESSOR + "\n" + _CALLER)
+    assert advice in finding.message
+    hints = "host: str, user: str" if advice == "frozen dataclass" else "host: NonEmptyStr, user: NonEmptyStr"
+    assert hints in finding.message

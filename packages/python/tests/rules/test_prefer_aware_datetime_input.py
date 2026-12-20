@@ -155,7 +155,7 @@ def test_skips_fields_rewritten_before_parsing(tmp_path: Path) -> None:
     ]
 
 
-def test_skips_nested_or_aliased_injected_datetimes_and_wildcard_before_validators(tmp_path: Path) -> None:
+def test_skips_aliased_injected_datetimes_and_wildcard_before_validators(tmp_path: Path) -> None:
     files = {
         "app/__init__.py": "",
         "app/routes.py": (
@@ -182,3 +182,59 @@ def test_skips_nested_or_aliased_injected_datetimes_and_wildcard_before_validato
         ),
     }
     assert _analyze(tmp_path, files) == []
+
+
+def test_reports_nested_request_models_with_path_depth_bound_and_cycles(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/requests.py": (
+            "from datetime import datetime\n"
+            "from typing import Annotated\n\n"
+            "from pydantic import BaseModel, BeforeValidator\n\n\n"
+            "def _require_offset(value: object) -> object:\n"
+            "    return value\n\n\n"
+            "_OffsetTimestamp = Annotated[datetime, BeforeValidator(_require_offset)]\n\n\n"
+            "class TicketCursor(BaseModel):\n"
+            "    created_at: datetime\n\n\n"
+            "class PageCursor(BaseModel):\n"
+            "    created_at: _OffsetTimestamp\n\n\n"
+            "class TicketListParams(BaseModel):\n"
+            "    cursor: TicketCursor | None = None\n"
+            "    page: PageCursor | None = None\n"
+        ),
+        "app/routes.py": (
+            "from datetime import datetime\n"
+            "from typing import Optional\n\n"
+            "from fastapi import APIRouter\n"
+            "from pydantic import AwareDatetime, BaseModel\n\n"
+            "from app.requests import TicketListParams\n\n"
+            "router = APIRouter()\n\n\n"
+            "class Level4(BaseModel):\n"
+            "    at: datetime\n\n\n"
+            "class Level3(BaseModel):\n"
+            "    at: datetime\n"
+            "    deeper: Level4\n\n\n"
+            "class Level2(BaseModel):\n"
+            "    deeper: tuple[Level3, ...]\n\n\n"
+            "class Level1(BaseModel):\n"
+            "    inner: Level2\n\n\n"
+            "class Thread(BaseModel):\n"
+            "    parent: Optional[Thread] = None\n"
+            "    seen_at: AwareDatetime\n\n\n"
+            "class BatchRequest(BaseModel):\n"
+            "    items: list[Level1]\n"
+            "    thread: Thread\n\n\n"
+            '@router.post("/batches")\n'
+            "async def create_batch(body: BatchRequest) -> None: ...\n\n\n"
+            '@router.post("/tickets/list")\n'
+            "async def list_tickets(body: TicketListParams) -> None: ...\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == ["routes.py:17", "routes.py:44"]
+    diagnostics = analyze(
+        [PreferAwareDatetimeInput.id], [tmp_path / "app" / "routes.py", tmp_path / "app" / "requests.py"]
+    )
+    assert [diagnostic.message.split(" accepts")[0] for diagnostic in diagnostics] == [
+        "Request field `BatchRequest.items.inner.deeper.at`",
+        "Request field `TicketListParams.cursor.created_at`",
+    ]

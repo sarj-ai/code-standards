@@ -18,6 +18,8 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
     from sarj_python_lint.rules._project_index import SourceUnit
@@ -74,7 +76,10 @@ _INJECTORS: Final = frozenset({"Depends", "Security"})
 _DATETIME: Final = frozenset({"datetime"})
 _PYDANTIC: Final = frozenset({"pydantic", "pydantic.functional_validators"})
 _RAW_INPUT_MODES: Final = frozenset({"before", "wrap", "plain"})
+_RAW_INPUT_VALIDATORS: Final = frozenset({"BeforeValidator", "WrapValidator", "PlainValidator"})
 _MAX_ALIAS_DEPTH: Final = 4
+_MAX_NESTING: Final = 3
+_COLLECTIONS: Final = frozenset({"list", "List", "Sequence", "tuple", "Tuple", "set", "Set", "frozenset", "FrozenSet"})
 _REASON = (
     "accepts a timestamp without an offset; declare it `AwareDatetime` so a naive value is rejected with 422 "
     "instead of being compared or stored as an unknown local time."
@@ -106,13 +111,15 @@ class PreferAwareDatetimeInput(ProjectRule):
                 "Checks functions decorated with `<router>.get/post/put/patch/delete/head/options/api_route` "
                 "called with a path. Reports a parameter whose annotation (through Optional, unions, `Annotated` "
                 "and type aliases) includes `datetime.datetime`, and the fields of a Pydantic model the route "
-                "takes as a body or query model. Fields of a model declared in another module are reported at the "
-                "route parameter."
+                "takes as a body or query model, recursing up to three levels into fields typed as a first-party "
+                "model or a list, tuple, set or Sequence of one. A field is reported at its deepest declaration "
+                "in the route module, or at the route parameter, with its path in the message."
             ),
-            "Parameters injected with `Depends` or `Security`, nested models, tests and generated files are skipped.",
+            "Parameters injected with `Depends` or `Security`, tests and generated files are skipped.",
             (
                 "A model field named by a Pydantic `field_validator` in `before`, `wrap` or `plain` mode on the same "
-                "class is skipped, since that validator may attach a time zone before parsing."
+                "class, or annotated with `BeforeValidator`, `WrapValidator` or `PlainValidator`, is skipped, since "
+                "that validator may attach or require a time zone before parsing."
             ),
         ),
         examples={
@@ -237,21 +244,54 @@ def _parameter_findings(
     model = contracts.annotation(annotation)
     if model is None or not contracts.inherits(model, MODEL_BASES):
         return {}
-    owner = model.declaration.name
+    paths: dict[ast.arg | ast.AnnAssign, list[str]] = {}
+    for path, anchor in _naive_fields(
+        contracts, model, tree, path=model.declaration.name, anchor=None, seen=frozenset({model.declaration})
+    ):
+        paths.setdefault(anchor or parameter, []).append(path)
+    return {
+        node: f"Request field {', '.join(f'`{path}`' for path in names)} {_REASON}" for node, names in paths.items()
+    }
+
+
+def _naive_fields(
+    contracts: DeclaredContracts,
+    model: DeclaredClass,
+    tree: ast.Module,
+    *,
+    path: str,
+    anchor: ast.AnnAssign | None,
+    seen: frozenset[ast.ClassDef],
+) -> Iterator[tuple[str, ast.AnnAssign | None]]:
     rewritten = _raw_input_validated_fields(contracts, model)
     if "*" in rewritten:
-        return {}
-    naive = {
-        name: field
-        for name, field in contracts.model_fields(model, inherited=True).items()
-        if name not in rewritten and _naive(contracts, field.annotation, model.unit, 0)
-    }
-    if model.unit.tree is tree:
-        return {field: f"Request field `{owner}.{name}` {_REASON}" for name, field in naive.items()}
-    if not naive:
-        return {}
-    names = ", ".join(f"`{owner}.{name}`" for name in naive)
-    return {parameter: f"Request field {names} {_REASON}"}
+        return
+    for name, field in contracts.model_fields(model, inherited=True).items():
+        if name in rewritten:
+            continue
+        here = field if model.unit.tree is tree else anchor
+        if _naive(contracts, field.annotation, model.unit, 0):
+            yield f"{path}.{name}", here
+        elif len(seen) <= _MAX_NESTING:
+            for nested in _nested_models(contracts, field.annotation, model.unit):
+                if nested.declaration not in seen:
+                    yield from _naive_fields(
+                        contracts, nested, tree, path=f"{path}.{name}", anchor=here, seen=seen | {nested.declaration}
+                    )
+
+
+def _nested_models(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUnit) -> list[DeclaredClass]:
+    semantics = contracts.semantics_for(unit)
+    pending = list(semantics.transparent_members(annotation))
+    models: list[DeclaredClass] = []
+    while pending:
+        member = pending.pop()
+        if isinstance(member, ast.Subscript) and terminal_name(member.value) in _COLLECTIONS:
+            items = member.slice.elts if isinstance(member.slice, ast.Tuple) else [member.slice]
+            pending.extend(nested for item in items for nested in semantics.transparent_members(item))
+        elif (nested := contracts.class_type(member, unit)) is not None and contracts.inherits(nested, MODEL_BASES):
+            models.append(nested)
+    return models
 
 
 def _raw_input_validated_fields(contracts: DeclaredContracts, model: DeclaredClass) -> frozenset[str]:
@@ -287,7 +327,15 @@ def _naive(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUnit,
     if depth > _MAX_ALIAS_DEPTH:
         return False
     semantics = contracts.semantics_for(unit)
-    for member in semantics.transparent_members(annotation):
+    metadata: list[ast.expr] = []
+    members = semantics.transparent_members(annotation, annotated_metadata=metadata)
+    if any(
+        isinstance(item, ast.Call)
+        and semantics.imports.resolved_symbol(item.func, sources=_PYDANTIC) in _RAW_INPUT_VALIDATORS
+        for item in metadata
+    ):
+        return False
+    for member in members:
         if semantics.imports.resolves(member, sources=_DATETIME, symbol="datetime"):
             return True
         if not isinstance(member, ast.Name | ast.Attribute):
