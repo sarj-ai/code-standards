@@ -107,6 +107,11 @@ RULE_TESTER.run("prefer-server-actions", rule, {
       filename: NEXT_CLIENT_MODULE,
     },
     {
+      name: "ignores a locally shadowed window receiver",
+      code: `${USE_CLIENT}function act(window) { window.fetch('/api/users', { method: 'POST' }); }`,
+      filename: NEXT_CLIENT_MODULE,
+    },
+    {
       name: "requires an exact configured base path segment",
       code: `${USE_CLIENT}fetch('/gateway-v2/api/users', { method: 'POST' });`,
       filename: NEXT_CLIENT_MODULE,
@@ -313,6 +318,24 @@ RULE_TESTER.run("prefer-server-actions", rule, {
       filename: NEXT_CLIENT_MODULE,
       options: [{ basePath: "/global/show" }],
       errors: [{ messageId: "preferServerAction" }],
+    },
+    {
+      name: "reports window.fetch internal API mutations",
+      code: `${USE_CLIENT}window.fetch('/api/orders', { method: 'POST' });`,
+      filename: NEXT_CLIENT_MODULE,
+      errors: [{ messageId: "preferServerAction" }],
+    },
+    {
+      name: "reports globalThis.fetch internal API mutations",
+      code: `${USE_CLIENT}globalThis.fetch('/api/orders', { method: 'PATCH' });`,
+      filename: NEXT_CLIENT_MODULE,
+      errors: [{ messageId: "preferServerAction" }],
+    },
+    {
+      name: "reports self.fetch and computed window['fetch'] internal API mutations",
+      code: `${USE_CLIENT}self.fetch('/api/orders', { method: 'DELETE' }); window['fetch']('/api/orders', { method: 'PUT' });`,
+      filename: NEXT_CLIENT_MODULE,
+      errors: [{ messageId: "preferServerAction" }, { messageId: "preferServerAction" }],
     },
   ],
 });

@@ -10,9 +10,10 @@ import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
 import { isScriptFile, isTestFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, staticPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-raw-fetch-outside-clients";
+const GLOBAL_FETCH_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "self", "window"]);
 
 interface RuleOptions {
   /** Regular-expression sources matched against the filename. */
@@ -270,9 +271,7 @@ export default defineRule({
     function serverActionOwns(node: ESTree.CallExpression): boolean {
       const unwrappedNodeCallee = unwrapExpression(node.callee);
       if (
-        unwrappedNodeCallee.type !== "Identifier" ||
-        unwrappedNodeCallee.name !== "fetch" ||
-        !resolvesToGlobal(unwrappedNodeCallee) ||
+        !isDirectGlobalFetch(unwrappedNodeCallee) ||
         !hasUseClientDirective ||
         hasUseServerDirective ||
         importsServerOnly ||
@@ -293,6 +292,15 @@ export default defineRule({
         return false;
       }
       return isMutationMethod(propertyValue(resolveNode(init), "method"));
+    }
+
+    function isDirectGlobalFetch(callee: Node): boolean {
+      if (callee.type === "Identifier") {
+        return callee.name === "fetch" && resolvesToGlobal(callee);
+      }
+      if (callee.type !== "MemberExpression" || staticPropertyName(callee, context.sourceCode) !== "fetch") return false;
+      const receiver = unwrapExpression(callee.object);
+      return receiver.type === "Identifier" && GLOBAL_FETCH_RECEIVERS.has(receiver.name) && resolvesToGlobal(receiver);
     }
 
     function isMutationMethod(node: Node | null): boolean {

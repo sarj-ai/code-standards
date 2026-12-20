@@ -5,7 +5,7 @@
 import type { ESTree, Node, SourceCode } from "../types.js";
 import { unwrapExpression, parentOf } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, staticPropertyName } from "../utils/static-string.js";
 
 /** An import binding: its module and the exported name (`*` for a namespace, `default` for a default import). */
 export interface ImportBinding {
@@ -46,8 +46,10 @@ export function isImportedCall(sourceCode: SourceCode, call: ESTree.CallExpressi
     const binding = importBinding(sourceCode, callee);
     return binding !== null && modules.has(binding.source) && names.has(binding.imported);
   }
-  if (callee.type !== "MemberExpression" || callee.computed || callee.property.type !== "Identifier") return false;
+  if (callee.type !== "MemberExpression") return false;
+  const propertyName = staticPropertyName(callee, sourceCode);
+  if (propertyName === null) return false;
   const binding = importBinding(sourceCode, callee.object);
   return binding !== null && modules.has(binding.source) && (binding.imported === "*" || binding.imported === "default") &&
-    names.has(callee.property.name);
+    names.has(propertyName);
 }
