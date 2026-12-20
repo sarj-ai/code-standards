@@ -84,15 +84,16 @@ const NUMBER_METHODS: ReadonlySet<string> = new Set([
   "nonpositive",
   "positive",
 ]);
-const LENGTH_METHODS: ReadonlySet<string> = new Set(["length", "max", "min"]);
+const LENGTH_METHODS: ReadonlySet<string> = new Set(["length", "max", "min", "nonempty"]);
 type ZeroBound = { readonly exclusive: boolean; readonly lower: boolean; readonly value: number };
 
-/** The sign methods, each a bound at zero. */
+/** Zero-argument bound methods and their implied numeric or length threshold. */
 const ZERO_BOUNDS: ReadonlyMap<string, ZeroBound> = new Map([
   ["positive", { exclusive: true, lower: true, value: 0 }],
   ["nonnegative", { exclusive: false, lower: true, value: 0 }],
   ["negative", { exclusive: true, lower: false, value: 0 }],
   ["nonpositive", { exclusive: false, lower: false, value: 0 }],
+  ["nonempty", { exclusive: false, lower: true, value: 1 }],
 ]);
 const RESHAPING_METHODS: ReadonlySet<string> = new Set([
   "pipe",

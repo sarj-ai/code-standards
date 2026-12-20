@@ -55,6 +55,8 @@ TESTER.run("no-generic-json-parser retained extensions", rule, {
     { name: "preserves direct field validation", code: "import { z } from 'zod'; const Schema = z.record(z.string(), z.unknown()); const result = Schema.safeParse(raw); if (result.success) consume(z.string().parse(result.data.id));" },
     { name: "preserves an alias consumed only by field validation", code: "import { z } from 'zod'; const Schema = z.record(z.string(), z.unknown()); const result = Schema.safeParse(raw); if (result.success) { const id = result.data.id; consume(z.string().parse(id)); }" },
     { name: "preserves staged throwing-parse validation", code: "import { z } from 'zod'; const Schema = z.record(z.string(), z.unknown()); const data = Schema.parse(raw); consume(z.string().parse(data.id));" },
+    { name: "preserves standalone Zod v4 field validation", code: "import { z } from 'zod'; const Schema = z.record(z.string(), z.unknown()); const data = z.parse(Schema, raw); consume(z.parse(z.string(), data.id));" },
+    { name: "preserves finite keys on looseRecord", code: "import { z } from 'zod'; const Schema = z.looseRecord(z.enum(['id']), z.unknown()); consume(Schema.parse(raw).id);" },
     { name: "preserves concrete dictionary values", code: "import { z } from 'zod'; const Schema = z.record(z.string(), z.string()); const result = Schema.safeParse(raw); if (result.success) consume(result.data.id);" },
     { name: "preserves finite declared dictionary keys", code: "import { z } from 'zod'; const Schema = z.record(z.enum(['id']), z.string()); const result = Schema.safeParse(raw); if (result.success) consume(result.data.id);" },
     { name: "preserves dynamic keys", code: "import { z } from 'zod'; const Schema = z.record(z.string(), z.unknown()); const result = Schema.safeParse(raw); if (result.success) consume(result.data[key]);" },
@@ -89,5 +91,10 @@ TESTER.run("no-generic-json-parser audited boundaries", rule, {
   ],
   invalid: [
     { name: "does not treat a second open parser as a specific validator", code: "import { z } from 'zod'; function load(raw: unknown) { const r = z.record(z.string(), z.unknown()).safeParse(raw); if (r.success) return z.unknown().parse(r.data.id); }", output: null, errors: [{ messageId: "genericParser" }] },
+    { name: "detects Zod v4 looseRecord open parser", code: "import { z } from 'zod'; const body = z.looseRecord(z.string(), z.unknown()).parse(raw); consume(body.id);", output: null, errors: [{ messageId: "genericParser" }] },
+    { name: "detects Zod v4 prefault and nonoptional wrappers", code: "import { z } from 'zod'; const body = z.json().optional().nonoptional().prefault({}).parse(raw); consume(body.id);", output: null, errors: [{ messageId: "genericParser" }] },
+    { name: "detects default Zod import and spa shorthand", code: "import z from 'zod'; async function load(raw: unknown) { const r = await z.record(z.string(), z.unknown()).spa(raw); if (r.success) return r.data.id; }", output: null, errors: [{ messageId: "genericParser" }] },
+    { name: "detects standalone z.parse on open schema alias", code: "import { z } from 'zod'; const Raw = z.record(z.string(), z.unknown()); const body = z.parse(Raw, raw); consume(body.id);", output: null, errors: [{ messageId: "genericParser" }] },
+    { name: "detects named standalone safeParse on open schema", code: "import { safeParse, record, string, unknown } from 'zod'; function load(raw: unknown) { const r = safeParse(record(string(), unknown()), raw); if (!r.success) return null; return r.data.id; }", output: null, errors: [{ messageId: "genericParser" }] },
   ],
 });

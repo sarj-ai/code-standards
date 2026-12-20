@@ -50,7 +50,8 @@ function validatorDomain(node: ValidatorFunction, name: string): readonly string
   if (statements.length === 1 && first?.type === "ReturnStatement" && first.argument !== null) {
     return comparisonDomain(first.argument, name, false);
   }
-  if (statements.length === 1 && first?.type === "SwitchStatement") return switchDomain(first, name);
+  if (statements.length === 1 && first?.type === "SwitchStatement") return switchDomain(first, null, name);
+  if (statements.length === 2 && first?.type === "SwitchStatement") return switchDomain(first, statements[1] ?? null, name);
   if (first?.type !== "IfStatement") return null;
   const alternative = ifAlternative(first, statements);
   return alternative === null ? null : conditionalDomain(first, alternative, name);
@@ -70,27 +71,40 @@ function conditionalDomain(node: ESTree.IfStatement, alternative: ESTree.Stateme
   return null;
 }
 
-function switchDomain(node: ESTree.SwitchStatement, name: string): string[] | null {
-  if (!isInput(node.discriminant, name) || node.cases.length < 3) return null;
+function switchDomain(node: ESTree.SwitchStatement, trailing: ESTree.Statement | null, name: string): string[] | null {
+  if (!isInput(node.discriminant, name)) return null;
   const last = node.cases.at(-1);
-  if (last?.test !== null || last.consequent.length !== 1 || !throws(last.consequent[0] ?? null)) return null;
-  // An unfinished label falling into the throwing default is not an accepted value.
-  if (node.cases.at(-2)?.consequent.length !== 1) return null;
+  const hasDefault = last?.test === null;
+  if (trailing === null) {
+    if (!hasDefault || node.cases.length < 3) return null;
+    const [only, extra] = last.consequent;
+    if (only === undefined || extra !== undefined) return null;
+    return switchCaseDomain(node.cases.slice(0, -1), only, name);
+  }
+  if (hasDefault || node.cases.length < 2) return null;
+  return switchCaseDomain(node.cases, trailing, name);
+}
+
+function switchCaseDomain(branches: readonly ESTree.SwitchCase[], fallback: ESTree.Statement | null, name: string): string[] | null {
+  const mode = throws(fallback) ? "parse" : booleanReturn(fallback, false) ? "predicate" : null;
+  if (mode === null || branches.at(-1)?.consequent.length !== 1) return null;
   const domain: string[] = [];
-  for (const branch of node.cases.slice(0, -1)) {
-    const value = acceptedCaseValue(branch, name);
+  for (const branch of branches) {
+    const value = acceptedCaseValue(branch, mode, name);
     if (value === null) return null;
     domain.push(value);
   }
   return domain;
 }
 
-/** A `case "x":` label that returns the input or falls through to the next label. */
-function acceptedCaseValue(branch: ESTree.SwitchCase, name: string): string | null {
+/** A `case "x":` label that returns the accepted result or falls through to the next label. */
+function acceptedCaseValue(branch: ESTree.SwitchCase, mode: "parse" | "predicate", name: string): string | null {
   const value = branch.test === null ? null : staticString(branch.test);
   if (value === null || branch.consequent.length > 1) return null;
   const [only] = branch.consequent;
-  return only === undefined || returnsInput(only, name) ? value : null;
+  if (only === undefined) return value;
+  const accepted = mode === "parse" ? returnsInput(only, name) : booleanReturn(only, true);
+  return accepted ? value : null;
 }
 
 function comparisonDomain(node: Node, name: string, reject: boolean): string[] | null {

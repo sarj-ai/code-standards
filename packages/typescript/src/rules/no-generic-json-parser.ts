@@ -18,10 +18,12 @@ import { isZodModule } from "../utils/zod.js";
 import { successfulParseRead } from "./_successful-parse-read.js";
 
 const NAME = "no-generic-json-parser";
-const OPEN_FACTORIES: ReadonlySet<string> = new Set(["any", "unknown", "json", "record", "partialRecord"]);
-const WRAPPERS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "default", "catch", "readonly", "brand", "describe", "meta"]);
-const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
+const OPEN_FACTORIES: ReadonlySet<string> = new Set(["any", "unknown", "json", "record", "partialRecord", "looseRecord"]);
+const WRAPPERS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "nonoptional", "default", "prefault", "catch", "readonly", "brand", "describe", "meta"]);
+const PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync", "spa"]);
+const STANDALONE_PARSE_FUNCTIONS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
 const THROWING_PARSE_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync"]);
+const SAFE_PARSE_METHODS: ReadonlySet<string> = new Set(["safeParse", "safeParseAsync", "spa"]);
 const FINITE_KEY_FACTORIES: ReadonlySet<string> = new Set(["enum", "literal", "nativeEnum"]);
 
 type Identifier = Extract<Node, { type: "Identifier" }>;
@@ -79,10 +81,22 @@ export default defineRule({
       return call !== null && stableResult(node.object) && successfulParseRead(node, call, safeParser) ? call : null;
     }
     function throwingParse(node: ESTree.CallExpression, awaited: boolean): ESTree.CallExpression | null {
+      const target = parseTarget(node);
+      if (target === null || !THROWING_PARSE_METHODS.has(target.method) || (target.method === "parseAsync" && !awaited)) return null;
+      return openSchema(target.schema) ? node : null;
+    }
+    /** The parse method name and target schema of either `schema.parse(raw)` or `z.parse(schema, raw)`. */
+    function parseTarget(node: ESTree.CallExpression): { readonly method: string; readonly schema: Node; readonly input: Node | undefined } | null {
+      const standalone = factory(node.callee);
+      if (standalone !== null && STANDALONE_PARSE_FUNCTIONS.has(standalone)) {
+        const schema = node.arguments[0];
+        if (schema === undefined || schema.type === "SpreadElement") return null;
+        return { method: standalone, schema, input: node.arguments[1] };
+      }
       if (node.callee.type !== "MemberExpression") return null;
       const method = getPropertyName(node.callee);
-      if (method === null || !THROWING_PARSE_METHODS.has(method) || (method === "parseAsync" && !awaited)) return null;
-      return openSchema(node.callee.object) ? node : null;
+      if (method === null || !PARSE_METHODS.has(method)) return null;
+      return { method, schema: node.callee.object, input: node.arguments[0] };
     }
     function openSchema(node: Node, seen = new Set<Node>()): boolean {
       node = unwrapExpression(node);
@@ -94,7 +108,7 @@ export default defineRule({
       }
       if (node.type !== "CallExpression") return false;
       const name = factory(node.callee);
-      if (name === "record" || name === "partialRecord") return openRecord(node, seen);
+      if (name === "record" || name === "partialRecord" || name === "looseRecord") return openRecord(node, seen);
       if (name !== null) return OPEN_FACTORIES.has(name);
       const callee = unwrapExpression(node.callee);
       return callee.type === "MemberExpression" && WRAPPERS.has(getPropertyName(callee) ?? "") && openSchema(callee.object, seen);
@@ -120,9 +134,10 @@ export default defineRule({
       if (specifier === null || (specifier.type === "ImportSpecifier" && importSpecifierName(specifier) !== "z")) return null;
       return getPropertyName(node);
     }
-    function zodValueImport(node: Identifier): ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | null {
+    function zodValueImport(node: Identifier): ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | ESTree.ImportDefaultSpecifier | null {
       const definition = binding(node)?.defs[0]?.node;
       if (definition === undefined || !(definition.type === "ImportNamespaceSpecifier" ||
+        definition.type === "ImportDefaultSpecifier" ||
         (definition.type === "ImportSpecifier" && definition.importKind !== "type"))) return null;
       const declaration = parentOf(definition);
       return declaration?.type === "ImportDeclaration" && declaration.importKind !== "type" && isZodModule(declaration.source.value)
@@ -145,11 +160,11 @@ export default defineRule({
         const value = initializer(node);
         return value === null ? null : safeParser(value, seen, awaited);
       }
-      if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression") return null;
-      const method = getPropertyName(node.callee);
-      if (method !== "safeParse" && method !== "safeParseAsync" ||
-        method === "safeParseAsync" && !awaited) return null;
-      return openSchema(node.callee.object) ? node : null;
+      if (node.type !== "CallExpression") return null;
+      const target = parseTarget(node);
+      if (target === null || !SAFE_PARSE_METHODS.has(target.method) ||
+        (target.method === "safeParseAsync" || target.method === "spa") && !awaited) return null;
+      return openSchema(target.schema) ? node : null;
     }
     /** An awaited local promise must have no other value reads. */
     function awaitedOnlyHere(argument: Node): boolean {
@@ -196,6 +211,10 @@ export default defineRule({
       return root !== null && everyRead(root, new Set(), schemaUse);
     }
     function schemaUse(value: Node, parent: Node): boolean {
+      if (parent.type === "CallExpression" && parent.arguments[0] === value) {
+        const standalone = factory(parent.callee);
+        return standalone !== null && STANDALONE_PARSE_FUNCTIONS.has(standalone);
+      }
       if (parent.type !== "MemberExpression" || parent.object !== value || writtenMember(parent)) return false;
       const name = getPropertyName(parent);
       return name !== null && (WRAPPERS.has(name) || PARSE_METHODS.has(name));
@@ -209,10 +228,9 @@ export default defineRule({
     }
     function validationArgument(node: Node): boolean {
       const call = directArgumentCall(node);
-      return call !== null && call.arguments[0] === outerExpression(node) &&
-        call.callee.type === "MemberExpression" &&
-        PARSE_METHODS.has(getPropertyName(call.callee) ?? "") &&
-        !openSchema(call.callee.object);
+      if (call === null) return false;
+      const target = parseTarget(call);
+      return target !== null && target.input === outerExpression(node) && !openSchema(target.schema);
     }
     function validatedField(node: ESTree.MemberExpression): boolean {
       if (validationArgument(node)) return true;
@@ -259,7 +277,7 @@ export default defineRule({
       before() {
         reported.clear();
         const text = context.sourceCode.text;
-        if (!text.includes("zod") || (!text.includes("parse") && !text.includes("Parse")) ||
+        if (!text.includes("zod") || (!text.includes("parse") && !text.includes("Parse") && !text.includes("spa")) ||
           isGeneratedFile({ filename: context.filename, cwd: context.cwd }, text)) return false;
         return undefined;
       },
