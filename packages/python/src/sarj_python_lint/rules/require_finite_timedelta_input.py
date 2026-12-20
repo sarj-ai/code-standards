@@ -1,4 +1,6 @@
 import ast
+from dataclasses import dataclass
+from itertools import starmap
 import math
 from typing import TYPE_CHECKING, final, override
 
@@ -21,6 +23,7 @@ from sarj_python_lint.rules._declared_contracts import (
     DeclaredContracts,
     written_attribute_roots,
 )
+from sarj_python_lint.rules._model_scope import module_config_constants
 from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules._pydantic_field_contract import unique_members
@@ -28,6 +31,8 @@ from sarj_python_lint.rules._store_writes import own_nodes
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._declared_contracts import DeclaredClass
     from sarj_python_lint.rules._imports import ImportIndex
@@ -37,6 +42,8 @@ if TYPE_CHECKING:
 _MAX_DEPTH = 8
 _POSITIVE = frozenset({"PositiveFloat", "NonNegativeFloat"})
 _NEGATIVE = frozenset({"NegativeFloat", "NonPositiveFloat"})
+_ANNOTATED = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
+_GENERIC_BASES = frozenset({"typing.Generic", "typing_extensions.Generic"})
 _CONFIGS = frozenset(
     {
         "pydantic.ConfigDict",
@@ -280,24 +287,33 @@ def _unique_field(model: DeclaredClass, name: str, contracts: DeclaredContracts)
 
 def _ordinary_pydantic_model(model: DeclaredClass, contracts: DeclaredContracts, *, depth: int = 0) -> bool:
     declaration = model.declaration
-    if depth >= _MAX_DEPTH or len(declaration.bases) != 1 or declaration.keywords:
+    if depth >= _MAX_DEPTH or not all(_infinity_config_option(kw.arg, kw.value) for kw in declaration.keywords):
         return False
     tree = model.unit.tree
     if tree is None or declaration.name in written_attribute_roots(tree):
         return False
     imports = contracts.imports_for(model.unit)
+    model_bases = [base for base in declaration.bases if not _is_generic_base(base, imports)]
+    if len(model_bases) != 1:
+        return False
+    module_configs = module_config_constants(tree)
     if not imports.bindings.keys().isdisjoint(written_attribute_roots(tree)) or not all(
-        _passive_member(member, imports) for member in declaration.body
+        _passive_member(member, imports, module_configs) for member in declaration.body
     ):
         return False
-    base = declaration.bases[0]
+    base = model_bases[0]
     if imports.resolved_qualified_name(base) in MODEL_BASES | SETTINGS_BASES:
         return True
     parent = contracts.class_type(base, model.unit)
     return parent is not None and _ordinary_pydantic_model(parent, contracts, depth=depth + 1)
 
 
-def _passive_member(member: ast.stmt, imports: ImportIndex) -> bool:
+def _is_generic_base(base: ast.expr, imports: ImportIndex) -> bool:
+    target = base.value if isinstance(base, ast.Subscript) else base
+    return imports.resolved_qualified_name(target) in _GENERIC_BASES
+
+
+def _passive_member(member: ast.stmt, imports: ImportIndex, module_configs: Mapping[str, ast.expr]) -> bool:
     match member:
         case ast.Pass() | ast.Expr(value=ast.Constant()):
             return True
@@ -305,28 +321,92 @@ def _passive_member(member: ast.stmt, imports: ImportIndex) -> bool:
             ast.AnnAssign(target=ast.Name(id="model_config"), value=value)
             | ast.Assign(targets=[ast.Name(id="model_config")], value=value)
         ):
-            return _infinity_permitted_by_config(value, imports)
+            return _infinity_permitted_by_config(value, imports, module_configs)
         case ast.AnnAssign(target=ast.Name()):
             return True
         case _:
             return False
 
 
-def _infinity_permitted_by_config(value: ast.expr | None, imports: ImportIndex) -> bool:
+def _infinity_permitted_by_config(
+    value: ast.expr | None, imports: ImportIndex, module_configs: Mapping[str, ast.expr]
+) -> bool:
+    if value is None:
+        return False
+    entries = _config_entries(value, imports, module_configs, seen=frozenset())
+    return entries is not None and all(starmap(_infinity_config_option, entries.items()))
+
+
+def _config_entries(
+    value: ast.expr,
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+    *,
+    seen: frozenset[str],
+) -> dict[str, ast.expr] | None:
     match value:
+        case ast.Name(id=name) if name in module_configs and name not in seen:
+            return _config_entries(module_configs[name], imports, module_configs, seen=seen | {name})
         case ast.Call(func=constructor, args=[], keywords=keywords) if (
             imports.resolved_qualified_name(constructor) in _CONFIGS
         ):
-            return all(_infinity_config_option(item.arg, item.value) for item in keywords)
+            return _call_config_entries(keywords, imports, module_configs, seen=seen)
         case ast.Dict(keys=keys, values=values):
-            return all(
-                isinstance(key, ast.Constant)
-                and isinstance(key.value, str)
-                and _infinity_config_option(key.value, item)
-                for key, item in zip(keys, values, strict=True)
-            )
+            return _dict_config_entries(keys, values, imports, module_configs, seen=seen)
+        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+            left_entries = _config_entries(left, imports, module_configs, seen=seen)
+            right_entries = _config_entries(right, imports, module_configs, seen=seen)
+            if left_entries is None or right_entries is None:
+                return None
+            return {**left_entries, **right_entries}
         case _:
-            return False
+            return None
+
+
+def _call_config_entries(
+    keywords: Sequence[ast.keyword],
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+    *,
+    seen: frozenset[str],
+) -> dict[str, ast.expr] | None:
+    merged: dict[str, ast.expr] = {}
+    for item in keywords:
+        if item.arg is None:
+            if (spread := _config_entries(item.value, imports, module_configs, seen=seen)) is None:
+                return None
+            merged.update(spread)
+        else:
+            merged[item.arg] = item.value
+    return merged
+
+
+@dataclass(frozen=True, slots=True)
+class _AnnotatedType:
+    base: ast.expr
+    metadata: tuple[ast.expr, ...]
+
+
+def _dict_config_entries(
+    keys: Sequence[ast.expr | None],
+    values: Sequence[ast.expr],
+    imports: ImportIndex,
+    module_configs: Mapping[str, ast.expr],
+    *,
+    seen: frozenset[str],
+) -> dict[str, ast.expr] | None:
+    merged: dict[str, ast.expr] = {}
+    for key, item in zip(keys, values, strict=True):
+        match key:
+            case ast.Constant(value=str() as name):
+                merged[name] = item
+            case None:
+                if (spread := _config_entries(item, imports, module_configs, seen=seen)) is None:
+                    return None
+                merged.update(spread)
+            case _:
+                return None
+    return merged
 
 
 def _infinity_config_option(name: str | None, value: ast.expr) -> bool:
@@ -338,17 +418,36 @@ def _literal_true(value: ast.expr) -> bool:
 
 
 def _admits_infinity(field: ast.AnnAssign, imports: ImportIndex) -> bool:
-    if (qualified := imports.resolved_qualified_name(field.annotation)) is None:
+    unwrapped = _unwrap_annotated(field.annotation, imports)
+    if (qualified := imports.resolved_qualified_name(unwrapped.base)) is None:
         return False
     module, _, alias = qualified.rpartition(".")
     if module not in {"pydantic", "pydantic.types"} or alias not in _POSITIVE | _NEGATIVE:
         return False
+    same_side = frozenset({"ge", "gt"} if alias in _POSITIVE else {"le", "lt"})
+    if any(not _same_side_field_call(meta, imports, same_side) for meta in unwrapped.metadata):
+        return False
     value = field.value
-    if value is None or _finite_literal(value):
-        return True
+    return value is None or _finite_literal(value) or _same_side_field_call(value, imports, same_side)
+
+
+def _unwrap_annotated(annotation: ast.expr, imports: ImportIndex) -> _AnnotatedType:
+    collected: list[ast.expr] = []
+    current = annotation
+    while (
+        isinstance(current, ast.Subscript)
+        and imports.resolved_qualified_name(current.value) in _ANNOTATED
+        and isinstance(current.slice, ast.Tuple)
+        and current.slice.elts
+    ):
+        collected.extend(current.slice.elts[1:])
+        current = current.slice.elts[0]
+    return _AnnotatedType(base=current, metadata=tuple(collected))
+
+
+def _same_side_field_call(value: ast.expr, imports: ImportIndex, same_side: frozenset[str]) -> bool:
     if not isinstance(value, ast.Call) or value.args or imports.resolved_qualified_name(value.func) not in _FIELDS:
         return False
-    same_side = {"ge", "gt"} if alias in _POSITIVE else {"le", "lt"}
     return all(
         item.arg in _PASSIVE_OPTIONS
         or (item.arg in same_side and _finite_literal(item.value))

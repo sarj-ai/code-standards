@@ -27,6 +27,9 @@ def test_documented_examples() -> None:
         "NonNegativeFloat",
         "NonNegativeFloat = Field(ge=0)",
         "NegativeFloat = Field(le=-1)",
+        "Annotated[NonNegativeFloat, Field(description='shutdown delay')]",
+        "Annotated[NonNegativeFloat, Field(ge=0.0)] = 1.0",
+        "Annotated[NegativeFloat, Field(allow_inf_nan=True)]",
     ],
 )
 def test_warns_when_a_field_admits_infinity(annotation: str) -> None:
@@ -46,6 +49,8 @@ def test_warns_when_a_field_admits_infinity(annotation: str) -> None:
         "NonNegativeFloat = Field(le=10)",
         "NegativeFloat = Field(ge=-5)",
         "Annotated[NonNegativeFloat, Field(allow_inf_nan=False)]",
+        "Annotated[NonNegativeFloat, Field(le=10)]",
+        "Annotated[NonNegativeFloat, Field(description='delay'), CustomValidator()]",
         "NonNegativeFloat = Field(allow_inf_nan=unknown)",
         "NonNegativeFloat = Field(**constraints)",
         "NonNegativeFloat = finite_default",
@@ -144,3 +149,56 @@ def test_skips_model_constructed_with_a_finite_value() -> None:
         + "\ndef duration():\n    policy = Policy(value=1.0)\n    return timedelta(policy.value)\n"
     )
     assert RequireFiniteTimedeltaInput().check(Path("app/timeouts.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("prefix", "header", "body", "expected"),
+    [
+        (
+            "BASE_CONFIG = ConfigDict(frozen=True)\n",
+            "class Policy(BaseModel):\n",
+            "    model_config = BASE_CONFIG | {'extra': 'forbid'}\n    value: NonNegativeFloat\n",
+            1,
+        ),
+        (
+            "BASE_CONFIG = ConfigDict(allow_inf_nan=False)\n",
+            "class Policy(BaseModel):\n",
+            "    model_config = BASE_CONFIG | {'frozen': True}\n    value: NonNegativeFloat\n",
+            0,
+        ),
+        (
+            "BASE_CONFIG = ConfigDict(allow_inf_nan=False)\n",
+            "class Policy(BaseModel):\n",
+            "    model_config = {**BASE_CONFIG, 'allow_inf_nan': True}\n    value: NonNegativeFloat\n",
+            1,
+        ),
+        (
+            "from typing import Generic, TypeVar\nT = TypeVar('T')\n",
+            "class Policy(BaseModel, Generic[T], frozen=True):\n",
+            "    value: NonNegativeFloat\n",
+            1,
+        ),
+        (
+            "",
+            "class Policy(BaseModel, allow_inf_nan=False):\n",
+            "    value: NonNegativeFloat\n",
+            0,
+        ),
+    ],
+    ids=[
+        "merged-passive-config",
+        "merged-finite-config",
+        "spread-overrides-allow-inf-nan-true",
+        "generic-and-class-keyword-frozen",
+        "class-keyword-allow-inf-nan-false",
+    ],
+)
+def test_handles_merged_configs_generic_models_and_class_keywords(
+    prefix: str, header: str, body: str, expected: int
+) -> None:
+    source = (
+        "from datetime import timedelta\n"
+        "from pydantic import BaseModel, ConfigDict, NonNegativeFloat\n" + prefix + header + body + _BODY
+    )
+    findings = RequireFiniteTimedeltaInput().check(Path("app/timeouts.py"), source)
+    assert len(findings) == expected

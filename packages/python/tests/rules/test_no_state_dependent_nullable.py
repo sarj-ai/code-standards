@@ -43,8 +43,25 @@ def _lines(root: Path, body: str, *, name: str = "app/store.py") -> list[int]:
         _TIED
         + "def f(call: Call):\n    if (call.status != Status.QUEUED\n            or (phone := call.phone) is None):\n"
         "        raise ValueError\n",
+        _TIED
+        + "def f(call: Call):\n    if Status.QUEUED is not call.status or None is call.phone:\n        raise ValueError\n",
+        "def f(call):\n    if call.status in [Status.DONE, Status.FAILED] and None is call.ended_at:\n        raise ValueError\n",
+        "def f(call):\n    if call.status in frozenset({Status.DONE, Status.FAILED}):\n        assert None is not call.ended_at\n",
+        "def f(call):\n    if Status.DONE == call.status:\n        if None is call.ended_at:\n            raise ValueError\n",
     ],
-    ids=["or-chain", "or-chain-isinstance", "and-chain", "nested-if", "match-assert", "attribute-receiver", "walrus"],
+    ids=[
+        "or-chain",
+        "or-chain-isinstance",
+        "and-chain",
+        "nested-if",
+        "match-assert",
+        "attribute-receiver",
+        "walrus",
+        "reversed-or-chain-and-none",
+        "list-membership-reversed-none",
+        "frozenset-membership-reversed-assert",
+        "reversed-eq-and-none",
+    ],
 )
 def test_reports_a_presence_check_under_a_state_guard(tmp_path: Path, body: str) -> None:
     assert len(_lines(tmp_path, body)) == 1
@@ -295,3 +312,43 @@ def test_skips_untied_sequential_raise_preconditions(tmp_path: Path) -> None:
         "        raise ValueError('missing phone')\n"
     )
     assert _lines(tmp_path, body) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "from dataclasses import dataclass\n"
+            "from typing import Annotated, Literal, Optional\n\n"
+            "@dataclass(frozen=True, slots=True)\n"
+            "class Job:\n"
+            "    status: Literal['pending', 'ready']\n"
+            "    url: Annotated[Optional[str], 'meta'] = None\n\n"
+            "def link(job: Optional[Job]) -> str:\n"
+            "    if job is None:\n"
+            "        return ''\n"
+            "    if 'ready' != job.status:\n"
+            "        return ''\n"
+            "    if None is job.url:\n"
+            "        raise ValueError('missing')\n"
+            "    return job.url\n"
+        ),
+        (
+            "from typing import Annotated, Literal\n\n"
+            "class Session:\n"
+            "    def __init__(self):\n"
+            "        self._phase: Literal['idle', 'active'] = 'idle'\n"
+            "        self._token: Annotated[str | None, 'meta'] = None\n"
+            "    def activate(self, token: str):\n"
+            "        self._phase = 'active'\n"
+            "        self._token = token\n"
+            "    def use(self):\n"
+            "        if 'active' == self._phase and None is not self._token:\n"
+            "            return self._token\n"
+            "        return None\n"
+        ),
+    ],
+    ids=["optional-annotated-receiver-reversed-literal", "self-reversed-literal-annotated-nullable"],
+)
+def test_reports_optional_annotated_and_reversed_literal_guards(tmp_path: Path, body: str) -> None:
+    assert len(_lines(tmp_path, body)) == 1
