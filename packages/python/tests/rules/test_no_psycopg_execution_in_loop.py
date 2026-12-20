@@ -473,3 +473,43 @@ def test_fixed_iteration_count_is_not_an_item_loop(iterable: str) -> None:
         "        await connection.execute('INSERT INTO item (id) VALUES (%s) ON CONFLICT DO NOTHING', (attempt,))\n"
     ).replace("ITERABLE", iterable)
     assert NoPsycopgExecutionInLoop().check(P, source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "await asyncio.gather(*(suite.store(case) for case in cases))",
+        "await asyncio.gather(*[suite.store(case) for case in cases])",
+        "async with asyncio.TaskGroup() as group:\n        for case in cases:\n            group.create_task(suite.store(case))",
+        "tasks = [asyncio.create_task(suite.store(case)) for case in cases]",
+        "async with asyncio.TaskGroup() as group:\n        tasks = [group.create_task(suite.store(case)) for case in cases]",
+    ],
+    ids=["gather-genexp", "gather-listcomp", "taskgroup-loop", "create-task-listcomp", "taskgroup-listcomp"],
+)
+def test_helper_fanout_via_gather_or_task_scheduling_is_reported(body: str) -> None:
+    source = (
+        f"import asyncio\n{_SUITE_WRITES}"
+        f"async def settle(connection: AsyncConnection, cases):\n"
+        f"    suite = _Suite(connection)\n"
+        f"    {body}\n"
+    )
+    [finding] = NoPsycopgExecutionInLoop().check(P, source)
+    assert "`store`" in finding.message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "await asyncio.gather(*(suite.store_many(chunk) for chunk in batched(cases, 10)))",
+        "async with custom_group() as group:\n        for case in cases:\n            group.create_task(suite.store(case))",
+    ],
+    ids=["chunked-gather", "non-taskgroup-context"],
+)
+def test_helper_fanout_respects_chunking_and_non_taskgroup_managers(body: str) -> None:
+    source = (
+        f"import asyncio\nfrom itertools import batched\n{_SUITE_WRITES}"
+        f"async def settle(connection: AsyncConnection, cases, custom_group):\n"
+        f"    suite = _Suite(connection)\n"
+        f"    {body}\n"
+    )
+    assert NoPsycopgExecutionInLoop().check(P, source) == []
