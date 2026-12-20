@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from dataclasses import dataclass
+import sys
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
@@ -40,6 +41,13 @@ _FIELD_TYPES: Final[Mapping[str, str]] = {
     "int": "StrictInt",
     "str": "StrictStr",
     "dict": "a nested model",
+}
+_PLAIN_TYPES: Final[Mapping[str, str]] = {
+    "NonEmptyStr": "str",
+    "StrictBool": "bool",
+    "StrictInt": "int",
+    "StrictStr": "str",
+    "a nested model": "a nested dataclass",
 }
 _BAD = """type JsonValue = str | list[JsonValue] | dict[str, JsonValue] | None
 
@@ -101,8 +109,8 @@ class NoKeyedAccessorHelper(ProjectRule):
         ),
         remediation=(
             "Declare a Pydantic model with the fields the call sites name, using checked scalar types, "
-            "defaults and aliases as needed. Validate the mapping once. A standalone script can declare "
-            "Pydantic with inline script dependencies and run it with uv run --script."
+            "defaults and aliases as needed. Validate the mapping once. A standalone script that imports only "
+            "the standard library can instead declare a frozen dataclass and parse the raw mapping into it once."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
@@ -341,12 +349,36 @@ def _field_message(function: Function, accessor: _Accessor, facts: MappingShapeF
         return None
     group, fields = max(groups.items(), key=lambda item: len(item[1]))
     label = _group_name(group, returned_record=group in returned_records)
-    rendered = ", ".join(f"{name}: {hint}" for name, hint in list(fields.items())[:_MAX_FIELDS])
+    script = _standard_library_script(facts.context)
+    rendered = ", ".join(
+        f"{name}: {_plain_hint(hint) if script else hint}" for name, hint in list(fields.items())[:_MAX_FIELDS]
+    )
     rest = f" (+{len(fields) - _MAX_FIELDS} more)" if len(fields) > _MAX_FIELDS else ""
+    advice = (
+        "Declare a frozen dataclass and parse the raw mapping into it once"
+        if script
+        else "Declare a Pydantic model and validate once"
+    )
     return (
         f"Accessor helper `{function.name}` validates one field at a time. Its call sites read {len(distinct)} fixed keys. "
-        f"Declare a Pydantic model and validate once, for example `{label}` with {rendered}{rest}."
+        f"{advice}, for example `{label}` with {rendered}{rest}."
     )
+
+
+def _standard_library_script(context: PythonFileContext) -> bool:
+    if context.tree is None or not (context.source.startswith("#!") or "scripts" in context.path.parts[:-1]):
+        return False
+    return all(
+        node.level == 0 and node.module is not None and node.module.partition(".")[0] in sys.stdlib_module_names
+        if isinstance(node, ast.ImportFrom)
+        else all(alias.name.partition(".")[0] in sys.stdlib_module_names for alias in node.names)
+        for node in context.nodes(ast.Import, ast.ImportFrom)
+    )
+
+
+def _plain_hint(hint: str) -> str:
+    kind, separator, default = hint.partition(" = ")
+    return f"{_PLAIN_TYPES.get(kind, kind)}{separator}{default}"
 
 
 def _calls(function: Function, facts: MappingShapeFacts) -> Iterator[tuple[ast.Call, MappingShapeFacts]]:
