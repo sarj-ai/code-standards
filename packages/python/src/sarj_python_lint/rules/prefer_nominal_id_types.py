@@ -2342,21 +2342,31 @@ def _boundary_annotations(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Cla
 
 
 def _boundary_message(roles: Sequence[_IdRole], *, established: bool) -> str:
-    names = ", ".join(f"`{name}`" for name in dict.fromkeys(role.name for role in roles))
+    names = list(dict.fromkeys(role.name for role in roles))
     if len(roles) == 1:
         return (
-            f"{names} uses a raw carrier despite an established matching nominal identifier; "
+            f"{_quoted(names)} uses a raw carrier despite an established matching nominal identifier; "
             "reuse that domain type and propagate it through this boundary."
         )
-    if established:
-        return (
-            f"{names} are swappable ID-shaped roles with the same carrier; introduce or reuse "
-            "`typing.NewType` or nominal value-object identifiers and propagate them through this boundary."
-        )
-    return (
-        f"{names} are swappable domain roles with the same carrier; introduce or reuse "
-        "`typing.NewType` or nominal value-object types and propagate them through this boundary."
+    raw = {role.name for role in roles if role.carrier.raw}
+    swappable = _quoted(name for name in names if name in raw)
+    kind = "ID-shaped" if established else "domain"
+    claim = (
+        f"{swappable} uses a raw carrier"
+        if len(raw) == 1
+        else f"{swappable} are swappable {kind} roles with the same carrier"
     )
+    if nominal := _quoted(name for name in names if name not in raw):
+        claim += f" (a raw slot also accepts the nominal {nominal})"
+    noun = "identifiers" if established else "types"
+    return (
+        f"{claim}; introduce or reuse `typing.NewType` or nominal value-object {noun} and propagate them "
+        "through this boundary."
+    )
+
+
+def _quoted(names: Iterable[str]) -> str:
+    return ", ".join(f"`{name}`" for name in names)
 
 
 def _lazy_scope_facts(

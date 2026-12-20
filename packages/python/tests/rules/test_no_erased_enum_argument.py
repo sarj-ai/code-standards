@@ -232,6 +232,50 @@ def test_ignores_method_fed_by_a_str_parameter(tmp_path: Path) -> None:
     assert _analyze(tmp_path, {"app/speaker.py": source}) == []
 
 
+def test_ignores_parameter_fed_an_unannotated_local_holding_text(tmp_path: Path) -> None:
+    source = _KINDS + (
+        "\n\ndef _url(kind: str) -> str:\n    return kind\n\n\n"
+        "def open_report(report: Report) -> str:\n    return _url(report.kind.value)\n\n\n"
+        "def reopen(report: Report, override: str | None) -> str:\n"
+        "    kind = override if override else report.kind.value\n"
+        "    return _url(kind)\n"
+    )
+    assert _analyze(tmp_path, {"app/urls.py": source}) == []
+
+
+_TICKETS = {
+    "app/__init__.py": "",
+    "app/kinds.py": _KINDS,
+    "app/tickets.py": (
+        "from pydantic import BaseModel\n\n\nclass BaseTicket(BaseModel):\n    kind: str\n\n\n"
+        "class NewTicket(BaseTicket):\n    contact: str\n"
+    ),
+    "app/agent.py": (
+        "from app.kinds import Report\nfrom app.tickets import NewTicket\n\n\n"
+        "def file(report: Report) -> NewTicket:\n    return NewTicket(kind=report.kind.value, contact=report.id)\n"
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("web", "expected"),
+    [
+        pytest.param("", ["agent.py:6"], id="only-enum-callers"),
+        pytest.param(
+            "from typing import Annotated\n\nfrom pydantic import BaseModel\n\nfrom app.tickets import NewTicket\n\n\n"
+            'class TicketRequest(BaseModel):\n    kind: str = "Daily report"\n\n\n'
+            'def create(request: Annotated[TicketRequest, "body"]) -> NewTicket:\n'
+            '    return NewTicket(kind=request.kind, contact="web")\n\n\n'
+            "def remember(request: TicketRequest) -> None:\n    request.kind = request.kind.strip()\n",
+            [],
+            id="subclass-caller-feeds-text",
+        ),
+    ],
+)
+def test_checks_inherited_field_callers_of_subclasses(tmp_path: Path, web: str, expected: list[str]) -> None:
+    assert _analyze(tmp_path, {**_TICKETS, "app/web.py": web}) == expected
+
+
 def test_skips_tests(tmp_path: Path) -> None:
     source = (
         _KINDS
