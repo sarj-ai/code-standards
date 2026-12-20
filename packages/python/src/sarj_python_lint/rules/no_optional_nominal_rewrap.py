@@ -680,7 +680,12 @@ class _AnnotatedSources:
     def _constructed_model(self, call: ast.Call) -> _Reference | None:
         owner = self.context
         target = call.func
-        if isinstance(target, ast.Attribute) and target.attr == "model_validate":
+        if isinstance(target, ast.Attribute) and target.attr in {
+            "model_validate",
+            "model_validate_json",
+            "model_validate_strings",
+            "model_construct",
+        }:
             reference = _Reference(owner, target.value)
             unit = self.contracts.unit
             model = self._declared_model(reference)
@@ -709,7 +714,14 @@ class _AnnotatedSources:
             return None
         owner, function = definition
         if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and all(
-            owner.module_imports.resolved_qualified_name(decorator) == "abc.abstractmethod"
+            owner.module_imports.resolved_qualified_name(decorator)
+            in {
+                "abc.abstractmethod",
+                "typing.override",
+                "typing_extensions.override",
+                "typing.final",
+                "typing_extensions.final",
+            }
             for decorator in function.decorator_list
         ):
             return owner, function
@@ -728,7 +740,13 @@ def _class_decorator(decorator: ast.expr, owner: PythonFileContext) -> bool:
 def _instance_method_decorator(decorator: ast.expr, owner: PythonFileContext) -> bool:
     if isinstance(decorator, ast.Name) and decorator.id == "property":
         return owner.module_imports.builtin_is_unshadowed("property")
-    return owner.module_imports.resolved_qualified_name(decorator) in {"typing.override", "typing_extensions.override"}
+    return owner.module_imports.resolved_qualified_name(decorator) in {
+        "functools.cached_property",
+        "typing.final",
+        "typing_extensions.final",
+        "typing.override",
+        "typing_extensions.override",
+    }
 
 
 def _initializer_field(model: _Model, name: str) -> ast.expr | None:

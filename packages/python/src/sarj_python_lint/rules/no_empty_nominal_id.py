@@ -132,6 +132,8 @@ class NoEmptyNominalId(Rule):
 
 _MAPPING_DEFAULT_METHODS = frozenset({"get", "pop", "setdefault"})
 _STRIP_METHODS = frozenset({"strip", "lstrip", "rstrip"})
+_BUILTINS_SOURCES = frozenset({"builtins"})
+_OS_SOURCES = frozenset({"os"})
 
 
 def _display_text(value: ast.expr) -> bool:
@@ -147,33 +149,78 @@ def _display_text(value: ast.expr) -> bool:
             )
         case ast.BinOp(op=ast.Add(), left=left, right=right):
             return _display_text(left) or _display_text(right)
+        case ast.BoolOp(op=ast.Or(), values=[*_, fallback]):
+            return _display_text(fallback)
+        case ast.IfExp(body=body, orelse=orelse):
+            return _display_text(body) or _display_text(orelse)
         case _:
             return False
 
 
 def _empty(value: ast.expr, context: PythonFileContext) -> bool:
     match value:
-        case ast.Constant(value=str(text)) if not text.strip():
-            return True
-        case ast.JoinedStr(values=parts) if all(
-            isinstance(part, ast.Constant) and isinstance(part.value, str) and not part.value.strip() for part in parts
-        ):
-            return True
-        case ast.Call(func=ast.Name(id="str"), args=[], keywords=[]) if context.imports.builtin_is_unshadowed("str"):
-            return True
+        case ast.Constant(value=str(text)):
+            return not text.strip()
+        case ast.JoinedStr(values=parts):
+            return all(
+                isinstance(part, ast.Constant) and isinstance(part.value, str) and not part.value.strip()
+                for part in parts
+            )
+        case ast.BinOp(op=ast.Add(), left=left, right=right):
+            return _empty(left, context) and _empty(right, context)
         case ast.BoolOp(op=ast.Or(), values=[*_, fallback]):
             return _empty(fallback, context)
         case ast.IfExp(body=body, orelse=orelse):
             return _empty(body, context) or _empty(orelse, context)
-        case ast.Call(func=ast.Attribute(attr=method), args=[_, default], keywords=[]) if (
-            method in _MAPPING_DEFAULT_METHODS
+        case ast.Call() as call:
+            return _empty_call(call, context)
+        case _:
+            return False
+
+
+def _empty_call(call: ast.Call, context: PythonFileContext) -> bool:
+    if not call.args and not call.keywords and _is_empty_str_constructor(call.func, context):
+        return True
+    if (default := _call_default_argument(call, context)) is not None:
+        return _empty(default, context)
+    match call:
+        case ast.Call(func=ast.Attribute(value=inner, attr=method), args=args, keywords=[]) if (
+            method in _STRIP_METHODS and len(args) <= 1
         ):
-            return _empty(default, context)
-        case ast.Call(func=ast.Attribute(value=inner, attr=method), args=[], keywords=[]) if method in _STRIP_METHODS:
             return _empty(inner, context)
+        case _:
+            return False
+
+
+def _is_empty_str_constructor(func: ast.expr, context: PythonFileContext) -> bool:
+    match func:
+        case ast.Name(id="str"):
+            return context.imports.builtin_is_unshadowed("str")
+        case ast.Attribute():
+            return context.imports.resolves(func, sources=_BUILTINS_SOURCES, symbol="str")
+        case _:
+            return False
+
+
+def _call_default_argument(call: ast.Call, context: PythonFileContext) -> ast.expr | None:
+    if _is_default_lookup_callee(call.func, context):
+        match call:
+            case ast.Call(args=[_, default], keywords=[]):
+                return default
+            case ast.Call(args=[_], keywords=[ast.keyword(arg="default", value=default)]):
+                return default
+            case _:
+                return None
+    match call:
         case ast.Call(func=ast.Name(id="getattr"), args=[_, _, default], keywords=[]) if (
             context.imports.builtin_is_unshadowed("getattr")
         ):
-            return _empty(default, context)
+            return default
         case _:
-            return False
+            return None
+
+
+def _is_default_lookup_callee(func: ast.expr, context: PythonFileContext) -> bool:
+    if isinstance(func, ast.Attribute) and func.attr in _MAPPING_DEFAULT_METHODS:
+        return True
+    return context.imports.resolves(func, sources=_OS_SOURCES, symbol="getenv")
