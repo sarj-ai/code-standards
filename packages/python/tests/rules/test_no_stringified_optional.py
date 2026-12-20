@@ -66,3 +66,32 @@ def non_optional(code: str) -> dict[str, str]:
     return {"code": str(code)}
 """
     assert _run(source, tmp_path) == []
+
+
+def test_reports_s_conversion_str_keyword_and_annotated_local(tmp_path: Path) -> None:
+    source = """
+from pydantic import BaseModel
+
+
+class Request(BaseModel):
+    code: str | None = None
+
+
+def via_annotated_and_conversion(code: str | None) -> Request:
+    text: str = f"{code!s}"
+    return Request(code=text)
+
+
+def via_str_keyword(tag: str | None) -> dict[str, str]:
+    return {"tag": str(object=tag)}
+"""
+    assert _run(source, tmp_path) == [("SARJ711", Severity.ERROR), ("SARJ711", Severity.ERROR)]
+
+
+def test_abstains_on_annotated_rebinding(tmp_path: Path) -> None:
+    source = """
+def via_rebind(tag: str | None) -> dict[str, str]:
+    tag: str = "fixed"
+    return {"tag": str(tag)}
+"""
+    assert _run(source, tmp_path) == []
