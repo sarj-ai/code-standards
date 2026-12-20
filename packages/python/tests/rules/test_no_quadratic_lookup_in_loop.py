@@ -172,3 +172,51 @@ def test_reports_pop_zero_and_remove_in_loop(body: str, line: int, needle: str) 
 )
 def test_ignores_safe_pop_and_unproven_remove(body: str) -> None:
     assert _check(body) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "line", "needle"),
+    [
+        ("def drain(rows):\n    queue = list(rows)\n    while queue:\n        del queue[0]\n", 4, "popleft()"),
+        ("def drain(queue: list[str]):\n    while queue:\n        use(queue.pop(0))\n", 3, "popleft()"),
+        ("def drain(queue: list[str]):\n    while queue:\n        del queue[0]\n", 3, "popleft()"),
+        (
+            "def prune(items: list[str], drop: list[str]):\n    for item in drop:\n        items.remove(item)\n",
+            3,
+            "remove()",
+        ),
+        (
+            "def positions(items: list[str], queries: list[str]):\n    return [items.index(q) for q in queries]\n",
+            2,
+            "index()",
+        ),
+    ],
+    ids=[
+        "del-zero-on-local-list",
+        "pop-zero-on-list-param",
+        "del-zero-on-list-param",
+        "remove-on-list-param",
+        "index-on-list-param",
+    ],
+)
+def test_reports_del_zero_and_list_parameter_ops(source: str, line: int, needle: str) -> None:
+    [finding] = NoQuadraticLookupInLoop().check(Path("app/ops.py"), source)
+    assert (finding.line, finding.code, finding.severity) == (line, "SARJ657", Severity.ERROR)
+    assert needle in finding.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def keep(items: list[str], allowed: list[str]):\n    return [item for item in items if item in allowed]\n",
+        "def drain(queue: list[str]):\n    queue = deque(queue)\n    while queue:\n        queue.pop(0)\n",
+        "def drain(rows):\n    queue = list(rows)\n    while queue:\n        del queue[-1]\n",
+    ],
+    ids=[
+        "membership-on-list-param-stays-out-of-scope",
+        "rebound-list-param-skipped",
+        "del-tail-is-o1",
+    ],
+)
+def test_ignores_out_of_scope_list_param_and_tail_delete(source: str) -> None:
+    assert NoQuadraticLookupInLoop().check(Path("app/ops.py"), source) == []
