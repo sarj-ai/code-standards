@@ -9,6 +9,7 @@ import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 
 const NAME = "prefer-use-over-promise-effect";
 const EFFECT_HOOK_NAMES: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect"]);
+const STATE_HOOK_NAMES: ReadonlySet<string> = new Set(["useState", "useReducer"]);
 const PROMISE_COMBINATORS: ReadonlySet<string> = new Set(["all", "allSettled", "any", "race"]);
 
 type FnNode = ESTree.Function | ESTree.ArrowFunctionExpression;
@@ -75,7 +76,8 @@ function extractStateSetter(declarator: ESTree.VariableDeclarator): string | nul
   if (declarator.init === null || declarator.id.type !== "ArrayPattern") return null;
   const init = unwrapExpression(declarator.init);
   const setter = declarator.id.elements[1];
-  if (init.type !== "CallExpression" || callName(init) !== "useState" || setter?.type !== "Identifier") return null;
+  const hookName = init.type === "CallExpression" ? callName(init) : null;
+  if (hookName === null || !STATE_HOOK_NAMES.has(hookName) || setter?.type !== "Identifier") return null;
   return setter.name;
 }
 
@@ -159,13 +161,14 @@ function isPromiseCombinatorOfProps(node: Node, ctx: PropContext): boolean {
     callee.computed ||
     callee.object.type !== "Identifier" ||
     callee.object.name !== "Promise" ||
-    callee.property.type !== "Identifier" ||
-    !PROMISE_COMBINATORS.has(callee.property.name)
+    callee.property.type !== "Identifier"
   ) {
     return false;
   }
   const firstArg = node.arguments[0];
   if (firstArg === undefined || firstArg.type === "SpreadElement") return false;
+  if (callee.property.name === "resolve") return isPropExpression(firstArg, ctx);
+  if (!PROMISE_COMBINATORS.has(callee.property.name)) return false;
   const unwrappedArg = unwrapExpression(firstArg);
   if (unwrappedArg.type !== "ArrayExpression") return false;
   return unwrappedArg.elements.some(
@@ -238,7 +241,10 @@ export default defineRule({
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         const text = context.sourceCode.text;
-        return text.includes("useState") && (text.includes("useEffect") || text.includes("useLayoutEffect"));
+        return (
+          (text.includes("useState") || text.includes("useReducer")) &&
+          (text.includes("useEffect") || text.includes("useLayoutEffect"))
+        );
       },
       FunctionDeclaration: checkFn,
       FunctionExpression: checkFn,

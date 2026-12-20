@@ -21,6 +21,7 @@ import type { TypeSymbols } from "./no-unchecked-numeric-parse.js";
 
 const NAME = "no-numeric-search-param-coercion";
 const GLOBAL_PARSERS: ReadonlySet<string> = new Set(["parseInt", "parseFloat", "Number"]);
+const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const NUMBER_PARSERS: ReadonlySet<string> = new Set(["parseInt", "parseFloat"]);
 const SEARCH_PARAM_TYPES: ReadonlySet<string> = new Set(["URLSearchParams", "ReadonlyURLSearchParams"]);
 
@@ -30,9 +31,16 @@ interface SymbolRequests {
 }
 function isNumericParser(sourceCode: SourceCode, callee: Node): boolean {
   if (callee.type === "Identifier") return GLOBAL_PARSERS.has(callee.name) && isUnshadowedGlobal(sourceCode, callee);
-  return callee.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" &&
-    callee.object.name === "Number" && callee.property.type === "Identifier" && NUMBER_PARSERS.has(callee.property.name) &&
-    isUnshadowedGlobal(sourceCode, callee.object);
+  if (callee.type !== "MemberExpression" || callee.computed || callee.property.type !== "Identifier") return false;
+  const object = unwrapExpression(callee.object);
+  if (object.type === "Identifier") {
+    if (object.name === "Number") return NUMBER_PARSERS.has(callee.property.name) && isUnshadowedGlobal(sourceCode, object);
+    return GLOBAL_RECEIVERS.has(object.name) && GLOBAL_PARSERS.has(callee.property.name) && isUnshadowedGlobal(sourceCode, object);
+  }
+  return object.type === "MemberExpression" && !object.computed &&
+    object.object.type === "Identifier" && GLOBAL_RECEIVERS.has(object.object.name) &&
+    object.property.type === "Identifier" && object.property.name === "Number" &&
+    NUMBER_PARSERS.has(callee.property.name) && isUnshadowedGlobal(sourceCode, object.object);
 }
 
 function isUnshadowedGlobal(sourceCode: SourceCode, node: Node & { readonly name: string }): boolean {
@@ -43,7 +51,9 @@ function isUnshadowedGlobal(sourceCode: SourceCode, node: Node & { readonly name
 function searchParamGetCall(argument: Node): ESTree.CallExpression | null {
   let value: Node = unwrapExpression(argument);
   if (value.type === "AwaitExpression") value = unwrapExpression(value.argument);
-  if (value.type === "LogicalExpression" && value.operator === "??") value = unwrapExpression(value.left);
+  if (value.type === "LogicalExpression" && (value.operator === "??" || value.operator === "||")) {
+    value = unwrapExpression(value.left);
+  }
   if (value.type === "ChainExpression") value = value.expression;
   if (
     value.type !== "CallExpression" || value.callee.type !== "MemberExpression" || value.callee.computed ||
@@ -55,7 +65,8 @@ function searchParamGetCall(argument: Node): ESTree.CallExpression | null {
 }
 
 interface Candidate {
-  readonly node: ESTree.CallExpression;
+  readonly node: ESTree.CallExpression | ESTree.UnaryExpression;
+  readonly parser: string;
   readonly receiver: Node;
 }
 
@@ -105,18 +116,28 @@ export default defineRule({
         if (first === undefined || !isNumericParser(context.sourceCode, node.callee)) return;
         const call = searchParamGetCall(first);
         if (call === null || call.callee.type !== "MemberExpression") return;
-        candidates.push({ node, receiver: call.callee.object });
+        candidates.push({
+          node,
+          parser: context.sourceCode.getText(node.callee),
+          receiver: call.callee.object,
+        });
+      },
+      UnaryExpression(node) {
+        if (node.operator !== "+") return;
+        const call = searchParamGetCall(node.argument);
+        if (call === null || call.callee.type !== "MemberExpression") return;
+        candidates.push({ node, parser: "unary +", receiver: call.callee.object });
       },
       "Program:exit"() {
         if (tsrs === null || candidates.length === 0) return;
         const found = tsrs.run((file) => searchParamReceivers(file, candidates.map(({ receiver }) => receiver)));
         if (found === null) return;
-        candidates.forEach(({ node }, i) => {
+        candidates.forEach(({ node, parser }, i) => {
           if (found[i] !== true) return;
           context.report({
             node,
             messageId: "noNumericSearchParamCoercion",
-            data: { parser: context.sourceCode.getText(node.callee) },
+            data: { parser },
           });
         });
       },
