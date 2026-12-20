@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -13,11 +14,17 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._imports import ImportIndex
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
+
+
+@dataclass(frozen=True, slots=True)
+class _DiscardedZoneInfo:
+    call: ast.Call
+    value: ast.expr
 
 
 _ZONEINFO = frozenset({"zoneinfo"})
@@ -136,18 +143,15 @@ class PreferZoneinfoType(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if context.tree is None or "ZoneInfoNotFoundError" not in context.source:
+        if context.tree is None or context.generated or "ZoneInfoNotFoundError" not in context.source:
             return []
-        imports = ImportIndex.from_tree(context.tree)
+        imports = context.imports
         findings: list[Diagnostic] = []
         for statement in context.nodes(ast.Try):
-            match statement.body:
-                case [ast.Expr(value=ast.Call(func=function, args=[value], keywords=[]) as call)] if imports.resolves(
-                    function, sources=_ZONEINFO, symbol="ZoneInfo"
-                ):
-                    pass
-                case _:
-                    continue
+            if (extracted := _discarded_zoneinfo_call(statement.body, imports)) is None:
+                continue
+            call = extracted.call
+            value = extracted.value
             if (
                 not _checked_input(value, _enclosing_function(context, statement))
                 or not any(_raises_on_missing_zone(handler, imports) for handler in statement.handlers)
@@ -170,6 +174,52 @@ class PreferZoneinfoType(Rule):
         return findings
 
 
+def _discarded_zoneinfo_call(body: list[ast.stmt], imports: ImportIndex) -> _DiscardedZoneInfo | None:
+    match body:
+        case [first]:
+            returned: ast.expr | None = None
+        case [first, ast.Return(value=ast.expr() as returned)]:
+            pass
+        case _:
+            return None
+    if (
+        (call := _discarded_call_expr(first)) is None
+        or not imports.resolves(call.func, sources=_ZONEINFO, symbol="ZoneInfo")
+        or (value := _zoneinfo_key_argument(call)) is None
+        or (returned is not None and ast.dump(returned) not in {ast.dump(value), ast.dump(_unwrap_strip(value))})
+    ):
+        return None
+    return _DiscardedZoneInfo(call=call, value=value)
+
+
+def _discarded_call_expr(statement: ast.stmt) -> ast.Call | None:
+    match statement:
+        case ast.Expr(value=ast.Call() as call):
+            return call
+        case ast.Assign(targets=[ast.Name(id="_")], value=ast.Call() as call):
+            return call
+        case _:
+            return None
+
+
+def _zoneinfo_key_argument(call: ast.Call) -> ast.expr | None:
+    match call:
+        case ast.Call(args=[value], keywords=[]):
+            return value
+        case ast.Call(args=[], keywords=[ast.keyword(arg="key", value=value)]):
+            return value
+        case _:
+            return None
+
+
+def _unwrap_strip(value: ast.expr) -> ast.expr:
+    match value:
+        case ast.Call(func=ast.Attribute(value=inner, attr="strip"), args=[], keywords=[]):
+            return inner
+        case _:
+            return value
+
+
 def _enclosing_function(context: PythonFileContext, node: ast.AST) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
     current = context.parents.get(node)
     while current is not None and not isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef):
@@ -180,7 +230,7 @@ def _enclosing_function(context: PythonFileContext, node: ast.AST) -> ast.Functi
 def _checked_input(value: ast.expr, function: ast.FunctionDef | ast.AsyncFunctionDef | None) -> bool:
     if function is None:
         return False
-    match value:
+    match _unwrap_strip(value):
         case ast.Name(id=name):
             arguments = function.args
             return any(

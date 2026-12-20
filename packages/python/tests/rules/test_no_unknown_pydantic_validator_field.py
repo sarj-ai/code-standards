@@ -228,3 +228,36 @@ def test_passive_methods_computed_fields_and_classvars() -> None:
 )
 def test_base_settings_and_computed_field_serializers(source: str, expected: int) -> None:
     assert len(NoUnknownPydanticValidatorField().check(Path("app/models.py"), source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "from pydantic import BaseModel, field_validator\n"
+            "class Model(BaseModel):\n"
+            "    value: int\n"
+            "    _cache: int = 0\n"
+            "    @field_validator('_cache')\n"
+            "    @classmethod\n"
+            "    def check(cls, value: int) -> int:\n"
+            "        return value\n",
+            1,
+            id="validator-targeting-private-attr",
+        ),
+        pytest.param(
+            "from pydantic import BaseModel, ConfigDict, field_validator\n"
+            "class Model(BaseModel):\n"
+            "    model_config: ConfigDict = ConfigDict(frozen=True)\n"
+            "    value: int\n"
+            "    @field_validator('model_config')\n"
+            "    @classmethod\n"
+            "    def check(cls, value: object) -> object:\n"
+            "        return value\n",
+            1,
+            id="validator-targeting-plain-annotated-model-config",
+        ),
+    ],
+)
+def test_private_attr_and_model_config_are_not_fields(source: str, expected: int) -> None:
+    assert len(NoUnknownPydanticValidatorField().check(Path("app/models.py"), source)) == expected
