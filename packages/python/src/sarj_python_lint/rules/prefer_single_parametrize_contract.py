@@ -4,7 +4,9 @@ import ast
 from dataclasses import dataclass
 from io import StringIO
 from itertools import product
+from keyword import iskeyword
 from math import prod
+from sys import stdlib_module_names
 import tokenize
 from typing import TYPE_CHECKING, final, override
 
@@ -21,6 +23,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._local_source import unshadowed_import_namespace
 from sarj_python_lint.rules._paths import is_test_path
@@ -47,6 +50,183 @@ _DIRECT_CANONICAL_PRIORITY = 0
 _DIRECT_ALIAS_PRIORITY = 1
 _MODULE_CANONICAL_PRIORITY = 2
 _MODULE_ALIAS_PRIORITY = 3
+_SAFE_STDLIB_IMPORTS = frozenset(
+    {
+        "__future__",
+        "abc",
+        "asyncio",
+        "collections",
+        "contextlib",
+        "dataclasses",
+        "datetime",
+        "decimal",
+        "enum",
+        "fractions",
+        "functools",
+        "hashlib",
+        "itertools",
+        "json",
+        "math",
+        "numbers",
+        "pathlib",
+        "re",
+        "statistics",
+        "string",
+        "time",
+        "typing",
+        "uuid",
+    }
+)
+_REFLECTION_MODULES = frozenset({"_pytest", "cloudpickle", "coverage", "dill"})
+_SOURCE_OBSERVATION_NAMES = frozenset(
+    {
+        "__cached__",
+        "__file__",
+        "__loader__",
+        "__name__",
+        "__package__",
+        "__spec__",
+        "BufferedRandom",
+        "BufferedReader",
+        "Popen",
+        "create_subprocess_exec",
+        "create_subprocess_shell",
+        "subprocess_exec",
+        "subprocess_shell",
+        "FileIO",
+        "TextIOWrapper",
+        "fdopen",
+        "fromfile",
+        "genfromtxt",
+        "get_code",
+        "get_data",
+        "get_source",
+        "currentframe",
+        "findsource",
+        "getattr_static",
+        "getframeinfo",
+        "getinnerframes",
+        "getmembers",
+        "getmodule",
+        "getouterframes",
+        "getsourcelines",
+        "signature",
+        "stack",
+        "getatime",
+        "getctime",
+        "getfile",
+        "getmtime",
+        "getsize",
+        "getsource",
+        "getsourcefile",
+        "glob",
+        "iterdir",
+        "loadtxt",
+        "memmap",
+        "lstat",
+        "open",
+        "open_code",
+        "pread",
+        "read",
+        "read1",
+        "read_bytes",
+        "read_csv",
+        "read_json",
+        "read_parquet",
+        "read_text",
+        "readall",
+        "readinto",
+        "readinto1",
+        "readlink",
+        "readline",
+        "readlines",
+        "rglob",
+        "source_to_code",
+        "stat",
+        "walk",
+    }
+)
+_EMBEDDED_SOURCE_MARKERS = (
+    ".py",
+    "__file__",
+    "__spec__",
+    "__loader__",
+    "read_text(",
+    "read_bytes(",
+    "open(",
+    "getsource(",
+    "@pytest.mark.",
+    "pytestmark",
+    "callspec",
+    "get_unpacked_marks(",
+    "reprcrash",
+    "__traceback__",
+    "tb_lineno",
+    "setprofile(",
+    "settrace(",
+)
+_OBSERVATION_MEMBERS = (
+    frozenset(
+        {
+            "__closure__",
+            "__code__",
+            "__dict__",
+            "__dir__",
+            "__getattr__",
+            "__getattribute__",
+            "__getstate__",
+            "__globals__",
+            "__reduce__",
+            "__reduce_ex__",
+            "__setstate__",
+            "__traceback__",
+            "_fixtureinfo",
+            "co_firstlineno",
+            "co_lines",
+            "co_positions",
+            "cr_frame",
+            "f_back",
+            "f_code",
+            "f_lineno",
+            "f_trace",
+            "gi_frame",
+            "monitoring",
+            "setprofile",
+            "setprofile_all_threads",
+            "settrace",
+            "settrace_all_threads",
+            "tb_frame",
+            "tb_lasti",
+            "tb_lineno",
+            "tb_next",
+            "callspec",
+            "fixturenames",
+            "func",
+            "function",
+            "get_closest_marker",
+            "get_plugin",
+            "getplugin",
+            "pluginmanager",
+            "repr_failure",
+            "pytestconfig",
+            "getrepr",
+            "reprcrash",
+            "reprtraceback",
+            "traceback",
+            "getfixturevalue",
+            "iter_markers",
+            "iter_markers_with_node",
+            "lineno",
+            "keywords",
+            "module",
+            "node",
+            "obj",
+            "own_markers",
+            "pytestmark",
+        }
+    )
+    | _SOURCE_OBSERVATION_NAMES
+)
 _BAD = "from itertools import product\nimport pytest\n@pytest.mark.parametrize('mode', ['a', 'b'])\n@pytest.mark.parametrize('kind', [1, 2])\ndef test_value(kind, mode):\n    assert kind in (1, 2) and mode in ('a', 'b')\n"
 _GOOD = "from itertools import product\nimport pytest\n@pytest.mark.parametrize(('kind', 'mode'), list(product([1, 2], ['a', 'b'])))\ndef test_value(kind, mode):\n    assert kind in (1, 2) and mode in ('a', 'b')\n"
 
@@ -86,12 +266,12 @@ class PreferSingleParametrizeContract(Rule):
         default_level=Severity.WARNING,
         summary="Prefer one explicit pytest parameter contract; preserve Cartesian products compactly.",
         rationale="Stacked static axes scatter the test input contract across decorators. One named contract can keep their Cartesian product compact without repeating literal rows.",
-        remediation="Use one tuple of argument names and list(itertools.product(...)) for independent static axes. Retain pytest's innermost-to-outermost axis order and verify collected IDs, case count and behavior. Do not expand the product into a repetitive literal table.",
+        remediation="Use one tuple of argument names and a compact Cartesian product of independent static axes, such as list(itertools.product(...)) or an equivalent literal-axis comprehension. Retain pytest's innermost-to-outermost axis order and verify collected IDs, case count and behavior. Do not expand the product into a repetitive literal table.",
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Warns once on a collected test with two through eight import-proven pytest.mark.parametrize decorators, two positional arguments each, one unique literal argument name per axis and nonempty literal list/tuple axes of scalar values. Default scalar IDs must be distinct within each axis and across the Cartesian product; ID components above 256 characters abstain. Products above 256 cases or axes above 32 values abstain. This explicit style preference does not claim a test defect or propose fewer cases.",
-            "Single decorators, bytes, composite/unsupported values, duplicate or colliding default IDs, pytest.param, explicit IDs, marks, indirect/scope options, dynamic values, additional decorators, visible generation hooks, shadowed or patched pytest imports, generated files and unsupported/malformed forms abstain. Repository-specific collection plugins still require review; source-local analysis cannot certify their absence. The safe autofix collapses stacked decorators into one innermost-first list(product(...)) contract only when itertools.product is already imported at module runtime scope before the test and unshadowed in enclosing scopes, the builtin list is unshadowed, every decorator passes a single string parameter name without keywords, and no comments or unsupported decorator formatting appear across the stack.",
+            "Single decorators, bytes, composite/unsupported values, duplicate or colliding default IDs, pytest.param, explicit IDs, marks, indirect/scope options, dynamic values, additional decorators, visible generation hooks, shadowed or patched pytest imports, generated files and unsupported/malformed forms abstain. Repository-specific collection plugins still require review; source-local analysis cannot certify their absence. The safe autofix collapses stacked decorators into one innermost-first list(product(...)) contract when itertools.product is already imported at module runtime scope before the test and unshadowed in enclosing scopes. For top-level tests with no existing itertools references it can instead construct the same Cartesian product with a comprehension over the original static literal axes when their names are legal ASCII Python binding identifiers, without introducing module bindings. Fixes abstain for dynamic namespace access, standard-library imports or visible re-exported module members outside a conservative static allowlist, reflective or internal pytest imports, visible collection metadata, source-position or file-reading/source-handle observations, a reference to the test function or self-module import, local fixture declarations, or any request parameter in the module. In either case the builtin list must be unshadowed, each decorator must pass a single string parameter name without keywords, and comments or unsupported decorator formatting must be absent across the stack.",
             "Existing upstream pytest-style rules own argument-name/value formatting. This rule only addresses a complete static stack, keeps Cartesian coverage and deliberately allows compact products; it does not revive the retired literal-table detector.",
         ),
         examples={
@@ -175,9 +355,7 @@ def _build_fix_environment(context: PythonFileContext) -> _FixEnvironment:
         lines=tuple(StringIO(clean_source, newline="").readlines()),
         comment_lines=_comment_lines(clean_source),
         source_hash=python_source_hash(context.source),
-        itertools_unshadowed=unshadowed_import_namespace(
-            context.path, "itertools", facts=context.session.first_party
-        ),
+        itertools_unshadowed=unshadowed_import_namespace(context.path, "itertools", facts=context.session.first_party),
     )
 
 
@@ -197,7 +375,12 @@ def _build_fix(function: _Function, context: PythonFileContext, fix_env: _FixEnv
         fix_env.comment_lines is None
         or not fix_env.itertools_unshadowed
         or not _list_builtin_unshadowed(function, context)
-        or (product_expr := _runtime_product_expression(function, context)) is None
+        or _observes_collection_metadata(function, context)
+    ):
+        return ()
+    product_expr = _runtime_product_expression(function, context)
+    if product_expr is None and (
+        context.parents.get(function) is not context.tree or "itertools" in context.symbol_source
     ):
         return ()
     decorators = [decorator for decorator in function.decorator_list if isinstance(decorator, ast.Call)]
@@ -213,8 +396,19 @@ def _build_fix(function: _Function, context: PythonFileContext, fix_env: _FixEnv
     ):
         return ()
     names_tuple = ", ".join(repr(axis.name) for axis in axes)
-    values_args = ", ".join(axis.values_text for axis in axes)
-    replacement = f"{callee}(({names_tuple}), list({product_expr}({values_args})))"
+    if (cases := _parameter_values(axes, product_expr, function, context)) is None:
+        return ()
+    replacement = f"{callee}(({names_tuple}), {cases})"
+    if (
+        product_expr is None
+        and (
+            replacement := _preserve_stack_lines(
+                replacement, last.end_lineno - first.lineno, fix_env.lines[first.lineno - 1]
+            )
+        )
+        is None
+    ):
+        return ()
     edit = TextEdit(
         first.lineno,
         first.col_offset + 1,
@@ -230,6 +424,132 @@ def _build_fix(function: _Function, context: PythonFileContext, fix_env: _FixEnv
             (edit,),
         ),
     )
+
+
+def _observes_collection_metadata(function: _Function, context: PythonFileContext) -> bool:
+    return (
+        dynamic_namespace(context)
+        or _has_reflective_import(context)
+        or _references_collection_members(context)
+        or _references_test_object(function, context)
+        or any(arg.arg in {"request", "pytestconfig"} for arg in context.nodes(ast.arg))
+    )
+
+
+def _references_test_object(function: _Function, context: PythonFileContext) -> bool:
+    names = {function.name, context.path.stem}
+    return (
+        any(node.id == function.name for node in context.nodes(ast.Name))
+        or any(node.attr == function.name for node in context.nodes(ast.Attribute))
+        or any(alias.name in names for node in context.nodes(ast.ImportFrom) for alias in node.names)
+        or any(
+            alias.name.rpartition(".")[2] == context.path.stem
+            for node in context.nodes(ast.Import)
+            for alias in node.names
+        )
+        or any(
+            node.module is not None and node.module.rpartition(".")[2] == context.path.stem
+            for node in context.nodes(ast.ImportFrom)
+        )
+    )
+
+
+def _references_collection_members(context: PythonFileContext) -> bool:
+    return (
+        any(_unsafe_observation_member(node.attr) for node in context.nodes(ast.Attribute))
+        or any(_unsafe_observation_member(name) for node in context.nodes(ast.MatchClass) for name in node.kwd_attrs)
+        or any(node.id in _SOURCE_OBSERVATION_NAMES for node in context.nodes(ast.Name))
+        or any(_observes_literal_source(node.value, context) for node in context.nodes(ast.Constant))
+        or any(_qualified_observation(node, context) for node in context.nodes(ast.Name, ast.Attribute))
+    )
+
+
+def _observes_literal_source(value: object, context: PythonFileContext) -> bool:
+    if isinstance(value, bytes):
+        return any(marker.encode() in value for marker in _EMBEDDED_SOURCE_MARKERS)
+    return isinstance(value, str) and bool(
+        _OBSERVATION_MEMBERS.intersection(value.split("."))
+        or context.path.name in value
+        or any(marker in value for marker in _EMBEDDED_SOURCE_MARKERS)
+    )
+
+
+def _unsafe_observation_member(name: str) -> bool:
+    return name in _OBSERVATION_MEMBERS or _unsafe_import_name(name.lstrip("_"))
+
+
+def _qualified_observation(node: ast.Name | ast.Attribute, context: PythonFileContext) -> bool:
+    if (qualified := context.imports.resolved_qualified_name(node)) is None:
+        return False
+    root, _, member = qualified.partition(".")
+    return (
+        qualified
+        in {
+            "pytest.Class",
+            "pytest.Config",
+            "pytest.ExceptionInfo",
+            "pytest.Function",
+            "pytest.Item",
+            "pytest.Mark",
+            "pytest.MarkDecorator",
+            "pytest.Module",
+            "pytest.Session",
+            "pytest.console_main",
+            "pytest.fixture",
+            "pytest.main",
+            "pytest_asyncio.fixture",
+        }
+        or member.rpartition(".")[2] in _OBSERVATION_MEMBERS
+        or (root in stdlib_module_names and any(_unsafe_observation_member(part) for part in member.split(".")))
+    )
+
+
+def _parameter_values(
+    axes: Sequence[_Axis], product_expr: str | None, function: _Function, context: PythonFileContext
+) -> str | None:
+    if product_expr is not None:
+        values_args = ", ".join(axis.values_text for axis in axes)
+        return f"list({product_expr}({values_args}))"
+    if not _literal_fallback_contract(function, axes, context) or any(
+        not axis.name.isascii() or iskeyword(axis.name) or axis.name == "__debug__" for axis in axes
+    ):
+        return None
+    row = ", ".join(axis.name for axis in axes)
+    clauses = " ".join(f"for {axis.name} in {axis.values_text}" for axis in axes)
+    return f"[({row}) {clauses}]"
+
+
+def _literal_fallback_contract(function: _Function, axes: Sequence[_Axis], context: PythonFileContext) -> bool:
+    args = function.args
+    parameters = {arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
+    names = {axis.name for axis in axes}
+    return (
+        args.vararg is None
+        and args.kwarg is None
+        and names <= parameters
+        and parameters <= names | {"record_testsuite_property"}
+        and not any(node.id == "pytestmark" for node in context.nodes(ast.Name))
+    )
+
+
+def _preserve_stack_lines(replacement: str, original_breaks: int, first_line: str) -> str | None:
+    missing = original_breaks - (len(StringIO(replacement, newline="").readlines()) - 1)
+    if missing < 0:
+        return None
+    newline = "\r\n" if first_line.endswith("\r\n") else "\n"
+    return replacement[:-1] + newline * missing + ")"
+
+
+def _has_reflective_import(context: PythonFileContext) -> bool:
+    return any(
+        node.level == 0 and node.module is not None and _unsafe_import_name(node.module)
+        for node in context.nodes(ast.ImportFrom)
+    ) or any(_unsafe_import_name(alias.name) for node in context.nodes(ast.Import) for alias in node.names)
+
+
+def _unsafe_import_name(name: str) -> bool:
+    root = name.partition(".")[0]
+    return root in _REFLECTION_MODULES or (root in stdlib_module_names and root not in _SAFE_STDLIB_IMPORTS)
 
 
 def _decorator_stack_is_clean(decorators: Sequence[ast.Call], fix_env: _FixEnvironment) -> bool:
