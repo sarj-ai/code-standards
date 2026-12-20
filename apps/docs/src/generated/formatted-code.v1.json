@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "a2a2f3add00ea7558e97d19e76ee6ae28c9da176583fec337e98efa3a6907d3f",
+  "catalogSha256": "f0a05c11170b5c74b8315e1374d6a36a7fe4e86f0abedea1704cc30d02792049",
   "cliSha256": "4098d621ca3e3d1270985a87b53abe5ea87ab4d7c28a97b5080e58b970cc371e",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -23247,6 +23247,36 @@
           "outcome": "reject",
           "scenarioId": "task-group",
           "title": "The TaskGroup allocates a task for every input item"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/dispatch.py",
+              "source": "from collections.abc import Iterator\nimport asyncio\nfrom itertools import batched\n\n\nasync def send_all(records: Iterator[int], send):\n    semaphore = asyncio.Semaphore(4)\n\n    async def send_one(record: int):\n        async with semaphore:\n            return await send(record)\n\n    results = []\n    for batch in batched(records, 16, strict=False):\n        results.extend(\n            await asyncio.gather(\n                *(send_one(record) for record in batch), return_exceptions=True\n            )\n        )\n    return results\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/dispatch.py",
+          "id": "implicit-bounded-task-batches",
+          "outcome": "accept",
+          "scenarioId": "implicit-gather",
+          "title": "Gather schedules a bounded batch of raw coroutines"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/dispatch.py",
+              "source": "from collections.abc import Iterator\nimport asyncio\n\n\nasync def send_all(records: Iterator[int], send):\n    semaphore = asyncio.Semaphore(4)\n\n    async def send_one(record: int):\n        async with semaphore:\n            return await send(record)\n\n    return await asyncio.gather(\n        *(send_one(record) for record in records), return_exceptions=True\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/dispatch.py",
+          "id": "implicit-eager-semaphore-guarded-tasks",
+          "outcome": "reject",
+          "scenarioId": "implicit-gather",
+          "title": "Gather schedules raw coroutines as tasks too"
         }
       ],
       "optionsSchemaSource": null

@@ -53,6 +53,7 @@ _GATHER = (
     "await asyncio.gather(*(asyncio.create_task(send_one(record)) for record in {source}), return_exceptions=True)"
 )
 _EAGER = _JOB.format(batch_import="", dispatch="    return " + _GATHER.format(source="records"))
+_IMPLICIT_EAGER = _EAGER.replace("asyncio.create_task(send_one(record))", "send_one(record)")
 _CHUNKED = _JOB.format(
     batch_import="from itertools import batched\n",
     dispatch=(
@@ -62,6 +63,7 @@ _CHUNKED = _JOB.format(
         "    return results"
     ),
 )
+_IMPLICIT_CHUNKED = _CHUNKED.replace("asyncio.create_task(send_one(record))", "send_one(record)")
 _TASK_GROUP_EAGER = _JOB.format(
     batch_import="",
     dispatch=(
@@ -90,7 +92,7 @@ class NoEagerAsyncioTaskFanout(Rule):
         summary="Bound task allocation before scheduling semaphore-guarded work.",
         rationale=(
             "Unpacking a comprehension into asyncio.gather consumes the input before gather is awaited. "
-            "With asyncio.create_task in the comprehension, each item gets a task before its coroutine acquires "
+            "Each item gets a task, either explicitly or when gather wraps a coroutine, before that coroutine acquires "
             "the semaphore. Live tasks can grow with input size even with a fixed number of operations in flight."
         ),
         remediation=(
@@ -107,8 +109,8 @@ class NoEagerAsyncioTaskFanout(Rule):
                 "default size or a positive integer size known from the source."
             ),
             (
-                "Matches one starred list or generator comprehension that calls asyncio.create_task on the local "
-                "coroutine, or a TaskGroup loop or comprehension that calls group.create_task on the local coroutine, "
+                "Matches one starred list or generator comprehension that calls the local coroutine directly or wraps it "
+                "in asyncio.create_task, or a TaskGroup loop or comprehension that calls group.create_task on the local coroutine, "
                 "for every item of a direct Iterable or Iterator parameter. The function has no local input cap. "
                 "Caller-side bounds are outside the analysis."
             ),
@@ -121,6 +123,24 @@ class NoEagerAsyncioTaskFanout(Rule):
                 files={"jobs/dispatch.py": _EAGER},
                 focus_path="jobs/dispatch.py",
                 expected_count=1,
+                public=True,
+            ),
+            "implicit-eager-semaphore-guarded-tasks": RuleExample(
+                scenario="implicit-gather",
+                title="Gather schedules raw coroutines as tasks too",
+                outcome=ExampleOutcome.MATCH,
+                files={"jobs/dispatch.py": _IMPLICIT_EAGER},
+                focus_path="jobs/dispatch.py",
+                expected_count=1,
+                public=True,
+            ),
+            "implicit-bounded-task-batches": RuleExample(
+                scenario="implicit-gather",
+                title="Gather schedules a bounded batch of raw coroutines",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"jobs/dispatch.py": _IMPLICIT_CHUNKED},
+                focus_path="jobs/dispatch.py",
+                expected_count=0,
                 public=True,
             ),
             "bounded-task-batches": RuleExample(
@@ -184,9 +204,7 @@ class NoEagerAsyncioTaskFanout(Rule):
 
 
 def _has_candidate_symbols(symbols: str) -> bool:
-    return (
-        "create_task" in symbols and "Semaphore" in symbols and any(name in symbols for name in ("gather", "TaskGroup"))
-    )
+    return "Semaphore" in symbols and ("gather" in symbols or ("TaskGroup" in symbols and "create_task" in symbols))
 
 
 def _straight_line_fanout(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> tuple[ast.Call, str] | None:
@@ -275,20 +293,20 @@ def _task_from_comprehension(
         case _:
             return None
 
+    if not proof.imported(gather.func, "asyncio.gather"):
+        return None
     match comprehension.elt:
+        case ast.Call(func=ast.Name() as coroutine, args=[ast.Name(id=argument)], keywords=[]) as task:
+            pass
         case (
             ast.Call(
                 args=[ast.Call(func=ast.Name() as coroutine, args=[ast.Name(id=argument)], keywords=[])], keywords=[]
             ) as task
-        ) if (
-            argument == item
-            and proof.imported(gather.func, "asyncio.gather")
-            and proof.imported(task.func, "asyncio.create_task")
-            and proof.provenance.async_function(coroutine, coroutine) is worker
-        ):
-            return task
+        ) if proof.imported(task.func, "asyncio.create_task"):
+            pass
         case _:
             return None
+    return task if argument == item and proof.provenance.async_function(coroutine, coroutine) is worker else None
 
 
 def _task_from_task_group(

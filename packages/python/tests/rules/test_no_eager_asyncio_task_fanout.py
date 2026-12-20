@@ -30,11 +30,50 @@ _FANOUT = (
     "await asyncio.gather(*(asyncio.create_task(publish_one(record)) for record in records), return_exceptions=True)"
 )
 _EAGER = _SETUP + "    return " + _FANOUT + "\n"
+_IMPLICIT_FANOUT = _FANOUT.replace("asyncio.create_task(publish_one(record))", "publish_one(record)")
+_IMPLICIT_EAGER = _SETUP + "    return " + _IMPLICIT_FANOUT + "\n"
 _CASE_PATH = Path("jobs/publish.py")
 
 
 CASES = (
     EvaluationCase("lazy-input", Language.PYTHON, _EAGER, ExpectedOutcome.MATCH),
+    EvaluationCase("implicit-gather-tasks", Language.PYTHON, _IMPLICIT_EAGER, ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "implicit-gather-aliased-import",
+        Language.PYTHON,
+        _IMPLICIT_EAGER.replace("import asyncio", "from asyncio import Semaphore as Limit, gather as join")
+        .replace("asyncio.Semaphore", "Limit")
+        .replace("asyncio.gather", "join"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "implicit-gather-starred-list",
+        Language.PYTHON,
+        _IMPLICIT_EAGER.replace("*(publish_one", "*[publish_one").replace("in records),", "in records],"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "implicit-gather-bounded",
+        Language.PYTHON,
+        "from itertools import batched\n"
+        + _SETUP
+        + "    for batch in batched(records, 16, strict=False):\n"
+        + "        "
+        + _IMPLICIT_FANOUT.replace(" in records", " in batch")
+        + "\n",
+    ),
+    EvaluationCase(
+        "implicit-gather-calls-another-worker",
+        Language.PYTHON,
+        _IMPLICIT_EAGER.replace("publish_one(record) for record", "send(record) for record"),
+    ),
+    EvaluationCase(
+        "implicit-gather-shadowed-gather",
+        Language.PYTHON,
+        _IMPLICIT_EAGER.replace("import asyncio\n", "import asyncio\nfrom asyncio import gather\n")
+        .replace(", send):", ", send, gather):")
+        .replace("asyncio.gather", "gather"),
+    ),
     EvaluationCase(
         "direct-import-aliases",
         Language.PYTHON,
