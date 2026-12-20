@@ -1239,3 +1239,107 @@ def test_renames_before_the_foreign_key_do_not_alias_a_reused_name(tmp_path: Pat
     (root / "003_index").mkdir()
     (root / "003_index" / "migration.sql").write_text("CREATE INDEX kid_parent ON kid(parent_id);\n", encoding="utf-8")
     assert [finding.code for finding in _check(_CASCADING_CHILD, root / "002_child" / "migration.sql")] == ["SARJ112"]
+
+
+_DROP_CHILD = "-- migrate:up\nDROP TABLE IF EXISTS child;\n-- migrate:down\nCREATE TABLE child(parent_id int);\n"
+
+
+@pytest.mark.parametrize(
+    "drop",
+    [
+        _DROP_CHILD,
+        "-- migrate:up\nDROP TABLE IF EXISTS child;\nCREATE TABLE child(id int);\n-- migrate:down\nSELECT 1;\n",
+        "ALTER TABLE child RENAME TO kid;\nDROP TABLE kid;\n",
+    ],
+    ids=["dropped", "dropped-then-recreated", "renamed-then-dropped"],
+)
+def test_foreign_key_on_a_table_a_later_migration_drops_is_not_reported(tmp_path: Path, drop: str) -> None:
+    root = _tree(tmp_path, {"001_child": _CASCADING_CHILD, "002_drop": drop})
+    assert _check(_CASCADING_CHILD, root / "001_child" / "migration.sql") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"-- migrate:up\n{_CASCADING_CHILD}DROP TABLE IF EXISTS child;\n-- migrate:down\nSELECT 1;\n",
+        f"{_CASCADING_CHILD}ALTER TABLE child RENAME TO kid;\nDROP TABLE kid;\n",
+        _CASCADING_CHILD.replace("child", '"Child"') + 'DROP TABLE "Child";\n',
+    ],
+    ids=["same-file", "renamed", "quoted"],
+)
+def test_foreign_key_dropped_later_in_its_own_file_is_not_reported(source: str) -> None:
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "drop",
+    [
+        "-- migrate:up\nSELECT 1;\n-- migrate:down\nDROP TABLE child;\n",
+        "ALTER TABLE child RENAME TO kid;\nDROP TABLE child;\n",
+        "DROP TABLE other.child;\n",
+        "CREATE FUNCTION f() RETURNS void AS $$ BEGIN DROP TABLE child; END $$ LANGUAGE plpgsql;\n",
+        "DO $$ BEGIN DROP TABLE child; END $$;\n",
+        "DROP INDEX child;\n",
+        "DROP VIEW child;\n",
+        "DROP TABLE children;\n",
+        'DROP TABLE "Child";\n',
+        "DROP TABLE parent, child;\n",
+    ],
+    ids=[
+        "down-only",
+        "old-name-after-rename",
+        "other-schema",
+        "function-body",
+        "do-block",
+        "drop-index",
+        "drop-view",
+        "other-table",
+        "quoted-case",
+        "second-name",
+    ],
+)
+def test_near_miss_drops_keep_reporting(tmp_path: Path, drop: str) -> None:
+    root = _tree(tmp_path, {"001_child": _CASCADING_CHILD, "002_drop": drop})
+    assert [finding.code for finding in _check(_CASCADING_CHILD, root / "001_child" / "migration.sql")] == ["SARJ112"]
+
+
+def test_drops_before_the_foreign_key_or_of_a_mixed_qualification_keep_reporting(tmp_path: Path) -> None:
+    assert [finding.code for finding in _check(f"DROP TABLE child;\n{_CASCADING_CHILD}")] == ["SARJ112"]
+    qualified = _CASCADING_CHILD.replace("TABLE child", "TABLE s.child")
+    assert [finding.code for finding in _check(f"{qualified}DROP TABLE child;\n")] == ["SARJ112"]
+    root = _tree(tmp_path, {"001_drop": "DROP TABLE child;\n", "002_child": _CASCADING_CHILD})
+    assert [finding.code for finding in _check(_CASCADING_CHILD, root / "002_child" / "migration.sql")] == ["SARJ112"]
+
+
+def test_down_section_foreign_key_ignores_a_later_up_section_drop(tmp_path: Path) -> None:
+    recreate = f"-- migrate:up\nSELECT 1;\n-- migrate:down\n{_CASCADING_CHILD}"
+    root = _tree(tmp_path, {"001_child": recreate, "002_drop": _DROP_CHILD})
+    assert [finding.code for finding in _check(recreate, root / "001_child" / "migration.sql")] == ["SARJ112"]
+
+
+@pytest.mark.parametrize("siblings", [{}, {"002_drop": _DROP_CHILD}], ids=["no-drop", "drop"])
+def test_incomplete_sibling_evidence_emits_nothing_with_or_without_a_later_drop(
+    tmp_path: Path, siblings: dict[str, str]
+) -> None:
+    root = _tree(tmp_path, {"001_child": _CASCADING_CHILD, **siblings})
+    (root / "003_missing.sql").symlink_to(tmp_path / "absent.sql")
+    assert _check(_CASCADING_CHILD, root / "001_child" / "migration.sql") == []
+
+
+def test_later_table_events_follow_path_then_statement_order(tmp_path: Path) -> None:
+    root = _tree(
+        tmp_path,
+        {
+            "003_drop": "DROP TABLE kid;\n",
+            "001_child": _CASCADING_CHILD,
+            "002_rename": "ALTER TABLE child RENAME TO kid;\nALTER TABLE kid RENAME TO tot;\n",
+        },
+    )
+    target = root / "001_child" / "migration.sql"
+    evidence = index_module._sibling_indexes(target, ("child",))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify the ordered later-event stream directly.
+    assert [(event.table, event.renamed_to) for event in evidence.renames] == [
+        (("child",), ("kid",)),
+        (("kid",), ("tot",)),
+        (("kid",), None),
+    ]
+    assert [finding.code for finding in _check(_CASCADING_CHILD, target)] == ["SARJ112"]
