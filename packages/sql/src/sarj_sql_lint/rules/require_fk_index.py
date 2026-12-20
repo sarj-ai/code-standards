@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache
 from heapq import nsmallest
+from operator import attrgetter
 import os
 from pathlib import Path
 import re
@@ -36,12 +37,14 @@ from sarj_sql_lint.rule_base import (
     sql_code_matches,
     sql_relation_key,
 )
-from sarj_sql_lint.rules._constraint_analysis import alter_table, embedded_alter_tokens, tokenize
+from sarj_sql_lint.rules._constraint_analysis import alter_table, drop_table, embedded_alter_tokens, tokenize
 from sarj_sql_lint.rules._index_analysis import parse_indexes
 
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Mapping, Set as AbstractSet
+
+    from sarj_sql_lint.rules._constraint_analysis import Token
 
 
 RESERVED_KEYWORDS = frozenset({"foreign", "key", "constraint", "alter", "table", "create", "add", "column"})
@@ -58,7 +61,7 @@ class _IndexedColumns(NamedTuple):
 class _TableRename(NamedTuple):
     offset: int
     table: _TableKey
-    renamed_to: _TableKey
+    renamed_to: _TableKey | None
 
 
 class _SourceIndexes(NamedTuple):
@@ -176,6 +179,7 @@ _INDEX_REQUIRING_ACTION_RE = re.compile(
     re.IGNORECASE,
 )
 _RENAME_RE = re.compile(r"\bRENAME\b", re.IGNORECASE)
+_DROP_RE = re.compile(r"\bDROP\s+TABLE\b", re.IGNORECASE)
 
 
 def _normalize_name(name: str) -> str:
@@ -205,31 +209,66 @@ def _collect_indexes(source: str) -> dict[_TableKey, set[tuple[str, ...]]]:
 
 
 def _table_renames(source: str) -> tuple[_TableRename, ...]:
-    if _RENAME_RE.search(source) is None:
-        return ()
-    sections = dbmate_section_boundaries(source)
-    renames: list[_TableRename] = []
-    for start, stmt in _segments(mask_sql_literals_and_comments(source), _STATEMENT_DELIMITER):
-        if _RENAME_RE.search(stmt) is None or not (tokens := tokenize(stmt)):
-            continue
-        offset = start + tokens[0].start
-        kinds = [directive.group("section") for boundary, directive in sections if boundary <= offset]
-        if kinds and kinds[-1] == "down":
-            continue
+    events: list[_TableRename] = []
+    for offset, tokens in _up_statements(source, _RENAME_RE, mask_dollar_literals=False):
         altered = alter_table(tokens) or alter_table(embedded_alter_tokens(tokens))
         if altered is not None and altered[3] is not None:
-            renames.append(_TableRename(offset, altered[0], altered[3]))
-    return tuple(renames)
+            events.append(_TableRename(offset, altered[0], altered[3]))
+    for offset, tokens in _up_statements(source, _DROP_RE, mask_dollar_literals=True):
+        if (dropped := drop_table(tokens)) is not None:
+            events.append(_TableRename(offset, dropped, None))
+    return tuple(sorted(events, key=attrgetter("offset")))
+
+
+def _up_statements(
+    source: str, keyword: re.Pattern[str], *, mask_dollar_literals: bool
+) -> Iterator[tuple[int, list[Token]]]:
+    if keyword.search(source) is None:
+        return
+    sections = dbmate_section_boundaries(source)
+    masked = mask_sql_literals_and_comments(source, mask_dollar_literals=mask_dollar_literals)
+    for start, stmt in _segments(masked, _STATEMENT_DELIMITER):
+        if keyword.search(stmt) is None or not (tokens := tokenize(stmt)):
+            continue
+        offset = start + tokens[0].start
+        if not _in_down_section(sections, offset):
+            yield offset, tokens
+
+
+def _in_down_section(sections: tuple[tuple[int, re.Match[str]], ...], offset: int) -> bool:
+    kinds = [directive.group("section") for boundary, directive in sections if boundary <= offset]
+    return bool(kinds) and kinds[-1] == "down"
 
 
 def _rename_aliases(tables: tuple[_TableKey, ...], renames: Iterable[_TableRename]) -> tuple[_TableKey, ...]:
     aliases = list(tables)
     seen = set(aliases)
     for rename in renames:
-        if rename.renamed_to not in seen and any(_same_relation(rename.table, alias) for alias in aliases):
-            seen.add(rename.renamed_to)
-            aliases.append(rename.renamed_to)
+        renamed_to = rename.renamed_to
+        if (
+            renamed_to is not None
+            and renamed_to not in seen
+            and any(_same_relation(rename.table, alias) for alias in aliases)
+        ):
+            seen.add(renamed_to)
+            aliases.append(renamed_to)
     return tuple(aliases)
+
+
+def _events_after(events: tuple[_TableRename, ...], offset: int) -> tuple[_TableRename, ...]:
+    return tuple(event for event in events if event.offset > offset)
+
+
+def _dropped_later(table: _TableKey, events: Iterable[_TableRename]) -> bool:
+    live = table
+    for event in events:
+        if event.table == live:
+            if event.renamed_to is None:
+                return True
+            live = event.renamed_to
+        elif event.renamed_to is not None and _same_relation(event.table, live):
+            return False
+    return False
 
 
 def _is_null_only_predicate(predicate: str) -> bool:
@@ -451,6 +490,7 @@ def _sibling_indexes(path: Path, *tables: _TableKey) -> _IndexEvidence:
     return _IndexEvidence(
         frozenset(index for index in evidence.indexes if any(_same_relation(index.table, alias) for alias in aliases)),
         evidence.complete,
+        evidence.renames,
     )
 
 
@@ -508,6 +548,11 @@ class RequireFkIndex(Rule):
                 "column renames, and renames before the foreign key are not followed."
             ),
             (
+                "Foreign keys outside dbmate down sections are not reported when a later up-section DROP TABLE names the "
+                "table's current name exactly, including a later RENAME TO name; drops inside dollar-quoted bodies, mixed "
+                "schema qualification, and names after the first in DROP TABLE a, b are not followed."
+            ),
+            (
                 "Sibling discovery classifies at most 12,000 directory entries, with one lookahead to detect exhaustion, "
                 "and parses at most 600 SQL candidates."
             ),
@@ -557,12 +602,15 @@ class RequireFkIndex(Rule):
         for char_offset, stmt in _segments(masked, _STATEMENT_DELIMITER):
             if "REFERENCES" in stmt.upper() and (table_match := TABLE_SCOPE_PATTERN.search(stmt)):
                 full_table = normalize_sql_identifier(table_match.group(1))
-                tables = _rename_aliases(
-                    (sql_relation_key(table_match.group(1)),),
-                    (rename for rename in renames if rename.offset > char_offset),
-                )
+                table = sql_relation_key(table_match.group(1))
+                local_renames = _events_after(renames, char_offset)
+                tables = _rename_aliases((table,), local_renames)
                 table_indexes = self._local_table_indexes(indexed_cols_by_table, tables)
                 siblings = _sibling_indexes(path, *tables)
+                if _dropped_later(table, (*local_renames, *siblings.renames)) and not _in_down_section(
+                    dbmate_section_boundaries(source), char_offset + table_match.start()
+                ):
+                    continue
                 table_indexes.update(index.columns for index in siblings.indexes)
 
                 ctx = _StmtContext(path, masked, stmt, char_offset, full_table, table_match.end(), is_dump)
