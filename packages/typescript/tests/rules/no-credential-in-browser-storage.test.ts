@@ -79,5 +79,15 @@ ruleTester().run("no-credential-in-browser-storage", rule, {
       code: "window['document']['cookie'] = 'session_token=' + token;",
       errors: [{ messageId: "noCredentialInBrowserStorage", data: { key: "session_token" } }],
     },
+    {
+      name: "template literal cookie name from const binding",
+      code: "const COOKIE_KEY = 'access_token'; document.cookie = `${COOKIE_KEY}=${token}; path=/`;",
+      errors: [{ messageId: "noCredentialInBrowserStorage", data: { key: "access_token" } }],
+    },
+    {
+      name: "single-hop const cookie assignment",
+      code: "const COOKIE_VAL = 'refresh_token=' + token; document.cookie = COOKIE_VAL;",
+      errors: [{ messageId: "noCredentialInBrowserStorage", data: { key: "refresh_token" } }],
+    },
   ],
 });

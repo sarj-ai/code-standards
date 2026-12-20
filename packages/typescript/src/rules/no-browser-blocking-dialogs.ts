@@ -12,6 +12,18 @@ const NAME = "no-browser-blocking-dialogs";
 const BLOCKING_DIALOGS: ReadonlySet<string> = new Set(["alert", "confirm", "prompt"]);
 const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 
+function isGlobalReceiver(sourceCode: SourceCode, node: Node): boolean {
+  const expr = unwrapExpression(node);
+  if (expr.type === "Identifier") {
+    return GLOBAL_RECEIVERS.has(expr.name) && !isBoundLocally(sourceCode, expr, expr.name);
+  }
+  if (expr.type === "MemberExpression") {
+    const prop = getPropertyName(expr);
+    return prop !== null && GLOBAL_RECEIVERS.has(prop) && isGlobalReceiver(sourceCode, expr.object);
+  }
+  return false;
+}
+
 function isBoundLocally(sourceCode: SourceCode, node: Node, name: string): boolean {
   const variable = findVariable(sourceCode.getScope(node), name);
   return variable !== null && variable.defs.length > 0;
@@ -51,15 +63,12 @@ export default defineRule({
         const property = getPropertyName(callee);
         if (property === null || !BLOCKING_DIALOGS.has(property)) return;
         const receiver = unwrapExpression(callee.object);
-        if (
-          receiver.type === "Identifier" &&
-          GLOBAL_RECEIVERS.has(receiver.name) &&
-          !isBoundLocally(sourceCode, receiver, receiver.name)
-        ) {
+        if (isGlobalReceiver(sourceCode, receiver)) {
+          const receiverLabel = receiver.type === "Identifier" ? receiver.name : "window";
           context.report({
             node,
             messageId: "noBrowserBlockingDialogs",
-            data: { call: `${receiver.name}.${property}` },
+            data: { call: `${receiverLabel}.${property}` },
           });
         }
       },

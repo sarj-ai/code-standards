@@ -121,14 +121,41 @@ function storedExpression(source: SourceCode, expr: Node): StoredUrl | null {
     value = outerExpression(object);
     parent = parentOf(value);
   }
+  const callback = enclosingSingleReturnCallback(value, parent);
+  if (callback !== null) {
+    value = outerExpression(callback);
+    parent = parentOf(value);
+  }
   if (parent?.type !== "CallExpression" || parent.optional || parent.arguments.length !== 1 || parent.arguments[0] !== value) {
     return null;
+  }
+  if (reactHook(source, parent.callee, "useState")) {
+    const state = stateOfUseStateCall(source, parent);
+    return state === null ? null : { state, property };
   }
   const setter = unwrapExpression(parent.callee);
   if (setter.type !== "Identifier") return null;
   const variable = findVariable(source.getScope(setter), setter.name);
   const state = variable === null ? null : stateOfSetter(source, variable);
   return state === null ? null : { state, property };
+}
+
+function enclosingSingleReturnCallback(value: Node, parent: Node | null): Node | null {
+  if (parent?.type === "ArrowFunctionExpression" && parent.body === value) return parent;
+  if (parent?.type !== "ReturnStatement" || parent.argument !== value) return null;
+  const block = parentOf(parent);
+  if (block?.type !== "BlockStatement" || block.body.length !== 1) return null;
+  const fn = parentOf(block);
+  return fn?.type === "ArrowFunctionExpression" || fn?.type === "FunctionExpression" ? fn : null;
+}
+
+function stateOfUseStateCall(source: SourceCode, call: ESTree.CallExpression): TsVariable | null {
+  const declarator = parentOf(outerExpression(call));
+  if (declarator?.type !== "VariableDeclarator" || declarator.id.type !== "ArrayPattern") return null;
+  const [value] = declarator.id.elements;
+  if (value?.type !== "Identifier") return null;
+  const state = (source.getDeclaredVariables(declarator) as TsVariable[]).find((item) => item.identifiers.includes(value));
+  return state !== undefined && stableValueBinding(state) ? state : null;
 }
 
 function plainKey(property: ESTree.ObjectProperty, value: Node): string | null {

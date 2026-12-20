@@ -25,6 +25,8 @@ ruleTester().run("no-browser-blocking-dialogs", rule, {
     { name: "bare global confirm", code: "if (confirm('Delete?')) remove();", errors: flagged },
     { name: "bare global alert", code: "alert('Done');", errors: flagged },
     { name: "bare global prompt", code: "prompt('Enter key');", errors: flagged },
+    { name: "nested globalThis.window.alert", code: "globalThis.window.alert('Oops');", errors: flagged },
+    { name: "nested window['self']['confirm']", code: "window['self']['confirm']('Delete?');", errors: flagged },
   ],
 });
 
