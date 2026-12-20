@@ -63,10 +63,24 @@ function isStringLiteralInit(node: Node | null): boolean {
   return false;
 }
 
-/** Recognizes longhand accumulation such as `s = s + x`. */
+/** Recognizes longhand accumulation such as `s = s + x`, ``s = `${s}${x}` ``, and `s = s.concat(x)`. */
 function isConcatOntoTarget(rhs: Node, target: string): boolean {
   if (rhs.type === "TemplateLiteral") {
     return rhs.expressions.some((expression) => expression.type === "Identifier" && expression.name === target);
+  }
+  if (
+    rhs.type === "CallExpression" &&
+    !rhs.optional &&
+    rhs.arguments.length > 0 &&
+    rhs.callee.type === "MemberExpression" &&
+    !rhs.callee.computed &&
+    !rhs.callee.optional &&
+    rhs.callee.object.type === "Identifier" &&
+    rhs.callee.object.name === target &&
+    rhs.callee.property.type === "Identifier" &&
+    rhs.callee.property.name === "concat"
+  ) {
+    return true;
   }
   if (rhs.type !== "BinaryExpression" || rhs.operator !== "+") return false;
   return isConcatOperand(rhs.left, target) || isConcatOperand(rhs.right, target);
@@ -212,7 +226,7 @@ function isReduceCall(node: ESTree.CallExpression): boolean {
     callee.type === "MemberExpression" &&
     !callee.computed &&
     callee.property.type === "Identifier" &&
-    callee.property.name === "reduce" &&
+    (callee.property.name === "reduce" || callee.property.name === "reduceRight") &&
     node.arguments.length === 2 &&
     !(callee.object.type === "ArrayExpression" && callee.object.elements.length <= 8)
   );

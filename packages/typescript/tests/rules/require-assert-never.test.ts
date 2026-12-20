@@ -462,5 +462,17 @@ RULE_TESTER.run("require-assert-never", rule, typed({
       errors: [{ messageId: "silentFallbackDefault" }],
       output: null,
     },
+    {
+      name: "reports a silent fallback on an already-exhaustive bigint literal union switch",
+      code: `export function label(code: 1n | 2n): string {
+        switch (code) {
+          case 1n: return 'one';
+          case 2n: return 'two';
+          default: return 'other';
+        }
+      }`,
+      errors: [{ messageId: "silentFallbackDefault" }],
+      output: null,
+    },
   ],
 }));

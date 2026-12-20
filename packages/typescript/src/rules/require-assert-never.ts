@@ -151,7 +151,7 @@ function exhaustiveSwitches(file: TsrsFile, candidates: readonly Candidate[]): b
 }
 
 function finiteFlags(flags: TsrsTypeFlags): number {
-  return flags.StringLiteral | flags.NumberLiteral | flags.BooleanLiteral | flags.EnumLiteral | flags.UniqueESSymbol |
+  return flags.StringLiteral | flags.NumberLiteral | flags.BigIntLiteral | flags.BooleanLiteral | flags.EnumLiteral | flags.UniqueESSymbol |
     flags.Null | flags.Undefined;
 }
 
