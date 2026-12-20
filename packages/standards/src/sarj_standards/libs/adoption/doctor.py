@@ -51,7 +51,7 @@ from .configs import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Generator, Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence, Set as AbstractSet
     from typing import TypeGuard
 
     from pydantic import JsonValue
@@ -1961,7 +1961,7 @@ def _check_adoption_wiring(
 def _check_typescript_wiring(root: Path, typescript_root: Path | None, adopted: manifest.Manifest) -> Iterator[Finding]:
     if typescript_root is None or set(manifest.TYPESCRIPT_CONFIGS).isdisjoint(adopted.configs):
         return
-    files = _walk(typescript_root)
+    files = _walk(typescript_root, name_filter=_typescript_config_name)
     entrypoints = [typescript_root / name for name in OXLINT_CONFIG_NAMES if (typescript_root / name).is_file()]
     if len(entrypoints) > 1:
         yield Finding(
@@ -2011,6 +2011,16 @@ def _check_typescript_wiring(root: Path, typescript_root: Path | None, adopted: 
     yield from _check_typescript_scripts(root, packages)
     yield from _check_next_type_checks(root, _named(files, _NEXT_CONFIG_NAMES))
     yield from _check_tsconfigs(root, files)
+
+
+def _typescript_config_name(name: str) -> bool:
+    return (
+        name in OXLINT_CONFIG_NAMES
+        or name in LEGACY_ESLINT_CONFIG_NAMES
+        or name in _NEXT_CONFIG_NAMES
+        or name == "package.json"
+        or tsconfigs.is_tsconfig_name(name)
+    )
 
 
 def _named(files: Sequence[Path], names: Collection[str]) -> tuple[Path, ...]:
@@ -2842,10 +2852,10 @@ def _candidate_files(files: Sequence[Path], suffixes: Sequence[str]) -> Iterator
             yield path
 
 
-def _walk(root: Path) -> tuple[Path, ...]:
+def _walk(root: Path, *, name_filter: Callable[[str], bool] | None = None) -> tuple[Path, ...]:
     reused = _REUSED_WALK.get()
     if reused is not None and reused.root == root.resolve():
-        return reused.walked
+        return reused.walked if name_filter is None else tuple(path for path in reused.walked if name_filter(path.name))
     git = shutil.which("git")
     try:
         completed = (
@@ -2863,8 +2873,11 @@ def _walk(root: Path) -> tuple[Path, ...]:
     except OSError, subprocess.TimeoutExpired:
         completed = None
     if completed is not None and completed.returncode == 0:
-        return _git_discovered_files(root, completed.stdout)
+        return _git_discovered_files(root, completed.stdout, name_filter=name_filter)
+    return _filesystem_walk(root, name_filter=name_filter)
 
+
+def _filesystem_walk(root: Path, *, name_filter: Callable[[str], bool] | None) -> tuple[Path, ...]:
     found: list[Path] = []
     for parent, directories, names in os.walk(root):
         here = Path(parent)
@@ -2873,16 +2886,26 @@ def _walk(root: Path) -> tuple[Path, ...]:
             for name in directories
             if name not in _SKIP_DIRS and not (here.name in _SKILL_ARTIFACT_ROOTS and name == "skills")
         )
-        found.extend(path for name in sorted(names) if not (path := here / name).is_symlink() and path.is_file())
+        found.extend(
+            path
+            for name in sorted(names)
+            if (name_filter is None or name_filter(name)) and not (path := here / name).is_symlink() and path.is_file()
+        )
     return tuple(found)
 
 
-def _git_discovered_files(root: Path, output: bytes) -> tuple[Path, ...]:
+def _git_discovered_files(
+    root: Path, output: bytes, *, name_filter: Callable[[str], bool] | None = None
+) -> tuple[Path, ...]:
     root_str = str(root)
     root_prefix = root_str if root_str.endswith(os.sep) else f"{root_str}{os.sep}"
     posix_sort = os.sep == "/" and os.path.normcase("A") == "A"
     entries: list[_DiscoveredFile] = []
     for raw in output.split(b"\0"):
+        if name_filter is not None and not name_filter(
+            raw.rsplit(b"/", 1)[-1].decode("utf-8", errors="surrogateescape")
+        ):
+            continue
         discovered = _git_discovered_entry(raw, root_prefix=root_prefix, posix_sort=posix_sort)
         if discovered is not None:
             entries.append(discovered)
