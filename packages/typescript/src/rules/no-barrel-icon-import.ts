@@ -43,6 +43,7 @@ const ICON_PACKAGE_PREFIXES: readonly string[] = [
   "@fortawesome/",
 ];
 const ICON_PACKAGE_HINT_RE = /lucide-react|@tabler\/icons-react|@radix-ui\/react-icons|react-icons|phosphor-react|@phosphor-icons\/react|@hugeicons\/|@heroicons\/|@fortawesome\//u;
+const ICON_ENUMERATION_METHODS: ReadonlySet<string> = new Set(["entries", "keys", "values"]);
 const FORBIDDEN_MEMBER_NAMES: ReadonlySet<string> = new Set([
   "default",
   "__esModule",
@@ -110,11 +111,11 @@ function isClientModule(program: ESTree.Program): boolean {
   return directives.includes("use client") && !directives.includes("use server");
 }
 
-/** `Object.entries(await import(icons))`, directly or through one stable const binding. */
+/** `Object.entries|keys|values(await import(icons))`, directly or through one stable const binding. */
 function enumeratedIconImport(node: ESTree.CallExpression, sourceCode: SourceCode): ESTree.ImportExpression | null {
   const { callee } = node;
   if (callee.type !== "MemberExpression" || callee.computed || callee.object.type !== "Identifier" ||
-    callee.object.name !== "Object" || callee.property.name !== "entries" ||
+    callee.object.name !== "Object" || !ICON_ENUMERATION_METHODS.has(callee.property.name) ||
     hasLocalValueBinding(sourceCode, callee.object)) return null;
   const first = node.arguments[0];
   let argument = first === undefined ? null : unwrapExpression(first);
@@ -403,6 +404,14 @@ export default defineRule({
             });
           }
         }
+      },
+      ExportAllDeclaration(node: ESTree.ExportAllDeclaration) {
+        if (node.exportKind === "type" || !isIconLibrary(node.source.value)) return;
+        context.report({
+          node,
+          messageId: "noBarrelIconImport",
+          data: { source: node.source.value },
+        });
       },
     };
   },

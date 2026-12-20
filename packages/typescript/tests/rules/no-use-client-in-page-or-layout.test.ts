@@ -33,6 +33,16 @@ ruleTester().run("no-use-client-in-page-or-layout", rule, {
       code: "'use client';\nexport function Page() { return <div />; }",
     },
     {
+      name: "Server Component not-found.tsx",
+      filename: "src/app/not-found.tsx",
+      code: "export default function NotFound() { return <main />; }",
+    },
+    {
+      name: "Server Component default.tsx",
+      filename: "src/app/@modal/default.tsx",
+      code: "export default function Default() { return null; }",
+    },
+    {
       name: "test file matching app/page.tsx",
       filename: "tests/app/page.tsx",
       code: "'use client';\nexport default function Page() { return <div />; }",
@@ -55,6 +65,18 @@ ruleTester().run("no-use-client-in-page-or-layout", rule, {
       name: "use client in route group page.tsx",
       filename: "app/(dashboard)/scenarios/page.tsx",
       code: "'use client';\nexport default function ScenariosPage() { return <section />; }",
+      errors: [{ messageId: "noUseClientInPageOrLayout" }],
+    },
+    {
+      name: "use client in app not-found.tsx",
+      filename: "src/app/not-found.tsx",
+      code: "'use client';\nexport default function NotFound() { return <main />; }",
+      errors: [{ messageId: "noUseClientInPageOrLayout" }],
+    },
+    {
+      name: "use client in parallel-route default.tsx",
+      filename: "src/app/@modal/default.tsx",
+      code: '"use client";\nexport default function Default() { return null; }',
       errors: [{ messageId: "noUseClientInPageOrLayout" }],
     },
   ],

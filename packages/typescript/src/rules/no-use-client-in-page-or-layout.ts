@@ -7,7 +7,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile, scopedFilename } from "../utils/paths.js";
 
 const NAME = "no-use-client-in-page-or-layout";
-const PAGE_OR_LAYOUT_RE = /(?:^|\/)app\/(?:.*\/)?(?:page|layout)\.[cm]?[jt]sx?$/u;
+const PAGE_OR_LAYOUT_RE = /(?:^|\/)app\/(?:.*\/)?(?:page|layout|not-found|default)\.[cm]?[jt]sx?$/u;
 
 function findUseClientDirective(program: ESTree.Program): ESTree.ExpressionStatement | null {
   for (const statement of program.body) {

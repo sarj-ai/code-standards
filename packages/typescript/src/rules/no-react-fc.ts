@@ -21,7 +21,14 @@ import { findTypeBinding } from "../utils/type-binding.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
 const NAME = "no-react-fc";
-const FC_NAMES: ReadonlySet<string> = new Set(["FC", "FunctionComponent"]);
+const FC_NAMES: ReadonlySet<string> = new Set([
+  "FC",
+  "FunctionComponent",
+  "VFC",
+  "VoidFunctionComponent",
+  "SFC",
+  "StatelessComponent",
+]);
 const REACT_MODULE = "react";
 const GLOBAL_REACT = "React";
 const RECORD_TYPE = "Record";
@@ -684,7 +691,13 @@ export default defineRule({
     return {
       before() {
         const text = context.sourceCode.text;
-        if (!text.includes("FC") && !text.includes("FunctionComponent")) return false;
+        if (
+          !text.includes("FC") &&
+          !text.includes("FunctionComponent") &&
+          !text.includes("StatelessComponent")
+        ) {
+          return false;
+        }
         const file = { filename: context.filename, cwd: context.cwd };
         if (context.filename.endsWith(".d.ts") || isGeneratedFile(file, text)) return false;
         const collected = collectImports(context.sourceCode.ast);

@@ -36,6 +36,9 @@ ruleTester({ lang: "tsx" }).run("no-barrel-icon-import", rule, {
     { name: "ambiguous browser flag is uncertain", code: `"use client";\nconst isBrowser = typeof window !== "undefined";\nexport async function load() { if (!isBrowser) return [];\nreturn Object.entries(await import(${HUGE})); }` },
     { name: "mutable binding", code: client(`let library = await import(${HUGE});\nreturn Object.entries(library);`) },
     { name: "type-only import query", code: `"use client";\nexport type IconLibrary = typeof import(${HUGE});` },
+    { name: "type-only wildcard re-export from icon library", code: "export type * from 'lucide-react';" },
+    { name: "named re-export from icon library", code: "export { Search } from 'lucide-react';" },
+    { name: "wildcard re-export from non-icon library", code: "export * from './local-icons';" },
     { name: "generated client module", code: `// @generated\n${client(`return Object.entries(await import(${HUGE}));`)}` },
   ],
   invalid: [
@@ -375,6 +378,30 @@ ruleTester({ lang: "tsx" }).run("no-barrel-icon-import", rule, {
       code: "import * as Icons from \"lucide-react\";\nexport const Toolbar = () => <Icons /* keep */ .Search />;\n",
       output: null,
       errors: flagged,
+    },
+    {
+      name: "wildcard re-export from lucide-react",
+      code: "export * from 'lucide-react';",
+      output: null,
+      errors: flagged,
+    },
+    {
+      name: "namespace re-export from @hugeicons/core-free-icons",
+      code: "export * as HugeIcons from '@hugeicons/core-free-icons';",
+      output: null,
+      errors: flagged,
+    },
+    {
+      name: "unguarded Object.keys enumeration of dynamic icon import in client module",
+      code: client(`return Object.keys(await import(${HUGE}));`),
+      output: null,
+      errors: enumerated,
+    },
+    {
+      name: "unguarded Object.values enumeration of dynamic icon import in client module",
+      code: client(`return Object.values(await import(${HUGE}));`),
+      output: null,
+      errors: enumerated,
     },
   ],
 });
