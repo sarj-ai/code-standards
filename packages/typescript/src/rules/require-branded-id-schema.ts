@@ -1,22 +1,24 @@
 /** @fileoverview require-branded-id-schema — preserve identifier roles at Zod parse boundaries. */
 
 import { defineRule, type Context, type ESTree, type Node, type SourceCode } from "../types.js";
-import { parentOf } from "../utils/ast.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { getPropertyName } from "../utils/static-string.js";
 import { identifierRole } from "./_nominal-id-roles.js";
+import { zodExtensionShape, zodFactory, zodObjectShape } from "./_zod-schema.js";
 
 const NAME = "require-branded-id-schema";
 const DESCRIPTION = "Brand Zod identifier schemas so validated identifiers retain their domain.";
 const SCHEMA_SUFFIX = "Schema";
-const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
-const NUMBER_FACTORIES: ReadonlySet<string> = new Set(["number", "int", "int32", "uint32", "int64", "uint64"]);
+const NUMBER_FACTORIES: ReadonlySet<string> = new Set([
+  "number", "coerce.number", "int", "int32", "uint32", "int64", "uint64",
+]);
 const STRING_FACTORIES: ReadonlySet<string> = new Set([
-  "string", "uuid", "guid", "uuidv4", "uuidv6", "uuidv7",
+  "string", "coerce.string", "uuid", "guid", "uuidv4", "uuidv6", "uuidv7",
   "nanoid", "cuid", "cuid2", "ulid", "xid", "ksuid",
 ]);
+const WRAPPER_FACTORIES: ReadonlySet<string> = new Set(["nullable", "nullish", "optional"]);
 const SCALAR_METHODS: ReadonlySet<string> = new Set([
   ...STRING_FACTORIES,
   "min", "max", "length", "nonempty", "regex", "includes", "startsWith", "endsWith",
@@ -40,46 +42,39 @@ function schemaRole(name: string): string | undefined {
   return name.endsWith(SCHEMA_SUFFIX) ? identifierRole(name.slice(0, -SCHEMA_SUFFIX.length)) : undefined;
 }
 
-function zodFactory(callee: Node, source: SourceCode): string | null {
-  if (callee.type === "Identifier") return zodImport(callee, source);
-  return callee.type === "MemberExpression" && !callee.optional &&
-    zodImport(callee.object, source) === "z" ? getPropertyName(callee) : null;
-}
-
-function zodImport(node: Node, source: SourceCode): string | null {
-  if (node.type !== "Identifier") return null;
-  const variable = findVariable(source.getScope(node), node.name);
-  const definition = variable?.defs.length === 1 ? variable.defs[0] : undefined;
-  const declaration = definition === undefined ? null : parentOf(definition.node);
-  if (
-    definition?.type !== "ImportBinding" || declaration?.type !== "ImportDeclaration" ||
-    declaration.importKind === "type" ||
-    (declaration.source.value !== "zod" && declaration.source.value !== "zod/v4")
-  ) return null;
-  const specifier = definition.node;
-  if (specifier.type === "ImportNamespaceSpecifier" || specifier.type === "ImportDefaultSpecifier") return "z";
-  return specifier.type === "ImportSpecifier" && specifier.importKind !== "type"
-    ? importSpecifierName(specifier)
-    : null;
-}
-
 function scalarSchema(input: Node, source: SourceCode): ScalarSchema | undefined {
-  let node = input;
+  let node = unwrapExpression(input);
   let branded = false;
   while (node.type === "CallExpression" && !node.optional) {
-    const callee = node.callee;
+    const callee = unwrapExpression(node.callee);
     const factory = zodFactory(callee, source);
-    if (factory !== null && (NUMBER_FACTORIES.has(factory) || STRING_FACTORIES.has(factory))) {
-      if (branded) return "branded";
-      return NUMBER_FACTORIES.has(factory) ? "number" : "string";
+    if (factory !== null) {
+      const scalar = classifyScalarFactory(factory, branded);
+      if (scalar !== undefined) return scalar;
+      const unwrapped = unwrapWrapperArgument(node, factory);
+      if (unwrapped === undefined) return undefined;
+      node = unwrapped;
+      continue;
     }
     if (callee.type !== "MemberExpression" || callee.optional) return undefined;
     const method = getPropertyName(callee);
     if (method === "brand") branded = true;
     else if (method === null || !SCALAR_METHODS.has(method)) return undefined;
-    node = callee.object;
+    node = unwrapExpression(callee.object);
   }
   return undefined;
+}
+
+function classifyScalarFactory(factory: string, branded: boolean): ScalarSchema | undefined {
+  if (NUMBER_FACTORIES.has(factory)) return branded ? "branded" : "number";
+  if (STRING_FACTORIES.has(factory)) return branded ? "branded" : "string";
+  return undefined;
+}
+
+function unwrapWrapperArgument(call: ESTree.CallExpression, factory: string): Node | undefined {
+  if (!WRAPPER_FACTORIES.has(factory)) return undefined;
+  const [inner] = call.arguments;
+  return inner === undefined || inner.type === "SpreadElement" ? undefined : unwrapExpression(inner);
 }
 
 function moduleConst(node: ESTree.VariableDeclarator): boolean {
@@ -177,9 +172,8 @@ export default defineRule({
         checkAlias(node, context);
       },
       CallExpression(node: ESTree.CallExpression) {
-        if (node.optional || node.arguments[0]?.type !== "ObjectExpression") return;
-        const factory = zodFactory(node.callee, context.sourceCode);
-        if (factory !== null && OBJECT_FACTORIES.has(factory)) checkShape(node.arguments[0], context);
+        const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
+        if (shape !== null) checkShape(shape, context);
       },
     };
   },

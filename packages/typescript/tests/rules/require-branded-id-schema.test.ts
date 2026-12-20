@@ -28,6 +28,8 @@ ruleTester().run("require-branded-id-schema", rule, {
     { code: "type RequestId = string; type Id = string; type TargetId = 'primary' | 'secondary'; type UserId = z.output<typeof UserIdSchema>;" },
     { filename: "src/generated/client.ts", code: zod("const AccountIdSchema = z.uuid();") },
     { filename: "src/ids.ts", code: "// @generated\nexport type AccountId = string;" },
+    { code: zod("z.strictObject({ accountId: z.optional(z.uuid().brand<'AccountId'>()), teamId: z.nullable(z.uuid()).brand<'TeamId'>() });") },
+    { code: zod("const Base = z.object({ name: z.string() }); Base.extend({ accountId: z.uuid().brand<'AccountId'>() });") },
   ],
   invalid: [
     {
@@ -87,6 +89,16 @@ ruleTester().run("require-branded-id-schema", rule, {
       name: "reports mixed branding between a branded ID and raw Zod v4 z.int()",
       code: zod("z.object({ merchantId: z.int().brand<'MerchantId'>(), accountId: z.int() });"),
       errors: [mixedBrandedIds],
+    },
+    {
+      name: "reports standalone wrapped and coerced ID schemas",
+      code: zod("const MerchantIdSchema = z.optional(z.coerce.string()); const TeamIdSchema = z.nullable(z.coerce.number());"),
+      errors: [unbrandedIdSchema, unbrandedIdSchema],
+    },
+    {
+      name: "reports interchangeable and mixed IDs in extend and safeExtend shapes",
+      code: zod("const Base = z.strictObject({ name: z.string() }); Base.extend({ accountId: z.optional(z.uuid()), teamId: z.nullish(z.string()) }); Base.safeExtend({ taskId: TaskIdSchema, videoId: z.nullable(z.uuid()) });"),
+      errors: [interchangeableIdSchemas, mixedBrandedIds],
     },
   ],
 });

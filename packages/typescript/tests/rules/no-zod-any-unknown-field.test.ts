@@ -11,6 +11,7 @@ ruleTester().run("no-zod-any-unknown-field", rule, {
           id: z.uuid(),
           metadata: z.record(z.string(), z.unknown()),
           parsed: z.unknown().transform((v) => String(v)),
+          wrappedParsed: z.optional(z.unknown()).transform((v) => String(v)),
         });
       `,
     },
@@ -92,6 +93,18 @@ ruleTester().run("no-zod-any-unknown-field", rule, {
         export const SafeExtendedEventSchema = Base.safeExtend({ meta: z.unknown().optional() });
       `,
       errors: [{ messageId: "noZodAnyField" }, { messageId: "noZodUnknownField" }],
+    },
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod/v4";
+        export const WrappedEventSchema = z.strictObject({
+          payload: z.optional(z.any()),
+          meta: z.nullish(z.unknown()),
+          items: z.optional(z.array(z.nullable(z.any()))),
+        });
+      `,
+      errors: [{ messageId: "noZodAnyField" }, { messageId: "noZodUnknownField" }, { messageId: "noZodAnyField" }],
     },
   ],
 });

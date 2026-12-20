@@ -25,6 +25,7 @@ ruleTester().run("no-zod-empty-string-default", rule, {
     { name: "explicit empty literal union", code: "import { z } from 'zod'; const S = z.union([z.literal(''), z.uuid()]).optional().default('');" },
     { name: "non-format factory", code: "import { z } from 'zod'; const S = z.enum(['', 'a']).default('');" },
     { name: "type-only zod import", code: "import type { z } from 'zod'; const S = z.email().default('');" },
+    { name: "wrapped empty default consumed by transform", code: "import { z } from 'zod/v4'; const S = z.optional(z.string()).default('').transform((v) => v || null);" },
   ],
   invalid: [
     {
@@ -89,6 +90,16 @@ ruleTester().run("no-zod-empty-string-default", rule, {
         { messageId: "noZodEmptyFormatDefault", data: { factory: "ulid" } },
         { messageId: "noZodEmptyFormatDefault", data: { factory: "hostname" } },
         { messageId: "noZodEmptyFormatDefault", data: { factory: "e164" } },
+      ],
+    },
+    {
+      name: "standalone wrapped strings and uuidv4/uuidv7/mac formats with empty default",
+      code: "import { z } from 'zod/v4'; const S = z.object({ note: z.optional(z.string()).default(''), email: z.nullable(z.email()).prefault(''), id: z.uuidv7().default(''), mac: z.mac().default('') });",
+      errors: [
+        { messageId: "noZodEmptyStringDefault" },
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "email" } },
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "uuidv7" } },
+        { messageId: "noZodEmptyFormatDefault", data: { factory: "mac" } },
       ],
     },
   ],

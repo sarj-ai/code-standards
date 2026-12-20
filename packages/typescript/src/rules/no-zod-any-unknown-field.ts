@@ -6,7 +6,10 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
-import { ZOD_FIELD_WRAPPERS, zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import {
+  ZOD_FIELD_WRAPPERS, unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape,
+  zodSchemaChain,
+} from "./_zod-schema.js";
 
 const NAME = "no-zod-any-unknown-field";
 const CHECKED_OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
@@ -84,7 +87,7 @@ function hasCatchallModifier(objectCall: ESTree.CallExpression): boolean {
 }
 
 function classifyWeakFieldSchema(expression: ESTree.Expression, source: Readonly<SourceCode>): "any" | "unknown" | null {
-  const chain = zodSchemaChain(expression, source);
+  const chain = zodSchemaChain(unwrapZodFieldWrappers(expression, source), source);
   if (chain === null) return null;
   if (chain.factory === "any") return "any";
   if (chain.factory === "unknown") {
@@ -107,5 +110,5 @@ function classifyWeakFieldSchema(expression: ESTree.Expression, source: Readonly
 
 function isZodAnyArg(argument: ESTree.CallExpression["arguments"][number] | undefined, source: Readonly<SourceCode>): boolean {
   if (argument === undefined || argument.type === "SpreadElement") return false;
-  return zodSchemaChain(argument, source)?.factory === "any";
+  return zodSchemaChain(unwrapZodFieldWrappers(argument, source), source)?.factory === "any";
 }
