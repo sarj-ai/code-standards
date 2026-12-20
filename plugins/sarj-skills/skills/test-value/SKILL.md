@@ -24,6 +24,22 @@ coverage or redundancy question; omit `--base` for a suite-wide question.
 Executable Oxlint config needs `--trust-repository-code`. Treat the observer as
 advisory evidence, not an extra completion gate.
 
+For Python, run `pytest --cov=PACKAGE --cov-branch --cov-context=test`.
+Set `COVERAGE_CORE=ctrace` if sysmon lacks dynamic contexts.
+From that revision and working directory, run `code-standards --root REPO
+observe --test-value --pytest-coverage .coverage --coverage-source PATH
+--pytest-root PYTEST_ROOT TESTS`. Supply repository-relative paths. Use the
+collected node path root, usually pytest's `rootdir`. Check with
+`pytest --collect-only -q` and identical arguments. Use one node namespace per artifact.
+The advisory compares phase-tagged arcs in one source for tests with the same
+file and parameter ID and positive `run` arcs. The `run` phase can include
+`unittest` setup. Coverage recorded only in `setup` or `teardown` keeps the
+static report. For alternate loaders, use
+`--coverage-source-text` with the exact compiled text in UTF-8. Keep the
+recorded file in `--coverage-source`. Leave the static context unset. Use Python
+identifiers including dotted doctest names, one `.py::` separator and one phase
+pipe per label. Select doctest modules by path. Selected scopes need attributed execution.
+
 Delete/merge only when retained cases reject the same wrong outcomes with
 compatible inputs, actions, fixtures, marks, runtime, order and effects.
 Preserve ordered scenarios and smoke/compatibility/representation contracts.
