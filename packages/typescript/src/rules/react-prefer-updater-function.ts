@@ -6,34 +6,16 @@
  * in the declaring function run during render, where the state is the render in progress, so they are skipped.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type Node, type TsVariable } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
-import { enclosingFunction, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { importsReactValue } from "../utils/react-prop-bindings.js";
+import { stateForSetter } from "../utils/state-for-setter.js";
+import { enclosingFunction, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable } from "../utils/static-string.js";
 
 const NAME = "react-prefer-updater-function";
-
-interface StateBinding {
-  readonly state: TsVariable;
-  readonly owner: ESTree.Function | ESTree.ArrowFunctionExpression | null;
-}
-
-function stateForSetter(source: SourceCode, setter: TsVariable): StateBinding | null {
-  const declarator = setter.defs[0]?.node;
-  if (setter.defs.length !== 1 || declarator?.type !== "VariableDeclarator" ||
-    declarator.id.type !== "ArrayPattern" || declarator.init === null) return null;
-  const [value, update] = declarator.id.elements;
-  const call = unwrapExpression(declarator.init);
-  if (value?.type !== "Identifier" || update?.type !== "Identifier" || !setter.identifiers.includes(update) ||
-    call.type !== "CallExpression" || !reactHook(source, call.callee, "useState") ||
-    !stableValueBinding(setter)) return null;
-  const state = (source.getDeclaredVariables(declarator) as TsVariable[])
-    .find((variable) => variable.identifiers.includes(value));
-  return state !== undefined && stableValueBinding(state) ? { state, owner: enclosingFunction(declarator) } : null;
-}
 
 function readsStateEagerly(state: TsVariable, argument: Node): boolean {
   return state.references.some((reference) =>

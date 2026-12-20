@@ -112,6 +112,7 @@ import { NO_OPEN_RECORD_FIXED_KEY_READ_DOCUMENTATION } from "./no-open-record-fi
 import { NO_OPEN_RECORD_IN_DOMAIN_MODEL_DOCUMENTATION } from "./no-open-record-in-domain-model.js";
 import { NO_OPEN_STATUS_COMPARISON_DOCUMENTATION } from "./no-open-status-comparison.js";
 import { NO_OUTLINE_NONE_WITHOUT_FOCUS_VISIBLE_DOCUMENTATION } from "./no-outline-none-without-focus-visible.js";
+import { NO_OVERLAPPING_STATE_RESET_TIMER_DOCUMENTATION } from "./no-overlapping-state-reset-timer.js";
 import { NO_OXLINT_DIRECTIVE_DOCUMENTATION } from "./no-oxlint-directive.js";
 import { NO_PARTIAL_TYPE_PREDICATE_DOCUMENTATION } from "./no-partial-type-predicate.js";
 import { NO_PASS_THROUGH_WRAPPER_COMPONENT_DOCUMENTATION } from "./no-pass-through-wrapper-component.js";
@@ -418,6 +419,7 @@ export const RULE_DOCUMENTATION = {
   "no-open-record-in-domain-model": NO_OPEN_RECORD_IN_DOMAIN_MODEL_DOCUMENTATION,
   "no-open-status-comparison": NO_OPEN_STATUS_COMPARISON_DOCUMENTATION,
   "no-outline-none-without-focus-visible": NO_OUTLINE_NONE_WITHOUT_FOCUS_VISIBLE_DOCUMENTATION,
+  "no-overlapping-state-reset-timer": NO_OVERLAPPING_STATE_RESET_TIMER_DOCUMENTATION,
   "no-oxlint-directive": NO_OXLINT_DIRECTIVE_DOCUMENTATION,
   "no-partial-type-predicate": NO_PARTIAL_TYPE_PREDICATE_DOCUMENTATION,
   "no-pass-through-wrapper-component": NO_PASS_THROUGH_WRAPPER_COMPONENT_DOCUMENTATION,

@@ -630,6 +630,7 @@
       "no-open-record-in-domain-model",
       "no-open-status-comparison",
       "no-outline-none-without-focus-visible",
+      "no-overlapping-state-reset-timer",
       "no-oxlint-directive",
       "no-partial-type-predicate",
       "no-pass-through-wrapper-component",

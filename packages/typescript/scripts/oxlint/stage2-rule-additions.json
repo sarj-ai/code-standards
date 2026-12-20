@@ -1030,6 +1030,9 @@
     "@sarj/no-static-heavy-client-import": {
       "level": "error"
     },
+    "@sarj/no-overlapping-state-reset-timer": {
+      "level": "warn"
+    },
     "@sarj/no-router-refresh-after-revalidating-action": {
       "level": "warn"
     },

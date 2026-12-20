@@ -1050,6 +1050,7 @@ const RULES = {
   "@sarj/no-nullable-dependency-fallback": "error",
   "@sarj/no-numeric-search-param-coercion": "warn",
   "@sarj/no-offset-pagination": "error",
+  "@sarj/no-overlapping-state-reset-timer": "warn",
   "@sarj/no-open-record-fixed-key-read": "error",
   "@sarj/no-open-record-in-domain-model": "error",
   "@sarj/no-open-status-comparison": "error",
