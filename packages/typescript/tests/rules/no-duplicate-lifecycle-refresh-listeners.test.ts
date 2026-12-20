@@ -24,6 +24,7 @@ new RuleTester({ eslintCompat: true, languageOptions: { parserOptions: { lang: "
     { name: "allows block-shadowed callback bindings", code: `{ const refresh = onFocus; window.addEventListener("focus", refresh); } { const refresh = onVisibility; document.addEventListener("visibilitychange", refresh); }` },
     { name: "allows listeners on a shadowed window", code: `import { useRouter } from "next/navigation"; const router = useRouter(); const refresh = () => router.refresh(); function run(window) { window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", refresh); }` },
     { name: "allows listeners on a shadowed document", code: `import { useRouter } from "next/navigation"; const router = useRouter(); const refresh = () => router.refresh(); function run(document) { window.addEventListener("focus", refresh); document.addEventListener("visibilitychange", refresh); }` },
+    { name: "allows listeners on a shadowed globalThis", code: `import { useRouter } from "next/navigation"; const router = useRouter(); const refresh = () => router.refresh(); function run(globalThis) { globalThis.addEventListener("focus", refresh); globalThis.document.addEventListener("visibilitychange", refresh); }` },
     { name: "ignores removeEventListener cleanup", code: `window.addEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh);` },
     { name: "documented example duplicate-lifecycle-signals-dynamic-member", filename: "src/refresh.ts", code: "import { useRouter } from \"next/navigation\"; const router = useRouter(); const refresh = () => router[auditDynamicMember](); window[auditDynamicMember](\"focus\", refresh); document[auditDynamicMember](\"visibilitychange\", refresh);" },
   ],
@@ -62,6 +63,16 @@ new RuleTester({ eslintCompat: true, languageOptions: { parserOptions: { lang: "
     {
       name: "reports namespace-imported useRouter registered on both listeners",
       code: `import * as Nav from "next/navigation"; const router = Nav.useRouter(); const onActive = () => router.refresh(); window.addEventListener("focus", onActive); document.addEventListener("visibilitychange", onActive);`,
+      errors: [{ messageId: "duplicateLifecycleRefresh" }],
+    },
+    {
+      name: "reports globalThis focus and window.document visibilitychange listeners",
+      code: `import { useRouter } from "next/navigation"; const router = useRouter(); const onActive = () => router.refresh(); globalThis.addEventListener("focus", onActive); window.document.addEventListener("visibilitychange", onActive);`,
+      errors: [{ messageId: "duplicateLifecycleRefresh" }],
+    },
+    {
+      name: "reports self focus and globalThis.document visibilitychange listeners",
+      code: `import { useRouter } from "next/navigation"; const router = useRouter(); const onActive = () => router.refresh(); self.addEventListener("focus", onActive); globalThis.document.addEventListener("visibilitychange", onActive);`,
       errors: [{ messageId: "duplicateLifecycleRefresh" }],
     },
   ],

@@ -22,7 +22,13 @@ type Registrations = Partial<Record<LifecycleEvent, ESTree.CallExpression>>;
 
 const NAME = "no-duplicate-lifecycle-refresh-listeners";
 const ROUTER_MODULE = "next/navigation";
-const RECEIVER_EVENTS: ReadonlyMap<string, LifecycleEvent> = new Map([["window", "focus"], ["document", "visibilitychange"]]);
+const GLOBAL_FOCUS_RECEIVERS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
+const RECEIVER_EVENTS: ReadonlyMap<string, LifecycleEvent> = new Map([
+  ["window", "focus"],
+  ["globalThis", "focus"],
+  ["self", "focus"],
+  ["document", "visibilitychange"],
+]);
 
 /** Whether the original's ImportDeclaration visitor could record any router hook. */
 function importsRouterHook(body: readonly Node[]): boolean {
@@ -46,15 +52,28 @@ interface LifecycleListener {
   readonly event: LifecycleEvent;
 }
 
-/** `window`'s focus or `document`'s visibilitychange listener call with an identifier callback. */
+/** `window`/`globalThis`/`self` focus or `document` visibilitychange listener call with an identifier callback. */
 function lifecycleListener(node: ESTree.CallExpression, member: ESTree.MemberExpression): LifecycleListener | null {
-  const receiver = unwrapExpression(member.object);
+  const target = globalLifecycleTarget(unwrapExpression(member.object));
   const [eventArgument, callbackArgument] = node.arguments;
-  if (receiver.type !== "Identifier" || eventArgument === undefined || callbackArgument === undefined) return null;
-  const event = RECEIVER_EVENTS.get(receiver.name);
+  if (target === null || eventArgument === undefined || callbackArgument === undefined) return null;
   const callback = unwrapExpression(callbackArgument);
-  if (event === undefined || callback.type !== "Identifier" || staticString(eventArgument) !== event) return null;
-  return { receiver, callback, event };
+  if (callback.type !== "Identifier" || staticString(eventArgument) !== target.event) return null;
+  return { receiver: target.root, callback, event: target.event };
+}
+
+/** Resolve `window`/`globalThis`/`self`, `document`, or `globalThis.document` / `window.document` to its root global and lifecycle event. */
+function globalLifecycleTarget(receiver: Node): { readonly root: Identifier; readonly event: LifecycleEvent } | null {
+  if (receiver.type === "Identifier") {
+    const event = RECEIVER_EVENTS.get(receiver.name);
+    return event === undefined ? null : { root: receiver, event };
+  }
+  if (receiver.type !== "MemberExpression") return null;
+  const property = getPropertyName(receiver);
+  const root = unwrapExpression(receiver.object);
+  if (property === null || root.type !== "Identifier" || !GLOBAL_FOCUS_RECEIVERS.has(root.name)) return null;
+  const event = RECEIVER_EVENTS.get(property);
+  return event === undefined ? null : { root, event };
 }
 
 function isReassigned(variable: TsVariable): boolean {
