@@ -95,6 +95,12 @@ ruleTester().run("no-raw-history-search-manipulation", rule, {
       code: "export function go(nextUrl: string) { globalThis.history.pushState({}, '', nextUrl); }",
       errors: [{ messageId: "noRawHistoryManipulation" }],
     },
+    {
+      name: "computed string history['replaceState'] with URL",
+      filename: TANSTACK,
+      code: "export function clearFilters() { window.history['replaceState'](null, '', '/quality'); }",
+      errors: [{ messageId: "noRawHistoryManipulation" }],
+    },
   ],
 });
 

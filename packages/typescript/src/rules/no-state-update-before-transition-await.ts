@@ -104,7 +104,11 @@ function stateSetterCall(source: SourceCode, statement: ESTree.Statement): Sette
   const call = unwrapExpression(statement.expression);
   if (call.type !== "CallExpression" || call.optional || call.callee.type !== "Identifier") return null;
   const variable = findVariable(source.getScope(call.callee), call.callee.name);
-  return variable !== null && hookTupleElement(source, variable, "useState", 1) ? (call as SetterCall) : null;
+  if (variable === null) return null;
+  const isSetter =
+    hookTupleElement(source, variable, "useState", 1) ||
+    hookTupleElement(source, variable, "useReducer", 1);
+  return isSetter ? (call as SetterCall) : null;
 }
 
 function containsAwait(node: Node): boolean {
