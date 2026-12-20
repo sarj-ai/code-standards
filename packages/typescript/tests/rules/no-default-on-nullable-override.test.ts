@@ -45,6 +45,9 @@ ruleTester().run("no-default-on-nullable-override", rule, {
     { name: "nested overrides object", code: `${IMPORT}const S = z.object({ overrides: z.object({ timeout: z.number().nullable().default(3) }) });`, errors: flagged },
     { name: "override schema name", code: `${IMPORT}const TimeoutOverrideSchema = z.object({ timeout: z.number().nullable().default(3) });`, errors: flagged },
     { name: "custom name", options: [{ overrideNames: "^custom$" }], code: `${IMPORT}const S = z.object({ custom: z.string().nullable().default('a') });`, errors: flagged },
+    { name: "nullable then prefault", code: `${IMPORT}const S = z.object({ timeoutOverride: z.number().nullable().prefault(3) });`, errors: flagged },
+    { name: "standalone z.prefault on nullable override", code: `${IMPORT}const S = z.object({ timeoutOverride: z.prefault(z.number().nullable(), 3) });`, errors: flagged },
+    { name: "xor with null then default", code: `${IMPORT}const S = z.object({ timeoutOverride: z.xor([z.number(), z.null()]).default(3) });`, errors: flagged },
   ],
 });
 

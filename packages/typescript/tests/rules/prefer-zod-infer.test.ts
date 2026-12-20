@@ -364,5 +364,30 @@ RULE_TESTER.run("prefer-zod-infer", rule, {
              type DeviceEvent = z.infer<typeof DeviceEventSchema>;`,
       errors: [{ messageId: "handWrittenTwin" }],
     },
+    {
+      name: "reports a twin when .nonoptional() removes an inner .optional()",
+      code: `${IMPORT}const ConfigSchema = z.object({ mode: z.enum(["fast", "safe"]).optional().nonoptional() });
+             interface Config { mode: "fast" | "safe" }`,
+      output: `${IMPORT}const ConfigSchema = z.object({ mode: z.enum(["fast", "safe"]).optional().nonoptional() });
+             type Config = z.infer<typeof ConfigSchema>;`,
+      errors: [{ messageId: "handWrittenTwin" }],
+    },
+    {
+      name: "recognizes z.output<typeof Schema> for repeated enum unions",
+      code: `${IMPORT}export const ZOpenAIServiceTier = z.enum(["default", "flex"]);
+             export type OpenAIServiceTier = z.output<typeof ZOpenAIServiceTier>;
+             export interface Request { service_tier: "default" | "flex"; }
+             export interface Response { service_tier: "default" | "flex"; }`,
+      errors: [
+        {
+          messageId: "repeatedEnumUnion",
+          data: {
+            propertyName: "service_tier",
+            schemaName: "ZOpenAIServiceTier",
+            typeName: "OpenAIServiceTier",
+          },
+        },
+      ],
+    },
   ],
 });

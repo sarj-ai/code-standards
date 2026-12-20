@@ -12,9 +12,11 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
+import { zodFactory } from "./_zod-schema.js";
 
 const NAME = "no-default-on-nullable-override";
 const DEFAULT_OVERRIDE_NAMES = "override|inherit";
+const DEFAULT_METHODS: ReadonlySet<string> = new Set(["default", "prefault"]);
 
 type Options = readonly [{ overrideNames?: string }];
 
@@ -46,13 +48,13 @@ function callAcceptsNull(method: string | null, args: ESTree.CallExpression["arg
   if (method === "nullable" || method === "nullish") return true;
   if (method === "or" || method === "pipe") return first !== undefined && first.type !== "SpreadElement" && (isNullSchema(first) || acceptsNull(first, depth + 1));
   if (method === "preprocess") return second !== undefined && second.type !== "SpreadElement" && acceptsNull(second, depth + 1);
-  if (method !== "union" || first?.type !== "ArrayExpression") return false;
+  if ((method !== "union" && method !== "xor") || first?.type !== "ArrayExpression") return false;
   return first.elements.some((element) => element !== null && element.type !== "SpreadElement" && (isNullSchema(element) || acceptsNull(element, depth + 1)));
 }
 
 /**
  * Whether the schema expression accepts null: a `.nullable()` or `.nullish()` link, an `.or(z.null())`,
- * a `z.union` with `z.null()`, or a `z.preprocess` or `.pipe` wrapper around one. Element schemas of
+ * a `z.union`/`z.xor` with `z.null()`, or a `z.preprocess` or `.pipe` wrapper around one. Element schemas of
  * arrays and objects do not count.
  */
 function acceptsNull(input: Node, depth = 0): boolean {
@@ -60,6 +62,9 @@ function acceptsNull(input: Node, depth = 0): boolean {
   let node = unwrapExpression(input);
   while (node.type === "CallExpression") {
     const callee = unwrapExpression(node.callee);
+    if (callee.type === "Identifier") {
+      return callAcceptsNull(callee.name, node.arguments, depth);
+    }
     if (callee.type !== "MemberExpression") return false;
     const method = getPropertyName(callee);
     if (callAcceptsNull(method, node.arguments, depth)) return true;
@@ -144,8 +149,21 @@ export default defineRule({
         return importsZod && !(isTestFile(file) || isGeneratedFile(file, source.text));
       },
       CallExpression(node: ESTree.CallExpression) {
+        const standalone = zodFactory(node.callee, context.sourceCode);
+        if (standalone !== null && DEFAULT_METHODS.has(standalone)) {
+          const [schemaArg] = node.arguments;
+          if (
+            schemaArg === undefined ||
+            schemaArg.type === "SpreadElement" ||
+            !(acceptsNull(schemaArg) || outerMethods(node).some((method) => method === "nullable" || method === "nullish"))
+          ) return;
+          const [name, ...enclosing] = ownerNames(outerCall(node));
+          if (name === undefined || FLAG_NAME.test(name) || ![name, ...enclosing].some((owner) => overrideNames.test(owner))) return;
+          context.report({ node: node.callee, messageId: "noDefaultOnOverride", data: { name } });
+          return;
+        }
         const callee = unwrapExpression(node.callee);
-        if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "default" ||
+        if (callee.type !== "MemberExpression" || !DEFAULT_METHODS.has(getPropertyName(callee) ?? "") ||
           !(acceptsNull(callee.object) || outerMethods(node).some((method) => method === "nullable" || method === "nullish"))) return;
         const [name, ...enclosing] = ownerNames(outerCall(node));
         if (name === undefined || FLAG_NAME.test(name) || ![name, ...enclosing].some((owner) => overrideNames.test(owner))) return;

@@ -16,6 +16,7 @@ import { isZodModule } from "../utils/zod.js";
 import { privateLegacyArrayDefaultFix } from "./_private-legacy-array-default-fix.js";
 
 const NAME = "no-redundant-optional-array-default";
+const DEFAULT_METHODS: ReadonlySet<string> = new Set(["default", "prefault"]);
 
 type Identifier = Extract<Node, { type: "Identifier" }>;
 
@@ -64,6 +65,7 @@ export default defineRule({
     let sourceCode: SourceCode;
     let namespaces = new Set<string>();
     let arrayConstructors = new Set<string>();
+    let optionalConstructors = new Set<string>();
     let importBindings = new Map<string, Identifier>();
 
     function resolvesToTrackedImport(node: Identifier): boolean {
@@ -105,6 +107,7 @@ export default defineRule({
         }
         namespaces = new Set<string>();
         arrayConstructors = new Set<string>();
+        optionalConstructors = new Set<string>();
         importBindings = new Map<string, Identifier>();
       },
       ImportDeclaration(node: ESTree.ImportDeclaration): void {
@@ -118,27 +121,29 @@ export default defineRule({
             importBindings.set(specifier.local.name, specifier.local);
             continue;
           }
-          const imported = importSpecifierName(specifier);
-          if (imported === "z") namespaces.add(specifier.local.name);
-          else if (imported === "array") arrayConstructors.add(specifier.local.name);
+          switch (importSpecifierName(specifier)) {
+            case "z":
+              namespaces.add(specifier.local.name);
+              break;
+            case "array":
+              arrayConstructors.add(specifier.local.name);
+              break;
+            case "optional":
+              optionalConstructors.add(specifier.local.name);
+              break;
+            default:
+              break;
+          }
           importBindings.set(specifier.local.name, specifier.local);
         }
       },
       CallExpression(node: ESTree.CallExpression): void {
         const defaultCallee = unwrapExpression(node.callee);
-        if (defaultCallee.type !== "MemberExpression" || getPropertyName(defaultCallee) !== "default" || !hasArrayFallback(node)) return;
+        if (defaultCallee.type !== "MemberExpression" || !DEFAULT_METHODS.has(getPropertyName(defaultCallee) ?? "") || !hasArrayFallback(node)) return;
         const optionalCall = unwrapExpression(defaultCallee.object);
-        if (optionalCall.type !== "CallExpression") return;
-        const optionalCallee = unwrapExpression(optionalCall.callee);
-        if (
-          optionalCallee.type !== "MemberExpression" ||
-          getPropertyName(optionalCallee) !== "optional" ||
-          optionalCall.arguments.length !== 0 ||
-          !isArraySchemaExpression(unwrapExpression(optionalCallee.object)) ||
-          sourceCode.getCommentsInside(optionalCall).length > 0
-        ) {
-          return;
-        }
+        if (optionalCall.type !== "CallExpression" || sourceCode.getCommentsInside(optionalCall).length > 0) return;
+        const innerArray = optionalInnerSchema(optionalCall);
+        if (innerArray === null || !isArraySchemaExpression(innerArray)) return;
         const fix = privateLegacyArrayDefaultFix(sourceCode, node, context.filename);
         context.report({
           node: optionalCall,
@@ -147,5 +152,22 @@ export default defineRule({
         });
       },
     };
+
+    function optionalInnerSchema(call: ESTree.CallExpression): Node | null {
+      const callee = unwrapExpression(call.callee);
+      if (callee.type === "MemberExpression" && getPropertyName(callee) === "optional") {
+        const receiver = unwrapExpression(callee.object);
+        if (call.arguments.length === 0) return receiver;
+        const [first] = call.arguments;
+        return call.arguments.length === 1 && isTrackedNamespace(receiver) && first !== undefined && first.type !== "SpreadElement"
+          ? unwrapExpression(first)
+          : null;
+      }
+      if (callee.type !== "Identifier" || !optionalConstructors.has(callee.name) || !resolvesToTrackedImport(callee) || call.arguments.length !== 1) {
+        return null;
+      }
+      const [first] = call.arguments;
+      return first !== undefined && first.type !== "SpreadElement" ? unwrapExpression(first) : null;
+    }
   },
 });
