@@ -111,6 +111,8 @@ def _argument_defaults(function: ast.FunctionDef | ast.AsyncFunctionDef) -> dict
 
 
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
+_BUILTIN_SOURCES = frozenset({"builtins"})
+_PYDANTIC_TYPE_SOURCES = frozenset({"pydantic", "pydantic.types"})
 _PYDANTIC_VALIDATOR_SOURCES = frozenset({"pydantic", "pydantic.functional_validators"})
 _PYDANTIC_VALIDATORS = ("AfterValidator", "BeforeValidator", "PlainValidator", "WrapValidator")
 
@@ -123,6 +125,8 @@ def _module_aliases(tree: ast.Module) -> dict[str, ast.expr]:
             case ast.TypeAlias(name=ast.Name(id=name), value=value, type_params=[]):
                 pass
             case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                pass
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
                 pass
             case _:
                 continue
@@ -189,6 +193,10 @@ def _bare_integer(
     match AnnotationSemantics.parse(annotation) or annotation:
         case ast.Name(id="int"):
             return context.module_imports.builtin_is_unshadowed("int")
+        case (ast.Name() | ast.Attribute()) as target if context.module_imports.resolves(
+            target, sources=_BUILTIN_SOURCES, symbol="int"
+        ) or context.module_imports.resolves(target, sources=_PYDANTIC_TYPE_SOURCES, symbol="StrictInt"):
+            return True
         case ast.Name(id=name) if name in aliases and name not in seen:
             return _bare_integer(aliases[name], context, aliases, seen=seen | {name})
         case ast.BinOp(left=left, op=ast.BitOr(), right=right):

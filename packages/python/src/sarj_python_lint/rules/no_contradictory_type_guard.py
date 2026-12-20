@@ -173,7 +173,9 @@ class NoContradictoryTypeGuard(Rule):
                     severity=Severity.ERROR,
                 )
             )
-        if findings and guard_symbols_ambiguous(context, _BUILTINS):
+        if findings and guard_symbols_ambiguous(
+            context, _BUILTINS, typing_symbols=frozenset({"TypeGuard", "TypeIs", "Union", "Optional"})
+        ):
             return []
         return findings
 
@@ -291,11 +293,23 @@ def _input_witnesses(annotation: ast.expr | None, imports: ImportIndex) -> froze
         if visited > _MAX_INPUT_NODES:
             return None
         match member:
-            case ast.Constant() if member.value is None:
+            case ast.Constant(value=None):
                 witnesses.add("none")
                 continue
-            case ast.BinOp() if isinstance(member.op, ast.BitOr):
-                pending.extend((member.left, member.right))
+            case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+                pending.extend((left, right))
+                continue
+            case ast.Subscript(value=value, slice=slice_node) if imports.resolves(
+                value, sources=TYPING_SOURCES, symbol="Optional"
+            ):
+                witnesses.add("none")
+                pending.append(slice_node)
+                continue
+            case ast.Subscript(value=value, slice=slice_node) if imports.resolves(
+                value, sources=TYPING_SOURCES, symbol="Union"
+            ):
+                members = slice_node.elts if isinstance(slice_node, ast.Tuple) else [slice_node]
+                pending.extend(reversed(members))
                 continue
             case _:
                 pass

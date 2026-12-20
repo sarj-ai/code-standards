@@ -66,6 +66,7 @@ _PYDANTIC_VALIDATOR_SOURCES = frozenset(
     }
 )
 _ANNOTATED_TYPES_SOURCES = frozenset({"annotated_types"})
+_BUILTIN_SOURCES = frozenset({"builtins"})
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
 _ORDINAL_NAME_TOKENS = frozenset({"attempt", "dial", "index", "number", "ordinal", "position", "rank", "sequence"})
 
@@ -226,6 +227,7 @@ def _annotation_aliases(tree: ast.Module) -> dict[str, ast.expr]:
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=value)
                 | ast.TypeAlias(name=ast.Name(id=name), value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
             ):
                 candidates.setdefault(name, []).append(value)
             case _:
@@ -257,10 +259,14 @@ def _module_binding_counts(tree: ast.Module) -> Counter[str]:
 def _literal_value(node: ast.expr | None) -> PythonLiteral:
     if isinstance(node, ast.Constant):
         return node.value
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub) and isinstance(node.operand, ast.Constant):
-        numeric = _numeric_value(node.operand.value)
-        if numeric is not None:
-            return -numeric
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, (ast.USub, ast.UAdd))
+        and isinstance(node.operand, ast.Constant)
+    ):
+        numeric = node.operand.value
+        if isinstance(numeric, (int, float)) and not isinstance(numeric, bool):
+            return -numeric if isinstance(node.op, ast.USub) else numeric
     return None
 
 
@@ -353,7 +359,11 @@ def _annotation_bound_status(
 ) -> bool | None:
     if isinstance(annotation, ast.Name) and annotation.id in aliases and annotation.id not in resolving:
         return _annotation_bound_status(aliases[annotation.id], minimum, imports, aliases, resolving | {annotation.id})
-    if isinstance(annotation, ast.Name) and annotation.id == "int" and imports.builtin_is_unshadowed("int"):
+    if (
+        (isinstance(annotation, ast.Name) and annotation.id == "int" and imports.builtin_is_unshadowed("int"))
+        or imports.resolves(annotation, sources=_BUILTIN_SOURCES, symbol="int")
+        or imports.resolves(annotation, sources=_PYDANTIC_SOURCES, symbol="StrictInt")
+    ):
         return False
     if imports.resolves(annotation, sources=_PYDANTIC_SOURCES, symbol="PositiveInt"):
         return minimum <= 1
@@ -616,12 +626,24 @@ def _field_contract(
 def _annotated_metadata(
     annotation: ast.expr, imports: ImportIndex, aliases: Mapping[str, ast.expr]
 ) -> tuple[ast.expr, ...]:
-    resolved = _resolve_alias(annotation, aliases, frozenset())
-    if not isinstance(resolved, ast.Subscript) or not imports.resolves(
-        resolved.value, sources=_TYPING_SOURCES, symbol="Annotated"
-    ):
-        return ()
-    return _subscript_arguments(resolved)[1:]
+    collected: list[ast.expr] = []
+    current = annotation
+    seen: set[str] = set()
+    while True:
+        if isinstance(current, ast.Name) and current.id in aliases and current.id not in seen:
+            seen.add(current.id)
+            current = aliases[current.id]
+            continue
+        if not isinstance(current, ast.Subscript) or not imports.resolves(
+            current.value, sources=_TYPING_SOURCES, symbol="Annotated"
+        ):
+            break
+        arguments = _subscript_arguments(current)
+        if not arguments:
+            break
+        collected = [*arguments[1:], *collected]
+        current = arguments[0]
+    return tuple(collected)
 
 
 def _is_field_call(call: ast.Call, imports: ImportIndex, class_bindings: frozenset[str]) -> bool:

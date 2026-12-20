@@ -269,15 +269,24 @@ def test_deep_right_grouped_union_input_preserves_its_witnesses_without_recursio
 
 
 @pytest.mark.parametrize("wrapper", ["Optional[{}]", "Union[{}, None]"])
-def test_large_unsupported_input_wrappers_abstain_without_recursion(wrapper: str) -> None:
+def test_large_typing_union_input_preserves_witnesses_without_recursion(wrapper: str) -> None:
     many = " | ".join(["str"] * 1500 + ["int"])
     source = "from typing import Optional, Union\n" + _source(input_type=wrapper.format(many))
+    assert len(_check(source)) == 1
+
+
+@pytest.mark.parametrize("wrapper", ["list[{}]", "Optional[list[{}]]"])
+def test_large_unsupported_input_wrappers_abstain_without_recursion(wrapper: str) -> None:
+    many = " | ".join(["str"] * 1500 + ["int"])
+    source = "from typing import Optional\n" + _source(input_type=wrapper.format(many))
     assert _check(source) == []
 
 
-def test_over_budget_input_union_abstains_without_recursion() -> None:
+@pytest.mark.parametrize("wrapper", ["{}", "Optional[{}]", "Union[{}, None]"])
+def test_over_budget_input_union_abstains_without_recursion(wrapper: str) -> None:
     many = " | ".join(["str"] * 2300 + ["int"])
-    assert _check(_source(input_type=many)) == []
+    source = "from typing import Optional, Union\n" + _source(input_type=wrapper.format(many))
+    assert _check(source) == []
 
 
 @pytest.mark.parametrize(
@@ -319,8 +328,15 @@ def test_constant_results_agree_with_runtime_witnesses(
     assert len(_check(source)) == int(not compiler_owns and (wrong_true or wrong_false))
 
 
-@pytest.mark.parametrize("annotation", ["Never", "NoReturn", "Literal[1]", "PositiveInt", "Any", "int | Never"])
-@pytest.mark.parametrize("predicate", ["True", "False", "not isinstance(value, str)"])
+@pytest.mark.parametrize(
+    ("predicate", "annotation"),
+    list(
+        product(
+            ["True", "False", "not isinstance(value, str)"],
+            ["Never", "NoReturn", "Literal[1]", "PositiveInt", "Any", "int | Never"],
+        )
+    ),
+)
 def test_constants_and_negation_preserve_uninhabited_or_opaque_inputs(annotation: str, predicate: str) -> None:
     source = "from typing import Any, Literal, Never, NoReturn\n" + _source(input_type=annotation)
     assert _check(source.replace("isinstance(value, int)", predicate)) == []
@@ -403,3 +419,60 @@ def test_public_overload_inputs_override_broad_implementation_input() -> None:
     assert _check(source) == []
     implementation = source.split("def recognizes(value: object)", maxsplit=1)[1]
     assert len(_check("from typing import TypeGuard\ndef recognizes(value: object)" + implementation)) == 1
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            (
+                "from typing import TypeGuard, Union\n"
+                "def is_text(value: Union[int, str]) -> TypeGuard[str]:\n"
+                "    return isinstance(value, int)\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from typing import Optional, TypeGuard\n"
+                "def is_text(value: Optional[str]) -> TypeGuard[str]:\n"
+                "    return True\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from typing import Optional, TypeIs\n"
+                "def is_int(value: Optional[int]) -> TypeIs[int]:\n"
+                "    return isinstance(value, int)\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from typing import TypeIs, Union\n"
+                "def is_text(value: Union[str, int]) -> TypeIs[str]:\n"
+                "    return not isinstance(value, int)\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "from typing import Optional, TypeGuard\n"
+                "Optional = custom\n"
+                "def is_text(value: Optional[str]) -> TypeGuard[str]:\n"
+                "    return True\n"
+            ),
+            0,
+        ),
+    ],
+    ids=[
+        "typing-union-wrong-primitive",
+        "typing-optional-constant-true-accepts-none",
+        "typing-optional-valid-type-is",
+        "typing-union-valid-complement-type-is",
+        "shadowed-optional-abstains",
+    ],
+)
+def test_typing_union_and_optional_inputs(source: str, expected: int) -> None:
+    assert len(_check(source)) == expected
