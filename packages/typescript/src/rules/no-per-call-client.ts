@@ -1,33 +1,53 @@
 /** @fileoverview no-per-call-client — inject a reusable client at the composition boundary. */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { outerExpression, parentOf } from "../utils/ast.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { enclosingFunction, isConstDeclaration } from "../utils/stable-value-binding.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-per-call-client";
 const CLIENT = /(?:Api|Client)$/u;
 
-function importedClient(callee: Node, source: SourceCode): string | undefined {
-  if (callee.type !== "Identifier") return undefined;
-  const binding = findVariable(source.getScope(callee), callee.name);
+function importedClient(calleeNode: Node, source: SourceCode): string | undefined {
+  const callee = unwrapExpression(calleeNode);
+  if (callee.type === "Identifier") {
+    const specifier = importedInternalSpecifier(callee, source);
+    if (specifier === undefined) return undefined;
+    const name = specifier.type === "ImportSpecifier" && specifier.imported.type === "Identifier" ? specifier.imported.name : callee.name;
+    return CLIENT.test(name) ? name : undefined;
+  }
+  if (callee.type === "MemberExpression") {
+    const object = unwrapExpression(callee.object);
+    const member = getPropertyName(callee);
+    if (object.type !== "Identifier" || member === null || !CLIENT.test(member)) return undefined;
+    const specifier = importedInternalSpecifier(object, source);
+    return specifier?.type === "ImportNamespaceSpecifier" ? member : undefined;
+  }
+  return undefined;
+}
+
+function importedInternalSpecifier(identifier: Identifier, source: SourceCode): Node | undefined {
+  const binding = findVariable(source.getScope(identifier), identifier.name);
   const definition = binding?.defs.length === 1 ? binding.defs[0] : undefined;
   if (definition?.type !== "ImportBinding") return undefined;
   const specifier = definition.node;
   const declaration = parentOf(specifier);
-  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type") return undefined;
-  const from = declaration.source.value;
-  if (!from.startsWith("./") && !from.startsWith("../") && !from.startsWith("@sarj-ai/")) return undefined;
-  const name = specifier.type === "ImportSpecifier" && specifier.imported.type === "Identifier" ? specifier.imported.name : callee.name;
-  return CLIENT.test(name) ? name : undefined;
+  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type" || !isInternalClientModule(declaration.source.value)) {
+    return undefined;
+  }
+  return specifier;
+}
+
+function isInternalClientModule(from: string): boolean {
+  return from.startsWith("./") || from.startsWith("../") || from.startsWith("@sarj-ai/");
 }
 
 function invokedMember(node: Node): boolean {
   const object = outerExpression(node);
   const member = parentOf(object);
-  if (member?.type !== "MemberExpression" || member.object !== object || member.computed) return false;
+  if (member?.type !== "MemberExpression" || member.object !== object || getPropertyName(member) === null) return false;
   const call = parentOf(member);
   return call?.type === "CallExpression" && call.callee === member;
 }

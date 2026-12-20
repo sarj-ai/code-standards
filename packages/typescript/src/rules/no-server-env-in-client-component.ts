@@ -7,17 +7,24 @@
  * Examples: https://github.com/sarj-ai/code-standards/blob/main/packages/typescript/tests/rules/no-server-env-in-client-component.test.ts
  */
 
-import { defineRule, type ESTree } from "../types.js";
+import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, staticString } from "../utils/static-string.js";
 
 const SERVER_ENV_MODULE_RE = /(?:^|\/)(?:server-env|server-settings)(?:\.[cm]?[jt]sx?)?$/;
 
 function isClientModule(program: ESTree.Program): boolean {
-  return program.body.some(
-    (statement) => statement.type === "ExpressionStatement" && statement.directive === "use client",
-  );
+  for (const statement of program.body) {
+    if (statement.type !== "ExpressionStatement" || statement.directive == null) {
+      return false;
+    }
+    if (statement.directive === "use client") {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isTypeOnlyImport(node: ESTree.ImportDeclaration): boolean {
@@ -72,11 +79,18 @@ export default defineRule({
     }
 
     function checkStaticModuleSource(node: ESTree.Node, source: ESTree.Node | undefined): void {
-      if (!clientModule) return;
-      const specifier = staticString(source);
+      if (!clientModule || source === undefined) return;
+      const resolved = resolveModuleSource(source);
+      const specifier = staticString(resolved);
       if (specifier !== null && SERVER_ENV_MODULE_RE.test(specifier)) {
         context.report({ node, messageId: "noServerEnvInClientComponent" });
       }
+    }
+
+    function resolveModuleSource(node: Node): Node {
+      const expr = unwrapExpression(node);
+      if (expr.type !== "Identifier") return expr;
+      return stableConstInitializer(context.sourceCode, expr)?.value ?? expr;
     }
 
     return {

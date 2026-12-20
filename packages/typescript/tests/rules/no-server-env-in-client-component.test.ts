@@ -72,6 +72,10 @@ RULE_TESTER.run("no-server-env-in-client-component", rule, {
       name: "shadowed require is not treated as a module load",
       code: "'use client'; function load(require: (id: string) => unknown) { return require('./server-env'); }",
     },
+    {
+      name: "a string literal after an import is not a directive prologue",
+      code: "import { SERVER_SETTINGS } from '@/server-settings'; 'use client'; export const x = SERVER_SETTINGS;",
+    },
   ],
   invalid: [
     {
@@ -139,6 +143,16 @@ RULE_TESTER.run("no-server-env-in-client-component", rule, {
     {
       name: "CommonJS require of server-env inside a client module",
       code: "'use client'; const env = require('./server-env');",
+      errors: [{ messageId: "noServerEnvInClientComponent" }],
+    },
+    {
+      name: "dynamic import via single-hop const alias inside a client module",
+      code: "'use client'; const ENV_PATH = '@/server-env'; export async function load() { return import(ENV_PATH); }",
+      errors: [{ messageId: "noServerEnvInClientComponent" }],
+    },
+    {
+      name: "CommonJS require via single-hop const alias inside a client module",
+      code: "'use client'; const ENV_PATH = './server-settings.js'; const env = require(ENV_PATH);",
       errors: [{ messageId: "noServerEnvInClientComponent" }],
     },
   ],
