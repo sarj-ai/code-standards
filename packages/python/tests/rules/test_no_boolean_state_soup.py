@@ -459,3 +459,24 @@ def test_existing_latch_diagnostic_takes_precedence_over_paired_transition(tmp_p
 )
 def test_skips_independent_or_explicit_progress(tmp_path: Path, body: str) -> None:
     assert _lines(tmp_path, body) == []
+
+
+def test_flags_mutable_dataclass_using_field_defaults(tmp_path: Path) -> None:
+    body = (
+        "from dataclasses import dataclass, field\n\n"
+        "@dataclass\n"
+        "class CuePlayback:\n"
+        "    _started: bool = field(default=False, init=False)\n"
+        "    _cancelled: bool = field(default=False, init=False)\n"
+        "    _released: bool = field(default=False, init=False)\n\n"
+        "    def mark_started(self) -> None:\n"
+        "        if not self._started and not self._cancelled:\n"
+        "            self._started = True\n\n"
+        "    def release(self) -> None:\n"
+        "        if not self._started and not self._released:\n"
+        "            self._released = True\n\n"
+        "    def stop(self) -> None:\n"
+        "        self._cancelled = True\n"
+        "        self.release()\n"
+    )
+    assert _lines(tmp_path, body) == [4]
