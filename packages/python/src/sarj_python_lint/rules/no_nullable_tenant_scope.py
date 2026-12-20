@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules.prefer_typed_range_object import is_model_or_dataclass
 
@@ -178,12 +179,11 @@ def _check_filter_class(cls: ast.ClassDef, context: PythonFileContext, code: str
         if not isinstance(stmt, ast.AnnAssign) or not isinstance(stmt.target, ast.Name):
             continue
         field_name = stmt.target.id
-        if field_name not in _TENANT_PARAM_NAMES:
-            continue
-        if (nominal := _nullable_nominal_id_name(stmt.annotation)) is None:
-            continue
-        if context.suppressions.is_suppressed(stmt.lineno, code) or context.suppressions.is_suppressed(
-            cls.lineno, code
+        if (
+            field_name not in _TENANT_PARAM_NAMES
+            or (nominal := _nullable_nominal_id_name(stmt.annotation, context)) is None
+            or context.suppressions.is_suppressed(stmt.lineno, code)
+            or context.suppressions.is_suppressed(cls.lineno, code)
         ):
             continue
         message = (
@@ -214,7 +214,7 @@ def _check_scope_function(
             continue
         if _has_fastapi_marker(arg.annotation):
             continue
-        if (nominal := _nullable_nominal_id_name(arg.annotation)) is None:
+        if (nominal := _nullable_nominal_id_name(arg.annotation, context)) is None:
             continue
         if context.suppressions.is_suppressed(fn.lineno, code) or context.suppressions.is_suppressed(arg.lineno, code):
             continue
@@ -281,27 +281,60 @@ def _is_sync_bool_predicate(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def _has_fastapi_marker(annotation: ast.expr) -> bool:
-    if not isinstance(annotation, ast.Subscript) or terminal_name(annotation.value) != "Annotated":
+    if (parsed := parse_annotation(annotation)) is None:
         return False
-    if not isinstance(annotation.slice, ast.Tuple):
-        return False
-    for meta in annotation.slice.elts[1:]:
-        target = meta.func if isinstance(meta, ast.Call) else meta
-        if terminal_name(target) in _FASTAPI_MARKERS:
+    stack: list[ast.expr] = [parsed]
+    while stack:
+        current = stack.pop()
+        if _annotated_has_marker(current):
             return True
+        stack.extend(_child_annotations(current))
     return False
 
 
-def _nullable_nominal_id_name(annotation: ast.expr) -> str | None:
-    if (members := _union_members(_unwrap_annotated(annotation))) is None:
+def _annotated_has_marker(node: ast.expr) -> bool:
+    if (
+        not isinstance(node, ast.Subscript)
+        or terminal_name(node.value) != "Annotated"
+        or not isinstance(node.slice, ast.Tuple)
+    ):
+        return False
+    return any(_is_fastapi_marker_expr(meta) for meta in node.slice.elts[1:])
+
+
+def _child_annotations(node: ast.expr) -> list[ast.expr]:
+    if (
+        isinstance(node, ast.Subscript)
+        and terminal_name(node.value) == "Annotated"
+        and isinstance(node.slice, ast.Tuple)
+        and node.slice.elts
+    ):
+        inner = parse_annotation(node.slice.elts[0])
+        return [] if inner is None else [inner]
+    if (members := _union_members(node)) is not None:
+        return [inner for member in members if (inner := parse_annotation(member)) is not None]
+    return []
+
+
+def _is_fastapi_marker_expr(meta: ast.expr) -> bool:
+    target = meta.func if isinstance(meta, ast.Call) else meta
+    return terminal_name(target) in _FASTAPI_MARKERS
+
+
+def _nullable_nominal_id_name(annotation: ast.expr, context: PythonFileContext) -> str | None:
+    if (parsed := parse_annotation(annotation)) is None or (
+        members := _union_members(_unwrap_annotated(parsed))
+    ) is None:
         return None
     has_none = any(isinstance(member, ast.Constant) and member.value is None for member in members)
     if not has_none:
         return None
     non_none = [member for member in members if not (isinstance(member, ast.Constant) and member.value is None)]
-    if len(non_none) != 1:
+    if len(non_none) != 1 or (inner := parse_annotation(non_none[0])) is None:
         return None
-    name = terminal_name(_unwrap_annotated(non_none[0]))
+    core = _unwrap_annotated(inner)
+    resolved = context.module_imports.resolved_qualified_name(core)
+    name = resolved.rsplit(".", 1)[-1] if resolved is not None else terminal_name(core)
     if name is None or not _is_nominal_tenant_id(name):
         return None
     return name
