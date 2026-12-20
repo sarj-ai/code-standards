@@ -355,3 +355,29 @@ def test_safe_autofix_binds_only_the_is_not_none_lookup() -> None:
         "    return None\n"
     )
     assert fix_source(Path("app/service.py"), guarded, rule_ids=["prefer-match-none-check"]) == guarded
+
+
+def test_detects_reversed_none_identity_in_match_guard_and_lookup() -> None:
+    match_source = textwrap.dedent(
+        """
+        def render(value):
+            match value:
+                case None:
+                    return 'missing'
+                case item if None is not item:
+                    return str(item)
+        """
+    )
+    lookup_source = (
+        "def load(cache, key):\n"
+        "    entry = cache.get(key)\n"
+        "    if None is not entry:\n"
+        "        return entry.value\n"
+        "    return None\n"
+    )
+    path = Path("app/service.py")
+    assert len(PreferMatchNoneCheck().check(path, match_source)) == 1
+    assert [d.line for d in PreferMatchNoneCheck().check(path, lookup_source)] == [2]
+    fixed = fix_source(path, lookup_source, rule_ids=["prefer-match-none-check"])
+    assert "if None is not (entry := cache.get(key)):" in fixed
+    assert PreferMatchNoneCheck().check(path, fixed) == []
