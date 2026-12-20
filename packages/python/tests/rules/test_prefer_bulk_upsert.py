@@ -1490,3 +1490,48 @@ def test_shared_context_must_match_and_stay_loop_invariant(body: str, contract: 
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("body", "contract"),
+    [
+        (
+            (
+                "async with asyncio.TaskGroup() as group:\n"
+                "        for user in users:\n"
+                "            group.create_task(store.upsert(user))"
+            ),
+            "import asyncio\n" + CONTRACT,
+        ),
+        (
+            (
+                "async with asyncio.TaskGroup() as group:\n"
+                "        tasks = [group.create_task(store.get(user_id)) for user_id in users]\n"
+                "    return [task.result() for task in tasks]"
+            ),
+            "import asyncio\n" + READ_CONTRACT,
+        ),
+        (
+            (
+                "async with asyncio.TaskGroup() as group:\n"
+                "        tasks = {user_id: group.create_task(store.get(user_id)) for user_id in users}\n"
+                "    return {k: t.result() for k, t in tasks.items()}"
+            ),
+            "import asyncio\n" + READ_CONTRACT,
+        ),
+    ],
+    ids=["task-group-for-upsert", "task-group-listcomp-get", "task-group-dictcomp-get"],
+)
+def test_flags_task_group_create_task_fanout_for_declared_bulk_peer(body: str, contract: str) -> None:
+    findings = _check(f"async def run(store: UserStore, users):\n    {body}", contract)
+    assert len(findings) == 1
+    assert findings[0].code == "SARJ516"
+    assert "fan-out" in findings[0].message
+
+
+def test_ignores_unproven_task_group_create_task_fanout() -> None:
+    body = (
+        "async def run(store: UserStore, group, users):\n"
+        "    return [group.create_task(store.get(user_id)) for user_id in users]\n"
+    )
+    assert _check(body, "import asyncio\n" + READ_CONTRACT) == []
