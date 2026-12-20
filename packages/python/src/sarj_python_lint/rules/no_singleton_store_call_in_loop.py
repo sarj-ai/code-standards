@@ -43,6 +43,7 @@ _METHOD_DECORATORS = frozenset(
 _READ_VERBS = frozenset({"get", "find", "fetch", "load", "read", "exists", "count", "has", "is", "lookup"})
 _COLLECTION_PREFIXES = ("_", "list", "search", "find_all", "iter", "stream", "scan", "bulk_", "batch_")
 _COLLECTION_SUFFIXES = ("_many", "_batch", "_by_ids", "_all")
+_SINGULAR_LIST_SUFFIXES = ("_for_user", "_for_email", "_for_call", "_by_call", "_by_email", "_by_user", "_by_id")
 _ITERABLE_WRAPPERS = frozenset({"enumerate", "sorted", "list", "tuple", "reversed", "set", "frozenset"})
 _GROWING_METHODS = frozenset({"append", "extend", "add", "update", "insert", "setdefault"})
 _MAX_ITERABLE_DEPTH = 4
@@ -227,7 +228,8 @@ class NoSingletonStoreCallInLoop(ProjectRule):
         ):
             return None
         name = call.func.attr
-        if (
+        singular_list = _is_singular_list_read(name)
+        if not singular_list and (
             name.startswith(_COLLECTION_PREFIXES)
             or name.endswith(_COLLECTION_SUFFIXES)
             or (not candidate.effect_only_or_collected and name.partition("_")[0] not in _READ_VERBS)
@@ -244,6 +246,7 @@ class NoSingletonStoreCallInLoop(ProjectRule):
         if owner is None or not _declares_singleton(owners, owner[0], owner[1], name):
             return None
         declaration, _ = owner
+        suggested = f"{name}s" if singular_list else f"{name}_many"
         return Diagnostic(
             path=owners.context.path,
             line=call.lineno,
@@ -252,10 +255,14 @@ class NoSingletonStoreCallInLoop(ProjectRule):
             severity=Severity.ERROR,
             message=(
                 f"`{declaration.name}.{name}` runs once per item of this loop and `{declaration.name}` declares no bulk form. "
-                f"Add `{name}_many` that takes the collection in one statement and call it once per bounded batch. "
+                f"Add `{suggested}` that takes the collection in one statement and call it once per bounded batch. "
                 "Keep the per-item call with a reasoned exact suppression when each item needs its own transaction, failure isolation, or durability."
             ),
         )
+
+
+def _is_singular_list_read(name: str) -> bool:
+    return name.startswith("list_") and name.endswith(_SINGULAR_LIST_SUFFIXES)
 
 
 def _repeated_calls(
