@@ -372,3 +372,55 @@ def test_keyword_annotated_types_lower_bounds(constraint: str, *, matches: bool)
         f"    attempt: Annotated[int, {constraint}] = Field(default=1, description='1 for the first attempt')\n"
     )
     assert len(_check(source)) == int(matches)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            (
+                "from pydantic import BaseModel, Field, StrictInt\n"
+                "class Detail(BaseModel):\n"
+                "    attempt: StrictInt = Field(default=1, description='1 for the first attempt')\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "import builtins\n"
+                "from pydantic import BaseModel, Field\n"
+                "class Detail(BaseModel):\n"
+                "    attempt: builtins.int = Field(default=+1, description='1 for the first attempt')\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from typing import Annotated, TypeAlias\n"
+                "from pydantic import BaseModel, Field\n"
+                "Attempt: TypeAlias = Annotated[int, Field(description='1 for the first attempt')]\n"
+                "class Detail(BaseModel):\n"
+                "    attempt: Annotated[Attempt, Field(title='Attempt')] = 1\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "from typing import Annotated, TypeAlias\n"
+                "from pydantic import BaseModel, Field\n"
+                "Attempt: TypeAlias = Annotated[int, Field(ge=1, description='1 for the first attempt')]\n"
+                "class Detail(BaseModel):\n"
+                "    attempt: Annotated[Attempt, Field(title='Attempt')] = 1\n"
+            ),
+            0,
+        ),
+    ],
+    ids=[
+        "strict-int-lacks-lower-bound",
+        "builtins-int-unary-plus-default",
+        "nested-annotated-type-alias-missing-bound",
+        "nested-annotated-type-alias-bounded",
+    ],
+)
+def test_strict_int_builtins_int_type_alias_and_nested_annotated(source: str, expected: int) -> None:
+    assert len(_check(source)) == expected
