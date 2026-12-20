@@ -36,7 +36,7 @@ def _check(tmp_path: Path, signature: str) -> list[str]:
     (package / "types.py").write_text(_TYPES)
     target = package / "factory.py"
     target.write_text(
-        "from typing import Literal, Optional\n"
+        "from typing import Annotated, Literal, Optional, Union\n"
         "from app.types import Canary, CanaryService, Definition, Holder, Mode, Pending, Reply, Settings, Window\n\n"
         f"def build({signature}) -> None: ...\n"
     )
@@ -51,6 +51,11 @@ def _check(tmp_path: Path, signature: str) -> list[str]:
         ("service: Canary | None = None", 1),
         ("service: None | CanaryService", 1),
         ("service: Optional[CanaryService]", 1),
+        ("service: Union[CanaryService, None]", 1),
+        ("service: Union[None, CanaryService]", 1),
+        ("service: Union[CanaryService, Literal[Mode.ON]]", 1),
+        ("service: Annotated[CanaryService | None, 'dep']", 1),
+        ("service: Annotated[Optional[CanaryService], 'dep']", 1),
         ("service: CanaryService", 0),
         ("service: CanaryService | Literal[Mode.ON]", 1),
         ("service: Literal[Mode.ON] | Canary", 1),
@@ -92,3 +97,30 @@ def test_skips_lazily_filled_constructor_parameters(tmp_path: Path) -> None:
     )
     findings = analyze([NoNullableCollaborator.id], [target, package / "types.py"])
     assert [finding.message.split("`")[1] for finding in findings] == ["other"]
+
+
+def test_skips_annotated_lazy_parameter_and_optional_self_factory(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'app'\n")
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "types.py").write_text(
+        _TYPES
+        + "\nfrom typing import Optional, Self\n\n"
+        + "class OptionalFactory:\n"
+        + "    @classmethod\n"
+        + "    def try_open(cls) -> Optional[Self]: ...\n"
+        + "    async def take(self) -> bytes: ...\n"
+    )
+    target = package / "models.py"
+    target.write_text(
+        "from app.types import Canary, OptionalFactory\n\n"
+        "class Models:\n"
+        "    def __init__(self, canary: Canary | None = None, factory: OptionalFactory | None = None) -> None:\n"
+        "        self._canary: Canary | None = canary\n"
+        "        self._factory = factory\n\n"
+        "    def canary(self) -> Canary:\n"
+        "        self._canary: Canary | None = self._canary or load()\n"
+        "        return self._canary\n"
+    )
+    assert analyze([NoNullableCollaborator.id], [target, package / "types.py"]) == []
