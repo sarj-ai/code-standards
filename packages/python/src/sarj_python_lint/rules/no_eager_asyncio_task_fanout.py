@@ -30,6 +30,11 @@ _MESSAGE = (
     "The semaphore limits work inside each task. "
     "Bound task allocation with a fixed batch size or worker pool."
 )
+_TASK_GROUP_MESSAGE = (
+    "This TaskGroup schedules one task per input item before any semaphore slot is acquired. "
+    "The semaphore limits work inside each task. "
+    "Bound task allocation with a fixed batch size or worker pool."
+)
 _JOB = """\
 from collections.abc import Iterator
 import asyncio
@@ -57,6 +62,23 @@ _CHUNKED = _JOB.format(
         "    return results"
     ),
 )
+_TASK_GROUP_EAGER = _JOB.format(
+    batch_import="",
+    dispatch=(
+        "    async with asyncio.TaskGroup() as group:\n"
+        "        for record in records:\n"
+        "            group.create_task(send_one(record))"
+    ),
+)
+_TASK_GROUP_CHUNKED = _JOB.format(
+    batch_import="from itertools import batched\n",
+    dispatch=(
+        "    for batch in batched(records, 16, strict=False):\n"
+        "        async with asyncio.TaskGroup() as group:\n"
+        "            for record in batch:\n"
+        "                group.create_task(send_one(record))"
+    ),
+)
 
 
 @final
@@ -81,13 +103,14 @@ class NoEagerAsyncioTaskFanout(Rule):
             (
                 "Recognizes a straight-line async function that constructs a local asyncio.Semaphore or "
                 "BoundedSemaphore, defines one local coroutine that enters it, and directly awaits or returns "
-                "an awaited asyncio.gather. The semaphore has its default size or a positive integer size known "
-                "from the source."
+                "an awaited asyncio.gather or enters an import-proven asyncio.TaskGroup block. The semaphore has its "
+                "default size or a positive integer size known from the source."
             ),
             (
                 "Matches one starred list or generator comprehension that calls asyncio.create_task on the local "
-                "coroutine for every item of a direct Iterable or Iterator parameter. The function has no local "
-                "input cap. Caller-side bounds are outside the analysis."
+                "coroutine, or a TaskGroup loop or comprehension that calls group.create_task on the local coroutine, "
+                "for every item of a direct Iterable or Iterator parameter. The function has no local input cap. "
+                "Caller-side bounds are outside the analysis."
             ),
             "Literal batches, slices, chunk loops, guarded input, indirect scheduling, tests and generated files are excluded.",
         ),
@@ -108,6 +131,24 @@ class NoEagerAsyncioTaskFanout(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "eager-task-group-fanout": RuleExample(
+                scenario="task-group",
+                title="The TaskGroup allocates a task for every input item",
+                outcome=ExampleOutcome.MATCH,
+                files={"jobs/dispatch.py": _TASK_GROUP_EAGER},
+                focus_path="jobs/dispatch.py",
+                expected_count=1,
+                public=True,
+            ),
+            "bounded-task-group-batches": RuleExample(
+                scenario="task-group",
+                title="Each TaskGroup batch allocates at most 16 tasks",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"jobs/dispatch.py": _TASK_GROUP_CHUNKED},
+                focus_path="jobs/dispatch.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
@@ -115,7 +156,7 @@ class NoEagerAsyncioTaskFanout(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if (
-            not all(symbol in context.symbol_source for symbol in ("gather", "create_task", "Semaphore"))
+            not _has_candidate_symbols(context.symbol_source)
             or context.tree is None
             or context.generated
             or is_test_path(context.path)
@@ -126,22 +167,29 @@ class NoEagerAsyncioTaskFanout(Rule):
         proof = AsyncApiProof(context)
         diagnostics: list[Diagnostic] = []
         for function in context.nodes(ast.AsyncFunctionDef):
-            task = _straight_line_fanout(function, proof)
-            if task is not None and not context.suppressions.is_suppressed(task.lineno, self.code):
+            found = _straight_line_fanout(function, proof)
+            if found is not None and not context.suppressions.is_suppressed(found[0].lineno, self.code):
+                task, message = found
                 diagnostics.append(
                     Diagnostic(
                         path=context.path,
                         line=task.lineno,
                         col=task.col_offset + 1,
                         code=self.code,
-                        message=_MESSAGE,
+                        message=message,
                         severity=Severity.ERROR,
                     )
                 )
         return diagnostics
 
 
-def _straight_line_fanout(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> ast.Call | None:
+def _has_candidate_symbols(symbols: str) -> bool:
+    return (
+        "create_task" in symbols and "Semaphore" in symbols and any(name in symbols for name in ("gather", "TaskGroup"))
+    )
+
+
+def _straight_line_fanout(function: ast.AsyncFunctionDef, proof: AsyncApiProof) -> tuple[ast.Call, str] | None:
     if function.decorator_list:
         return None
     match _body(function):
@@ -151,7 +199,20 @@ def _straight_line_fanout(function: ast.AsyncFunctionDef, proof: AsyncApiProof) 
             ast.Return(value=ast.Await(value=ast.Call() as gather))
             | ast.Expr(value=ast.Await(value=ast.Call() as gather)),
         ] if _semaphore_constructor(semaphore, proof) and _enters_semaphore(worker, binding, proof):
-            return _task_from_gather(gather, worker, proof)
+            task = _task_from_gather(gather, worker, proof)
+            return None if task is None else (task, _MESSAGE)
+        case [
+            ast.Assign(targets=[ast.Name() as binding], value=ast.Call() as semaphore),
+            ast.AsyncFunctionDef() as worker,
+            ast.AsyncWith() as group_block,
+        ] | [
+            ast.Assign(targets=[ast.Name() as binding], value=ast.Call() as semaphore),
+            ast.AsyncFunctionDef() as worker,
+            ast.AsyncWith() as group_block,
+            ast.Return(),
+        ] if _semaphore_constructor(semaphore, proof) and _enters_semaphore(worker, binding, proof):
+            task = _task_from_task_group(group_block, worker, proof)
+            return None if task is None else (task, _TASK_GROUP_MESSAGE)
         case _:
             return None
 
@@ -230,7 +291,85 @@ def _task_from_comprehension(
             return None
 
 
-def _stream_parameter(name: str, gather: ast.Call, proof: AsyncApiProof) -> bool:
+def _task_from_task_group(
+    group_block: ast.AsyncWith, worker: ast.AsyncFunctionDef, proof: AsyncApiProof
+) -> ast.Call | None:
+    match group_block.items:
+        case [
+            ast.withitem(
+                context_expr=ast.Call(args=[], keywords=[]) as group_call,
+                optional_vars=ast.Name() as group_binding,
+            )
+        ] if proof.imported(group_call.func, "asyncio.TaskGroup"):
+            pass
+        case _:
+            return None
+
+    match group_block.body:
+        case [
+            ast.For(
+                target=ast.Name(id=item),
+                iter=ast.Name() as source,
+                body=[ast.Expr(value=ast.Call() as task)],
+                orelse=[],
+            )
+        ]:
+            return (
+                task
+                if _stream_parameter(source.id, group_block, proof)
+                and _is_group_worker_task(task, group_binding, worker, item, proof)
+                else None
+            )
+        case [ast.Assign(targets=[ast.Name()], value=ast.ListComp() as comp) | ast.Expr(value=ast.ListComp() as comp)]:
+            return _task_from_group_comprehension(comp, group_binding, group_block, worker, proof)
+        case _:
+            return None
+
+
+def _task_from_group_comprehension(
+    comp: ast.ListComp,
+    group_binding: ast.Name,
+    origin: ast.AST,
+    worker: ast.AsyncFunctionDef,
+    proof: AsyncApiProof,
+) -> ast.Call | None:
+    match comp.generators:
+        case [ast.comprehension(target=ast.Name(id=item), iter=ast.Name() as source, ifs=[], is_async=0)] if (
+            _stream_parameter(source.id, origin, proof)
+        ):
+            pass
+        case _:
+            return None
+    match comp.elt:
+        case ast.Call() as task if _is_group_worker_task(task, group_binding, worker, item, proof):
+            return task
+        case _:
+            return None
+
+
+def _is_group_worker_task(
+    task: ast.Call,
+    group_binding: ast.Name,
+    worker: ast.AsyncFunctionDef,
+    item: str,
+    proof: AsyncApiProof,
+) -> bool:
+    match task:
+        case ast.Call(
+            func=ast.Attribute(value=ast.Name() as receiver, attr="create_task"),
+            args=[ast.Call(func=ast.Name() as coroutine, args=[ast.Name(id=argument)], keywords=[])],
+            keywords=[],
+        ):
+            return (
+                argument == item
+                and proof.provenance.binding(receiver.id, receiver) is group_binding
+                and proof.provenance.async_function(coroutine, coroutine) is worker
+            )
+        case _:
+            return False
+
+
+def _stream_parameter(name: str, gather: ast.AST, proof: AsyncApiProof) -> bool:
     binding = proof.provenance.binding(name, gather)
     owner = proof.provenance.scope(gather)
     if not isinstance(binding, ast.arg) or not isinstance(binding.annotation, ast.Subscript) or owner is None:
