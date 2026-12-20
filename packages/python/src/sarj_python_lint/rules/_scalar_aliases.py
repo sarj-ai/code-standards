@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 
 _SCALARS = frozenset({"int", "float", "str"})
+_BUILTINS_SOURCES = frozenset({"builtins"})
 _MAX_DEPTH = 16
 _UNION_WRAPPERS = frozenset({"Optional", "Union"})
 _TRANSPARENT_WRAPPERS = frozenset({"ClassVar", "Final", "NotRequired", "ReadOnly", "Required"})
@@ -35,7 +36,7 @@ class MetadataItem:
 @dataclass(frozen=True, slots=True)
 class ScalarMember:
     primitive: str
-    node: ast.Name
+    node: ast.Name | ast.Attribute
     local: bool
     alias: str | None
     metadata: tuple[MetadataItem, ...]
@@ -88,6 +89,10 @@ def _members(
         case ast.Subscript():
             yield from _subscript_members(node, unit, project, path, imports)
         case ast.Name(id=name) if name in _SCALARS and imports.builtin_is_unshadowed(name):
+            yield ScalarMember(name, node, path.local, path.alias, path.metadata)
+        case ast.Attribute(attr=name) if name in _SCALARS and imports.resolves(
+            node, sources=_BUILTINS_SOURCES, symbol=name
+        ):
             yield ScalarMember(name, node, path.local, path.alias, path.metadata)
         case _:
             yield from _alias_members(node, unit, project, path)
@@ -186,7 +191,9 @@ def plain_str(
         and member.primitive == "str"
         and member.alias is None
         and (allow_metadata or not member.metadata)
-        and facts.builtin(member.node, "str", annotation)
+        and (
+            facts.builtin(member.node, "str", annotation) or facts.qualified(member.node, annotation) == "builtins.str"
+        )
     )
 
 

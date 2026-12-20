@@ -33,6 +33,11 @@ def test_bare_email_annotations_in_models(field: str, expected: int) -> None:
     ] * expected
 
 
+def test_qualified_builtins_str_email_field() -> None:
+    source = "import builtins\nfrom pydantic import BaseModel\nclass Contact(BaseModel):\n    email: builtins.str\n"
+    assert [item.severity for item in PreferEmailFieldType().check(Path("app/models.py"), source)] == [Severity.ERROR]
+
+
 @pytest.mark.parametrize(
     ("header", "expected"),
     [
