@@ -272,6 +272,41 @@ finally:
     runtime.load_descriptors = real_loader
 """
 
+_MODULE_SNAPSHOTS = """
+from importlib import import_module
+from types import ModuleType, SimpleNamespace
+from sarj_python_lint.rules import REGISTRY
+from sarj_python_lint.rules import _runtime_registry as runtime
+
+class ChangingModules(dict):
+    def __iter__(self):
+        iterator = super().__iter__()
+        next(iterator)
+        self['concurrent_import'] = ModuleType('concurrent_import')
+        return iterator
+
+class UnchangedModuleName(str):
+    def startswith(self, prefix):
+        raise AssertionError('unchanged module names must not be scanned')
+
+modules = ChangingModules(sys.modules)
+modules[UnchangedModuleName('unrelated_existing_module')] = ModuleType('unrelated_existing_module')
+
+def load_rule(name):
+    module = import_module(name)
+    modules.update(sys.modules.copy())
+    return module
+
+runtime.sys = SimpleNamespace(modules=modules)
+runtime.import_module = load_rule
+rule = REGISTRY['no-dunder-all']
+assert runtime.canonical_aliases(REGISTRY) is not None
+assert rule.__module__ in runtime._STATE._internal_modules
+external = load_rule('sarj_python_lint.rules.defect_xfail_requires_explicit_strict')
+assert REGISTRY['defect-xfail-requires-explicit-strict'] is external.DefectXfailRequiresExplicitStrict
+assert runtime.canonical_aliases(REGISTRY) is None
+"""
+
 _ORACLE = """
 from importlib.abc import MetaPathFinder
 from sarj_python_lint.rule_metadata import authored_descriptors, render_authored_descriptors
@@ -345,6 +380,10 @@ def test_installed_full_cli_metadata_and_selected_fix_match_live_authoring(tmp_p
 
 def test_installed_concurrent_first_use_keeps_keys_and_defaults_ready(tmp_path: Path) -> None:
     assert not _fresh(tmp_path, _CONCURRENT_FIRST_USE)
+
+
+def test_installed_registry_compares_stable_module_snapshots(tmp_path: Path) -> None:
+    assert not _fresh(tmp_path, _MODULE_SNAPSHOTS)
 
 
 def test_independent_eager_oracle_does_not_read_generated_data(tmp_path: Path) -> None:
