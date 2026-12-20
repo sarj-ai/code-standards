@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -232,11 +233,12 @@ class PreferModelValidateJson(Rule):
         if tree is None:
             return []
         findings: list[Diagnostic] = []
+        origins = AnnotationOrigins(context)
         json_error_guarded = _nodes_in_json_decode_error_try(tree)
         for node in walk_ast(tree):
             if not isinstance(node, ast.Call):
                 continue
-            if (diagnostic := _diagnostic_for_call(node, context, json_error_guarded, self.code)) is not None:
+            if (diagnostic := _diagnostic_for_call(node, context, origins, json_error_guarded, self.code)) is not None:
                 findings.append(diagnostic)
         return findings
 
@@ -244,12 +246,13 @@ class PreferModelValidateJson(Rule):
 def _diagnostic_for_call(
     call: ast.Call,
     context: PythonFileContext,
+    origins: AnnotationOrigins,
     json_error_guarded: frozenset[int],
     code: str,
 ) -> Diagnostic | None:
     if context.suppressions.is_suppressed(call.lineno, code):
         return None
-    if (target := _match_target(call, context)) is not None and id(target.outer_call) not in json_error_guarded:
+    if (target := _match_target(call, origins)) is not None and id(target.outer_call) not in json_error_guarded:
         return Diagnostic(
             context.path,
             target.outer_call.lineno,
@@ -262,7 +265,7 @@ def _diagnostic_for_call(
             severity=Severity.ERROR,
             fixes=_build_fix(target, context),
         )
-    if (dump_target := _match_dump_target(call, context)) is not None:
+    if (dump_target := _match_dump_target(call, origins)) is not None:
         return Diagnostic(
             context.path,
             dump_target.outer_call.lineno,
@@ -284,7 +287,7 @@ def _should_skip_context(context: PythonFileContext) -> bool:
     return not (has_validate or has_dump)
 
 
-def _match_target(call: ast.Call, context: PythonFileContext) -> _MatchTarget | None:
+def _match_target(call: ast.Call, origins: AnnotationOrigins) -> _MatchTarget | None:
     match call.func:
         case ast.Attribute(attr="model_validate" | "validate_python" as method_name) as outer_attr:
             replacement = _METHOD_REPLACEMENTS[method_name]
@@ -293,7 +296,7 @@ def _match_target(call: ast.Call, context: PythonFileContext) -> _MatchTarget | 
     if (
         (extracted := _extract_outer_payload(call, method_name)) is None
         or not _outer_kwargs_compatible(extracted.other_keywords)
-        or (raw_arg := _extract_json_loads_arg(extracted.payload_expr, context)) is None
+        or (raw_arg := _extract_json_loads_arg(extracted.payload_expr, origins)) is None
     ):
         return None
     return _MatchTarget(
@@ -324,13 +327,13 @@ def _extract_outer_payload(call: ast.Call, method_name: _ValidateMethod) -> _Out
     return _OuterPayload(matched_kw, matched_kw.value, pair.replacement, tuple(others))
 
 
-def _extract_json_loads_arg(expr: ast.expr, context: PythonFileContext) -> ast.expr | None:
+def _extract_json_loads_arg(expr: ast.expr, origins: AnnotationOrigins) -> ast.expr | None:
     match expr:
         case ast.Call(args=[raw_arg], keywords=[]) as inner_call if not isinstance(raw_arg, ast.Starred):
-            qualified = context.module_imports.resolved_qualified_name(inner_call.func)
+            qualified = origins.qualified(inner_call.func, inner_call)
             return raw_arg if qualified in _JSON_LOADS_QUALIFIED else None
         case ast.Call(args=[], keywords=[ast.keyword(arg="s", value=raw_arg)]) as inner_call:
-            qualified = context.module_imports.resolved_qualified_name(inner_call.func)
+            qualified = origins.qualified(inner_call.func, inner_call)
             return raw_arg if qualified in _JSON_S_KEYWORD_QUALIFIED else None
         case _:
             return None
@@ -346,11 +349,20 @@ def _nodes_in_json_decode_error_try(tree: ast.Module) -> frozenset[int]:
         match node:
             case ast.Try(body=body, handlers=handlers) | ast.TryStar(body=body, handlers=handlers):
                 if any(_handler_catches_json_decode_error(handler) for handler in handlers):
-                    for stmt in body:
-                        guarded.update(id(child) for child in walk_ast(stmt))
+                    _collect_same_scope_ids(body, guarded)
             case _:
                 pass
     return frozenset(guarded)
+
+
+def _collect_same_scope_ids(body: Sequence[ast.stmt], guarded: set[int]) -> None:
+    pending: list[ast.AST] = list(body)
+    while pending:
+        current = pending.pop()
+        if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        guarded.add(id(current))
+        pending.extend(ast.iter_child_nodes(current))
 
 
 def _handler_catches_json_decode_error(handler: ast.ExceptHandler) -> bool:
@@ -402,8 +414,8 @@ def _build_fix(target: _MatchTarget, context: PythonFileContext) -> tuple[Fix, .
     )
 
 
-def _match_dump_target(call: ast.Call, context: PythonFileContext) -> _DumpMatchTarget | None:
-    if context.module_imports.resolved_qualified_name(call.func) not in _JSON_DUMPS_QUALIFIED:
+def _match_dump_target(call: ast.Call, origins: AnnotationOrigins) -> _DumpMatchTarget | None:
+    if origins.qualified(call.func, call) not in _JSON_DUMPS_QUALIFIED:
         return None
     match call:
         case ast.Call(args=[inner], keywords=[]) if not isinstance(inner, ast.Starred):

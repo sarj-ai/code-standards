@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -18,6 +19,7 @@ from sarj_python_lint.rules._ast_names import is_none
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._pydantic_strictness import single_non_none
 from sarj_python_lint.rules._state_machine_ast import scope_expressions, scope_statements, statement_blocks
 from sarj_python_lint.rules._tag_dependent_constructions import tag_dependent_records
 
@@ -26,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._imports import ImportIndex
 
 
 _PYDANTIC = frozenset({"pydantic", "pydantic.functional_validators", "pydantic.class_validators", "pydantic.v1"})
@@ -74,6 +77,20 @@ class _State(NamedTuple):
 class _Read(NamedTuple):
     receiver: str
     field: str
+
+
+@dataclass(frozen=True, slots=True)
+class _NoneRead:
+    receiver: ast.expr
+    field: str
+
+
+@dataclass(frozen=True, slots=True)
+class _CompareCandidate:
+    receiver: ast.expr
+    field: str
+    operator: ast.cmpop
+    right: ast.expr
 
 
 class _Finding(NamedTuple):
@@ -353,18 +370,15 @@ def _chain_findings(
 
 
 def _tied(terms: Sequence[ast.expr], state: _State, finding: _Finding, contracts: DeclaredContracts) -> bool:
-    match finding.node:
-        case ast.Compare(
-            left=ast.Attribute(value=receiver, attr=field)
-            | ast.NamedExpr(value=ast.Attribute(value=receiver, attr=field))
-        ):
-            pass
-        case _:
-            return False
+    if not isinstance(finding.node, ast.expr):
+        return False
+    extracted = _none_test_expr(finding.node, is_none=True) or _none_test_expr(finding.node, is_none=False)
+    if extracted is None:
+        return False
     model = _narrowed_class(terms, state.receiver, contracts) or (
-        contracts.value(receiver) if isinstance(receiver, ast.Name) else None
+        contracts.value(extracted.receiver) if isinstance(extracted.receiver, ast.Name) else None
     )
-    return model is not None and _tests_together(model.declaration, {state.field, field})
+    return model is not None and _tests_together(model.declaration, {state.field, extracted.field})
 
 
 def _tests_together(cls: ast.ClassDef, fields: set[str]) -> bool:
@@ -436,36 +450,73 @@ def _rebinds(body: Sequence[ast.stmt], receiver: str) -> bool:
     )
 
 
+def _state_compare_candidates(node: ast.expr) -> list[_CompareCandidate]:
+    match node:
+        case ast.Compare(left=left, ops=[operator], comparators=[right]):
+            pass
+        case _:
+            return []
+    candidates: list[_CompareCandidate] = []
+    match left:
+        case ast.Attribute(value=receiver, attr=field) if _receiver(receiver):
+            candidates.append(_CompareCandidate(receiver, field, operator, right))
+        case _:
+            pass
+    if isinstance(operator, (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)):
+        match right:
+            case ast.Attribute(value=receiver, attr=field) if _receiver(receiver):
+                candidates.append(_CompareCandidate(receiver, field, operator, left))
+            case _:
+                pass
+    return candidates
+
+
 def _state_test(
     node: ast.expr, contracts: DeclaredContracts, context: PythonFileContext, *, positive: bool
 ) -> _State | None:
-    match node:
-        case ast.Compare(left=ast.Attribute(value=receiver, attr=field), ops=[operator], comparators=[right]) if (
-            _receiver(receiver)
+    for candidate in _state_compare_candidates(node):
+        members = _comparison_members(candidate.operator, candidate.right, context, positive=positive)
+        if not members:
+            continue
+        if all(_enum_member(member, contracts) for member in members):
+            return _State(ast.unparse(candidate.receiver), candidate.field, _spelled(members))
+        literals = _receiver_literal_domain(candidate.receiver, candidate.field, contracts, context)
+        if literals and all(
+            isinstance(member, ast.Constant) and isinstance(member.value, (str, int, bool)) and member.value in literals
+            for member in members
         ):
-            pass
-        case _:
-            return None
-    match operator, right:
-        case (ast.In(), ast.Set(elts=members) | ast.Tuple(elts=members)) if positive and members:
-            pass
-        case (ast.NotIn(), ast.Set(elts=members) | ast.Tuple(elts=members)) if not positive and members:
-            pass
-        case (ast.Is() | ast.Eq(), _) if positive:
-            members = [right]
-        case (ast.IsNot() | ast.NotEq(), _) if not positive:
-            members = [right]
-        case _:
-            return None
-    if all(_enum_member(member, contracts) for member in members):
-        return _State(ast.unparse(receiver), field, _spelled(members))
-    literals = _receiver_literal_domain(receiver, field, contracts, context)
-    if literals and all(
-        isinstance(member, ast.Constant) and isinstance(member.value, (str, int, bool)) and member.value in literals
-        for member in members
-    ):
-        return _State(ast.unparse(receiver), field, _spelled(members))
+            return _State(ast.unparse(candidate.receiver), candidate.field, _spelled(members))
     return None
+
+
+def _comparison_members(
+    operator: ast.cmpop, right: ast.expr, context: PythonFileContext, *, positive: bool
+) -> list[ast.expr] | None:
+    match operator:
+        case ast.In() if positive:
+            return _membership_elements(right, context)
+        case ast.NotIn() if not positive:
+            return _membership_elements(right, context)
+        case ast.Is() | ast.Eq() if positive:
+            return [right]
+        case ast.IsNot() | ast.NotEq() if not positive:
+            return [right]
+        case _:
+            return None
+
+
+def _membership_elements(right: ast.expr, context: PythonFileContext) -> list[ast.expr] | None:
+    match right:
+        case ast.Set(elts=members) | ast.Tuple(elts=members) | ast.List(elts=members) if members:
+            return members
+        case ast.Call(
+            func=ast.Name(id="frozenset"),
+            args=[ast.Set(elts=members) | ast.Tuple(elts=members) | ast.List(elts=members)],
+            keywords=[],
+        ) if members and context.imports.builtin_is_unshadowed("frozenset"):
+            return members
+        case _:
+            return None
 
 
 def _receiver_literal_domain(
@@ -489,7 +540,7 @@ def _resolve_receiver_class(
         return None
     if (ann := _local_name_annotation(receiver, context)) is None:
         return None
-    if (type_name := _single_annotation_type_name(ann)) is None or context.tree is None:
+    if (type_name := _single_annotation_type_name(ann, context.imports)) is None or context.tree is None:
         return None
     if (local_cls := _find_class_in_tree(context.tree, type_name)) is not None:
         return local_cls, context.imports
@@ -530,13 +581,23 @@ def _local_name_annotation(name_node: ast.Name, context: PythonFileContext) -> a
     return None
 
 
-def _single_annotation_type_name(annotation: ast.expr) -> str | None:
+def _single_annotation_type_name(annotation: ast.expr, imports: ImportIndex) -> str | None:
     match annotation:
         case ast.Name(id=name) | ast.Attribute(attr=name):
             return name
         case ast.BinOp(op=ast.BitOr(), left=left, right=right):
             parts = [p for p in (left, right) if not is_none(p)]
-            return _single_annotation_type_name(parts[0]) if len(parts) == 1 else None
+            return _single_annotation_type_name(parts[0], imports) if len(parts) == 1 else None
+        case ast.Subscript(value=value, slice=slice_node):
+            symbol = imports.resolved_symbol(value, sources=_TYPING)
+            if symbol == "Optional":
+                return _single_annotation_type_name(slice_node, imports)
+            if symbol == "Union":
+                inner = single_non_none(slice_node)
+                return _single_annotation_type_name(inner, imports) if inner is not None else None
+            if symbol == "Annotated" and (elements := _slice_elements(slice_node)):
+                return _single_annotation_type_name(elements[0], imports)
+            return None
         case _:
             return None
 
@@ -564,21 +625,31 @@ def _literal_values_with_imports(annotation: ast.expr, imports: object) -> froze
     return frozenset(values)
 
 
-def _none_test(node: ast.expr, *, is_none: bool) -> _Read | None:
+def _none_test_expr(node: ast.expr, *, is_none: bool) -> _NoneRead | None:
     match node:
-        case ast.Compare(left=left, ops=[ast.Is() | ast.IsNot() as operator], comparators=[ast.Constant(value=None)]):
+        case (
+            ast.Compare(left=subject, ops=[ast.Is() | ast.IsNot() as operator], comparators=[ast.Constant(value=None)])
+            | ast.Compare(
+                left=ast.Constant(value=None), ops=[ast.Is() | ast.IsNot() as operator], comparators=[subject]
+            )
+        ):
             pass
         case _:
             return None
     if isinstance(operator, ast.Is) is not is_none:
         return None
-    match left:
+    match subject:
         case (
             ast.NamedExpr(value=ast.Attribute(value=receiver, attr=field)) | ast.Attribute(value=receiver, attr=field)
         ) if _receiver(receiver):
-            return _Read(ast.unparse(receiver), field)
+            return _NoneRead(receiver=receiver, field=field)
         case _:
             return None
+
+
+def _none_test(node: ast.expr, *, is_none: bool) -> _Read | None:
+    extracted = _none_test_expr(node, is_none=is_none)
+    return _Read(ast.unparse(extracted.receiver), extracted.field) if extracted is not None else None
 
 
 def _enum_or_literal_patterns(
@@ -634,7 +705,7 @@ def _class_checks(cls: ast.ClassDef, contracts: DeclaredContracts, context: Pyth
     if not nullable_fields:
         return
     for method in methods:
-        yield from _self_conjunction_checks(method.body, state_domains, nullable_fields, contracts)
+        yield from _self_conjunction_checks(method.body, state_domains, nullable_fields, contracts, context)
     yield from _phase_transition_resets(methods, state_domains, nullable_fields, contracts)
 
 
@@ -744,11 +815,12 @@ def _self_conjunction_checks(
     state_domains: Mapping[str, _StateDomain],
     nullable_fields: Mapping[str, str],
     contracts: DeclaredContracts,
+    context: PythonFileContext,
 ) -> Iterator[_Finding]:
     for expr in scope_expressions(body):
         match expr:
             case ast.BoolOp(op=ast.And(), values=terms):
-                yield from _conjunction_findings(terms, state_domains, nullable_fields, contracts)
+                yield from _conjunction_findings(terms, state_domains, nullable_fields, contracts, context)
             case _:
                 pass
 
@@ -758,8 +830,9 @@ def _conjunction_findings(
     state_domains: Mapping[str, _StateDomain],
     nullable_fields: Mapping[str, str],
     contracts: DeclaredContracts,
+    context: PythonFileContext,
 ) -> Iterator[_Finding]:
-    states = [state for term in terms if (state := _self_state_test(term, state_domains, contracts))]
+    states = [state for term in terms if (state := _self_state_test(term, state_domains, contracts, context))]
     for state in states:
         yield from _conjunction_payload_hits(terms, state, nullable_fields)
 
@@ -902,27 +975,25 @@ def _self_assignments(statement: ast.stmt) -> Iterator[_SelfAssign]:
 
 
 def _self_state_test(
-    node: ast.expr, state_domains: Mapping[str, _StateDomain], contracts: DeclaredContracts
+    node: ast.expr,
+    state_domains: Mapping[str, _StateDomain],
+    contracts: DeclaredContracts,
+    context: PythonFileContext,
 ) -> _State | None:
-    match node:
-        case ast.Compare(
-            left=ast.Attribute(value=ast.Name(id="self"), attr=field), ops=[operator], comparators=[right]
-        ) if field in state_domains:
-            pass
-        case _:
-            return None
-    domain = state_domains[field]
-    match operator, right:
-        case (ast.In(), ast.Set(elts=members) | ast.Tuple(elts=members)) if members:
-            pass
-        case (ast.Is() | ast.Eq(), _):
-            members = [right]
-        case _:
-            return None
-    resolved = [_state_member_value(member, domain, contracts) for member in members]
-    if not all(item is not None for item in resolved):
-        return None
-    return _State("self", field, _spelled(members))
+    for candidate in _state_compare_candidates(node):
+        if not (
+            isinstance(candidate.receiver, ast.Name)
+            and candidate.receiver.id == "self"
+            and candidate.field in state_domains
+        ):
+            continue
+        domain = state_domains[candidate.field]
+        members = _comparison_members(candidate.operator, candidate.right, context, positive=True)
+        if not members:
+            continue
+        if all(_state_member_value(member, domain, contracts) is not None for member in members):
+            return _State("self", candidate.field, _spelled(members))
+    return None
 
 
 def _state_member_value(node: ast.expr, domain: _StateDomain, contracts: DeclaredContracts) -> _StateMember | None:
@@ -974,6 +1045,8 @@ def _allows_none(annotation: ast.expr, context: PythonFileContext) -> bool:
                 return True
             if symbol == "Union":
                 return any(_allows_none(member, context) for member in _slice_elements(slice_node))
+            if symbol == "Annotated" and (elements := _slice_elements(slice_node)):
+                return _allows_none(elements[0], context)
             return False
         case _:
             return False

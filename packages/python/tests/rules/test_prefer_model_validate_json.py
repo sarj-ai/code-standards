@@ -123,6 +123,38 @@ def test_documented_examples() -> None:
                 "def parse(raw: str) -> list[int]:\n    return ADAPTER.validate_json(data=raw)\n"
             ),
         ),
+        (
+            (
+                "from pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    import json\n    return Item.model_validate(json.loads(raw))\n"
+            ),
+            (
+                "from pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def parse(raw: str) -> Item:\n    import json\n    return Item.model_validate_json(raw)\n"
+            ),
+        ),
+        (
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def outer(raw: str):\n"
+                "    try:\n"
+                "        def inner(text: str) -> Item:\n"
+                "            return Item.model_validate(json.loads(text))\n"
+                "        return inner\n"
+                "    except json.JSONDecodeError:\n"
+                "        return None\n"
+            ),
+            (
+                "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def outer(raw: str):\n"
+                "    try:\n"
+                "        def inner(text: str) -> Item:\n"
+                "            return Item.model_validate_json(text)\n"
+                "        return inner\n"
+                "    except json.JSONDecodeError:\n"
+                "        return None\n"
+            ),
+        ),
     ],
 )
 def test_reports_and_fixes_direct_json_loads_validation(module: Path, source: str, expected_fixed: str) -> None:
@@ -232,6 +264,16 @@ def test_skips_non_json_custom_hooks_and_json_decode_error_handlers(module: Path
             (
                 "import json\nfrom pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
                 "def encode(a: Item | None, b: Item) -> str:\n    return (a or b).model_dump_json()\n"
+            ),
+        ),
+        (
+            (
+                "from pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(item: Item) -> str:\n    from json import dumps\n    return dumps(item.model_dump())\n"
+            ),
+            (
+                "from pydantic import BaseModel\n\nclass Item(BaseModel):\n    x: int\n\n"
+                "def encode(item: Item) -> str:\n    from json import dumps\n    return item.model_dump_json()\n"
             ),
         ),
     ],
