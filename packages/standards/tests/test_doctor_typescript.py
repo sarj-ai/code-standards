@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -89,6 +91,56 @@ def test_a_nested_config_outside_the_preset_shadows_the_policy(tmp_path: Path) -
     assert len(findings) == 1
     assert "packages/shadow/.oxlintrc.json" in findings[0].detail
     assert "packages/wired" not in findings[0].detail
+
+
+@pytest.fixture
+def config_discovery_root(tmp_path: Path, git_checkout: bool) -> Path:
+    _adopt(tmp_path)
+    nested = tmp_path / "packages" / "nested"
+    nested.mkdir(parents=True)
+    unrelated = nested / "irrelevant.ts"
+    unrelated.write_text("export const value = 1;\n", encoding="utf-8")
+    (nested / ".oxlintrc.json").write_text("{}\n", encoding="utf-8")
+    (nested / "eslint.config.mts").write_text("export default [];\n", encoding="utf-8")
+    (nested / "package.json").write_text('{"scripts":{"typecheck":"tsc --noEmit"}}', encoding="utf-8")
+    (nested / "tsconfig.über.json").write_text('{"compilerOptions":{"baseUrl":"."}}', encoding="utf-8")
+    if git_checkout:
+        subprocess.run(("git", "init", "--quiet", "--template="), cwd=tmp_path, check=True)
+        subprocess.run(("git", "add", "."), cwd=tmp_path, check=True)
+    (nested / "next.config.mts").write_text("export default {};\n", encoding="utf-8")
+    return tmp_path
+
+
+@pytest.mark.parametrize("git_checkout", [True, False])
+def test_config_discovery_skips_unrelated_file_metadata(
+    config_discovery_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unrelated = config_discovery_root / "packages" / "nested" / "irrelevant.ts"
+    original = os.lstat
+    unrelated_calls: list[str] = []
+
+    def record(
+        path: str | bytes | os.PathLike[str] | os.PathLike[bytes], *, dir_fd: int | None = None
+    ) -> os.stat_result:
+        if str(path) == str(unrelated):
+            unrelated_calls.append(str(path))
+        return original(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Count real filesystem metadata calls through the original discovery path.
+        os, "lstat", record
+    )
+    findings = doctor.diagnose_adoption_health(config_discovery_root)
+    locations = {(finding.id, finding.where) for finding in findings}
+    assert {
+        ("doctor.typescript.shadowed-config", "."),
+        ("doctor.typescript.legacy-eslint-config", "packages/nested/eslint.config.mts"),
+        ("doctor.typescript.tsc", "packages/nested/package.json: scripts.typecheck"),
+        ("doctor.typescript.tsc", "packages/nested/next.config.mts"),
+        ("doctor.typescript.tsconfig", "packages/nested/tsconfig.über.json"),
+    }.issubset(locations)
+    assert not unrelated_calls
+    with doctor.reuse_walk(config_discovery_root):
+        assert doctor.diagnose_adoption_health(config_discovery_root) == findings
 
 
 def test_a_missing_oxfmt_config_is_install_remediable_drift(tmp_path: Path) -> None:
