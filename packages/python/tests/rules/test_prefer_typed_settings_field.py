@@ -848,7 +848,6 @@ def test_alias_bound_fix_keeps_validation_and_json_schema(
         "limit",
         "size",
         "length",
-        "offset",
     ],
 )
 def test_function_numeric_domains_cover_duration_and_count_name_parts(name: str) -> None:
@@ -886,6 +885,11 @@ def test_function_numeric_domains_cover_duration_and_count_name_parts(name: str)
         ("int = str\ndef f(timeout: int) -> None:\n    pass\n", 0),
         ("def f(timeout: int) -> None:  # sarj-noqa: SARJ530\n    pass\n", 0),
         ("# @generated\ndef f(timeout: int) -> None:\n    pass\n", 0),
+        ("class EntityCountStore:\n    async def count(self, organization_id: str) -> int: ...\n", 1),
+        ("def f(n_items: int, num_calls: int, n: int) -> None:\n    pass\n", 2),
+        ("def f(count_delta: int, offset: int, account: int) -> int:\n    return 0\n", 0),
+        ("class Box:\n    def __len__(self) -> int:\n        return 0\n", 0),
+        ("class Fake:\n    def __init__(self) -> None:\n        self.call_count: int = 0\n", 1),
     ],
 )
 def test_function_numeric_domains_preserve_explicit_contracts(source: str, expected: int) -> None:
@@ -901,7 +905,6 @@ def test_function_numeric_domains_preserve_explicit_contracts(source: str, expec
             "PositiveInt when zero is invalid",
         ),
         ("def page(limit: int) -> None:\n    pass\n", "PositiveInt when zero is invalid"),
-        ("def shift(offset: int) -> None:\n    pass\n", "retain an explicit signed domain"),
     ],
 )
 def test_function_numeric_advice_matches_the_name_domain(source: str, advice: str) -> None:
