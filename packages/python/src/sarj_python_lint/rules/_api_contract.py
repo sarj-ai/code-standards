@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 HTTP_EXCEPTION_MODULES: Final = frozenset({"fastapi", "fastapi.exceptions", "starlette.exceptions"})
 _FASTAPI_SOURCES: Final = ("APIRouter", "FastAPI", "HTTPException")
 _STATUS_OWNERS: Final = frozenset({"http.HTTPStatus", "fastapi.status", "starlette.status"})
+_STATUS_WRAPPERS: Final = frozenset({"builtins.int", "http.HTTPStatus"})
 _STATUS_MODULES: Final = frozenset({"fastapi.status", "starlette.status"})
 _STARLETTE_STATUS: Final = re.compile(r"HTTP_(?P<code>[1-5][0-9]{2})_[A-Z_]+")
 
@@ -39,11 +40,13 @@ def in_service_module(context: PythonFileContext) -> bool:
 
 
 def resolved_http_status(node: ast.expr | None, imports: ImportIndex) -> int | None:
-    if isinstance(node, ast.Attribute) and node.attr == "value" and isinstance(node.value, ast.Attribute):
+    if isinstance(node, ast.Attribute) and node.attr == "value" and isinstance(node.value, (ast.Attribute, ast.Call)):
         node = node.value
     match node:
         case ast.Constant(value=int() as value) if not isinstance(value, bool):
             return value
+        case ast.Call(func=callee, args=[arg], keywords=[]) if _is_status_wrapper(callee, imports):
+            return resolved_http_status(arg, imports)
         case ast.Attribute(value=owner, attr=name) if imports.resolved_qualified_name(owner) in _STATUS_OWNERS:
             return _named_status(name)
         case ast.Name() | ast.Attribute():
@@ -51,6 +54,12 @@ def resolved_http_status(node: ast.expr | None, imports: ImportIndex) -> int | N
             return _named_status(name) if module in _STATUS_MODULES else None
         case _:
             return None
+
+
+def _is_status_wrapper(callee: ast.expr, imports: ImportIndex) -> bool:
+    return (
+        isinstance(callee, ast.Name) and callee.id == "int" and imports.builtin_is_unshadowed("int")
+    ) or imports.resolved_qualified_name(callee) in _STATUS_WRAPPERS
 
 
 def _named_status(name: str) -> int | None:

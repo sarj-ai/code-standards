@@ -62,7 +62,8 @@ class NoHttpExceptionNotFound(Rule):
         limitations=(
             (
                 "Reports a FastAPI or Starlette `HTTPException` call whose status is the integer 404, "
-                "`HTTPStatus.NOT_FOUND` or a Starlette `HTTP_404_*` constant. A status held in a variable is not "
+                "`HTTPStatus.NOT_FOUND`, `HTTPStatus(404)`, a Starlette `HTTP_404_*` constant, or unshadowed `int(...)` "
+                "wrapping one of those. A status held in a variable is not "
                 "resolved. The status is read through the file's imports (aliases, a bare imported "
                 "`HTTP_404_*`, `.value`), and classes in the same file that subclass `HTTPException` are checked too. "
                 "The exception handler that builds the final response is not inspected."

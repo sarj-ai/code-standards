@@ -23,9 +23,15 @@ def test_documented_examples() -> None:
     "decorator",
     [
         pytest.param("@router.delete('/{item_id}')", id="implicit-200"),
+        pytest.param("@router.delete('/{item_id}', status_code=None)", id="explicit-none"),
         pytest.param("@router.delete('/{item_id}', status_code=200)", id="literal-200"),
         pytest.param("@router.delete('/{item_id}', status_code=status.HTTP_200_OK)", id="starlette-200"),
         pytest.param("@router.delete('/{item_id}', status_code=HTTPStatus.ACCEPTED)", id="http-status-202"),
+        pytest.param("@router.delete('/{item_id}', status_code=int(HTTPStatus.OK))", id="int-wrapped-200"),
+        pytest.param("@router.delete('/{item_id}', status_code=HTTPStatus(200))", id="http-status-call-200"),
+        pytest.param(
+            "@router.delete('/{item_id}', status_code=HTTPStatus(200).value)", id="http-status-call-value-200"
+        ),
         pytest.param("@router.api_route('/{item_id}', methods=['DELETE'])", id="api-route"),
         pytest.param("@router.delete(\n    '/{item_id}',\n    response_model=None,\n)", id="multiline"),
     ],
@@ -40,6 +46,15 @@ def test_reports_delete_without_no_content(decorator: str) -> None:
         pytest.param("@router.delete('/{item_id}', status_code=204)", id="literal-204"),
         pytest.param("@router.delete('/{item_id}', status_code=status.HTTP_204_NO_CONTENT)", id="starlette-204"),
         pytest.param("@router.delete('/{item_id}', status_code=HTTPStatus.NO_CONTENT)", id="http-status-204"),
+        pytest.param("@router.delete('/{item_id}', status_code=int(HTTPStatus.NO_CONTENT))", id="int-wrapped-204"),
+        pytest.param("@router.delete('/{item_id}', status_code=HTTPStatus(204))", id="http-status-call-204"),
+        pytest.param(
+            "@router.delete('/{item_id}', status_code=HTTPStatus(204).value)", id="http-status-call-value-204"
+        ),
+        pytest.param(
+            "@router.delete('/{item_id}')  # sarj-noqa: SARJ506 -- legacy contract",
+            id="suppressed",
+        ),
         pytest.param("@router.delete('/{item_id}', status_code=NO_CONTENT)", id="unresolved-name"),
         pytest.param("@router.delete('/{item_id}', **OPTIONS)", id="keyword-unpack"),
         pytest.param("@router.api_route('/{item_id}', methods=['GET', 'DELETE'])", id="shared-decorator"),
@@ -91,6 +106,15 @@ def test_literal_and_quoted_none_have_identical_diagnostics(definition: str, ann
         pytest.param("@router.delete('/{item_id}', status_code=204)", id="literal-204"),
         pytest.param("@router.delete('/{item_id}', status_code=status.HTTP_204_NO_CONTENT)", id="starlette-204"),
         pytest.param("@router.delete('/{item_id}', status_code=HTTPStatus.NO_CONTENT)", id="http-status-204"),
+        pytest.param("@router.delete('/{item_id}', status_code=int(HTTPStatus.NO_CONTENT))", id="int-wrapped-204"),
+        pytest.param("@router.delete('/{item_id}', status_code=HTTPStatus(204))", id="http-status-call-204"),
+        pytest.param(
+            "@router.delete('/{item_id}', status_code=HTTPStatus(204).value)", id="http-status-call-value-204"
+        ),
+        pytest.param(
+            "@router.delete('/{item_id}')  # sarj-noqa: SARJ506 -- legacy contract",
+            id="suppressed",
+        ),
         pytest.param("@router.delete('/{item_id}', status_code=NO_CONTENT)", id="unresolved-status"),
         pytest.param("@router.delete('/{item_id}', **OPTIONS)", id="keyword-unpack"),
         pytest.param("@router.api_route('/{item_id}', methods=['GET', 'DELETE'])", id="shared-methods"),

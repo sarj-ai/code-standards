@@ -46,8 +46,9 @@ class DeleteRouteReturnsNoContent(Rule):
         limitations=(
             "Only DELETE-only decorators on a FastAPI or APIRouter receiver created in the same file are checked.",
             (
-                "A status written as an integer, an import-resolved Starlette/FastAPI `status.HTTP_*` constant "
-                "(including direct or aliased imports) or an `HTTPStatus` member (including `.value`) is resolved; "
+                "A status written as an integer, `None`, an import-resolved Starlette/FastAPI `status.HTTP_*` constant "
+                "(including direct or aliased imports), an `HTTPStatus` member (including `.value`), `HTTPStatus(...)`, "
+                "or unshadowed `int(...)` around one of those is resolved; "
                 "any other status expression and decorators with `**` keyword unpacking are accepted."
             ),
             "Tests and generated files are excluded.",
@@ -95,6 +96,7 @@ class DeleteRouteReturnsNoContent(Rule):
             if route.methods == {"delete"}
             and _lacks_no_content(route, context.imports)
             and not _declares_body(route, context.parents)
+            and not context.suppressions.is_suppressed(route.decorator.lineno, self.code)
         ]
 
 
@@ -114,7 +116,7 @@ def _declares_body(route: RouteDecorator, parents: Mapping[ast.AST, ast.AST]) ->
 
 def _lacks_no_content(route: RouteDecorator, imports: ImportIndex) -> bool:
     status = next((keyword.value for keyword in route.decorator.keywords if keyword.arg == "status_code"), None)
-    if status is None:
+    if status is None or (isinstance(status, ast.Constant) and status.value is None):
         return True
     resolved = resolved_http_status(status, imports)
     return resolved is not None and resolved != _NO_CONTENT

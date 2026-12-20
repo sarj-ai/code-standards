@@ -67,6 +67,39 @@ def test_reports_through_alias_and_nested_router() -> None:
     assert _check(body, header=header) == [5]
 
 
+@pytest.mark.parametrize(
+    ("header", "body", "expected"),
+    [
+        pytest.param(
+            "from fastapi import APIRouter\nrouter = APIRouter(prefix='/tickets/create')\n",
+            "@router.put('')\nasync def save() -> None: ...\n",
+            [3],
+            id="prefixed-put-empty-path",
+        ),
+        pytest.param(
+            "from fastapi import APIRouter\nrouter = APIRouter(prefix='/tickets/create')\n",
+            "@router.delete('/')\nasync def clear() -> None: ...\n",
+            [3],
+            id="prefixed-delete-root-path",
+        ),
+        pytest.param(
+            "from fastapi import APIRouter\nrouter = APIRouter(prefix='/tickets/create')\n",
+            "@router.put('/{ticket_id}')\nasync def replace(ticket_id: str) -> None: ...\n",
+            [],
+            id="prefixed-put-item-subpath",
+        ),
+        pytest.param(
+            "from fastapi import APIRouter\nrouter = APIRouter(prefix=PREFIX)\n",
+            "@router.put('')\nasync def save() -> None: ...\n",
+            [],
+            id="dynamic-prefix-unresolved",
+        ),
+    ],
+)
+def test_prefixed_router_root_paths(header: str, body: str, expected: list[int]) -> None:
+    assert _check(body, header=header) == expected
+
+
 def test_reports_route_built_inside_a_method() -> None:
     header = "from fastapi import APIRouter\nclass Routes:\n    def build(self):\n        router = APIRouter()\n"
     body = "        @router.delete('/x')\n        async def update_x(): ...\n        return router\n"
