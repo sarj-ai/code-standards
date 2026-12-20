@@ -89,6 +89,10 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
       code: "const CONFIG = Object.freeze({ a: 1, b: 2 }); export function checkStaticObject(allowed: string[]): boolean { for (const [key] of Object.entries(CONFIG)) { if (allowed.includes(key)) return true; } for (const key of Object.keys({ x: 1, y: 2 })) { if (allowed.includes(key)) return true; } return false; }",
     },
     {
+      name: "small static Array.from and Map.groupBy iterables are bounded",
+      code: "const SMALL = ['a', 'b'] as const; export function checkSmallStatic(allowed: string[]) { const mapped = Array.from(SMALL, (k) => allowed.includes(k)); const fromSet = Array.from(new Set(['a', 'b'])); const grouped = Map.groupBy(fromSet, (k) => allowed.includes(k)); return { mapped, grouped }; }",
+    },
+    {
       name: "spread of tiny constant arrays",
       code: "const A = ['a', 'b'] as const; const B = ['c', 'd'] as const; const ALL: readonly string[] = [...A, ...B]; export function check(items: string[]): string[] { return items.filter((item) => ALL.includes(item)); }",
     },
@@ -301,6 +305,18 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
         "}",
       ].join("\n"),
       errors: [{ messageId: "quadraticIncludes", line: 3 }],
+    },
+    {
+      name: "Array.from, Map.groupBy, and Object.groupBy iteration callbacks with linear lookups",
+      code: [
+        "export function groupAndMap(items: { id: string; groupId: string }[], allowed: readonly string[], groups: { id: string; name: string }[]) {",
+        "  const mapped = Array.from(items, (item) => allowed.includes(item.id));",
+        "  const byMap = Map.groupBy(items, (item) => groups.find((group) => Object.is(group.id, item.groupId))?.name ?? 'none');",
+        "  const byObj = Object.groupBy(items, (item) => groups.some((group) => group.id === item.groupId) ? 'known' : 'unknown');",
+        "  return { mapped, byMap, byObj };",
+        "}",
+      ].join("\n"),
+      errors: [{ messageId: "quadraticIncludes" }, { messageId: "quadraticFind" }, { messageId: "quadraticSome" }],
     },
   ],
 }));
