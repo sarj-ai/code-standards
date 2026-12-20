@@ -635,7 +635,7 @@ def test_words_alone_do_not_establish_machine_or_legal_exemptions(source: str) -
     assert len(ExcessiveCommentary().check(Path("app.py"), source)) == 1
 
 
-def test_findings_span_to_the_end_of_the_innermost_enclosing_function() -> None:
+def test_findings_span_to_the_statement_the_comment_annotates() -> None:
     source = dedent(
         """\
         # module note
@@ -657,4 +657,4 @@ def test_findings_span_to_the_end_of_the_innermost_enclosing_function() -> None:
 
     spans = {(item.line, item.end_line) for item in ExcessiveCommentary().check(Path("app.py"), source)}
 
-    assert spans == {(1, None), (3, None), (7, 14), (11, 12)}
+    assert spans == {(1, None), (3, None), (7, 8), (11, 12)}
