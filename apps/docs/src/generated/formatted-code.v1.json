@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f86e49683d961337a2208c4c601465cf050e79958a80f5d8c7505166d8111cbf",
+  "catalogSha256": "fc34900980a034b856108e5f96c7f3d37749f04b268ecd7930a635ff3a6ac360",
   "cliSha256": "0e41763a1d91190e0e6b384b0ef1b4d714530a77472f30a50d31bfe1198d4196",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -39973,6 +39973,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A store query orders only by a timestamp"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/task_store.py",
+              "source": "from psycopg.sql import SQL\n\n\nasync def list_tasks(cur, after, limit):\n    where = SQL(\"(created_at, id) <= (%s, %s)\")\n    await cur.execute(\n        SQL(\n            \"SELECT id, created_at FROM task WHERE {w} ORDER BY created_at DESC, id DESC LIMIT %s\"\n        ).format(w=where),\n        [*after, limit + 1],\n    )\n    rows = await cur.fetchall()\n    next_cursor = (\n        (rows[limit].created_at, rows[limit].id) if len(rows) > limit else None\n    )\n    return rows[:limit], next_cursor\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "keyset-cursor-compares-the-ordering-tuple",
+          "outcome": "accept",
+          "scenarioId": "keyset-cursor",
+          "title": "A keyset cursor compares the whole ordering tuple"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/task_store.py",
+              "source": "from psycopg.sql import SQL\n\n\nasync def list_tasks(cur, after, limit):\n    where = SQL(\"created_at <= %s\")\n    await cur.execute(\n        SQL(\n            \"SELECT id, created_at FROM task WHERE {w} ORDER BY created_at DESC, id DESC LIMIT %s\"\n        ).format(w=where),\n        [after, limit + 1],\n    )\n    rows = await cur.fetchall()\n    next_cursor = rows[limit].created_at if len(rows) > limit else None\n    return rows[:limit], next_cursor\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "timestamp-only-keyset-cursor",
+          "outcome": "reject",
+          "scenarioId": "keyset-cursor",
+          "title": "A keyset cursor compares only the timestamp of a tie-broken order"
         }
       ],
       "optionsSchemaSource": null

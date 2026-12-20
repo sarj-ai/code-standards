@@ -313,3 +313,42 @@ def test_labeled_boundaries(case: EvaluationCase) -> None:
     findings = NoSingletonStoreCallInLoop().check(Path("app/service.py"), case.source)
 
     assert bool(findings) is (case.expected is ExpectedOutcome.MATCH)
+
+
+def test_singular_list_read_in_loop_is_reported_when_no_plural_bulk_peer_exists() -> None:
+    source = (
+        "from abc import ABC, abstractmethod\n\n"
+        "class InviteStore(ABC):\n"
+        "    @abstractmethod\n"
+        "    async def list_live_for_email(self, email: str) -> list[str]: ...\n\n"
+        "async def check(store: InviteStore, users: list[str]) -> list[str]:\n"
+        "    pending = []\n"
+        "    for email in users:\n"
+        "        if await store.list_live_for_email(email):\n"
+        "            continue\n"
+        "        pending.append(email)\n"
+        "    return pending\n"
+    )
+    [finding] = NoSingletonStoreCallInLoop().check(Path("app/service.py"), source)
+    assert finding.code == "SARJ710"
+    assert "list_live_for_emails" in finding.message
+
+
+def test_singular_list_read_stays_silent_when_plural_bulk_peer_exists() -> None:
+    source = (
+        "from abc import ABC, abstractmethod\n"
+        "from collections.abc import Sequence\n\n"
+        "class InviteStore(ABC):\n"
+        "    @abstractmethod\n"
+        "    async def list_live_for_email(self, email: str) -> list[str]: ...\n"
+        "    @abstractmethod\n"
+        "    async def list_live_for_emails(self, emails: Sequence[str]) -> dict[str, list[str]]: ...\n\n"
+        "async def check(store: InviteStore, users: list[str]) -> list[str]:\n"
+        "    pending = []\n"
+        "    for email in users:\n"
+        "        if await store.list_live_for_email(email):\n"
+        "            continue\n"
+        "        pending.append(email)\n"
+        "    return pending\n"
+    )
+    assert NoSingletonStoreCallInLoop().check(Path("app/service.py"), source) == []

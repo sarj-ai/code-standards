@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+import itertools
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -18,6 +19,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._sql import is_store_module, sql_string_value, strip_sql_noise
+from sarj_python_lint.rules._store_writes import own_nodes
 
 
 if TYPE_CHECKING:
@@ -46,6 +48,17 @@ _TIMESTAMP_ITEM = re.compile(
 )
 _ORDER_MODIFIERS = re.compile(r"\s+(?:ASC|DESC)(?:\s+NULLS\s+(?:FIRST|LAST))?\s*\Z", re.IGNORECASE)
 _PROJECTION_ALIAS = re.compile(r"\s+AS\s+[A-Za-z_][A-Za-z0-9_$]*\s*\Z", re.IGNORECASE)
+_SCALAR_CURSOR = re.compile(
+    r"\s*(?:[A-Za-z_][A-Za-z0-9_$]*\s*\.\s*)*(?P<column>[A-Za-z_][A-Za-z0-9_$]*_at)\s*(?:<=|>=|<|>)\s*"
+    r"%(?:\([A-Za-z_][A-Za-z0-9_]*\))?s(?:\s*::\s*timestamp(?:tz)?)?\s*",
+    re.IGNORECASE,
+)
+_SCALAR_CURSOR_HINT = re.compile(r"_at\s*(?:<=|>=|<|>)\s*%", re.IGNORECASE)
+_TRAILING_PLACEHOLDER = re.compile(r"\s*\{(?:[A-Za-z_][A-Za-z0-9_]*\})?\s*\Z")
+_ROW_COMPARISON = re.compile(
+    r"\(\s*(?:[A-Za-z_][A-Za-z0-9_$]*\s*\.\s*)*(?P<column>[A-Za-z_][A-Za-z0-9_$]*_at)\s*,[^()]*\)\s*(?:<=|>=|<|>)",
+    re.IGNORECASE,
+)
 
 
 @final
@@ -80,6 +93,11 @@ class TimestampOrderRequiresTiebreaker(Rule):
                 "Dynamic string construction, formatted strings, quoted identifiers, expressions containing "
                 "a timestamp column, and non-SELECT fragments are excluded."
             ),
+            (
+                "A scalar `*_at` cursor predicate fragment such as `created_at <= %s` is reported only when the same "
+                "function has a static ORDER BY that follows that timestamp with a stable key, assigns a row's "
+                "timestamp attribute to a cursor-named variable or keyword, and has no row comparison on it."
+            ),
             "The intended stable key cannot be inferred safely, so the rule does not offer an autofix.",
             "Grouped, DISTINCT, WITH TIES, unbounded, window-only, aggregate-only, and docstring SQL are excluded.",
             (
@@ -100,6 +118,52 @@ class TimestampOrderRequiresTiebreaker(Rule):
                 },
                 focus_path="app/task_store.py",
                 expected_count=1,
+                public=True,
+            ),
+            "timestamp-only-keyset-cursor": RuleExample(
+                title="A keyset cursor compares only the timestamp of a tie-broken order",
+                scenario="keyset-cursor",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/task_store.py": "from psycopg.sql import SQL\n"
+                    "\n"
+                    "\n"
+                    "async def list_tasks(cur, after, limit):\n"
+                    '    where = SQL("created_at <= %s")\n'
+                    "    await cur.execute(\n"
+                    '        SQL("SELECT id, created_at FROM task WHERE {w} ORDER BY created_at DESC, id DESC LIMIT %s")'
+                    ".format(w=where),\n"
+                    "        [after, limit + 1],\n"
+                    "    )\n"
+                    "    rows = await cur.fetchall()\n"
+                    "    next_cursor = rows[limit].created_at if len(rows) > limit else None\n"
+                    "    return rows[:limit], next_cursor\n"
+                },
+                focus_path="app/task_store.py",
+                expected_count=1,
+                public=True,
+            ),
+            "keyset-cursor-compares-the-ordering-tuple": RuleExample(
+                title="A keyset cursor compares the whole ordering tuple",
+                scenario="keyset-cursor",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/task_store.py": "from psycopg.sql import SQL\n"
+                    "\n"
+                    "\n"
+                    "async def list_tasks(cur, after, limit):\n"
+                    '    where = SQL("(created_at, id) <= (%s, %s)")\n'
+                    "    await cur.execute(\n"
+                    '        SQL("SELECT id, created_at FROM task WHERE {w} ORDER BY created_at DESC, id DESC LIMIT %s")'
+                    ".format(w=where),\n"
+                    "        [*after, limit + 1],\n"
+                    "    )\n"
+                    "    rows = await cur.fetchall()\n"
+                    "    next_cursor = (rows[limit].created_at, rows[limit].id) if len(rows) > limit else None\n"
+                    "    return rows[:limit], next_cursor\n"
+                },
+                focus_path="app/task_store.py",
+                expected_count=0,
                 public=True,
             ),
             "created-at-is-followed-by-id": RuleExample(
@@ -158,8 +222,31 @@ class TimestampOrderRequiresTiebreaker(Rule):
                     ),
                 )
             )
+        diagnostics.extend(self._scalar_cursor_diagnostics(context, docstrings))
         diagnostics.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return diagnostics
+
+    def _scalar_cursor_diagnostics(self, context: PythonFileContext, docstrings: Collection[int]) -> list[Diagnostic]:
+        predicates = _cursor_predicates(context, docstrings)
+        lines = {predicate.node.lineno for predicate in predicates.values()}
+        return [
+            Diagnostic(
+                path=context.path,
+                line=predicate.node.lineno,
+                col=predicate.node.col_offset + 1,
+                code=self.code,
+                severity=Severity.ERROR,
+                message=(
+                    f"Keyset cursor compares only `{predicate.column}` while the page is ordered by "
+                    f"`{predicate.column}` and a secondary key, so rows sharing a timestamp repeat or are skipped; "
+                    "compare the whole ordering tuple, such as `(created_at, id) <= (%s, %s)`, and carry the key in "
+                    "the cursor."
+                ),
+            )
+            for function in (context.nodes(ast.FunctionDef, ast.AsyncFunctionDef) if lines else [])
+            if any(function.lineno <= line <= (function.end_lineno or line) for line in lines)
+            for predicate in _unpaired_cursor_predicates(function, predicates, docstrings)
+        ]
 
 
 def _is_fully_static_string(node: ast.expr) -> bool:
@@ -196,11 +283,93 @@ def _timestamp_ending_order_clause(sql: str) -> str | None:
             clause.boundary == "FETCH" and _WITH_TIES.match(sql[clause.end :]) is not None
         ):
             continue
-        item_ends = [start - 1 for start in clause.item_starts[1:]] + [clause.end]
-        items = [sql[start:end].strip() for start, end in zip(clause.item_starts, item_ends, strict=True)]
+        items = _clause_items(sql, clause)
         if (timestamp := _unstable_timestamp_item(sql, depths, order.start(), clause_depth, items)) is not None:
             return timestamp
     return None
+
+
+def _clause_items(sql: str, clause: _OrderClauseItems) -> list[str]:
+    item_ends = [start - 1 for start in clause.item_starts[1:]] + [clause.end]
+    return [sql[start:end].strip() for start, end in zip(clause.item_starts, item_ends, strict=True)]
+
+
+@dataclass(frozen=True, slots=True)
+class _CursorPredicate:
+    node: ast.Constant
+    column: str
+
+
+def _cursor_predicates(context: PythonFileContext, docstrings: Collection[int]) -> dict[int, _CursorPredicate]:
+    found: dict[int, _CursorPredicate] = {}
+    for node in context.nodes(ast.Constant):
+        if not isinstance(value := node.value, str) or id(node) in docstrings or not _SCALAR_CURSOR_HINT.search(value):
+            continue
+        if (match := _SCALAR_CURSOR.fullmatch(strip_sql_noise(value))) is not None:
+            found[id(node)] = _CursorPredicate(node, match.group("column").casefold())
+    return found
+
+
+def _unpaired_cursor_predicates(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    predicates: Mapping[int, _CursorPredicate],
+    docstrings: Collection[int],
+) -> list[_CursorPredicate]:
+    nodes = list(own_nodes(function))
+    owned = [predicate for node in nodes if (predicate := predicates.get(id(node))) is not None]
+    if not owned:
+        return []
+    sql = [
+        strip_sql_noise(value)
+        for node in nodes
+        if isinstance(node, ast.Constant) and isinstance(value := node.value, str) and id(node) not in docstrings
+    ]
+    tie_broken = {column for text in sql for column in _tie_broken_timestamps(text)}
+    row_compared = {match.group("column").casefold() for text in sql for match in _ROW_COMPARISON.finditer(text)}
+    emitted = _cursor_columns(nodes)
+    return [
+        predicate
+        for predicate in owned
+        if predicate.column in tie_broken and predicate.column in emitted and predicate.column not in row_compared
+    ]
+
+
+def _cursor_columns(nodes: Sequence[ast.AST]) -> set[str]:
+    return {
+        attribute.attr.casefold()
+        for value in _cursor_values(nodes)
+        for attribute in walk(value)
+        if isinstance(attribute, ast.Attribute)
+    }
+
+
+def _tie_broken_timestamps(sql: str) -> set[str]:
+    depths = _depths(sql)
+    found: set[str] = set()
+    for order in _ORDER_BY.finditer(sql):
+        items = _clause_items(sql, _order_clause_items(sql, depths, order.end(), depths[order.start()]))
+        found.update(
+            timestamp.group("column").casefold()
+            for item, later in itertools.pairwise(items)
+            if (timestamp := _TIMESTAMP_ITEM.fullmatch(item)) is not None
+            and _UNSTABLE_ITEM.fullmatch(_ORDER_MODIFIERS.sub("", _TRAILING_PLACEHOLDER.sub("", later)).strip()) is None
+        )
+    return found
+
+
+def _cursor_values(nodes: Sequence[ast.AST]) -> Iterator[ast.expr]:
+    for node in nodes:
+        match node:
+            case ast.Assign(targets=targets, value=value) if any(
+                isinstance(target, ast.Name) and "cursor" in target.id.casefold() for target in targets
+            ):
+                yield value
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value) if "cursor" in name.casefold():
+                yield value
+            case ast.keyword(arg=str() as name, value=value) if "cursor" in name.casefold():
+                yield value
+            case _:
+                pass
 
 
 def _docstring_nodes(tree: ast.AST) -> set[int]:
