@@ -309,6 +309,51 @@ def test_allows_get_on_total_enum_mapping_when_key_is_not_strictly_enum(signatur
             1,
             id="redundant-get-with-annotated-enum-param",
         ),
+        pytest.param(
+            "from enum import StrEnum\nfrom typing import Final\n"
+            "class Status(StrEnum):\n    OPEN = 'open'\n    CLOSED = 'closed'\n"
+            "TABLE: Final[dict[Status, str]] = {Status.OPEN: 'open', Status.CLOSED: 'closed'}\n"
+            "def lookup() -> str:\n    return TABLE.get(Status.OPEN, 'x')\n",
+            1,
+            id="redundant-get-with-enum-member-literal",
+        ),
+        pytest.param(
+            "from enum import StrEnum\nfrom typing import Final\n"
+            "class Status(StrEnum):\n    OPEN = 'open'\n    CLOSED = 'closed'\n"
+            "TABLE: Final[dict[Status, str]] = {Status.OPEN: 'open', Status.CLOSED: 'closed'}\n"
+            "def lookup(key: Status) -> list[str]:\n    return [TABLE.get(key, 'x') for _ in range(2)]\n",
+            1,
+            id="redundant-get-in-comprehension",
+        ),
+        pytest.param(
+            "from enum import StrEnum\nfrom typing import Final\n"
+            "class Status(StrEnum):\n    OPEN = 'open'\n    CLOSED = 'closed'\n"
+            "TABLE: Final[dict[Status, str]] = {Status.OPEN: 'open'}\n"
+            "def lookup(items: list[Status]) -> list[str]:\n"
+            "    out: list[str] = []\n"
+            "    for item in items:\n"
+            "        if item not in TABLE:\n            continue\n"
+            "        out.append(TABLE[item])\n"
+            "    return out\n",
+            0,
+            id="loop-continue-guards-lookup",
+        ),
+        pytest.param(
+            "from enum import StrEnum\nfrom typing import Final\n"
+            "class Status(StrEnum):\n    OPEN = 'open'\n    CLOSED = 'closed'\n"
+            "TABLE: Final[dict[Status, str]] = {Status.OPEN: 'open'}\n"
+            "def lookup(key: Status) -> str:\n"
+            "    return 'other' if key not in TABLE else TABLE[key]\n",
+            0,
+            id="not-in-else-branch-guards-lookup",
+        ),
+        pytest.param(
+            "from typing import Final, Literal\n"
+            "TABLE: Final[dict[Literal[-1, 0, 1], str]] = {-1: 'neg', 0: 'zero'}\n"
+            "def lookup() -> str:\n    return TABLE[-1]\n",
+            0,
+            id="covered-int-literal-key-guards-lookup",
+        ),
     ],
 )
 def test_enum_literals_int_literals_decorators_and_annotated_keys(source: str, expected: int) -> None:

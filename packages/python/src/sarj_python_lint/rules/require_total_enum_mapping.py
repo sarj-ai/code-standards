@@ -525,7 +525,7 @@ def _redundant_total_get_findings(
         call = facts.context.parents.get(parent)
         if not (isinstance(call, ast.Call) and call.func is parent and call.args):
             continue
-        if _expr_has_exact_enum_type(call.args[0], enum_reference, facts):
+        if _expr_has_exact_enum_type(call.args[0], entries, enum_reference, facts):
             diagnostics.append(
                 Diagnostic(
                     path=facts.context.path,
@@ -543,33 +543,43 @@ def _redundant_total_get_findings(
 
 
 def _expr_has_exact_enum_type(
-    expression: ast.expr, enum_reference: ast.AST | SymbolRef, facts: AnnotationOrigins
+    expression: ast.expr,
+    entries: ast.Dict,
+    enum_reference: ast.AST | SymbolRef,
+    facts: AnnotationOrigins,
 ) -> bool:
-    if not isinstance(expression, ast.Name):
+    if isinstance(expression, ast.Attribute):
+        return _reference(expression.value, expression, facts) == enum_reference and _covered_key(
+            expression, entries, facts
+        )
+    if (
+        not isinstance(expression, ast.Name)
+        or (binding := facts.provenance.runtime_binding(expression.id, expression)) is None
+    ):
         return False
-    scope = facts.provenance.scope(expression)
-    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+    owner = facts.provenance.scope(binding)
+    if not isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
         return False
-    bindings = facts.context.runtime_bindings.lookup(scope, expression.id)
-    if not bindings or len(bindings) != 1:
-        return False
-    binding = bindings[0]
-    annotation: ast.expr | None = None
-    match binding:
-        case ast.arg(annotation=ann):
-            annotation = ann
-        case ast.Name():
-            parent = facts.context.parents.get(binding)
-            if isinstance(parent, ast.AnnAssign) and parent.target is binding:
-                annotation = parent.annotation
-        case _:
-            pass
-    if annotation is None:
+    bindings = facts.context.runtime_bindings.lookup(owner, expression.id)
+    if not bindings or len(bindings) != 1 or (annotation := _binding_annotation(binding, facts)) is None:
         return False
     parsed = _unwrap_annotation_wrappers(facts.context.annotation_semantics.parse(annotation), annotation, facts)
     if not isinstance(parsed, ast.Name | ast.Attribute):
         return False
     return _reference(parsed, annotation, facts) == enum_reference
+
+
+def _binding_annotation(binding: ast.AST, facts: AnnotationOrigins) -> ast.expr | None:
+    match binding:
+        case ast.arg(annotation=ann):
+            return ann
+        case ast.Name():
+            parent = facts.context.parents.get(binding)
+            if isinstance(parent, ast.AnnAssign) and parent.target is binding:
+                return parent.annotation
+        case _:
+            pass
+    return None
 
 
 def _table_use(read: ast.Name | ast.Attribute, entries: ast.Dict, facts: AnnotationOrigins) -> _TableUse:
@@ -642,10 +652,9 @@ def _table_membership_guarded(node: ast.Subscript, facts: AnnotationOrigins) -> 
     context = facts.context
     child: ast.AST = node
     while (parent := context.parents.get(child)) is not None:
-        if _member_branch(parent, child, node):
-            return True
-        if isinstance(child, ast.stmt) and any(
-            _exits_unless_member(statement, node) for statement in previous_statements(child, parent)
+        if _member_branch(parent, child, node) or (
+            isinstance(child, ast.stmt)
+            and any(_exits_unless_member(statement, node) for statement in previous_statements(child, parent))
         ):
             return True
         if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
@@ -658,8 +667,12 @@ def _member_branch(parent: ast.AST, child: ast.AST, node: ast.Subscript) -> bool
     match parent:
         case ast.If(test=test, body=body) if child in body:
             return _tests_membership(test, node, ast.In)
+        case ast.If(test=test, orelse=orelse) if child in orelse:
+            return _tests_membership(test, node, ast.NotIn)
         case ast.IfExp(test=test, body=body) if child is body:
             return _tests_membership(test, node, ast.In)
+        case ast.IfExp(test=test, orelse=orelse) if child is orelse:
+            return _tests_membership(test, node, ast.NotIn)
         case ast.BoolOp(op=ast.And(), values=values):
             if (position := next((index for index, value in enumerate(values) if value is child), None)) is None:
                 return False
@@ -670,7 +683,7 @@ def _member_branch(parent: ast.AST, child: ast.AST, node: ast.Subscript) -> bool
 
 def _exits_unless_member(statement: ast.stmt, node: ast.Subscript) -> bool:
     match statement:
-        case ast.If(test=test, body=[*_, ast.Raise() | ast.Return()]):
+        case ast.If(test=test, body=[*_, ast.Raise() | ast.Return() | ast.Continue() | ast.Break()]):
             return _tests_membership(test, node, ast.NotIn)
         case _:
             return False
@@ -696,7 +709,7 @@ def _membership_guard(statement: ast.stmt, key: str) -> list[ast.expr]:
                 ops=[ast.NotIn()],
                 comparators=[ast.Set(elts=allowed) | ast.Tuple(elts=allowed) | ast.List(elts=allowed)],
             ),
-            body=[*_, ast.Raise() | ast.Return()],
+            body=[*_, ast.Raise() | ast.Return() | ast.Continue() | ast.Break()],
         ) if name == key:
             return allowed
         case _:
@@ -715,6 +728,8 @@ def _pattern_values(pattern: ast.pattern) -> list[ast.expr]:
 
 
 def _covered_key(key: ast.expr, entries: ast.Dict, facts: AnnotationOrigins) -> bool:
+    if (number := _int_literal(key)) is not None:
+        return any(entry is not None and _int_literal(entry) == number for entry in entries.keys)
     match key:
         case ast.Constant(value=str() as text):
             return any(isinstance(entry, ast.Constant) and entry.value == text for entry in entries.keys)
