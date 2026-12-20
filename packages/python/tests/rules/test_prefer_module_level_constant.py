@@ -754,3 +754,42 @@ def test_ignores_unproven_builtin_consumer(source: str) -> None:
 )
 def test_skips_case_insensitive_test_support_paths(path: str) -> None:
     assert _check(_HIT, path) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "expected_op"),
+    [
+        ('return [re.sub(r"\\W", "_", item) for item in payload]', "re.sub"),
+        ('return {re.sub(r"\\W", "_", k): v for k, v in payload}', "re.sub"),
+        ('return [item for item in payload if re.search(r"\\d+", item, re.IGNORECASE)]', "re.search"),
+        ('out = []\nfor item in payload:\n    out.append(re.compile(r"\\d+").findall(item))\nreturn out', "re.compile"),
+    ],
+)
+def test_flags_inline_constant_regex_in_loop(body: str, expected_op: str) -> None:
+    findings = _check("import re\n\n" + _fn(body))
+    assert len(findings) == 1
+    assert findings[0].code == "SARJ039"
+    assert findings[0].severity is Severity.WARNING
+    assert f"`{expected_op}(...)`" in findings[0].message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'return re.sub(r"\\W", "_", payload)',
+        'out = []\nfor part in re.split(r",", payload):\n    out.append(part.strip())\nreturn out',
+        'return [tok for tok in re.findall(r"\\w+", payload)]',
+        'return [re.sub(payload, "_", item) for item in payload]',
+        'return [re.sub(r"\\W", "_", item, flags=re.DEBUG) for item in payload]',
+    ],
+)
+def test_ignores_non_loop_iterable_or_dynamic_inline_regex(body: str) -> None:
+    assert _check("import re\n\n" + _fn(body)) == []
+
+
+def test_bound_regex_in_loop_is_not_double_reported() -> None:
+    body = (
+        'out = []\nfor item in payload:\n    pat = re.compile(r"\\W")\n    out.append(pat.sub("_", item))\nreturn out'
+    )
+    findings = _check("import re\n\n" + _fn(body))
+    assert len(findings) == 1
