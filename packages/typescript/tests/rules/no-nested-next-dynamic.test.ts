@@ -71,6 +71,16 @@ ruleTester().run("no-nested-next-dynamic", rule, {
         }
       `,
     },
+    {
+      name: "static class field calling next/dynamic once at class definition",
+      filename: "src/app/page.tsx",
+      code: `
+        import dynamic from "next/dynamic";
+        export class Page {
+          static Modal = dynamic(() => import("./modal"));
+        }
+      `,
+    },
   ],
   invalid: [
     {
@@ -139,6 +149,29 @@ ruleTester().run("no-nested-next-dynamic", rule, {
         export function Page() {
           const Modal = React.lazy(() => import("./modal"));
           return <Modal />;
+        }
+      `,
+      errors: flagged,
+    },
+    {
+      name: "React['lazy'] computed property called inside component",
+      filename: "src/app/page.tsx",
+      code: `
+        import React from "react";
+        export function Page() {
+          const Modal = React["lazy"](() => import("./modal"));
+          return <Modal />;
+        }
+      `,
+      errors: flagged,
+    },
+    {
+      name: "non-static class instance field calling next/dynamic",
+      filename: "src/app/page.tsx",
+      code: `
+        import dynamic from "next/dynamic";
+        export class Page {
+          Modal = dynamic(() => import("./modal"));
         }
       `,
       errors: flagged,

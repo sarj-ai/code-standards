@@ -27,6 +27,7 @@ const ALLOCATING_ARRAY_METHODS: ReadonlySet<string> = new Set([
   "toSpliced",
 ]);
 const ALLOCATING_OBJECT_METHODS: ReadonlySet<string> = new Set(["entries", "keys", "values"]);
+const ALLOCATING_CONSTRUCTORS: ReadonlySet<string> = new Set(["Set", "Map", "Date", "URL", "URLSearchParams"]);
 
 type Identifier = Extract<Node, { type: "Identifier" }>;
 
@@ -106,6 +107,16 @@ function isFreshContainerExpression(node: Node | null | undefined): boolean {
       isFreshContainerExpression(unwrapped.consequent) ||
       isFreshContainerExpression(unwrapped.alternate)
     );
+  }
+  if (unwrapped.type === "LogicalExpression") {
+    return (
+      isFreshContainerExpression(unwrapped.left) ||
+      isFreshContainerExpression(unwrapped.right)
+    );
+  }
+  if (unwrapped.type === "NewExpression") {
+    const callee = unwrapExpression(unwrapped.callee);
+    return callee.type === "Identifier" && ALLOCATING_CONSTRUCTORS.has(callee.name);
   }
   if (unwrapped.type === "CallExpression") {
     return isAllocatingContainerCall(unwrapped);

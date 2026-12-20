@@ -12,7 +12,7 @@ import {
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-nested-next-dynamic";
 const NEXT_DYNAMIC_MODULE = "next/dynamic";
@@ -90,16 +90,13 @@ function isNestedLazyCallee(
     }
     return false;
   }
-  if (
-    callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.property.type === "Identifier"
-  ) {
+  if (callee.type === "MemberExpression") {
+    const property = getPropertyName(callee);
     const object = unwrapExpression(callee.object);
-    if (object.type !== "Identifier") return false;
+    if (object.type !== "Identifier" || property === null) return false;
     if (
-      (callee.property.name === "default" && bindings.dynamicNamespace.has(object.name)) ||
-      (callee.property.name === "lazy" && bindings.reactNamespace.has(object.name))
+      (property === "default" && bindings.dynamicNamespace.has(object.name)) ||
+      (property === "lazy" && bindings.reactNamespace.has(object.name))
     ) {
       return resolvesToImportBinding(sourceCode, object);
     }
@@ -180,6 +177,12 @@ export default defineRule({
       "FunctionExpression:exit": exitFunction,
       ArrowFunctionExpression: enterFunction,
       "ArrowFunctionExpression:exit": exitFunction,
+      PropertyDefinition(node: ESTree.PropertyDefinition) {
+        if (!node.static) functionDepth += 1;
+      },
+      "PropertyDefinition:exit"(node: ESTree.PropertyDefinition) {
+        if (!node.static) functionDepth -= 1;
+      },
       CallExpression(node: ESTree.CallExpression) {
         if (functionDepth === 0) return;
         if (isNestedLazyCallee(node.callee, context.sourceCode, bindings)) {
