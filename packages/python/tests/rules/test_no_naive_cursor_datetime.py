@@ -30,3 +30,17 @@ def test_matches_exact_str_annotations_and_nested_cursor_class_helpers(tmp_path:
     path.write_text(source, encoding="utf-8")
     findings = analyze([NoNaiveCursorDatetime.id], [path])
     assert [(f.line, f.code) for f in findings] == [(8, "SARJ704"), (12, "SARJ704")]
+
+
+def test_nested_helper_offset_read_does_not_mask_enclosing_cursor_decoder(tmp_path: Path) -> None:
+    source = (
+        "from datetime import UTC, datetime\n"
+        "def decode_cursor(raw: str) -> datetime:\n"
+        "    def format_other(dt: datetime) -> str:\n"
+        "        return dt.astimezone(UTC).isoformat()\n"
+        "    return datetime.fromisoformat(raw)\n"
+    )
+    path = tmp_path / "pagination.py"
+    path.write_text(source, encoding="utf-8")
+    findings = analyze([NoNaiveCursorDatetime.id], [path])
+    assert [(f.line, f.code) for f in findings] == [(5, "SARJ704")]

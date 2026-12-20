@@ -13,7 +13,6 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import parse_annotation, union_members
 from sarj_python_lint.rules._paths import is_test_path
@@ -134,9 +133,20 @@ def _unchecked_cursor_decoder(context: PythonFileContext, call: ast.Call) -> boo
             for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
         )
     )
-    return named and not any(
-        isinstance(node, ast.Attribute) and node.attr in _OFFSET_ATTRIBUTES for node in walk(function)
-    )
+    return named and not _has_offset_check(function)
+
+
+def _has_offset_check(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    pending: list[ast.AST] = list(function.body)
+    while pending:
+        match pending.pop():
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
+                continue
+            case ast.Attribute(attr=attr) if attr in _OFFSET_ATTRIBUTES:
+                return True
+            case node:
+                pending.extend(ast.iter_child_nodes(node))
+    return False
 
 
 def _enclosing_class(context: PythonFileContext, node: ast.AST) -> ast.ClassDef | None:
