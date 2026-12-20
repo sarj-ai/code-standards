@@ -3,7 +3,10 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { REACT_DOCTOR_RULES } from "oxlint-plugin-react-doctor/core";
+import {
+  REACT_DOCTOR_RULES,
+  type RuleFramework,
+} from "oxlint-plugin-react-doctor/core";
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPOSITORY_ROOT = resolve(APP_ROOT, "../..");
@@ -22,7 +25,7 @@ const config: unknown = JSON.parse(
   await readFile(join(CONFIG_ROOT, "doctor.config.json"), "utf8"),
 );
 const FRAMEWORK_CONTEXTS: Readonly<
-  Record<string, readonly [string, string] | undefined>
+  Record<RuleFramework, readonly [string, string] | undefined>
 > = {
   global: ["react-project", "React projects"],
   nextjs: ["nextjs-project", "Next.js projects"],
