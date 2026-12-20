@@ -1211,6 +1211,136 @@ def test_filled_psycopg_write_template(lines: tuple[str, ...], expected: list[in
     assert [finding.line for finding in _check("\n".join(lines))] == expected
 
 
+@pytest.mark.parametrize(("assignment", "receiver"), [("T = {query!r}", "SQL(T)"), ("T = SQL({query!r})", "T")])
+@pytest.mark.parametrize(
+    "query",
+    ["SELECT {fields} FROM item WHERE id = %s FOR UPDATE", "UPDATE item SET n = 1 WHERE id = %s RETURNING {fields}"],
+)
+def test_filled_bound_psycopg_template(assignment: str, receiver: str, query: str) -> None:
+    lines = (
+        _SQL_IMPORT,
+        _RETURNED,
+        assignment.format(query=query),
+        _PICK,
+        f"    conn.execute({receiver}.format(fields=SQL(_FIELDS)))",
+    )
+    [finding] = _check("\n".join(lines))
+    assert (finding.line, finding.col) == (5, lines[4].index("T") + 1)
+
+
+_NAMED_TEMPLATE = 'T = "SELECT {fields} FROM item WHERE id = %s"'
+_NAMED_CALL = "    conn.execute(SQL(T).format(fields=SQL(_FIELDS)))"
+_NAMED_SQL = 'T = SQL("SELECT {fields} FROM item WHERE id = %s")'
+_NAMED_SQL_CALL = "    conn.execute(T.format(fields=SQL(_FIELDS)))"
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        ((_NAMED_TEMPLATE, "T += ''", _PICK, _NAMED_CALL), []),
+        ((_NAMED_TEMPLATE, _PICK, _NAMED_CALL, 'T = "SELECT id FROM item"'), []),
+        ((_NAMED_SQL, 'T = SQL("SELECT id FROM item")', _PICK, _NAMED_SQL_CALL), []),
+        ((_PICK, _NAMED_CALL, _NAMED_TEMPLATE), []),
+        ((_PICK, _NAMED_SQL_CALL, _NAMED_SQL), []),
+        ((_NAMED_TEMPLATE, "ALIAS = T", _PICK, _NAMED_CALL.replace("SQL(T)", "SQL(ALIAS)")), []),
+        ((_NAMED_SQL, "ALIAS = T", _PICK, _NAMED_SQL_CALL.replace("T.format", "ALIAS.format")), []),
+        (('T = "SELECT {fields}" + " FROM item"', _PICK, _NAMED_CALL), []),
+        (('T = SQL(f"SELECT {{fields}} FROM item")', _PICK, _NAMED_SQL_CALL), []),
+        (('T, unused = "SELECT {fields} FROM item", None', _PICK, _NAMED_CALL), []),
+        ((_NAMED_TEMPLATE, _PICK, _NAMED_SQL_CALL), []),
+        ((_NAMED_SQL, "def pick(conn, T):", _NAMED_SQL_CALL), []),
+        ((_NAMED_TEMPLATE, "def pick(conn, T):", _NAMED_CALL), []),
+        ((_NAMED_TEMPLATE, _PICK, _NAMED_CALL.replace("fields=SQL(_FIELDS)", '**{"fields": SQL(_FIELDS)}')), []),
+        ((_NAMED_SQL, _PICK, _NAMED_SQL_CALL.replace("fields=SQL(_FIELDS)", '**{"fields": SQL(_FIELDS)}')), []),
+        ((_NAMED_TEMPLATE, _PICK, _NAMED_CALL.replace("SQL(_FIELDS)", 'SQL("id")')), []),
+        ((_NAMED_SQL, _PICK, _NAMED_SQL_CALL.replace("SQL(_FIELDS)", 'SQL("id")')), []),
+        (
+            (
+                "from psycopg.sql import Identifier",
+                _NAMED_TEMPLATE,
+                _PICK,
+                _NAMED_CALL.replace("SQL(_FIELDS)", "Identifier(_FIELDS)"),
+            ),
+            [],
+        ),
+        (("from unrelated import *", _NAMED_TEMPLATE, _PICK, _NAMED_CALL), []),
+        ((_NAMED_SQL, 'globals()["T"] = SQL("SELECT id FROM item")', _PICK, _NAMED_SQL_CALL), []),
+        (
+            (
+                "import clickhouse_connect",
+                _NAMED_TEMPLATE,
+                "def pick():",
+                _NAMED_CALL.replace("conn.execute", "clickhouse_connect.get_client().query"),
+            ),
+            [],
+        ),
+        (
+            (
+                "import clickhouse_connect",
+                _NAMED_SQL,
+                "def pick():",
+                _NAMED_SQL_CALL.replace("conn.execute", "clickhouse_connect.get_client().query"),
+            ),
+            [],
+        ),
+        ((_NAMED_TEMPLATE.replace("{fields}", "MAX(n), {fields}"), _PICK, _NAMED_CALL), [3]),
+        ((_NAMED_SQL.replace("{fields}", "MAX(n), {fields}"), _PICK, _NAMED_SQL_CALL), [3]),
+        ((_NAMED_TEMPLATE, _PICK, _NAMED_CALL.replace("SQL(_FIELDS)", 'SQL("id")'), _NAMED_CALL), [6]),
+        ((_NAMED_SQL, _PICK, _NAMED_SQL_CALL.replace("SQL(_FIELDS)", 'SQL("id")'), _NAMED_SQL_CALL), [6]),
+        (
+            (
+                _NAMED_TEMPLATE,
+                _PICK,
+                '    conn.execute(SQL("SELECT {sub}").format(sub=SQL(T).format(fields=SQL("id"))))',
+            ),
+            [],
+        ),
+        (
+            (
+                _NAMED_TEMPLATE,
+                _PICK,
+                '    conn.execute(SQL("SELECT {sub}").format(sub=SQL(T).format(fields=SQL(_FIELDS))))',
+            ),
+            [5],
+        ),
+    ],
+    ids=[
+        "mutated-string",
+        "string-reassigned-after-use",
+        "reassigned-sql",
+        "late-string",
+        "late-sql",
+        "string-alias",
+        "sql-alias",
+        "concatenated-template",
+        "interpolated-sql-template",
+        "tuple-binding",
+        "plain-string-format",
+        "shadowing-parameter",
+        "constructor-parameter",
+        "string-keyword-unpacking",
+        "sql-keyword-unpacking",
+        "string-aggregate-free",
+        "sql-aggregate-free",
+        "identifier-fragment",
+        "wildcard-import",
+        "dynamic-namespace",
+        "string-analytical-receiver",
+        "sql-analytical-receiver",
+        "string-definition-signals",
+        "sql-definition-signals",
+        "string-two-use-sites",
+        "sql-two-use-sites",
+        "nested-aggregate-free",
+        "nested-aggregate",
+    ],
+)
+def test_bound_psycopg_template_boundaries(lines: tuple[str, ...], expected: list[int]) -> None:
+    source = "\n".join((_SQL_IMPORT, _RETURNED, *lines))
+    assert [finding.line for finding in _check(source)] == expected
+    assert _check(source, "tests/test_store.py") == []
+
+
 @pytest.mark.parametrize(
     ("sql", "count"),
     [
