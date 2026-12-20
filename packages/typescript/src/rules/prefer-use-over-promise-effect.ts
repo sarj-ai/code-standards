@@ -6,6 +6,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { getPropertyName } from "../utils/static-string.js";
 
 const NAME = "prefer-use-over-promise-effect";
 const EFFECT_HOOK_NAMES: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect"]);
@@ -108,12 +109,7 @@ function findPromiseEffectMatch(effectBody: Node, ctx: PropContext): Node | null
 
 function isPropThenCall(call: ESTree.CallExpression, ctx: PropContext): boolean {
   const callee = unwrapExpression(call.callee);
-  if (
-    callee.type !== "MemberExpression" ||
-    callee.computed ||
-    callee.property.type !== "Identifier" ||
-    callee.property.name !== "then"
-  ) {
+  if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "then") {
     return false;
   }
   return isPropExpression(callee.object, ctx);
@@ -143,12 +139,11 @@ function isPropExpression(input: Node, ctx: PropContext): boolean {
   if (node.type === "Identifier") return ctx.propNames.has(node.name);
   if (
     node.type === "MemberExpression" &&
-    !node.computed &&
-    ctx.propsObjectName !== null &&
-    node.object.type === "Identifier" &&
-    node.object.name === ctx.propsObjectName
+    getPropertyName(node) !== null &&
+    ctx.propsObjectName !== null
   ) {
-    return true;
+    const obj = unwrapExpression(node.object);
+    if (obj.type === "Identifier" && obj.name === ctx.propsObjectName) return true;
   }
   return isPromiseCombinatorOfProps(node, ctx);
 }
@@ -156,19 +151,16 @@ function isPropExpression(input: Node, ctx: PropContext): boolean {
 function isPromiseCombinatorOfProps(node: Node, ctx: PropContext): boolean {
   if (node.type !== "CallExpression") return false;
   const callee = unwrapExpression(node.callee);
-  if (
-    callee.type !== "MemberExpression" ||
-    callee.computed ||
-    callee.object.type !== "Identifier" ||
-    callee.object.name !== "Promise" ||
-    callee.property.type !== "Identifier"
-  ) {
+  if (callee.type !== "MemberExpression") return false;
+  const obj = unwrapExpression(callee.object);
+  const method = getPropertyName(callee);
+  if (obj.type !== "Identifier" || obj.name !== "Promise" || method === null) {
     return false;
   }
   const firstArg = node.arguments[0];
   if (firstArg === undefined || firstArg.type === "SpreadElement") return false;
-  if (callee.property.name === "resolve") return isPropExpression(firstArg, ctx);
-  if (!PROMISE_COMBINATORS.has(callee.property.name)) return false;
+  if (method === "resolve") return isPropExpression(firstArg, ctx);
+  if (!PROMISE_COMBINATORS.has(method)) return false;
   const unwrappedArg = unwrapExpression(firstArg);
   if (unwrappedArg.type !== "ArrayExpression") return false;
   return unwrappedArg.elements.some(
@@ -182,9 +174,7 @@ function containsSetterCall(node: Node, setters: ReadonlySet<string>): boolean {
     const isDirectSetter = callee.type === "Identifier" && setters.has(callee.name);
     const isThenSetter =
       callee.type === "MemberExpression" &&
-      !callee.computed &&
-      callee.property.type === "Identifier" &&
-      callee.property.name === "then" &&
+      getPropertyName(callee) === "then" &&
       node.arguments[0]?.type === "Identifier" &&
       setters.has(node.arguments[0].name);
     if (isDirectSetter || isThenSetter) return true;
@@ -210,9 +200,7 @@ function isEffectHookCall(call: ESTree.CallExpression): boolean {
 function callName(call: ESTree.CallExpression): string | null {
   const callee = unwrapExpression(call.callee);
   if (callee.type === "Identifier") return callee.name;
-  if (callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier") {
-    return callee.property.name;
-  }
+  if (callee.type === "MemberExpression") return getPropertyName(callee);
   return null;
 }
 

@@ -6,6 +6,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-manual-async-state-triplet";
 const EFFECT_HOOK_NAMES: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect"]);
@@ -128,7 +129,12 @@ function recordStatement(statement: ESTree.Statement, candidate: TripletCandidat
 
 function recordHelperDeclarator(declarator: ESTree.VariableDeclarator, helpers: Map<string, Node>): void {
   if (declarator.id.type !== "Identifier" || declarator.init === null) return;
-  const init = unwrapExpression(declarator.init);
+  let init = unwrapExpression(declarator.init);
+  if (init.type === "CallExpression" && callName(init) === "useCallback") {
+    const firstArg = init.arguments[0];
+    if (firstArg === undefined || firstArg.type === "SpreadElement") return;
+    init = unwrapExpression(firstArg);
+  }
   if ((init.type === "ArrowFunctionExpression" || init.type === "FunctionExpression") && init.body !== null) {
     helpers.set(declarator.id.name, init.body);
   }
@@ -145,15 +151,12 @@ function extractStateSlot(declarator: ESTree.VariableDeclarator): StateSlot | nu
 }
 
 function containsAsyncWork(node: Node): boolean {
-  const isPromiseMethod =
-    node.type === "CallExpression" &&
-    node.callee.type === "MemberExpression" &&
-    !node.callee.computed &&
-    node.callee.property.type === "Identifier" &&
-    (node.callee.property.name === "then" ||
-      node.callee.property.name === "catch" ||
-      node.callee.property.name === "finally");
-  if (node.type === "AwaitExpression" || isPromiseMethod) return true;
+  const promiseMethod =
+    node.type === "CallExpression" && node.callee.type === "MemberExpression"
+      ? getPropertyName(node.callee)
+      : null;
+  const isPromiseMethod = promiseMethod === "then" || promiseMethod === "catch" || promiseMethod === "finally";
+  if (node.type === "AwaitExpression" || (node.type === "ForOfStatement" && node.await) || isPromiseMethod) return true;
   return forEachOwnAstChild(node, containsAsyncWork, (key) => key !== "tokens" && key !== "comments");
 }
 
@@ -185,9 +188,7 @@ function isEffectCall(call: ESTree.CallExpression): boolean {
 function callName(call: ESTree.CallExpression): string | null {
   const callee = unwrapExpression(call.callee);
   if (callee.type === "Identifier") return callee.name;
-  if (callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier") {
-    return callee.property.name;
-  }
+  if (callee.type === "MemberExpression") return getPropertyName(callee);
   return null;
 }
 

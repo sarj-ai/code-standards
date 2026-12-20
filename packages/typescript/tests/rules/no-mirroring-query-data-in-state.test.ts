@@ -72,6 +72,18 @@ ruleTester().run("no-mirroring-query-data-in-state", rule, {
       code: "import { useEffect, useState } from 'react'; import { useQuery } from '@tanstack/react-query'; export function Users() { const { data } = useQuery(opts); const [restState, setRestState] = useState({}); useEffect(() => { if (data) { const { id, ...rest } = data; setRestState(rest); } }, [data]); return <div>{String(restState)}</div>; }",
       errors: [{ messageId: "noMirroringQueryData" }],
     },
+    {
+      name: "mirrors static computed query['data'] and React['useEffect']",
+      filename: "src/components/users.tsx",
+      code: "import * as React from 'react'; import * as TanStack from '@tanstack/react-query'; export function Users() { const query = TanStack['useQuery'](opts); const [items, setItems] = React['useState']([]); React['useEffect'](() => { setItems(query['data']); }, [query]); return <div>{items.length}</div>; }",
+      errors: [{ messageId: "noMirroringQueryData" }],
+    },
+    {
+      name: "mirrors static computed destructured ['data'] from useQuery",
+      filename: "src/components/users.tsx",
+      code: "import { useEffect, useState } from 'react'; import { useQuery } from '@tanstack/react-query'; export function Users() { const { ['data']: rows } = useQuery(opts); const [items, setItems] = useState([]); useEffect(() => { if (rows) setItems(rows); }, [rows]); return <div>{items.length}</div>; }",
+      errors: [{ messageId: "noMirroringQueryData" }],
+    },
   ],
 });
 
