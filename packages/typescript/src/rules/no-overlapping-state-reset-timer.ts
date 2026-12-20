@@ -1,4 +1,4 @@
-/** @fileoverview no-overlapping-state-reset-timer — detect overlapping discarded timers resetting a React state binding. */
+/** @fileoverview no-overlapping-state-reset-timer — detect overlapping discarded timers resetting React state or DOM class membership. */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { directArgumentCall, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
@@ -6,7 +6,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
 import { stateForSetter } from "../utils/state-for-setter.js";
-import { enclosingFunction, isConstDeclaration } from "../utils/stable-value-binding.js";
+import { enclosingFunction, isConstDeclaration, stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
 
 const NAME = "no-overlapping-state-reset-timer";
@@ -27,17 +27,26 @@ function isDiscardedTimeout(source: SourceCode, node: ESTree.CallExpression): bo
   return receiver.type === "Identifier" && GLOBAL_RECEIVERS.has(receiver.name) && isGlobal(source, receiver);
 }
 
-function callbackCall(argument: Node): ESTree.CallExpression | null {
+function callbackCall(argument: Node): { call: ESTree.CallExpression; guard: Node | null } | null {
   const callback = unwrapExpression(argument);
   if (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") return null;
   const body = callback.body;
   if (body === null || (callback.type === "FunctionExpression" && callback.generator)) return null;
   const [statement] = body.type === "BlockStatement" ? body.body : [];
-  const expression = body.type !== "BlockStatement" ? body :
-    body.body.length === 1 && statement?.type === "ExpressionStatement" ? statement.expression : null;
+  const conditional = body.type === "BlockStatement" && body.body.length === 1 &&
+    statement?.type === "IfStatement" && statement.alternate === null ? statement : null;
+  const expression = conditional !== null ? soleExpression(conditional.consequent) :
+    body.type === "BlockStatement" ? soleExpression(body) : body;
   if (expression === null) return null;
   const call = unwrapExpression(expression);
-  return call.type === "CallExpression" && !call.optional ? call : null;
+  return call.type === "CallExpression" && !call.optional ? { call, guard: conditional?.test ?? null } : null;
+}
+
+function soleExpression(node: Node): Node | null {
+  if (node.type === "ExpressionStatement") return node.expression;
+  if (node.type !== "BlockStatement") return null;
+  const [statement] = node.body;
+  return node.body.length === 1 && statement?.type === "ExpressionStatement" ? statement.expression : null;
 }
 
 function constantArgument(source: SourceCode, call: ESTree.CallExpression): { readonly value: unknown } | null {
@@ -72,13 +81,72 @@ function earlierDifferentUpdate(source: SourceCode, timer: ESTree.CallExpression
   });
 }
 
+function classMutation(source: SourceCode, call: ESTree.CallExpression, method: string): { element: Identifier; token: string } | null {
+  const callee = unwrapExpression(call.callee);
+  if (call.optional || callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== method) return null;
+  const list = unwrapExpression(callee.object);
+  if (list.type !== "MemberExpression" || list.optional || getPropertyName(list) !== "classList") return null;
+  const element = unwrapExpression(list.object);
+  const token = constantArgument(source, call)?.value;
+  return element.type === "Identifier" && typeof token === "string" ? { element, token } : null;
+}
+
+function overlappingClassReset(source: SourceCode, timer: ESTree.CallExpression, reset: ESTree.CallExpression, guard: Node | null): boolean {
+  const removal = classMutation(source, reset, "remove");
+  if (removal === null) return false;
+  const element = stableConstInitializer(source, removal.element);
+  const owner = enclosingFunction(timer);
+  if (element === null || owner === null || enclosingFunction(element.declaration) !== owner ||
+    !isDocumentLookup(source, element.value) || (guard !== null && !connectivityGuard(source, guard, element.variable))) return false;
+  const statement = parentOf(outerExpression(timer));
+  const block = statement === null ? null : parentOf(statement);
+  if (statement?.type !== "ExpressionStatement" || block?.type !== "BlockStatement" || block !== owner.body) return false;
+  const index = block.body.indexOf(statement);
+  const previous = block.body[index - 1];
+  if (previous?.type !== "ExpressionStatement") return false;
+  const expression = unwrapExpression(previous.expression);
+  if (expression.type !== "CallExpression") return false;
+  const addition = classMutation(source, expression, "add");
+  return addition !== null && addition.token === removal.token &&
+    findVariable(source.getScope(addition.element), addition.element.name) === element.variable &&
+    !block.body.slice(0, index - 1).some((prior) => keepsFirstExpiry(source, prior, element.variable, removal.token)) &&
+    !insideEffect(source, timer);
+}
+
+function isDocumentLookup(source: SourceCode, value: Node): boolean {
+  const initializer = unwrapExpression(value);
+  if (initializer.type !== "CallExpression" || initializer.optional) return false;
+  const lookup = unwrapExpression(initializer.callee);
+  if (lookup.type !== "MemberExpression" || lookup.optional || getPropertyName(lookup) !== "getElementById") return false;
+  const receiver = unwrapExpression(lookup.object);
+  return receiver.type === "Identifier" && receiver.name === "document" && isGlobal(source, receiver);
+}
+
+function connectivityGuard(source: SourceCode, guard: Node, variable: TsVariable): boolean {
+  const test = unwrapExpression(guard);
+  if (test.type !== "MemberExpression" || test.optional || getPropertyName(test) !== "isConnected") return false;
+  const object = unwrapExpression(test.object);
+  return object.type === "Identifier" && findVariable(source.getScope(object), object.name) === variable;
+}
+
+function keepsFirstExpiry(source: SourceCode, statement: Node, variable: TsVariable, token: string): boolean {
+  if (statement.type !== "IfStatement" || statement.alternate !== null) return false;
+  const branch = statement.consequent;
+  const exit = branch.type === "BlockStatement" && branch.body.length === 1 ? branch.body[0] : branch;
+  if (exit?.type !== "ReturnStatement") return false;
+  const test = unwrapExpression(statement.test);
+  if (test.type !== "CallExpression") return false;
+  const check = classMutation(source, test, "contains");
+  return check !== null && check.token === token && findVariable(source.getScope(check.element), check.element.name) === variable;
+}
+
 export default defineRule({
   meta: {
     type: "problem",
-    docs: { description: "Avoid discarded timers that reset React state after a newer update.", url: docsUrl(NAME) },
+    docs: { description: "Avoid discarded timers that reset React state or DOM classes after a newer update.", url: docsUrl(NAME) },
     schema: [],
     messages: {
-      noOverlappingStateResetTimer: "This discarded timeout can reset React state after a newer invocation of the same handler, cutting its feedback short. Cancel the previous timeout when scheduling a new one, or use effect cleanup with a distinct update token.",
+      noOverlappingStateResetTimer: "This discarded timeout can reset feedback after a newer invocation of the same handler, cutting it short. Cancel the previous timeout when scheduling a new one for the same state or element, or use effect cleanup with a distinct update token.",
     },
   },
   createOnce(context) {
@@ -86,14 +154,21 @@ export default defineRule({
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
         const source = context.sourceCode;
-        return !isTestFile(file) && !isGeneratedFile(file, source.text) && importsReactValue(source);
+        return !isTestFile(file) && !isGeneratedFile(file, source.text) &&
+          (importsReactValue(source) || source.text.includes("classList"));
       },
       CallExpression(node) {
         const source = context.sourceCode;
         const [argument] = node.arguments;
         if (argument === undefined || !isDiscardedTimeout(source, node)) return;
-        const reset = callbackCall(argument);
-        if (reset === null) return;
+        const callback = callbackCall(argument);
+        if (callback === null) return;
+        const { call: reset, guard } = callback;
+        if (overlappingClassReset(source, node, reset, guard)) {
+          context.report({ node, messageId: "noOverlappingStateResetTimer" });
+          return;
+        }
+        if (guard !== null) return;
         const callee = unwrapExpression(reset.callee);
         if (callee.type !== "Identifier") return;
         const setter = findVariable(source.getScope(callee), callee.name);

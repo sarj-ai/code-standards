@@ -4,12 +4,13 @@ import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_OVERLAPPING_STATE_RESET_TIMER_DOCUMENTATION = {
   defaultLevel: "warning",
-  summary: "Avoid discarded timers that reset React state after a newer update.",
-  rationale: "When a repeatable handler sets feedback state and schedules a delayed reset, a second invocation can leave the first timeout pending. The first timeout can then reset the newer feedback before its own display duration has elapsed.",
-  remediation: "Retain the timer handle and clear any pending reset before scheduling another; clear it on unmount. Alternatively, use a distinct token for each update and schedule the reset in an effect with cleanup, so repeated updates rearm the timer.",
+  summary: "Avoid discarded timers that reset React state or DOM classes after a newer update.",
+  rationale: "When a repeatable handler sets feedback state or adds a feedback class to a persistent DOM element and schedules a delayed reset, a second invocation can leave the first timeout pending. The first timeout can then reset the newer feedback before its own display duration has elapsed.",
+  remediation: "Retain the timer handle and clear any pending reset before scheduling another; clear it on unmount when owned by a component. For DOM feedback, retain one timer per element (for example, in a WeakMap), replacing it on every highlight. Alternatively, use a distinct token for each update and schedule the reset in an effect with cleanup, so repeated updates rearm the timer.",
   category: "correctness",
   limitations: [
     "Reports discarded global setTimeout calls with an inline callback consisting solely of a constant-valued React useState setter call, preceded in the same function by a call to that setter with a different constant.",
+    "Also reports adjacent classList.add and discarded global setTimeout statements in a function when the callback only removes the same static class from the same stable local const document.getElementById result. A sole isConnected guard on that element is allowed. Skips an explicit early return when the class is already present, mutable or indirect lookups, fresh elements and other guards.",
     "This is a warning because the rule cannot prove that the handler is invoked again before the timer expires. It skips stored timer handles, updater functions, effect callbacks, test files, and generated files.",
   ],
   examples: [
@@ -20,6 +21,26 @@ export const NO_OVERLAPPING_STATE_RESET_TIMER_DOCUMENTATION = {
       files: [{ path: "src/feedback.tsx", source: "import { useState } from 'react'; export function Feedback() { const [active, update] = useState(false); function show() { update(true); setTimeout(() => update(false), 2000); } return <button onClick={show}>{String(active)}</button>; }" }],
       focusPath: "src/feedback.tsx",
       expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "discarded-class-reset",
+      scenarioId: "dom-class",
+      title: "An earlier timer can remove the renewed DOM highlight",
+      outcome: "match",
+      files: [{ path: "src/highlight.ts", source: "export function highlight(id: string) { const element = document.getElementById(id); if (!element) return; element.classList.add('highlight'); setTimeout(() => { if (element.isConnected) element.classList.remove('highlight'); }, 2000); }" }],
+      focusPath: "src/highlight.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "per-element-class-reset",
+      scenarioId: "dom-class",
+      title: "Replace the pending expiry for the same DOM element",
+      outcome: "no-match",
+      files: [{ path: "src/highlight.ts", source: "const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>(); export function highlight(id: string) { const element = document.getElementById(id); if (!element) return; clearTimeout(timers.get(element)); element.classList.add('highlight'); const timer = setTimeout(() => { element.classList.remove('highlight'); timers.delete(element); }, 2000); timers.set(element, timer); }" }],
+      focusPath: "src/highlight.ts",
+      expectedCount: 0,
       public: true,
     },
     {
