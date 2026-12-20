@@ -52,6 +52,7 @@ const DOMAIN_PRESERVING_MODIFIERS: ReadonlySet<string> = new Set([
   ...SHAPE_PRESERVING_METHODS,
   ...OPTIONAL_MODIFIERS,
   ...NULLABLE_MODIFIERS,
+  "nonoptional",
   "catch",
   "default",
   "prefault",
@@ -471,10 +472,19 @@ function twinSchemaField(node: Node, zodNamespaces: ReadonlySet<string>): Schema
   return {
     domain: modifiers.every((name) => DOMAIN_PRESERVING_MODIFIERS.has(name)) ? staticZodDomain(leaf, leafCall) : null,
     leaf,
-    optional: modifiers.some((name) => OPTIONAL_MODIFIERS.has(name)),
+    optional: isOptionalModifierChain(modifiers),
     nullable: modifiers.some((name) => NULLABLE_MODIFIERS.has(name)),
     reshaped: modifiers.some((name) => RESHAPING_MODIFIERS.has(name)),
   };
+}
+
+/** Outermost-first modifiers leave the field optional unless `.nonoptional()` removes undefined outside them. */
+function isOptionalModifierChain(modifiers: readonly string[]): boolean {
+  for (const name of modifiers) {
+    if (name === "nonoptional") return false;
+    if (OPTIONAL_MODIFIERS.has(name)) return true;
+  }
+  return false;
 }
 
 function resolveZodLeafName(receiver: Node, name: string, zodNamespaces: ReadonlySet<string>): string | null {
@@ -648,12 +658,12 @@ export default defineRule({
       return binding?.defs.length === 1 && binding.defs[0]?.type === "ImportBinding";
     }
 
-    /** Finds `z.infer<typeof Schema>` without relying on type services. */
+    /** Finds `z.infer<typeof Schema>` or `z.output<typeof Schema>` without relying on type services. */
     function inferredSchemaName(node: TypeNode): string | null {
       if (
         node.type !== "TSTypeReference" || node.typeName.type !== "TSQualifiedName" ||
         node.typeName.left.type !== "Identifier" || !zodNamespaces.has(node.typeName.left.name) ||
-        node.typeName.right.name !== "infer"
+        (node.typeName.right.name !== "infer" && node.typeName.right.name !== "output")
       ) {
         return null;
       }

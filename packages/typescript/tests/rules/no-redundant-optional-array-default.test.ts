@@ -237,5 +237,26 @@ RULE_TESTER.run("no-redundant-optional-array-default", rule, {
       output: null,
       errors: [{ messageId: "redundantOptionalArrayDefault" }],
     },
+    {
+      name: "reports redundant optional inside Zod v4 prefault",
+      filename: PRODUCTION,
+      code: 'import { z } from "zod/v4"; const Items = z.array(z.string()).optional().prefault([]);',
+      output: null,
+      errors: [{ messageId: "redundantOptionalArrayDefault" }],
+    },
+    {
+      name: "reports standalone z.optional around an array schema with default",
+      filename: PRODUCTION,
+      code: 'import { z } from "zod/v4"; const Items = z.optional(z.array(z.string())).default([]);',
+      output: null,
+      errors: [{ messageId: "redundantOptionalArrayDefault" }],
+    },
+    {
+      name: "reports named optional import around an array schema with prefault",
+      filename: PRODUCTION,
+      code: 'import { array, optional, string } from "zod/v4"; const Items = optional(array(string())).prefault([]);',
+      output: null,
+      errors: [{ messageId: "redundantOptionalArrayDefault" }],
+    },
   ],
 });
