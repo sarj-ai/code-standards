@@ -147,3 +147,28 @@ def test_resolves_first_party_call_contract_and_record(tmp_path: Path) -> None:
     )
     findings = analyze([NoOptionalNominalRewrap.id], [consumer])
     assert sorted(item.line for item in findings) == [6, 10]
+
+
+def test_resolves_model_validate_json_and_override_final_methods(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
+    (tmp_path / "ids.py").write_text(
+        _DECLARATION + "\nfrom typing import final, override\nfrom pydantic import BaseModel\n\n"
+        "class Row(BaseModel):\n    value: BatchId | None\n\n"
+        "class BaseStore:\n    def get_id(self) -> BatchId | None:\n        return None\n\n"
+        "@final\nclass Store(BaseStore):\n"
+        "    @override\n"
+        "    def get_id(self) -> BatchId | None:\n        return None\n",
+        encoding="utf-8",
+    )
+    consumer = tmp_path / "consumer.py"
+    consumer.write_text(
+        "from ids import BatchId, Row, Store\n\n"
+        "def from_json(raw: str, store: Store):\n"
+        "    row = Row.model_validate_json(raw)\n"
+        "    a = BatchId(row.value) if row.value else None\n"
+        "    b = store.get_id()\n"
+        "    return a, BatchId(b) if b is not None else None\n",
+        encoding="utf-8",
+    )
+    findings = analyze([NoOptionalNominalRewrap.id], [consumer])
+    assert sorted(item.line for item in findings) == [5, 7]

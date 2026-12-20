@@ -7,7 +7,9 @@ from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_empty_nominal_id import NoEmptyNominalId
 
 
-_PREFIX = 'from typing import NewType\nAccountId = NewType("AccountId", str)\nToken = NewType("Token", str)\n'
+_PREFIX = (
+    'import os\nfrom typing import NewType\nAccountId = NewType("AccountId", str)\nToken = NewType("Token", str)\n'
+)
 
 
 def test_documented_examples() -> None:
@@ -34,9 +36,28 @@ def test_documented_examples() -> None:
         pytest.param('AccountId(row.get("id", "acct_1"))', 0, id="mapping-get-nonempty-default"),
         pytest.param('AccountId(raw if raw is not None else "acct_1")', 0, id="ternary-nonempty"),
         pytest.param('Token("bearer token")', 0, id="non-id-display-text-allowed"),
+        pytest.param('AccountId(os.getenv("ACCOUNT_ID", ""))', 1, id="os-getenv-empty-default"),
+        pytest.param('AccountId(os.getenv("ACCOUNT_ID", default=""))', 1, id="os-getenv-kw-empty-default"),
+        pytest.param('AccountId(row.get("id", default=""))', 1, id="mapping-get-kw-empty-default"),
+        pytest.param('AccountId("" + "   ")', 1, id="concat-empty-literals"),
+        pytest.param('AccountId((raw or "").strip("/"))', 1, id="stripped-with-chars-empty-fallback"),
+        pytest.param('AccountId(raw or "Savings Account")', 1, id="or-display-text-fallback"),
+        pytest.param('AccountId(raw if raw else "Savings Account")', 1, id="ternary-display-text-fallback"),
     ],
 )
 def test_empty_and_fallback_sentinels(expr: str, expected: int) -> None:
     source = _PREFIX + f"def load(raw: str | None, row: dict[str, str], obj: object) -> object:\n    return {expr}\n"
     findings = NoEmptyNominalId().check(Path("app/accounts.py"), source)
     assert len(findings) == expected
+
+
+def test_qualified_builtins_str_empty_sentinel() -> None:
+    source = (
+        "import builtins\n"
+        "from typing import NewType\n"
+        'AccountId = NewType("AccountId", builtins.str)\n'
+        "def load() -> AccountId:\n"
+        "    return AccountId(builtins.str())\n"
+    )
+    findings = NoEmptyNominalId().check(Path("app/accounts.py"), source)
+    assert len(findings) == 1
