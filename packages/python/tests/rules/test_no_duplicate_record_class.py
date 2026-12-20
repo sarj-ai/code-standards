@@ -117,3 +117,60 @@ def test_ignores_copies_in_tests(tmp_path: Path) -> None:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(source, encoding="utf-8")
     assert analyze([NoDuplicateRecordClass.id], [tmp_path / name for name in files]) == []
+
+
+_ENTRY = "\n\nif __name__ == '__main__':\n    print(_RedactedIssue)\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        (
+            {"scripts/grade_calls/run.py": _ORIGINAL + _ENTRY, "scripts/grade_judge/run.py": _ORIGINAL + _ENTRY},
+            [],
+        ),
+        ({"tools/audit.py": _ORIGINAL, "tools/report.py": _ORIGINAL}, ["tools/report.py"]),
+        (
+            {"tools/audit.py": _ORIGINAL + _ENTRY, "tools/report.py": _ORIGINAL + _ENTRY},
+            ["tools/report.py"],
+        ),
+        (
+            {
+                "app/__init__.py": "",
+                "app/admin_tool.py": "#!/usr/bin/env python3\n" + _ORIGINAL,
+                "app/routes/__init__.py": "",
+                "app/routes/issues.py": _ORIGINAL,
+            },
+            ["app/routes/issues.py"],
+        ),
+        (
+            {"scripts/a/run.py": "#!/usr/bin/env python3\n" + _ORIGINAL, "scripts/b/run.py": _ORIGINAL},
+            [],
+        ),
+        (
+            {"app/__init__.py": "", "app/issues.py": _ORIGINAL, "scripts/grade_calls/run.py": _ORIGINAL + _ENTRY},
+            ["scripts/grade_calls/run.py"],
+        ),
+        (
+            {"app/__init__.py": "", "app/admin_tool.py": _ORIGINAL + _ENTRY, "app/issues.py": _ORIGINAL},
+            ["app/issues.py"],
+        ),
+    ],
+    ids=[
+        "script-entries",
+        "loose-modules",
+        "same-directory-entry",
+        "package-shebang-source",
+        "standalone-shebang-source",
+        "package-source",
+        "package-entry-source",
+    ],
+)
+def test_skips_sources_a_copy_cannot_import(tmp_path: Path, files: dict[str, str], expected: list[str]) -> None:
+    paths: list[Path] = []
+    for name, source in {"pyproject.toml": '[project]\nname = "example"\n', **files}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(source, encoding="utf-8")
+        paths.append(tmp_path / name)
+    found = analyze([NoDuplicateRecordClass.id], paths)
+    assert sorted(item.path.relative_to(tmp_path).as_posix() for item in found) == expected

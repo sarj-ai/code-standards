@@ -396,6 +396,8 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
         return _NON_BLANK_VALIDATOR_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-text-lint" and diagnostic.rule_id == "agent-instruction-budget":
         return _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR
+    if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-guarded-flag-pair":
+        return diagnostic.message.partition(" Because `")[0]
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-empty-string-absence-default":
         return diagnostic.message.partition(" and is checked for absence at ")[0]
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:

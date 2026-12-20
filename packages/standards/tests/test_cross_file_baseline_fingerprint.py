@@ -125,3 +125,26 @@ def test_baseline_update_rewrites_an_old_row_in_the_masked_form() -> None:
 
     assert retained == (_duplicate(other="apps/web/src/b.ts:13"),)
     assert f'"fingerprint": "{written}"' in baseline.render(retained)
+
+
+def test_guarded_flag_pair_variant_advice_keeps_the_published_fingerprint() -> None:
+    published = (
+        "`Plan` keeps `email` and `local` as two bools and raises on `self.email and self.local`: the three legal "
+        "combinations are one state. Replace both with one Literal or StrEnum field (or a union of frozen state "
+        "records) and drop the guard."
+    )
+    advice = " Because `mailer` depends on `email`, use a discriminated union of one frozen model per state."
+    first, second = (
+        _report(
+            Diagnostic(
+                "SARJ739",
+                message,
+                Severity.ERROR,
+                "sarj-python-lint",
+                Location("app/plan.py", position=Position(9, 9, 0)),
+                rule_id="no-guarded-flag-pair",
+            )
+        ).diagnostics[0]
+        for message in (published, published + advice)
+    )
+    assert first.fingerprint == second.fingerprint
