@@ -357,7 +357,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-match-exception-dispatch": RulePrefilter(None, ((False, ("isinstance",)), (False, ("if",)))),
         "prefer-match-none-check": RulePrefilter(None, ((False, ("None",)),)),
         "prefer-match-type-dispatch": RulePrefilter(None, ((False, ("isinstance", "match")),)),
-        "prefer-model-validate-json": RulePrefilter(None, ((False, ("loads",)),)),
+        "prefer-model-validate-json": RulePrefilter(None, ((False, ("loads", "dumps")),)),
         "prefer-monkeypatch-for-process-state-in-test": RulePrefilter("test"),
         "prefer-monotonic-for-elapsed-time": RulePrefilter(None, ((False, ("time",)),)),
         "prefer-named-literal-alias": RulePrefilter(None, ((False, ("Literal",)),)),
