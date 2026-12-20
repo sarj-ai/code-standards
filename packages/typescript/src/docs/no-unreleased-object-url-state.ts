@@ -6,13 +6,13 @@ export const NO_UNRELEASED_OBJECT_URL_STATE_DOCUMENTATION = {
   defaultLevel: "error",
   summary: "Release Blob URLs kept in React state when the state is replaced or unmounted",
   rationale:
-    "A Blob URL keeps its Blob in memory until `URL.revokeObjectURL` runs. When the URL is stored in `useState`, recording again, clearing the state, a failed save that swaps the view or leaving the page drops the last reference without releasing the Blob, so every take stays alive until the tab closes. Revoking only on the success path leaves the other paths leaking.",
+    "A Blob URL keeps its Blob in memory until `URL.revokeObjectURL` runs. When the URL is stored in `useState`, recording again, clearing the state, a failed save that swaps the view or leaving the page drops the last reference without releasing the Blob, so every take stays alive until the tab closes. Revoking only on the success path leaves the other paths leaking. A state-keyed effect also misses URLs allocated in asynchronous continuations whose state update is discarded before commit.",
   remediation:
-    "Keep the Blob in state and create its URL in an effect keyed on the Blob that revokes it in cleanup, or add a cleanup keyed on the stored URL that revokes it.",
+    "Keep the Blob in state and create its URL in an effect keyed on the Blob that revokes the exact URL it creates in cleanup. State-keyed cleanup releases committed URLs, but cannot release an abandoned state update.",
   category: "correctness",
   limitations: [
-    "Only `URL.createObjectURL(...)` passed directly to a React `useState` setter, alone or as a plain property of an object literal, is inspected; URLs stored through variables, refs, reducers or custom hooks are not.",
-    "A `URL.revokeObjectURL` of the stored value or the same property inside a `useEffect` or `useLayoutEffect` whose dependency array lists the state counts as a release; other release paths are not recognized.",
+    "Inspects global `URL.createObjectURL(...)` reaching React state directly or through one stable const binding, alone or as a plain property of an object literal. Does not resolve arbitrary transfers through refs, reducers or custom hooks.",
+    "A `URL.revokeObjectURL` of the stored value or the same property inside a `useEffect` or `useLayoutEffect` whose dependency array lists the state normally counts as a release. Direct scalar setter statements after a definite await in the same block are reported even with that cleanup. More complex execution paths and intermediate or property allocations before commit are outside this additional diagnostic.",
   ],
   examples: [
     {
@@ -46,6 +46,31 @@ export function TakePreview({ record }: { record: () => Promise<Blob> }) {
       public: true,
     },
     {
+      id: "rejects-uncommitted-url",
+      title: "An asynchronous allocation can escape state-keyed cleanup",
+      outcome: "match",
+      files: [{
+        path: "take-preview.tsx",
+        source: `import { useEffect, useState } from "react";
+
+export function TakePreview({ record }: { record: () => Promise<Blob> }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => () => {
+    if (url) URL.revokeObjectURL(url);
+  }, [url]);
+  async function show() {
+    const blob = await record();
+    setUrl(URL.createObjectURL(blob));
+  }
+  return <button onClick={show}>Record</button>;
+}
+`,
+      }],
+      focusPath: "take-preview.tsx",
+      expectedCount: 1,
+      public: true,
+    },
+    {
       id: "rejects-url-in-state",
       title: "Store the URL in state and revoke it only after a save",
       outcome: "match",
@@ -76,7 +101,7 @@ export function TakePreview({ record, save }: { record: () => Promise<Blob>; sav
       }],
       focusPath: "take-preview.tsx",
       expectedCount: 1,
-      public: true,
+      public: false,
     },
   ],
 } as const satisfies RuleDocumentation;
