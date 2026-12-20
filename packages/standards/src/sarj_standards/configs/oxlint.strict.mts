@@ -382,7 +382,7 @@ const RULES = {
   "no-else-return": ["warn", {"allowElseIf": false}],
   "no-empty": ["error", {"allowEmptyCatch": false}],
   "no-empty-character-class": "error",
-  "no-empty-function": ["error", {"allow": []}],
+  "no-empty-function": ["error", {"allow": ["arrowFunctions"]}],
   "no-empty-pattern": ["error", {"allowObjectPatternsAsParameters": false}],
   "no-empty-static-block": "error",
   "no-eval": ["error", {"allowIndirect": false}],
