@@ -198,6 +198,18 @@ ruleTester().run("no-static-heavy-client-import", rule, {
       code: "import readXlsxFile from 'read-excel-file/browser'; export const read = readXlsxFile;",
       errors: flagged,
     },
+    {
+      name: "CommonJS require of wavesurfer.js inside app/",
+      filename: "src/app/calls/player.ts",
+      code: "const WaveSurfer = require('wavesurfer.js'); export const ws = WaveSurfer;",
+      errors: flagged,
+    },
+    {
+      name: "CommonJS require of recharts directly in page.tsx",
+      filename: "src/app/dashboard/page.tsx",
+      code: "const { AreaChart } = require('recharts'); export default function Page() { return AreaChart; }",
+      errors: flagged,
+    },
   ],
 });
 
