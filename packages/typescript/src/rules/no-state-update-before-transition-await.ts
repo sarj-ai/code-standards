@@ -46,8 +46,8 @@ export default defineRule({
         const [only, extra] = node.arguments;
         const action = only !== undefined && extra === undefined ? asyncAction(only) : null;
         if (action === null || !transitionStarter(source, node.callee)) return;
-        for (const setter of settersBeforeFirstAwait(source, action.body)) {
-          context.report({ node: setter, messageId: "noStateUpdateBeforeTransitionAwait", data: { setter: setter.callee.name } });
+        for (const match of settersBeforeFirstAwait(source, action.body)) {
+          context.report({ node: match.call, messageId: "noStateUpdateBeforeTransitionAwait", data: { setter: match.setter } });
         }
       },
     };
@@ -55,7 +55,10 @@ export default defineRule({
 });
 
 type AsyncAction = (ESTree.ArrowFunctionExpression | ESTree.Function) & { readonly body: ESTree.BlockStatement };
-type SetterCall = ESTree.CallExpression & { readonly callee: ESTree.IdentifierReference };
+interface SetterCall {
+  readonly call: ESTree.CallExpression;
+  readonly setter: string;
+}
 
 function asyncAction(argument: Node): AsyncAction | null {
   const action = unwrapExpression(argument);
@@ -86,29 +89,50 @@ function hookTupleElement(source: SourceCode, variable: TsVariable, hook: string
 
 /**
  * Direct `useState` setter statements that run before the Action's first `await`, including the leading statements
- * of a top-level `try` block. Conditional or nested writes are left alone, and an Action without an `await` is not
- * held, so it reports nothing.
+ * of nested `try` or block statements. Conditional or nested writes are left alone, and an Action without an `await`
+ * is not held, so it reports nothing.
  */
 function settersBeforeFirstAwait(source: SourceCode, body: ESTree.BlockStatement): SetterCall[] {
   const setters: SetterCall[] = [];
-  for (const statement of body.body.flatMap((item) => (item.type === "TryStatement" ? item.block.body : [item]))) {
-    if (containsAwait(statement)) return setters;
+  return collectLeadingSetters(source, body.body, setters) ? setters : [];
+}
+
+function collectLeadingSetters(
+  source: SourceCode,
+  statements: readonly ESTree.Statement[],
+  setters: SetterCall[],
+): boolean {
+  for (const statement of statements) {
+    if (statement.type === "TryStatement") {
+      if (collectLeadingSetters(source, statement.block.body, setters)) return true;
+      continue;
+    }
+    if (statement.type === "BlockStatement") {
+      if (collectLeadingSetters(source, statement.body, setters)) return true;
+      continue;
+    }
+    if (containsAwait(statement)) return true;
     const setter = stateSetterCall(source, statement);
     if (setter !== null) setters.push(setter);
   }
-  return [];
+  return false;
 }
 
 function stateSetterCall(source: SourceCode, statement: ESTree.Statement): SetterCall | null {
   if (statement.type !== "ExpressionStatement") return null;
-  const call = unwrapExpression(statement.expression);
-  if (call.type !== "CallExpression" || call.optional || call.callee.type !== "Identifier") return null;
-  const variable = findVariable(source.getScope(call.callee), call.callee.name);
+  const unwrapped = unwrapExpression(statement.expression);
+  const call = unwrapped.type === "UnaryExpression" && unwrapped.operator === "void"
+    ? unwrapExpression(unwrapped.argument)
+    : unwrapped;
+  if (call.type !== "CallExpression" || call.optional) return null;
+  const callee = unwrapExpression(call.callee);
+  if (callee.type !== "Identifier") return null;
+  const variable = findVariable(source.getScope(callee), callee.name);
   if (variable === null) return null;
   const isSetter =
     hookTupleElement(source, variable, "useState", 1) ||
     hookTupleElement(source, variable, "useReducer", 1);
-  return isSetter ? (call as SetterCall) : null;
+  return isSetter ? { call, setter: callee.name } : null;
 }
 
 function containsAwait(node: Node): boolean {

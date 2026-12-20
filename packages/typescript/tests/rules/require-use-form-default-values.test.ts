@@ -37,6 +37,10 @@ ruleTester({ lang: "tsx" }).run("require-use-form-default-values", rule, {
     "import { useController, useForm } from 'react-hook-form'; const form = useForm(); useController(fieldOptions);",
     "import { Controller, useForm } from 'react-hook-form'; let form = useForm(); form = replacement; <Controller control={form.control} />;",
     { name: "controlled-field-without-default-dynamic-member", filename: "profile-form.tsx", code: "'use client'; import { Controller, useForm } from 'react-hook-form'; function ProfileForm() { const form = useForm(); return <Controller control={form[auditDynamicMember]} name='name' render={() => null} />; }" },
+    { name: "accepts namespace useForm with defaultValues and namespace Controller", code: "import * as RHF from 'react-hook-form'; const form = RHF.useForm({ defaultValues: { name: '' } }); <RHF.Controller control={form.control} name='name' />;" },
+    { name: "accepts static computed defaultValues on useForm", code: "import { Controller, useForm } from 'react-hook-form'; const form = useForm({ ['defaultValues']: { name: '' } }); <Controller control={form.control} name='name' />;" },
+    { name: "accepts static computed defaultValue on useController", code: "import { useController, useForm } from 'react-hook-form'; const form = useForm(); useController({ ['control']: form.control, ['defaultValue']: '' });" },
+    { name: "ignores shadowed namespace Controller", code: "import * as RHF from 'react-hook-form'; const form = RHF.useForm(); function inner(RHF) { return <RHF.Controller control={form.control} name='name' />; }" },
   ],
   invalid: [
     { name: "retains form type queries and read-only member uses", code: "import { Controller, useForm } from 'react-hook-form'; const form = useForm(); type Form = typeof form; type Control = typeof form.control; form.getValues(); <Controller control={form.control} />;", errors: [{ messageId: "requireUseFormDefaultValues" }] },
@@ -104,5 +108,9 @@ ruleTester({ lang: "tsx" }).run("require-use-form-default-values", rule, {
       errors: [{ messageId: "requireUseFormDefaultValues" }],
     },
     { name: "controlled-field-without-default-static-member", filename: "profile-form.tsx", code: "'use client'; import { Controller, useForm } from 'react-hook-form'; function ProfileForm() { const form = useForm(); return <Controller control={form[\"control\"]} name='name' render={() => null} />; }", errors: [{ messageId: "requireUseFormDefaultValues" }] },
+    { name: "reports namespace useForm with namespace Controller", code: "import * as RHF from 'react-hook-form'; const form = RHF.useForm(); <RHF.Controller control={form.control} name='name' />;", errors: [{ messageId: "requireUseFormDefaultValues" }] },
+    { name: "reports computed namespace useForm and useController", code: "import * as RHF from 'react-hook-form'; const form = RHF['useForm'](); RHF['useController']({ control: form.control });", errors: [{ messageId: "requireUseFormDefaultValues" }] },
+    { name: "reports static computed undefined defaults and control", code: "import { useController, useForm } from 'react-hook-form'; const form = useForm({ ['defaultValues']: undefined }); useController({ ['control']: form.control, ['defaultValue']: void 0 });", errors: [{ messageId: "requireUseFormDefaultValues" }] },
+    { name: "tracks static computed destructured control", code: "import { Controller, useForm } from 'react-hook-form'; const { ['control']: fieldControl } = useForm(); <Controller control={fieldControl} name='name' />;", errors: [{ messageId: "requireUseFormDefaultValues" }] },
   ],
 });
