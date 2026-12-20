@@ -1629,3 +1629,122 @@ def test_native_cli_applies_exact_exceptions_to_forwarded_projections(
 def test_forwarded_projection_respects_test_paths_and_ambiguous_backends() -> None:
     assert _check(_forwarded_store(), filename="tests/test_store.py") == []
     assert _check("import duckdb\n" + _forwarded_store()) == []
+
+
+def _template_reader(
+    *,
+    call: str = "self._read(SQL(TEMPLATE), (key,))",
+    fields: str = "id, (SELECT MAX(n) FROM versions) AS version",
+    template: str = "SELECT {fields} FROM suite WHERE id = %s",
+    helper: str = "async def _read(self, query, params):",
+    extra: str = "",
+    composition: str = "SQL(FIELDS)",
+) -> str:
+    return (
+        "from psycopg.sql import SQL\n"
+        f"FIELDS = {fields!r}\n"
+        f"TEMPLATE = {template!r}\n"
+        "class Reader:\n"
+        "    async def find(self, key):\n"
+        f"        return await {call}\n"
+        f"    {helper}\n"
+        f"{extra}"
+        f"        return await self.cursor.execute(query.format(fields={composition}), params)\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        "self._read(SQL(TEMPLATE), (key,))",
+        "self._read(SQL('SELECT {fields} FROM suite WHERE id = %s'), (key,))",
+        "self._read(params=(key,), query=SQL(TEMPLATE))",
+    ],
+)
+def test_reports_aggregate_in_forwarded_psycopg_template(call: str) -> None:
+    findings = _check(_template_reader(call=call))
+    assert [finding.line for finding in findings] == [6]
+    assert findings[0].message.startswith("MAX aggregate")
+
+
+def test_forwarded_templates_report_each_caller_and_resolve_import_alias() -> None:
+    source = _template_reader().replace(
+        "    async def _read",
+        "    async def again(self, key):\n        return await self._read(SQL(TEMPLATE), (key,))\n    async def _read",
+    )
+    source = source.replace("from psycopg.sql import SQL", "from psycopg import sql as composition")
+    assert [finding.line for finding in _check(source.replace("SQL(", "composition.SQL("))] == [6, 8]
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        pytest.param({"fields": "id, version"}, id="scalar"),
+        pytest.param({"fields": "id, 'MAX(n)' AS label /* COUNT(*) */"}, id="quoted-and-commented"),
+        pytest.param({"call": "other._read(SQL(TEMPLATE), (key,))"}, id="foreign-receiver"),
+        pytest.param({"call": "self._read(*args, SQL(TEMPLATE))"}, id="starred-arguments"),
+        pytest.param({"call": "self._read(SQL(TEMPLATE), **kwargs)"}, id="unpacked-keywords"),
+        pytest.param({"call": "self._read(SQL(TEMPLATE))"}, id="missing-required-argument"),
+        pytest.param({"call": "self._read(SQL(TEMPLATE), (key,), query=SQL(TEMPLATE))"}, id="duplicate-argument"),
+        pytest.param(
+            {
+                "helper": "async def _read(self, query, params, /):",
+                "call": "self._read(query=SQL(TEMPLATE), params=(key,))",
+            },
+            id="positional-only-keyword",
+        ),
+        pytest.param({"extra": "        query = params\n"}, id="rebound-parameter"),
+        pytest.param({"extra": "        self._read = params\n"}, id="rebound-helper"),
+        pytest.param({"extra": "        setattr(self, 'name', params)\n"}, id="dynamic-attribute"),
+        pytest.param({"extra": "        locals()\n"}, id="dynamic-namespace"),
+        pytest.param({"helper": "@decorate\n    async def _read(self, query, params):"}, id="decorated-helper"),
+        pytest.param({"template": "SELECT {fields!r} FROM suite"}, id="conversion"),
+        pytest.param({"template": "SELECT {fields} FROM suite WHERE id = {missing}"}, id="missing-field"),
+        pytest.param({"template": "SELECT {fields} FROM suite WHERE id = {"}, id="malformed-template"),
+        pytest.param({"template": "SELECT {fields}, '{{literal}}' FROM suite"}, id="escaped-braces"),
+    ],
+)
+def test_forwarded_templates_abstain_without_proven_composition(variant: dict[str, str]) -> None:
+    assert _check(_template_reader(**variant)) == []
+
+
+@pytest.mark.parametrize("constructor", ["Identifier", "Literal"])
+def test_forwarded_templates_ignore_quoted_sql_fragments(constructor: str) -> None:
+    source = _template_reader(composition=f"{constructor}(FIELDS)")
+    assert _check(source.replace("import SQL", f"import SQL, {constructor}")) == []
+
+
+def test_forwarded_templates_preserve_standalone_and_backend_findings() -> None:
+    assert [finding.line for finding in _check(_template_reader(template="SELECT DISTINCT {fields} FROM suite"))] == [3]
+    assert _check("import duckdb\n" + _template_reader()) == []
+    shadowed = _template_reader().replace("    async def find(self, key):", "    async def find(self, key, SQL):")
+    assert _check(shadowed) == []
+    assert [finding.line for finding in _check(_template_reader(fields="SELECT MAX(n) FROM versions"))] == [2]
+
+
+def test_forwarded_templates_require_native_postgres_sink_in_mixed_backends() -> None:
+    source = "import psycopg\nimport duckdb\n" + _template_reader(
+        call="self._read(SQL(TEMPLATE), (key,), cursor)",
+        helper="async def _read(self, query, params, cursor: psycopg.Cursor):",
+    )
+    source = source.replace("self, key):", "self, key, cursor):")
+    source = source.replace("self.cursor.execute", "cursor.execute")
+    assert [finding.line for finding in _check(source)] == [8]
+    assert _check(source.replace("psycopg.Cursor", "duckdb.DuckDBPyConnection")) == []
+
+
+def test_forwarded_template_findings_preserve_architecture_precedence() -> None:
+    source = _template_reader(fields="id, (SELECT MAX(n) FROM versions v JOIN item i ON i.id = v.id) AS version")
+    findings = check_source(
+        [NoAnalyticalAggregationInPostgresStore(), ComplexPostgresQueryRequiresArchitectureReview()],
+        Path("service.py"),
+        source,
+    )
+    assert [(finding.code, finding.severity) for finding in findings] == [("SARJ020", Severity.ERROR)]
+
+
+@pytest.mark.parametrize(("tail", "exit_code"), [("", 1), ("  # sarj-noqa: SARJ020 -- reviewed invariant", 0)])
+def test_native_cli_applies_exact_exceptions_to_forwarded_templates(tmp_path: Path, tail: str, exit_code: int) -> None:
+    path = tmp_path / "store.py"
+    path.write_text(_template_reader().replace("(key,))\n", f"(key,)){tail}\n"))
+    assert main(["check", "--rule", NoAnalyticalAggregationInPostgresStore.id, str(path)]) == exit_code
