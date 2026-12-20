@@ -29,6 +29,7 @@ TESTER.run("require-constrained-schema-integer", rule, {
     { name: "transform owns domain", code: "import { z } from 'zod'; const S = z.object({ limit: z.number().transform(decodeLimit) });" },
     { name: "generated artifact", filename: "src/options.generated.ts", code: UNCONSTRAINED_LIMIT_EXAMPLE },
     { name: "standalone wrapped constrained integer", code: "import { z } from 'zod/v4'; const S = z.strictObject({ limit: z.optional(z.int().positive()), timeoutMs: z.nullable(z.number().nonnegative()) });" },
+    { name: "nonoptional and step on constrained integers", code: "import { z } from 'zod/v4'; const S = z.strictObject({ rowCount: z.int().nonnegative().nonoptional(), pageSize: z.int().positive().step(5) });" },
   ],
   invalid: [
     { code: UNCONSTRAINED_LIMIT_EXAMPLE, errors: [{ messageId: "constrainInteger" }] },
@@ -60,6 +61,8 @@ TESTER.run("require-constrained-schema-integer", rule, {
       ["standalone wrapped unbounded limit", "import { z } from 'zod/v4'; const S = z.strictObject({ limit: z.optional(z.int()) });"],
       ["extend shape unbounded limit", "import { z } from 'zod/v4'; const Base = z.object({ id: z.uuid() }); const S = Base.extend({ limit: z.number() });"],
       ["safeExtend shape wrapped unbounded page", "import { z } from 'zod/v4'; const Base = z.strictObject({ id: z.uuid() }); const S = Base.safeExtend({ page: z.nullish(z.int()) });"],
+      ["nonoptional unbounded limit", "import { z } from 'zod/v4'; const S = z.strictObject({ limit: z.int().nonoptional() });"],
+      ["stepped unbounded page", "import { z } from 'zod/v4'; const S = z.strictObject({ page: z.int().step(2) });"],
     ].map(([name, code]) => ({ name, code, errors: [{ messageId: "constrainInteger" as const }] })),
   ],
 });

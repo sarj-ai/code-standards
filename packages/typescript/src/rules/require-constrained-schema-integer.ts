@@ -19,8 +19,8 @@ const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"
 const LOWER_BOUNDS: ReadonlySet<string> = new Set(["min", "gte", "gt"]);
 const UPPER_BOUNDS: ReadonlySet<string> = new Set(["max", "lte", "lt"]);
 const PRESERVING: ReadonlySet<string> = new Set([
-  "optional", "nullable", "nullish", "default", "catch", "readonly", "brand", "describe", "meta",
-  "finite", "safe", "multipleOf", "prefault",
+  "optional", "nullable", "nullish", "nonoptional", "default", "catch", "readonly", "brand", "describe", "meta",
+  "finite", "safe", "multipleOf", "step", "prefault",
 ]);
 const DOMAIN_CHECKS: ReadonlySet<string> = new Set([
   "int", "min", "gte", "gt", "max", "lte", "lt", "positive", "nonnegative", "negative",

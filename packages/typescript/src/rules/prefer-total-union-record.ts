@@ -76,7 +76,8 @@ function isModuleLevelConst(declaration: Node | null): boolean {
     (owner?.type === "ExportNamedDeclaration" && parentOf(owner)?.type === "Program");
 }
 
-function stringRecordAnnotation(node: ESTree.TSType): boolean {
+function stringRecordAnnotation(raw: ESTree.TSType): boolean {
+  const { type: node } = unwrapReadonly(raw);
   if (node.type === "TSTypeLiteral") return node.members.length === 1 && node.members[0]?.type === "TSIndexSignature";
   return node.type === "TSTypeReference" && node.typeName.type === "Identifier" && node.typeName.name === "Record" &&
     node.typeArguments?.params.length === 2 && node.typeArguments.params[0]?.type === "TSStringKeyword";
@@ -164,7 +165,12 @@ function registryAdvice(candidate: Registry, native: NativeTypes, sourceCode: So
   const { annotation, initializer, indices, staticKeys } = candidate;
   const { checker, file, sync } = native;
   const declared = annotation.typeAnnotation;
-  if (declared.type === "TSTypeReference" && !file.isDefaultLibrarySymbol(file.symbolsOf([declared.typeName])[0])) return undefined;
+  const { type: innerDeclared, readonlyName } = unwrapReadonly(declared);
+  const builtinNames = [
+    ...(readonlyName === null ? [] : [readonlyName]),
+    ...(innerDeclared.type === "TSTypeReference" ? [innerDeclared.typeName] : []),
+  ];
+  if (builtinNames.length > 0 && !file.symbolsOf(builtinNames).every((symbol) => file.isDefaultLibrarySymbol(symbol))) return undefined;
   const nodes = [declared, ...indices].map((node) => native.outerNode(node));
   if (!nodes.every((node) => node !== undefined)) return undefined;
   const [target, ...keyTypes] = checker.getTypeAtLocation(nodes);
@@ -208,23 +214,26 @@ function registryReplacement(
   const alias = aliasSymbol.name;
   if (exported || sourceCode.getCommentsInside(annotation).length > 0 || keyType.getAliasTypeArguments().length > 0 ||
     !aliasResolvesToSymbol(sourceCode, annotation, alias, aliasSymbol, native)) return null;
-  const declared = annotation.typeAnnotation;
-  if (declared.type === "TSTypeReference") {
-    const keyParam = declared.typeArguments?.params[0];
+  const { type: innerDeclared, readonlyName } = unwrapReadonly(annotation.typeAnnotation);
+  if (innerDeclared.type === "TSTypeReference") {
+    const keyParam = innerDeclared.typeArguments?.params[0];
     return keyParam === undefined ? null : { target: keyParam, text: alias };
   }
-  if (declared.type !== "TSTypeLiteral") return null;
-  const member = declared.members[0];
+  if (innerDeclared.type !== "TSTypeLiteral") return null;
+  const member = innerDeclared.members[0];
   if (member?.type !== "TSIndexSignature" || member.typeAnnotation === null || member.typeAnnotation === undefined ||
     member.parameters.length !== 1 || member.parameters[0]?.typeAnnotation?.typeAnnotation.type !== "TSStringKeyword") return null;
   const scope = sourceCode.getScope(annotation);
   if (findTypeBinding(scope, "Record") !== null) return null;
   const valueText = sourceCode.getText(member.typeAnnotation.typeAnnotation);
+  if (readonlyName !== null) {
+    return { target: innerDeclared, text: `Record<${alias}, ${valueText}>` };
+  }
   if (member.readonly === true) {
     if (findTypeBinding(scope, "Readonly") !== null) return null;
-    return { target: declared, text: `Readonly<Record<${alias}, ${valueText}>>` };
+    return { target: innerDeclared, text: `Readonly<Record<${alias}, ${valueText}>>` };
   }
-  return { target: declared, text: `Record<${alias}, ${valueText}>` };
+  return { target: innerDeclared, text: `Record<${alias}, ${valueText}>` };
 }
 
 function aliasResolvesToSymbol(

@@ -32,6 +32,7 @@ ruleTester({ cwd: FIXTURES }).run("prefer-total-union-record", rule, typed({
     { name: "exempts Partial<Record<string, V>> with open string keys", code: "export const labels: Partial<Record<string, string>> = { failed: 'red' };" },
     { name: "exempts Partial<Record<U, V>> with spread initializer", code: `${DOMAIN} declare const base: Partial<Record<State, string>>; export const labels: Partial<Record<State, string>> = { ...base, failed: 'red' };` },
     { name: "abstains on a shadowed Record type", code: `${CLOSED_LOOKUP} type Record<K, V> = { [key: string]: V };` },
+    { name: "abstains on a shadowed Readonly wrapper around Record<string, V>", code: `type Readonly<T> = { [K in keyof T]: T[K] }; ${DOMAIN} const labels: Readonly<Record<string, string>> = { failed: 'red', passed: 'green' }; ${LOOKUP}` },
     { name: "abstains on an unresolved domain", code: `${TABLE} type State = Missing; ${LOOKUP}` },
     { name: "abstains beyond the key bound", code: `type State = ${LARGE_DOMAIN}; ${TABLE} ${LOOKUP}` },
     { name: "abstains in a non-module script", code: `${DOMAIN} ${TABLE} function label(state: State) { return labels[state]; }` },
@@ -70,6 +71,30 @@ ruleTester({ cwd: FIXTURES }).run("prefer-total-union-record", rule, typed({
       name: "autofixes complete readonly string index signature to Readonly<Record<Alias, V>>",
       code: `${DOMAIN}\nconst labels: { readonly [k: string]: string } = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
       output: `${DOMAIN}\nconst labels: Readonly<Record<State, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes complete Readonly<Record<string, V>> to Readonly<Record<Alias, V>>",
+      code: `${DOMAIN}\nconst labels: Readonly<Record<string, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Readonly<Record<State, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes complete Readonly<{ [k: string]: V }> to Readonly<Record<Alias, V>>",
+      code: `${DOMAIN}\nconst labels: Readonly<{ [k: string]: string }> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Readonly<Record<State, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "autofixes complete Readonly<{ readonly [k: string]: V }> without doubling Readonly",
+      code: `${DOMAIN}\nconst labels: Readonly<{ readonly [k: string]: string }> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      output: `${DOMAIN}\nconst labels: Readonly<Record<State, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
+    },
+    {
+      name: "flags exported Readonly<Record<string, V>> without fixing",
+      code: `${DOMAIN}\nexport const labels: Readonly<Record<string, string>> = { failed: 'red', passed: 'green' };\n${LOOKUP}`,
+      output: null,
       errors: [{ messageId: "total", data: { domain: "State", missing: "" } }],
     },
     {
