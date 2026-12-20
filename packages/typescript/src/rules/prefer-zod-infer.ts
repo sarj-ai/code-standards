@@ -95,6 +95,9 @@ const LEAF_NODE_TYPES: Readonly<Record<string, readonly string[]>> = {
   httpUrl: ["TSStringKeyword"],
   hostname: ["TSStringKeyword"],
   uuid: ["TSStringKeyword"],
+  uuidv4: ["TSStringKeyword"],
+  uuidv6: ["TSStringKeyword"],
+  uuidv7: ["TSStringKeyword"],
   guid: ["TSStringKeyword"],
   ulid: ["TSStringKeyword"],
   cuid: ["TSStringKeyword"],
@@ -110,6 +113,10 @@ const LEAF_NODE_TYPES: Readonly<Record<string, readonly string[]>> = {
   jwt: ["TSStringKeyword"],
   base64: ["TSStringKeyword"],
   base64url: ["TSStringKeyword"],
+  hex: ["TSStringKeyword"],
+  hash: ["TSStringKeyword"],
+  mac: ["TSStringKeyword"],
+  stringFormat: ["TSStringKeyword"],
   emoji: ["TSStringKeyword"],
   templateLiteral: ["TSStringKeyword"],
   iso: ["TSStringKeyword"],
@@ -133,12 +140,15 @@ const LEAF_NODE_TYPES: Readonly<Record<string, readonly string[]>> = {
   undefined: ["TSUndefinedKeyword"],
   literal: ["TSLiteralType"],
   date: ["TSTypeReference"],
+  file: ["TSTypeReference"],
   array: ["TSArrayType", "TSTypeReference"],
   tuple: ["TSTupleType"],
   object: ["TSTypeLiteral", "TSTypeReference"],
   strictObject: ["TSTypeLiteral", "TSTypeReference"],
   looseObject: ["TSTypeLiteral", "TSTypeReference"],
   record: ["TSTypeReference", "TSTypeLiteral"],
+  partialRecord: ["TSTypeReference", "TSTypeLiteral"],
+  looseRecord: ["TSTypeReference", "TSTypeLiteral"],
   map: ["TSTypeReference"],
   set: ["TSTypeReference"],
   promise: ["TSTypeReference"],
@@ -146,14 +156,15 @@ const LEAF_NODE_TYPES: Readonly<Record<string, readonly string[]>> = {
   nativeEnum: ["TSUnionType", "TSTypeReference", "TSLiteralType"],
   union: ["TSUnionType", "TSTypeReference"],
   discriminatedUnion: ["TSUnionType", "TSTypeReference"],
+  xor: ["TSUnionType", "TSTypeReference"],
   intersection: ["TSIntersectionType", "TSTypeReference"],
 };
 
 /** Leaves whose values a static domain cannot list. */
-const DYNAMIC_DOMAIN_LEAVES: ReadonlySet<string> = new Set(["nativeEnum", "union", "discriminatedUnion"]);
+const DYNAMIC_DOMAIN_LEAVES: ReadonlySet<string> = new Set(["nativeEnum", "union", "discriminatedUnion", "xor"]);
 
 const NON_LEAF_COLLECTIONS: ReadonlySet<string> = new Set([
-  "array", "tuple", "object", "strictObject", "looseObject", "record", "map", "set", "promise", "intersection",
+  "array", "tuple", "object", "strictObject", "looseObject", "record", "partialRecord", "looseRecord", "map", "set", "promise", "intersection",
 ]);
 
 interface SchemaField {

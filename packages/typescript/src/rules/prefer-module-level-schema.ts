@@ -40,14 +40,14 @@ const DEFAULT_MIN_PROPERTIES = 2;
 
 const CONSTRUCTION_FACTORIES: ReadonlySet<string> = new Set([
   ...DEFAULT_FACTORIES,
-  "any", "array", "base64", "base64url", "bigint", "boolean", "cidrv4", "cidrv6",
-  "codec", "cuid", "cuid2", "custom", "date", "e164", "email", "emoji", "enum",
-  "float32", "float64", "guid", "hostname", "httpUrl", "instanceof", "int", "int32",
-  "int64", "ipv4", "ipv6", "jwt", "ksuid", "lazy", "literal", "map", "nan", "nanoid",
-  "nativeEnum", "never", "null", "nullable", "nullish", "number", "optional",
-  "partialRecord", "preprocess", "promise", "set", "string", "stringbool", "symbol",
-  "templateLiteral", "uint32", "uint64", "ulid", "undefined", "unknown", "url", "uuid",
-  "void", "xid",
+  "any", "array", "base64", "base64url", "bigint", "boolean", "catch", "cidrv4", "cidrv6",
+  "codec", "cuid", "cuid2", "custom", "date", "default", "e164", "email", "emoji", "enum", "file",
+  "float32", "float64", "guid", "hash", "hex", "hostname", "httpUrl", "instanceof", "int", "int32",
+  "int64", "ipv4", "ipv6", "json", "jwt", "ksuid", "lazy", "literal", "looseRecord", "mac", "map", "nan", "nanoid",
+  "nativeEnum", "never", "nonoptional", "null", "nullable", "nullish", "number", "optional",
+  "partialRecord", "pipe", "prefault", "preprocess", "promise", "readonly", "set", "string", "stringFormat", "stringbool", "symbol",
+  "templateLiteral", "uint32", "uint64", "ulid", "undefined", "unknown", "url", "uuid", "uuidv4", "uuidv6", "uuidv7",
+  "void", "xid", "xor",
 ]);
 
 const ISO_FACTORIES: ReadonlySet<string> = new Set(["date", "datetime", "duration", "time"]);

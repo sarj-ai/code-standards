@@ -285,5 +285,10 @@ RULE_TESTER.run("prefer-module-level-schema", rule, {
       code: `${IMPORT}export function parsePayload(raw: unknown) { return z.strictObject({ id: z.uuid(), email: z.email(), website: z.url(), count: z.int().nonnegative(), createdAt: z.iso.datetime(), limit: z.coerce.number() }).parse(raw); }`,
       errors: [{ messageId: "hoistSchema", data: { factory: "z.strictObject", owner: "parsePayload" } }],
     },
+    {
+      name: "hoists schemas using Zod v4 uuidv7, mac, hex, and json factories",
+      code: `${IMPORT}export function parseEvent(raw: unknown) { return z.strictObject({ id: z.uuidv7(), mac: z.mac(), digest: z.hex(), body: z.json() }).parse(raw); }`,
+      errors: [{ messageId: "hoistSchema", data: { factory: "z.strictObject", owner: "parseEvent" } }],
+    },
   ],
 });

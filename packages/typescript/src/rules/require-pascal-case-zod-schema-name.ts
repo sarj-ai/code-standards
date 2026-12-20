@@ -34,6 +34,7 @@ const NON_SCHEMA_TERMINALS: ReadonlySet<string> = new Set([
   "parseAsync",
   "safeParse",
   "safeParseAsync",
+  "spa",
   "encode",
   "decode",
   "encodeAsync",
@@ -54,14 +55,14 @@ const NON_SCHEMA_TERMINALS: ReadonlySet<string> = new Set([
 ]);
 
 const ZOD_SCHEMA_FACTORIES: ReadonlySet<string> = new Set([
-  "any", "array", "base64", "base64url", "bigint", "boolean", "cidrv4", "cidrv6",
-  "codec", "cuid", "cuid2", "custom", "date", "discriminatedUnion", "email", "emoji", "enum", "file",
-  "float32", "float64", "function", "guid", "hash", "hex", "hostname", "instanceof", "int", "int32", "int64",
-  "intersection", "ipv4", "ipv6", "json", "jwt", "ksuid", "lazy", "literal", "looseObject", "map", "nan",
-  "nanoid", "nativeEnum", "never", "null", "nullable", "nullish", "number", "object", "optional",
-  "partialRecord", "preprocess", "promise", "record", "set", "strictObject", "string", "stringbool",
+  "any", "array", "base64", "base64url", "bigint", "boolean", "catch", "cidrv4", "cidrv6",
+  "codec", "cuid", "cuid2", "custom", "date", "default", "discriminatedUnion", "e164", "email", "emoji", "enum", "file",
+  "float32", "float64", "function", "guid", "hash", "hex", "hostname", "httpUrl", "instanceof", "int", "int32", "int64",
+  "intersection", "ipv4", "ipv6", "json", "jwt", "ksuid", "lazy", "literal", "looseObject", "looseRecord", "mac", "map", "nan",
+  "nanoid", "nativeEnum", "never", "nonoptional", "null", "nullable", "nullish", "number", "object", "optional",
+  "partialRecord", "pipe", "prefault", "preprocess", "promise", "readonly", "record", "set", "strictObject", "string", "stringFormat", "stringbool",
   "symbol", "templateLiteral", "tuple", "uint32", "uint64", "ulid", "undefined", "union", "unknown",
-  "url", "uuid", "void", "xid",
+  "url", "uuid", "uuidv4", "uuidv6", "uuidv7", "void", "xid", "xor",
 ]);
 
 const ZOD_FACTORY_NAMESPACES: ReadonlySet<string> = new Set(["coerce", "iso"]);

@@ -36,6 +36,10 @@ RULE_TESTER.run("require-pascal-case-zod-schema-name", rule, {
       code: zod("function parse() { const itemSchema = z.object({ id: z.string() }); return itemSchema.parse(input); }"),
     },
     {
+      name: "ignores module-level spa parse results",
+      code: zod("const UserSchema = z.object({ id: z.string() }); const parsedUser = UserSchema.spa(raw); const directParsed = z.string().spa(raw);"),
+    },
+    {
       name: "ignores test-local schemas",
       code: 'import { z } from "zod"; const itemSchema = z.object({ id: z.string() });',
       filename: "/repo/src/item.test.ts",
@@ -140,6 +144,12 @@ RULE_TESTER.run("require-pascal-case-zod-schema-name", rule, {
       code: zod("const entityId = z.ulid();"),
       output: 'import { z } from "zod"; const EntityIdSchema = z.ulid();',
       errors: [ERROR],
+    },
+    {
+      name: "reports Zod v4 top-level z.uuidv7() and z.e164() with noncanonical names",
+      code: zod("const eventId = z.uuidv7(); const phone = z.e164();"),
+      output: 'import { z } from "zod"; const EventIdSchema = z.uuidv7(); const PhoneSchema = z.e164();',
+      errors: [ERROR, ERROR],
     },
   ],
 });
