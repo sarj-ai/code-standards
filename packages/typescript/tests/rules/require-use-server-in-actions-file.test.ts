@@ -27,5 +27,15 @@ ruleTester().run("require-use-server-in-actions-file", rule, {
       code: "export const save = async () => {};",
       errors: [{ messageId: "requireUseServerInActionsFile" }],
     },
+    {
+      filename: "/repo/app/orders/actions.ts",
+      code: "export default async function save() {}",
+      errors: [{ messageId: "requireUseServerInActionsFile" }],
+    },
+    {
+      filename: "/repo/app/orders/order-actions.ts",
+      code: "export default async () => {};",
+      errors: [{ messageId: "requireUseServerInActionsFile" }],
+    },
   ],
 });

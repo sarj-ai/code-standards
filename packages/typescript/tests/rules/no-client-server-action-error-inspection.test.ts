@@ -45,6 +45,8 @@ ruleTester().run("no-client-server-action-error-inspection", rule, {
     { name: "toast and state setters beside the action", code: `${CLIENT}async function run() { try { await save(); toast.success('ok'); setOpen(false); router.refresh(); } catch (error) { notify(error.message); } }`, errors: error() },
     { name: "app actions alias folder", code: "'use client';\nimport { save } from '@/app/actions/user';\nasync function run() { try { await save(); } catch (error) { notify(error.message); } }", errors: error() },
     { name: "configured module", options: [{ actionModules: ["/mutations$"] }], code: "'use client';\nimport { save } from './mutations';\nasync function run() { try { await save(); } catch (error) { notify(error.message); } }", errors: error() },
+    { name: "promise then rejection handler", code: `${CLIENT}save().then(done, (error) => notify(error.message));`, errors: error() },
+    { name: "destructured message inside catch body", code: `${CLIENT}async function run() { try { await save(); } catch (error) { const { message } = error as Error; notify(message); } }`, errors: error() },
   ],
 });
 

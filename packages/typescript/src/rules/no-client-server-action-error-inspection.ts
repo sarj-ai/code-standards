@@ -125,10 +125,11 @@ export default defineRule({
         reportReads(node.handler.param, node.handler.body);
       },
       CallExpression(node: ESTree.CallExpression) {
-        // `action(...).catch((error) => error.message)`
+        // `action(...).catch((error) => error.message)` or `action(...).then(onOk, (error) => error.message)`
         const callee = unwrapExpression(node.callee);
-        if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "catch") return;
-        const [handler] = node.arguments;
+        if (callee.type !== "MemberExpression") return;
+        const method = getPropertyName(callee);
+        const handler = method === "catch" ? node.arguments[0] : method === "then" ? node.arguments[1] : undefined;
         if (handler === undefined || !isActionPromise(callee.object)) return;
         const callback = unwrapExpression(handler);
         if (callback.type === "ArrowFunctionExpression" || callback.type === "FunctionExpression") {
@@ -156,6 +157,12 @@ function errorRead(identifier: Node): { readonly node: Node; readonly label: str
   }
   if (parent?.type === "BinaryExpression" && parent.operator === "instanceof" && parent.left === subject) {
     return { node: parent, label: `${name} instanceof` };
+  }
+  if (parent?.type === "VariableDeclarator" && parent.init === subject && parent.id.type === "ObjectPattern") {
+    const destructured = parent.id.properties.find(
+      (property) => property.type === "Property" && getPropertyName(property) === "message" && !property.computed,
+    );
+    if (destructured !== undefined) return { node: destructured, label: "{ message }" };
   }
   return null;
 }
