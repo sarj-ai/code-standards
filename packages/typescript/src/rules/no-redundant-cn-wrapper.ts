@@ -33,12 +33,12 @@ const NEEDS_UNARY_PARENS: ReadonlySet<string> = new Set([
   "YieldExpression",
 ]);
 
-const INVERTED_EQUALITY: Readonly<Record<string, string>> = {
-  "===": "!==",
-  "!==": "===",
-  "==": "!=",
-  "!=": "==",
-};
+const INVERTED_EQUALITY: ReadonlyMap<string, string> = new Map([
+  ["===", "!=="],
+  ["!==", "==="],
+  ["==", "!="],
+  ["!=", "=="],
+]);
 
 function negateConditionText(node: Node, sourceCode: Readonly<SourceCode>): string | null {
   const unwrapped = unwrapExpression(node);
@@ -46,7 +46,7 @@ function negateConditionText(node: Node, sourceCode: Readonly<SourceCode>): stri
     return null;
   }
   if (unwrapped.type === "BinaryExpression") {
-    const inverted = INVERTED_EQUALITY[unwrapped.operator];
+    const inverted = INVERTED_EQUALITY.get(unwrapped.operator);
     if (inverted !== undefined) {
       return `${sourceCode.getText(unwrapped.left)} ${inverted} ${sourceCode.getText(unwrapped.right)}`;
     }

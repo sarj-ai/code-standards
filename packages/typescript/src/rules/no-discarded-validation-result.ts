@@ -12,11 +12,14 @@ import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
+import { ZOD_PARSE_METHODS, ZOD_STANDALONE_PARSE_FUNCTIONS, zodFactory } from "./_zod-schema.js";
 
 const NAME = "no-discarded-validation-result";
 
-const CHANGING: ReadonlySet<string> = new Set(["transform", "default", "prefault", "catch", "coerce", "trim", "toLowerCase", "toUpperCase", "normalize", "preprocess"]);
-const VALIDATION_METHODS: ReadonlySet<string> = new Set(["parse", "parseAsync", "safeParse", "safeParseAsync"]);
+const CHANGING: ReadonlySet<string> = new Set([
+  "transform", "default", "prefault", "catch", "coerce", "trim", "toLowerCase", "toUpperCase", "normalize",
+  "preprocess", "stringbool", "codec",
+]);
 
 export default defineRule({
   meta: {
@@ -51,8 +54,10 @@ export default defineRule({
     function callSchema(node: ESTree.CallExpression, depth: number): Schema | null {
       const owner = schema(node.callee, depth + 1);
       if (owner === null) return null;
-      const { callee } = node;
-      const changingCall = callee.type === "MemberExpression" && (CHANGING.has(getPropertyName(callee) ?? "") || coercionNamespace(callee.object));
+      const callee = unwrapExpression(node.callee);
+      const changingCall = (callee.type === "MemberExpression" &&
+        (CHANGING.has(getPropertyName(callee) ?? "") || coercionNamespace(callee.object))) ||
+        (callee.type === "Identifier" && CHANGING.has(zodFactory(callee, context.sourceCode) ?? ""));
       return { changed: owner.changed || changingCall || node.arguments.some(argument => changingArgument(argument, depth)) };
     }
 
@@ -77,7 +82,7 @@ export default defineRule({
       const definition = variable?.defs[0]?.node;
       const specifier = variable?.defs.length === 1 && definition !== undefined ? zodValueImport(definition) : null;
       if (specifier === null) return false;
-      if (specifier.type === "ImportNamespaceSpecifier") return namespace;
+      if (specifier.type === "ImportNamespaceSpecifier" || specifier.type === "ImportDefaultSpecifier") return namespace;
       const name = importSpecifierName(specifier);
       return namespace ? name === "z" : name === "coerce";
     }
@@ -90,13 +95,29 @@ export default defineRule({
       ExpressionStatement(statement: ESTree.ExpressionStatement): void {
         let expression = unwrapExpression(statement.expression);
         if (expression.type === "AwaitExpression") expression = unwrapExpression(expression.argument);
-        if (expression.type !== "CallExpression" || expression.callee.type !== "MemberExpression") return;
-        const method = getPropertyName(expression.callee);
-        if (!VALIDATION_METHODS.has(method ?? "")) return;
-        const owner = schema(expression.callee.object);
-        if (owner !== null && (owner.changed || method?.startsWith("safe") === true)) context.report({ node: expression, messageId: "discarded" });
+        if (expression.type !== "CallExpression" || expression.optional) return;
+        const validation = discardedValidation(expression);
+        if (validation === null) return;
+        const owner = schema(validation.target);
+        if (owner !== null && (owner.changed || validation.safe)) context.report({ node: expression, messageId: "discarded" });
       },
     };
+
+    function discardedValidation(call: ESTree.CallExpression): { readonly target: Node; readonly safe: boolean } | null {
+      const callee = unwrapExpression(call.callee);
+      const standalone = zodFactory(callee, context.sourceCode);
+      if (standalone !== null && ZOD_STANDALONE_PARSE_FUNCTIONS.has(standalone)) {
+        const [target] = call.arguments;
+        return target !== undefined && target.type !== "SpreadElement"
+          ? { target, safe: standalone.startsWith("safe") }
+          : null;
+      }
+      if (callee.type !== "MemberExpression" || callee.optional) return null;
+      const method = getPropertyName(callee);
+      return method !== null && ZOD_PARSE_METHODS.has(method)
+        ? { target: callee.object, safe: method === "spa" || method.startsWith("safe") }
+        : null;
+    }
   },
 });
 
@@ -104,10 +125,10 @@ interface Schema {
   readonly changed: boolean;
 }
 
-/** A named or namespace value import from a Zod module. */
-function zodValueImport(definition: Node): ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | null {
+/** A named, default, or namespace value import from a Zod module. */
+function zodValueImport(definition: Node): ESTree.ImportDefaultSpecifier | ESTree.ImportSpecifier | ESTree.ImportNamespaceSpecifier | null {
   const declaration = parentOf(definition);
   if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type" || !isZodModule(declaration.source.value)) return null;
-  if (definition.type === "ImportNamespaceSpecifier") return definition;
+  if (definition.type === "ImportNamespaceSpecifier" || definition.type === "ImportDefaultSpecifier") return definition;
   return definition.type === "ImportSpecifier" && definition.importKind !== "type" ? definition : null;
 }
