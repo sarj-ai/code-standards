@@ -3,6 +3,7 @@
  */
 
 import { defineRule, type ESTree } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import {
   isGeneratedFile,
@@ -11,6 +12,7 @@ import {
   isTestFile,
   scopedFilename,
 } from "../utils/paths.js";
+import { findVariable, staticString } from "../utils/static-string.js";
 
 const NAME = "no-static-heavy-client-import";
 
@@ -156,6 +158,15 @@ export default defineRule({
       ExportAllDeclaration(node: ESTree.ExportAllDeclaration) {
         if (node.exportKind === "type") return;
         checkSource(node, node.source.value);
+      },
+      CallExpression(node: ESTree.CallExpression) {
+        if (node.arguments.length === 0) return;
+        const callee = unwrapExpression(node.callee);
+        if (callee.type !== "Identifier" || callee.name !== "require") return;
+        const variable = findVariable(context.sourceCode.getScope(callee), "require");
+        if (variable !== null && variable.defs.length > 0) return;
+        const specifier = staticString(node.arguments[0]);
+        if (specifier !== null) checkSource(node, specifier);
       },
     };
   },

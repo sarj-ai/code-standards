@@ -10,6 +10,7 @@
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { findVariable } from "../utils/static-string.js";
 import { staticMatcherFix } from "./_static-matcher-fix.js";
 
 const NAME = "require-static-next-matcher";
@@ -61,39 +62,54 @@ export default defineRule({
     },
   },
   createOnce(context) {
+    function inspectConfigInit(init: Node): void {
+      const config = unwrapExpression(init);
+      if (config.type !== "ObjectExpression") return;
+      for (const property of config.properties) {
+        if (
+          property.type !== "Property" ||
+          propertyName(property) !== "matcher" ||
+          (property.value as Node).type === "AssignmentPattern"
+        ) {
+          continue;
+        }
+        if (!isStaticValue(property.value)) {
+          const fix = staticMatcherFix(context.sourceCode, property);
+          context.report({
+            node: property.value,
+            messageId: "dynamicMatcher",
+            ...(fix !== null && { fix }),
+          });
+        }
+      }
+    }
+
+    function exportedConfigInit(specifier: ESTree.ExportSpecifier): Node | null {
+      if (specifier.exportKind === "type" || specifier.local.type !== "Identifier") return null;
+      const exported = specifier.exported.type === "Identifier" ? specifier.exported.name : specifier.exported.value;
+      if (exported !== "config") return null;
+      const variable = findVariable(context.sourceCode.getScope(specifier.local), specifier.local.name);
+      const def = variable?.defs.length === 1 ? variable.defs[0] : undefined;
+      return def?.node.type === "VariableDeclarator" ? def.node.init : null;
+    }
+
     return {
       before(): boolean | void {
         if (!NEXT_ENTRY_FILE.test(context.filename)) return false;
       },
       ExportNamedDeclaration(node): void {
-        if (node.declaration?.type !== "VariableDeclaration") {
+        if (node.declaration?.type === "VariableDeclaration") {
+          for (const declaration of node.declaration.declarations) {
+            if (declaration.id.type === "Identifier" && declaration.id.name === "config" && declaration.init !== null) {
+              inspectConfigInit(declaration.init);
+            }
+          }
           return;
         }
-        for (const declaration of node.declaration.declarations) {
-          if (declaration.id.type !== "Identifier" || declaration.id.name !== "config" || declaration.init === null) {
-            continue;
-          }
-          const config = unwrapExpression(declaration.init);
-          if (config.type !== "ObjectExpression") {
-            continue;
-          }
-          for (const property of config.properties) {
-            if (
-              property.type !== "Property" ||
-              propertyName(property) !== "matcher" ||
-              (property.value as Node).type === "AssignmentPattern"
-            ) {
-              continue;
-            }
-            if (!isStaticValue(property.value)) {
-              const fix = staticMatcherFix(context.sourceCode, property);
-              context.report({
-                node: property.value,
-                messageId: "dynamicMatcher",
-                ...(fix !== null && { fix }),
-              });
-            }
-          }
+        if (node.source !== null || node.exportKind === "type") return;
+        for (const specifier of node.specifiers) {
+          const init = exportedConfigInit(specifier);
+          if (init !== null) inspectConfigInit(init);
         }
       },
     };

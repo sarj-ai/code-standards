@@ -38,6 +38,10 @@ ruleTester().run("no-motion-reduced-motion-only", rule, {
       filename: "src/app/dashboard/period-selector.test.tsx",
       code: "import { useReducedMotion } from 'motion/react'; export const x = useReducedMotion;",
     },
+    {
+      name: "re-exports motion alongside useReducedMotion",
+      code: "export { motion, useReducedMotion } from 'motion/react';",
+    },
   ],
   invalid: [
     {
@@ -63,6 +67,16 @@ ruleTester().run("no-motion-reduced-motion-only", rule, {
     {
       name: "sole useReducedMotion import from motion/react-m",
       code: "import { useReducedMotion } from 'motion/react-m'; export const x = useReducedMotion;",
+      errors: flagged,
+    },
+    {
+      name: "sole useReducedMotion re-export from motion/react",
+      code: "export { useReducedMotion } from 'motion/react';",
+      errors: flagged,
+    },
+    {
+      name: "aliased sole useReducedMotion re-export from framer-motion",
+      code: "export { useReducedMotion as usePrefersReducedMotion } from 'framer-motion';",
       errors: flagged,
     },
   ],

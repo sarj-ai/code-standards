@@ -17,6 +17,27 @@ const MOTION_PACKAGES: ReadonlySet<string> = new Set([
   "motion/react-mini",
 ]);
 
+function isMotionExport(node: ESTree.ExportNamedDeclaration): boolean {
+  return node.exportKind !== "type" && node.source !== null && MOTION_PACKAGES.has(node.source.value);
+}
+
+function isReducedMotionExportSpecifier(
+  specifier: ESTree.ExportNamedDeclaration["specifiers"][number],
+): boolean {
+  if (specifier.exportKind === "type") return false;
+  return (
+    (specifier.local.type === "Identifier" && specifier.local.name === "useReducedMotion") ||
+    (specifier.local.type === "Literal" && specifier.local.value === "useReducedMotion")
+  );
+}
+
+function isOtherMotionExportSpecifier(
+  specifier: ESTree.ExportNamedDeclaration["specifiers"][number],
+): boolean {
+  if (specifier.exportKind === "type") return false;
+  return !isReducedMotionExportSpecifier(specifier);
+}
+
 function isMotionImport(node: ESTree.ImportDeclaration): boolean {
   return node.importKind !== "type" && MOTION_PACKAGES.has(node.source.value);
 }
@@ -67,15 +88,36 @@ export default defineRule({
       },
       Program(program: ESTree.Program) {
         const motionImports: ESTree.ImportDeclaration[] = [];
+        const motionExports: ESTree.ExportNamedDeclaration[] = [];
         for (const statement of program.body) {
           if (statement.type === "ImportDeclaration" && isMotionImport(statement)) {
             motionImports.push(statement);
+          } else if (statement.type === "ExportNamedDeclaration" && isMotionExport(statement)) {
+            motionExports.push(statement);
           }
         }
-        if (motionImports.length === 0 || hasOtherMotionValueUsage(motionImports)) return;
+        const hasOtherExportUsage = motionExports.some(
+          (decl) => decl.specifiers.length === 0 || decl.specifiers.some(isOtherMotionExportSpecifier),
+        );
+        if (
+          (motionImports.length === 0 && motionExports.length === 0) ||
+          hasOtherMotionValueUsage(motionImports) ||
+          hasOtherExportUsage
+        ) {
+          return;
+        }
 
         for (const decl of motionImports) {
           if (decl.specifiers.some(isReducedMotionSpecifier)) {
+            context.report({
+              node: decl,
+              messageId: "noMotionReducedMotionOnly",
+              data: { source: decl.source.value },
+            });
+          }
+        }
+        for (const decl of motionExports) {
+          if (decl.source !== null && decl.specifiers.some(isReducedMotionExportSpecifier)) {
             context.report({
               node: decl,
               messageId: "noMotionReducedMotionOnly",

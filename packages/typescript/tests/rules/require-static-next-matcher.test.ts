@@ -295,5 +295,17 @@ RULE_TESTER.run("require-static-next-matcher", rule, {
       filename: MIDDLEWARE,
       errors: [{ messageId: "dynamicMatcher" }],
     },
+    {
+      name: "rejects dynamic matcher in separately exported config",
+      code: `const config = { matcher: dynamicRoutes }; export { config };`,
+      filename: MIDDLEWARE,
+      errors: [{ messageId: "dynamicMatcher" }],
+    },
+    {
+      name: "rejects dynamic matcher in aliased export specifier for config",
+      code: `const middlewareConfig = { matcher: ["/api/" + suffix] }; export { middlewareConfig as config };`,
+      filename: PROXY,
+      errors: [{ messageId: "dynamicMatcher" }],
+    },
   ],
 });
