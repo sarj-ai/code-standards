@@ -356,5 +356,13 @@ RULE_TESTER.run("prefer-zod-infer", rule, {
              type AuditRecord = z.infer<typeof AuditRecordSchema>;`,
       errors: [{ messageId: "handWrittenTwin" }],
     },
+    {
+      name: "reports a twin matching Zod v4 uuidv7, mac, hex, and hash string fields",
+      code: `${IMPORT}const DeviceEventSchema = z.strictObject({ id: z.uuidv7(), mac: z.mac(), checksum: z.hex(), digest: z.hash("sha256") });
+             interface DeviceEvent { id: string; mac: string; checksum: string; digest: string }`,
+      output: `${IMPORT}const DeviceEventSchema = z.strictObject({ id: z.uuidv7(), mac: z.mac(), checksum: z.hex(), digest: z.hash("sha256") });
+             type DeviceEvent = z.infer<typeof DeviceEventSchema>;`,
+      errors: [{ messageId: "handWrittenTwin" }],
+    },
   ],
 });
