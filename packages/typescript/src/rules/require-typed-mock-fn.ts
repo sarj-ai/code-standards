@@ -1,12 +1,13 @@
 /** @fileoverview require-typed-mock-fn — keep stored or configured Vitest mocks tied to their function signatures. */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type Context, type ESTree, type Node, type SourceCode } from "../types.js";
 import { directArgumentCall, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
-import { contextualMockType } from "./_contextual-mock-type.js";
+import { tsrsServices } from "../utils/tsrs-services.js";
+import { contextualMockType, directJsxMockContract, provenDirectJsxContract, type DirectJsxMockContract } from "./_contextual-mock-type.js";
 import { testVitestMockMethod } from "./_test-vitest-mock-method.js";
 
 const NAME = "require-typed-mock-fn";
@@ -16,6 +17,7 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/u;
 
 interface ModuleMember { readonly spec: string; readonly type: string }
 interface ModuleMocks { readonly direct: Map<Node, ModuleMember>; readonly references: Map<string, ModuleMember[]> }
+interface JsxMockCandidate { readonly node: ESTree.CallExpression; readonly contract: DirectJsxMockContract }
 
 function configuredMock(call: ESTree.CallExpression): boolean {
   const expression = outerExpression(call);
@@ -58,9 +60,11 @@ export default defineRule({
   },
   createOnce(context) {
     let mocks: ModuleMocks | null = null;
+    let jsxCandidates: JsxMockCandidate[] = [];
     return {
       before() {
         mocks = null;
+        jsxCandidates = [];
         const file = { filename: context.filename, cwd: context.cwd };
         if (!isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         return undefined;
@@ -79,26 +83,39 @@ export default defineRule({
           let chain: Node = node;
           for (let next = configuration(chain); next !== null; next = configuration(chain)) chain = next;
           const member = mockedMember(source, mocks, node, chain);
-          const contextual = member === null && /\.(?:[cm]?ts|tsx)$/iu.test(context.filename)
-            ? contextualMockType(source, chain) : null;
-          context.report({
-            node,
-            messageId: "mockSignature",
-            suggest: member === null ? (contextual === null ? [] : [{
-              messageId: "typeFromContext",
-              data: { type: contextual },
-              fix: (fixer) => fixer.insertTextAfter(node.callee, `<${contextual}>`),
-            }]) : [{
-              messageId: "typeFromModule",
-              data: { ...member },
-              fix: (fixer) => fixer.insertTextAfter(node.callee, `<${member.type}>`),
-            }],
-          });
+          const typescript = /\.(?:[cm]?ts|tsx)$/iu.test(context.filename);
+          const contextual = member === null && typescript ? contextualMockType(source, chain) : null;
+          const jsx = member === null && contextual === null && typescript ? directJsxMockContract(source, chain) : null;
+          if (jsx !== null) jsxCandidates.push({ node, contract: jsx });
+          else reportMock(context, node, member, contextual);
+        }
+      },
+      "Program:exit"() {
+        if (jsxCandidates.length === 0) return;
+        const proven = tsrsServices(context)?.run((file) => jsxCandidates.map(({ contract }) => provenDirectJsxContract(file, contract)));
+        for (const [index, { node, contract }] of jsxCandidates.entries()) {
+          reportMock(context, node, null, proven?.[index] ? `NonNullable<${contract.type}>` : null);
         }
       },
     };
   },
 });
+
+function reportMock(context: Context, node: ESTree.CallExpression, member: ModuleMember | null, contextual: string | null): void {
+  context.report({
+    node,
+    messageId: "mockSignature",
+    suggest: member === null ? (contextual === null ? [] : [{
+      messageId: "typeFromContext",
+      data: { type: contextual },
+      fix: (fixer) => fixer.insertTextAfter(node.callee, `<${contextual}>`),
+    }]) : [{
+      messageId: "typeFromModule",
+      data: { ...member },
+      fix: (fixer) => fixer.insertTextAfter(node.callee, `<${member.type}>`),
+    }],
+  });
+}
 
 function moduleMocks(source: SourceCode): ModuleMocks {
   const direct = new Map<Node, ModuleMember>();
