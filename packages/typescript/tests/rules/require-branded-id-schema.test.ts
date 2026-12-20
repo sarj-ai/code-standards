@@ -30,6 +30,7 @@ ruleTester().run("require-branded-id-schema", rule, {
     { filename: "src/ids.ts", code: "// @generated\nexport type AccountId = string;" },
     { code: zod("z.strictObject({ accountId: z.optional(z.uuid().brand<'AccountId'>()), teamId: z.nullable(z.uuid()).brand<'TeamId'>() });") },
     { code: zod("const Base = z.object({ name: z.string() }); Base.extend({ accountId: z.uuid().brand<'AccountId'>() });") },
+    { code: zod("const OptionalUserIdSchema = UserIdSchema.nullable(); z.object({ userId: UserIdSchema.nullable(), user_id: z.string() });") },
   ],
   invalid: [
     {
@@ -104,6 +105,16 @@ ruleTester().run("require-branded-id-schema", rule, {
       name: "reports Zod v4 nonoptional, readonly, prefault, and catch wrapped ID schemas",
       code: zod("const MerchantIdSchema = z.readonly(z.uuid()); const TeamIdSchema = z.nonoptional(z.uuid()); const AccountIdSchema = z.prefault(z.string(), 'a'); const UserIdSchema = z.catch(z.uuid(), 'b');"),
       errors: [unbrandedIdSchema, unbrandedIdSchema, unbrandedIdSchema, unbrandedIdSchema],
+    },
+    {
+      name: "reports standalone default/_default wrapped ID schemas",
+      code: zod("const MerchantIdSchema = z.default(z.uuid(), 'a'); const TeamIdSchema = z._default(z.string(), 'b');"),
+      errors: [unbrandedIdSchema, unbrandedIdSchema],
+    },
+    {
+      name: "recognizes wrapped named ID schema references as branded when detecting mixed IDs",
+      code: zod("z.strictObject({ userId: UserIdSchema.nullable(), organizationId: z.string() }); z.object({ taskId: z.optional(TaskIdSchema), videoId: z.uuid() });"),
+      errors: [mixedBrandedIds, mixedBrandedIds],
     },
   ],
 });

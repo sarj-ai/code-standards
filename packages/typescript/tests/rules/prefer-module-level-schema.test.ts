@@ -290,5 +290,20 @@ RULE_TESTER.run("prefer-module-level-schema", rule, {
       code: `${IMPORT}export function parseEvent(raw: unknown) { return z.strictObject({ id: z.uuidv7(), mac: z.mac(), digest: z.hex(), body: z.json() }).parse(raw); }`,
       errors: [{ messageId: "hoistSchema", data: { factory: "z.strictObject", owner: "parseEvent" } }],
     },
+    {
+      name: "hoists Zod v4 z.xor() composite schemas",
+      code: `${IMPORT}export function parseXor(raw: unknown) { return z.xor([z.object({ a: z.string() }), z.object({ b: z.number() })]).parse(raw); }`,
+      errors: [{ messageId: "hoistSchema", data: { factory: "z.xor", owner: "parseXor" } }],
+    },
+    {
+      name: "stops schemaExpression at Zod v4 decode/safeDecode/encode/toJSONSchema terminals",
+      code: `${IMPORT}export function decodeBody(raw: unknown) { return z.object({ id: z.string(), name: z.string() }).decode(raw); }`,
+      errors: [{ messageId: "hoistSchema", data: { factory: "z.object", owner: "decodeBody" } }],
+    },
+    {
+      name: "hoists schemas chained with Zod v4 safeExtend and prefault",
+      code: `${IMPORT}export function parseExtended(raw: unknown) { return z.object({ id: z.string(), name: z.string() }).safeExtend({ active: z.boolean() }).prefault({ id: "1", name: "a", active: true }).parse(raw); }`,
+      errors: [{ messageId: "hoistSchema", data: { factory: "z.object", owner: "parseExtended" } }],
+    },
   ],
 });
