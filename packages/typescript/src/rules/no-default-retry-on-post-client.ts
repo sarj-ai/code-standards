@@ -2,7 +2,7 @@
 
 import type { ESTree, Node } from "../types.js";
 import { defineRule } from "../types.js";
-import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
@@ -81,8 +81,8 @@ function classifyRequestObject(obj: ESTree.ObjectExpression): "post" | "non-post
   let methodValue: string | null | undefined;
 
   for (const prop of obj.properties) {
-    if (prop.type !== "Property" || prop.computed) continue;
-    const key = propertyKeyName(prop);
+    if (prop.type !== "Property") continue;
+    const key = getPropertyName(prop);
     if (key === "headers") {
       hasHeaders = true;
     } else if (key === "method") {
@@ -101,11 +101,6 @@ function classifyRequestObject(obj: ESTree.ObjectExpression): "post" | "non-post
   return hasHeaders ? "non-post" : "none";
 }
 
-function propertyKeyName(prop: ESTree.ObjectProperty): string | null {
-  if (prop.key.type === "Identifier") return prop.key.name;
-  return staticString(prop.key);
-}
-
 function isRetryDefaultTrue(node: Node): boolean {
   if (node.type === "LogicalExpression") {
     return (
@@ -115,7 +110,10 @@ function isRetryDefaultTrue(node: Node): boolean {
     );
   }
   if (node.type === "AssignmentPattern") {
-    return isTrueLiteral(node.right) && node.left.type === "Identifier" && node.left.name === "retry";
+    if (!isTrueLiteral(node.right)) return false;
+    if (node.left.type === "Identifier" && node.left.name === "retry") return true;
+    const parent = parentOf(node);
+    return parent?.type === "Property" && parent.value === node && getPropertyName(parent) === "retry";
   }
   return false;
 }
@@ -133,5 +131,5 @@ function isRetryExpression(node: Node): boolean {
   if (unwrapped.type === "Identifier") {
     return unwrapped.name === "retry";
   }
-  return unwrapped.type === "MemberExpression" && !unwrapped.computed && getPropertyName(unwrapped) === "retry";
+  return unwrapped.type === "MemberExpression" && getPropertyName(unwrapped) === "retry";
 }

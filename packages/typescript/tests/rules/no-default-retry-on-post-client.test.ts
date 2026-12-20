@@ -50,5 +50,22 @@ rules.run("no-default-retry-on-post-client", rule, {
       }`,
       errors: [{ messageId: "defaultRetryOnPost" }],
     },
+    {
+      code: `export class RpcClient {
+        async post(endpoint: string, body: unknown, options?: { retry?: boolean }) {
+          const retry = options?.["retry"] ?? true;
+          return fetch(endpoint, { ["method"]: "POST", body: JSON.stringify(body) });
+        }
+      }`,
+      errors: [{ messageId: "defaultRetryOnPost" }],
+    },
+    {
+      code: `export class RpcClient {
+        async post(endpoint: string, body: unknown, { retry: shouldRetry = true }: { retry?: boolean } = {}) {
+          return fetch(endpoint, { method: "POST", body: JSON.stringify(body) });
+        }
+      }`,
+      errors: [{ messageId: "defaultRetryOnPost" }],
+    },
   ],
 });
