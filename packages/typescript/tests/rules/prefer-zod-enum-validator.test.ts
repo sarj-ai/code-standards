@@ -169,6 +169,14 @@ RULE_TESTER.run("prefer-zod-enum-validator", rule, {
     "code": "function state(value:unknown){switch(value){case 'ran':log(value);return value;case 'failed':return value;default:throw new Error();}}"
   },
   {
+    "name": "switch-boolean-fallthrough-to-default",
+    "code": "function isState(value:unknown){switch(value){case 'ran':return true;case 'failed':default:return false;}}"
+  },
+  {
+    "name": "switch-boolean-mismatched-default",
+    "code": "function isState(value:unknown){switch(value){case 'ran':case 'failed':return true;default:return true;}}"
+  },
+  {
     "name": "collection-membership",
     "code": "const isState=(value:string)=>['ran','failed'].includes(value);"
   },
@@ -340,6 +348,36 @@ RULE_TESTER.run("prefer-zod-enum-validator", rule, {
   {
     "name": "switch-separate",
     "code": "function state(value: unknown) { switch(value) { case 'ran': return value; case 'failed': return value; default: throw new Error('invalid'); } }",
+    "output": null,
+    "errors": [
+      {
+        "messageId": "useEnumSchema"
+      }
+    ]
+  },
+  {
+    "name": "switch-boolean-group",
+    "code": "function isState(value: unknown): boolean { switch(value) { case 'ran': case 'failed': return true; default: return false; } }",
+    "output": null,
+    "errors": [
+      {
+        "messageId": "useEnumSchema"
+      }
+    ]
+  },
+  {
+    "name": "switch-boolean-trailing-false",
+    "code": "function isState(value: string): boolean { switch(value) { case 'ran': return true; case 'failed': return true; } return false; }",
+    "output": null,
+    "errors": [
+      {
+        "messageId": "useEnumSchema"
+      }
+    ]
+  },
+  {
+    "name": "switch-parse-trailing-throw",
+    "code": "function state(value: unknown) { switch(value) { case 'ran': case 'failed': return value; } throw new Error('invalid'); }",
     "output": null,
     "errors": [
       {

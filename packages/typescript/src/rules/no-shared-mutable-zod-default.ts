@@ -14,8 +14,8 @@ import { isZodModule } from "../utils/zod.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
 const NAME = "no-shared-mutable-zod-default";
-const FACTORIES: ReadonlySet<string> = new Set(["array", "object", "strictObject", "looseObject", "record", "partialRecord", "tuple", "map", "set", "date", "string", "number", "boolean", "bigint", "literal", "enum", "union", "discriminatedUnion", "xor", "intersection", "optional", "nullable", "nullish", "nonoptional", "readonly", "lazy", "custom", "json", "any", "unknown"]);
-const CHAINS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "default", "prefault", "catch", "refine", "superRefine", "transform", "pipe", "describe", "brand", "readonly", "strict", "loose", "passthrough", "strip", "partial", "required", "extend", "safeExtend", "pick", "omit", "merge", "array", "nonempty", "min", "max", "length", "check"]);
+const FACTORIES: ReadonlySet<string> = new Set(["array", "object", "strictObject", "looseObject", "record", "partialRecord", "looseRecord", "tuple", "map", "set", "date", "string", "number", "boolean", "bigint", "literal", "enum", "union", "discriminatedUnion", "xor", "intersection", "optional", "nullable", "nullish", "nonoptional", "readonly", "lazy", "custom", "json", "any", "unknown"]);
+const CHAINS: ReadonlySet<string> = new Set(["optional", "nullable", "nullish", "nonoptional", "default", "prefault", "catch", "refine", "superRefine", "transform", "pipe", "describe", "meta", "brand", "readonly", "strict", "loose", "passthrough", "strip", "partial", "required", "extend", "safeExtend", "pick", "omit", "merge", "array", "nonempty", "min", "max", "length", "check"]);
 type Factory = ESTree.ArrowFunctionExpression | ESTree.Function;
 const SCHEMA_READS = new WeakMap<ESTree.Program, WeakMap<TsVariable, boolean>>();
 const SCHEMA_METHODS: ReadonlySet<string> = new Set([...CHAINS, "parse", "safeParse", "parseAsync", "safeParseAsync", "spa", "isOptional", "isNullable"]);
@@ -205,7 +205,7 @@ function processedDefault(node: ESTree.CallExpression, value: Node, source: Sour
     if (parent.optional || call?.type !== "CallExpression" || call.optional || call.callee !== callee) return true;
     if (method === "readonly") {
       if (!mutableAfterShallowFreeze(value) || !nativeRuntimeUnchanged(source, "Object")) return true;
-    } else if (method !== "describe" && method !== "brand") return true;
+    } else if (method !== "describe" && method !== "meta" && method !== "brand") return true;
     current = outerExpression(call);
   }
   return false;

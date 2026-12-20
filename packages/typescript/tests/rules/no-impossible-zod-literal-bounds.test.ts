@@ -38,6 +38,14 @@ RULE_TESTER.run("modern Zod integer and length domains", rule, {
       filename: PRODUCTION,
     },
     {
+      code: withZod("const S = z.string().nonempty().max(1);"),
+      filename: PRODUCTION,
+    },
+    {
+      code: withZod("const S = z.array(z.string()).nonempty().length(1);"),
+      filename: PRODUCTION,
+    },
+    {
       code: withZod("const S = z.int().min(lower).max(1);"),
       filename: PRODUCTION,
     },
@@ -377,6 +385,24 @@ RULE_TESTER.run("no-impossible-zod-literal-bounds", rule, {
     {
       name: "resolves an aliased named constructor",
       code: 'import { string as zString } from "zod"; const S = zString().min(5).max(4);',
+      filename: PRODUCTION,
+      errors: [{ messageId: "impossibleBounds" }],
+    },
+    {
+      name: "rejects nonempty string with max(0)",
+      code: withZod("const S = z.string().nonempty().max(0);"),
+      filename: PRODUCTION,
+      errors: [{ messageId: "impossibleBounds" }],
+    },
+    {
+      name: "rejects nonempty array with length(0)",
+      code: withZod("const S = z.array(z.string()).nonempty().length(0);"),
+      filename: PRODUCTION,
+      errors: [{ messageId: "impossibleBounds" }],
+    },
+    {
+      name: "rejects nonempty string with fractional max below 1",
+      code: withZod("const S = z.string().nonempty().max(0.5);"),
       filename: PRODUCTION,
       errors: [{ messageId: "impossibleBounds" }],
     },
