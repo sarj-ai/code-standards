@@ -9,6 +9,18 @@ function buttonSource(annotation: string, prefix = "", typeParameters = ""): str
   return `${prefix}function Button${typeParameters}({ label }: ${annotation}) { return <div>{label}</div>; }\nexport const view = <Button label="ok" />;`;
 }
 
+function managedJsxGenerator(annotation: string): string {
+  return [
+    "declare global { namespace JSX {",
+    "  interface Element {}",
+    "  interface IntrinsicElements { div: {} }",
+    "  type LibraryManagedAttributes<C, P> = P & { capture: P };",
+    "} }",
+    `function Button({ label }: ${annotation}) { return <div>{label}</div>; }`,
+    'export function* expose() { return <Button label="ok" capture={yield 0} />; }',
+  ].join("\n");
+}
+
 ruleTester().run("prefer-readonly-component-props", rule, {
   valid: [
     {
@@ -149,6 +161,22 @@ ruleTester().run("prefer-readonly-component-props", rule, {
       filename: "src/button.tsx",
       code: buttonSource("{\n  label: string;\n}") + "\nexport type PublicInput = Parameters<typeof Button>[0];",
       output: buttonSource("{\n  readonly label: string;\n}") + "\nexport type PublicInput = Parameters<typeof Button>[0];",
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "keeps the property fix when a JSX spread contextualizes the whole props type",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: buttonSource("{\n  label: string;\n}") + '\nexport const spread = <Button {...{ label: "ok" }} />;',
+      output: buttonSource("{\n  readonly label: string;\n}") + '\nexport const spread = <Button {...{ label: "ok" }} />;',
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "keeps the property fix when JSX can contextualize a public generator input",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: managedJsxGenerator("{\n  label: string;\n}"),
+      output: managedJsxGenerator("{\n  readonly label: string;\n}"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {

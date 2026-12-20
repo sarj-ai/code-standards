@@ -307,8 +307,20 @@ function isPrivateJsxParameter(literal: ESTree.TSTypeLiteral, source: SourceCode
   if (binding?.defs.length !== 1 || binding.references.length === 0) return false;
   return binding.references.every(({ identifier }) => {
     const tag = parentOf(identifier);
-    return (tag?.type === "JSXOpeningElement" || tag?.type === "JSXClosingElement") &&
-      tag.name.type === "JSXIdentifier" && tag.name.range[0] === identifier.range[0];
+    if (
+      (tag?.type !== "JSXOpeningElement" && tag?.type !== "JSXClosingElement") ||
+      tag.name.type !== "JSXIdentifier" ||
+      tag.name.range[0] !== identifier.range[0]
+    ) return false;
+    // A spread can expose the whole contextual props type through an inferred declaration.
+    if (tag.type === "JSXOpeningElement") {
+      if (tag.attributes.some((attribute) => attribute.type === "JSXSpreadAttribute")) return false;
+      // JSX's managed attributes can make a yield infer the whole props type as a generator input.
+      for (let owner = parentOf(tag); owner !== null; owner = parentOf(owner)) {
+        if ((owner.type === "FunctionDeclaration" || owner.type === "FunctionExpression") && owner.generator) return false;
+      }
+    }
+    return true;
   });
 }
 
