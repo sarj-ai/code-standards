@@ -13,7 +13,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, staticPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-unreleased-object-url-state";
 const EFFECT_HOOKS = ["useEffect", "useLayoutEffect"] as const;
@@ -61,8 +61,7 @@ export default defineRule({
 function isUrlCall(source: SourceCode, node: ESTree.CallExpression, method: string): boolean {
   if (node.optional || node.arguments.length !== 1) return false;
   const callee = unwrapExpression(node.callee);
-  if (callee.type !== "MemberExpression" || callee.computed || callee.optional || callee.property.type !== "Identifier" ||
-    callee.property.name !== method) return false;
+  if (callee.type !== "MemberExpression" || callee.optional || staticPropertyName(callee, source) !== method) return false;
   return isGlobalUrlReceiver(source, callee.object);
 }
 
@@ -73,10 +72,8 @@ function isGlobalUrlReceiver(source: SourceCode, node: Node): boolean {
   }
   if (
     receiver.type === "MemberExpression" &&
-    !receiver.computed &&
     !receiver.optional &&
-    receiver.property.type === "Identifier" &&
-    receiver.property.name === "URL"
+    staticPropertyName(receiver, source) === "URL"
   ) {
     const root = unwrapExpression(receiver.object);
     return root.type === "Identifier" && GLOBAL_RECEIVERS.has(root.name) &&

@@ -11,7 +11,7 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-raw-history-search-manipulation";
 const HISTORY_METHODS: ReadonlySet<string> = new Set(["pushState", "replaceState"]);
-const GLOBAL_ROOTS: ReadonlySet<string> = new Set(["window", "globalThis"]);
+const GLOBAL_ROOTS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
 const UNOBSERVING_ROUTERS: ReadonlySet<string> = new Set(["@tanstack/react-router", "react-router", "react-router-dom"]);
 
 function importsPagesRouter(program: ESTree.Program): boolean {
@@ -25,9 +25,7 @@ function isGlobalHistoryReceiver(node: Node, sourceCode: SourceCode): boolean {
   }
   if (
     receiver.type === "MemberExpression" &&
-    !receiver.computed &&
-    receiver.property.type === "Identifier" &&
-    receiver.property.name === "history"
+    getPropertyName(receiver) === "history"
   ) {
     const root = unwrapExpression(receiver.object);
     return root.type === "Identifier" && GLOBAL_ROOTS.has(root.name) && isUnshadowedGlobal(sourceCode, root);

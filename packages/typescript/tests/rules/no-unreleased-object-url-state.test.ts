@@ -182,6 +182,17 @@ export function Recorder({ blob }: { blob: Blob }) {
   };`),
       errors: [error("take")],
     },
+    {
+      name: "computed URL['createObjectURL'] and window['URL']['createObjectURL'] stored with no release",
+      filename,
+      code: component(`  const [first, setFirst] = useState<string | null>(null);
+  const [second, setSecond] = useState<string | null>(null);
+  const choose = (file: File) => {
+    setFirst(URL["createObjectURL"](file));
+    setSecond(window["URL"]["createObjectURL"](file));
+  };`),
+      errors: [error("first"), error("second")],
+    },
   ],
 });
 
