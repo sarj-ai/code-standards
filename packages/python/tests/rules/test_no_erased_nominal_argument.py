@@ -434,3 +434,42 @@ def test_swapped_none_guard_and_final_own_method_with_posonly_self(tmp_path: Pat
         "        print(carrier_id)\n"
     )
     assert _analyze(tmp_path, {"app/dispatch.py": source}) == ["dispatch.py:9"]
+
+
+def test_early_exit_else_assert_and_conditional_guards(tmp_path: Path) -> None:
+    source = (
+        "from typing import NewType\n\n"
+        'CarrierId = NewType("CarrierId", str)\n\n\n'
+        "def record(carrier_id: str) -> None:\n    print(carrier_id)\n\n\n"
+        "def early_return(carrier_id: CarrierId | None) -> None:\n"
+        "    if carrier_id is None:\n        return\n"
+        "    record(carrier_id)\n\n\n"
+        "def else_branch(carrier_id: CarrierId | None) -> None:\n"
+        "    if not carrier_id:\n        pass\n"
+        "    else:\n        record(carrier_id)\n\n\n"
+        "def asserted(carrier_id: CarrierId | None) -> None:\n"
+        "    assert None is not carrier_id\n"
+        "    record(carrier_id)\n\n\n"
+        "def ternary(carrier_id: CarrierId | None) -> None:\n"
+        "    record(carrier_id) if carrier_id is not None else None\n"
+    )
+    assert _analyze(tmp_path, {"app/dispatch.py": source}) == [
+        "dispatch.py:13",
+        "dispatch.py:20",
+        "dispatch.py:25",
+        "dispatch.py:29",
+    ]
+
+
+def test_qualified_builtins_carrier_slot(tmp_path: Path) -> None:
+    files = {
+        "pyproject.toml": '[project]\nname = "example"\n',
+        "app/__init__.py": "",
+        "app/ids.py": 'from typing import NewType\nCarrierId = NewType("CarrierId", str)\n',
+        "app/dispatch.py": (
+            "import builtins\nfrom app.ids import CarrierId\n\n\n"
+            "def record(carrier_id: builtins.str) -> None:\n    print(carrier_id)\n\n\n"
+            "def send(carrier_id: CarrierId) -> None:\n    record(carrier_id)\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == ["dispatch.py:10"]

@@ -20,7 +20,7 @@ from sarj_python_lint.rules.no_erased_enum_argument import (
     _plain_text,  # pyright: ignore[reportPrivateUsage] -- same `str` slot test and open-text names.
 )
 from sarj_python_lint.rules.no_erased_nominal_argument import (
-    _asserts_present,  # pyright: ignore[reportPrivateUsage] -- same presence-guard test as SARJ789.
+    _guarded,  # pyright: ignore[reportPrivateUsage] -- same presence-guard check as SARJ789.
     _ValueSources,  # pyright: ignore[reportPrivateUsage] -- same first-party value brand resolver as SARJ789.
 )
 from sarj_python_lint.rules.no_nominal_rebrand import (
@@ -206,39 +206,45 @@ def _stringified(argument: ast.expr, sources: _ValueSources, resolver: _Argument
             return first if first is not None and all(item == first for item in found) else None
         case _:
             erased = _erased(argument, sources, resolver)
-            if erased is None or (erased.optional and not _guarded(argument, erased.value, resolver)):
+            if erased is None or (erased.optional and not _guarded(argument, resolver, erased.value)):
                 return None
             return erased
 
 
+_STR_CONVERSION: Final = ord("s")
+
+
 def _erased(argument: ast.expr, sources: _ValueSources, resolver: _ArgumentResolver) -> _Erased | None:
-    match argument:
-        case ast.Call(func=ast.Name() as function, args=[value], keywords=[]) if resolver.local.builtin(
-            function, "str", argument
-        ):
-            pass
-        case ast.JoinedStr(values=[ast.FormattedValue(value=value, conversion=-1, format_spec=None)]):
-            pass
-        case _:
-            return None
-    if (found := sources.value_brand(value)) is None or found.brand is None:
+    if (
+        (value := _stringified_value(argument, resolver)) is None
+        or (found := sources.value_brand(value)) is None
+        or found.brand is None
+    ):
         return None
     return _Erased(ast.unparse(value), found.brand.declaration.id, found.optional, value)
 
 
+def _stringified_value(argument: ast.expr, resolver: _ArgumentResolver) -> ast.expr | None:
+    match argument:
+        case ast.Call(func=function, args=[value], keywords=[]) if _is_str_builtin(function, argument, resolver):
+            return value
+        case ast.Call(func=function, args=[], keywords=[ast.keyword(arg="object", value=value)]) if _is_str_builtin(
+            function, argument, resolver
+        ):
+            return value
+        case ast.JoinedStr(values=[ast.FormattedValue(value=value, conversion=conversion, format_spec=None)]) if (
+            conversion in {-1, _STR_CONVERSION}
+        ):
+            return value
+        case _:
+            return None
+
+
+def _is_str_builtin(function: ast.expr, at: ast.expr, resolver: _ArgumentResolver) -> bool:
+    return (isinstance(function, ast.Name) and resolver.local.builtin(function, "str", at)) or resolver.local.qualified(
+        function, at
+    ) == "builtins.str"
+
+
 def _is_none(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and node.value is None
-
-
-def _guarded(node: ast.expr, value: ast.expr, resolver: _ArgumentResolver) -> bool:
-    parents = resolver.local.context.parents
-    current: ast.AST = node
-    while (parent := parents.get(current)) is not None:
-        match parent:
-            case ast.If(test=test, body=body) if current in body and _asserts_present(test, value):
-                return True
-            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda() | ast.ClassDef():
-                return False
-            case _:
-                current = parent
-    return False

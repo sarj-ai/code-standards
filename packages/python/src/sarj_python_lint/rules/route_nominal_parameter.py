@@ -104,6 +104,7 @@ def helper(shipment_id: str) -> None:
 """
 _MAX_ALIAS_DEPTH: Final = 4
 _BUILTIN_CARRIERS: Final = frozenset({"str", "int"})
+_BUILTINS: Final = frozenset({"builtins"})
 _UUID: Final = frozenset({"uuid"})
 _FASTAPI: Final = frozenset({"fastapi", "fastapi.param_functions", "fastapi.params"})
 _INJECTORS: Final = frozenset({"Depends", "Security"})
@@ -205,7 +206,7 @@ class PreferNominalRouteParameter(ProjectRule):
         found = [
             wrapped
             for function in routes
-            for parameter in _client_parameters(function.args)
+            for parameter in _client_parameters(function.args, imports=context.imports)
             if (wrapped := _wrapped(context, contracts, bindings, function, parameter)) is not None
         ]
         return [
@@ -285,6 +286,9 @@ def _carrier(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUni
     member = members[0]
     if semantics.imports.resolves(member, sources=_UUID, symbol="UUID"):
         return "uuid.UUID"
+    for builtin_name in _BUILTIN_CARRIERS:
+        if semantics.imports.resolves(member, sources=_BUILTINS, symbol=builtin_name):
+            return f"builtins.{builtin_name}"
     if (
         isinstance(member, ast.Name)
         and member.id in _BUILTIN_CARRIERS
