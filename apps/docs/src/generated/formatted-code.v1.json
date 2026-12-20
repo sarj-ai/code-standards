@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0fc7e7b8cb745dc1d34917bfee77438909693f559107b38a4c0c306a307f4963",
+  "catalogSha256": "69c9f8a1be4337e9a7e8642e5eaf810989dfce3a26c011002b5d772462fdf581",
   "cliSha256": "0e41763a1d91190e0e6b384b0ef1b4d714530a77472f30a50d31bfe1198d4196",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -23139,6 +23139,21 @@
           "title": "Each batch allocates at most 16 tasks"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "jobs/dispatch.py",
+              "source": "from collections.abc import Iterator\nimport asyncio\nfrom itertools import batched\n\n\nasync def send_all(records: Iterator[int], send):\n    semaphore = asyncio.Semaphore(4)\n\n    async def send_one(record: int):\n        async with semaphore:\n            return await send(record)\n\n    for batch in batched(records, 16, strict=False):\n        async with asyncio.TaskGroup() as group:\n            for record in batch:\n                group.create_task(send_one(record))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/dispatch.py",
+          "id": "bounded-task-group-batches",
+          "outcome": "accept",
+          "scenarioId": "task-group",
+          "title": "Each TaskGroup batch allocates at most 16 tasks"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -23152,6 +23167,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The gather allocates a task for every input item"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "jobs/dispatch.py",
+              "source": "from collections.abc import Iterator\nimport asyncio\n\n\nasync def send_all(records: Iterator[int], send):\n    semaphore = asyncio.Semaphore(4)\n\n    async def send_one(record: int):\n        async with semaphore:\n            return await send(record)\n\n    async with asyncio.TaskGroup() as group:\n        for record in records:\n            group.create_task(send_one(record))\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "jobs/dispatch.py",
+          "id": "eager-task-group-fanout",
+          "outcome": "reject",
+          "scenarioId": "task-group",
+          "title": "The TaskGroup allocates a task for every input item"
         }
       ],
       "optionsSchemaSource": null

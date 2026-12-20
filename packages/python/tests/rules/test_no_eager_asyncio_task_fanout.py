@@ -147,6 +147,51 @@ CASES = (
     ),
     EvaluationCase("generated", Language.PYTHON, "# @generated\n" + _EAGER),
     EvaluationCase("malformed", Language.PYTHON, _EAGER.replace("async def publish(", "async def publish:(")),
+    EvaluationCase(
+        "task-group-loop-fanout",
+        Language.PYTHON,
+        _SETUP
+        + "    async with asyncio.TaskGroup() as group:\n"
+        + "        for record in records:\n"
+        + "            group.create_task(publish_one(record))\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "task-group-comprehension-return",
+        Language.PYTHON,
+        _SETUP
+        + "    async with asyncio.TaskGroup() as group:\n"
+        + "        tasks = [group.create_task(publish_one(record)) for record in records]\n"
+        + "    return [task.result() for task in tasks]\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "task-group-aliased-import",
+        Language.PYTHON,
+        _SETUP.replace("import asyncio", "import asyncio\nfrom asyncio import TaskGroup as Group")
+        + "    async with Group() as group:\n"
+        + "        for record in records:\n"
+        + "            group.create_task(publish_one(record))\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "task-group-chunked",
+        Language.PYTHON,
+        "from itertools import batched\n"
+        + _SETUP
+        + "    for batch in batched(records, 16, strict=False):\n"
+        + "        async with asyncio.TaskGroup() as group:\n"
+        + "            for record in batch:\n"
+        + "                group.create_task(publish_one(record))\n",
+    ),
+    EvaluationCase(
+        "non-task-group-context",
+        Language.PYTHON,
+        _SETUP
+        + "    async with custom_group() as group:\n"
+        + "        for record in records:\n"
+        + "            group.create_task(publish_one(record))\n",
+    ),
 )
 
 
