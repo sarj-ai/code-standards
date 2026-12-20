@@ -19,7 +19,7 @@ import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 import { parseModuleSource } from "./_shadcn-project.js";
 import { packageGeneratedFiles } from "./no-copied-generated-enum.js";
-import { unwrapZodFieldWrappers, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import { unwrapZodFieldWrappers, zodExtensionShape, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-erased-zod-number-domain";
 const ZOD_IMPORT = /\bfrom\s*["']zod(?:\/[\w-]+)?["']/u;
@@ -33,7 +33,7 @@ const INTEGER_FACTORIES: ReadonlySet<string> = new Set(["int", "int32", "uint32"
 const LOWER: ReadonlySet<string> = new Set(["gte", "gt", "min", "positive", "nonnegative"]);
 const UPPER: ReadonlySet<string> = new Set(["lte", "lt", "max", "negative", "nonpositive"]);
 const PASS_THROUGH: ReadonlySet<string> = new Set([
-  "brand", "catch", "default", "describe", "finite", "meta", "multipleOf", "nullable", "nullish", "optional",
+  "brand", "catch", "default", "describe", "finite", "meta", "multipleOf", "nonoptional", "nullable", "nullish", "optional",
   "prefault", "readonly", "safe", "step",
 ]);
 
@@ -370,7 +370,7 @@ export default defineRule({
         return undefined;
       },
       CallExpression(node: ESTree.CallExpression): void {
-        const shape = zodObjectShape(node, context.sourceCode);
+        const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
         if (shape === null) return;
         const fields = zodObjectFields(shape);
         if (fields.length < MIN_KEYS || fields.length !== shape.properties.length) return;

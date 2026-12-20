@@ -17,5 +17,6 @@ ruleTester().run("prefer-zod-instant-schema", rule, {
     { name: "int constructor without a unit", code: "import { z } from 'zod/v4'; const S = z.object({ expiresAt: z.int().optional() });", errors: [{ messageId: "numericInstant" }] },
     { name: "extend and safeExtend instant fields with coerced string", code: "import { z } from 'zod/v4'; const Base = z.object({ id: z.uuid() }); const A = Base.extend({ createdAt: z.coerce.string(), startedAt: z.number() }); const B = Base.safeExtend({ updatedAt: z.string() });", errors: [{ messageId: "stringInstant" }, { messageId: "numericInstant" }, { messageId: "stringInstant" }] },
     { name: "standalone wrapped string and numeric instants", code: "import { z } from 'zod/v4'; const S = z.object({ createdAt: z.optional(z.string()), expiresAt: z.nullish(z.int()) });", errors: [{ messageId: "stringInstant" }, { messageId: "numericInstant" }] },
+    { name: "trimmed/bounded plain string and bigint/int64 instants", code: "import { z } from 'zod/v4'; const S = z.object({ createdAt: z.string().trim().min(1), expiresAt: z.int64(), receivedTimestamp: z.bigint() });", errors: [{ messageId: "stringInstant" }, { messageId: "numericInstant" }, { messageId: "numericInstant" }] },
   ],
 });
