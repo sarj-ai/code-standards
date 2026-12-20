@@ -173,7 +173,7 @@ def _route_decorator(decorator: ast.expr) -> bool:
             return False
 
 
-def _client_parameters(arguments: ast.arguments, imports: ImportIndex) -> list[ast.arg]:
+def _client_parameters(arguments: ast.arguments, imports: ImportIndex | None = None) -> list[ast.arg]:
     positional = [*arguments.posonlyargs, *arguments.args]
     first_default = len(positional) - len(arguments.defaults)
     defaults = {
@@ -196,7 +196,7 @@ def _client_parameters(arguments: ast.arguments, imports: ImportIndex) -> list[a
     ]
 
 
-def _injected(annotation: ast.expr, default: ast.expr | None, imports: ImportIndex) -> bool:
+def _injected(annotation: ast.expr, default: ast.expr | None, imports: ImportIndex | None = None) -> bool:
     if default is not None and _is_injector_call(default, imports):
         return True
     pending: list[ast.expr] = [annotation]
@@ -218,13 +218,12 @@ def _injected(annotation: ast.expr, default: ast.expr | None, imports: ImportInd
     return False
 
 
-def _is_injector_call(node: ast.expr, imports: ImportIndex) -> bool:
+def _is_injector_call(node: ast.expr, imports: ImportIndex | None) -> bool:
     if not isinstance(node, ast.Call):
         return False
-    return (
-        terminal_name(node.func) in _INJECTORS
-        or imports.resolved_symbol(node.func, sources=_FASTAPI_SOURCES) in _INJECTORS
-    )
+    if terminal_name(node.func) in _INJECTORS:
+        return True
+    return imports is not None and imports.resolved_symbol(node.func, sources=_FASTAPI_SOURCES) in _INJECTORS
 
 
 def _parameter_findings(
