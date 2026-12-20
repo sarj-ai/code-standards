@@ -3,7 +3,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { effectiveAttribute, isEditableTextControl } from "./_web-jsx.js";
 
 const NAME = "require-ime-safe-enter-handler";
@@ -107,12 +107,8 @@ function positiveEnterGate(node: Node, event: MatchesEvent): boolean {
 function isEnter(node: Node, event: MatchesEvent): boolean {
   if (node.type !== "BinaryExpression" || !["===", "=="].includes(node.operator)) return false;
   return (
-    (eventMember(node.left, event, "key") &&
-      node.right.type === "Literal" &&
-      node.right.value === "Enter") ||
-    (eventMember(node.right, event, "key") &&
-      node.left.type === "Literal" &&
-      node.left.value === "Enter")
+    (eventMember(node.left, event, "key") && staticString(node.right) === "Enter") ||
+    (eventMember(node.right, event, "key") && staticString(node.left) === "Enter")
   );
 }
 
@@ -124,7 +120,7 @@ function nativeAction(node: Node, event: MatchesEvent): boolean {
   if (property === "blur") return eventMember(callee.object, event, "currentTarget");
   const form = unwrapExpression(callee.object);
   return (
-    property === "requestSubmit" &&
+    (property === "requestSubmit" || property === "submit") &&
     form.type === "MemberExpression" &&
     getPropertyName(form) === "form" &&
     eventMember(form.object, event, "currentTarget")

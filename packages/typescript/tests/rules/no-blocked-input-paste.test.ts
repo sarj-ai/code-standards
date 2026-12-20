@@ -45,5 +45,13 @@ ruleTester({ lang: "tsx" }).run("no-blocked-input-paste", rule, {
       code: '<input onPaste={(e) => e["preventDefault"]()} />',
       errors: [{ messageId: "blockedPaste" }],
     },
+    {
+      code: "<input onPaste={(e) => void e.preventDefault()} />",
+      errors: [{ messageId: "blockedPaste" }],
+    },
+    {
+      code: "<textarea onPaste={(e) => { e.preventDefault(); return false; }} />",
+      errors: [{ messageId: "blockedPaste" }],
+    },
   ],
 });

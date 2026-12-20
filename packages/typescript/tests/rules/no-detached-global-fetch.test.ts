@@ -432,5 +432,17 @@ RULE_TESTER.run("no-detached-global-fetch", rule, {
       code: "const response = fetch['apply'](client, args);",
       errors: [{ messageId: "detachedGlobalFetch" }],
     },
+    {
+      name: "reports string-literal and computed destructured fetch alias flowing into a field",
+      filename: PRODUCTION,
+      code: "const { 'fetch': first } = globalThis; const { ['fetch']: second } = window; const client = { first, second };",
+      errors: [{ messageId: "detachedGlobalFetch" }, { messageId: "detachedGlobalFetch" }],
+    },
+    {
+      name: "reports template-literal member and bind call with the wrong receiver",
+      filename: PRODUCTION,
+      code: "const request = globalThis[`fetch`][`bind`](client);",
+      errors: [{ messageId: "detachedGlobalFetch" }],
+    },
   ],
 });

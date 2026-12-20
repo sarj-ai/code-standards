@@ -63,14 +63,15 @@ function onlyCancelsPaste(expression: Node): boolean {
   if (event?.type !== "Identifier") return false;
   let body: Node = callback.body;
   if (body.type === "BlockStatement") {
-    const [statement, extra] = body.body;
-    if (statement === undefined || extra !== undefined) return false;
-    if (statement.type === "ExpressionStatement") body = statement.expression;
-    else if (statement.type === "ReturnStatement" && statement.argument !== null)
-      body = statement.argument;
+    const [first, second, extra] = body.body;
+    if (first === undefined || extra !== undefined || (second !== undefined && !isTrivialCancelReturn(second))) return false;
+    if (first.type === "ExpressionStatement") body = first.expression;
+    else if (second === undefined && first.type === "ReturnStatement" && first.argument !== null)
+      body = first.argument;
     else return false;
   }
   body = unwrapExpression(body);
+  if (body.type === "UnaryExpression" && body.operator === "void") body = unwrapExpression(body.argument);
   if (body.type !== "CallExpression" || body.optional || body.arguments.length !== 0) return false;
   const callee = unwrapExpression(body.callee);
   return (
@@ -80,4 +81,12 @@ function onlyCancelsPaste(expression: Node): boolean {
     callee.object.type === "Identifier" &&
     callee.object.name === event.name
   );
+}
+
+function isTrivialCancelReturn(statement: ESTree.Statement): boolean {
+  if (statement.type !== "ReturnStatement") return false;
+  if (statement.argument === null) return true;
+  const value = unwrapExpression(statement.argument);
+  return (value.type === "Literal" && value.value === false) ||
+    (value.type === "Identifier" && value.name === "undefined");
 }
