@@ -212,13 +212,40 @@ def _members(declared: ast.ClassDef, imports: ImportIndex) -> dict[str, object] 
     members: dict[str, object] = {}
     for statement in declared.body:
         match statement:
-            case ast.Assign(targets=[ast.Name(id=member)], value=value) if not member.startswith("_"):
-                if not isinstance(value, ast.Constant):
+            case (
+                ast.Assign(targets=[ast.Name(id=member)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=member), value=ast.expr() as value)
+            ) if not member.startswith("_"):
+                if (literal := _literal_value(value)) is None:
                     return None
-                members[member] = value.value
+                members[member] = literal
             case _:
                 continue
     return members if len(members) >= _MINIMUM_MEMBERS else None
+
+
+@dataclass(frozen=True, slots=True)
+class _MemberLiteral:
+    value_type: type[object]
+    value: object
+
+
+def _literal_value(value: ast.expr) -> _MemberLiteral | None:
+    match value:
+        case ast.Constant(value=raw):
+            return _MemberLiteral(type(raw), raw)
+        case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=int() | float() as raw)) if not isinstance(
+            raw, bool
+        ):
+            negated = -raw
+            return _MemberLiteral(type(negated), negated)
+        case ast.UnaryOp(op=ast.UAdd(), operand=ast.Constant(value=int() | float() as raw)) if not isinstance(
+            raw, bool
+        ):
+            positive = +raw
+            return _MemberLiteral(type(positive), positive)
+        case _:
+            return None
 
 
 def _production(context: PythonFileContext) -> bool:

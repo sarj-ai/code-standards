@@ -180,6 +180,29 @@ def test_imported_alias_is_used_by_the_fix(tmp_path: Path) -> None:
     assert apply_fixes(source, item.fixes) == _HEADER + imports + "class Message(BaseModel):\n    phrase: NonEmptyStr\n"
 
 
+def test_aliased_imported_alias_is_used_by_the_fix(tmp_path: Path) -> None:
+    imports = "from app.text import NonEmptyStr as RequiredText\n"
+    item = _bound_alias_finding(tmp_path, imports)
+    source = _HEADER + imports + "class Message(BaseModel):\n    phrase: str = Field(min_length=1)\n"
+    assert (
+        apply_fixes(source, item.fixes) == _HEADER + imports + "class Message(BaseModel):\n    phrase: RequiredText\n"
+    )
+
+
+def test_wildcard_field_validator_leaves_fields_alone() -> None:
+    source = (
+        _HEADER
+        + "class Message(BaseModel):\n    phrase: str = Field(min_length=1)\n"
+        + "    @field_validator('*')\n    @classmethod\n    def _strip_all(cls, value: str) -> str:\n        return value.strip()\n"
+    )
+    assert PreferSharedNonemptyStr().check(Path("app/models.py"), source) == []
+
+
+def test_bool_min_length_is_not_treated_as_int_one() -> None:
+    source = _HEADER + "class Message(BaseModel):\n    phrase: str = Field(min_length=True)\n"
+    assert PreferSharedNonemptyStr().check(Path("app/models.py"), source) == []
+
+
 _ALIAS = "from typing import Annotated\nimport pydantic\nNonEmptyStr = Annotated[str, pydantic.StringConstraints(min_length=1)]\n"
 
 
