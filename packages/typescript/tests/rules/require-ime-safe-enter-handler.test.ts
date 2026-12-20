@@ -37,5 +37,9 @@ ruleTester({ lang: "tsx" }).run("require-ime-safe-enter-handler", rule, {
       code: '<input onKeyDown={e => { if ("Enter" === e.key) e.currentTarget.blur(); }} />',
       errors: [{ messageId: "composition" }],
     },
+    {
+      code: '<input onKeyDown={e => { if (e.key === `Enter`) e.currentTarget.form?.submit(); }} />',
+      errors: [{ messageId: "composition" }],
+    },
   ],
 });

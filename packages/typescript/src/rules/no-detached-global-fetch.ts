@@ -12,7 +12,7 @@ import { parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { ownedFetchFix } from "./_owned-fetch-fix.js";
 
 const GLOBAL_RECEIVERS: ReadonlySet<string> = new Set(["globalThis", "self", "window"]);
@@ -32,15 +32,6 @@ function unwrapExpression(node: Node): Node {
     current = current.expression;
   }
   return current;
-}
-
-function staticMemberName(node: ESTree.MemberExpression): string | null {
-  if (!node.computed) {
-    return node.property.type === "Identifier" ? node.property.name : null;
-  }
-  return node.property.type === "Literal" && typeof node.property.value === "string"
-    ? node.property.value
-    : null;
 }
 
 export default defineRule({
@@ -105,11 +96,7 @@ export default defineRule({
     }
 
     function isGlobalFetchMember(node: ESTree.MemberExpression): boolean {
-      if (!isGlobalReceiver(node.object)) return false;
-      if (!node.computed) {
-        return node.property.type === "Identifier" && node.property.name === "fetch";
-      }
-      return node.property.type === "Literal" && node.property.value === "fetch";
+      return isGlobalReceiver(node.object) && getPropertyName(node) === "fetch";
     }
 
     function recordAliasFromValue(identifier: Identifier, value: Node): void {
@@ -149,7 +136,7 @@ export default defineRule({
         const callee = unwrapExpression(node.callee);
         if (
           callee.type !== "MemberExpression" ||
-          !EXPLICIT_RECEIVER_METHODS.has(staticMemberName(callee) ?? "") ||
+          !EXPLICIT_RECEIVER_METHODS.has(getPropertyName(callee) ?? "") ||
           !mayBeRawFetch(callee.object) ||
           isCompatibleReceiver(node.arguments[0])
         )
@@ -174,13 +161,7 @@ export default defineRule({
         }
         if (node.id.type !== "ObjectPattern" || !isGlobalReceiver(unwrapExpression(node.init))) return;
         for (const property of node.id.properties) {
-          if (
-            property.type !== "Property" ||
-            property.computed ||
-            property.key.type !== "Identifier" ||
-            property.key.name !== "fetch"
-          )
-            continue;
+          if (property.type !== "Property" || getPropertyName(property) !== "fetch") continue;
           const value = property.value.type === "AssignmentPattern" ? property.value.left : property.value;
           if (value.type === "Identifier") recordAlias(value);
         }
