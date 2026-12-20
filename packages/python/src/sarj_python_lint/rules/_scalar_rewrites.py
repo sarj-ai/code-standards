@@ -18,7 +18,7 @@ _BASE_AND_CONSTRAINT = 2
 
 @dataclass(frozen=True, slots=True)
 class ConstraintRewrite:
-    primitive: ast.Name
+    primitive: ast.Name | ast.Attribute
     keyword: ast.keyword
     call: ast.Call
 
@@ -34,8 +34,13 @@ def constraint_fix(
     return (Fix(title, AutofixPolicy.SAFE, python_source_hash(context.source), edits),)
 
 
-def _spans_source(node: ast.Name, lines: Sequence[str]) -> bool:
-    if node.end_lineno != node.lineno or node.end_col_offset is None or not 0 < node.lineno <= len(lines):
+def _spans_source(node: ast.Name | ast.Attribute, lines: Sequence[str]) -> bool:
+    if (
+        not isinstance(node, ast.Name)
+        or node.end_lineno != node.lineno
+        or node.end_col_offset is None
+        or not 0 < node.lineno <= len(lines)
+    ):
         return False
     return lines[node.lineno - 1].encode("utf-8")[node.col_offset : node.end_col_offset] == node.id.encode("utf-8")
 

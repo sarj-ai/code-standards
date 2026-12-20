@@ -14,6 +14,8 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._model_scope import parse_annotation, union_members
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -122,18 +124,45 @@ def _unchecked_cursor_decoder(context: PythonFileContext, call: ast.Call) -> boo
         function = context.parents.get(function)
     if function is None:
         return False
-    owner = context.parents.get(function)
+    owner = _enclosing_class(context, function)
     arguments = function.args
     named = (
         "cursor" in function.name.lower()
-        or (isinstance(owner, ast.ClassDef) and "cursor" in owner.name.lower())
+        or (owner is not None and "cursor" in owner.name.lower())
         or any(
-            "cursor" in argument.arg.lower()
-            and argument.annotation is not None
-            and "str" in ast.unparse(argument.annotation)
+            "cursor" in argument.arg.lower() and argument.annotation is not None and _includes_str(argument.annotation)
             for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
         )
     )
     return named and not any(
         isinstance(node, ast.Attribute) and node.attr in _OFFSET_ATTRIBUTES for node in walk(function)
     )
+
+
+def _enclosing_class(context: PythonFileContext, node: ast.AST) -> ast.ClassDef | None:
+    parent = context.parents.get(node)
+    while parent is not None:
+        if isinstance(parent, ast.ClassDef):
+            return parent
+        parent = context.parents.get(parent)
+    return None
+
+
+def _includes_str(annotation: ast.expr) -> bool:
+    pending: list[ast.expr] = [annotation]
+    while pending:
+        current = parse_annotation(pending.pop())
+        match current:
+            case ast.Name(id="str") | ast.Attribute(value=ast.Name(id="builtins"), attr="str"):
+                return True
+            case ast.BinOp(op=ast.BitOr()):
+                pending.extend(union_members(current))
+            case ast.Subscript(value=wrapper, slice=inner):
+                name = terminal_name(wrapper)
+                if name in {"Optional", "Union"}:
+                    pending.extend(union_members(current))
+                elif name == "Annotated" and isinstance(inner, ast.Tuple) and inner.elts:
+                    pending.append(inner.elts[0])
+            case _:
+                continue
+    return False
