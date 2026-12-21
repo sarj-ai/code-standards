@@ -97,9 +97,11 @@ class NoSwallowedException(Rule):
                 "Only handlers whose whole body is debug/trace logging, optionally with pass, an ellipsis, continue "
                 "or a bare return from a function annotated -> None, are reported. For resolved Loguru loggers, "
                 "the last opt() controls exception attachment and bound or logged fields add record context. "
-                "For other loggers, the rule allows keyword arguments that may carry exception options. Statically "
-                "falsy options leave the exception unattached. Info-level records and handlers without any log call "
-                "are out of scope because they often implement deliberate fallbacks, retries and disconnects."
+                "For other loggers, the call and then the latest binding take precedence when setting exc_info. "
+                "The rule allows ambiguous exception options and unpacked keywords. Statically falsy values for "
+                "the resolved traceback option leave the exception unattached. Info-level records and handlers "
+                "without any log call are out of scope because they often implement deliberate fallbacks, retries "
+                "and disconnects."
             ),
             (
                 "Bare, Exception and BaseException handlers belong to Ruff BLE001, S110 and S112. CancelledError "
@@ -261,29 +263,36 @@ def _hidden_log(call: ast.Call, imports: ImportIndex) -> bool:
     receiver = call.func.value
     latest_options: ast.Call | None = None
     modifiers: list[ast.Call] = []
+    exc_info_calls = [call]
     while (
         isinstance(receiver, ast.Call)
         and isinstance(receiver.func, ast.Attribute)
         and receiver.func.attr in {"bind", "opt"}
     ):
-        if latest_options is None and receiver.func.attr == "opt":
+        if receiver.func.attr == "bind":
+            exc_info_calls.append(receiver)
+        elif latest_options is None:
             latest_options = receiver
         modifiers.append(receiver)
         receiver = receiver.func.value
     if imports.resolved_qualified_name(receiver) == "loguru.logger":
-        return latest_options is None or not _may_attach_exception(latest_options, "exception")
+        return latest_options is None or not _may_attach_exception((latest_options,), "exception")
     return (
         is_logger_expr(receiver)
-        and not _may_attach_exception(call, "exc_info")
+        and not _may_attach_exception(exc_info_calls, "exc_info")
         and not any(
-            _may_attach_exception(modifier, "exception") or _may_attach_exception(modifier, "exc_info")
+            keyword.arg in {None, "exception"}
             for modifier in modifiers
+            for keyword in modifier.keywords
         )
     )
 
 
-def _may_attach_exception(call: ast.Call, option: _ExceptionOption) -> bool:
-    return any(
-        keyword.arg is None or (keyword.arg == option and literal_truth(keyword.value) is not False)
-        for keyword in call.keywords
-    )
+def _may_attach_exception(calls: Sequence[ast.Call], option: _ExceptionOption) -> bool:
+    for call in calls:
+        for keyword in call.keywords:
+            if keyword.arg is None:
+                return True
+            if keyword.arg == option:
+                return literal_truth(keyword.value) is not False
+    return False

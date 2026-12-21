@@ -101,6 +101,7 @@ def test_debug_only_handlers_warn(tmp_path: Path, source: str) -> None:
         _CLEANUP.replace("logger.debug", "loguru_logger.opt(**options).debug"),
         _STRUCTLOG_CLEANUP.replace("logger.debug", "logger.bind(exc_info=error).debug"),
         _STRUCTLOG_CLEANUP.replace("logger.debug", "logger.bind(**fields).debug"),
+        _STRUCTLOG_CLEANUP.replace("logger.debug", "logger.bind(exc_info=False).bind(exc_info=error).debug"),
         _CLEANUP.replace("})\n", "}, **fields)\n"),
         _CLEANUP + "        raise\n",
         _CLEANUP + "        raise CleanupError(path) from error\n",
@@ -151,6 +152,7 @@ def test_debug_only_handlers_warn(tmp_path: Path, source: str) -> None:
         "loguru-dynamic-options",
         "structlog-bound-traceback",
         "structlog-unpacked-binding",
+        "structlog-last-binding-enables-traceback",
         "splatted-fields",
         "reraise",
         "translated",
@@ -195,6 +197,10 @@ def test_visible_or_deliberate_handlers_pass(tmp_path: Path, source: str) -> Non
         _CLEANUP.replace("logger.debug", "loguru_logger.bind(exception=error).debug"),
         _CLEANUP.replace("logger.debug", "loguru_logger.opt(exception=error).opt(exception=False).debug"),
         _CLEANUP.replace("logger.debug", "loguru_logger.debug").replace("})\n", "}, exc_info=True)\n"),
+        _STRUCTLOG_CLEANUP.replace("logger.debug", "logger.bind(exc_info=error).bind(exc_info=False).debug"),
+        _STRUCTLOG_CLEANUP.replace("logger.debug", "logger.bind(exc_info=error).debug").replace(
+            "})\n", "}, exc_info=False)\n"
+        ),
     ],
     ids=[
         "exc-info-false",
@@ -206,6 +212,8 @@ def test_visible_or_deliberate_handlers_pass(tmp_path: Path, source: str) -> Non
         "loguru-bound-exception-field",
         "last-loguru-opt-clears-traceback",
         "loguru-log-call-exception-field",
+        "structlog-last-binding-clears-traceback",
+        "structlog-log-call-clears-traceback",
     ],
 )
 def test_disabled_exception_logging_is_still_hidden(tmp_path: Path, source: str) -> None:
