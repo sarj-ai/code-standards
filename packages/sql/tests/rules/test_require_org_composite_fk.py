@@ -33,7 +33,7 @@ def test_documented_examples() -> None:
     verify_native_rule(RequireOrgCompositeFk, analyze)
 
 
-def test_severity_is_warning(tmp_path: Path) -> None:
+def test_severity_is_error(tmp_path: Path) -> None:
     path = tmp_path / "migrations" / "001.sql"
     path.parent.mkdir()
     text = (
@@ -42,7 +42,7 @@ def test_severity_is_warning(tmp_path: Path) -> None:
         + "CREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES template (id));\n"
     )
     path.write_text(text, encoding="utf-8")
-    assert [hit.severity for hit in _RULE.check(path, text)] == [DefaultLevel.WARNING]
+    assert [hit.severity for hit in _RULE.check(path, text)] == [DefaultLevel.ERROR]
 
 
 @pytest.mark.parametrize(
@@ -227,6 +227,29 @@ def test_only_aligned_explicit_mapping_covers_the_singleton(
         f"  FOREIGN KEY (organization_id, t) REFERENCES {reference});\n"
     )
     assert [line for _, line in _check(tmp_path, source, earlier=_PARENT)] == expected_lines
+
+
+@pytest.mark.parametrize(
+    ("columns", "parent_columns", "expected_lines"),
+    [
+        pytest.param("organization_id, t", "organization_id, alternate_id", [3], id="different-parent-id"),
+        pytest.param("organization_id, t", "alternate_id, id", [3], id="different-parent-organization"),
+        pytest.param("t, organization_id", "id, organization_id", [], id="same-parent-columns-in-reverse-order"),
+    ],
+)
+def test_covering_key_pairs_the_same_parent_values(
+    tmp_path: Path, columns: str, parent_columns: str, expected_lines: list[int]
+) -> None:
+    parent = _PARENT + (
+        "ALTER TABLE template ADD COLUMN alternate_id UUID NOT NULL, "
+        "ADD UNIQUE (organization_id, alternate_id), ADD UNIQUE (alternate_id, id);\n"
+    )
+    source = (
+        "CREATE TABLE child (organization_id UUID NOT NULL,\n"
+        "  t UUID REFERENCES template (id),\n"
+        f"  FOREIGN KEY ({columns}) REFERENCES template ({parent_columns}));\n"
+    )
+    assert [line for _, line in _check(tmp_path, source, earlier=parent)] == expected_lines
 
 
 @pytest.mark.parametrize(
