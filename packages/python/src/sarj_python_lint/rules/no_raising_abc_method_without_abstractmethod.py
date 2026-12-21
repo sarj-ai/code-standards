@@ -222,9 +222,8 @@ def _only_raises_not_implemented(method: ast.FunctionDef | ast.AsyncFunctionDef,
         case _:
             pass
     match body:
-        case [ast.Raise(exc=ast.Call(func=target), cause=None)] | [ast.Raise(exc=target, cause=None)] if (
-            target is not None
-        ):
+        case [ast.Raise(exc=error, cause=None | ast.Constant(value=None))] if error is not None:
+            target = error.func if isinstance(error, ast.Call) else error
             return _is_not_implemented_error(target, context)
         case _:
             return False
