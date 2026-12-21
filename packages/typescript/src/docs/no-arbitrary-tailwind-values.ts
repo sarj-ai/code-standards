@@ -11,6 +11,7 @@ export const NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION = {
   category: "maintainability",
   limitations: [
     "Allows CSS custom-property tokens (`var(--...)`), `env(...)`, `url(...)`, variant selectors (`data-[...]:`, `aria-[...]:`, `[&_svg]:`), and configured `allowedPrefixes` (default `grid-cols-`, `grid-rows-`). Design-system primitives under `components/ui/**` and `design-system/**`, tests, stories, and generated files are excluded.",
+    "Allows explicit transition properties such as `transition-[width,height]`. Checks transition durations, delays, and timing functions in both utility and arbitrary CSS property syntax.",
   ],
   examples: [
     {
