@@ -17,7 +17,7 @@ import {
   type TsReference,
   type TsVariable,
 } from "../types.js";
-import { forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachOwnAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile } from "../utils/paths.js";
@@ -299,38 +299,6 @@ function extractMemberReplacement(reference: TsReference, sourceCode: SourceCode
   }
 
   return null;
-}
-
-function isWrittenOrDeleted(member: ESTree.MemberExpression): boolean {
-  let current: Node = outerExpression(member);
-  for (let parent = parentOf(current); parent !== null; parent = parentOf(current)) {
-    const target = enclosingWriteTarget(current, parent);
-    if (target === null) return isDirectWriteOrDelete(parent, current);
-    current = target;
-  }
-  return false;
-}
-
-function enclosingWriteTarget(current: Node, parent: Node): Node | null {
-  if (parent.type === "ChainExpression" && parent.expression === current) return outerExpression(parent);
-  if (
-    parent.type === "ArrayPattern" ||
-    parent.type === "RestElement" ||
-    (parent.type === "AssignmentPattern" && parent.left === current)
-  ) {
-    return parent;
-  }
-  const pattern = parent.type === "Property" && parent.value === current ? parentOf(parent) : null;
-  return pattern?.type === "ObjectPattern" ? pattern : null;
-}
-
-function isDirectWriteOrDelete(parent: Node, target: Node): boolean {
-  return (
-    (parent.type === "AssignmentExpression" && parent.left === target) ||
-    ((parent.type === "ForOfStatement" || parent.type === "ForInStatement") && parent.left === target) ||
-    (parent.type === "UpdateExpression" && parent.argument === target) ||
-    (parent.type === "UnaryExpression" && parent.operator === "delete" && parent.argument === target)
-  );
 }
 
 function isCallOrTaggedCallee(member: ESTree.MemberExpression): boolean {

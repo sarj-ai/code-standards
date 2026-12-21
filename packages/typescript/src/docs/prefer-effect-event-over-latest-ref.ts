@@ -8,11 +8,12 @@ export const PREFER_EFFECT_EVENT_OVER_LATEST_REF_DOCUMENTATION = {
   rationale:
     "An effect that only copies a prop or state value into a ref, so that another effect can read the newest value without re-running, is the job React 19.2's `useEffectEvent` does natively. The mirror adds an effect, a ref and a window between commit and the mirroring effect in which the ref still holds the previous render's value.",
   remediation:
-    "Replace the ref with `const read = useEffectEvent(() => value)` (or wrap the callback: `useEffectEvent(onDone)`), call it where the effects read `ref.current`, and delete the mirroring effect.",
+    "Declare `const read = useEffectEvent(() => value)` at the top level of the component or custom Hook. Call it at each existing read, including inside callbacks registered by an effect, and remove the ref and mirroring effect.",
   category: "maintainability",
   limitations: [
-    "Fires on a `useEffect`, `useLayoutEffect` or `useInsertionEffect` whose body only assigns `ref.current = value` for refs created with `useRef` from `react`.",
-    "Every other use of each ref must be a `.current` read lexically inside another effect callback of the same scope (including functions created there); a read in an event handler, a `useCallback`, render code, a returned ref or a write elsewhere keeps the rule silent.",
+    "Fires on a `useEffect`, `useLayoutEffect` or `useInsertionEffect` that only assigns `ref.current = value` for React refs and returns no value. It skips assignments with detectable side effects and parameters that supply values or execute work.",
+    "Reading effects must belong to the same component or custom Hook. The rule uses lexical scope to find reads inside an effect callback, including functions created there.",
+    "Use the migration for reads that should see the latest committed value and callbacks that run from effects. Check effect ordering when the ref supplies a previous value, and callback timing when it can be invoked during render.",
     "Requires React 19.2 or later for `useEffectEvent`. Test files and generated files are excluded.",
   ],
   examples: [
