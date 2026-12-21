@@ -6,11 +6,12 @@ export const NO_PASS_THROUGH_WRAPPER_FUNCTION_DOCUMENTATION = {
   defaultLevel: "error",
   summary: "Avoid pass-through wrapper functions that only forward arguments to a single call.",
   rationale: "Wrapper functions that forward their parameters unchanged to another function add boilerplate, stack frames, and indirection without transforming inputs, narrowing behavior, or adding error handling.",
-  remediation: "Call the underlying function directly at call sites, or add the validation, mapping, or error handling that motivates the wrapper.",
+  remediation: "Preserve the wrapper's signature and behavior, including argument counts and receiver binding, when calling the target directly or moving a private implementation into the exported function.",
   category: "maintainability",
   limitations: [
     "Reports named function declarations and variable-bound functions whose body returns a single direct identifier call with the same parameters in the same order.",
     "Exempts class methods, object methods, anonymous callbacks, async/generator functions, generic functions, overloaded function declarations, member calls that preserve `this`, tests, and generated files.",
+    "Exempts self-calls, calls to parameters, and TypeScript assertions or constraints around the callee or returned call.",
   ],
   examples: [
     {

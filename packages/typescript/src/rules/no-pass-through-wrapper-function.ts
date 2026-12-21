@@ -25,21 +25,27 @@ function inspectPassThroughCall(name: string, fn: NamedFunction): string | null 
   }
   const call = singleReturnedCall(fn.body);
   if (call === null || (call.typeArguments !== null && call.typeArguments !== undefined)) return null;
-  const callee = unwrapExpression(call.callee);
-  if (callee.type !== "Identifier" || callee.name === name) return null;
+  const callee = call.callee;
+  if (
+    callee.type !== "Identifier" ||
+    callee.name === name ||
+    (fn.type === "FunctionExpression" && fn.id?.name === callee.name) ||
+    fn.params.some((param) => param.type === "Identifier" && param.name === callee.name)
+  ) {
+    return null;
+  }
   return forwardsExactParams(fn.params, call.arguments) ? callee.name : null;
 }
 
 function singleReturnedCall(body: ESTree.BlockStatement | ESTree.Expression): ESTree.CallExpression | null {
   if (body.type !== "BlockStatement") {
-    const unwrapped = unwrapExpression(body);
-    return unwrapped.type === "CallExpression" ? unwrapped : null;
+    return body.type === "CallExpression" ? body : null;
   }
   if (body.body.length !== 1) return null;
   const [statement] = body.body;
-  if (statement?.type !== "ReturnStatement" || statement.argument === null) return null;
-  const unwrapped = unwrapExpression(statement.argument);
-  return unwrapped.type === "CallExpression" ? unwrapped : null;
+  return statement?.type === "ReturnStatement" && statement.argument?.type === "CallExpression"
+    ? statement.argument
+    : null;
 }
 
 function forwardsExactParams(
@@ -90,7 +96,7 @@ export default defineRule({
     schema: [],
     messages: {
       passThroughFunction:
-        "Function `{{name}}` only forwards its parameters to `{{target}}` in the same order. Call `{{target}}` directly instead of maintaining a redundant wrapper.",
+        "Function `{{name}}` only forwards its parameters to `{{target}}`. Remove the wrapper only if callers keep the same signature and behavior.",
     },
   },
   createOnce(context) {

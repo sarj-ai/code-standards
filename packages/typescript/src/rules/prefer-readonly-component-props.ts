@@ -2,8 +2,10 @@
  * @fileoverview prefer-readonly-component-props — Require readonly properties on exported React component prop contracts.
  */
 
+import { createHash } from "node:crypto";
 import type { Fixer, Suggestion } from "@oxlint/plugins";
-import type { Symbol as TsSymbol } from "tsrs/sync";
+import type { Node as TsNode, SourceFile, TypeNode } from "tsrs/ast";
+import type { Symbol as TsSymbol, Type } from "tsrs/sync";
 
 import { type Context, defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachAstChild, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
@@ -21,7 +23,9 @@ const NON_TS_JS_EXT = /\.[cm]?jsx?$/i;
 const NON_JSX_TS_EXT = /\.[cm]?ts$/i;
 const NO_DEFAULT_LIB = /^\/\s*<reference\b[^>]*\bno-default-lib\s*=\s*["']true["']/u;
 const JSX_DIRECTIVE = /@jsx(?:ImportSource|Runtime|Frag)?(?:\s|$)/iu;
-const REACT_TYPES = /(?:^|[\\/])node_modules[\\/]@types[\\/]react[\\/](?:ts5\.0[\\/])?index\.d\.ts$/u;
+// @types/react 19.3.3 index.d.ts. Its managed attributes preserve plain function props.
+const REACT_DECLARATION_SHA256 = "1b275182d00cb42b6420064dc5c2f586939d05e3abbe3aad0d3e5f370e1a78aa";
+const verifiedReactDeclarations = new WeakMap<SourceFile, boolean>();
 const FC_TYPE_NAMES: ReadonlySet<string> = new Set([
   "FC",
   "FunctionComponent",
@@ -281,8 +285,8 @@ function readonlyWrapperSuggestion(literal: ESTree.TSTypeLiteral, context: Conte
     const location = native.node(literal);
     return location !== undefined && native.ast.isExternalModule(native.source) &&
       file.program.getCompilerOptions()["noLib"] !== true &&
-      standardJsxAttributes(native, tags) &&
-      file.isDefaultLibrarySymbol(native.checker.resolveName("Readonly", native.sync.SymbolFlags.Type, location, false));
+      jsxPreservesProps(native, tags) &&
+      resolvesStandardReadonly(native, location);
   });
   if (builtin !== true) return undefined;
   return { messageId: "wrapProps", fix: (fixer) => fixer.replaceText(literal, `Readonly<${source.getText(literal)}>`) };
@@ -348,36 +352,77 @@ function exposesContextualProps(tag: ESTree.JSXOpeningElement): boolean {
   return false;
 }
 
-function standardJsxAttributes(native: NativeTypes, tags: readonly ESTree.JSXOpeningElement[]): boolean {
-  const { checker, program, sync } = native;
+function jsxPreservesProps(native: NativeTypes, tags: readonly ESTree.JSXOpeningElement[]): boolean {
+  const { ast, checker, program, sync } = native;
   const { jsx, jsxFactory, jsxImportSource, reactNamespace } = program.getCompilerOptions();
   // Classic and preserved JSX select React.JSX or the global JSX namespace.
   if (
-    jsxFactory || jsxImportSource || reactNamespace || jsx === sync.JsxEmit.ReactJSX || jsx === sync.JsxEmit.ReactJSXDev ||
-    !standardManagedAttributes(native, checker.resolveName("JSX", sync.SymbolFlags.Namespace))
+    jsxFactory || jsxImportSource || reactNamespace || jsx === sync.JsxEmit.ReactJSX || jsx === sync.JsxEmit.ReactJSXDev
   ) return false;
+  const globalJsx = checker.resolveName("JSX", sync.SymbolFlags.Namespace);
   return tags.every((tag) => {
     const location = native.node(tag);
-    if (location === undefined) return false;
+    if (location === undefined || (!ast.isJsxOpeningElement(location) && !ast.isJsxSelfClosingElement(location))) return false;
+    const component = checker.getTypeAtLocation(location.tagName);
+    if ((component.flags & (sync.TypeFlags.Any | sync.TypeFlags.Unknown | sync.TypeFlags.Never)) !== 0) return false;
     // The compiler's JSX lookup skips value-only bindings with this name.
     const react = checker.resolveName("React", sync.SymbolFlags.Namespace, location);
-    return react === undefined || standardManagedAttributes(native, namespaceExport(native, react, "JSX"));
+    const reactJsx = react === undefined ? undefined : namespaceExport(native, react, "JSX");
+    return managedAttributesPreserveProps(native, reactJsx, component) && managedAttributesPreserveProps(native, globalJsx, component);
   });
 }
 
-function standardManagedAttributes(native: NativeTypes, namespace: TsSymbol | undefined): boolean {
+function managedAttributesPreserveProps(native: NativeTypes, namespace: TsSymbol | undefined, component: Type): boolean {
   const manager = namespace === undefined ? undefined : namespaceExport(native, namespace, "LibraryManagedAttributes");
   if (manager === undefined) return true;
-  return manager.declarations.length === 1 && manager.declarations.every((handle) => {
-    const source = declarationNode(native, handle)?.getSourceFile();
-    return source !== undefined && native.program.isSourceFileFromExternalLibrary(source) && REACT_TYPES.test(source.fileName);
-  });
+  const { ast, checker } = native;
+  const declaration = singleDeclaration(native, manager);
+  if (
+    declaration === undefined || !ast.isTypeAliasDeclaration(declaration) || declaration.typeParameters?.length !== 2 ||
+    declaration.typeParameters.some((parameter) => parameter.constraint !== undefined || parameter.defaultType !== undefined)
+  ) return false;
+  const input = declaration.typeParameters[1];
+  if (input !== undefined && isParameterReference(native, declaration.type, input.name.text)) return true;
+
+  // These members select React's memo, lazy and default-props branches.
+  return verifiedReactMapping(declaration.getSourceFile()) &&
+    ["type", "_result", "defaultProps"].every((name) => checker.getPropertyOfType(component, name) === undefined);
+}
+
+function verifiedReactMapping(source: SourceFile): boolean {
+  const cached = verifiedReactDeclarations.get(source);
+  if (cached !== undefined) return cached;
+  const verified = createHash("sha256").update(source.text, "utf8").digest("hex") === REACT_DECLARATION_SHA256;
+  verifiedReactDeclarations.set(source, verified);
+  return verified;
+}
+
+function resolvesStandardReadonly(native: NativeTypes, location: TsNode): boolean {
+  const symbol = native.checker.resolveName("Readonly", native.sync.SymbolFlags.Type, location, false);
+  if (symbol === undefined || !native.file.isDefaultLibrarySymbol(symbol)) return false;
+  const declaration = singleDeclaration(native, symbol);
+  return declaration !== undefined && native.ast.isTypeAliasDeclaration(declaration) &&
+    declaration.getText(declaration.getSourceFile()).replace(/\s+/gu, "") ===
+      "typeReadonly<T>={readonly[PinkeyofT]:T[P];};";
+}
+
+function isParameterReference(native: NativeTypes, node: TypeNode, name: string): boolean {
+  return native.ast.isTypeReferenceNode(node) && native.ast.isIdentifier(node.typeName) && node.typeName.text === name &&
+    !node.typeArguments?.length;
 }
 
 function namespaceExport(native: NativeTypes, symbol: TsSymbol, name: string): TsSymbol | undefined {
-  const { checker, sync } = native;
-  const namespace = (symbol.flags & sync.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
-  return checker.getExportsOfModule(namespace).find((item) => item.name === name);
+  return native.checker.getExportsOfModule(resolvedAlias(native, symbol)).find((item) => item.name === name);
+}
+
+function singleDeclaration(native: NativeTypes, symbol: TsSymbol) {
+  const declarations = resolvedAlias(native, symbol).declarations;
+  const [declaration] = declarations;
+  return declaration === undefined || declarations.length !== 1 ? undefined : declarationNode(native, declaration);
+}
+
+function resolvedAlias(native: NativeTypes, symbol: TsSymbol): TsSymbol {
+  return (symbol.flags & native.sync.SymbolFlags.Alias) !== 0 ? native.checker.getAliasedSymbol(symbol) : symbol;
 }
 
 function firstParamType(params: readonly ESTree.ParamPattern[]): ESTree.TSType | undefined {

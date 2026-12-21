@@ -271,6 +271,21 @@ ruleTester().run("prefer-readonly-component-props", rule, {
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
+      name: "allows wrapping when the JSX attribute mapping returns the original props type",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: buttonSource("{\n  label: string;\n}", "declare global { namespace JSX { type LibraryManagedAttributes<C, P> = P; } }\n"),
+      output: null,
+      errors: [{
+        messageId: "mutableComponentProp",
+        data: { name: "label" },
+        suggestions: [{
+          messageId: "wrapProps",
+          output: buttonSource("Readonly<{\n  label: string;\n}>", "declare global { namespace JSX { type LibraryManagedAttributes<C, P> = P; } }\n"),
+        }],
+      }],
+    },
+    {
       name: "preserves conditional inference in a custom React JSX attribute mapping",
       filename: "src/button.tsx",
       options: [{ fixStyle: "private-wrapper" }],
