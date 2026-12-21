@@ -62,6 +62,8 @@ const NON_VISIBLE_PREFIX_RE =
 const ARBITRARY_NON_VISIBLE_RE =
   /^(?:(?:outline|ring|border)-\[(?:none|0(?:px|rem|em)?|transparent)\]|shadow-\[(?:none|transparent)\]|bg-\[(?:none|transparent)\])$/iu;
 
+const ZERO_OPACITY_MODIFIER_RE = /\/(?:0|\[(?:0+(?:\.0+)?|\.0+)%?\])$/u;
+
 const OVERLAY_CONTAINER_PRIMITIVES: ReadonlySet<string> = new Set([
   "Popup",
   "Content",
@@ -202,7 +204,8 @@ function isVisibleIndicatorBase(base: string): boolean {
     VISIBLE_INDICATOR_RE.test(base) &&
     !NON_VISIBLE_INDICATORS.has(base) &&
     !NON_VISIBLE_PREFIX_RE.test(base) &&
-    !ARBITRARY_NON_VISIBLE_RE.test(base)
+    !ARBITRARY_NON_VISIBLE_RE.test(base) &&
+    !ZERO_OPACITY_MODIFIER_RE.test(base)
   );
 }
 
@@ -348,7 +351,7 @@ export default defineRule({
     schema: [],
     messages: {
       noOutlineNoneWithoutFocusVisible:
-        "'{{utility}}' removes the default focus outline without a paired focus-visible: ring, outline, or border utility.",
+        "'{{utility}}' removes the default focus outline without a visible focus indicator (for example, a focus-visible ring or a focus-within indicator on an enclosing element).",
     },
   },
   createOnce(context) {
