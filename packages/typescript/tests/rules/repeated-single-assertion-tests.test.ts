@@ -29,6 +29,24 @@ ruleTester().run("repeated-single-assertion-tests", rule, {
     { name: "preserves asynchronous callback", filename: FILE, code: IMPORTS + REPEATED.replaceAll("() =>", "async () =>") },
     { name: "preserves dynamic input", filename: FILE, code: IMPORTS + REPEATED.replace("parse('a')", "parse(value)") },
     { name: "preserves distinct matchers", filename: FILE, code: IMPORTS + REPEATED.replace("toBe(1)", "toEqual(1)") },
+    {
+      name: "distinguishes null and regular expression inputs", filename: FILE,
+      code: IMPORTS + `it('disabled', () => { expect(width(null)).toBe(0); });
+it('one character', () => { expect(width(/a/)).toBe(1); });
+it('two characters', () => { expect(width(/aa/)).toBe(2); });`,
+    },
+    {
+      name: "distinguishes null and regular expression expectations", filename: FILE,
+      code: IMPORTS + `it('empty selector', () => { expect(selector('')).toEqual(null); });
+it('one character selector', () => { expect(selector('a')).toEqual(/a/); });
+it('two character selector', () => { expect(selector('aa')).toEqual(/aa/); });`,
+    },
+    {
+      name: "distinguishes an encoded key from two object properties", filename: FILE,
+      code: IMPORTS + `it('one encoded key', () => { expect(keyCount({ 'min:literal:number,max': 1 })).toBe(1); });
+it('two range keys', () => { expect(keyCount({ min: 2, max: 3 })).toBe(2); });
+it('one encoded key with another value', () => { expect(keyCount({ 'min:literal:number,max': 4 })).toBe(1); });`,
+    },
     { name: "preserves additional assertion", filename: FILE, code: IMPORTS + REPEATED.replace("toBe(1);", "toBe(1); expect(other()).toBe(1);") },
     { name: "preserves case rationale", filename: FILE, code: IMPORTS + CASES.join("\n// distinct collection contract\n") },
     { name: "requires distinct titles", filename: FILE, code: IMPORTS + REPEATED.replace("'two'", "'one'") },
@@ -53,6 +71,13 @@ ruleTester().run("repeated-single-assertion-tests", rule, {
     { name: "reports within one suite", filename: FILE, code: IMPORTS + `describe('parse', () => { ${REPEATED} });`, errors: [...THREE_CASE_ERRORS] },
     { name: "recognizes imported aliases", filename: FILE, code: IMPORTS.replace("it,", "it as check,") + REPEATED.replaceAll("it(", "check("), errors: [...THREE_CASE_ERRORS] },
     { name: "preserves literal object keys and varies values", filename: FILE, code: IMPORTS + REPEATED.replace("parse('')", "parse({ input: '' })").replace("parse('a')", "parse({ input: 'a' })").replace("parse('ab')", "parse({ input: 'ab' })"), errors: [...THREE_CASE_ERRORS] },
+    {
+      name: "reports a regular expression family with varying patterns and flags", filename: FILE,
+      code: IMPORTS + `it('one character', () => { expect(width(/a/)).toBe(1); });
+it('two characters', () => { expect(width(/aa/)).toBe(2); });
+it('ignores case', () => { expect(width(/a/i)).toBe(1); });`,
+      errors: [...THREE_CASE_ERRORS],
+    },
   ],
 });
 

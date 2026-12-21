@@ -24,6 +24,22 @@ RULE_TESTER.run("repeated-static-call-cases", rule, {
     { name: "a comment makes intent non-mechanical", filename: TEST_FILE, code: "test('x', () => { expect(parse('a')).toBe(1); // boundary\n expect(parse('b')).toBe(2); expect(parse('c')).toBe(3); });" },
     { name: "different matchers are separate runs", filename: TEST_FILE, code: "test('x', () => { expect(parse('a')).toBe(1); expect(parse('b')).toEqual(2); expect(parse('c')).toBe(3); });" },
     { name: "different literal structures are separate runs", filename: TEST_FILE, code: "test('x', () => { expect(parse('a')).toBe(1); expect(parse({ value: 'b' })).toBe(2); expect(parse(['c'])).toBe(3); });" },
+    {
+      name: "distinguishes null and regular expression inputs", filename: TEST_FILE,
+      code: `test('filter widths', () => {
+  expect(width(null)).toBe(0);
+  expect(width(/a/)).toBe(1);
+  expect(width(/aa/)).toBe(2);
+});`,
+    },
+    {
+      name: "distinguishes an encoded key from two object properties", filename: TEST_FILE,
+      code: `test('object key counts', () => {
+  expect(keyCount({ 'min:literal:number,max': 1 })).toBe(1);
+  expect(keyCount({ min: 2, max: 3 })).toBe(2);
+  expect(keyCount({ 'min:literal:number,max': 4 })).toBe(1);
+});`,
+    },
     { name: "ignores nested helper ownership", filename: TEST_FILE, code: "test('x', () => { const check = () => { expect(parse('a')).toBe(1); expect(parse('b')).toBe(2); expect(parse('c')).toBe(3); }; check(); });" },
     { name: "ignores local test and expect bindings", filename: TEST_FILE, code: "const test = (_n, f) => f(); const expect = (x) => x; test('x', () => { expect(parse('a')).toBe(1); expect(parse('b')).toBe(2); expect(parse('c')).toBe(3); });" },
     { name: "ignores imports from unsupported modules", filename: TEST_FILE, code: "import { test, expect } from './helpers'; test('x', () => { expect(parse('a')).toBe(1); expect(parse('b')).toBe(2); expect(parse('c')).toBe(3); });" },
@@ -38,6 +54,15 @@ RULE_TESTER.run("repeated-static-call-cases", rule, {
     { name: "reports once for a longer run", filename: TEST_FILE, code: "it('x', () => { expect(parse('a', 1)).toEqual(true); expect(parse('b', 2)).toEqual(false); expect(parse('c', 3)).toEqual(true); expect(parse('d', 4)).toEqual(false); });", errors: [{ messageId: "repeatedStaticCallCases", data: { count: "4" } }] },
     { name: "repeated-static-member", filename: "src/parser.test.ts", code: "test('parses', () => { expect(parse('a'))[\"toBe\"](true); expect(parse('b'))[\"toBe\"](false); expect(parse('c'))[\"toBe\"](true); });", errors: [{ messageId: "repeatedStaticCallCases", data: { count: "3" } }] },
     { name: "allows static arrays and objects", filename: TEST_FILE, code: "test.concurrent('x', () => { expect(parse({ x: 1 })).toEqual(['a']); expect(parse({ x: 2 })).toEqual(['b']); expect(parse({ x: 3 })).toEqual(['c']); });", errors: [{ messageId: "repeatedStaticCallCases", data: { count: "3" } }] },
+    {
+      name: "reports a family with the same decoded quoted key", filename: TEST_FILE,
+      code: `test('quoted object keys', () => {
+  expect(parse({ 'min:literal:number,max': 1 })).toBe(1);
+  expect(parse({ "min:literal:number,max": 2 })).toBe(2);
+  expect(parse({ 'min:literal:number\\x2cmax': 3 })).toBe(3);
+});`,
+      errors: [{ messageId: "repeatedStaticCallCases", data: { count: "3" } }],
+    },
   ],
 });
 

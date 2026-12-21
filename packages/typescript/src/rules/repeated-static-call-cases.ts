@@ -84,7 +84,9 @@ function isStatic(input: Node): boolean {
 function staticShape(input: Node): string {
   const node = unwrapExpression(input);
   switch (node.type) {
-    case "Literal": return `literal:${typeof node.value}`;
+    case "Literal":
+      if ("regex" in node && node.regex !== undefined) return "literal:regexp";
+      return node.value === null ? "literal:null" : `literal:${typeof node.value}`;
     case "TemplateLiteral": return "template";
     case "UnaryExpression": return `unary:${node.operator}:${staticShape(node.argument)}`;
     case "ArrayExpression": return `array(${node.elements.map((item) => item === null || item.type === "SpreadElement" ? "invalid" : staticShape(item)).join(",")})`;
@@ -92,7 +94,7 @@ function staticShape(input: Node): string {
       return `object(${node.properties.map((property) => {
         if (property.type !== "Property" || property.computed || (property.value as Node).type === "AssignmentPattern") return "invalid";
         const key = property.key.type === "Identifier" ? property.key.name : String((property.key as { value: unknown }).value);
-        return `${key}:${staticShape(property.value)}`;
+        return `${JSON.stringify(key)}:${staticShape(property.value)}`;
       }).join(",")})`;
     default: return "dynamic";
   }
