@@ -5,7 +5,7 @@
  * information and `strictNullChecks`; without either it skips the file, as the
  * original returns no visitors without a program.
  *
- * Types come from tsrs (`tsrsServices`). The walk only collects `||`
+ * Types come from tsrs (`tsrsServices`). The walk collects `||` and `||=`
  * candidates; `Program:exit` resolves them all at once, so tsrs answers a file
  * in a few batched requests. Each left-hand type is reduced to a `Member` view,
  * which one decision function reads; the two `ts-api-utils` checks are inlined.
@@ -56,7 +56,7 @@ interface BooleanCallee {
 }
 
 interface Candidate {
-  readonly node: ESTree.LogicalExpression;
+  readonly node: ESTree.LogicalExpression | ESTree.AssignmentExpression;
   /** Set when the expression is the first argument of a call that may be the native `Boolean`. */
   readonly callee: BooleanCallee | null;
 }
@@ -113,6 +113,8 @@ export default defineRule({
     messages: {
       logicalOrFallback:
         "Use ?? for a missing-value default. If an empty string, zero or false should trigger this fallback, test that condition explicitly; replacing || blindly changes behavior.",
+      logicalOrAssignmentFallback:
+        "Use ??= for a missing-value assignment. If an empty string, zero, NaN or false should trigger the assignment, test that condition explicitly.",
     },
   },
   createOnce(context) {
@@ -200,6 +202,10 @@ export default defineRule({
         const owner = booleanContext(node);
         if (owner !== true) candidates.push({ node, callee: owner === false ? null : owner });
       },
+      AssignmentExpression(node) {
+        // Even in a boolean context the assignment may overwrite a meaningful value.
+        if (node.operator === "||=") candidates.push({ node, callee: null });
+      },
       "Program:exit"() {
         if (tsrs === null || candidates.length === 0) return;
         const options = tsrs.compilerOptions;
@@ -207,7 +213,10 @@ export default defineRule({
         const found = tsrs.run(resolve);
         if (found === null) return;
         candidates.forEach((candidate, i) => {
-          if (found[i] === true) context.report({ node: candidate.node, messageId: "logicalOrFallback" });
+          if (found[i] === true) context.report({
+            node: candidate.node,
+            messageId: candidate.node.type === "AssignmentExpression" ? "logicalOrAssignmentFallback" : "logicalOrFallback",
+          });
         });
       },
     };
