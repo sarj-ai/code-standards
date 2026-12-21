@@ -2,15 +2,15 @@
  * @fileoverview prefer-effect-event-over-latest-ref — read the latest render value with useEffectEvent instead of
  * mirroring it into a ref from an effect.
  *
- * `useEffect(() => { latest.current = value; })` keeps a ref one commit behind the render so that another effect can
- * read the newest value without re-subscribing. React 19.2's `useEffectEvent` does exactly this without the extra
- * effect, the ref and the window in which the ref is stale. The rule fires only when every write to the ref is in
- * the mirroring effect and every other use is a `.current` read inside an effect callback of the same component.
+ * React 19.2's `useEffectEvent` can read the latest committed value without re-subscribing or waiting for a mirroring
+ * effect to update a ref. The rule checks that the mirror owns every write and that the reads can stay in effects
+ * or their callbacks within the same component or custom Hook.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Node, type Scope, type SourceCode } from "../types.js";
+import { isWrittenOrDeleted, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { hasSideEffect } from "../utils/has-side-effect.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isImportedCall } from "./_import-binding.js";
@@ -22,44 +22,59 @@ const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 
 type Callback = ESTree.ArrowFunctionExpression | ESTree.Function;
 
-/** The `X` of each `X.current = value;` statement or concise arrow body, or null when the body does anything else. */
-function mirroredRefs(callback: Callback): ESTree.IdentifierReference[] | null {
+interface MirrorEffect {
+  readonly callback: Callback;
+  readonly owner: Scope;
+  readonly writes: ReadonlySet<Node>;
+}
+
+function effectParametersAreInert(callback: Callback, sourceCode: SourceCode): boolean {
+  return callback.params.every((parameter) => {
+    let binding: Node = parameter;
+    if (parameter.type === "RestElement") binding = parameter.argument;
+    if (parameter.type === "AssignmentPattern" && unwrapExpression(parameter.right).type === "Literal") {
+      binding = parameter.left;
+    }
+    if (binding.type !== "Identifier") return false;
+    const variable = findVariable(sourceCode.getScope(binding), binding.name);
+    return variable !== null && variable.references.every(({ identifier }) => identifier === binding);
+  });
+}
+
+/** The refs assigned by a mirror that returns no value. */
+function mirroredRefs(callback: Callback, sourceCode: SourceCode): ESTree.IdentifierReference[] | null {
   const { body } = callback;
   if (body == null) return null;
   if (body.type !== "BlockStatement") {
-    const target = assignedCurrentTarget(body);
-    return target === null ? null : [target];
+    const expression = unwrapExpression(body);
+    if (expression.type !== "UnaryExpression" || expression.operator !== "void") return null;
+    const ref = assignedCurrentTarget(expression, sourceCode);
+    return ref === null ? null : [ref];
   }
   if (body.body.length === 0) return null;
   const refs: ESTree.IdentifierReference[] = [];
   for (const statement of body.body) {
     if (statement.type !== "ExpressionStatement") return null;
-    const target = assignedCurrentTarget(statement.expression);
-    if (target === null) return null;
-    refs.push(target);
+    const ref = assignedCurrentTarget(statement.expression, sourceCode);
+    if (ref === null) return null;
+    refs.push(ref);
   }
   return refs;
 }
 
-function assignedCurrentTarget(node: Node): ESTree.IdentifierReference | null {
+function assignedCurrentTarget(node: Node, sourceCode: SourceCode): ESTree.IdentifierReference | null {
   let expression = unwrapExpression(node);
   if (expression.type === "UnaryExpression" && expression.operator === "void") {
     expression = unwrapExpression(expression.argument);
   }
   if (expression.type !== "AssignmentExpression" || expression.operator !== "=") return null;
-  return currentMember(expression.left);
+  const ref = currentMember(expression.left);
+  return ref === null || hasSideEffect(expression.right, sourceCode) ? null : ref;
 }
 
 function currentMember(node: Node): ESTree.IdentifierReference | null {
   if (node.type !== "MemberExpression" || getPropertyName(node) !== "current" || node.object.type !== "Identifier") return null;
   return node.object;
-}
-
-function isWithin(node: Node, ancestor: Node): boolean {
-  for (let current: Node | null = node; current !== null; current = parentOf(current)) {
-    if (current === ancestor) return true;
-  }
-  return false;
 }
 
 export default defineRule({
@@ -72,7 +87,7 @@ export default defineRule({
     schema: [],
     messages: {
       preferEffectEvent:
-        "This effect only copies render values into `{{refs}}` for other effects to read. Wrap the read in `useEffectEvent` and call it from those effects instead.",
+        "Declare a `useEffectEvent` that reads the latest render values mirrored in `{{refs}}`. Call it where the other effects read the refs, including inside their callbacks.",
     },
   },
   createOnce(context) {
@@ -80,39 +95,34 @@ export default defineRule({
       return isImportedCall(context.sourceCode, node, EFFECT_HOOKS, REACT_MODULES);
     }
 
-    /** Whether the ref is a `useRef` whose only writes are in `sync` and whose only reads are `.current` in other effects. */
-    function onlyReadByEffects(ref: ESTree.IdentifierReference, sync: Callback): boolean {
-      const variable = findVariable(context.sourceCode.getScope(ref), ref.name);
+    /** Every access outside the recognized mirror assignments must be a read in another effect. */
+    function onlyReadByEffects(ref: ESTree.IdentifierReference, mirror: MirrorEffect): boolean {
+      const { sourceCode } = context;
+      const variable = findVariable(sourceCode.getScope(ref), ref.name);
       const definition = variable?.defs[0];
-      if (variable === null || variable.defs.length !== 1 || definition?.node.type !== "VariableDeclarator") return false;
+      if (variable === null || variable.defs.length !== 1 || definition?.node.type !== "VariableDeclarator" || sourceCode.getScope(definition.node).variableScope !== mirror.owner) return false;
       const init = definition.node.init;
       if (init === null || init === undefined) return false;
       const call = unwrapExpression(init);
-      if (call.type !== "CallExpression" || !isImportedCall(context.sourceCode, call, REF_HOOKS, REACT_MODULES)) return false;
+      if (call.type !== "CallExpression" || !isImportedCall(sourceCode, call, REF_HOOKS, REACT_MODULES)) return false;
       const declared = definition.node.id;
-      const uses = variable.references
-        .filter(({ identifier }) => identifier !== declared)
-        .map(({ identifier }) => referenceUse(identifier, sync));
-      return !uses.includes("other") && uses.includes("read");
+      const reads = variable.references.filter(({ identifier }) => identifier !== declared && !mirror.writes.has(identifier));
+      return reads.length > 0 && reads.every(({ identifier }) => {
+        const member = parentOf(identifier);
+        return member?.type === "MemberExpression" && currentMember(member) === identifier &&
+          !isWrittenOrDeleted(member) && insideEffect(member, mirror);
+      });
     }
 
-    /** How one reference to the ref is used: written in `sync`, read in another effect, or anything else. */
-    function referenceUse(identifier: Node, sync: Callback): "other" | "read" | "write" {
-      const member = parentOf(identifier);
-      if (member === null || currentMember(member) !== identifier) return "other";
-      const holder = parentOf(member);
-      const written = (holder?.type === "AssignmentExpression" && holder.left === member) || holder?.type === "UpdateExpression";
-      if (written) return isWithin(member, sync) ? "write" : "other";
-      return insideEffect(member, sync) ? "read" : "other";
-    }
-
-    /** The effect callback that lexically contains the node, other than `excluded`. */
-    function insideEffect(node: Node, excluded: Callback): boolean {
+    function insideEffect(node: Node, mirror: MirrorEffect): boolean {
+      const { sourceCode } = context;
       for (let current = parentOf(node); current !== null; current = parentOf(current)) {
-        if (current === excluded) return false;
+        if (current === mirror.callback) return false;
+        if (current.type !== "ArrowFunctionExpression" && current.type !== "FunctionExpression") continue;
         const call = parentOf(current);
-        const callback = current.type === "ArrowFunctionExpression" || current.type === "FunctionExpression";
-        if (callback && call?.type === "CallExpression" && call.arguments[0] === current && isEffectCall(call)) return true;
+        if (call?.type === "CallExpression" && call.arguments[0] === current && isEffectCall(call)) {
+          return sourceCode.getScope(call).variableScope === mirror.owner;
+        }
       }
       return false;
     }
@@ -120,15 +130,25 @@ export default defineRule({
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
-        return !(isTestFile(file) || isGeneratedFile(file, context.sourceCode.text)) && context.sourceCode.text.includes("current");
+        const { sourceCode } = context;
+        return !(isTestFile(file) || isGeneratedFile(file, sourceCode.text)) && sourceCode.text.includes("current");
       },
       CallExpression(node: ESTree.CallExpression) {
         if (!isEffectCall(node)) return;
+        const { sourceCode } = context;
         const [first] = node.arguments;
         const callback = first === undefined ? undefined : unwrapExpression(first);
-        if (callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") return;
-        const refs = mirroredRefs(callback);
-        if (refs === null || !refs.every((ref) => onlyReadByEffects(ref, callback))) return;
+        if ((callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") ||
+          callback.async || callback.type === "FunctionExpression" && callback.generator ||
+          !effectParametersAreInert(callback, sourceCode)) return;
+        const refs = mirroredRefs(callback, sourceCode);
+        if (refs === null) return;
+        const mirror = {
+          callback,
+          owner: sourceCode.getScope(node).variableScope,
+          writes: new Set<Node>(refs),
+        };
+        if (!refs.every((ref) => onlyReadByEffects(ref, mirror))) return;
         context.report({ node, messageId: "preferEffectEvent", data: { refs: [...new Set(refs.map((ref) => ref.name))].join("`, `") } });
       },
     };
