@@ -1,4 +1,5 @@
 import ast
+import builtins
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -12,8 +13,10 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_position import ast_position
 from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._suite_flow import control_condition, statement_dominates
 
 
 if TYPE_CHECKING:
@@ -21,11 +24,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._binding_inventory import BindingInventory
     from sarj_python_lint.rules._imports import ImportIndex
 
 
 _MIN_DUNDER_LENGTH: Final = 5
 _BUILTINS_SOURCES: Final = frozenset({"builtins"})
+_BUILTIN_NAMES: Final = frozenset(dir(builtins))
 _ABSTRACT_DECORATORS: Final = frozenset(
     {"abstractmethod", "abstractproperty", "abstractclassmethod", "abstractstaticmethod"}
 )
@@ -137,36 +142,45 @@ def _is_suppressed(method: ast.FunctionDef | ast.AsyncFunctionDef, context: Pyth
 
 
 def _findings(context: PythonFileContext) -> Iterator[_MissingAbstractMethod]:
-    imports = context.module_imports
+    methods = _raising_methods(context)
+    if not methods:
+        return
     parents = context.parents
     classes = [node for node in context.nodes(ast.ClassDef) if not _is_inside_function(node, parents)]
-    for node in _abc_classes(classes, imports):
-        for item in node.body:
-            if (
-                isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
-                and not _is_dunder(item.name)
-                and not _has_exempt_decorator(item, imports)
-                and _only_raises_not_implemented(item, context)
-            ):
-                yield _MissingAbstractMethod(owner=node.name, method=item)
+    for node in _abc_classes(classes, context):
+        for method in methods.get(node, ()):
+            yield _MissingAbstractMethod(owner=node.name, method=method)
 
 
-def _abc_classes(classes: Sequence[ast.ClassDef], imports: ImportIndex) -> list[ast.ClassDef]:
-    abc_nodes: list[ast.ClassDef] = []
-    abc_ids: set[int] = set()
+def _raising_methods(context: PythonFileContext) -> dict[ast.ClassDef, list[ast.FunctionDef | ast.AsyncFunctionDef]]:
+    imports = context.module_imports
+    parents = context.parents
+    methods: dict[ast.ClassDef, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
+    for statement in context.nodes(ast.Raise):
+        method = parents.get(statement)
+        if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef) or _is_dunder(method.name):
+            continue
+        owner = parents.get(method)
+        if (
+            isinstance(owner, ast.ClassDef)
+            and not _has_exempt_decorator(method, imports)
+            and _only_raises_not_implemented(method, context)
+        ):
+            methods.setdefault(owner, []).append(method)
+    return methods
+
+
+def _abc_classes(classes: Sequence[ast.ClassDef], context: PythonFileContext) -> list[ast.ClassDef]:
+    imports = context.module_imports
+    abc_nodes: set[ast.ClassDef] = set()
     abc_names: set[str] = set()
-    changed = True
-    while changed:
-        changed = False
-        for node in classes:
-            if id(node) in abc_ids or any(_is_protocol_base(base, imports) for base in node.bases):
-                continue
-            if _is_direct_abc_class(node, imports) or _inherits_local_abc(node, abc_names):
-                abc_nodes.append(node)
-                abc_ids.add(id(node))
-                abc_names.add(node.name)
-                changed = True
-    return abc_nodes
+    for node in sorted(classes, key=lambda cls: cls.lineno):
+        if any(_is_protocol_base(base, imports) for base in node.bases):
+            continue
+        if _is_direct_abc_class(node, imports) or _inherits_local_abc(node, context, abc_nodes, abc_names):
+            abc_nodes.add(node)
+            abc_names.add(node.name)
+    return [node for node in classes if node in abc_nodes]
 
 
 def _is_direct_abc_class(node: ast.ClassDef, imports: ImportIndex) -> bool:
@@ -178,12 +192,69 @@ def _is_direct_abc_class(node: ast.ClassDef, imports: ImportIndex) -> bool:
     )
 
 
-def _inherits_local_abc(node: ast.ClassDef, abc_names: Collection[str]) -> bool:
+def _inherits_local_abc(
+    node: ast.ClassDef,
+    context: PythonFileContext,
+    abc_nodes: Collection[ast.ClassDef],
+    abc_names: Collection[str],
+) -> bool:
     for base in node.bases:
         target = base.value if isinstance(base, ast.Subscript) else base
-        if isinstance(target, ast.Name) and target.id in abc_names:
+        if (
+            isinstance(target, ast.Name)
+            and target.id in abc_names
+            and _has_local_abc_binding(node, target.id, context, abc_nodes)
+        ):
             return True
     return False
+
+
+def _has_local_abc_binding(
+    node: ast.ClassDef, name: str, context: PythonFileContext, abc_nodes: Collection[ast.ClassDef]
+) -> bool:
+    inventory = context.binding_inventory
+    module = context.tree
+    if module is None or inventory.wildcard or name in inventory.external_bindings:
+        return False
+    parents = context.parents
+    class_scope = inventory.scope(node)
+    scopes = (class_scope, module) if isinstance(class_scope, ast.ClassDef) else (module,)
+    arms = _conditional_arms(node, parents)
+    saw_abc = False
+    for scope in scopes:
+        for binding in _earlier_bindings(name, scope, node.lineno, inventory):
+            if arms and not _matches_conditional_arms(binding, arms, parents):
+                continue
+            if not isinstance(binding, ast.ClassDef) or binding not in abc_nodes:
+                return False
+            saw_abc = True
+            if parents.get(binding) is scope or statement_dominates(binding, node, parents):
+                return True
+    return saw_abc and name not in _BUILTIN_NAMES
+
+
+def _earlier_bindings(name: str, scope: ast.AST, line: int, inventory: BindingInventory) -> list[ast.AST]:
+    bindings = inventory.bindings.get(scope, {}).get(name, ())
+    earlier = (
+        binding
+        for binding in bindings
+        if ast_position(binding, missing=line).line < line
+        and not (isinstance(binding, ast.ClassDef) and binding.end_lineno and binding.end_lineno >= line)
+    )
+    return sorted(earlier, key=lambda binding: ast_position(binding, missing=line), reverse=True)
+
+
+def _matches_conditional_arms(node: ast.AST, arms: Mapping[ast.If, bool], parents: Mapping[ast.AST, ast.AST]) -> bool:
+    return all(arms.get(branch, taken) == taken for branch, taken in _conditional_arms(node, parents).items())
+
+
+def _conditional_arms(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> dict[ast.If, bool]:
+    arms: dict[ast.If, bool] = {}
+    while (parent := parents.get(node)) is not None:
+        if isinstance(parent, ast.If) and (condition := control_condition(node, parent)) is not None:
+            arms[parent] = condition[1]
+        node = parent
+    return arms
 
 
 def _is_protocol_base(base: ast.expr, imports: ImportIndex) -> bool:
