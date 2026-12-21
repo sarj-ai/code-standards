@@ -93,6 +93,7 @@ def test_debug_only_handlers_warn(tmp_path: Path, source: str) -> None:
         _CLEANUP.replace("})\n", "}, exc_info=True)\n"),
         _CLEANUP.replace("})\n", "}, exc_info=error)\n"),
         _CLEANUP.replace("logger.debug", "loguru_logger.opt(exception=error).debug"),
+        _CLEANUP.replace("logger.debug", "loguru_logger.opt(exception=error).bind(exception=False).debug"),
         _CLEANUP.replace("})\n", "}, **fields)\n"),
         _CLEANUP + "        raise\n",
         _CLEANUP + "        raise CleanupError(path) from error\n",
@@ -138,6 +139,7 @@ def test_debug_only_handlers_warn(tmp_path: Path, source: str) -> None:
         "exc-info-true",
         "exc-info-object",
         "loguru-opt-exception",
+        "loguru-bound-with-traceback",
         "splatted-fields",
         "reraise",
         "translated",
@@ -175,10 +177,21 @@ def test_visible_or_deliberate_handlers_pass(tmp_path: Path, source: str) -> Non
     [
         _CLEANUP.replace("})\n", "}, exc_info=False)\n"),
         _CLEANUP.replace("})\n", "}, exc_info=None)\n"),
+        _CLEANUP.replace("})\n", "}, exc_info=0)\n"),
+        _CLEANUP.replace("})\n", "}, exc_info=())\n"),
         _CLEANUP.replace("logger.debug", "loguru_logger.opt(exception=False).trace"),
         _CLEANUP.replace("logger.debug", "loguru_logger.opt(exception=None).debug"),
+        _CLEANUP.replace("logger.debug", "loguru_logger.bind(exception=error).debug"),
     ],
-    ids=["exc-info-false", "exc-info-none", "loguru-opt-false", "loguru-opt-none"],
+    ids=[
+        "exc-info-false",
+        "exc-info-none",
+        "exc-info-zero",
+        "exc-info-empty-tuple",
+        "loguru-opt-false",
+        "loguru-opt-none",
+        "loguru-bound-exception-field",
+    ],
 )
 def test_disabled_exception_logging_is_still_hidden(tmp_path: Path, source: str) -> None:
     assert [finding.code for finding in _findings(tmp_path, source)] == ["SARJ597"]

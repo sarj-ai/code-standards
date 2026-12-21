@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._logging import is_logger_expr
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._suite_flow import literal_truth
 
 
 if TYPE_CHECKING:
@@ -95,9 +96,10 @@ class NoSwallowedException(Rule):
             (
                 "Only handlers whose whole body is debug/trace logging, optionally with pass, an ellipsis, continue "
                 "or a bare return from a function annotated -> None, are reported. The rule allows an exc_info "
-                "or Loguru opt(exception=...) option that may attach a traceback. Literal False and None leave "
-                "the exception unattached. Info-level records and handlers without any log call are out of scope "
-                "because they often implement deliberate fallbacks, retries and disconnects."
+                "or Loguru opt(exception=...) option that may attach a traceback. Statically falsy options leave "
+                "the exception unattached, and Loguru bind() fields only add record context. Info-level records "
+                "and handlers without any log call are out of scope because they often implement deliberate "
+                "fallbacks, retries and disconnects."
             ),
             (
                 "Bare, Exception and BaseException handlers belong to Ruff BLE001, S110 and S112. CancelledError "
@@ -266,20 +268,14 @@ def _hidden_log(call: ast.Call, imports: ImportIndex) -> bool:
         and isinstance(receiver.func, ast.Attribute)
         and receiver.func.attr in {"bind", "opt"}
     ):
-        if _may_attach_exception(receiver, "exception"):
+        if receiver.func.attr == "opt" and _may_attach_exception(receiver, "exception"):
             return False
         receiver = receiver.func.value
     return is_logger_expr(receiver) or imports.resolved_qualified_name(receiver) == "loguru.logger"
 
 
 def _may_attach_exception(call: ast.Call, option: _ExceptionOption) -> bool:
-    for keyword in call.keywords:
-        if keyword.arg is None:
-            return True
-        if keyword.arg == option:
-            match keyword.value:
-                case ast.Constant(value=False | None):
-                    continue
-                case _:
-                    return True
-    return False
+    return any(
+        keyword.arg is None or (keyword.arg == option and literal_truth(keyword.value) is not False)
+        for keyword in call.keywords
+    )
