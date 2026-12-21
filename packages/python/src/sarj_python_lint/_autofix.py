@@ -1346,13 +1346,13 @@ def _literal_collection_mutation(
         case ast.List(elts=[]), ast.Expr(
             value=ast.Call(func=ast.Attribute(value=ast.Name(id=receiver), attr="append"), args=[element], keywords=[])
         ):
-            return receiver == name and _literal_collection_element(element, names)
+            return receiver == name and collection_rule.literal_collection_element(element, names)
         case ast.Call(func=ast.Name(id="set"), args=[], keywords=[]), ast.Expr(
             value=ast.Call(func=ast.Attribute(value=ast.Name(id=receiver), attr="add"), args=[element], keywords=[])
         ):
             return (
                 receiver == name
-                and _literal_collection_element(element, names)
+                and collection_rule.literal_collection_element(element, names)
                 and source.context.imports.builtin_is_unshadowed("set")
                 and source.parameters.provenance.builtin_namespace_untouched
             )
@@ -1361,17 +1361,11 @@ def _literal_collection_mutation(
         ):
             return (
                 receiver == name
-                and _literal_collection_element(key, names)
-                and _literal_collection_element(element, names)
+                and collection_rule.literal_collection_element(key, names)
+                and collection_rule.literal_collection_element(element, names)
             )
         case _:
             return False
-
-
-def _literal_collection_element(element: ast.expr, names: frozenset[str]) -> bool:
-    if isinstance(element, ast.Tuple):
-        return all(_literal_collection_element(item, names) for item in element.elts)
-    return isinstance(element, ast.Constant) or (isinstance(element, ast.Name) and element.id in names)
 
 
 def _inert_definition(node: ast.FunctionDef | ast.AsyncFunctionDef, *, postponed_annotations: bool) -> bool:
