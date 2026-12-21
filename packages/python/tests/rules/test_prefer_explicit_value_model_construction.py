@@ -38,6 +38,8 @@ def test_documented_examples() -> None:
         ),
         pytest.param("from pydantic.v1.dataclasses import dataclass\n@dataclass\nclass Value:\n", id="v1-dataclass"),
         pytest.param("from pydantic import BaseModel\nclass Value(BaseModel):\n", id="native-model"),
+        pytest.param("from pydantic import BaseModel\nclass Value[T](BaseModel):\n", id="generic-native-model"),
+        pytest.param("import pydantic as pd\nclass Value[T](pd.BaseModel):\n", id="generic-aliased-model-module"),
         pytest.param("from pydantic.main import BaseModel as Model\nclass Value(Model):\n", id="aliased-native-model"),
         pytest.param("import pydantic as pd\nclass Value(pd.BaseModel):\n", id="aliased-model-module"),
         pytest.param("from pydantic.v1 import BaseModel\nclass Value(BaseModel):\n", id="v1-model"),
@@ -101,6 +103,10 @@ def test_warns_on_named_value_initialization_hooks(declaration: str, hook: str) 
         pytest.param(
             "from pydantic import BaseModel\nclass Value[BaseModel](BaseModel):\n" + _HOOK,
             id="generic-parameter-shadows-native-base",
+        ),
+        pytest.param(
+            "import pydantic as pd\nclass Value[pd](pd.BaseModel):\n" + _HOOK,
+            id="generic-parameter-shadows-model-module",
         ),
         pytest.param(
             "import dataclasses as dc\ndc.dataclass = custom\n@dc.dataclass\nclass Value[T]:\n" + _HOOK,

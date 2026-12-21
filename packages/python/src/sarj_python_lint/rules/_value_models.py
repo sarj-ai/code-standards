@@ -4,6 +4,7 @@ import ast
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._ast_index import nodes
+from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts, written_attribute_roots
 
 
@@ -79,13 +80,25 @@ def value_model(
     return False
 
 
-def declared_generic_dataclass(model: DeclaredClass, contracts: DeclaredContracts) -> bool:
+def declared_generic_value_model(model: DeclaredClass, contracts: DeclaredContracts) -> bool:
     owner = model.declaration
     tree = model.unit.tree
     if not owner.type_params or owner.keywords or tree is None or _wildcard(tree):
         return False
     imports = contracts.imports_for(model.unit)
-    return _native_dataclass(model, imports) and _supported_decorators(model, imports)
+    if not _supported_decorators(model, imports):
+        return False
+    if _native_dataclass(model, imports):
+        return True
+    type_parameters = {
+        parameter.name
+        for parameter in owner.type_params
+        if isinstance(parameter, ast.TypeVar | ast.ParamSpec | ast.TypeVarTuple)
+    }
+    return any(
+        root_name(base) not in type_parameters and _native_model_base(base, model, imports, include_settings=False)
+        for base in owner.bases
+    )
 
 
 def _supported_declaration(
