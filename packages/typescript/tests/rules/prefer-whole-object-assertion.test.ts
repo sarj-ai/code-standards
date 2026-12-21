@@ -1,4 +1,3 @@
-// vitest: shared-module-graph
 import { describe, expect, it } from "vitest";
 
 import rule from "../../src/rules/prefer-whole-object-assertion.js";
@@ -7,6 +6,7 @@ import { ruleTester } from "./_tester.js";
 const RULE_TESTER = ruleTester();
 
 const FILENAME = "src/user.test.ts";
+const VITEST_IMPORT = "import { expect, vi } from 'vitest'; ";
 
 RULE_TESTER.run("prefer-whole-object-assertion", rule, {
   valid: [
@@ -20,6 +20,13 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
       ["erased receiver and length", "expect((rows as string[])).toHaveLength((2 as const)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["imported length assertion alias", "import {expect as verify} from 'vitest'; verify(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["explanation between length and prefix", "expect(rows).toHaveLength(3);\n// The third row is deliberately opaque.\nexpect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["awaited Vitest waitFor verifies the length", VITEST_IMPORT + "const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["ordinary test doubles keep the Vitest runner local", VITEST_IMPORT + "const spy = vi.fn(); vi.mocked(spy).mockClear(); vi.clearAllMocks(); const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["a local binding with a global name does not expose the ambient runner", VITEST_IMPORT + "const window = localWindow(); window.activate(); const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["waited exact length with imported aliases", "import {expect, expect as verify, vi as runner} from 'vitest'; const rows = []; await runner.waitFor(() => { verify(rows.length).toBe(2); }); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["standard function callback recognizes the same escaped binding", VITEST_IMPORT + "const rows = []; await vi.waitFor(function () { expect(r\\u006fws).toHaveLength(2); }); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["waited length returned from an inline block", VITEST_IMPORT + "const rows = []; await vi.waitFor(() => { return expect(rows).toHaveLength(2) as unknown; }); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["erased wrappers around the wait and callback assertion", VITEST_IMPORT + "const rows = []; (await vi.waitFor(() => expect(rows).toHaveLength(2) as unknown)) as unknown; expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["type-only expectation is not a runtime assertion", "import type {expect} from 'vitest'; expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
     ] as const).map(([name, code]) => ({name, code, filename: FILENAME})),
     { name: "assigned expectation global is not the runner API", filename: FILENAME, languageOptions: {globals: {expect: "writable"}}, code: "expect = custom; expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');" },
@@ -350,6 +357,28 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
       ["custom length helper is not runner proof", "const verify = custom; verify(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["foreign length helper is not runner proof", "import {verify} from './helpers'; verify(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["conditional length check is not adjacent proof", "if (ready) expect(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["waitFor without await does not establish length", VITEST_IMPORT + "const rows = []; vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["foreign waitFor cannot establish length", "const vi = helpers; const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["a spied-on Vitest waitFor can skip its callback", "import {expect, vi as runner} from 'vitest'; const rows = []; runner.spyOn(runner, 'waitFor').mockResolvedValue(undefined); await runner.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["an inherited method can replace waitFor without exposing a return value", VITEST_IMPORT + "vi.__defineGetter__('waitFor', () => async () => {}); const rows = ['a', 'b', 'c']; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["a second named import can modify the same runner object", "import {expect, vi, vitest as runner} from 'vitest'; const rows = []; runner.waitFor = custom; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["a chained return can let a spy replace waitFor", "import {expect, vi as runner} from 'vitest'; const rows = []; runner.spyOn(runner.clearAllMocks(), 'waitFor').mockResolvedValue(undefined); await runner.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["a dynamic Vitest import provides another runner view", VITEST_IMPORT + "const rows = []; const {vi: runner} = await import('vitest'); runner.waitFor = custom; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["the options of an unrelated import can load the Vitest runner", VITEST_IMPORT + "await import('node:path', await import('vitest').then(({vi: runner}) => { runner.waitFor = custom; return {}; })); const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["an ambient Vitest alias can replace the imported runner's waitFor", VITEST_IMPORT + "vitest.spyOn(vitest, 'waitFor').mockResolvedValue(undefined); const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["the global object can expose the same Vitest runner", VITEST_IMPORT + "globalThis['vitest'].waitFor = custom; const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["a switch discriminant reads the ambient runner in the enclosing scope", VITEST_IMPORT + "switch (vitest.waitFor = replacement) {} const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["mocking the Vitest module can supply a replacement runner", "import {expect, vi as runner} from 'vitest'; runner.mock('vitest', factory); const rows = []; await runner.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["optional waitFor can skip the length check", VITEST_IMPORT + "const rows = []; await vi.waitFor?.(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["conditional waited length check does not establish length", VITEST_IMPORT + "const rows = []; await vi.waitFor(() => { if (ready) expect(rows).toHaveLength(2); }); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["waited length must check the same collection", VITEST_IMPORT + "const rows = []; await vi.waitFor(() => expect(other).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["waitFor parameter could shadow the collection", VITEST_IMPORT + "const rows = []; await vi.waitFor((rows = []) => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["generator callback does not run its length check on invocation", VITEST_IMPORT + "const rows = []; await vi.waitFor(function* () { expect(rows).toHaveLength(2); }); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["named function callback can shadow the collection", VITEST_IMPORT + "const rows = []; await vi.waitFor(function rows() { expect(rows).toHaveLength(2); }); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["waitFor options may have side effects before the callback", VITEST_IMPORT + "const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(2), (rows.pop(), 50)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["mutable binding may refer to a different array after waiting", VITEST_IMPORT + "let rows = initial; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["trailing wait can see a later array state", VITEST_IMPORT + "const rows = ['a', 'b', 'c']; queueMicrotask(() => { rows.shift(); }); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b'); await vi.waitFor(() => expect(rows).toHaveLength(2));"],
+      ["waited length must cover the exact indexed run", VITEST_IMPORT + "const rows = []; await vi.waitFor(() => expect(rows).toHaveLength(3)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
     ] as const).map(([name, code]) => ({name, code, filename: FILENAME, output: null, errors: [{messageId: "assertArrayOnce" as const}]})),
     { name: "retains literal expected values through const assertions", filename: FILENAME, code: 'expect(user.id).toBe((1 as const)); expect(user.name).toBe(("Ada" as const));', errors: [{ messageId: "combineAssertions" }] },
     { name: "recognizes static computed matchers in a literal property run", filename: FILENAME, code: 'expect(user.id)["toBe"](1); expect(user.name)["toBe"]("Ada");', errors: [{ messageId: "combineAssertions" }] },

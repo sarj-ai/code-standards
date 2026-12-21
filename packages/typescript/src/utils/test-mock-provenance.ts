@@ -5,18 +5,27 @@
  * creates fresh for every file; the fixture-API cache is keyed by scope variables.
  */
 
-import type { ESTree, Identifier, Node, SourceCode, TsVariable } from "../types.js";
+import type { ESTree, Identifier, Node, SourceCode, TsReference, TsVariable } from "../types.js";
 import { tsReference } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "./ast.js";
+import { forEachAstChild, outerExpression, parentOf, unwrapExpression } from "./ast.js";
 import { importSpecifierName } from "./import-specifier-name.js";
-import { isConstDeclaration } from "./stable-value-binding.js";
-import { findVariable, getPropertyName } from "./static-string.js";
+import { isConstDeclaration, stableValueBinding, typeOnlyReference } from "./stable-value-binding.js";
+import { findVariable, getPropertyName, scopedStaticString } from "./static-string.js";
 
 export type { Identifier };
 
 export type TestFrameworkKind = "test" | "assertion";
 
 type ImportBindingSpecifier = ESTree.ImportSpecifier | ESTree.ImportDefaultSpecifier | ESTree.ImportNamespaceSpecifier;
+
+const AMBIENT_VITEST_ACCESS: ReadonlySet<string> = new Set([
+  "vi", "vitest", "globalThis", "global", "window", "self", "eval", "Function", "require",
+]);
+
+const VITEST_STATEMENT_METHODS: ReadonlySet<string> = new Set([
+  "clearAllMocks", "doMock", "hoisted", "mock", "resetAllMocks", "restoreAllMocks",
+  "stubEnv", "stubGlobal", "unstubAllEnvs", "unstubAllGlobals", "waitFor",
+]);
 
 export function importedTestMockNamespace(
   source: SourceCode,
@@ -30,6 +39,65 @@ export function importedTestMockNamespace(
   if (module === "vitest" && (imported === "vi" || imported === "vitest")) return "vitest";
   if (module === "@jest/globals" && imported === "jest") return "jest";
   return null;
+}
+
+function mayLoadVitest(module: string | null): boolean {
+  return module === null || module === "vitest" || module.startsWith("vitest/");
+}
+
+function isNonEscapingVitestReference(reference: TsReference, source: SourceCode): boolean {
+  if (typeOnlyReference(reference)) return true;
+  const receiver = outerExpression(reference.identifier);
+  const access = parentOf(receiver);
+  if (access?.type !== "MemberExpression" || access.object !== receiver) return false;
+  const name = getPropertyName(access);
+  const method = outerExpression(access);
+  const call = parentOf(method);
+  if (name === null || call?.type !== "CallExpression" || call.callee !== method) return false;
+  // `fn` creates a mock function and `mocked` returns its argument. Many other methods return `vi`.
+  if (name === "fn" || name === "mocked") return true;
+  if (!VITEST_STATEMENT_METHODS.has(name) || mayMockVitest(name, call, source)) return false;
+  const expression = outerExpression(call);
+  const parent = parentOf(expression);
+  const result = parent?.type === "AwaitExpression" ? outerExpression(parent) : expression;
+  return parentOf(result)?.type === "ExpressionStatement";
+}
+
+function mayMockVitest(method: string, call: ESTree.CallExpression, source: SourceCode): boolean {
+  if (method !== "mock" && method !== "doMock") return false;
+  const [target] = call.arguments;
+  return target === undefined ||
+    mayLoadVitest(scopedStaticString(target.type === "ImportExpression" ? target.source : target, source));
+}
+
+function hasOtherVitestAccess(node: Node, source: SourceCode, runner: Identifier): boolean {
+  if (node.type === "ImportExpression" && mayLoadVitest(scopedStaticString(node.source, source))) return true;
+  if (node.type === "ImportDeclaration") {
+    if (node.importKind === "type" || !mayLoadVitest(node.source.value)) return false;
+    return node.specifiers.some((specifier) => {
+      if (specifier.local.name === runner.name) return false;
+      if (specifier.type !== "ImportSpecifier") return true;
+      const imported = importSpecifierName(specifier);
+      return specifier.importKind !== "type" && (imported === "vi" || imported === "vitest");
+    });
+  }
+  return forEachAstChild(node, source.visitorKeys, (child) => hasOtherVitestAccess(child, source, runner));
+}
+
+/** A named Vitest runner import that the file neither mocks nor exposes as a value. */
+export function isUnescapedVitestMockNamespace(source: SourceCode, runner: Identifier): boolean {
+  if (importedTestMockNamespace(source, runner) !== "vitest") return false;
+  const binding = findVariable(source.getScope(runner), runner.name);
+  return binding !== null &&
+    stableValueBinding(binding, (reference) => isNonEscapingVitestReference(reference, source)) &&
+    !hasAmbientVitestAccess(source) &&
+    !hasOtherVitestAccess(source.ast, source, runner);
+}
+
+function hasAmbientVitestAccess(source: SourceCode): boolean {
+  return source.scopeManager.scopes.some((scope) => scope.references.some((reference) =>
+    AMBIENT_VITEST_ACCESS.has(reference.identifier.name) && reference.isRead() &&
+    (reference.resolved?.defs.length ?? 0) === 0 && !typeOnlyReference(tsReference(reference))));
 }
 
 export function isUnshadowedTestMockGlobal(source: SourceCode, identifier: Identifier): boolean {

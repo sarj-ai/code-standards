@@ -9,8 +9,14 @@ import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
-import { acceptedTestFrameworkName, EXPECT_ASSERTION, type Identifier } from "../utils/test-mock-provenance.js";
+import {
+  acceptedTestFrameworkName,
+  EXPECT_ASSERTION,
+  isUnescapedVitestMockNamespace,
+  type Identifier,
+} from "../utils/test-mock-provenance.js";
 
 const NAME = "prefer-whole-object-assertion";
 
@@ -107,9 +113,8 @@ function propertyAccess(
   return path.length > 0 && isPureReceiver(current) ? { receiver: current, path } : null;
 }
 
-/** `expect(actual).matcher(...)` as a statement, before checking where `expect` comes from. */
-interface ExpectStatement {
-  readonly statement: ESTree.ExpressionStatement;
+/** `expect(actual).matcher(...)` before checking where `expect` comes from. */
+interface ExpectCall {
   readonly call: ESTree.CallExpression;
   readonly matcher: string;
   readonly expect: Identifier;
@@ -117,9 +122,8 @@ interface ExpectStatement {
   readonly actual: Node;
 }
 
-function expectStatement(statement: ESTree.Statement | undefined): ExpectStatement | null {
-  if (statement?.type !== "ExpressionStatement" || statement.expression.type !== "CallExpression") return null;
-  const call = statement.expression;
+function parseExpectCall(call: Node | null): ExpectCall | null {
+  if (call?.type !== "CallExpression") return null;
   const callee = unwrapExpression(call.callee);
   if (callee.type !== "MemberExpression") return null;
   const matcher = getPropertyName(callee);
@@ -127,10 +131,36 @@ function expectStatement(statement: ESTree.Statement | undefined): ExpectStateme
   if (matcher === null || expectCall.type !== "CallExpression" || expectCall.arguments.length !== 1) return null;
   const expect = unwrapExpression(expectCall.callee);
   if (expect.type !== "Identifier") return null;
-  return { statement, call, matcher, expect, actual: unwrapExpression(expectCall.arguments[0] as Node) };
+  return { call, matcher, expect, actual: unwrapExpression(expectCall.arguments[0] as Node) };
 }
 
-/** The leading path segments all `paths` share, stopping before any path's last segment. */
+/** The sole assertion in an inline Vitest `waitFor` callback. */
+function waitForAssertion(node: Node, sourceCode: SourceCode): ExpectCall | null {
+  node = unwrapExpression(node);
+  if (node.type !== "CallExpression" || node.optional || node.arguments.length !== 1) return null;
+  const callee = unwrapExpression(node.callee);
+  if (callee.type !== "MemberExpression" || callee.optional || getPropertyName(callee) !== "waitFor") return null;
+  const runner = unwrapExpression(callee.object);
+  if (runner.type !== "Identifier" || !isUnescapedVitestMockNamespace(sourceCode, runner)) return null;
+  const argument = node.arguments[0];
+  if (argument === undefined) return null;
+  const callback = unwrapExpression(argument);
+  if (
+    (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") ||
+    callback.params.length !== 0 ||
+    (callback.type === "FunctionExpression" && callback.generator) ||
+    callback.body === null
+  ) return null;
+  const { body } = callback;
+  if (body.type !== "BlockStatement") return parseExpectCall(unwrapExpression(body));
+  const [statement] = body.body;
+  if (body.body.length !== 1) return null;
+  if (statement?.type === "ExpressionStatement") return parseExpectCall(unwrapExpression(statement.expression));
+  return statement?.type === "ReturnStatement" && statement.argument !== null
+    ? parseExpectCall(unwrapExpression(statement.argument))
+    : null;
+}
+
 /** `receiver` in `expect(receiver.length).toBe(n)` and the other mergeable matchers. */
 function lengthReceiver(actual: Node, matcher: string): Node | null {
   if (!MERGEABLE_MATCHERS.has(matcher) || actual.type !== "MemberExpression" || actual.optional ||
@@ -138,6 +168,7 @@ function lengthReceiver(actual: Node, matcher: string): Node | null {
   return unwrapExpression(actual.object);
 }
 
+/** The leading path segments all `paths` share, stopping before any path's last segment. */
 function commonPathPrefix(paths: readonly (readonly string[])[]): string[] {
   const prefix: string[] = [];
   for (let index = 0; ; index += 1) {
@@ -203,7 +234,8 @@ export default defineRule({
         }
         indices.add(assertion.key.index);
       }
-      if (indices.size !== run.length || Math.max(...indices) !== run.length - 1 || isExactLengthAssertion(before, first.receiver) || isExactLengthAssertion(after, first.receiver)) {
+      if (indices.size !== run.length || Math.max(...indices) !== run.length - 1 ||
+        isExactLengthAssertion(before, first.receiver, run.length) || isExactLengthAssertion(after, first.receiver)) {
         return;
       }
       context.report({
@@ -256,30 +288,46 @@ export default defineRule({
     }
 
     function parseAssertion(statement: ESTree.Statement): Assertion | null {
-      const expectation = expectStatement(statement);
+      if (statement.type !== "ExpressionStatement") return null;
+      const expectation = parseExpectCall(statement.expression);
       if (expectation === null || expectation.expect.name !== "expect" || !isTestExpect(expectation.expect)) return null;
-      const { statement: expression, call, matcher, actual } = expectation;
+      const { call, matcher, actual } = expectation;
       if (actual.type !== "MemberExpression" || actual.optional || !isPureReceiver(actual.object)) return null;
       const index = actual.computed ? literalIndex(actual.property) : null;
-      if (index !== null) return assertionExpectation(expression, call, actual.object, { kind: "index", index }, matcher);
+      if (index !== null) return assertionExpectation(statement, call, actual.object, { kind: "index", index }, matcher);
       const access = propertyAccess(actual);
       if (access === null) return null;
-      return assertionExpectation(expression, call, access.receiver, { kind: "property", path: access.path }, matcher);
+      return assertionExpectation(statement, call, access.receiver, { kind: "property", path: access.path }, matcher);
     }
 
     function isTestExpect(callee: Identifier): boolean {
       return acceptedTestFrameworkName(sourceCode, callee, "assertion", EXPECT_ASSERTION) !== null;
     }
 
-    /** `expect(receiver).toHaveLength(n)` or `expect(receiver.length).toBe(n)` for a literal non-negative integer `n`. */
-    function isExactLengthAssertion(statement: ESTree.Statement | undefined, receiver: ESTree.Expression): boolean {
-      const expectation = expectStatement(statement);
+    /** Direct length checks and a leading wait that establishes the length covered by the indices. */
+    function isExactLengthAssertion(
+      statement: ESTree.Statement | undefined,
+      receiver: ESTree.Expression,
+      expectedWaitedLength?: number,
+    ): boolean {
+      if (statement?.type !== "ExpressionStatement") return false;
+      const expression = unwrapExpression(statement.expression);
+      const waited = expression.type === "AwaitExpression";
+      if (waited && expectedWaitedLength === undefined) return false;
+      const expectation = waited
+        ? waitForAssertion(expression.argument, sourceCode)
+        : parseExpectCall(statement.expression);
       if (expectation === null || expectation.call.arguments.length !== 1 || !isTestExpect(expectation.expect)) return false;
       const { call, matcher, actual } = expectation;
       const expected = unwrapExpression(call.arguments[0] as Node);
       if (expected.type !== "Literal" || typeof expected.value !== "number" || !Number.isInteger(expected.value) || expected.value < 0) return false;
       const measured = matcher === "toHaveLength" ? actual : lengthReceiver(actual, matcher);
-      return measured !== null && sourceCode.getText(measured) === sourceCode.getText(receiver);
+      if (measured === null) return false;
+      if (!waited) return sourceCode.getText(measured) === sourceCode.getText(receiver);
+      const indexed = unwrapExpression(receiver);
+      if (expected.value !== expectedWaitedLength || indexed.type !== "Identifier" || measured.type !== "Identifier") return false;
+      const collection = stableConstInitializer(sourceCode, indexed);
+      return collection !== null && stableConstInitializer(sourceCode, measured)?.variable === collection.variable;
     }
 
     function assertionExpectation(statement: ESTree.ExpressionStatement, call: ESTree.CallExpression, receiver: ESTree.Expression | ESTree.Super, key: Assertion["key"], matcher: string): Assertion | null {
