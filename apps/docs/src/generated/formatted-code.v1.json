@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8cb8926d3d57a2c072b94e05da456a2f32a6275a1027ba67dd9eee5c8d76696d",
+  "catalogSha256": "5f76c1f5b666c0b44216f7cc1dca826c7900edeea2337721a50700812c2ec8e8",
   "cliSha256": "16adcf7f888b3340a416371bd3450250463c5c70407b508648ea40c0c214feef",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -13216,11 +13216,26 @@
     "oxlint:no-zod-any-unknown-field": {
       "examples": [
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nexport const Schema = z.object({ pair: z.tuple([z.string(), z.any()]) });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-any-tuple-item",
+          "outcome": "reject",
+          "scenarioId": "tuple-item",
+          "title": "Object schema leaves a tuple item unvalidated with z.any()"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
               "path": "src/webhook.ts",
-              "source": "import { z } from \"zod\";\nconst PayloadSchema = z.strictObject({ status: z.enum([\"ok\", \"failed\"]) });\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: PayloadSchema,\n});\n"
+              "source": "import { z } from \"zod\";\nconst PayloadSchema = z.strictObject({ status: z.enum([\"ok\", \"failed\"]) });\nexport const WebhookEventSchema = z.strictObject({\n  id: z.uuid(),\n  payload: PayloadSchema.nullable().catch(null),\n});\n"
             }
           ],
           "fixedFiles": [],
@@ -13228,7 +13243,22 @@
           "id": "zod-object-with-typed-field",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Object schema declares a concrete payload schema"
+          "title": "Object schema declares a concrete recoverable payload schema"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/webhook.ts",
+              "source": "import { z } from \"zod\";\nexport const Schema = z.object({ pair: z.tuple([z.string(), z.number()]) });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/webhook.ts",
+          "id": "zod-object-with-typed-tuple-item",
+          "outcome": "accept",
+          "scenarioId": "tuple-item",
+          "title": "Object schema declares concrete tuple items"
         },
         {
           "expectedCount": 1,

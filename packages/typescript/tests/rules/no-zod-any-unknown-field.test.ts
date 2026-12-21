@@ -7,6 +7,21 @@ ruleTester().run("no-zod-any-unknown-field", rule, {
       filename: "src/webhook.ts",
       code: `
         import { z } from "zod";
+        const DetailSchema = z.object({ id: z.uuid() });
+        export const ErrorSchema = z.object({
+          code: z.string(),
+          detail: DetailSchema.nullable().catch(null),
+          entry: z.tuple([z.string(), z.number()]).rest(z.boolean()),
+          replacedRest: z.tuple([z.string()], z.any()).rest(z.number()),
+          chainedRest: z.tuple([z.string()]).rest(z.any()).rest(z.number()),
+          unknownItems: z.tuple([z.unknown()]).rest(z.unknown()),
+        });
+      `,
+    },
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
         export const EventSchema = z.strictObject({
           id: z.uuid(),
           metadata: z.record(z.string(), z.unknown()),
@@ -32,6 +47,19 @@ ruleTester().run("no-zod-any-unknown-field", rule, {
     },
   ],
   invalid: [
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        export const TupleSchema = z.object({
+          entry: z.tuple([z.string(), z.optional(z.any())]),
+          more: z.tuple([z.string()], z.any()),
+          rest: z.tuple([z.string()]).rest(z.any()),
+          replacedRest: z.tuple([z.string()]).rest(z.number()).rest(z.any()),
+        });
+      `,
+      errors: [{ messageId: "noZodAnyField" }, { messageId: "noZodAnyField" }, { messageId: "noZodAnyField" }, { messageId: "noZodAnyField" }],
+    },
     {
       filename: "src/webhook.ts",
       code: `
