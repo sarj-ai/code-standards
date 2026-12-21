@@ -10,6 +10,8 @@ ruleTester({ lang: "tsx" }).run("no-outline-none-without-focus-visible", rule, {
   valid: [
     '<button className="outline-none focus-visible:ring-2 focus-visible:ring-ring" />',
     '<input className="focus:outline-none focus-visible:border-ring" />',
+    '<button className="outline-none focus-visible:ring-ring/50" />',
+    '<div className="has-[input:focus-visible]:ring-ring/50"><input className="outline-hidden" /></div>',
     '<button className={cn("outline-none rounded-md", "focus-visible:outline-2 focus-visible:outline-ring")} />',
     '<button className="outline-none data-focus-visible:ring-2" />',
     '<button className="disabled:outline-none" />',
@@ -211,6 +213,24 @@ ruleTester({ lang: "tsx" }).run("no-outline-none-without-focus-visible", rule, {
       code: '<button className="outline-none focus-visible:border-transparent" />',
       errors: [
         { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
+      ],
+    },
+    {
+      code: '<button className="outline-none focus-visible:ring-ring/0" />',
+      errors: [
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
+      ],
+    },
+    {
+      code: '<button className="outline-none focus-visible:border-ring/[0%]" />',
+      errors: [
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-none" } },
+      ],
+    },
+    {
+      code: '<div className="has-[input:focus-visible]:bg-accent/0"><input className="outline-hidden" /></div>',
+      errors: [
+        { messageId: "noOutlineNoneWithoutFocusVisible", data: { utility: "outline-hidden" } },
       ],
     },
     {
