@@ -34,6 +34,32 @@ function managedJsxWithUnwrap(annotation: string): string {
   ].join("\n");
 }
 
+function managedJsxWithConditional(annotation: string, namespace: "global" | "react" | "shadowed-react" = "global"): string {
+  return [
+    "type Check<P> = [P, { marker: string }] extends [Readonly<infer T>, infer T] ? true : false;",
+    namespace === "global" ? "declare global { namespace JSX {" : "declare global { namespace React { namespace JSX {",
+    "  interface Element {}",
+    "  interface IntrinsicElements { div: { children?: unknown } }",
+    "  type LibraryManagedAttributes<C, P> = P & { checked: Check<P> };",
+    namespace === "global" ? "} }" : "} } }",
+    namespace === "shadowed-react" ? "const React = 0;" : "",
+    `function Button({ label }: ${annotation}) { return <div>{label}</div>; }`,
+    'export const view = <Button label="ok" checked={false} />;',
+  ].join("\n");
+}
+
+function componentWithContextualDefault(annotation: string): string {
+  return [
+    "type Check<P> = [P, { marker: string }] extends [Readonly<infer T>, infer T] ? true : false;",
+    "declare function defaults<P>(inspect: (props: P) => void): P;",
+    `function Button({ label }: ${annotation} = defaults(props => {`,
+    "  const checked: Check<typeof props> = false;",
+    "  void checked;",
+    "})) { return <div>{label}</div>; }",
+    'export const view = <Button label="ok" />;',
+  ].join("\n");
+}
+
 ruleTester().run("prefer-readonly-component-props", rule, {
   valid: [
     {
@@ -155,19 +181,55 @@ ruleTester().run("prefer-readonly-component-props", rule, {
     {
       name: "suggests wrapping a private JSX component's entire multiline literal",
       filename: "src/button.tsx",
-      code: buttonSource("Options & {\n  label: string;\n  onClick?: () => void;\n}"),
-      output: buttonSource("Options & {\n  readonly label: string;\n  readonly onClick?: () => void;\n}"),
+      code: buttonSource("{\n  label: string;\n  onClick?: () => void;\n}"),
+      output: buttonSource("{\n  readonly label: string;\n  readonly onClick?: () => void;\n}"),
       errors: [
         {
           messageId: "mutableComponentProp",
           data: { name: "label" },
           suggestions: [{
             messageId: "wrapProps",
-            output: buttonSource("Options & Readonly<{\n  label: string;\n  onClick?: () => void;\n}>"),
+            output: buttonSource("Readonly<{\n  label: string;\n  onClick?: () => void;\n}>"),
           }],
         },
         { messageId: "mutableComponentProp", data: { name: "onClick" }, suggestions: [] },
       ],
+    },
+    {
+      name: "keeps the property fix for part of an intersection props type",
+      filename: "src/button.tsx",
+      code: buttonSource("Options & {\n  label: string;\n}"),
+      output: buttonSource("Options & {\n  readonly label: string;\n}"),
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "keeps the property fix when JSX infers the component's type parameters",
+      filename: "src/button.tsx",
+      code: buttonSource("{\n  label: Value;\n}", "", "<Value>"),
+      output: buttonSource("{\n  readonly label: Value;\n}", "", "<Value>"),
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "keeps the property fix when a rest binding retains the props object",
+      filename: "src/button.tsx",
+      code: 'function Button({ ...props }: {\n  label: string;\n}) { return <div>{props.label}</div>; }\nexport const view = <Button label="ok" />;',
+      output: 'function Button({ ...props }: {\n  readonly label: string;\n}) { return <div>{props.label}</div>; }\nexport const view = <Button label="ok" />;',
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "keeps the property fix when the component body can name the whole props type",
+      filename: "src/button.tsx",
+      code: 'function Button(props: {\n  label: string;\n}) { const copy: typeof props = props; return <div>{copy.label}</div>; }\nexport const view = <Button label="ok" />;',
+      output: 'function Button(props: {\n  readonly label: string;\n}) { const copy: typeof props = props; return <div>{copy.label}</div>; }\nexport const view = <Button label="ok" />;',
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "keeps the property fix when a parameter initializer infers the whole props type",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: componentWithContextualDefault("{\n  label: string;\n}"),
+      output: componentWithContextualDefault("{\n  readonly label: string;\n}"),
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "uses explicit modifiers when a private component supplies an exported type",
@@ -199,6 +261,38 @@ ruleTester().run("prefer-readonly-component-props", rule, {
       code: managedJsxWithUnwrap("{\n  readonly label: string;\n  count: number;\n}"),
       output: managedJsxWithUnwrap("{\n  readonly label: string;\n  readonly count: number;\n}"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "count" }, suggestions: [] }],
+    },
+    {
+      name: "preserves conditional inference in a custom global JSX attribute mapping",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: managedJsxWithConditional("{\n  label: string;\n}"),
+      output: managedJsxWithConditional("{\n  readonly label: string;\n}"),
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "preserves conditional inference in a custom React JSX attribute mapping",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: managedJsxWithConditional("{\n  label: string;\n}", "react"),
+      output: managedJsxWithConditional("{\n  readonly label: string;\n}", "react"),
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "preserves React JSX inference when a local value shares the namespace name",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: managedJsxWithConditional("{\n  label: string;\n}", "shadowed-react"),
+      output: managedJsxWithConditional("{\n  readonly label: string;\n}", "shadowed-react"),
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "keeps the property fix when a JSX pragma can select different attributes",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: buttonSource("{\n  label: string;\n}", "/** @jsxImportSource custom-runtime */\n"),
+      output: buttonSource("{\n  readonly label: string;\n}", "/** @jsxImportSource custom-runtime */\n"),
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "offers only the whole-literal suggestion when the private-wrapper style is selected",

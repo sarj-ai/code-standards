@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "c92d9c5537c2da1b3201ad430290c99236c955b1ed8318328bb35e3ceee2e77b",
-  "cliSha256": "c4ecf8c337b21bce9ba819eedd58b88dd5be2ba868a2f3efd98a641701124519",
+  "catalogSha256": "a6261887f100976e5dff2a1daf68cd4ffc55794ff6fd06d8bbd14ab4dcbfb911",
+  "cliSha256": "16d757c07d6ecee9359ef5709f30d3850d67de29bc3d90c6e4f91c404be0e987",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -8028,6 +8028,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Preserve an intentional empty-string default"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/frame.ts",
+              "source": "export function schedule(frame: number, allocate: () => number) {\n  if (frame === 0) frame = allocate();\n  return frame;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/frame.ts",
+          "id": "explicit-zero-assignment",
+          "outcome": "accept",
+          "scenarioId": "logical-assignment",
+          "title": "Preserve an intentional zero-sentinel assignment"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/frame.ts",
+              "source": "export function schedule(frame: number, allocate: () => number) {\n  frame ||= allocate();\n  return frame;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/frame.ts",
+          "id": "logical-or-assignment",
+          "outcome": "reject",
+          "scenarioId": "logical-assignment",
+          "title": "Do not hide a zero-sentinel assignment"
         },
         {
           "expectedCount": 1,

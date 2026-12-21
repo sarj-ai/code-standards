@@ -3,10 +3,11 @@
  */
 
 import type { Fixer, Suggestion } from "@oxlint/plugins";
+import type { Symbol as TsSymbol } from "tsrs/sync";
 
 import { type Context, defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachAstChild, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
-import { nativeTypes } from "../utils/checked-native-source.js";
+import { declarationNode, nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
@@ -19,6 +20,8 @@ const PASCAL_CASE_PATTERN = /^[A-Z][A-Za-z0-9]*$/u;
 const NON_TS_JS_EXT = /\.[cm]?jsx?$/i;
 const NON_JSX_TS_EXT = /\.[cm]?ts$/i;
 const NO_DEFAULT_LIB = /^\/\s*<reference\b[^>]*\bno-default-lib\s*=\s*["']true["']/u;
+const JSX_DIRECTIVE = /@jsx(?:ImportSource|Runtime|Frag)?(?:\s|$)/iu;
+const REACT_TYPES = /(?:^|[\\/])node_modules[\\/]@types[\\/]react[\\/](?:ts5\.0[\\/])?index\.d\.ts$/u;
 const FC_TYPE_NAMES: ReadonlySet<string> = new Set([
   "FC",
   "FunctionComponent",
@@ -271,11 +274,14 @@ export default defineRule({
 function readonlyWrapperSuggestion(literal: ESTree.TSTypeLiteral, context: Context): Suggestion | undefined {
   const source = context.sourceCode;
   if (!canWrapLiteral(literal, source)) return undefined;
+  const tags = privateJsxTags(literal, source);
+  if (tags === undefined) return undefined;
   const builtin = tsrsServices(context)?.run((file) => {
     const native = nativeTypes(file);
     const location = native.node(literal);
     return location !== undefined && native.ast.isExternalModule(native.source) &&
       file.program.getCompilerOptions()["noLib"] !== true &&
+      standardJsxAttributes(native, tags) &&
       file.isDefaultLibrarySymbol(native.checker.resolveName("Readonly", native.sync.SymbolFlags.Type, location, false));
   });
   if (builtin !== true) return undefined;
@@ -293,36 +299,85 @@ function canWrapLiteral(literal: ESTree.TSTypeLiteral, source: SourceCode): bool
       while (type?.type === "TSParenthesizedType") type = type.typeAnnotation;
       return type?.type !== "TSTypeOperator" || type.operator !== "unique";
     }) &&
-    isPrivateJsxParameter(literal, source) &&
     source.getCommentsInside(literal).length === 0 &&
     source.getDisableDirectives().directives.length === 0 &&
-    !source.getAllComments().some((comment) => comment.type === "Line" && NO_DEFAULT_LIB.test(comment.value));
+    !source.getAllComments().some((comment) =>
+      JSX_DIRECTIVE.test(comment.value) || (comment.type === "Line" && NO_DEFAULT_LIB.test(comment.value)));
 }
 
-function isPrivateJsxParameter(literal: ESTree.TSTypeLiteral, source: SourceCode): boolean {
-  let declaration = parentOf(literal);
-  while (declaration !== null && declaration.type !== "FunctionDeclaration") declaration = parentOf(declaration);
-  if (declaration === null || declaration.id === null || parentOf(declaration)?.type !== "Program") return false;
+function privateJsxTags(literal: ESTree.TSTypeLiteral, source: SourceCode): ESTree.JSXOpeningElement[] | undefined {
+  const annotation = parentOf(literal);
+  if (annotation?.type !== "TSTypeAnnotation") return undefined;
+  // Direct destructuring keeps the complete props type out of the component body.
+  const pattern = parentOf(annotation);
+  if (pattern?.type !== "ObjectPattern" || pattern.properties.some((property) => property.type === "RestElement")) {
+    return undefined;
+  }
+  // A whole-parameter initializer can make TypeScript infer the complete props type.
+  const declaration = parentOf(pattern);
+  if (
+    declaration?.type !== "FunctionDeclaration" || declaration.id === null || declaration.typeParameters != null ||
+    parentOf(declaration)?.type !== "Program"
+  ) {
+    return undefined;
+  }
   const name = declaration.id.name;
   const binding = source.getDeclaredVariables(declaration).find((variable) => variable.name === name);
-  if (binding?.defs.length !== 1 || binding.references.length === 0) return false;
-  return binding.references.every(({ identifier }) => {
+  if (binding?.defs.length !== 1) return undefined;
+  const tags: ESTree.JSXOpeningElement[] = [];
+  for (const { identifier } of binding.references) {
     const tag = parentOf(identifier);
     if (
       (tag?.type !== "JSXOpeningElement" && tag?.type !== "JSXClosingElement") ||
       tag.name.type !== "JSXIdentifier" ||
       tag.name.range[0] !== identifier.range[0]
-    ) return false;
-    // A spread can expose the whole contextual props type through an inferred declaration.
-    if (tag.type === "JSXOpeningElement") {
-      if (tag.attributes.some((attribute) => attribute.type === "JSXSpreadAttribute")) return false;
-      // JSX's managed attributes can make a yield infer the whole props type as a generator input.
-      for (let owner = parentOf(tag); owner !== null; owner = parentOf(owner)) {
-        if ((owner.type === "FunctionDeclaration" || owner.type === "FunctionExpression") && owner.generator) return false;
-      }
-    }
-    return true;
+    ) return undefined;
+    if (tag.type === "JSXClosingElement") continue;
+    if (exposesContextualProps(tag)) return undefined;
+    tags.push(tag);
+  }
+  return tags.length > 0 ? tags : undefined;
+}
+
+function exposesContextualProps(tag: ESTree.JSXOpeningElement): boolean {
+  if (tag.attributes.some((attribute) => attribute.type === "JSXSpreadAttribute")) return true;
+  // A yield under a JSX attribute can expose its contextual type in a generator signature.
+  for (let caller = parentOf(tag); caller !== null; caller = parentOf(caller)) {
+    if ((caller.type === "FunctionDeclaration" || caller.type === "FunctionExpression") && caller.generator) return true;
+  }
+  return false;
+}
+
+function standardJsxAttributes(native: NativeTypes, tags: readonly ESTree.JSXOpeningElement[]): boolean {
+  const { checker, program, sync } = native;
+  const { jsx, jsxFactory, jsxImportSource, reactNamespace } = program.getCompilerOptions();
+  // Classic and preserved JSX select React.JSX or the global JSX namespace.
+  if (
+    jsxFactory || jsxImportSource || reactNamespace || jsx === sync.JsxEmit.ReactJSX || jsx === sync.JsxEmit.ReactJSXDev ||
+    !standardManagedAttributes(native, checker.resolveName("JSX", sync.SymbolFlags.Namespace))
+  ) return false;
+  return tags.every((tag) => {
+    const location = native.node(tag);
+    if (location === undefined) return false;
+    // The compiler's JSX lookup skips value-only bindings with this name.
+    const react = checker.resolveName("React", sync.SymbolFlags.Namespace, location);
+    return react === undefined || standardManagedAttributes(native, namespaceExport(native, react, "JSX"));
   });
+}
+
+function standardManagedAttributes(native: NativeTypes, namespace: TsSymbol | undefined): boolean {
+  const manager = namespace === undefined ? undefined : namespaceExport(native, namespace, "LibraryManagedAttributes");
+  if (manager === undefined) return true;
+  return manager.declarations.length === 1 && manager.declarations.every((handle) => {
+    const source = declarationNode(native, handle)?.getSourceFile();
+    return source !== undefined && native.program.isSourceFileFromExternalLibrary(source) && REACT_TYPES.test(source.fileName);
+  });
+}
+
+function namespaceExport(native: NativeTypes, symbol: TsSymbol, name: string): TsSymbol | undefined {
+  const { checker, sync } = native;
+  const namespace = (symbol.flags & sync.SymbolFlags.Alias) !== 0 ? checker.getAliasedSymbol(symbol) : symbol;
+  return checker.getExportsOfModule(namespace).find((item) => item.name === name);
 }
 
 function firstParamType(params: readonly ESTree.ParamPattern[]): ESTree.TSType | undefined {

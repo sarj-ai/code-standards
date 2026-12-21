@@ -7,7 +7,7 @@ export const NO_BLOATED_CLASSNAME_DOCUMENTATION = {
   requiresTypeInformation: false,
   summary: "Disallow overly complex inline className strings outside design-system primitives and variant definitions.",
   rationale: "Utility soups spanning dozens of classes hide visual intent, duplicate styling across screens, and resist consistent refactoring.",
-  remediation: "Extract repeated or dense utility strings into semantic `cva` variants or a reusable component primitive.",
+  remediation: "Extract repeated or dense utility strings into semantic `cva` variants, a reusable component primitive, or a scoped CSS module for component-specific styling.",
   category: "maintainability",
   limitations: [
     "Checks static string, template, conditional, logical, array, and compositor object-key fragments on JSX `className` attributes (default limit: 14 classes or 180 characters). `cva`/`tv` definitions, design-system primitives under `components/ui/**` and `design-system/**`, tests, stories, and generated files are excluded.",
