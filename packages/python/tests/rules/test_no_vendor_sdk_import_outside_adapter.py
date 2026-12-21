@@ -72,6 +72,13 @@ def test_reports_vendor_sdk_outside_adapter(tmp_path: Path, rel_path: str, sourc
     assert vendor in finding.message
 
 
+def test_reports_vendor_sdk_in_deeply_nested_elif_blocks(tmp_path: Path) -> None:
+    elif_count = 1_200
+    source = "if condition:\n    pass\n" + "elif condition:\n    pass\n" * elif_count + "else:\n    import posthog\n"
+    [finding] = _analyze_with_manifest(tmp_path, "app/services/analytics.py", source)
+    assert (finding.line, finding.col, finding.code) == (2 * elif_count + 4, 5, "SARJ758")
+
+
 @pytest.mark.parametrize(
     ("rel_path", "source"),
     [

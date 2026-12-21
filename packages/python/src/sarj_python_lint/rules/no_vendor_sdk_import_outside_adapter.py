@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import import_statements
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.vendor_boundary_options import MANIFEST_NAME
 
@@ -161,9 +162,7 @@ def _findings(
     options: VendorBoundaryOptions,
 ) -> Iterator[_BoundaryViolation]:
     vendors = tuple(options.vendors)
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Import | ast.ImportFrom):
-            continue
+    for node in import_statements(tree):
         for vendor in _matched_vendors(node, vendors):
             if not options.path_allowed(vendor, relative_path):
                 yield _BoundaryViolation(node=node, vendor=vendor)
