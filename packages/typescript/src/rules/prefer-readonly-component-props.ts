@@ -2,11 +2,18 @@
  * @fileoverview prefer-readonly-component-props — Require readonly properties on exported React component prop contracts.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
-import { forEachAstChild, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
+import { createHash } from "node:crypto";
+import type { Fixer, Suggestion } from "@oxlint/plugins";
+import type { Node as TsNode, SourceFile, TypeNode } from "tsrs/ast";
+import type { Symbol as TsSymbol, Type } from "tsrs/sync";
+
+import { type Context, defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { forEachAstChild, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
+import { declarationNode, nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "prefer-readonly-component-props";
 const DESCRIPTION = "Require readonly properties on exported React component prop contracts.";
@@ -14,6 +21,11 @@ const PROPS_NAME_PATTERN = /^(?:[A-Z][A-Za-z0-9]*)?Props$/u;
 const PASCAL_CASE_PATTERN = /^[A-Z][A-Za-z0-9]*$/u;
 const NON_TS_JS_EXT = /\.[cm]?jsx?$/i;
 const NON_JSX_TS_EXT = /\.[cm]?ts$/i;
+const NO_DEFAULT_LIB = /^\/\s*<reference\b[^>]*\bno-default-lib\s*=\s*["']true["']/u;
+const JSX_DIRECTIVE = /@jsx(?:ImportSource|Runtime|Frag)?(?:\s|$)/iu;
+// @types/react 19.3.3 index.d.ts. Its managed attributes preserve plain function props.
+const REACT_DECLARATION_SHA256 = "1b275182d00cb42b6420064dc5c2f586939d05e3abbe3aad0d3e5f370e1a78aa";
+const verifiedReactDeclarations = new WeakMap<SourceFile, boolean>();
 const FC_TYPE_NAMES: ReadonlySet<string> = new Set([
   "FC",
   "FunctionComponent",
@@ -40,11 +52,17 @@ export default defineRule({
   meta: {
     type: "suggestion",
     fixable: "code",
+    hasSuggestions: true,
     docs: { description: DESCRIPTION, url: docsUrl(NAME) },
-    schema: [],
+    schema: [{
+      type: "object",
+      properties: { fixStyle: { enum: ["property", "private-wrapper"] } },
+      additionalProperties: false,
+    }],
     messages: {
       mutableComponentProp:
         "Mark React component prop `{{name}}` as `readonly` (or wrap the props type in `Readonly<...>`) so props remain immutable.",
+      wrapProps: "Wrap the whole props literal in `Readonly<...>`.",
     },
   },
   createOnce(context) {
@@ -190,7 +208,7 @@ export default defineRule({
     function inspectTypeNode(typeNode: ESTree.TSType, collectRefs: boolean): void {
       if (isReadonlyWrapped(typeNode)) return;
       if (typeNode.type === "TSTypeLiteral") {
-        reportMutableMembers(typeNode.members);
+        reportMutableMembers(typeNode.members, typeNode);
         return;
       }
       if (typeNode.type === "TSParenthesizedType") {
@@ -212,18 +230,25 @@ export default defineRule({
       }
     }
 
-    function reportMutableMembers(members: readonly ESTree.TSSignature[]): void {
+    function reportMutableMembers(members: readonly ESTree.TSSignature[], literal?: ESTree.TSTypeLiteral): void {
+      const source = context.sourceCode;
+      const fixOptions = context.options[0] as { readonly fixStyle?: string } | undefined;
+      const preferWrapper = fixOptions?.fixStyle === "private-wrapper";
+      let wrapper: Suggestion | null | undefined;
       for (const member of members) {
         if (member.type !== "TSPropertySignature" || member.readonly || member.computed || reported.has(member)) {
           continue;
         }
         reported.add(member);
-        const name = member.key.type === "Identifier" ? member.key.name : context.sourceCode.getText(member.key);
+        const name = member.key.type === "Identifier" ? member.key.name : source.getText(member.key);
+        const firstFinding = wrapper === undefined;
+        if (firstFinding) wrapper = literal === undefined ? null : readonlyWrapperSuggestion(literal, context) ?? null;
         context.report({
           node: member,
           messageId: "mutableComponentProp",
           data: { name },
-          fix: (fixer) => fixer.insertTextBefore(member.key, "readonly "),
+          ...(!(preferWrapper && wrapper) && ({ fix: (fixer: Fixer) => fixer.insertTextBefore(member.key, "readonly ") })),
+          ...(!!(firstFinding && wrapper) && ({ suggest: [wrapper] })),
         });
       }
     }
@@ -249,6 +274,173 @@ export default defineRule({
     };
   },
 });
+
+function readonlyWrapperSuggestion(literal: ESTree.TSTypeLiteral, context: Context): Suggestion | undefined {
+  const source = context.sourceCode;
+  if (!canWrapLiteral(literal, source)) return undefined;
+  const tags = privateJsxTags(literal, source);
+  if (tags === undefined) return undefined;
+  const builtin = tsrsServices(context)?.run((file) => {
+    const native = nativeTypes(file);
+    const location = native.node(literal);
+    return location !== undefined && native.ast.isExternalModule(native.source) &&
+      file.program.getCompilerOptions()["noLib"] !== true &&
+      jsxPreservesProps(native, tags) &&
+      resolvesStandardReadonly(native, location);
+  });
+  if (builtin !== true) return undefined;
+  return { messageId: "wrapProps", fix: (fixer) => fixer.replaceText(literal, `Readonly<${source.getText(literal)}>`) };
+}
+
+function canWrapLiteral(literal: ESTree.TSTypeLiteral, source: SourceCode): boolean {
+  const { start, end } = literal.loc;
+  return end.line > start.line &&
+    literal.members.every((member) => {
+      // Readonly<infer T> can recover existing modifiers from the wrapped input.
+      if (member.type !== "TSPropertySignature" || member.readonly || member.computed ||
+        member.loc.start.line <= start.line || member.loc.end.line >= end.line) return false;
+      let type = member.typeAnnotation?.typeAnnotation;
+      while (type?.type === "TSParenthesizedType") type = type.typeAnnotation;
+      return type?.type !== "TSTypeOperator" || type.operator !== "unique";
+    }) &&
+    source.getCommentsInside(literal).length === 0 &&
+    source.getDisableDirectives().directives.length === 0 &&
+    !source.getAllComments().some((comment) =>
+      JSX_DIRECTIVE.test(comment.value) || (comment.type === "Line" && NO_DEFAULT_LIB.test(comment.value)));
+}
+
+function privateJsxTags(literal: ESTree.TSTypeLiteral, source: SourceCode): ESTree.JSXOpeningElement[] | undefined {
+  const annotation = parentOf(literal);
+  if (annotation?.type !== "TSTypeAnnotation") return undefined;
+  // Direct destructuring keeps the complete props type out of the component body.
+  const pattern = parentOf(annotation);
+  if (pattern?.type !== "ObjectPattern" || pattern.properties.some((property) => property.type === "RestElement")) {
+    return undefined;
+  }
+  // A whole-parameter initializer can make TypeScript infer the complete props type.
+  const declaration = parentOf(pattern);
+  if (
+    declaration?.type !== "FunctionDeclaration" || declaration.id === null || declaration.typeParameters != null ||
+    parentOf(declaration)?.type !== "Program"
+  ) {
+    return undefined;
+  }
+  const name = declaration.id.name;
+  const binding = source.getDeclaredVariables(declaration).find((variable) => variable.name === name);
+  if (binding?.defs.length !== 1) return undefined;
+  const tags: ESTree.JSXOpeningElement[] = [];
+  for (const { identifier } of binding.references) {
+    const tag = parentOf(identifier);
+    if (
+      (tag?.type !== "JSXOpeningElement" && tag?.type !== "JSXClosingElement") ||
+      tag.name.type !== "JSXIdentifier" ||
+      tag.name.range[0] !== identifier.range[0]
+    ) return undefined;
+    if (tag.type === "JSXClosingElement") continue;
+    if (exposesContextualProps(tag)) return undefined;
+    tags.push(tag);
+  }
+  return tags.length > 0 ? tags : undefined;
+}
+
+function exposesContextualProps(tag: ESTree.JSXOpeningElement): boolean {
+  if (tag.attributes.some((attribute) => attribute.type === "JSXSpreadAttribute")) return true;
+  // A yield under a JSX attribute can expose its contextual type in a generator signature.
+  for (let caller = parentOf(tag); caller !== null; caller = parentOf(caller)) {
+    if ((caller.type === "FunctionDeclaration" || caller.type === "FunctionExpression") && caller.generator) return true;
+  }
+  return false;
+}
+
+function jsxPreservesProps(native: NativeTypes, tags: readonly ESTree.JSXOpeningElement[]): boolean {
+  const { ast, checker, program, sync } = native;
+  const { jsx, jsxFactory, jsxImportSource, reactNamespace } = program.getCompilerOptions();
+  // Classic and preserved JSX select React.JSX or the global JSX namespace.
+  if (
+    jsxFactory || jsxImportSource || reactNamespace || jsx === sync.JsxEmit.ReactJSX || jsx === sync.JsxEmit.ReactJSXDev
+  ) return false;
+  const globalJsx = checker.resolveName("JSX", sync.SymbolFlags.Namespace);
+  return tags.every((tag) => {
+    const location = native.node(tag);
+    if (location === undefined || (!ast.isJsxOpeningElement(location) && !ast.isJsxSelfClosingElement(location))) return false;
+    const component = checker.getTypeAtLocation(location.tagName);
+    if ((component.flags & (sync.TypeFlags.Any | sync.TypeFlags.Unknown | sync.TypeFlags.Never)) !== 0) return false;
+    // The compiler's JSX lookup skips value-only bindings with this name.
+    const react = checker.resolveName("React", sync.SymbolFlags.Namespace, location);
+    const reactJsx = react === undefined ? undefined : namespaceExport(native, react, "JSX");
+    return [reactJsx, globalJsx].every((namespace) => namespace === undefined || (
+      intrinsicAttributesPreserveProps(native, namespace) && managedAttributesPreserveProps(native, namespace, component)
+    ));
+  });
+}
+
+function intrinsicAttributesPreserveProps(native: NativeTypes, namespace: TsSymbol): boolean {
+  const intrinsic = namespaceExport(native, namespace, "IntrinsicAttributes");
+  if (intrinsic === undefined) return true;
+  const declaration = singleDeclaration(native, intrinsic);
+  if (declaration === undefined || !isVerifiedReactSource(declaration.getSourceFile())) return false;
+
+  // A custom intrinsic member can expose the intersection with the props through polymorphic `this`.
+  // Check the inherited declaration as well so an augmentation of React.Attributes falls back.
+  const bases = native.checker.getDeclaredTypeOfSymbol(intrinsic).getBaseTypes() ?? [];
+  const base = bases[0]?.getSymbol();
+  if (bases.length !== 1 || base?.name !== "Attributes") return false;
+  const attributes = singleDeclaration(native, base);
+  return attributes !== undefined && isVerifiedReactSource(attributes.getSourceFile());
+}
+
+function managedAttributesPreserveProps(native: NativeTypes, namespace: TsSymbol, component: Type): boolean {
+  const manager = namespaceExport(native, namespace, "LibraryManagedAttributes");
+  if (manager === undefined) return true;
+  const { ast, checker } = native;
+  const declaration = singleDeclaration(native, manager);
+  if (
+    declaration === undefined || !ast.isTypeAliasDeclaration(declaration) || declaration.typeParameters?.length !== 2 ||
+    declaration.typeParameters.some((parameter) => parameter.constraint !== undefined || parameter.defaultType !== undefined)
+  ) return false;
+  const input = declaration.typeParameters[1];
+  if (input !== undefined && isParameterReference(native, declaration.type, input.name.text)) return true;
+
+  // These members select React's memo, lazy and default-props branches.
+  return isVerifiedReactSource(declaration.getSourceFile()) &&
+    ["type", "_result", "defaultProps"].every((name) => checker.getPropertyOfType(component, name) === undefined);
+}
+
+function isVerifiedReactSource(source: SourceFile): boolean {
+  const cached = verifiedReactDeclarations.get(source);
+  if (cached !== undefined) return cached;
+  const verified = createHash("sha256").update(source.text, "utf8").digest("hex") === REACT_DECLARATION_SHA256;
+  verifiedReactDeclarations.set(source, verified);
+  return verified;
+}
+
+function resolvesStandardReadonly(native: NativeTypes, location: TsNode): boolean {
+  const symbol = native.checker.resolveName("Readonly", native.sync.SymbolFlags.Type, location, false);
+  if (symbol === undefined || !native.file.isDefaultLibrarySymbol(symbol)) return false;
+  const declaration = singleDeclaration(native, symbol);
+  return declaration !== undefined && native.ast.isTypeAliasDeclaration(declaration) &&
+    declaration.getText(declaration.getSourceFile()).replace(/\s+/gu, "") ===
+      "typeReadonly<T>={readonly[PinkeyofT]:T[P];};";
+}
+
+function isParameterReference(native: NativeTypes, node: TypeNode, name: string): boolean {
+  return native.ast.isTypeReferenceNode(node) && native.ast.isIdentifier(node.typeName) && node.typeName.text === name &&
+    !node.typeArguments?.length;
+}
+
+function namespaceExport(native: NativeTypes, symbol: TsSymbol, name: string): TsSymbol | undefined {
+  return native.checker.getExportsOfModule(resolvedAlias(native, symbol)).find((item) => item.name === name);
+}
+
+function singleDeclaration(native: NativeTypes, symbol: TsSymbol) {
+  const declarations = resolvedAlias(native, symbol).declarations;
+  const [declaration] = declarations;
+  return declaration === undefined || declarations.length !== 1 ? undefined : declarationNode(native, declaration);
+}
+
+function resolvedAlias(native: NativeTypes, symbol: TsSymbol): TsSymbol {
+  return (symbol.flags & native.sync.SymbolFlags.Alias) !== 0 ? native.checker.getAliasedSymbol(symbol) : symbol;
+}
 
 function firstParamType(params: readonly ESTree.ParamPattern[]): ESTree.TSType | undefined {
   const firstParam = params[0];
