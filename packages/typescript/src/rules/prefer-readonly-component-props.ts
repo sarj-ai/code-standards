@@ -368,12 +368,29 @@ function jsxPreservesProps(native: NativeTypes, tags: readonly ESTree.JSXOpening
     // The compiler's JSX lookup skips value-only bindings with this name.
     const react = checker.resolveName("React", sync.SymbolFlags.Namespace, location);
     const reactJsx = react === undefined ? undefined : namespaceExport(native, react, "JSX");
-    return managedAttributesPreserveProps(native, reactJsx, component) && managedAttributesPreserveProps(native, globalJsx, component);
+    return [reactJsx, globalJsx].every((namespace) => namespace === undefined || (
+      intrinsicAttributesPreserveProps(native, namespace) && managedAttributesPreserveProps(native, namespace, component)
+    ));
   });
 }
 
-function managedAttributesPreserveProps(native: NativeTypes, namespace: TsSymbol | undefined, component: Type): boolean {
-  const manager = namespace === undefined ? undefined : namespaceExport(native, namespace, "LibraryManagedAttributes");
+function intrinsicAttributesPreserveProps(native: NativeTypes, namespace: TsSymbol): boolean {
+  const intrinsic = namespaceExport(native, namespace, "IntrinsicAttributes");
+  if (intrinsic === undefined) return true;
+  const declaration = singleDeclaration(native, intrinsic);
+  if (declaration === undefined || !isVerifiedReactSource(declaration.getSourceFile())) return false;
+
+  // A custom intrinsic member can expose the intersection with the props through polymorphic `this`.
+  // Check the inherited declaration as well so an augmentation of React.Attributes falls back.
+  const bases = native.checker.getDeclaredTypeOfSymbol(intrinsic).getBaseTypes() ?? [];
+  const base = bases[0]?.getSymbol();
+  if (bases.length !== 1 || base?.name !== "Attributes") return false;
+  const attributes = singleDeclaration(native, base);
+  return attributes !== undefined && isVerifiedReactSource(attributes.getSourceFile());
+}
+
+function managedAttributesPreserveProps(native: NativeTypes, namespace: TsSymbol, component: Type): boolean {
+  const manager = namespaceExport(native, namespace, "LibraryManagedAttributes");
   if (manager === undefined) return true;
   const { ast, checker } = native;
   const declaration = singleDeclaration(native, manager);
@@ -385,11 +402,11 @@ function managedAttributesPreserveProps(native: NativeTypes, namespace: TsSymbol
   if (input !== undefined && isParameterReference(native, declaration.type, input.name.text)) return true;
 
   // These members select React's memo, lazy and default-props branches.
-  return verifiedReactMapping(declaration.getSourceFile()) &&
+  return isVerifiedReactSource(declaration.getSourceFile()) &&
     ["type", "_result", "defaultProps"].every((name) => checker.getPropertyOfType(component, name) === undefined);
 }
 
-function verifiedReactMapping(source: SourceFile): boolean {
+function isVerifiedReactSource(source: SourceFile): boolean {
   const cached = verifiedReactDeclarations.get(source);
   if (cached !== undefined) return cached;
   const verified = createHash("sha256").update(source.text, "utf8").digest("hex") === REACT_DECLARATION_SHA256;

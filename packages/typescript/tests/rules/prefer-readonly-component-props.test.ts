@@ -60,6 +60,18 @@ function componentWithContextualDefault(annotation: string): string {
   ].join("\n");
 }
 
+function jsxWithPolymorphicIntrinsicAttributes(annotation: string): string {
+  return [
+    "declare global { namespace JSX {",
+    "  interface Element {}",
+    "  interface IntrinsicElements { div: { children?: unknown } }",
+    "  interface IntrinsicAttributes { capture?(props: this): void }",
+    "} }",
+    `function Button({ label }: ${annotation}) { return <div>{label}</div>; }`,
+    'export const view = <Button label="ok" capture={props => { props.label.toUpperCase(); }} />;',
+  ].join("\n");
+}
+
 ruleTester().run("prefer-readonly-component-props", rule, {
   valid: [
     {
@@ -284,6 +296,14 @@ ruleTester().run("prefer-readonly-component-props", rule, {
           output: buttonSource("Readonly<{\n  label: string;\n}>", "declare global { namespace JSX { type LibraryManagedAttributes<C, P> = P; } }\n"),
         }],
       }],
+    },
+    {
+      name: "keeps property modifiers when intrinsic attributes contextually expose the props",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: jsxWithPolymorphicIntrinsicAttributes("{\n  label: string;\n}"),
+      output: jsxWithPolymorphicIntrinsicAttributes("{\n  readonly label: string;\n}"),
+      errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
     },
     {
       name: "preserves conditional inference in a custom React JSX attribute mapping",

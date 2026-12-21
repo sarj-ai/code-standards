@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "fe4339ef945b612c730002e7fdefead53beca8d34e4366b9332304044c4d1d95",
+  "catalogSha256": "7b8e7120bad58a3e4d0fc2a17bd118d1800b720360be4563208b4c1258444020",
   "cliSha256": "16adcf7f888b3340a416371bd3450250463c5c70407b508648ea40c0c214feef",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -10384,7 +10384,7 @@
           "files": [
             {
               "path": "src/panel.tsx",
-              "source": "<div className=\"flex items-center p-2 px-4 sm:p-6 text-sm text-muted-foreground\" />;\n"
+              "source": "<div className=\"flex items-center p-2 px-4 sm:p-6 text-sm text-muted-foreground size-auto w-full\" />;\n"
             }
           ],
           "fixedFiles": [],

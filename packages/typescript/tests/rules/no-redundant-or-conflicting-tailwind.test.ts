@@ -12,6 +12,7 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
   valid: [
     { name: "accepts different responsive variants", code: '<div className="p-4 sm:p-2 md:p-6" />', filename: COMPONENT },
     { name: "accepts orthogonal padding axes", code: '<div className="p-2 px-4 pt-6" />', filename: COMPONENT },
+    { name: "accepts a size utility with a single-axis override", code: '<><div className="size-auto w-full" /><div className="size-4 w-6" /><span className="h-5 size-4" /></>', filename: COMPONENT },
     { name: "accepts font-size alongside text-color and text-align", code: '<p className="text-sm text-muted-foreground text-center" />', filename: COMPONENT },
     { name: "accepts conditional overrides in cn", code: '<div className={cn("p-2", compact && "p-1")} />', filename: COMPONENT },
     { name: "accepts mutually exclusive ternary branches", code: '<div className={active ? "hidden" : "flex"} />', filename: COMPONENT },
@@ -88,12 +89,12 @@ ruleTester({ lang: "tsx" }).run("no-redundant-or-conflicting-tailwind", rule, {
       ],
     },
     {
-      name: "flags size shorthand conflicting with width, height, or another size",
-      code: '<><div className="size-4 w-6" /><span className="h-5 size-4" /><i className="size-4 size-6" /></>',
+      name: "flags conflicting size shorthands and competing width or height overrides",
+      code: '<><div className="size-4 w-6 w-8" /><span className="size-4 h-5 h-6" /><i className="size-4 size-6" /></>',
       filename: COMPONENT,
       errors: [
-        { messageId: "conflictingClasses", data: { first: "size-4", second: "w-6" } },
-        { messageId: "conflictingClasses", data: { first: "h-5", second: "size-4" } },
+        { messageId: "conflictingClasses", data: { first: "w-6", second: "w-8" } },
+        { messageId: "conflictingClasses", data: { first: "h-5", second: "h-6" } },
         { messageId: "conflictingClasses", data: { first: "size-4", second: "size-6" } },
       ],
     },
