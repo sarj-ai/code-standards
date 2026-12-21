@@ -44,6 +44,8 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-match-none-check", "consumed-lookup-binding"): Severity.WARNING,
     ("prefer-match-value-dispatch", "finite-format-partition"): Severity.WARNING,
     ("prefer-nominal-id-types", "established-string-domain"): Severity.WARNING,
+    ("pytest-test-size-budget", "branching-on-a-parameter"): Severity.WARNING,
+    ("pytest-test-size-budget", "suppressed-assertion"): Severity.WARNING,
     ("prefer-nominal-id-types", "consensus-field-type"): Severity.WARNING,
     ("prefer-match-type-dispatch", "reuse-or-construct-normalization"): Severity.WARNING,
     ("prefer-match-type-dispatch", "single-optional-update-match"): Severity.WARNING,

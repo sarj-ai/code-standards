@@ -4300,8 +4300,8 @@
       "family": "python",
       "ruleId": "pytest-test-size-budget",
       "state": "pending",
-      "evidence": "Executable cases cover the own-scope statement budget, branching through if, match and try/except, verifying loops, and accepted try/finally, with blocks, comprehensions, ternaries, nested helpers, conftest and generated files. A bounded isolated corpus distribution set the budget near the 90th percentile; integration tests legitimately exceed it, so precision is not established.",
-      "outcome": "Stage SARJ587 at WARNING without autofix: split long or branching collected tests and parametrize per-case logic. Promotion requires a separate change and an integration-test exemption decision."
+      "evidence": "Executable cases cover the original advisory statement and control-flow budget, plus ceilings of 300 explicit pytest cases per function and 754 per module, including Cartesian multiplication, keyword and tuple values, aliases, dynamic dimensions, proven pytest collection and aggregate boundary cases. Five interleaved native comparisons on 1,363 private test modules preserved 1,058 advisory findings and found one oversized matrix (1,056 cases in a 1,498-case module), with median times 5.15 and 5.42 seconds. A reviewed reduction removed 744 cases with identical executed line and branch sets in three complete interleaved suite pairs. Every removed case had equivalent normalized input and oracle evaluation. The 754-case module ceiling protects the observed reduced count across functions. The earlier body-size distribution still needs precision and integration-test exemption review.",
+      "outcome": "Enforce the explicit function and module case budgets as ERROR without autofix. Existing statement and control-flow findings remain WARNING. Review redundant combinations and preserve distinct behavior with coverage evidence; dynamic collections abstain."
     },
     {
       "task": "rule-audit/python/no-failure-conflated-with-absence",
