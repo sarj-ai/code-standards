@@ -84,6 +84,87 @@ def test_error_without_autofix_is_enabled_by_default() -> None:
             7,
             "SubPort.fetch",
         ),
+        (
+            (
+                "from abc import ABC\n\n"
+                "class Base:\n    pass\n\n"
+                "class Namespace:\n"
+                "    class Base[T](ABC):\n        pass\n\n"
+                "    class Intermediate(Base[bytes]):\n        pass\n\n"
+                "    class Port(Intermediate):\n"
+                "        def read(self) -> bytes:\n"
+                "            raise NotImplementedError\n"
+            ),
+            14,
+            "Port.read",
+        ),
+        (
+            (
+                "from abc import ABC\n\n"
+                "class Base(ABC):\n    pass\n\n"
+                "class Outer:\n"
+                "    class Base:\n        pass\n\n"
+                "    class Inner:\n"
+                "        class Port(Base):\n"
+                "            def read(self) -> bytes:\n"
+                "                raise NotImplementedError\n"
+            ),
+            12,
+            "Port.read",
+        ),
+        (
+            (
+                "from abc import ABC\n\n"
+                "class Base(ABC):\n    pass\n\n"
+                "class Port(Base):\n"
+                "    def read(self) -> bytes:\n"
+                "        raise NotImplementedError\n\n"
+                "class Base:\n    pass\n"
+            ),
+            7,
+            "Port.read",
+        ),
+        (
+            (
+                "from abc import ABC\n\n"
+                "if __name__ == '__main__':\n"
+                "    class Base(ABC):\n        pass\n"
+                "else:\n"
+                "    class Base(ABC):\n        pass\n\n"
+                "class Port(Base):\n"
+                "    def read(self) -> bytes:\n"
+                "        raise NotImplementedError\n"
+            ),
+            11,
+            "Port.read",
+        ),
+        (
+            (
+                "from abc import ABC\n\n"
+                "class Base(ABC):\n    pass\n\n"
+                "if __name__ == '__main__':\n"
+                "    class Base(ABC):\n        pass\n\n"
+                "class Port(Base):\n"
+                "    def read(self) -> bytes:\n"
+                "        raise NotImplementedError\n"
+            ),
+            11,
+            "Port.read",
+        ),
+        (
+            (
+                "from abc import ABC\n\n"
+                "class Base(ABC):\n    pass\n\n"
+                "if __name__ == '__main__':\n"
+                "    class Base:\n        pass\n"
+                "else:\n"
+                "    class Port(Base):\n"
+                "        def read(self) -> bytes:\n"
+                "            raise NotImplementedError\n"
+            ),
+            11,
+            "Port.read",
+        ),
     ],
     ids=[
         "abc-bare-raise",
@@ -96,6 +177,12 @@ def test_error_without_autofix_is_enabled_by_default() -> None:
         "shadowed-module-abstractmethod",
         "qualified-builtins-not-implemented-error",
         "same-file-abc-subclass",
+        "generic-abc-sibling-and-transitive-subclass",
+        "module-abc-visible-through-nested-class",
+        "plain-class-after-abc-subclass",
+        "both-if-arms-bind-abc",
+        "conditional-abc-replaces-abc",
+        "plain-class-in-incompatible-if-arm",
     ],
 )
 def test_reports_raising_abc_stub_without_abstractmethod(
@@ -107,6 +194,73 @@ def test_reports_raising_abc_stub_without_abstractmethod(
     [finding] = _analyze(tmp_path, "app/ports/port.py", source)
     assert (finding.line, finding.code, finding.severity) == (expected_line, "SARJ759", Severity.ERROR)
     assert expected_symbol in finding.message
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "from abc import ABC\n\n"
+            "class Namespace:\n"
+            "    class Base(ABC):\n        pass\n\n"
+            "class Base:\n    pass\n\n"
+            "class Adapter(Base):\n"
+            "    def read(self) -> bytes:\n"
+            "        raise NotImplementedError('optional operation')\n",
+            id="nested-abc-in-another-namespace",
+        ),
+        pytest.param(
+            "from abc import ABC\n\n"
+            "class Base(ABC):\n    pass\n\n"
+            "class Namespace:\n"
+            "    class Base:\n        pass\n\n"
+            "    class Adapter(Base):\n"
+            "        def read(self) -> bytes:\n"
+            "            raise NotImplementedError\n",
+            id="plain-class-in-immediate-suite",
+        ),
+        pytest.param(
+            "from abc import ABC\n\n"
+            "class Base:\n    pass\n\n"
+            "class Adapter(Base):\n"
+            "    def read(self) -> bytes:\n"
+            "        raise NotImplementedError\n\n"
+            "class Base(ABC):\n    pass\n",
+            id="abc-after-plain-subclass",
+        ),
+        pytest.param(
+            "from abc import ABC\n\n"
+            "class Base(ABC):\n    pass\n\n"
+            "Base = object\n\n"
+            "class Adapter(Base):\n"
+            "    def read(self) -> bytes:\n"
+            "        raise NotImplementedError\n",
+            id="rebound-abc",
+        ),
+        pytest.param(
+            "from abc import ABC\n\n"
+            "class Base:\n    pass\n\n"
+            "if __name__ == '__main__':\n"
+            "    class Base(ABC):\n        pass\n"
+            "else:\n"
+            "    class Adapter(Base):\n"
+            "        def read(self) -> bytes:\n"
+            "            raise NotImplementedError\n",
+            id="abc-in-incompatible-if-arm",
+        ),
+        pytest.param(
+            "from abc import ABC\n\n"
+            "class Base:\n    pass\n\n"
+            "class Base(ABC):\n"
+            "    class Adapter(Base):\n"
+            "        def read(self) -> bytes:\n"
+            "            raise NotImplementedError\n",
+            id="unfinished-enclosing-abc",
+        ),
+    ],
+)
+def test_allows_stub_when_same_file_abc_name_shadowed(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, "app/ports/port.py", source) == []
 
 
 @pytest.mark.parametrize(
@@ -127,6 +281,22 @@ def test_reports_raising_abc_stub_without_abstractmethod(
         (
             "app/ports/port.py",
             "from abc import ABC\n\nclass Port(ABC):\n    def fetch(self) -> str:\n        return 'default'\n",
+        ),
+        (
+            "app/ports/port.py",
+            (
+                "from abc import ABC, abstractmethod\n"
+                "from typing import override\n\n"
+                "class Port(ABC):\n"
+                "    @abstractmethod\n"
+                "    def read(self, *, remote: bool) -> str: ...\n\n"
+                "class CachePort(Port):\n"
+                "    @override\n"
+                "    def read(self, *, remote: bool) -> str:\n"
+                "        if remote:\n"
+                "            raise NotImplementedError('remote mode')\n"
+                "        return 'cached'\n"
+            ),
         ),
         (
             "app/ports/port.py",
@@ -194,6 +364,7 @@ def test_reports_raising_abc_stub_without_abstractmethod(
         "decorated-with-overload",
         "dunder-method",
         "concrete-default-method",
+        "concrete-override-with-unsupported-path",
         "non-abc-base-class",
         "shadowed-not-implemented-error",
         "classmethod-aliased-abstractmethod",
