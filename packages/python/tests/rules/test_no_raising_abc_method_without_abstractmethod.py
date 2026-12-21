@@ -40,6 +40,11 @@ def test_error_without_autofix_is_enabled_by_default() -> None:
             "Port.fetch",
         ),
         (
+            "from abc import ABC\n\nclass Port(ABC):\n    def fetch(self) -> str:\n        raise NotImplementedError('subclass') from None\n",
+            4,
+            "Port.fetch",
+        ),
+        (
             "from abc import ABC\n\nclass Port(ABC):\n    async def fetch(self) -> str:\n        '''Doc.'''\n        raise NotImplementedError('subclass')\n",
             4,
             "Port.fetch",
@@ -82,6 +87,7 @@ def test_error_without_autofix_is_enabled_by_default() -> None:
     ],
     ids=[
         "abc-bare-raise",
+        "abc-raise-from-none",
         "abc-docstring-and-call-raise",
         "abcmeta-property-raise",
         "aliased-abc-base",
@@ -168,7 +174,7 @@ def test_reports_raising_abc_stub_without_abstractmethod(
         ),
         (
             "app/ports/port.py",
-            "from abc import ABC\n\nclass Port(ABC):\n    def fetch(self) -> str:\n        raise NotImplementedError('unsupported') from None\n",
+            "from abc import ABC\n\nclass Port(ABC):\n    def fetch(self, cause: Exception) -> str:\n        raise NotImplementedError from cause\n",
         ),
         (
             "app/ports/port.py",
@@ -199,7 +205,7 @@ def test_reports_raising_abc_stub_without_abstractmethod(
         "protocol-and-abc-dual-base-delegated-to-protocol-rule",
         "decorated-with-final",
         "typing-extensions-overload",
-        "raise-with-explicit-cause",
+        "raise-with-explicit-exception-cause",
         "nested-non-abc-class-inside-abc",
         "test-support-path-excluded",
         "test-file-excluded",
