@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 
 
@@ -158,3 +159,66 @@ def test_preserves_the_generic_branch_warning_when_suppression_is_not_proven(
 )
 def test_allows_other_oracles_and_non_test_handlers(source: str) -> None:
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        (20, 15, None),
+        (7, 43, 301),
+        (301, 1, 301),
+        (301, 0, None),
+    ],
+)
+def test_explicit_case_budget_counts_cartesian_cases(first: int, second: int, expected: int | None) -> None:
+    source = (
+        "import pytest as pt\n"
+        f"@pt.mark.parametrize('x', {list(range(first))!r})\n"
+        f"@pt.mark.parametrize(argnames='y', argvalues={tuple(range(second))!r})\n"
+        "def test_matrix(x, y):\n    assert verify(x, y)\n"
+    )
+    findings = PytestTestSizeBudget().check(Path("tests/test_case.py"), source)
+    assert [(finding.severity, finding.message.split(";")[0]) for finding in findings] == (
+        [(Severity.ERROR, f"`test_matrix` has {expected} explicit parameter cases")] if expected is not None else []
+    )
+
+
+@pytest.mark.parametrize("values", ["unknown_rows", "[*unknown_rows]", "[1, *unknown_rows]"])
+def test_explicit_case_budget_abstains_on_dynamic_dimensions(values: str) -> None:
+    source = (
+        "import pytest\n"
+        f"@pytest.mark.parametrize('x', {list(range(301))!r})\n"
+        f"@pytest.mark.parametrize('y', {values})\n"
+        "def test_matrix(x, y):\n    assert verify(x, y)\n"
+    )
+    assert _check(source) == []
+
+
+def test_explicit_case_budget_requires_framework_provenance() -> None:
+    source = (
+        "from other_library import mark\n"
+        f"@mark.parametrize('x', {list(range(301))!r})\n"
+        "def test_matrix(x):\n    assert verify(x)\n"
+    )
+    assert _check(source) == []
+
+
+def test_non_parameter_mark_does_not_hide_large_case_count() -> None:
+    source = (
+        "import pytest\n"
+        "@pytest.mark.custom('meta', [])\n"
+        f"@pytest.mark.parametrize('x', {list(range(301))!r})\n"
+        "def test_matrix(x):\n    assert verify(x)\n"
+    )
+    assert _check(source) == [(4, "`test_matrix` has 301 explicit parameter cases")]
+
+
+@pytest.mark.parametrize(("last_count", "expected_total"), [(252, None), (253, 755)])
+def test_module_budget_counts_cases_across_separate_functions(last_count: int, expected_total: int | None) -> None:
+    source = "import pytest\n" + "".join(
+        f"@pytest.mark.parametrize('x', {list(range(count))!r})\ndef test_matrix_{index}(x):\n    assert verify(x)\n"
+        for index, count in enumerate((250, 252, last_count))
+    )
+    assert _check(source) == (
+        [(1, f"This test module has {expected_total} explicit pytest cases")] if expected_total is not None else []
+    )

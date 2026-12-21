@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "1548e7134bf88e9692f35910be4d1c9ac7c27be204793ae298ce2304836382de",
+  "catalogSha256": "bde69a20c63f97c8bbb263f004eb04ce80edfebe85e1147bdc5ef4963729c881",
   "cliSha256": "604f3eb169ff72327a614b5d2724d9ea3cd773a0bd051172b3b6bac2354da5d0",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -37655,6 +37655,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Split or parametrize instead of branching"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_matrix.py",
+              "source": "import pytest\n\n\n@pytest.mark.parametrize(\n    \"x\", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]\n)\n@pytest.mark.parametrize(\"y\", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])\ndef test_matrix(x, y):\n    assert verify(x, y)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_matrix.py",
+          "id": "case-matrix-over-budget",
+          "outcome": "reject",
+          "scenarioId": "parameter-case-budget",
+          "title": "Two literal dimensions multiply into 320 cases"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_matrix.py",
+              "source": "import pytest\n\n\n@pytest.mark.parametrize(\n    \"x\", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]\n)\n@pytest.mark.parametrize(\"y\", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])\ndef test_matrix(x, y):\n    assert verify(x, y)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_matrix.py",
+          "id": "case-matrix-within-budget",
+          "outcome": "accept",
+          "scenarioId": "parameter-case-budget",
+          "title": "A bounded table keeps the distinct case dimensions"
         },
         {
           "expectedCount": 0,

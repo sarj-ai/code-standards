@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from math import prod
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -18,15 +19,20 @@ from sarj_python_lint.rules._docstrings import without_docstring as _without_doc
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import collected_tests, collected_unit_tests
 from sarj_python_lint.rules._test_assertions import names_verification
+from sarj_python_lint.rules._test_composition import call_arguments
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
+    from pydantic import NonNegativeInt
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _MAX_STATEMENTS = 15
+_MAX_EXPLICIT_CASES = 300
+_MAX_EXPLICIT_MODULE_CASES = 754
 _ASSERTION_ERROR = "builtins.AssertionError"
 
 
@@ -35,20 +41,25 @@ class PytestTestSizeBudget(Rule):
     id = "pytest-test-size-budget"
     code = "SARJ587"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
-        summary=f"Keep collected pytest tests within {_MAX_STATEMENTS} statements, without branches or verifying loops.",
+        default_level=Severity.ERROR,
+        summary=(
+            f"Keep collected pytest tests within {_MAX_STATEMENTS} statements, {_MAX_EXPLICIT_CASES} explicit cases per "
+            f"test and {_MAX_EXPLICIT_MODULE_CASES} per module, without branches or verifying loops."
+        ),
         rationale=(
             "A test should read as one arrangement, one action and its observed outcome. Branches and loops make the "
             "test choose which statements run, so a case can silently assert nothing, and a long body usually checks "
             "several behaviors at once, so a failure no longer names the broken one (xUnit Test Patterns: Conditional "
             "Test Logic and Eager Test; Google's Software Engineering at Google: Don't Put Logic in Tests). "
-            "Returning from an AssertionError handler or suppressing AssertionError can turn a failed test into a pass."
+            "Returning from an AssertionError handler or suppressing AssertionError can turn a failed test into a pass. "
+            "Large Cartesian parameter products multiply setup and reporting costs, often repeating equivalent inputs."
         ),
         remediation=(
             "Split each branch or behavior into its own test, or use pytest.mark.parametrize for a table of inputs. "
             "Let failed outcome assertions propagate to pytest. When raising is the intended outcome, use "
             "pytest.raises around the operation expected to raise. Collect values with a comprehension and move "
-            "repeated arrangement or polling into a fixture, factory or tested helper."
+            "repeated arrangement or polling into a fixture, factory or tested helper. "
+            "For a large case matrix, retain distinct inputs and boundary combinations. Verify behavior and coverage before removing equivalent cases."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
@@ -63,7 +74,8 @@ class PytestTestSizeBudget(Rule):
                 "contextlib.suppress block. AssertionError and suppress must resolve to their standard library definitions."
             ),
             "Other with blocks, try/finally cleanup, comprehensions and conditional expressions are allowed.",
-            "The budget is a review threshold, not a correctness boundary; integration and scenario tests may legitimately exceed it.",
+            "Statement and control-flow findings remain advisory. Exceeding the explicit function or module case budget is an error.",
+            "The case budgets multiply direct list or tuple argvalues of semantically resolved pytest.mark.parametrize decorators on default-collected unit tests. The module budget sums known counts, including one case for each unparameterized test. Dynamic tables and starred rows abstain individually; runtime fixture expansion is not estimated.",
         ),
         examples={
             "branching-on-a-parameter": RuleExample(
@@ -121,6 +133,50 @@ class PytestTestSizeBudget(Rule):
                 public=True,
                 scenario="assertion-failure",
             ),
+            "case-matrix-over-budget": RuleExample(
+                scenario="parameter-case-budget",
+                title="Two literal dimensions multiply into 320 cases",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/test_matrix.py": "import pytest\n"
+                    f"@pytest.mark.parametrize('x', {list(range(20))!r})\n"
+                    f"@pytest.mark.parametrize('y', {list(range(16))!r})\n"
+                    "def test_matrix(x, y):\n    assert verify(x, y)\n"
+                },
+                focus_path="tests/test_matrix.py",
+                expected_count=1,
+                public=True,
+            ),
+            "case-matrix-within-budget": RuleExample(
+                scenario="parameter-case-budget",
+                title="A bounded table keeps the distinct case dimensions",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/test_matrix.py": "import pytest\n"
+                    f"@pytest.mark.parametrize('x', {list(range(20))!r})\n"
+                    f"@pytest.mark.parametrize('y', {list(range(15))!r})\n"
+                    "def test_matrix(x, y):\n    assert verify(x, y)\n"
+                },
+                focus_path="tests/test_matrix.py",
+                expected_count=0,
+                public=True,
+            ),
+            "module-case-budget-exceeded": RuleExample(
+                scenario="module-case-budget",
+                title="Splitting a matrix between functions still exceeds the module budget",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/test_matrix.py": "import pytest\n"
+                    + "".join(
+                        f"@pytest.mark.parametrize('x', {list(range(count))!r})\n"
+                        f"def test_matrix_{index}(x):\n    assert verify(x)\n"
+                        for index, count in enumerate((250, 252, 253))
+                    )
+                },
+                focus_path="tests/test_matrix.py",
+                expected_count=1,
+                public=False,
+            ),
             "over-budget": RuleExample(
                 title="Split a test that checks several behaviors",
                 outcome=ExampleOutcome.MATCH,
@@ -146,7 +202,9 @@ class PytestTestSizeBudget(Rule):
             return []
         swallowed = _assertion_suppressors(tree, context)
         diagnostics: list[Diagnostic] = []
-        for test in collected_tests(tree.body):
+        tests = tuple(collected_tests(tree.body))
+        diagnostics = self._case_budget_diagnostics(context, tree, tests)
+        for test in tests:
             statements = list(_own_statements(_without_docstring(test.body)))
             if len(statements) > _MAX_STATEMENTS:
                 diagnostics.append(
@@ -179,6 +237,60 @@ class PytestTestSizeBudget(Rule):
                 )
         return diagnostics
 
+    def _case_budget_diagnostics(
+        self,
+        context: PythonFileContext,
+        tree: ast.Module,
+        tests: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
+    ) -> list[Diagnostic]:
+        possible = (
+            {test: _possible_explicit_case_count(test) for test in tests}
+            if "parametrize" in context.symbol_source
+            else dict.fromkeys(tests, 1)
+        )
+        candidates = {test for test, count in possible.items() if count > _MAX_EXPLICIT_CASES}
+        check_module = sum(possible.values()) > _MAX_EXPLICIT_MODULE_CASES
+        if not candidates and not check_module:
+            return []
+        diagnostics: list[Diagnostic] = []
+        module_cases = 0
+        for test in collected_unit_tests(tree, context.imports):
+            if not check_module and test not in candidates:
+                continue
+            cases = _explicit_case_count(test, context)
+            if cases is None:
+                continue
+            module_cases += cases
+            if cases > _MAX_EXPLICIT_CASES:
+                diagnostics.append(
+                    Diagnostic(
+                        path=context.path,
+                        line=test.lineno,
+                        col=test.col_offset + 1,
+                        code=self.code,
+                        severity=Severity.ERROR,
+                        message=(
+                            f"`{test.name}` has {cases} explicit parameter cases; collected tests allow at most "
+                            f"{_MAX_EXPLICIT_CASES}. Review equivalent inputs and redundant combinations."
+                        ),
+                    )
+                )
+        if check_module and module_cases > _MAX_EXPLICIT_MODULE_CASES:
+            diagnostics.append(
+                Diagnostic(
+                    path=context.path,
+                    line=1,
+                    col=1,
+                    code=self.code,
+                    severity=Severity.ERROR,
+                    message=(
+                        f"This test module has {module_cases} explicit pytest cases; modules allow at most "
+                        f"{_MAX_EXPLICIT_MODULE_CASES}. Review redundant cases across functions."
+                    ),
+                )
+            )
+        return diagnostics
+
     def _diagnostic(self, context: PythonFileContext, node: ast.stmt, message: str) -> Diagnostic:
         return Diagnostic(
             path=context.path,
@@ -188,6 +300,38 @@ class PytestTestSizeBudget(Rule):
             severity=Severity.WARNING,
             message=message,
         )
+
+
+def _literal_argvalues(decorator: ast.Call) -> ast.List | ast.Tuple | None:
+    arguments = call_arguments(decorator, ("argnames", "argvalues", "indirect", "ids", "scope"))
+    values = arguments.get("argvalues") if arguments is not None else None
+    return values if isinstance(values, (ast.List, ast.Tuple)) else None
+
+
+def _possible_explicit_case_count(test: ast.FunctionDef | ast.AsyncFunctionDef) -> NonNegativeInt:
+    cases = 1
+    for decorator in test.decorator_list:
+        if not isinstance(decorator, ast.Call) or (values := _literal_argvalues(decorator)) is None:
+            continue
+        cases *= max(1, len(values.elts))
+    return cases
+
+
+def _explicit_case_count(
+    test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> NonNegativeInt | None:
+    dimensions: list[int] = []
+    for decorator in test.decorator_list:
+        if (
+            not isinstance(decorator, ast.Call)
+            or context.imports.resolved_qualified_name(decorator.func) != "pytest.mark.parametrize"
+        ):
+            continue
+        values = _literal_argvalues(decorator)
+        if values is None or any(isinstance(row, ast.Starred) for row in values.elts):
+            return None
+        dimensions.append(len(values.elts))
+    return prod(dimensions)
 
 
 def _assertion_suppressors(

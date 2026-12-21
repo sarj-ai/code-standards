@@ -1486,7 +1486,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.pytest_test_size_budget",
         class_name="PytestTestSizeBudget",
         code="SARJ587",
-        description="Keep collected pytest tests within 15 statements, without branches or verifying loops.",
+        description="Keep collected pytest tests within 15 statements, 300 explicit cases per test and 754 per module, without branches or verifying loops.",
         aliases=(),
         enabled_by_default=True,
     ),
