@@ -45,12 +45,16 @@ interface ChainCall {
 
 interface FieldPolicy {
   readonly requireInt: boolean;
-  readonly minimum: number;
+  readonly minimum: number | undefined;
   readonly maximum: number | undefined;
-  readonly messageId: "constrainInteger" | "constrainPort" | "constrainPercentage" | "constrainNonNegative";
+  readonly messageId: "constrainInteger" | "constrainPort" | "constrainPercentage" | "constrainNonNegative" | "constrainSignedInteger";
 }
 
-function resolveFieldPolicy(field: string): FieldPolicy | null {
+interface RuleOptions {
+  readonly signedDurationFields?: readonly string[];
+}
+
+function resolveFieldPolicy(field: string, signedDurationFields: readonly string[]): FieldPolicy | null {
   if (SIGNED_ROLE.test(field)) return null;
   if (PORT_FIELD.test(field) && !EXEMPT_PORT_FIELD.test(field)) {
     return { requireInt: true, minimum: 0, maximum: MAX_PORT, messageId: "constrainPort" };
@@ -69,6 +73,9 @@ function resolveFieldPolicy(field: string): FieldPolicy | null {
     return { requireInt: false, minimum: 0, maximum: MAX_PERCENTAGE, messageId: "constrainPercentage" };
   }
   if (DURATION_FIELD.test(field)) {
+    if (signedDurationFields.includes(field)) {
+      return { requireInt: true, minimum: undefined, maximum: undefined, messageId: "constrainSignedInteger" };
+    }
     return { requireInt: false, minimum: 0, maximum: undefined, messageId: "constrainNonNegative" };
   }
   return null;
@@ -77,7 +84,7 @@ function resolveFieldPolicy(field: string): FieldPolicy | null {
 function chainContract(name: string, calls: readonly ChainCall[], policy: FieldPolicy): boolean | null {
   if (!NUMBER_FACTORIES.has(name)) return null;
   const integer = INTEGER_FACTORIES.has(name) || calls.some(({ method }) => method === "int");
-  let lowerOk = name === "uint32" && policy.minimum === 0;
+  let lowerOk = policy.minimum === undefined || (name === "uint32" && policy.minimum === 0);
   let upperOk = policy.maximum === undefined;
   for (const entry of calls) {
     const status = applyChainCall(entry, policy, integer);
@@ -100,12 +107,13 @@ function applyChainCall(
     default: break;
   }
   if (LOWER_BOUNDS.has(method)) {
+    if (policy.minimum === undefined) return { lowerOk: false, upperOk: false };
     const bound = lowerBound(call, policy.minimum, method === "gt" && integer);
     return bound === null ? null : { lowerOk: bound, upperOk: false };
   }
   if (UPPER_BOUNDS.has(method)) {
     if (policy.maximum === undefined) return { lowerOk: false, upperOk: false };
-    const bound = upperBound(call, policy.maximum, method === "lt");
+    const bound = upperBound(call, policy.maximum, method === "lt" && integer);
     return bound === null ? null : { lowerOk: false, upperOk: bound };
   }
   return PRESERVING.has(method) ? { lowerOk: false, upperOk: false } : null;
@@ -125,11 +133,11 @@ function lowerBound(call: ESTree.CallExpression, minimum: number, exclusiveInteg
   return bound === null || bound >= minimum - (exclusiveInteger ? 1 : 0);
 }
 
-function upperBound(call: ESTree.CallExpression, maximum: number, exclusive: boolean): boolean | null {
+function upperBound(call: ESTree.CallExpression, maximum: number, exclusiveInteger: boolean): boolean | null {
   const argument = call.arguments[0];
   if (argument === undefined || argument.type === "SpreadElement") return null;
   const bound = numericLiteral(argument);
-  return bound === null || bound <= maximum + (exclusive ? 1 : 0);
+  return bound === null || bound <= maximum + (exclusiveInteger ? 1 : 0);
 }
 
 function numericLiteral(node: Node): number | null {
@@ -149,16 +157,30 @@ export default defineRule({
       description: "Declare a numeric domain on Zod object fields.",
       url: docsUrl(NAME),
     },
-    schema: [],
+    schema: [{
+      type: "object",
+      properties: {
+        signedDurationFields: {
+          description: "Exact duration field names whose wire contracts allow signed integers.",
+          type: "array",
+          items: { type: "string", minLength: 1 },
+          uniqueItems: true,
+        },
+      },
+      additionalProperties: false,
+    }],
     messages: {
       constrainInteger: "Declare `{{field}}` as an integer with a lower bound of {{minimum}} or greater, or reuse its named domain schema.",
       constrainPort: "Declare port field `{{field}}` as an integer bounded between 0 and 65535, or reuse a named port schema.",
       constrainPercentage: "Declare percentage field `{{field}}` with bounds between 0 and 100, or reuse a named percentage schema.",
       constrainNonNegative: "Declare duration/timeout field `{{field}}` as non-negative (`.nonnegative()` or `.min(0)`), or reuse a named duration schema.",
+      constrainSignedInteger: "Declare wire duration field `{{field}}` as an integer (`z.int()` or `.int()`), or reuse its named duration schema.",
       numericDomain: "Declare the valid numeric domain for `{{field}}` on its Zod schema, or reuse a named domain schema.",
     },
   },
   createOnce(context) {
+    let signedDurationFields: readonly string[] = [];
+
     function constrained(value: Node, policy: FieldPolicy | null): boolean | null {
       const calls: ChainCall[] = [];
       let current = unwrapZodFieldWrappers(value, context.sourceCode);
@@ -178,6 +200,8 @@ export default defineRule({
     return {
       before() {
         if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
+        const options = context.options[0] as RuleOptions | undefined;
+        signedDurationFields = options?.signedDurationFields ?? [];
         return undefined;
       },
       CallExpression(node: ESTree.CallExpression): void {
@@ -187,7 +211,7 @@ export default defineRule({
           if (property.type !== "Property" || property.computed || property.kind !== "init" || property.method) continue;
           const field = getPropertyName(property);
           if (field === null) continue;
-          const policy = resolveFieldPolicy(field);
+          const policy = resolveFieldPolicy(field, signedDurationFields);
           if (constrained(property.value, policy) !== false) continue;
           if (policy === null) {
             context.report({ node: property, messageId: "numericDomain", data: { field } });
@@ -195,7 +219,7 @@ export default defineRule({
             context.report({
               node: property,
               messageId: policy.messageId,
-              data: { field, minimum: String(policy.minimum) },
+              data: policy.minimum === undefined ? { field } : { field, minimum: String(policy.minimum) },
             });
           }
         }

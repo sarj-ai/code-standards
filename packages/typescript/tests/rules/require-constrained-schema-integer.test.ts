@@ -7,10 +7,14 @@ const TESTER = ruleTester();
 const UNCONSTRAINED_LIMIT_EXAMPLE = "import { z } from 'zod'; const OptionsSchema = z.object({ limit: z.number() });";
 const CONSTRAINED_FIELDS_EXAMPLE =
   "import { z } from 'zod'; const OptionsSchema = z.object({ limit: z.number().int().positive(), version: z.int().nonnegative() });";
+const SIGNED_WIRE_TIMEOUT_EXAMPLE =
+  "import { z } from 'zod'; const Settings = z.object({ eotTimeoutMs: z.number().int().nullish() });";
 
 TESTER.run("require-constrained-schema-integer", rule, {
   valid: [
     CONSTRAINED_FIELDS_EXAMPLE,
+    { name: "a configured wire timeout can be signed", code: SIGNED_WIRE_TIMEOUT_EXAMPLE, options: [{ signedDurationFields: ["eotTimeoutMs"] }] },
+    { name: "exclusive upper bounds for fractional and integer percentages", code: "import { z } from 'zod'; const S = z.object({ percent: z.number().min(0).lt(100), completionPercentage: z.int().nonnegative().lt(101) });" },
     { name: "unrelated numeric domain", code: "import { z } from 'zod'; const S = z.object({ temperature: z.number() });" },
     { name: "signed count and trend percentage", code: "import { z } from 'zod'; const S = z.object({ deltaCount: z.number(), change_count: z.number(), growthPercentage: z.number(), successRateTrendPercentage: z.number() });" },
     { name: "Zod 4 numeric domain", code: "import { z } from 'zod/v4'; const S = z.strictObject({ rowCount: z.int().nonnegative(), threshold: z.coerce.number().min(0).max(1) });" },
@@ -33,6 +37,14 @@ TESTER.run("require-constrained-schema-integer", rule, {
   ],
   invalid: [
     { code: UNCONSTRAINED_LIMIT_EXAMPLE, errors: [{ messageId: "constrainInteger" }] },
+    { name: "an unconfigured timeout still needs a lower bound", code: SIGNED_WIRE_TIMEOUT_EXAMPLE, errors: [{ messageId: "constrainNonNegative" }] },
+    {
+      name: "wire durations need integer validation and other fields keep their bounds",
+      code: "import { z } from 'zod'; const Settings = z.object({ eotTimeoutMs: z.number().nullish(), requestTimeoutMs: z.int().nullish(), limit: z.int() });",
+      options: [{ signedDurationFields: ["eotTimeoutMs", "limit"] }],
+      errors: [{ messageId: "constrainSignedInteger" }, { messageId: "constrainNonNegative" }, { messageId: "constrainInteger" }],
+    },
+    { name: "exclusive upper bounds above 100 still allow fractional percentages above 100", code: "import { z } from 'zod'; const S = z.object({ completionPercentage: z.number().min(0).lt(100.5), percent: z.number().min(0).lt(101) });", errors: [{ messageId: "constrainPercentage" }, { messageId: "constrainPercentage" }] },
     { name: "wrapped count and page size", code: "import z from 'zod'; const S = z.object({ rowCount: z.number().optional(), page_size: z.number().default(20) });", errors: [{ messageId: "constrainInteger" }, { messageId: "constrainInteger" }] },
     { name: "coerced measurement has no domain", code: "import { z } from 'zod/v3'; const S = z.object({ threshold: z.coerce.number().nullish() });", errors: [{ messageId: "numericDomain" }] },
     { name: "separately imported coercion factory", code: "import { object, coerce as convert } from 'zod'; const S = object({ threshold: convert.number().prefault(0) });", errors: [{ messageId: "numericDomain" }] },
