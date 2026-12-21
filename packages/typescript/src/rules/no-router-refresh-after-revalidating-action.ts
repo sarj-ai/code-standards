@@ -3,13 +3,13 @@
  * re-rendered route, so a following `router.refresh()` requests and renders it a second time.
  */
 
-import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { forEachOwnAstChild, isWrittenOrDeleted, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { hasDirective, importBinding } from "./_import-binding.js";
 import { relativeModulePath } from "./_relative-module.js";
 import { fileFingerprint, parseModuleSource, readSmallRegularFile } from "./_shadcn-project.js";
@@ -32,6 +32,7 @@ interface ActionModule {
 
 /** Per action module: the exported names whose every normal return follows an immediate revalidation. */
 const actionModules = new Map<string, { readonly fingerprint: string; readonly revalidating: ReadonlySet<string> }>();
+const stableRefreshMethods = new WeakMap<TsVariable, boolean>();
 
 export default defineRule({
   meta: {
@@ -132,20 +133,30 @@ function actionCompletingTry(statement: ESTree.TryStatement): Node | null {
   return precedingAction(statement.block.body, statement.block.body.length);
 }
 
-/** The callee of `await action(...)` used as a statement, a `const` initializer or an assignment's value. */
+/** The callee of `await action(...)` used as a statement, the last initializer or an assignment's value. */
 function awaitedCallee(statement: Node): Node | null {
   let expression: Node | null | undefined = null;
   if (statement.type === "ExpressionStatement") {
     expression = unwrapExpression(statement.expression);
-    if (expression.type === "AssignmentExpression") expression = expression.right;
+    if (expression.type === "AssignmentExpression") {
+      const { operator, left, right } = expression;
+      if (operator === "&&=" || operator === "||=" || operator === "??=" || patternAwaits(left)) return null;
+      expression = right;
+    }
   } else if (statement.type === "VariableDeclaration") {
     // Earlier declarators finish first, so only the last one can await the action that the refresh follows.
-    expression = statement.declarations.at(-1)?.init;
+    const declarator = statement.declarations.at(-1);
+    if (declarator !== undefined && !patternAwaits(declarator.id)) expression = declarator.init;
   }
   const awaited = expression === null || expression === undefined ? null : unwrapExpression(expression);
   if (awaited?.type !== "AwaitExpression") return null;
   const call = unwrapExpression(awaited.argument);
   return call.type === "CallExpression" && !call.optional ? unwrapExpression(call.callee) : null;
+}
+
+/** A destructuring default or computed key may await after the action's result is available. */
+function patternAwaits(target: Node): boolean {
+  return (target.type === "ObjectPattern" || target.type === "ArrayPattern") && contains(target, isAwait);
 }
 
 function isRouter(sourceCode: SourceCode, receiver: Identifier): boolean {
@@ -154,7 +165,22 @@ function isRouter(sourceCode: SourceCode, receiver: Identifier): boolean {
   const value = unwrapExpression(initializer.value);
   if (value.type !== "CallExpression" || value.arguments.length > 0) return false;
   const binding = importBinding(sourceCode, value.callee);
-  return binding?.source === "next/navigation" && binding.imported === "useRouter";
+  return binding?.source === "next/navigation" && binding.imported === "useRouter" &&
+    hasStableRefreshMethod(sourceCode, initializer.variable);
+}
+
+function hasStableRefreshMethod(sourceCode: SourceCode, variable: TsVariable): boolean {
+  const cached = stableRefreshMethods.get(variable);
+  if (cached !== undefined) return cached;
+  const stable = variable.references.every(({ identifier }) => {
+    const receiver = outerExpression(identifier);
+    const member = parentOf(receiver);
+    if (member?.type !== "MemberExpression" || member.object !== receiver || !isWrittenOrDeleted(member)) return true;
+    const key = staticPropertyName(member, sourceCode);
+    return key !== null && key !== "refresh";
+  });
+  stableRefreshMethods.set(variable, stable);
+  return stable;
 }
 
 function revalidatingActions(path: string): ReadonlySet<string> {
