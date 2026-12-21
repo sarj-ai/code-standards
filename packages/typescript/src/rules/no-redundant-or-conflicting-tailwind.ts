@@ -240,8 +240,6 @@ const EXACT_CONFLICT_GROUPS: Readonly<Record<string, string>> = {
 const FONT_SIZE_RE = /^text-(?:xs|sm|base|lg|xl|[2-9]xl)(?:\/.+)?$/u;
 const FONT_SIZE_AND_LEADING_GROUPS: readonly string[] = ["font-size", "line-height"];
 const ROUNDED_ALL_RE = /^rounded(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|full|\[.+\]))?$/u;
-const SIZE_SHORTHAND_RE = /^size-/u;
-const SIZE_CONFLICT_GROUPS: readonly string[] = ["width", "height"];
 const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^-?p-/u, "padding"],
   [/^-?px-/u, "padding-x"],
@@ -266,6 +264,7 @@ const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^gap-/u, "gap"],
   [/^min-w-/u, "min-width"],
   [/^max-w-/u, "max-width"],
+  [/^size-/u, "size"],
   [/^w-/u, "width"],
   [/^min-h-/u, "min-height"],
   [/^max-h-/u, "max-height"],
@@ -299,7 +298,6 @@ function conflictGroupsFor(token: string): readonly string[] {
     const exact = EXACT_CONFLICT_GROUPS[base];
     return exact === undefined ? [] : [exact];
   }
-  if (SIZE_SHORTHAND_RE.test(base)) return SIZE_CONFLICT_GROUPS;
   if (FONT_SIZE_RE.test(base)) {
     return base.includes("/") ? FONT_SIZE_AND_LEADING_GROUPS : ["font-size"];
   }

@@ -11,14 +11,14 @@ export const NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION = {
   remediation: "Remove exact duplicate classes (auto-fixable) and keep only the intended utility for each CSS property and variant.",
   category: "correctness",
   limitations: [
-    "Only compares tokens sharing the exact same variant prefix within a single unconditional class list; responsive variants (`sm:p-2` vs `p-4`), orthogonal axes (`p-2` vs `px-4`), and conditional branches do not conflict. Only exact duplicate tokens in plain literals are auto-fixed. Tests, stories, and generated files are excluded.",
+    "Only compares tokens sharing the exact same variant prefix within a single unconditional class list; responsive variants (`sm:p-2` vs `p-4`), shorthand utilities with axis-specific overrides (`p-2` with `px-4`, `size-auto` with `w-full`), and conditional branches do not conflict. Only exact duplicate tokens in plain literals are auto-fixed. Tests, stories, and generated files are excluded.",
   ],
   examples: [
     {
       id: "clean-distinct-utilities",
       title: "Allow distinct utilities and different variants",
       outcome: "no-match",
-      files: [{ path: "src/panel.tsx", source: '<div className="flex items-center p-2 px-4 sm:p-6 text-sm text-muted-foreground" />' }],
+      files: [{ path: "src/panel.tsx", source: '<div className="flex items-center p-2 px-4 sm:p-6 text-sm text-muted-foreground size-auto w-full" />' }],
       focusPath: "src/panel.tsx",
       expectedCount: 0,
       public: true,
