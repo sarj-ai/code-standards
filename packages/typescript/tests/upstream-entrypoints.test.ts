@@ -234,6 +234,44 @@ export function DeferredQueue({ items }) {
   expect(await readFile(join(ROOT, file), "utf8")).toBe(source);
 });
 
+it("skips adjust-state reports on local helpers that only set state later", async () => {
+  await writeFile(
+    join(ROOT, "adjust.config.mjs"),
+    `export default {plugins:[], categories:{correctness:"off"},
+jsPlugins:[{name:"effects",specifier:"@sarj/eslint-plugin/effects"}],
+rules:{"effects/no-adjust-state-on-prop-change":"error"}};`,
+  );
+  const source = `import { useEffect, useState } from "react";
+import { bus } from "./bus";
+
+export function Player({ url }) {
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const listen = () => bus.on(url, () => setLoading(false));
+    const reset = () => setLoading(true);
+    const resetLater = (value = setLoading(true)) => value;
+    listen();
+    reset(); // Synchronous helper.
+    resetLater(); // Synchronous default value.
+  }, [url]);
+  return <output>{String(loading)}</output>;
+}
+`;
+  const file = "adjust-fixture.tsx";
+  await writeFile(join(ROOT, file), source);
+  const result = spawnSync(
+    process.execPath,
+    ["node_modules/oxlint/bin/oxlint", "-c", "adjust.config.mjs", "--format=json", file],
+    { cwd: ROOT, encoding: "utf8", timeout: 30_000 },
+  );
+  expect(result.error).toBeUndefined();
+  const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: { labels: { span: { line: number } }[] }[] };
+  expect(diagnostics.map(({ labels }) => source.split("\n")[labels[0]!.span.line - 1]?.trim())).toEqual([
+    "reset(); // Synchronous helper.",
+    "resetLater(); // Synchronous default value.",
+  ]);
+});
+
 it("executes the opt-in Next rule from the fresh package under the ESLint import guard", async () => {
   await writeFile(
     join(ROOT, "next.config.mjs"),
