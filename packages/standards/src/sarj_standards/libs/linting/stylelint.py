@@ -41,7 +41,7 @@ RULES = MappingProxyType(
         "named-grid-areas-no-invalid": "Use rectangular and complete named grid areas.",
         "no-duplicate-selectors": "Avoid repeating the same selector across rules in a stylesheet.",
         "property-disallowed-list": "Prefer logical CSS properties (inline-start/inline-end) over physical left/right properties.",
-        "selector-max-id": "Avoid ID selectors in CSS rules.",
+        "selector-max-id": "Use class selectors or supported data attributes to keep CSS overrides low-specificity.",
     }
 )
 
