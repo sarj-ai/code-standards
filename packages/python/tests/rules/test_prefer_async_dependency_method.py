@@ -86,6 +86,27 @@ def test_ignores_look_alikes(body: str) -> None:
     assert _check(body) == []
 
 
+@pytest.mark.parametrize(
+    ("import_line", "blocking_call"),
+    [
+        ("from time import sleep as wait", "wait(1)"),
+        ("import pathlib as filesystem", "filesystem.Path(self.path).exists()"),
+    ],
+    ids=["imported-function", "imported-module"],
+)
+def test_ignores_blocking_import_aliases_in_a_helper(import_line: str, blocking_call: str) -> None:
+    source = (
+        f"{import_line}\n{_HEAD}"
+        "    def _gate(self) -> None:\n"
+        "        self._check_ready()\n\n"
+        "    def _check_ready(self) -> None:\n"
+        f"        {blocking_call}\n\n"
+        "    def build(self):\n"
+        "        return [Depends(self._gate)]\n"
+    )
+    assert PreferAsyncDependencyMethod().check(Path("app/routes.py"), source) == []
+
+
 def test_ignores_module_functions_and_tests() -> None:
     source = "from fastapi import Depends\n\ndef gate() -> None:\n    pass\n\nDEPENDENCIES = [Depends(gate)]\n"
     assert PreferAsyncDependencyMethod().check(Path("app/routes.py"), source) == []

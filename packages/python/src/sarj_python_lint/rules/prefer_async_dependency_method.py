@@ -67,9 +67,10 @@ class PreferAsyncDependencyMethod(Rule):
                 "`dependency=self.name`) are checked; module functions are left to Ruff's unused-async rule, which would ask for an await."
             ),
             (
-                "A method that calls into os, pathlib, time, subprocess, socket, shutil, open, requests, httpx, urllib or "
-                "psycopg, calls a method named like synchronous I/O (execute, query, commit, read, write, ...), or reaches "
-                "one through another method of its class is skipped; other callees are not analysed, so check them first."
+                "Calls into os, pathlib, time, subprocess, socket, shutil, open, requests, httpx, urllib and psycopg "
+                "include unambiguous module-level import aliases. Calls with synchronous I/O names such as execute, "
+                "query, commit, read and write also keep the dependency synchronous. The check follows same-class "
+                "helpers, so inspect other callees before converting the method."
             ),
             "Decorated methods, generators and methods the class also calls directly are skipped.",
             "Test files are excluded.",
@@ -136,17 +137,22 @@ class PreferAsyncDependencyMethod(Rule):
 
 
 def _sync_dependency_methods(tree: ast.Module, imports: ImportIndex) -> Iterator[ast.FunctionDef]:
+    blocking_roots = _BLOCKING_ROOTS | frozenset(
+        name for name, binding in imports.bindings.items() if binding.module.partition(".")[0] in _BLOCKING_ROOTS
+    )
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
-            yield from _class_sync_dependencies(node, imports)
+            yield from _class_sync_dependencies(node, imports, blocking_roots)
 
 
-def _class_sync_dependencies(cls: ast.ClassDef, imports: ImportIndex) -> Iterator[ast.FunctionDef]:
+def _class_sync_dependencies(
+    cls: ast.ClassDef, imports: ImportIndex, blocking_roots: frozenset[str]
+) -> Iterator[ast.FunctionDef]:
     methods = {item.name: item for item in cls.body if isinstance(item, ast.FunctionDef)}
     refs = _self_references(cls, imports)
     for name in sorted(refs.injected & methods.keys() - refs.called):
         method = methods[name]
-        if not (method.decorator_list or _is_generator(method) or _may_block(method, methods, set())):
+        if not (method.decorator_list or _is_generator(method) or _may_block(method, methods, blocking_roots, set())):
             yield method
 
 
@@ -199,17 +205,19 @@ def _is_generator(method: ast.FunctionDef) -> bool:
     return any(isinstance(node, (ast.Yield, ast.YieldFrom)) for node in ast.walk(method))
 
 
-def _may_block(method: ast.FunctionDef, methods: dict[str, ast.FunctionDef], seen: set[str]) -> bool:
+def _may_block(
+    method: ast.FunctionDef, methods: dict[str, ast.FunctionDef], blocking_roots: frozenset[str], seen: set[str]
+) -> bool:
     seen.add(method.name)
     for node in ast.walk(method):
         if not isinstance(node, ast.Call):
             continue
-        if _root(node.func) in _BLOCKING_ROOTS or (
+        if _root(node.func) in blocking_roots or (
             isinstance(node.func, ast.Attribute) and node.func.attr in _BLOCKING_METHODS
         ):
             return True
         helper = _self_call(node)
-        if helper in methods and helper not in seen and _may_block(methods[helper], methods, seen):
+        if helper in methods and helper not in seen and _may_block(methods[helper], methods, blocking_roots, seen):
             return True
     return False
 
