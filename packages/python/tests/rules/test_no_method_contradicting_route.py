@@ -23,6 +23,7 @@ def _check(body: str, path: Path = _PATH, header: str = _HEADER) -> list[int]:
     [
         pytest.param("@router.put('/tickets/create')\nasync def save() -> None: ...\n", id="put-create-path"),
         pytest.param("@router.put('/tickets/create/')\nasync def save() -> None: ...\n", id="put-trailing-slash"),
+        pytest.param("@router.patch('/tickets/create')\nasync def save() -> None: ...\n", id="patch-create-path"),
         pytest.param(
             "@router.delete('/tickets/{id}')\nasync def update_ticket(id: str) -> None: ...\n", id="delete-update"
         ),
@@ -98,6 +99,96 @@ def test_reports_through_alias_and_nested_router() -> None:
 )
 def test_prefixed_router_root_paths(header: str, body: str, expected: list[int]) -> None:
     assert _check(body, header=header) == expected
+
+
+@pytest.mark.parametrize(
+    ("constructor", "path"),
+    [("APIRouter(prefix='/tickets')", ""), ("FastAPI()", "/")],
+)
+def test_deprecated_put_alias_and_collection_post_share_a_handler(constructor: str, path: str) -> None:
+    header = f"from fastapi import APIRouter, FastAPI\nrouter = {constructor}\n"
+    body = (
+        f"@router.post({path!r})\n"
+        "@router.put('/create', deprecated=True, include_in_schema=False)\n"
+        "async def create_ticket() -> None: ...\n"
+    )
+
+    assert not _check(body, header=header)
+
+
+def test_prefixed_router_with_trailing_slash_post_does_not_exempt_put() -> None:
+    header = "from fastapi import APIRouter\nrouter = APIRouter(prefix='/tickets')\n"
+    body = "@router.post('/')\n@router.put('/create', deprecated=True)\nasync def create_ticket() -> None: ...\n"
+
+    assert _check(body, header=header) == [4]
+
+
+def test_included_router_with_trailing_slash_post_does_not_exempt_put() -> None:
+    header = "from fastapi import APIRouter, FastAPI\nrouter = APIRouter()\napp = FastAPI(redirect_slashes=False)\n"
+    body = (
+        "@router.post('/')\n"
+        "@router.put('/create', deprecated=True)\n"
+        "async def create_ticket() -> None: ...\n"
+        "app.include_router(router, prefix='/tickets')\n"
+    )
+
+    assert _check(body, header=header) == [5]
+
+
+def test_deprecated_put_and_post_must_register_the_same_callable() -> None:
+    body = (
+        "@router.post('/tickets')\n"
+        "@replace_handler\n"
+        "@router.put('/tickets/create', deprecated=True)\n"
+        "async def create_ticket() -> None: ...\n"
+    )
+
+    assert _check(body) == [5]
+
+
+@pytest.mark.parametrize(
+    "replacement",
+    [
+        pytest.param("", id="missing-replacement"),
+        pytest.param("@router.post('/other')\n", id="different-collection"),
+        pytest.param("@router.post('/tickets/')\n", id="different-trailing-slash"),
+        pytest.param("@other.post('/tickets')\n", id="different-router"),
+        pytest.param("@router.post('/tickets')\nasync def create_ticket() -> None: ...\n", id="different-handler"),
+    ],
+)
+def test_deprecated_put_create_requires_a_matching_post(replacement: str) -> None:
+    header = _HEADER + "other = APIRouter()\n"
+    body = replacement + "@router.put('/tickets/create', deprecated=True)\nasync def save() -> None: ...\n"
+
+    assert _check(body, header=header) == [4 + replacement.count("\n")]
+
+
+def test_hidden_router_mount_keeps_the_same_method_and_parent_path() -> None:
+    header = "from fastapi import APIRouter, FastAPI\nrouter = APIRouter()\napp = FastAPI()\n"
+    body = (
+        "@router.post('')\n"
+        "@router.put('/create', deprecated=True)\n"
+        "async def create_ticket() -> None: ...\n"
+        "app.include_router(router, prefix='/tickets', include_in_schema=False)\n"
+    )
+
+    assert not _check(body, header=header)
+
+
+def test_non_deprecated_put_create_still_conflicts_with_its_path() -> None:
+    body = "@router.post('/tickets')\n@router.put('/tickets/create')\nasync def create_ticket() -> None: ...\n"
+
+    assert _check(body) == [4]
+
+
+def test_deprecated_alias_does_not_mask_a_handler_name_conflict() -> None:
+    body = (
+        "@router.post('/tickets')\n"
+        "@router.put('/tickets/create', deprecated=True)\n"
+        "async def delete_ticket() -> None: ...\n"
+    )
+
+    assert _check(body) == [4]
 
 
 def test_reports_route_built_inside_a_method() -> None:
