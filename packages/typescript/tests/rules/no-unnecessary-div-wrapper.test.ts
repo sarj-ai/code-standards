@@ -1,9 +1,18 @@
 // vitest: shared-module-graph
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { expect, it } from "vitest";
+
 import { NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION as DOCS } from "../../src/docs/no-unnecessary-div-wrapper.js";
 import rule from "../../src/rules/no-unnecessary-div-wrapper.js";
 import { ruleTester } from "./_tester.js";
 
 const [styledOrDirect, bareDivWrapper] = DOCS.examples;
+const unwrappedCard = "const el = (\n  <main>\n    <Card title='Overview' />\n  </main>\n);";
+const unwrappedSiblings = "const el = <main><Card /><Footer /></main>;";
 
 ruleTester().run("no-unnecessary-div-wrapper", rule, {
   valid: [
@@ -17,25 +26,115 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
     { filename: "src/panel.tsx", code: "const el = <div role='region'><Card /></div>;" },
     { filename: "src/panel.tsx", code: "const el = <div><Header /><Body /></div>;" },
     { filename: "src/panel.tsx", code: "const el = <div>Hello</div>;" },
+    { filename: "src/panel.tsx", code: "const el = <div> <Card /></div>;" },
+    { filename: "src/panel.tsx", code: "const el = <div><Card />&nbsp;</div>;" },
+    { filename: "src/panel.tsx", code: "const el = <div><Card />&#10;</div>;" },
     { filename: "src/panel.tsx", code: "const el = <div>{content}</div>;" },
     { filename: "src/panel.tsx", code: "const el = <div />;" },
+    { filename: "src/panel.tsx", code: unwrappedCard },
+    { filename: "src/panel.tsx", code: unwrappedSiblings },
     { filename: "src/panel.test.tsx", code: bareDivWrapper.files[0].source },
   ],
   invalid: [
     {
       filename: "src/panel.tsx",
       code: bareDivWrapper.files[0].source,
-      errors: [{ messageId: "unnecessaryDiv" }],
+      errors: [{ messageId: "unnecessaryDiv", suggestions: [] }],
     },
     {
       filename: "src/panel.tsx",
-      code: "const el = (\n  <div>\n    <Card title='Overview' />\n  </div>\n);",
-      errors: [{ messageId: "unnecessaryDiv" }],
+      code: "const el = (\n  <main>\n    <div>\n      <Card title='Overview' />\n    </div>\n  </main>\n);",
+      errors: [
+        {
+          messageId: "unnecessaryDiv",
+          suggestions: [{ messageId: "unwrapDiv", output: unwrappedCard }],
+        },
+      ],
     },
     {
       filename: "src/panel.tsx",
-      code: "const el = <div className=''><Card /></div>;",
-      errors: [{ messageId: "unnecessaryDiv" }],
+      code: "const el = <section><div><Button onClick={send}>Send</Button></div><Footer /></section>;",
+      errors: [
+        {
+          messageId: "unnecessaryDiv",
+          suggestions: [
+            {
+              messageId: "unwrapDiv",
+              output: "const el = <section><Button onClick={send}>Send</Button><Footer /></section>;",
+            },
+          ],
+        },
+      ],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <section><div><main><div><div><Card /></div></div></main></div></section>;",
+      errors: [
+        {
+          messageId: "unnecessaryDiv",
+          suggestions: [{ messageId: "unwrapDiv", output: "const el = <section><main><Card /></main></section>;" }],
+        },
+        { messageId: "unnecessaryDiv", suggestions: [] },
+        { messageId: "unnecessaryDiv", suggestions: [] },
+      ],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <main><div><Card /></div><div><Footer /></div></main>;",
+      errors: [
+        {
+          messageId: "unnecessaryDiv",
+          suggestions: [{ messageId: "unwrapDiv", output: unwrappedSiblings }],
+        },
+        { messageId: "unnecessaryDiv", suggestions: [] },
+      ],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <div><Widget extends Base /></div>;",
+      errors: [{ messageId: "unnecessaryDiv", suggestions: [] }],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <><div><Widget extends Base /></div></>;",
+      errors: [
+        {
+          messageId: "unnecessaryDiv",
+          suggestions: [{ messageId: "unwrapDiv", output: "const el = <><Widget extends Base /></>;" }],
+        },
+      ],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <main><div>{/* Preserve this comment */}<Card /></div></main>;",
+      errors: [{ messageId: "unnecessaryDiv", suggestions: [] }],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <main><div /* Preserve this comment */><Card /></div></main>;",
+      errors: [{ messageId: "unnecessaryDiv", suggestions: [] }],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <main><div><Card /></div /* Preserve this comment */></main>;",
+      errors: [{ messageId: "unnecessaryDiv", suggestions: [] }],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <main><div><Card /* Preserve this comment */ /></div></main>;",
+      errors: [
+        {
+          messageId: "unnecessaryDiv",
+          suggestions: [
+            { messageId: "unwrapDiv", output: "const el = <main><Card /* Preserve this comment */ /></main>;" },
+          ],
+        },
+      ],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <main><div className=''><Card /></div></main>;",
+      errors: [{ messageId: "unnecessaryDiv", suggestions: [] }],
     },
     {
       filename: "src/panel.tsx",
@@ -54,8 +153,60 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
     },
     {
       filename: "src/panel.tsx",
-      code: "const el = <div className={cn('', undefined, false)} style={null}><Card /></div>;",
-      errors: [{ messageId: "unnecessaryDiv" }],
+      code: "const el = <main><div className={cn('', undefined, false)} style={null}><Card /></div></main>;",
+      errors: [{ messageId: "unnecessaryDiv", suggestions: [] }],
     },
   ],
+});
+
+it("applies native suggestions in one pass and preserves inline suppressions", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sarj-div-wrappers-"));
+  const config = join(root, "oxlint.json");
+  const fixture = join(root, "wrappers.tsx");
+  const input = [
+    "export const nested = <section><div><main><div><Card /></div></main></div></section>;",
+    "export const touching = <main><div><Card /></div><div><Footer /></div></main>;",
+    "export const separate = <main><div><Card /></div>\n  <div><Footer /></div></main>;",
+    "export const attribute = <main><div><Widget extends Base /></div></main>;",
+    "",
+  ].join("\n");
+  const output = [
+    "export const nested = <section><main><Card /></main></section>;",
+    "export const touching = <main><Card /><Footer /></main>;",
+    "export const separate = <main><Card />\n  <Footer /></main>;",
+    "export const attribute = <main><Widget extends Base /></main>;",
+    "",
+  ].join("\n");
+  const directiveSource = [
+    "export const view = <main><div><Card>{/* oxlint-disable-next-line */}</Card>\n</div> <div><Footer /></div></main>;",
+    "export const nested = <main><div><section>\n  {/* oxlint-disable-next-line */}\n  <div><Card /></div>\n</section></div></main>;",
+    "",
+  ].join("\n");
+
+  try {
+    await Promise.all([
+      writeFile(config, JSON.stringify({
+        plugins: [],
+        categories: { correctness: "off" },
+        jsPlugins: [{ name: "@sarj", specifier: join(import.meta.dirname, "../../dist/index.js") }],
+        rules: { "@sarj/no-unnecessary-div-wrapper": "error" },
+      })),
+      writeFile(fixture, input),
+    ]);
+    const executable = join(import.meta.dirname, "../../node_modules/.bin/oxlint");
+    const args = ["--config", config, "--threads", "1", "--fix-suggestions", fixture];
+    const expectedExitStatuses = [[0, 1], [0]];
+    for (const [index, statuses] of expectedExitStatuses.entries()) {
+      const result = spawnSync(executable, args, { cwd: root, encoding: "utf8", timeout: 15_000 });
+      expect(statuses, `${result.stdout}\n${result.stderr}`).toContain(result.status);
+      expect(await readFile(fixture, "utf8"), `pass ${index + 1}`).toBe(output);
+    }
+
+    await writeFile(fixture, directiveSource);
+    const directiveRun = spawnSync(executable, args, { cwd: root, encoding: "utf8", timeout: 15_000 });
+    expect(directiveRun.status, `${directiveRun.stdout}\n${directiveRun.stderr}`).toBe(1);
+    expect(await readFile(fixture, "utf8")).toBe(directiveSource);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

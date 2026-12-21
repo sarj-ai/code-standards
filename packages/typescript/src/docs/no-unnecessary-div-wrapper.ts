@@ -5,12 +5,15 @@ import type { RuleDocumentation } from "../documentation.js";
 export const NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION = {
   defaultLevel: "error",
   summary: "Avoid bare unstyled div wrappers around a single JSX element.",
-  rationale: "An unstyled `<div>` with no attributes wrapping a single JSX element adds dead DOM nodes, deepens layout trees, and obscures component hierarchy without carrying layout or semantic meaning.",
-  remediation: "Render the inner JSX element directly, or add the `className`, layout, ARIA, or ref attribute that requires the wrapper `<div>`.",
+  rationale: "A `<div>` around a single JSX element adds a DOM node. Remove it when the parent layout, CSS selectors, and semantics do not depend on it.",
+  remediation: "Render the inner JSX element directly when the wrapper serves no purpose. The suggestion applies in JSX child positions and groups nested or adjacent removals of attribute-free `<div>` elements with no comments in the removed source.",
   category: "maintainability",
+  autofix: "suggestion",
   limitations: [
-    "Reports only `<div>` elements with zero attributes whose sole meaningful child (ignoring whitespace text and empty JSX comment containers) is another JSX element.",
-    "Skips `<div>` wrappers around text, multiple children, dynamic expressions, or any element carrying attributes (`className`, `id`, `key`, `ref`, `style`, `role`, `data-*`, `aria-*`, or event handlers).",
+    "Reports `<div>` elements with no attributes or recognized empty `className` and `style` values. The sole meaningful child must be a JSX element.",
+    "Ignores multiline JSX indentation and JSX comments when counting children. Rendered text, including inline spaces and whitespace entities, counts as a child.",
+    "Suggestions are available in files without inline lint disable or enable directives. This preserves directive targets and keeps grouped suggestions from editing suppressed wrappers.",
+    "Review the suggestion in context. An unstyled wrapper can still participate in layout or be targeted by selectors.",
   ],
   examples: [
     {
