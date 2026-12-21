@@ -52,9 +52,11 @@ class NoIgnoredRenderedFile(Rule):
             "happens later by hand or not at all."
         ),
         remediation=(
-            "Render the file into an attribute the provider updates in place, such as metadata.startup-script on a "
-            "Compute Engine instance or user_data on an Azure virtual machine, and remove the attribute from "
-            "ignore_changes so a template edit shows up in the plan."
+            "Remove the attribute from ignore_changes so a template edit shows up in the plan. Prefer an attribute "
+            "whose new value takes effect without a rebuild, such as metadata.startup-script on a Compute Engine "
+            "instance, which runs on every boot. cloud-init user data (Azure custom_data or user_data, AWS "
+            "user_data) runs only on first boot, so either accept that an edit replaces the machine or deliver the "
+            "file another way, such as a VM extension."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
