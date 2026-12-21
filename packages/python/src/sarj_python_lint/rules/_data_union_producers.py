@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint.rule_base import DiagnosticSeverity
+    from sarj_python_lint.rules._annotation_origins import ResolvedAnnotation
 
 _MODEL_FIELDS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _MODEL_CONFIGS = frozenset({"pydantic.ConfigDict", "pydantic.config.ConfigDict"})
@@ -33,7 +34,9 @@ _PASSIVE_CONFIG = frozenset({"frozen", "strict", "extra", "hide_input_in_errors"
 _PASSIVE_FIELDS = frozenset({"default", "description", "title", "examples", "repr"})
 _REPLACE = frozenset({"copy.replace", "dataclasses.replace"})
 _REPLACE_MODULES = frozenset(name.rpartition(".")[0] for name in _REPLACE)
-_VALUE_CALLS = frozenset({"str", "int", "float", "bool", "bytes", "len", "list", "dict", "tuple", "set", "frozenset"})
+_VALUE_CONTAINERS = frozenset({"list", "dict", "tuple", "set", "frozenset"})
+_VALUE_TYPES = _VALUE_CONTAINERS | {"str", "int", "float", "bool", "bytes"}
+_VALUE_CALLS = _VALUE_TYPES | {"len"}
 _MODULE_BATCH_THRESHOLD = 8
 _REPLACED_CACHE: WeakKeyDictionary[ProjectIndexSet, frozenset[SymbolRef]] = WeakKeyDictionary()
 
@@ -643,21 +646,118 @@ def _literal_tag(value: ast.expr) -> str | None:
 def _guarded_groups(record: _Record, producers: Sequence[_Producer]) -> list[tuple[str, ...]]:
     groups: dict[tuple[str, ...], list[str]] = {}
     for payload in record.payloads:
-        states = [_guard(producer.keywords.get(payload)) for producer in producers]
+        states = [_guard(producer.keywords.get(payload), producer.facts) for producer in producers]
         guards = tuple(state for state in states if state is not None)
         if len(guards) == len(states) and any(guard != "absent" for guard in guards):
             groups.setdefault(guards, []).append(payload)
     return [tuple(fields) for fields in groups.values() if len(fields) > 1]
 
 
-def _guard(value: ast.expr | None) -> str | None:
+def _guard(value: ast.expr | None, facts: AnnotationOrigins) -> str | None:
     match value:
         case None | ast.Constant(value=None):
             return "absent"
-        case ast.IfExp(test=test, body=body, orelse=ast.Constant(value=None)) if not _is_none(body):
+        case ast.IfExp(test=test, body=body, orelse=ast.Constant(value=None)) if _guard_value_present(
+            body, test, facts, when_true=True
+        ):
             return ast.dump(test)
-        case ast.IfExp(test=test, body=ast.Constant(value=None), orelse=other) if not _is_none(other):
+        case ast.IfExp(test=test, body=ast.Constant(value=None), orelse=other) if _guard_value_present(
+            other, test, facts, when_true=False
+        ):
             return "not " + ast.dump(test)
+        case _:
+            return None
+
+
+def _guard_value_present(value: ast.expr, guard: ast.expr, facts: AnnotationOrigins, *, when_true: bool) -> bool:
+    if _explicit_presence(value, facts) is True or _guard_checks_present(guard, value, when_true=when_true):
+        return True
+    if (resolved := _guard_value_annotation(value, facts)) is None:
+        return False
+    origin, types = (
+        (resolved.expression.value, _VALUE_CONTAINERS)
+        if isinstance(resolved.expression, ast.Subscript)
+        else (resolved.expression, _VALUE_TYPES)
+    )
+    return isinstance(origin, ast.Name) and origin.id in types and facts.builtin(origin, origin.id, resolved.at)
+
+
+def _guard_checks_present(guard: ast.expr, value: ast.expr, *, when_true: bool) -> bool:
+    if not isinstance(value, ast.Name):
+        return False
+    match guard:
+        case (
+            ast.Compare(left=ast.Name(id=name), ops=[op], comparators=[ast.Constant(value=None)])
+            | ast.Compare(left=ast.Constant(value=None), ops=[op], comparators=[ast.Name(id=name)])
+        ):
+            present_op = ast.IsNot if when_true else ast.Is
+            return name == value.id and isinstance(op, present_op)
+        case _:
+            return False
+
+
+def _guard_value_annotation(value: ast.expr, facts: AnnotationOrigins) -> ResolvedAnnotation | None:
+    match value:
+        case ast.Name():
+            annotation = _parameter_annotation(value, facts)
+        case ast.Call(func=ast.Name(id=name)):
+            definition = facts.binding(name, value)
+            annotation = (
+                definition.returns
+                if isinstance(definition, ast.FunctionDef) and not definition.decorator_list
+                else None
+            )
+        case ast.Subscript(value=ast.Name() as source, slice=position) if (index := _tuple_index(position)) is not None:
+            return _tuple_item_annotation(source, index, facts)
+        case _:
+            return None
+    return facts.resolve_annotation(annotation) if annotation is not None else None
+
+
+def _parameter_annotation(value: ast.Name, facts: AnnotationOrigins) -> ast.expr | None:
+    binding = facts.binding(value.id, value)
+    return binding.annotation if isinstance(binding, ast.arg) else None
+
+
+def _tuple_index(position: ast.expr) -> int | None:
+    match position:
+        case ast.Constant(value=int() as index) if type(index) is int:
+            return index
+        case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=int() as index)) if type(index) is int:
+            return -index
+        case _:
+            return None
+
+
+def _tuple_item_annotation(value: ast.Name, index: int, facts: AnnotationOrigins) -> ResolvedAnnotation | None:
+    annotation = _parameter_annotation(value, facts)
+    if annotation is None or (resolved := facts.resolve_annotation(annotation)) is None:
+        return None
+    match resolved.expression:
+        case ast.Subscript(value=origin, slice=element) if facts.builtin(origin, "tuple", resolved.at):
+            items = element.elts if isinstance(element, ast.Tuple) else [element]
+            item = _tuple_slot(items, index, resolved.at, facts)
+            return facts.resolve_annotation(item, at=resolved.at) if item is not None else None
+        case _:
+            return None
+
+
+def _tuple_slot(items: Sequence[ast.expr], index: int, at: ast.expr, facts: AnnotationOrigins) -> ast.expr | None:
+    match items:
+        case [item, ast.Constant(value=repeat)] if repeat is Ellipsis:
+            return item
+        case _ if -len(items) <= index < len(items):
+            fixed_items = items[: index + 1] if index >= 0 else items[index:]
+            if any(
+                isinstance(item, ast.Starred)
+                or (
+                    isinstance(item, ast.Subscript)
+                    and facts.qualified(item.value, at) in {"typing.Unpack", "typing_extensions.Unpack"}
+                )
+                for item in fixed_items
+            ):
+                return None
+            return items[index]
         case _:
             return None
 
@@ -680,24 +780,23 @@ def _group_finding(model: ast.ClassDef, group: tuple[str, ...], severity: Diagno
 def _explicit_groups(record: _Record, producers: Sequence[_Producer]) -> dict[tuple[bool, ...], tuple[str, ...]]:
     groups: dict[tuple[bool, ...], list[str]] = {}
     for payload in record.payloads:
-        states = [_explicit_presence(producer, payload) for producer in producers]
+        states = [_explicit_presence(producer.keywords.get(payload), producer.facts) for producer in producers]
         presence = tuple(state for state in states if state is not None)
         if len(presence) == len(states) and any(presence) and not all(presence):
             groups.setdefault(presence, []).append(payload)
     return {presence: tuple(fields) for presence, fields in groups.items() if len(fields) > 1}
 
 
-def _explicit_presence(producer: _Producer, payload: str) -> bool | None:
-    value = producer.keywords.get(payload)
+def _explicit_presence(value: ast.expr | None, facts: AnnotationOrigins) -> bool | None:
     match value:
         case ast.Call(func=func, args=[ast.GeneratorExp(elt=ast.Constant(value=literal))], keywords=[]) if (
-            type(literal) is int and literal == 1 and producer.facts.builtin(func, "sum", func)
+            type(literal) is int and literal == 1 and facts.builtin(func, "sum", func)
         ):
             return True
         case None:
             return None
         case _:
-            return _present(value, producer.facts, allow_opaque=False)
+            return _present(value, facts, allow_opaque=False)
 
 
 def _has_annotation_metadata(fields: Mapping[str, ast.AnnAssign], facts: AnnotationOrigins) -> bool:
