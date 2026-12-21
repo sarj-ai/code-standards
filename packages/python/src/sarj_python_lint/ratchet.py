@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from functools import partial
 from io import StringIO
 import json
 import re
@@ -14,7 +15,7 @@ from sarj_python_lint.json_boundary import is_object_mapping, parse_json
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
     from pathlib import Path
 
 
@@ -133,19 +134,21 @@ def measure(
     excluded_dir_names: frozenset[str] = DEFAULT_EXCLUDED_DIR_NAMES,
     excluded_subtrees: Iterable[str] = (),
     ruff_aliases: Mapping[str, str] | None = None,
+    source_counter: Callable[[str], Counter[str]] | None = None,
 ) -> Measurement:
     codes: Counter[str] = Counter()
     package_counts: Counter[str] = Counter()
     files: dict[str, int] = {}
     file_selectors: dict[str, Counter[str]] = {}
     excluded = tuple(_normalized_subtree(value) for value in excluded_subtrees)
+    counter = source_counter if source_counter is not None else partial(count_source, ruff_aliases=ruff_aliases)
     for package in packages:
         package_counts[package] = 0
         for path in _python_files(root / package, excluded_dir_names):
             relative = path.relative_to(root).as_posix()
             if any(_inside_subtree(relative, subtree) for subtree in excluded):
                 continue
-            found = count_source(_read(path), ruff_aliases=ruff_aliases)
+            found = counter(_read(path))
             if not found:
                 continue
             codes.update(found)
