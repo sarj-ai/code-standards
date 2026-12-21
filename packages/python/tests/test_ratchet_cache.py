@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -86,3 +88,17 @@ def test_check_recounts_after_alias_change_or_cache_corruption(ratchet_repositor
     source = (ratchet_repository / "service" / "first.py").read_text(encoding="utf-8")
     with pytest.raises(ValueError, match="unknown Ruff suppression selector: F401"):
         changed_aliases.count(source)
+
+
+def test_cache_recounts_when_payload_contains_duplicate_keys(tmp_path: Path) -> None:
+    source = "x = 1  # noqa: F401\n"
+    digest = hashlib.sha256(source.encode()).hexdigest()
+    entry = json.dumps({digest: {"noqa:F401": 2}}, separators=(",", ":"))[1:-1]
+    payload = f"{{{entry},{entry}}}"
+    identity = "test-ratchet"
+    checksum = hashlib.sha256(f"{identity}{payload}".encode()).hexdigest()
+    path = tmp_path / "suppression-counts"
+    path.write_text(f"{checksum}\n{payload}", encoding="utf-8")
+
+    cache = SuppressionCountCache(path, identity, {"F401": "F401"})
+    assert cache.count(source) == {"noqa:F401": 1}
