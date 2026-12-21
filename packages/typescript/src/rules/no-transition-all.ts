@@ -2,10 +2,12 @@
  * @fileoverview no-transition-all — Avoid transition-all in Tailwind classes; transition specific properties instead.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
+import { staticString } from "../utils/static-string.js";
 import { staticPropertyKey } from "../utils/tailwind.js";
 import {
   classTokens,
@@ -92,6 +94,23 @@ function lastClassNameAttribute(node: ESTree.JSXOpeningElement): ESTree.JSXAttri
   return null;
 }
 
+function constClassFragment(
+  attributeValue: ESTree.JSXAttribute["value"],
+  source: SourceCode,
+): ClassFragment | null {
+  if (attributeValue?.type !== "JSXExpressionContainer" ||
+    attributeValue.expression.type === "JSXEmptyExpression") return null;
+  let node = unwrapExpression(attributeValue.expression);
+  if (node.type !== "Identifier") return null;
+  while (node.type === "Identifier") {
+    const binding = stableConstInitializer(source, node);
+    if (binding === null) return null;
+    node = unwrapExpression(binding.value);
+  }
+  const value = staticString(node);
+  return value === null ? null : { node, value };
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -107,6 +126,8 @@ export default defineRule({
     },
   },
   createOnce(context) {
+    const inspectedInitializers = new WeakSet<Node>();
+
     function inspectFragment(fragment: ClassFragment): void {
       if (!fragment.value.includes(TRANSITION_SUBSTRING)) return;
       let reported: Set<string> | undefined;
@@ -135,6 +156,10 @@ export default defineRule({
         const attribute = lastClassNameAttribute(node);
         if (attribute === null) return;
         for (const fragment of collectClassFragments(attribute.value)) inspectFragment(fragment);
+        const fragment = constClassFragment(attribute.value, context.sourceCode);
+        if (fragment === null || inspectedInitializers.has(fragment.node)) return;
+        inspectedInitializers.add(fragment.node);
+        inspectFragment(fragment);
       },
       CallExpression(node: ESTree.CallExpression) {
         if (!isClassFnCall(node) || isNestedInsideClassContext(node)) return;

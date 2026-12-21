@@ -12,6 +12,8 @@ export const NO_TRANSITION_ALL_DOCUMENTATION = {
   category: "performance",
   limitations: [
     "Inspects static Tailwind class tokens (transition-all, transition-[all], [transition:all...], and [transition-property:all]) in JSX className attributes (including elements with trailing prop spreads) and cn/clsx/cva/tv calls. Tests, stories, fixtures, and generated files are excluded.",
+    "Checks explicit all in static inline JSX transition and transitionProperty values.",
+    "Follows direct JSX className references to earlier local const strings, including aliases, and reports each offending utility once at the string initializer. Imported and runtime-computed class strings are outside this check.",
   ],
   examples: [
     {

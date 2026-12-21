@@ -24,6 +24,11 @@ ruleTester({ lang: "tsx" }).run("no-transition-all", rule, {
     '<div style={{ transition: "var(--all) 200ms ease" }} />',
     '<div className="transition-all" className="transition-colors" />',
     '<div title="transition-all" />',
+    'const panel = "transition-all"; <div title={panel} />;',
+    'const panel = "transition-[height,opacity]"; <div className={panel} />;',
+    'const panel = "transition-all"; function render(panel: string) { return <div className={panel} />; }',
+    'let panel = "transition-all"; panel = "transition-opacity"; <div className={panel} />;',
+    'const panel = "transition-all"; <div className={panel} className="transition-opacity" />;',
     'const chip = clsx({ "transition-all": false });',
     'const card = cva("transition-shadow duration-200");',
     { code: '<button className="transition-all" />', filename: "/repo/src/button.test.tsx" },
@@ -35,6 +40,14 @@ ruleTester({ lang: "tsx" }).run("no-transition-all", rule, {
     {
       code: '<button className="transition-all duration-200" />',
       errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" } }],
+    },
+    {
+      code: 'const panel = "transition-all duration-200"; <div className={panel} />; <section className={panel} />;',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "transition-all" }, column: 15 }],
+    },
+    {
+      code: 'const panel = `motion-safe:transition-all` as const; const alias = panel; <div className={alias} />;',
+      errors: [{ messageId: "noTransitionAll", data: { utility: "motion-safe:transition-all" } }],
     },
     {
       code: '<button className="transition-all duration-200" {...props} />',
