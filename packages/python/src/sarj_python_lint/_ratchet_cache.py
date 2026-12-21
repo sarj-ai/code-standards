@@ -10,7 +10,7 @@ import sys
 from typing import TYPE_CHECKING, Self
 
 from sarj_python_lint._filesystem import atomic_write_text
-from sarj_python_lint.json_boundary import is_object_mapping, parse_json
+from sarj_python_lint.json_boundary import is_object_mapping
 from sarj_python_lint.ratchet import count_source
 
 
@@ -55,8 +55,10 @@ def _read_entries(path: Path, identity: str) -> dict[str, dict[str, int]]:
         checksum, _, payload = path.read_text(encoding="utf-8").partition("\n")
         if checksum != _checksum(identity, payload):
             return {}
-        raw = parse_json(payload)
-    except OSError, ValueError:
+        raw: object = json.loads(payload)  # pyright: ignore[reportAny] -- validate the decoded cache shape below.
+        if json.dumps(raw, allow_nan=False, separators=(",", ":")) != payload:
+            return {}
+    except OSError, RecursionError, ValueError:
         return {}
     if not is_object_mapping(raw):
         return {}
