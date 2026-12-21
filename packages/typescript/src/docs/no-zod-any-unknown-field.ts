@@ -4,15 +4,15 @@ import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION = {
   defaultLevel: "error",
-  summary: "Avoid `z.any()` and unrefined `z.unknown()` fields inside `z.object()` and `z.strictObject()` schemas.",
+  summary: "Avoid `z.any()` and unrefined `z.unknown()` in Zod object fields.",
   rationale:
     "Declaring an object field as `z.any()` or unrefined `z.unknown()` punches a hole in the boundary contract, allowing arbitrary unvalidated payloads to pass into application logic.",
   remediation:
-    "Model the field with a concrete Zod schema, a discriminated union, or a bounded JSON-value schema instead of `z.any()` or bare `z.unknown()`.",
+    "Model the field with a concrete Zod schema, a discriminated union, or a bounded JSON-value schema instead of `z.any()` or bare `z.unknown()`. Model recoverable fields with a concrete nullable schema and `.catch(null)` to keep malformed optional details from rejecting the rest of the object.",
   category: "correctness",
   limitations: [
-    "Inspects direct property schemas inside `z.object({...})` and `z.strictObject({...})` calls from an imported `zod` binding.",
-    "Skips `z.looseObject(...)` and `.catchall(...)` open meta-schemas, `z.record(z.string(), z.unknown())` open JSON maps, and `z.unknown()` schemas narrowed with `.transform(...)`, `.refine(...)`, `.superRefine(...)`, or `.pipe(...)`.",
+    "Inspects direct property schemas inside Zod object factories and literal extension shapes, including `z.any()` in direct array, set, map, record and tuple element schemas.",
+    "Allows `z.unknown()` in collection elements and open meta-schemas, and `z.unknown()` fields narrowed with `.transform(...)`, `.refine(...)`, `.superRefine(...)`, or `.pipe(...)`.",
     "Test files and generated files are excluded.",
   ],
   examples: [
@@ -33,8 +33,42 @@ export const NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION = {
       public: true,
     },
     {
+      id: "zod-object-with-any-tuple-item",
+      scenarioId: "tuple-item",
+      title: "Object schema leaves a tuple item unvalidated with z.any()",
+      outcome: "match",
+      files: [
+        {
+          path: "src/webhook.ts",
+          source:
+            "import { z } from 'zod';\n" +
+            "export const Schema = z.object({ pair: z.tuple([z.string(), z.any()]) });\n",
+        },
+      ],
+      focusPath: "src/webhook.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "zod-object-with-typed-tuple-item",
+      scenarioId: "tuple-item",
+      title: "Object schema declares concrete tuple items",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/webhook.ts",
+          source:
+            "import { z } from 'zod';\n" +
+            "export const Schema = z.object({ pair: z.tuple([z.string(), z.number()]) });\n",
+        },
+      ],
+      focusPath: "src/webhook.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
       id: "zod-object-with-typed-field",
-      title: "Object schema declares a concrete payload schema",
+      title: "Object schema declares a concrete recoverable payload schema",
       outcome: "no-match",
       files: [
         {
@@ -42,7 +76,7 @@ export const NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION = {
           source:
             "import { z } from 'zod';\n" +
             "const PayloadSchema = z.strictObject({ status: z.enum(['ok', 'failed']) });\n" +
-            "export const WebhookEventSchema = z.strictObject({ id: z.uuid(), payload: PayloadSchema });\n",
+            "export const WebhookEventSchema = z.strictObject({ id: z.uuid(), payload: PayloadSchema.nullable().catch(null) });\n",
         },
       ],
       focusPath: "src/webhook.ts",

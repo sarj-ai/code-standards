@@ -8,7 +8,7 @@ import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 import {
   ZOD_FIELD_WRAPPERS, unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape,
-  zodSchemaChain,
+  zodSchemaChain, type ZodSchemaChain,
 } from "./_zod-schema.js";
 
 const NAME = "no-zod-any-unknown-field";
@@ -19,7 +19,7 @@ export default defineRule({
   meta: {
     type: "problem",
     docs: {
-      description: "Avoid `z.any()` and unrefined `z.unknown()` fields inside `z.object()` and `z.strictObject()` schemas.",
+      description: "Avoid `z.any()` and unrefined `z.unknown()` in Zod object fields.",
       url: docsUrl(NAME),
     },
     schema: [],
@@ -27,7 +27,7 @@ export default defineRule({
       noZodAnyField:
         "Field `{{field}}` uses `z.any()`, disabling runtime and static validation. Declare a concrete schema or discriminated union.",
       noZodUnknownField:
-        "Field `{{field}}` uses raw `z.unknown()` without narrowing. Declare the expected schema, a discriminated union, or a structured JSON-value schema.",
+        "Field `{{field}}` uses raw `z.unknown()` without narrowing. Declare the expected schema, a discriminated union, or a structured JSON-value schema. For recoverable fields, use a concrete schema with an explicit fallback.",
     },
   },
   createOnce(context) {
@@ -97,6 +97,7 @@ function classifyWeakFieldSchema(expression: ESTree.Expression, source: Readonly
     return isUnrefined ? "unknown" : null;
   }
   if (
+    (chain.factory === "tuple" && tupleHasAnyElement(chain, source)) ||
     ((chain.factory === "array" || chain.factory === "set") && isZodAnyArg(chain.base.arguments[0], source)) ||
     (chain.factory === "record" &&
       (isZodAnyArg(chain.base.arguments[1], source) ||
@@ -107,6 +108,16 @@ function classifyWeakFieldSchema(expression: ESTree.Expression, source: Readonly
     return "any";
   }
   return null;
+}
+
+function tupleHasAnyElement(chain: ZodSchemaChain, source: Readonly<SourceCode>): boolean {
+  const items = chain.base.arguments[0];
+  const rest = chain.methods.findLast((method) => method.name === "rest");
+  const restSchema = rest === undefined ? chain.base.arguments[1] : rest.call.arguments[0];
+  return (
+    (items?.type === "ArrayExpression" && items.elements.some((item) => item !== null && isZodAnyArg(item, source))) ||
+    isZodAnyArg(restSchema, source)
+  );
 }
 
 function isZodAnyArg(argument: ESTree.CallExpression["arguments"][number] | undefined, source: Readonly<SourceCode>): boolean {
