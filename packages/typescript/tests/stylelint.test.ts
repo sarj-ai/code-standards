@@ -183,7 +183,6 @@ describe("managed CSS guidance", () => {
     ["hue-degree-notation", ".a { color: hsl(180 50% 50%); }"],
     ["media-feature-range-notation", "@media (min-width: 48rem) { .a { color: red; } }"],
     ["no-duplicate-selectors", ".a { color: red; } .a { background: blue; }"],
-    ["selector-max-id", "#hero { color: red; }"],
     ["length-zero-no-unit", ".a { margin-block-start: 0px; }"],
     ["property-disallowed-list", ".a { margin-left: 1rem; }"],
     ["property-disallowed-list", ".a { right: 1rem; }"],
@@ -205,6 +204,22 @@ describe("managed CSS guidance", () => {
     ["@sarj/require-reduced-motion-guard", ".loader { animation-iteration-count: 1, infinite; }"],
   ])("uses rule %s for %s", async (id, css) => {
     expect(await warnings(css)).toContain(id);
+  });
+
+  it("blocks ID selectors and accepts class and data-attribute selectors", async () => {
+    const report = await stylelint.lint({
+      code: `#hero img { display: block; }
+:is(#hero, .hero) img { display: block; }
+[data-layout-item="hero"] img { display: block; }
+.hero img { display: block; }`,
+      configFile: CONFIG,
+      configBasedir: PACKAGE,
+    });
+    expect(report.errored).toBe(true);
+    expect(report.results.flatMap((result) => result.warnings)).toMatchObject([
+      { rule: "selector-max-id", severity: "error", line: 1 },
+      { rule: "selector-max-id", severity: "error", line: 2 },
+    ]);
   });
 });
 

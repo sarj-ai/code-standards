@@ -181,7 +181,7 @@
     "selector-max-id": [
       0,
       {
-        "severity": "warning"
+        "severity": "error"
       }
     ]
   }
