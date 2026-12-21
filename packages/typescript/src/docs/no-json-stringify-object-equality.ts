@@ -12,9 +12,9 @@ export const NO_JSON_STRINGIFY_OBJECT_EQUALITY_DOCUMENTATION = {
   category: "correctness",
   autofix: "safe",
   limitations: [
-    "Only direct binary comparisons between two unshadowed global JSON.stringify calls, including stable const destructured aliases of that global, are checked.",
+    "Each operand of a binary equality or inequality must come from a distinct unshadowed global JSON.stringify call. Operands can be direct calls or earlier stable local const bindings initialized by those calls. Calls through stable const destructured aliases of JSON.stringify are supported.",
     "Primitive-only arrays are excluded when TypeScript can prove their element types.",
-    "Mutable, defaulted, reassigned, transitive and unknown aliases, stored serialization results, custom JSON objects, tests, generated files, and equality hidden inside helper calls are excluded.",
+    "Mutable, defaulted, reassigned, transitive and unknown aliases, strings read from storage, custom JSON objects, tests, generated files, and equality hidden inside helper calls are excluded.",
     "Automatic fixes only reuse an already called private ordinary comparator in a complete comment-free two-declaration module. Its two inline record parameter types must contain the same ordered unique string fields, including an already-authored own non-callable string toJSON field; its sole return compares every corresponding field with strict equality and conjunction. The sole export is an ordinary zero-argument function explicitly returning boolean[], whose sole returned array contains the existing comparator call and one direct strict JSON comparison of fresh literal records with those exact ordered fields and primitive string values. Imports, ambient declarations, callbacks, computed/spread/getter properties, prototype-related keys, type parameters and all other expressions remain manual.",
     "The own primitive toJSON data field is required in every literal and is never introduced by the fix: it prevents an inherited Object.prototype.toJSON hook from changing serialization. The direct unshadowed JSON.stringify intrinsic must retain its standard behavior; no new helper, field, import or domain name is chosen.",
   ],

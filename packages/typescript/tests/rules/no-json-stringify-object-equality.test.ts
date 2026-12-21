@@ -158,6 +158,16 @@ RULE_TESTER.run("no-json-stringify-object-equality", rule, typed({
       code: "declare const left: readonly string[]; declare const right: readonly string[]; const serialized = JSON.stringify(left); const same = serialized === JSON.stringify(right);",
     },
     {
+      name: "excludes two captured primitive arrays",
+      filename: PRODUCTION,
+      code: "declare const left: readonly string[]; declare const right: readonly string[]; const before = JSON.stringify(left); const after = JSON.stringify(right); const same = before === after;",
+    },
+    {
+      name: "ignores a captured serialization compared with itself",
+      filename: PRODUCTION,
+      code: "const snapshot = JSON.stringify({ id: '1' }); const same = snapshot === snapshot;",
+    },
+    {
       name: "does not follow a mutable serialized value",
       filename: PRODUCTION,
       code: "let serialized = JSON.stringify({ id: '1' }); serialized = stored; const same = serialized === JSON.stringify({ id: '2' });",
@@ -284,6 +294,12 @@ RULE_TESTER.run("no-json-stringify-object-equality", rule, typed({
       name: "reports a captured object serialization on the left",
       filename: PRODUCTION,
       code: "const serialized = JSON.stringify({ id: '1' }); const same = serialized === JSON.stringify({ id: '2' });",
+      errors: [{ messageId: "serializedObjectEquality" }],
+    },
+    {
+      name: "reports two captured object serializations across a callback",
+      filename: PRODUCTION,
+      code: "declare const session: { id: string }; const before = JSON.stringify(session); function sameSession(current: { id: string }) { const after = JSON.stringify(current); return before === after; }",
       errors: [{ messageId: "serializedObjectEquality" }],
     },
     {

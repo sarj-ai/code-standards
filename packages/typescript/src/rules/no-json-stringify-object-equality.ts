@@ -31,17 +31,15 @@ function unwrapComparisonExpression(node: Node): Node {
 }
 
 function jsonStringifyArgument(node: Node, sourceCode: SourceCode): Expression | null {
-  const expression = unwrapComparisonExpression(node);
+  let expression = unwrapComparisonExpression(node);
+  if (expression.type === "Identifier") {
+    const initializer = stableConstInitializer(sourceCode, expression);
+    if (initializer === null) return null;
+    expression = unwrapComparisonExpression(initializer.value);
+  }
   if (expression.type !== "CallExpression" || expression.callee.type === "Super" || !isJsonStringify(expression.callee, sourceCode)) return null;
   const argument = expression.arguments[0];
   return argument !== undefined && argument.type !== "SpreadElement" ? argument : null;
-}
-
-function capturedStringifyArgument(node: Node, sourceCode: SourceCode): Expression | null {
-  const expression = unwrapComparisonExpression(node);
-  if (expression.type !== "Identifier") return null;
-  const initializer = stableConstInitializer(sourceCode, expression);
-  return initializer === null ? null : jsonStringifyArgument(initializer.value, sourceCode);
 }
 
 function isJsonStringify(node: Node, sourceCode: SourceCode): boolean {
@@ -199,12 +197,10 @@ export default defineRule({
       BinaryExpression(node) {
         if (!EQUALITY_OPERATORS.has(node.operator) || (node.left as Node).type === "PrivateIdentifier") return;
         const sourceCode = context.sourceCode;
-        const directLeft = jsonStringifyArgument(node.left, sourceCode);
-        const directRight = jsonStringifyArgument(node.right, sourceCode);
-        if (directLeft === null && directRight === null) return;
-        const left = directLeft ?? capturedStringifyArgument(node.left, sourceCode);
-        const right = directRight ?? capturedStringifyArgument(node.right, sourceCode);
-        if (left === null || right === null) return;
+        const left = jsonStringifyArgument(node.left, sourceCode);
+        if (left === null) return;
+        const right = jsonStringifyArgument(node.right, sourceCode);
+        if (right === null || left === right) return;
         const leftSyntax = syntaxMayContainObject(left);
         const rightSyntax = syntaxMayContainObject(right);
         if (leftSyntax === true || rightSyntax === true) return report(node);
