@@ -51,8 +51,9 @@ function boundaryRole(node: ESTree.TSUnionType): string | undefined {
   const annotation = parentOf(node);
   const owner = annotation?.type === "TSTypeAnnotation" ? parentOf(annotation) : null;
   if (owner?.type === "Identifier") return owner.name;
-  return owner?.type === "TSPropertySignature" && !owner.computed && owner.key.type === "Identifier"
-    ? owner.key.name : undefined;
+  if (owner?.type !== "TSPropertySignature" || owner.computed) return undefined;
+  if (owner.key.type === "Identifier") return owner.key.name;
+  return owner.key.type === "Literal" && typeof owner.key.value === "string" ? owner.key.value : undefined;
 }
 
 function moduleAlias(node: ESTree.TSTypeAliasDeclaration): boolean {

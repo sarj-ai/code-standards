@@ -90,9 +90,20 @@ ruleTester().run("prefer-named-literal-union", rule, {
 ruleTester().run("two identical literal domains on one named role", rule, {
   valid: [
     "interface Policies { routingPolicy: 'enabled' | 'disabled'; notePolicy: 'enabled' | 'disabled' }",
+    "interface Policies { 'routing-policy': 'enabled' | 'disabled'; 'note-policy': 'enabled' | 'disabled' }",
   ],
-  invalid: [{
-    code: "interface A { status: 'busy' | 'failed' } interface B { status: 'failed' | 'busy' }",
-    errors: [{ messageId: "nameRepeatedUnion" }],
-  }],
+  invalid: [
+    {
+      code: "interface A { status: 'busy' | 'failed' } interface B { status: 'failed' | 'busy' }",
+      errors: [{ messageId: "nameRepeatedUnion" }],
+    },
+    {
+      code: "interface A { status: 'busy' | 'failed' } interface B { 'status': 'failed' | 'busy' }",
+      errors: [{ messageId: "nameRepeatedUnion" }],
+    },
+    {
+      code: "interface A { 'run-state': 'busy' | 'failed' } interface B { 'run-state': 'failed' | 'busy' }",
+      errors: [{ messageId: "nameRepeatedUnion" }],
+    },
+  ],
 });
