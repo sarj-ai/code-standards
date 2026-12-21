@@ -291,7 +291,7 @@ class PreferNamedStateTransition(ProjectRule):
             (
                 "A writer is also reported when it binds one `*Status`/`*State`/`*Phase`/`*Stage` enum parameter "
                 "and a `T | None` parameter into an `UPDATE` that sets a column from a placeholder, and its body "
-                "compares that enum parameter with one member (`is`, `==` or a `match` case): the callee "
+                "compares that enum parameter with one member (`is`, `is not`, `==`, `!=` or a `match` case): the callee "
                 "picks a transition from its argument."
             ),
             (
@@ -571,12 +571,15 @@ def _compared_member(function: Function, state: _StateParameter) -> str | None:
 
 def _compared_values(node: ast.AST, name: str) -> list[ast.expr]:
     match node:
-        case ast.Compare(left=ast.Name(id=left), ops=[ast.Is() | ast.Eq()], comparators=[value]) if left == name:
-            return [value]
+        case ast.Compare(left=left, ops=[ast.Is() | ast.IsNot() | ast.Eq() | ast.NotEq()], comparators=[right]):
+            for operand, member in ((left, right), (right, left)):
+                if isinstance(operand, ast.Name) and operand.id == name:
+                    return [member]
         case ast.Match(subject=ast.Name(id=subject), cases=cases) if subject == name:
             return [case.pattern.value for case in cases if isinstance(case.pattern, ast.MatchValue)]
         case _:
-            return []
+            pass
+    return []
 
 
 def _sets_placeholder(statement: exp.Expr) -> bool:
