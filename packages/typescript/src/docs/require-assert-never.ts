@@ -13,6 +13,7 @@ export const REQUIRE_ASSERT_NEVER_DOCUMENTATION = {
   autofix: "safe",
   limitations: [
     "Requires type information and singleton case values covering the current union. A helper must accept or return `never` (or use `satisfies never` / `: never`) to establish compile-time exhaustiveness. Review the desired runtime behavior for unexpected external values.",
+    "The rule skips defaults with a preceding case unless it can prove that the case exits before reaching the default.",
     "Unique-symbol alternatives are compared by native compiler type identity. Distinct symbols can share the same printed type name; a handled symbol or its typed alias covers only that identity. Unavailable literal names do not establish coverage.",
     "Automatic fixes apply only to empty or break defaults and add `void (parameter satisfies never)`, which only reads the existing parameter at runtime and introduces no helper dependency when the exported function is serialized on its own. Silent fallback returns require manual remediation.",
   ],

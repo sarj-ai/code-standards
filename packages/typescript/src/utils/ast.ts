@@ -61,6 +61,27 @@ export function unwrapExpression(node: Node): Node {
   return node;
 }
 
+/** Whether direct exits and transparent control flow prevent normal completion. */
+export function unconditionallyTerminates(node: Node): boolean {
+  switch (node.type) {
+    case "ReturnStatement":
+    case "ThrowStatement":
+    case "ContinueStatement":
+    case "BreakStatement":
+      return true;
+    case "BlockStatement":
+      return node.body.some(unconditionallyTerminates);
+    case "IfStatement":
+      return (
+        node.alternate !== null &&
+        unconditionallyTerminates(node.consequent) &&
+        unconditionallyTerminates(node.alternate)
+      );
+    default:
+      return false;
+  }
+}
+
 /** Return the outermost erased wrapper that still denotes this expression. */
 export function outerExpression(node: Node): Node {
   let parent = parentOf(node);

@@ -3,7 +3,7 @@
  */
 
 import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
-import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { outerExpression, parentOf, unconditionallyTerminates, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
@@ -1378,26 +1378,6 @@ function isNanPreservingMathCall(call: ESTree.CallExpression, source: SourceCode
     NAN_PRESERVING_MATH_METHODS.has(callee.property.name) &&
     isUnshadowedGlobal(source, callee.object)
   );
-}
-
-function unconditionallyTerminates(node: Node): boolean {
-  switch (node.type) {
-    case "ReturnStatement":
-    case "ThrowStatement":
-    case "ContinueStatement":
-    case "BreakStatement":
-      return true;
-    case "BlockStatement":
-      return node.body.some((stmt) => unconditionallyTerminates(stmt));
-    case "IfStatement":
-      return (
-        node.alternate !== null &&
-        unconditionallyTerminates(node.consequent) &&
-        unconditionallyTerminates(node.alternate)
-      );
-    default:
-      return false;
-  }
 }
 
 function isStaticFiniteNumericString(node: Node): boolean {

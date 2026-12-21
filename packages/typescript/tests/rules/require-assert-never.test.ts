@@ -279,6 +279,26 @@ RULE_TESTER.run("require-assert-never", rule, typed({
       }`,
     },
     {
+      name: "allows a nested default return shared by an explicit case",
+      code: `export function label(kind: 'a' | 'b'): string {
+        switch (kind) {
+          case 'a': return 'A';
+          case 'b':
+          default: { { return 'B'; } }
+        }
+      }`,
+    },
+    {
+      name: "allows a break default when the preceding case can fall through",
+      code: `export function handle(kind: 'a' | 'b', stop: boolean): void {
+        switch (kind) {
+          case 'a': return;
+          case 'b': if (stop) return;
+          default: break;
+        }
+      }`,
+    },
+    {
       name: "allows default returning fallback after a never-typed binding",
       code: `export function label(kind: 'a' | 'b'): string {
           switch (kind) {
@@ -487,10 +507,13 @@ RULE_TESTER.run("require-assert-never", rule, typed({
     },
     {
       name: "reports a silent fallback nested inside default blocks",
-      code: `export function label(kind: 'a' | 'b'): string {
+      code: `export function label(kind: 'a' | 'b', active: boolean): string {
         switch (kind) {
           case 'a': return 'A';
-          case 'b': return 'B';
+          case 'b': {
+            if (active) return 'B';
+            else throw new Error('Inactive');
+          }
           default: { { return 'other'; } }
         }
       }`,

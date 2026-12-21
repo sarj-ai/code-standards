@@ -7,7 +7,7 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild } from "../utils/ast.js";
+import { forEachOwnAstChild, unconditionallyTerminates } from "../utils/ast.js";
 import { nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import type { TsrsFile, TsrsServices, TsrsTypeFlags } from "../utils/tsrs-services.js";
@@ -201,6 +201,8 @@ export default defineRule({
         if (defaultIndex === -1) return;
         const defaultCase = node.cases[defaultIndex];
         if (defaultCase === undefined) return;
+        const previousCase = node.cases[defaultIndex - 1];
+        if (previousCase !== undefined && !previousCase.consequent.some(unconditionallyTerminates)) return;
         if (!defaultCase.consequent.some(isRuntimeHandlingStatement)) {
           // A non-final empty default is handled by its following case.
           if (isFallthroughDefault(node, defaultIndex)) return;
