@@ -235,12 +235,16 @@ for (const [alias, name, subpath] of PLUGINS) {
   const effectsAdapter = alias === "effects" && rules.includes("no-derived-state")
     ? `import { localDerivedState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-derived-state.ts"))};\nrules["no-derived-state"]=localDerivedState(rules["no-derived-state"]);\nimport { localDeferredSetters } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-deferred-setters.ts"))};\nrules["no-adjust-state-on-prop-change"]=localDeferredSetters(rules["no-adjust-state-on-prop-change"]);`
     : "";
+  const queryAdapter = alias === "@tanstack/query" && rules.includes("infinite-query-property-order")
+    ? `import { localInfiniteQueryPropertyOrder } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-infinite-query-property-order.ts"))};\nrules["infinite-query-property-order"]=localInfiniteQueryPropertyOrder(rules["infinite-query-property-order"]);`
+    : "";
   const result = await build({
     stdin: {
       contents: [
         ...(directRules ? imports : []),
         conversion,
         effectsAdapter,
+        queryAdapter,
         `export default {meta:${JSON.stringify({ name: upstream.name, version: upstream.version })},rules};`,
       ].join("\n"),
       resolveDir: sourceRoot,
