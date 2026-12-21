@@ -1,12 +1,12 @@
 /** @fileoverview no-overlapping-state-reset-timer — detect overlapping discarded timers resetting React state or DOM class membership. */
 
-import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Identifier, type Node, type Scope, type SourceCode, type TsVariable } from "../types.js";
 import { directArgumentCall, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
 import { stateForSetter } from "../utils/state-for-setter.js";
-import { enclosingFunction, isConstDeclaration, stableConstInitializer } from "../utils/stable-value-binding.js";
+import { enclosingFunction, isConstDeclaration, stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticValue } from "../utils/static-string.js";
 
 const NAME = "no-overlapping-state-reset-timer";
@@ -94,30 +94,100 @@ function classMutation(source: SourceCode, call: ESTree.CallExpression, method: 
 function overlappingClassReset(source: SourceCode, timer: ESTree.CallExpression, reset: ESTree.CallExpression, guard: Node | null): boolean {
   const removal = classMutation(source, reset, "remove");
   if (removal === null) return false;
-  const element = stableConstInitializer(source, removal.element);
   const owner = enclosingFunction(timer);
-  if (element === null || owner === null || enclosingFunction(element.declaration) !== owner ||
-    !isDocumentLookup(source, element.value) || (guard !== null && !connectivityGuard(source, guard, element.variable))) return false;
+  if (owner === null) return false;
   const statement = parentOf(outerExpression(timer));
   const block = statement === null ? null : parentOf(statement);
   if (statement?.type !== "ExpressionStatement" || block?.type !== "BlockStatement" || block !== owner.body) return false;
-  const index = block.body.indexOf(statement);
-  const previous = block.body[index - 1];
+  const previous = block.body[block.body.indexOf(statement) - 1];
   if (previous?.type !== "ExpressionStatement") return false;
   const expression = unwrapExpression(previous.expression);
   if (expression.type !== "CallExpression") return false;
   const addition = classMutation(source, expression, "add");
-  return addition !== null && addition.token === removal.token &&
-    findVariable(source.getScope(addition.element), addition.element.name) === element.variable &&
-    !block.body.slice(0, index - 1).some((prior) => keepsFirstExpiry(source, prior, element.variable, removal.token)) &&
-    !insideEffect(source, timer);
+  if (addition === null || addition.token !== removal.token || addition.element.name !== removal.element.name) return false;
+
+  const lookup = stableConstInitializer(source, removal.element);
+  const element = lookup?.variable ?? findVariable(source.getScope(removal.element), removal.element.name);
+  if (element === null ||
+    (lookup !== null && (enclosingFunction(lookup.declaration) !== owner || !isDocumentLookup(source, lookup.value, "getElementById"))) ||
+    (guard !== null && !connectivityGuard(source, guard, element)) ||
+    findVariable(source.getScope(addition.element), addition.element.name) !== element) return false;
+  return !keepsFirstExpiry(source, block.body, previous, element, removal.token) &&
+    !insideEffect(source, timer) && (lookup !== null || assignedDocumentElement(source, element, expression, owner));
 }
 
-function isDocumentLookup(source: SourceCode, value: Node): boolean {
+function assignedDocumentElement(
+  source: SourceCode,
+  element: TsVariable,
+  addition: ESTree.CallExpression,
+  owner: ESTree.Function | ESTree.ArrowFunctionExpression,
+): boolean {
+  const declaration = element.defs[0]?.node;
+  if (element.defs.length !== 1 || declaration?.type !== "VariableDeclarator" ||
+    declaration.id.type !== "Identifier" || declaration.init === null || enclosingFunction(declaration) !== owner) return false;
+  const parent = parentOf(declaration);
+  const initial = unwrapExpression(declaration.init);
+  if (parent?.type !== "VariableDeclaration" || parent.kind !== "let" ||
+    initial.type !== "Literal" || initial.raw !== "null") return false;
+
+  // The timer closes over this invocation's local. Each write must select an
+  // existing element before the unconditional addition in this function body.
+  let selected = false;
+  for (const reference of element.references) {
+    if (reference.init === true || !reference.isWrite()) continue;
+    const target = outerExpression(reference.identifier);
+    const assignment = parentOf(target);
+    if (assignment?.type !== "AssignmentExpression" || assignment.operator !== "=" || assignment.left !== target ||
+      assignment.range[0] < declaration.range[1] || assignment.range[1] >= addition.range[0] ||
+      reference.from.variableScope.block !== owner ||
+      (!isDocumentLookup(source, assignment.right, "getElementById") && !isDocumentQueryMatch(source, assignment.right))) return false;
+    selected = true;
+  }
+  return selected && !hasLexicalEval(element.scope);
+}
+
+function hasLexicalEval(scope: Scope): boolean {
+  if (scope.through.some(({ identifier }) => isDirectEval(identifier))) return true;
+  // In a non-strict scope, a local binding named eval can also hold the intrinsic.
+  const scopes = [scope];
+  for (let current = scopes.pop(); current !== undefined; current = scopes.pop()) {
+    if (current.isStrict) continue;
+    if (current.set.get("eval")?.references.some(({ identifier }) => isDirectEval(identifier))) return true;
+    for (const child of current.childScopes) scopes.push(child);
+  }
+  return false;
+}
+
+function isDirectEval(identifier: Identifier): boolean {
+  if (identifier.name !== "eval") return false;
+  const callee = outerExpression(identifier);
+  const call = parentOf(callee);
+  return call?.type === "CallExpression" && !call.optional && call.callee === callee;
+}
+
+function isDocumentQueryMatch(source: SourceCode, value: Node): boolean {
+  const match = unwrapExpression(value);
+  if (match.type !== "Identifier") return false;
+  const binding = findVariable(source.getScope(match), match.name);
+  const declaration = binding?.defs[0]?.node;
+  if (binding === null || binding.defs.length !== 1 || declaration?.type !== "VariableDeclarator" ||
+    declaration.id.type !== "Identifier") return false;
+  const parent = parentOf(declaration);
+  if (parent?.type !== "VariableDeclaration" || parent.kind !== "const") return false;
+  const loop = parentOf(parent);
+  if (loop?.type !== "ForOfStatement" || loop.left !== parent || loop.await || !stableValueBinding(binding)) return false;
+  const iterable = unwrapExpression(loop.right);
+  if (iterable.type !== "Identifier") return isDocumentLookup(source, iterable, "querySelectorAll");
+  const selection = stableConstInitializer(source, iterable);
+  return selection !== null && isDocumentLookup(source, selection.value, "querySelectorAll") &&
+    selection.variable.references.every((reference) => !reference.isRead() || reference.identifier === iterable);
+}
+
+function isDocumentLookup(source: SourceCode, value: Node, method: "getElementById" | "querySelectorAll"): boolean {
   const initializer = unwrapExpression(value);
   if (initializer.type !== "CallExpression" || initializer.optional) return false;
   const lookup = unwrapExpression(initializer.callee);
-  if (lookup.type !== "MemberExpression" || lookup.optional || getPropertyName(lookup) !== "getElementById") return false;
+  if (lookup.type !== "MemberExpression" || lookup.optional || getPropertyName(lookup) !== method) return false;
   const receiver = unwrapExpression(lookup.object);
   return receiver.type === "Identifier" && receiver.name === "document" && isGlobal(source, receiver);
 }
@@ -129,15 +199,19 @@ function connectivityGuard(source: SourceCode, guard: Node, variable: TsVariable
   return object.type === "Identifier" && findVariable(source.getScope(object), object.name) === variable;
 }
 
-function keepsFirstExpiry(source: SourceCode, statement: Node, variable: TsVariable, token: string): boolean {
-  if (statement.type !== "IfStatement" || statement.alternate !== null) return false;
-  const branch = statement.consequent;
-  const exit = branch.type === "BlockStatement" && branch.body.length === 1 ? branch.body[0] : branch;
-  if (exit?.type !== "ReturnStatement") return false;
-  const test = unwrapExpression(statement.test);
-  if (test.type !== "CallExpression") return false;
-  const check = classMutation(source, test, "contains");
-  return check !== null && check.token === token && findVariable(source.getScope(check.element), check.element.name) === variable;
+function keepsFirstExpiry(source: SourceCode, statements: readonly Node[], addition: Node, variable: TsVariable, token: string): boolean {
+  for (const statement of statements) {
+    if (statement === addition) return false;
+    if (statement.type !== "IfStatement" || statement.alternate !== null) continue;
+    const branch = statement.consequent;
+    const exit = branch.type === "BlockStatement" && branch.body.length === 1 ? branch.body[0] : branch;
+    if (exit?.type !== "ReturnStatement") continue;
+    const test = unwrapExpression(statement.test);
+    if (test.type !== "CallExpression") continue;
+    const check = classMutation(source, test, "contains");
+    if (check !== null && check.token === token && findVariable(source.getScope(check.element), check.element.name) === variable) return true;
+  }
+  return false;
 }
 
 export default defineRule({

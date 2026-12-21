@@ -64,6 +64,7 @@ ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer", rule, {
 const DOM_LOOKUP = "const element = document.getElementById(id); if (!element) return;";
 const DOM_ADD = "element.classList.add('highlight');";
 const DOM_REMOVE = "setTimeout(() => element.classList.remove('highlight'), 2000);";
+const DOM_SELECT = "let element: Element | null = null; const matches = document.querySelectorAll('[data-feedback]'); for (const match of matches) { if (match.id === id) { element = match; break; } } if (!element) element = document.getElementById(id); if (!element) return;";
 
 function domHandler(body: string, lookup = DOM_LOOKUP): string {
   return `function show(id: string) { ${lookup} ${body} }`;
@@ -71,6 +72,14 @@ function domHandler(body: string, lookup = DOM_LOOKUP): string {
 
 ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer DOM classes", rule, {
   valid: [
+    { name: "reassigns the selected receiver after scheduling", code: domHandler(`${DOM_ADD} ${DOM_REMOVE} element = document.getElementById('other');`, DOM_SELECT) },
+    { name: "may select a newly created element", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`, DOM_SELECT.replace("element = match", "element = document.createElement('div')")) },
+    { name: "a deferred class field may reassign the receiver", code: domHandler(`${DOM_ADD} ${DOM_REMOVE} queueMicrotask(() => new Replacement());`, `${DOM_SELECT} class Replacement { selected = (element = document.getElementById('other')); }`) },
+    {
+      name: "a local eval binding may invoke direct eval in a script",
+      languageOptions: { sourceType: "script" },
+      code: `function show(id, eval) { ${DOM_SELECT.replace(": Element | null", "")} ${DOM_ADD} ${DOM_REMOVE} eval("element = document.getElementById('other')"); }`,
+    },
     { name: "different token", code: domHandler(`${DOM_ADD} setTimeout(() => element.classList.remove('other'), 2000);`) },
     { name: "different binding", code: domHandler(`${DOM_ADD} const other = document.getElementById('other')!; setTimeout(() => other.classList.remove('highlight'), 2000);`) },
     { name: "fresh element", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`, "const element = document.createElement('div');") },
@@ -93,6 +102,7 @@ ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer DOM classes", 
     { name: "generated file", code: `// @generated\n${domHandler(`${DOM_ADD} ${DOM_REMOVE}`)}` },
   ],
   invalid: [
+    { name: "discarded reset of an existing element selected by query with an ID fallback", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`, DOM_SELECT), errors: [ERROR] },
     { name: "discarded DOM reset", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`), errors: [ERROR] },
     { name: "connectivity guard in delayed lookup", code: `function scroll(id: string) { setTimeout(() => { ${DOM_LOOKUP} ${DOM_ADD} setTimeout(() => { if (element.isConnected) { element.classList.remove('highlight'); } }, 2000); }, 150); }`, errors: [ERROR] },
     { name: "global receiver", code: domHandler(`${DOM_ADD} window.setTimeout(() => element.classList.remove('highlight'), 2000);`), errors: [ERROR] },
