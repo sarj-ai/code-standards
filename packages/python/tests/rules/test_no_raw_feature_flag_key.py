@@ -83,6 +83,72 @@ def test_reports_raw_string_flag_keys(tmp_path: Path, source: str, method: str) 
     assert method in finding.message
 
 
+@pytest.mark.parametrize(
+    ("source", "method", "line", "column"),
+    [
+        pytest.param(
+            "from posthog.client import Client as Analytics\n"
+            'Analytics(project_token).feature_enabled("preview", account)\n',
+            "feature_enabled",
+            2,
+            42,
+            id="constructor",
+        ),
+        pytest.param(
+            "from posthog.client import Client as Analytics\n"
+            "def active(client: Analytics, account: str) -> bool:\n"
+            '    return client.evaluate_flags(account).is_enabled(key="preview")\n',
+            "is_enabled",
+            3,
+            58,
+            id="annotated-client-result",
+        ),
+        pytest.param(
+            "import posthog\n"
+            "flags = posthog.Client(project_token).evaluate_flags(account)\n"
+            'flags.get_flag_payload(key="preview")\n',
+            "get_flag_payload",
+            3,
+            28,
+            id="assigned-result",
+        ),
+        pytest.param(
+            "import posthog as settings\n"
+            "from posthog import Client\n"
+            "settings.project_api_key = project_token\n"
+            "client = Client(project_token)\n"
+            'client.get_feature_flag("preview", account)\n',
+            "get_feature_flag",
+            5,
+            25,
+            id="assigned-client-with-module-configuration",
+        ),
+    ],
+)
+def test_reports_posthog_core_client_keys(tmp_path: Path, source: str, method: str, line: int, column: int) -> None:
+    [finding] = _analyze_source(tmp_path, "app/checkout.py", source)
+    assert (finding.code, finding.severity) == ("SARJ779", Severity.WARNING)
+    assert (finding.line, finding.col) == (line, column)
+    assert method in finding.message
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["sdk.Client.feature_enabled = read_preference", "del sdk.Client.feature_enabled"],
+    ids=["replacement", "deletion"],
+)
+def test_allows_posthog_core_client_with_class_mutation(tmp_path: Path, mutation: str) -> None:
+    source = (
+        "import posthog.client as sdk\n"
+        "from posthog import Client as Analytics\n"
+        "def read_preference(client: Analytics, key: str, account: str) -> bool:\n"
+        '    return key == "editor"\n'
+        f"{mutation}\n"
+        'Analytics(project_token).feature_enabled("editor", account)\n'
+    )
+    assert _analyze_source(tmp_path, "app/checkout.py", source) == []
+
+
 def test_reports_a_deep_string_concatenation(tmp_path: Path) -> None:
     key = '"beta-"' + " + part" * 1050
     [finding] = _analyze_source(
@@ -96,8 +162,27 @@ def test_reports_a_deep_string_concatenation(tmp_path: Path) -> None:
     [
         ("app/checkout.py", "client.get_boolean_details(flag.key, flag.default, ctx)\n"),
         ("app/checkout.py", "client.get_boolean_value(NEW_CHECKOUT.key, False)\n"),
+        ("app/checkout.py", 'client.get_string_value(flag_key=CHECKOUT.key, default_value="off")\n'),
         ("app/checkout.py", "posthog.feature_enabled(flag_key, user_id)\n"),
         ("app/checkout.py", "posthog.get_feature_flag(key=flag.key, distinct_id=user_id)\n"),
+        (
+            "app/checkout.py",
+            (
+                "from posthog.client import Client as Analytics\n"
+                "analytics = Analytics(project_token)\n"
+                "analytics.get_feature_flag(CHECKOUT.key, account)\n"
+                "analytics.evaluate_flags(account).is_enabled(CHECKOUT.key)\n"
+                'analytics.capture("event", distinct_id=account)\n'
+                'analytics.evaluate_flags(account, flag_keys=["preview"]).only(["preview"])\n'
+            ),
+        ),
+        (
+            "app/checkout.py",
+            (
+                "from posthog.client import Client as Analytics\n"
+                'Analytics(project_token).feature_enabled("preview", account)  # sarj-noqa: SARJ779 -- Intentional one-time use.\n'
+            ),
+        ),
         ("app/checkout.py", 'mapping.get("new-checkout", False)\n'),
         ("app/checkout.py", 'posthog.capture(user_id, "order_placed")\n'),
         ("app/checkout.py", 'client.get_boolean_value(other="new-checkout")\n'),
@@ -137,8 +222,11 @@ def test_reports_a_deep_string_concatenation(tmp_path: Path) -> None:
     ids=[
         "openfeature-flag-attribute",
         "openfeature-catalog-constant-attribute",
+        "openfeature-catalog-keyword",
         "posthog-variable-key",
         "posthog-keyword-attribute",
+        "posthog-core-client-catalog-and-non-key-arguments",
+        "suppressed-posthog-core-client",
         "unrelated-dict-get",
         "posthog-analytics-capture",
         "unrelated-keyword-arg",
