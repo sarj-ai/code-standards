@@ -299,6 +299,34 @@ RULE_TESTER.run("require-assert-never", rule, typed({
       }`,
     },
     {
+      name: "allows a default that continues before an unreachable return",
+      code: `declare function recover(): void;
+        export function label(kind: 'a' | 'b'): string {
+          for (;;) {
+            switch (kind) {
+              case 'a': return 'A';
+              case 'b': break;
+              default: { recover(); continue; return 'other'; }
+            }
+            return 'B';
+          }
+        }`,
+    },
+    {
+      name: "allows a nested default that continues before an unreachable return",
+      code: `declare function recover(): void;
+        export function label(kind: 'a' | 'b'): string {
+          for (;;) {
+            switch (kind) {
+              case 'a': return 'A';
+              case 'b': break;
+              default: { { recover(); continue; return 'other'; } }
+            }
+            return 'B';
+          }
+        }`,
+    },
+    {
       name: "allows default returning fallback after a never-typed binding",
       code: `export function label(kind: 'a' | 'b'): string {
           switch (kind) {

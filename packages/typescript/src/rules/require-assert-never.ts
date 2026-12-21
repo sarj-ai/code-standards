@@ -65,8 +65,10 @@ function collectCalls(node: Node, calls: ESTree.CallExpression[]): void {
 }
 
 function unwrapDefaultStatements(defaultCase: ESTree.SwitchCase): readonly ESTree.Statement[] {
-  let statements = defaultCase.consequent;
-  while (statements.length === 1 && statements[0]?.type === "BlockStatement") {
+  const [outer, second] = defaultCase.consequent;
+  if (second !== undefined || outer?.type !== "BlockStatement") return defaultCase.consequent;
+  let statements = outer.body;
+  while (statements.length === 1 && statements[0]?.type === "BlockStatement" && statements[0].body.length === 1) {
     statements = statements[0].body;
   }
   return statements;
@@ -213,7 +215,10 @@ export default defineRule({
         }
         const statements = unwrapDefaultStatements(defaultCase);
         const last = statements.at(-1);
-        if (last?.type !== "ReturnStatement" || hasSyntacticNeverOrThrow(defaultCase)) return;
+        if (
+          last?.type !== "ReturnStatement" || statements.slice(0, -1).some(unconditionallyTerminates) ||
+          hasSyntacticNeverOrThrow(defaultCase)
+        ) return;
         const calls: ESTree.CallExpression[] = [];
         collectCalls(defaultCase, calls);
         candidates.push({ kind: "silentFallback", node, defaultCase, returnArg: last.argument, calls });
