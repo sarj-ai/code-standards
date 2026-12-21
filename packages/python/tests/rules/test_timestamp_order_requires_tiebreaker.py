@@ -503,3 +503,81 @@ def test_scalar_cursor_ignores_nested_function_scopes_and_docstrings() -> None:
 @pytest.mark.parametrize("path", ["app/service.py", "tests/item_store.py"])
 def test_scalar_cursor_is_checked_only_in_production_store_modules(path: str) -> None:
     assert _check(_keyset_page("created_at <= %s"), path) == []
+
+
+_COMPOSED_PAGE = """
+from psycopg import AsyncCursor
+from psycopg.sql import SQL
+from app.pagination import Bookmark
+
+PAGE = SQL("SELECT id, created_at FROM task {filters} ORDER BY created_at DESC, id DESC LIMIT %s")
+
+async def read(db: AsyncCursor, account, after, size):
+    condition = SQL("WHERE account_id = %s")
+    values = [account]
+    if after:
+        condition += SQL(" AND created_at < %s")
+        values.append(Bookmark.parse(after).created_at)
+    await db.execute(PAGE.format(filters=condition), (*values, size + 1))
+    fetched = await db.fetchall()
+    more = len(fetched) > size
+    items = fetched[:size] if more else fetched
+    continuation = None
+    if more:
+        continuation = Bookmark(items[-1].created_at).pack()
+    return Page(items=items, continuation=continuation)
+"""
+
+
+def test_reports_incomplete_seek_in_shared_psycopg_template() -> None:
+    findings = _check(_COMPOSED_PAGE)
+    line = next(i for i, text in enumerate(_COMPOSED_PAGE.splitlines(), 1) if "condition +=" in text)
+
+    assert [(finding.line, finding.code) for finding in findings] == [(line, "SARJ407")]
+    original = _check(_COMPOSED_PAGE.replace("created_at DESC, id DESC", "created_at DESC"))
+    assert len(original) == 1
+    assert "Bounded query" in original[0].message
+
+
+def test_accepts_composed_tuple_seek() -> None:
+    source = (
+        _COMPOSED_PAGE.replace('created_at < %s")', '(created_at, id) < (%s, %s)")')
+        .replace("values.append(Bookmark.parse(after).created_at)", "values.extend(Bookmark.parse(after))")
+        .replace("Bookmark(items[-1].created_at)", "Bookmark(items[-1].created_at, items[-1].id)")
+    )
+
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        pytest.param("if after:", 'if after and "|" not in after:', id="legacy-only"),
+        pytest.param("Bookmark.parse(after)", "Bookmark.parse(window_end)", id="independent-window"),
+        pytest.param("ORDER BY created_at DESC, id DESC LIMIT %s", "ORDER BY created_at DESC, id DESC", id="unbounded"),
+        pytest.param("created_at DESC, id DESC", "updated_at DESC, id DESC", id="different-leading-column"),
+        pytest.param("filters=condition", "filters=dynamic_filter", id="unresolved-format"),
+        pytest.param("filters=condition", "filters=SQL('WHERE account_id = %s')", id="unused-fragment"),
+        pytest.param("after, size):", "after, size, PAGE):", id="shadowed-template"),
+        pytest.param("from psycopg.sql import SQL", "from app.other import SQL", id="shadowed-constructor"),
+        pytest.param("Bookmark(items[-1].created_at)", "Bookmark(other[-1].created_at)", id="different-rows"),
+        pytest.param("continuation=continuation", "continuation=external_token", id="unreturned-token"),
+        pytest.param(
+            "Bookmark(items[-1].created_at)", "Bookmark(items[-1].created_at, items[-1].id)", id="tuple-token"
+        ),
+        pytest.param("(*values, size + 1)", "(other, *values, size + 1)", id="wrong-bind-position"),
+    ],
+)
+def test_skips_composed_sql_without_a_proven_scalar_continuation(before: str, after: str) -> None:
+    assert before in _COMPOSED_PAGE
+    assert _check(_COMPOSED_PAGE.replace(before, after)) == []
+
+
+def test_suppresses_composed_cursor_at_the_predicate_line() -> None:
+    source = _COMPOSED_PAGE.replace(
+        'condition += SQL(" AND created_at < %s")',
+        'condition += SQL(" AND created_at < %s")  # sarj-noqa: SARJ407',
+    )
+
+    assert len(_check(source)) == 1
+    assert _kept(source) == []
