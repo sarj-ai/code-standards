@@ -21,6 +21,19 @@ function managedJsxGenerator(annotation: string): string {
   ].join("\n");
 }
 
+function managedJsxWithUnwrap(annotation: string): string {
+  return [
+    "type Unwrap<P> = P extends Readonly<infer T> ? T : never;",
+    "declare global { namespace JSX {",
+    "  interface Element {}",
+    "  interface IntrinsicElements { div: { children?: unknown } }",
+    "  type LibraryManagedAttributes<C, P> = P & { capture: (input: Unwrap<P>) => void };",
+    "} }",
+    `function Button({ label }: ${annotation}) { return <div>{label}</div>; }`,
+    'export const view = <Button label="ok" count={0} capture={p => { p.label = "new"; }} />;',
+  ].join("\n");
+}
+
 ruleTester().run("prefer-readonly-component-props", rule, {
   valid: [
     {
@@ -178,6 +191,14 @@ ruleTester().run("prefer-readonly-component-props", rule, {
       code: managedJsxGenerator("{\n  label: string;\n}"),
       output: managedJsxGenerator("{\n  readonly label: string;\n}"),
       errors: [{ messageId: "mutableComponentProp", data: { name: "label" }, suggestions: [] }],
+    },
+    {
+      name: "preserves inference when props already contain a readonly modifier",
+      filename: "src/button.tsx",
+      options: [{ fixStyle: "private-wrapper" }],
+      code: managedJsxWithUnwrap("{\n  readonly label: string;\n  count: number;\n}"),
+      output: managedJsxWithUnwrap("{\n  readonly label: string;\n  readonly count: number;\n}"),
+      errors: [{ messageId: "mutableComponentProp", data: { name: "count" }, suggestions: [] }],
     },
     {
       name: "offers only the whole-literal suggestion when the private-wrapper style is selected",

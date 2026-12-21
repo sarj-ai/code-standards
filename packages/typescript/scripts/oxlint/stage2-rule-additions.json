@@ -50,7 +50,7 @@
       "level": "error"
     },
     "@sarj/repeated-single-assertion-tests": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/repeated-test-composition": {
       "level": "error"

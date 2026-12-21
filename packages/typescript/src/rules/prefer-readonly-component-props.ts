@@ -286,11 +286,12 @@ function canWrapLiteral(literal: ESTree.TSTypeLiteral, source: SourceCode): bool
   const { start, end } = literal.loc;
   return end.line > start.line &&
     literal.members.every((member) => {
-      if (member.type !== "TSPropertySignature" || member.computed ||
+      // Readonly<infer T> can recover existing modifiers from the wrapped input.
+      if (member.type !== "TSPropertySignature" || member.readonly || member.computed ||
         member.loc.start.line <= start.line || member.loc.end.line >= end.line) return false;
       let type = member.typeAnnotation?.typeAnnotation;
       while (type?.type === "TSParenthesizedType") type = type.typeAnnotation;
-      return member.readonly || type?.type !== "TSTypeOperator" || type.operator !== "unique";
+      return type?.type !== "TSTypeOperator" || type.operator !== "unique";
     }) &&
     isPrivateJsxParameter(literal, source) &&
     source.getCommentsInside(literal).length === 0 &&
