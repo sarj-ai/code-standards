@@ -837,21 +837,46 @@ def test_constructor_dictionary_preserves_empty_inputs_and_duplicate_keys(rows: 
         )
 
 
-def test_dictionary_evaluation_order_requires_manual_review() -> None:
-    source = """def build(rows):
-    result = {}
+def test_literal_tuple_key_autofix_is_idempotent() -> None:
+    source = (
+        "def build():\n"
+        "    result = {}\n"
+        "    for key, value in [('a', 1), ('b', 2), ('a', 3)]:\n"
+        "        result[key, ('group', 1)] = value\n"
+        "    return result\n"
+    )
+    expected = (
+        "def build():\n"
+        "    result = {(key, ('group', 1)): value for (key, value) in [('a', 1), ('b', 2), ('a', 3)]}\n"
+        "    return result\n"
+    )
+    path = Path("app/build.py")
+    rule_ids = [PreferCollectionComprehension.id]
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
+    assert fix_source(path, source, rule_ids=rule_ids) == expected
+    assert fix_source(path, expected, rule_ids=rule_ids) == expected
+
+
+@pytest.mark.parametrize("tuple_key", [False, True], ids=["attribute", "tuple-with-attribute"])
+def test_dictionary_evaluation_order_requires_manual_review(tuple_key: bool) -> None:
+    key = "(row.id, 'group')" if tuple_key else "row.id"
+    source = f"""def build(rows):
+    result = {{}}
     for row in rows:
-        result[row.id] = Entry(row)
+        result[{key}] = Entry(row)
     return result
 """
-    replacement = "def build(rows):\n    return {row.id: Entry(row) for row in rows}\n"
-    assert len(_check(source)) == 1
+    replacement = f"def build(rows):\n    return {{{key}: Entry(row) for row in rows}}\n"
+    [finding] = _check(source)
+    assert finding.severity is Severity.WARNING
     assert _check(replacement) == []
     documentation = PreferCollectionComprehension.documentation
     assert documentation is not None
     assert documentation.autofix is AutofixPolicy.SAFE
     assert fix_source(Path("app/build.py"), source, rule_ids=[PreferCollectionComprehension.id]) == source
-    for implementation, expected in ((source, {2: 2}), (replacement, {1: 2})):
+    for implementation, expected_key in ((source, 2), (replacement, 1)):
+        expected = {(expected_key, "group") if tuple_key else expected_key: 2}
         executable = (
             "from types import SimpleNamespace\n"
             "def Entry(row):\n"

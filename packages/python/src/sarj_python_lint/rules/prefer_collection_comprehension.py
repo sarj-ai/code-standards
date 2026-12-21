@@ -902,8 +902,13 @@ def _preserves_dict_key_order(loop: ast.For, kind: _CollectionKind) -> bool:
     target = statement.targets[0]
     if not isinstance(target, ast.Subscript):
         return False
-    key = target.slice
-    return isinstance(key, ast.Constant) or (isinstance(key, ast.Name) and key.id in _bound_names(loop.target))
+    return literal_collection_element(target.slice, _bound_names(loop.target))
+
+
+def literal_collection_element(element: ast.expr, names: frozenset[str]) -> bool:
+    if isinstance(element, ast.Tuple):
+        return all(literal_collection_element(item, names) for item in element.elts)
+    return isinstance(element, ast.Constant) or (isinstance(element, ast.Name) and element.id in names)
 
 
 def _owner_candidates(
