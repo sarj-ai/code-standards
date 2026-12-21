@@ -38,7 +38,7 @@ class RequireOrgCompositeFk(Rule):
     id = "require-org-composite-fk"
     code = "SARJ135"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Foreign keys to organization-scoped parents should pair the child and parent organization_id columns.",
         rationale=(
             "A single-column foreign key only proves the parent row exists, not that it belongs to the same organization. "
@@ -46,14 +46,18 @@ class RequireOrgCompositeFk(Rule):
         ),
         remediation=(
             "Add UNIQUE (organization_id, id) to the parent and declare FOREIGN KEY (organization_id, x) "
-            "REFERENCES parent (organization_id, id) on the child. The organization_id columns must occupy the same position."
+            "REFERENCES parent (organization_id, id) on the child. The organization_id columns must occupy the same position. "
+            "For an applied migration, add and validate the constraint in forward migrations."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only authored PostgreSQL migrations are checked; dumps, generated migrations and fixtures are excluded.",
             "The child must be known to declare an organization_id column and the parent a UNIQUE (organization_id, id) key, in the same file or a sibling migration under the same migrations directory; unknown parents and parents without that key are silent.",
-            "A sibling composite foreign key in the same file can cover a single-column reference to the same parent. An explicitly crossed mapping cannot.",
+            (
+                "A sibling composite foreign key in the same file can cover a single-column reference to the same parent. "
+                "An explicit target must pair the organization_id columns, and when both targets list their columns, the child's reference must map to the same parent column."
+            ),
             "The position check requires explicit two-column lists containing the child's organization_id and the parent's organization_id and id. It does not infer the referenced primary-key order.",
             "The column name organization_id is fixed. Renamed or dropped columns, schema search paths and later migrations that replace the constraint are not evaluated.",
             "Single-column references with ON DELETE SET NULL are skipped: a composite key could null the child's organization_id.",
@@ -142,7 +146,7 @@ class RequireOrgCompositeFk(Rule):
                     continue
                 location = source_location(source, key.start)
                 findings.append(
-                    Diagnostic(path, location.line, location.column, self.code, message, DefaultLevel.WARNING)
+                    Diagnostic(path, location.line, location.column, self.code, message, DefaultLevel.ERROR)
                 )
         return findings
 
@@ -160,11 +164,24 @@ def _is_unscoped(key: ForeignKey, fact: TableFacts, facts: tuple[TableFacts, ...
     if key.set_null or len(key.columns) != 1 or key.columns[0] == ORG_COLUMN:
         return False
     return not any(
-        ORG_COLUMN in other.columns
-        and key.columns[0] in other.columns
-        and relation_key(other.target) == relation_key(key.target)
-        and not _has_crossed_organization_column(other)
+        _covers_reference(other, key)
         for sibling in facts
         if relation_key(sibling.table) == relation_key(fact.table)
         for other in sibling.foreign_keys
+    )
+
+
+def _covers_reference(composite: ForeignKey, single: ForeignKey) -> bool:
+    column = single.columns[0]
+    if (
+        ORG_COLUMN not in composite.columns
+        or column not in composite.columns
+        or relation_key(composite.target) != relation_key(single.target)
+    ):
+        return False
+    if not composite.referenced_columns:
+        return True
+    return composite.referenced_columns[composite.columns.index(ORG_COLUMN)] == ORG_COLUMN and (
+        not single.referenced_columns
+        or composite.referenced_columns[composite.columns.index(column)] == single.referenced_columns[0]
     )
