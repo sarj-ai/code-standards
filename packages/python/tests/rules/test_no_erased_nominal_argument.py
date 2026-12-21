@@ -461,6 +461,71 @@ def test_early_exit_else_assert_and_conditional_guards(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        pytest.param("dock_id is not None and matches(dock_id)", 1, id="and-present"),
+        pytest.param("dock_id is None or matches(dock_id)", 1, id="or-absent"),
+        pytest.param("dock_id is not None and matches(dock_id=dock_id)", 1, id="keyword-argument"),
+        pytest.param("dock_id is not None and Gate(dock_id)", 1, id="constructor"),
+        pytest.param("dock_id is None and matches(dock_id)", 0, id="and-absent"),
+        pytest.param("matches(dock_id) or dock_id is None", 0, id="guard-after-call"),
+        pytest.param("dock_id and matches(dock_id)", 0, id="truthiness-can-call-user-code"),
+        pytest.param("not dock_id or matches(dock_id)", 0, id="negated-truthiness"),
+        pytest.param("lookup() is not None and matches(lookup())", 0, id="repeated-call"),
+        pytest.param(
+            "adoption.dock_id is not None and (setattr(adoption, 'dock_id', None) is None and matches(adoption.dock_id))",
+            0,
+            id="intervening-write",
+        ),
+    ],
+)
+def test_short_circuit_presence_guards(condition: str, expected: int) -> None:
+    source = f"""\
+def matches(dock_id: str) -> bool: ...
+
+def lookup() -> DockId | None: ...
+
+class Gate:
+    def __init__(self, dock_id: str) -> None: ...
+
+def run(dock_id: DockId | None, adoption: Adoption) -> bool | Gate:
+    return {condition}
+"""
+    assert len(_check(source)) == expected
+
+
+def test_short_circuit_in_a_custom_class_namespace_abstains() -> None:
+    source = """\
+def matches(dock_id: str) -> bool: ...
+def lookup() -> DockId | None: ...
+
+class Namespace(dict[str, object]):
+    def __getitem__(self, name: str) -> object:
+        if name == "matches":
+            self["dock_id"] = None
+        return super().__getitem__(name)
+
+class Meta(type):
+    @classmethod
+    def __prepare__(cls, name: str, bases: tuple[type, ...]) -> Namespace:
+        return Namespace()
+
+class Base(metaclass=Meta):
+    pass
+
+class Derived(Base):
+    dock_id: DockId | None = lookup()
+    ok = dock_id is not None and matches(dock_id)
+
+def nested(dock_id: DockId | None) -> object:
+    class Nested(Base):
+        ok = dock_id is not None and matches(dock_id)
+    return Nested.ok
+"""
+    assert _check(source) == []
+
+
 def test_qualified_builtins_carrier_slot(tmp_path: Path) -> None:
     files = {
         "pyproject.toml": '[project]\nname = "example"\n',

@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._binding_inventory import enclosing_scope
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules._suite_flow import previous_statements
@@ -231,9 +232,11 @@ class NoErasedNominalArgument(ProjectRule):
             (
                 "The argument is passed unchanged (a name, attribute or call result) and resolves through "
                 "parameters, locals, first-party fields and `for` or comprehension targets over a `list[...]` of a "
-                "first-party model to a `NewType` over that carrier. An optional value must "
-                "go to an optional slot or sit in the body of an `if x` / `if x is not None` test. `str(x)` is left "
-                "to SARJ775. Tests and generated files are skipped."
+                "first-party model to a `NewType` over that carrier. An optional value must go to an optional slot "
+                "or have a recognized presence guard, such as `if x is not None`. An immediately preceding "
+                "identity comparison with `None` in an `and` or `or` expression can also guard a name passed as "
+                "the first argument of a bare-name call in a function body, including constructor calls. "
+                "`str(x)` is left to SARJ775. Tests and generated files are skipped."
             ),
             (
                 "A slot stays silent when another writer outside tests, a call anywhere in the project (also of a "
@@ -623,7 +626,7 @@ def _guarded(node: ast.expr, resolver: _ArgumentResolver, value: ast.expr | None
     parents = resolver.local.context.parents
     current: ast.AST = node
     while (parent := parents.get(current)) is not None:
-        if _branch_guards_present(parent, current, target) or (
+        if _branch_guards_present(parent, current, target, parents) or (
             isinstance(current, ast.stmt)
             and any(_guard_statement(statement, target) for statement in previous_statements(current, parent))
         ):
@@ -634,7 +637,9 @@ def _guarded(node: ast.expr, resolver: _ArgumentResolver, value: ast.expr | None
     return False
 
 
-def _branch_guards_present(parent: ast.AST, current: ast.AST, target: ast.expr) -> bool:
+def _branch_guards_present(
+    parent: ast.AST, current: ast.AST, target: ast.expr, parents: Mapping[ast.AST, ast.AST]
+) -> bool:
     match parent:
         case ast.If(test=test, body=body) if current in body:
             return _asserts_present(test, target)
@@ -644,8 +649,23 @@ def _branch_guards_present(parent: ast.AST, current: ast.AST, target: ast.expr) 
             return _asserts_present(test, target)
         case ast.IfExp(test=test, orelse=orelse) if current is orelse:
             return _asserts_absent(test, target)
+        case ast.BoolOp() if isinstance(enclosing_scope(parents, parent), ast.FunctionDef | ast.AsyncFunctionDef):
+            return _short_circuit_guards_present(parent, current, target)
         case _:
             return False
+
+
+def _short_circuit_guards_present(expression: ast.BoolOp, current: ast.AST, target: ast.expr) -> bool:
+    if not (isinstance(current, ast.Call) and isinstance(current.func, ast.Name) and isinstance(target, ast.Name)):
+        return False
+    index = expression.values.index(current)
+    arguments = current.args or [keyword.value for keyword in current.keywords]
+    if index == 0 or not arguments or arguments[0] is not target:
+        return False
+    guard = expression.values[index - 1]
+    if not isinstance(guard, ast.Compare):
+        return False
+    return _asserts_present(guard, target) if isinstance(expression.op, ast.And) else _asserts_absent(guard, target)
 
 
 def _guard_statement(statement: ast.stmt, value: ast.expr) -> bool:
