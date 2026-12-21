@@ -12,6 +12,7 @@ ruleTester({ lang: "tsx" }).run("no-legacy-viewport-height-class", rule, {
     '<main className="h-[calc(100dvh-4rem)] w-screen" />',
     '<div title="h-screen" />',
     'const shell = cn("min-h-dvh flex");',
+    'const shell = cn("flex  h-40  h-dvh  w-full");',
     { code: '<main className="h-screen" />', filename: "/repo/src/shell.test.tsx" },
     { code: '<main className="h-screen" />', filename: "/repo/src/shell.stories.tsx" },
     { code: '<main className="h-screen" />', filename: "/repo/src/generated/shell.tsx" },
@@ -286,6 +287,37 @@ ruleTester({ lang: "tsx" }).run("no-legacy-viewport-height-class", rule, {
             { messageId: "replaceWithDvh", output: '<div className="h-dvh flex" />' },
             { messageId: "replaceWithSvh", output: '<div className="h-svh h-dvh flex" />' },
           ],
+        },
+      ],
+    },
+    {
+      name: "suggested fix keeps the last equivalent utility and preserves class spacing",
+      code: 'const shell = cn("flex  h-screen  h-40  h-dvh  w-full");',
+      errors: [
+        {
+          messageId: "noLegacyViewportHeightClass",
+          data: { utility: "h-screen", replacement: "h-dvh" },
+          suggestions: [
+            {
+              messageId: "replaceWithDvh",
+              output: 'const shell = cn("flex  h-40  h-dvh  w-full");',
+            },
+            {
+              messageId: "replaceWithSvh",
+              output: 'const shell = cn("flex  h-svh  h-40  h-dvh  w-full");',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: "does not suggest deduplicating classes separated by a non-breaking space",
+      code: '<div className="h-screen h-dvh\u00a0other" />',
+      errors: [
+        {
+          messageId: "noLegacyViewportHeightClass",
+          data: { utility: "h-screen", replacement: "h-dvh" },
+          suggestions: [],
         },
       ],
     },

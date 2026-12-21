@@ -22,6 +22,7 @@ const CASE_INSENSITIVE_100VH_RE = /100vh/iu;
 const ESCAPED_CLASS_CONTEXT_RE =
   /(?:\bclassName\s*=\s*(?:["'][^"'\n]{0,200}&#|\{\s*["'`][^"'`\n]{0,200}\\(?:u|x))|\b(?:cn|clsx|cva|tv|cx|twMerge|classnames|classNames)\s*\([^)\n]{0,200}\\(?:u|x))/u;
 const EXEMPT_VARIANT_RE = /(?:^|:)print:/u;
+const NON_HTML_CLASS_WHITESPACE_RE = /[^\S\t\n\f\r ]/u;
 
 const EXACT_DVH_REPLACEMENTS: Readonly<Record<string, string>> = {
   "h-screen": "h-dvh",
@@ -154,38 +155,21 @@ function lastClassNameAttribute(node: ESTree.JSXOpeningElement): ESTree.JSXAttri
 
 function rewriteClassValue(value: string, changes: ReadonlyMap<string, string>): string {
   const targets = new Set(changes.values());
-  const tokens = classTokens(value);
-  if (!hasDuplicateReplacementTarget(tokens, changes, targets)) {
-    return value.replace(/\S+/gu, (utility) => changes.get(utility) ?? utility);
+  const lastTargetOffsets = new Map<string, number>();
+  for (const match of value.matchAll(/\S+/gu)) {
+    const utility = match[0];
+    const replacement = changes.get(utility) ?? utility;
+    if (targets.has(replacement)) lastTargetOffsets.set(replacement, match.index);
   }
-  const kept: string[] = [];
-  const emittedTargets = new Set<string>();
-  for (const token of tokens) {
-    const mapped = changes.get(token) ?? token;
-    if (targets.has(mapped)) {
-      if (emittedTargets.has(mapped)) continue;
-      emittedTargets.add(mapped);
-    }
-    kept.push(mapped);
-  }
-  const leading = /^\s*/u.exec(value)?.[0] ?? "";
-  const trailing = /\s*$/u.exec(value)?.[0] ?? "";
-  return `${leading}${kept.join(" ")}${trailing}`;
-}
-
-function hasDuplicateReplacementTarget(
-  tokens: readonly string[],
-  changes: ReadonlyMap<string, string>,
-  targets: ReadonlySet<string>,
-): boolean {
-  const seenTargets = new Set<string>();
-  for (const token of tokens) {
-    const mapped = changes.get(token) ?? token;
-    if (!targets.has(mapped)) continue;
-    if (seenTargets.has(mapped)) return true;
-    seenTargets.add(mapped);
-  }
-  return false;
+  return value.replace(
+    /(\S+)(\s*)/gu,
+    (_match: string, utility: string, spacing: string, offset: number) => {
+      const replacement = changes.get(utility) ?? utility;
+      const lastOffset = lastTargetOffsets.get(replacement);
+      if (lastOffset !== undefined && lastOffset !== offset) return "";
+      return replacement + spacing;
+    },
+  );
 }
 
 export default defineRule({
@@ -237,11 +221,10 @@ export default defineRule({
         svhReplacements.push(pair.svh);
       }
       if (utilities.length === 0) return;
-      const replaceable = isDirectlyReplaceableString(
-        fragment.node,
-        fragment.value,
-        context.sourceCode,
-      );
+      // HTML and class compositors can disagree on non-HTML whitespace.
+      const replaceable =
+        !NON_HTML_CLASS_WHITESPACE_RE.test(fragment.value) &&
+        isDirectlyReplaceableString(fragment.node, fragment.value, context.sourceCode);
       context.report({
         node: fragment.node,
         messageId: "noLegacyViewportHeightClass",
