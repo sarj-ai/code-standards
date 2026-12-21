@@ -170,7 +170,7 @@ ruleTester({ cwd: FIXTURES }).run(
 );
 
 it("executes the documented examples", async () => {
-  await expect(verifyRuleExamples(RULES["no-open-status-comparison"])).resolves.toBe(5);
+  await expect(verifyRuleExamples(RULES["no-open-status-comparison"])).resolves.toBe(12);
 });
 
 ruleTester().run("closed-string-dispatch", rule, {

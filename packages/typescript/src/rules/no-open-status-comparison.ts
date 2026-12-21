@@ -1,9 +1,9 @@
 /** @fileoverview no-open-status-comparison — Require closed domains for owned status comparisons. */
 
-import type { InterfaceDeclaration } from "tsrs/ast";
-import type { Symbol } from "tsrs/sync";
+import type { BindingElement, InterfaceDeclaration } from "tsrs/ast";
+import type { NodeHandle, Symbol } from "tsrs/sync";
 
-import { defineRule, type ESTree, type Identifier, type Node, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import {
   declarationNode,
@@ -14,7 +14,8 @@ import {
 import { docsUrl } from "../utils/docs-url.js";
 import { isPresent } from "../utils/is-present.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName, staticString } from "../utils/static-string.js";
+import { stableValueBinding } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { type TsrsFile, tsrsServices, type TsrsType } from "../utils/tsrs-services.js";
 
 import { closedStringGuards, closedStringMembership, closedStringSwitch } from "./_type-shapes-closed-string.js";
@@ -46,6 +47,7 @@ function comparisonsToReport(
   file: TsrsFile,
   candidates: readonly Candidate[],
   cwd: string,
+  sourceCode: SourceCode,
 ): Node[] {
   const native = nativeTypes(file);
   const types = file.typesOf(candidates.map(({ operand }) => operand));
@@ -61,7 +63,8 @@ function comparisonsToReport(
   const reports: Node[] = [];
   for (const [index, candidate] of open.entries()) {
     // The native view provides concrete declaration handles for the same checker symbols.
-    const member = statusMember(candidate, symbols[index] as Symbol | undefined, native);
+    const symbol = symbols[index] as Symbol | undefined;
+    const member = statusMember(candidate, symbol, native);
     const declarations = member?.declarations ?? [];
     const keys = declarations.map(({ path, index }) => `${path}:${index}`);
     if (
@@ -74,7 +77,9 @@ function comparisonsToReport(
         const source = node.getSourceFile();
         return (
           isGeneratedFile({ filename: source.fileName, cwd }, source.text) ||
-          providerMember(node, native)
+          providerMember(node, native) ||
+          (inlineStatusParameter(candidate.operand, symbol, node, sourceCode, native) &&
+            projectsWireStatus(node, native, cwd))
         );
       })
     )
@@ -83,6 +88,96 @@ function comparisonsToReport(
     reports.push(candidate.comparison);
   }
   return reports;
+}
+
+function inlineStatusParameter(
+  operand: Candidate["operand"],
+  symbol: Symbol | undefined,
+  member: TsNode,
+  source: SourceCode,
+  native: NativeTypes,
+): boolean {
+  if (operand.type !== "Identifier") return false;
+  const binding = objectStatusBinding(symbol, native);
+  const parameter = binding?.parent.parent;
+  if (binding === undefined || binding.initializer !== undefined || parameter === undefined ||
+      !native.ast.isParameterDeclaration(parameter) || parameter.initializer !== undefined ||
+      parameter.type === undefined ||
+      unwrapTypeParentheses(parameter.type, native.ast) !== member.parent)
+    return false;
+  const variable = findVariable(source.getScope(operand), operand.name);
+  const identifier = variable?.defs[0]?.name;
+  return variable !== null && variable.defs.length === 1 && identifier !== undefined &&
+    native.node(identifier) === binding.name && stableValueBinding(variable);
+}
+
+function projectsWireStatus(member: TsNode, native: NativeTypes, cwd: string): boolean {
+  const seen = new Set<string>();
+  let handle = projectedStatusDeclaration(member, native);
+  while (handle !== undefined) {
+    if (DEPENDENCY_PATH.test(handle.path) || isGeneratedFile({ filename: handle.path, cwd }))
+      return true;
+    const key = `${handle.path}:${handle.index}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    const target = declarationNode(native, handle);
+    if (target === undefined) return false;
+    const source = target.getSourceFile();
+    if (isGeneratedFile({ filename: source.fileName, cwd }, source.text) || providerMember(target, native))
+      return true;
+    handle = projectedStatusDeclaration(target, native);
+  }
+  return false;
+}
+
+function projectedStatusDeclaration(member: TsNode, native: NativeTypes): NodeHandle | undefined {
+  const { ast, checker, sync } = native;
+  if (!ast.isPropertySignatureDeclaration(member) || member.type === undefined ||
+      (!ast.isIdentifier(member.name) && !ast.isStringLiteral(member.name)))
+    return undefined;
+  const name = member.name.text;
+  if (!STATUS_NAME.test(name)) return undefined;
+  const projection = stringProjection(member.type, native);
+  if (!ast.isIndexedAccessTypeNode(projection)) return undefined;
+  const index = unwrapTypeParentheses(projection.indexType, ast);
+  if (!ast.isLiteralTypeNode(index) || !ast.isStringLiteral(index.literal) ||
+      index.literal.text !== name) return undefined;
+
+  const objectType = unwrapTypeParentheses(projection.objectType, ast);
+  if (!ast.isTypeReferenceNode(objectType) || objectType.typeArguments !== undefined) return undefined;
+  const reference = checker.getSymbolAtLocation(objectType.typeName);
+  if (reference === undefined) return undefined;
+  const owner = (reference.flags & sync.SymbolFlags.Alias) === 0 ? reference : checker.getAliasedSymbol(reference);
+  const [ownerHandle, otherOwner] = owner.declarations;
+  if (ownerHandle === undefined || otherOwner !== undefined) return undefined;
+  const ownerDeclaration = declarationNode(native, ownerHandle);
+  if (ownerDeclaration === undefined) return undefined;
+  const shape = ast.isTypeAliasDeclaration(ownerDeclaration)
+    ? unwrapTypeParentheses(ownerDeclaration.type, ast)
+    : ownerDeclaration;
+  if (!ast.isInterfaceDeclaration(shape) && !ast.isTypeLiteralNode(shape)) return undefined;
+
+  const property = checker.getPropertyOfType(checker.getTypeAtLocation(objectType), name);
+  const [handle, otherDeclaration] = property?.declarations ?? [];
+  if (handle === undefined || otherDeclaration !== undefined) return undefined;
+  const declaration = declarationNode(native, handle);
+  return declaration?.parent === shape ? handle : undefined;
+}
+
+function stringProjection(annotation: TsNode, { ast }: NativeTypes): TsNode {
+  const type = unwrapTypeParentheses(annotation, ast);
+  if (!ast.isIntersectionTypeNode(type)) return type;
+  const [left, right, extra] = type.types;
+  if (left === undefined || right === undefined || extra !== undefined) return type;
+  const first = unwrapTypeParentheses(left, ast);
+  const second = unwrapTypeParentheses(right, ast);
+  if (first.kind === ast.SyntaxKind.StringKeyword) return second;
+  return second.kind === ast.SyntaxKind.StringKeyword ? first : type;
+}
+
+function unwrapTypeParentheses(type: TsNode, ast: NativeTypes["ast"]): TsNode {
+  while (ast.isParenthesizedTypeNode(type)) type = type.type;
+  return type;
 }
 
 function openStringUnions(
@@ -121,6 +216,15 @@ function statusMember(
     );
   }
 
+  const binding = objectStatusBinding(symbol, native);
+  if (binding === undefined) return undefined;
+  const key = binding.propertyName ?? binding.name;
+  if (key === undefined || (!ast.isIdentifier(key) && !ast.isStringLiteral(key))) return undefined;
+  return checker.getPropertyOfType(checker.getTypeAtLocation(binding.parent), key.text);
+}
+
+function objectStatusBinding(symbol: Symbol | undefined, native: NativeTypes): BindingElement | undefined {
+  const { ast } = native;
   const handle = symbol?.declarations[0];
   if (handle?.kind !== ast.SyntaxKind.BindingElement || symbol?.declarations.length !== 1)
     return undefined;
@@ -132,9 +236,7 @@ function statusMember(
     binding.dotDotDotToken !== undefined
   )
     return undefined;
-  const key = binding.propertyName ?? binding.name;
-  if (key === undefined || (!ast.isIdentifier(key) && !ast.isStringLiteral(key))) return undefined;
-  return checker.getPropertyOfType(checker.getTypeAtLocation(binding.parent), key.text);
+  return binding;
 }
 
 function providerMember(member: TsNode, native: NativeTypes): boolean {
@@ -342,7 +444,7 @@ export default defineRule({
         if (candidates.length === 0) return;
         const reports =
           tsrsServices(context)?.run((file) =>
-            comparisonsToReport(file, candidates, context.cwd),
+            comparisonsToReport(file, candidates, context.cwd, context.sourceCode),
           ) ?? [];
         for (const node of reports) context.report({ node, messageId: "noOpenStatusComparison" });
       },
