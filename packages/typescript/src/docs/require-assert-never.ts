@@ -8,7 +8,7 @@ export const REQUIRE_ASSERT_NEVER_DOCUMENTATION = {
   rationale:
     "An empty default or a silent fallback return on an already-exhaustive switch silently accepts new union members instead of making the compiler identify the missing case.",
   remediation:
-    "Use `void (value satisfies never)` or a helper accepting `never`, preserving any intended runtime fallback.",
+    "Use `void (value satisfies never)` or a helper accepting `never`, preserving any intended runtime fallback. If the switch expression is a function call, capture its result once in a local variable, switch on that variable, and use it for the never witness.",
   category: "correctness",
   autofix: "safe",
   limitations: [

@@ -256,6 +256,29 @@ RULE_TESTER.run("require-assert-never", rule, typed({
       `,
     },
     {
+      name: "allows an exhaustive witness on a captured call result",
+      code: `declare function getState(): 'ready' | 'pending';
+        export function render(): string {
+          const state = getState();
+          switch (state) {
+            case 'ready': return 'Ready';
+            case 'pending': return 'Pending';
+            default: void (state satisfies never); return 'other';
+          }
+        }
+      `,
+    },
+    {
+      name: "allows nested fallback blocks for an incompletely handled union",
+      code: `export function label(kind: 'a' | 'b' | 'c'): string {
+        switch (kind) {
+          case 'a': return 'A';
+          case 'b': return 'B';
+          default: { { return 'other'; } }
+        }
+      }`,
+    },
+    {
       name: "allows default returning fallback after a never-typed binding",
       code: `export function label(kind: 'a' | 'b'): string {
           switch (kind) {
@@ -459,6 +482,32 @@ RULE_TESTER.run("require-assert-never", rule, typed({
           default: { return null; }
         }
       }`,
+      errors: [{ messageId: "silentFallbackDefault" }],
+      output: null,
+    },
+    {
+      name: "reports a silent fallback nested inside default blocks",
+      code: `export function label(kind: 'a' | 'b'): string {
+        switch (kind) {
+          case 'a': return 'A';
+          case 'b': return 'B';
+          default: { { return 'other'; } }
+        }
+      }`,
+      errors: [{ messageId: "silentFallbackDefault" }],
+      output: null,
+    },
+    {
+      name: "reports a silent fallback for an exhaustive call result without an unsafe fix",
+      code: `declare function getState(): 'ready' | 'pending';
+        export function render(): string {
+          switch (getState()) {
+            case 'ready': return 'Ready';
+            case 'pending': return 'Pending';
+            default: return 'other';
+          }
+        }
+      `,
       errors: [{ messageId: "silentFallbackDefault" }],
       output: null,
     },

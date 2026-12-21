@@ -65,9 +65,11 @@ function collectCalls(node: Node, calls: ESTree.CallExpression[]): void {
 }
 
 function unwrapDefaultStatements(defaultCase: ESTree.SwitchCase): readonly ESTree.Statement[] {
-  const only = defaultCase.consequent[0];
-  if (defaultCase.consequent.length === 1 && only?.type === "BlockStatement") return only.body;
-  return defaultCase.consequent;
+  let statements = defaultCase.consequent;
+  while (statements.length === 1 && statements[0]?.type === "BlockStatement") {
+    statements = statements[0].body;
+  }
+  return statements;
 }
 
 interface Candidate {
