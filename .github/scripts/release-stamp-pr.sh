@@ -24,5 +24,5 @@ else
   gh pr edit "$number" --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
 fi
 sleep 30
-gh pr checks "$number" --repo "$GITHUB_REPOSITORY" --required --watch --interval 60
+GH_TOKEN="${GH_CHECKS_TOKEN:-$GH_TOKEN}" gh pr checks "$number" --repo "$GITHUB_REPOSITORY" --required --watch --interval 60
 gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$head"
