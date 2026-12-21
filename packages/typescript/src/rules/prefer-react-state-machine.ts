@@ -21,7 +21,7 @@ const MIN_STATUS_UNION_MEMBERS = 2;
 
 type Owner = ESTree.ArrowFunctionExpression | ESTree.Function;
 type SlotKind = "boolean" | "nullable" | "status";
-type WritePolarity = "active" | "inactive" | "other";
+type WritePolarity = "active" | "inactive" | "toggle" | "other";
 
 interface LifecycleSlot {
   readonly owner: Owner;
@@ -346,11 +346,10 @@ function collectSlotWrites(slot: LifecycleSlot, firstAwaits: ReadonlyMap<Owner, 
 function classifyWritePolarity(kind: SlotKind, arg: ESTree.Expression): WritePolarity {
   const unwrapped = unwrapExpression(arg);
   if (kind === "boolean") {
-    return unwrapped.type === "Literal" && typeof unwrapped.value === "boolean"
-      ? unwrapped.value
-        ? "active"
-        : "inactive"
-      : "other";
+    if (unwrapped.type === "Literal" && typeof unwrapped.value === "boolean") {
+      return unwrapped.value ? "active" : "inactive";
+    }
+    return isBooleanToggle(unwrapped) ? "toggle" : "other";
   }
   if (kind === "status") {
     return staticString(unwrapped) !== null ? "active" : "other";
@@ -362,6 +361,16 @@ function classifyWritePolarity(kind: SlotKind, arg: ESTree.Expression): WritePol
     return "inactive";
   }
   return "active";
+}
+
+function isBooleanToggle(updater: Node): boolean {
+  if (updater.type !== "ArrowFunctionExpression" || updater.async || updater.params.length !== 1) return false;
+  const [previous] = updater.params;
+  if (previous?.type !== "Identifier" || updater.body.type === "BlockStatement") return false;
+  const body = unwrapExpression(updater.body);
+  if (body.type !== "UnaryExpression" || body.operator !== "!") return false;
+  const operand = unwrapExpression(body.argument);
+  return operand.type === "Identifier" && operand.name === previous.name;
 }
 
 function buildCoTransitionGraph(
@@ -453,6 +462,7 @@ function hasContrastingWrites(slot: LifecycleSlot, writes: readonly SlotWrite[])
   let sawActive = false;
   let sawInactive = false;
   for (const write of writes) {
+    if (write.polarity === "toggle") return true;
     if (write.polarity === "active") sawActive = true;
     else if (write.polarity === "inactive") sawInactive = true;
     if (sawActive && sawInactive) return true;
