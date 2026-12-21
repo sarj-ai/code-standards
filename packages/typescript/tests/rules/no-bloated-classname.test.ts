@@ -16,6 +16,7 @@ ruleTester({ lang: "tsx" }).run("no-bloated-classname", rule, {
     { name: "allows long strings inside cva definitions", code: `const barVariants = cva("${FIFTEEN_CLASSES}");`, filename: COMPONENT },
     { name: "ignores cva variant builder inside cn", code: `<div className={cn(cva("${FIFTEEN_CLASSES}")())} />`, filename: COMPONENT },
     { name: "ignores statically disabled clsx object keys", code: `<div className={clsx({ "${FIFTEEN_CLASSES}": false })} />`, filename: COMPONENT },
+    { name: "ignores truthy strings used only as && conditions", code: `<div className={"${FIFTEEN_CLASSES}" && "gap-2"} />`, filename: COMPONENT },
     { name: "ignores non-compositor helper calls", code: `<div className={formatLabel("${FIFTEEN_CLASSES}")} />`, filename: COMPONENT },
     { name: "excludes components/ui files", code: `<div className="${FIFTEEN_CLASSES}" />`, filename: "/repo/src/components/ui/button.tsx" },
     { name: "excludes design-system files", code: `<div className="${FIFTEEN_CLASSES}" />`, filename: "/repo/src/design-system/card.tsx" },
@@ -44,6 +45,18 @@ ruleTester({ lang: "tsx" }).run("no-bloated-classname", rule, {
     {
       name: "flags bloated logical className branch",
       code: `<div className={active && "${FIFTEEN_CLASSES}"} />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "bloatedClassName" }],
+    },
+    {
+      name: "flags bloated left alternative in an OR expression",
+      code: `<div className={(active ? "${FIFTEEN_CLASSES}" : "") || "gap-2"} />`,
+      filename: COMPONENT,
+      errors: [{ messageId: "bloatedClassName" }],
+    },
+    {
+      name: "flags bloated left alternative in a nullish coalescing expression",
+      code: `<div className={cn((active ? "${FIFTEEN_CLASSES}" : null) ?? "gap-2")} />`,
       filename: COMPONENT,
       errors: [{ messageId: "bloatedClassName" }],
     },
