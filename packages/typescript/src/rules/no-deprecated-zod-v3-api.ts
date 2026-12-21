@@ -198,7 +198,14 @@ function fixDirectFactoryReplacement(
   const argsText = callArgumentsSource(call, source);
   if (argsText === null) return undefined;
   const namespace = source.getText(member.object);
-  return (fixer) => fixer.replaceText(call, `${namespace}.${target}(${argsText})`);
+  const nativeCall = `${namespace}.${target}(${argsText})`;
+  // Both the returned schema type and Zod's error callback can observe the numeric base.
+  if (target === "int") {
+    if (member.object.type !== "Identifier") return undefined;
+    const numericBase = source.getText(chain.base);
+    return (fixer) => fixer.replaceText(call, `${numericBase}.check(${nativeCall})`);
+  }
+  return (fixer) => fixer.replaceText(call, nativeCall);
 }
 
 function fixObjectModeModifier(

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "39aaf7de71d4cc79777081bf2475b9ce65e7d39ea78f20fc53c112ddb7af4e01",
+  "catalogSha256": "f77e98d29f4229c36a696222dfcf386b86ac0c3992fa593465d086e15e948a24",
   "cliSha256": "4ff3e33294df7a293c62a09d6633bd5c5bf10577088a49d6d78dfa09760dd36b",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -5317,7 +5317,7 @@
           "fixedFiles": [
             {
               "path": "src/user.ts",
-              "source": "import { z } from \"zod\";\nexport const UserSchema = z.strictObject({ id: z.uuid(), count: z.int() });\n"
+              "source": "import { z } from \"zod\";\nexport const UserSchema = z.strictObject({\n  id: z.uuid(),\n  count: z.number().check(z.int()),\n});\n"
             }
           ],
           "focusPath": "src/user.ts",
