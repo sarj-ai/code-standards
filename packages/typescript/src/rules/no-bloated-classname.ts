@@ -56,6 +56,7 @@ function collectCheckedNodes(expression: Node, target: Node[], inCompositor: boo
       collectCheckedNodes(expression.alternate, target, inCompositor);
       break;
     case "LogicalExpression":
+      if (expression.operator !== "&&") collectCheckedNodes(expression.left, target, inCompositor);
       collectCheckedNodes(expression.right, target, inCompositor);
       break;
     case "ArrayExpression":
