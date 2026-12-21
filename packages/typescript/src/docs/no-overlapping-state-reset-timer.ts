@@ -10,7 +10,8 @@ export const NO_OVERLAPPING_STATE_RESET_TIMER_DOCUMENTATION = {
   category: "correctness",
   limitations: [
     "Reports discarded global setTimeout calls with an inline callback consisting solely of a constant-valued React useState setter call, preceded in the same function by a call to that setter with a different constant.",
-    "Also reports adjacent classList.add and discarded global setTimeout statements in a function when the callback only removes the same static class from the same stable local const document.getElementById result. A sole isConnected guard on that element is allowed. Skips an explicit early return when the class is already present, mutable or indirect lookups, fresh elements and other guards.",
+    "Also reports adjacent classList.add and discarded global setTimeout statements in a function when the callback only removes the same static class from the same existing DOM element. Allows a sole isConnected guard on that element and skips an explicit early return when the class is already present.",
+    "The receiver must be a stable local const document.getElementById result or a function-local let initialized to null and then assigned before the class addition. Each assignment must occur in that function and select a document.getElementById result or a const for-of entry over document.querySelectorAll. Both lookups require an unshadowed document. A local const query result may be read only as the loop iterable. Direct eval that can access the let prevents proving its assignments.",
     "This is a warning because the rule cannot prove that the handler is invoked again before the timer expires. It skips stored timer handles, updater functions, effect callbacks, test files, and generated files.",
   ],
   examples: [
