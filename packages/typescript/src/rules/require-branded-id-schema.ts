@@ -1,16 +1,18 @@
 /** @fileoverview require-branded-id-schema — preserve identifier roles at Zod parse boundaries. */
 
-import { defineRule, type Context, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type Context, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { identifierRole } from "./_nominal-id-roles.js";
-import { zodExtensionShape, zodFactory, zodObjectShape } from "./_zod-schema.js";
+import { zodExtensionShape, zodFactory, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "require-branded-id-schema";
 const DESCRIPTION = "Brand Zod identifier schemas so validated identifiers retain their domain.";
 const SCHEMA_SUFFIX = "Schema";
+const NULLISH_WRAPPERS: ReadonlySet<string> = new Set(["nullable", "nullish", "optional"]);
 const NUMBER_FACTORIES: ReadonlySet<string> = new Set([
   "number", "coerce.number", "int", "int32", "uint32", "int64", "uint64",
 ]);
@@ -44,7 +46,7 @@ function schemaRole(name: string): string | undefined {
   return name.endsWith(SCHEMA_SUFFIX) ? identifierRole(name.slice(0, -SCHEMA_SUFFIX.length)) : undefined;
 }
 
-function scalarSchema(input: Node, source: SourceCode): ScalarSchema | undefined {
+function scalarSchema(input: Node, source: SourceCode, followAlias = true): ScalarSchema | undefined {
   let node = unwrapExpression(input);
   let branded = false;
   while (node.type === "CallExpression" && !node.optional) {
@@ -64,7 +66,32 @@ function scalarSchema(input: Node, source: SourceCode): ScalarSchema | undefined
     else if (method === null || !SCALAR_METHODS.has(method)) return undefined;
     node = unwrapExpression(callee.object);
   }
-  return node.type === "Identifier" && schemaRole(node.name) !== undefined ? "branded" : undefined;
+  return node.type === "Identifier"
+    ? classifyScalarReference(node, source, { branded, followAlias })
+    : undefined;
+}
+
+function classifyScalarReference(
+  node: Identifier,
+  source: SourceCode,
+  { branded, followAlias }: { readonly branded: boolean; readonly followAlias: boolean },
+): ScalarSchema | undefined {
+  const alias = followAlias ? inferredNullishSchema(node, source) : undefined;
+  const scalar = alias === undefined ? undefined : scalarSchema(alias, source, false);
+  if (scalar !== undefined) return branded ? "branded" : scalar;
+  return schemaRole(node.name) !== undefined ? "branded" : undefined;
+}
+
+function inferredNullishSchema(node: Identifier, source: SourceCode): Node | undefined {
+  const alias = stableConstInitializer(source, node);
+  if (alias === null || alias.declaration.id.type !== "Identifier" || alias.declaration.id.typeAnnotation != null) {
+    return undefined;
+  }
+  const chain = zodSchemaChain(alias.value, source);
+  if (chain === null) return undefined;
+  return NULLISH_WRAPPERS.has(chain.factory) || chain.methods.some(({ name }) => NULLISH_WRAPPERS.has(name))
+    ? alias.value
+    : undefined;
 }
 
 function classifyScalarFactory(factory: string, branded: boolean): ScalarSchema | undefined {
@@ -106,7 +133,7 @@ function checkShape(shape: ESTree.ObjectExpression, context: Context): void {
     if (role === undefined) continue;
     const { key, value } = property;
     const schema = scalarSchema(value, context.sourceCode);
-    if (schema === "branded" || (value.type === "Identifier" && schemaRole(value.name) !== undefined)) {
+    if (schema === "branded") {
       branded.add(role);
     } else if (schema !== undefined) {
       raw.push({ key, role, carrier: schema });
