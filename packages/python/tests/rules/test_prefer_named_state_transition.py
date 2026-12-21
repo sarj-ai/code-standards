@@ -254,6 +254,26 @@ def test_reports_writer_that_special_cases_one_target(tmp_path: Path, body: str)
 
 
 @pytest.mark.parametrize(
+    "predicate",
+    [
+        "SeatStatus.SOLD is status",
+        "SeatStatus.SOLD == status",
+        "status is not SeatStatus.SOLD",
+        "SeatStatus.SOLD != status",
+    ],
+)
+def test_reports_equivalent_state_comparisons(tmp_path: Path, predicate: str) -> None:
+    writer = (
+        "    async def end_seat(self, seat_id: str, status: SeatStatus, note: str | None) -> None:\n"
+        "        async with self.pool.connection() as conn:\n"
+        "            await conn.execute('UPDATE seat SET status = %s, note = %s WHERE id = %s', (status, note, seat_id))\n"
+    )
+    branch = f"        if {predicate}:\n            await self.announce(seat_id, note)\n"
+
+    assert _lines(tmp_path, writer + branch) == [9]
+
+
+@pytest.mark.parametrize(
     "body",
     [
         (
