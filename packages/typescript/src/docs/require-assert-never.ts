@@ -8,11 +8,12 @@ export const REQUIRE_ASSERT_NEVER_DOCUMENTATION = {
   rationale:
     "An empty default or a silent fallback return on an already-exhaustive switch silently accepts new union members instead of making the compiler identify the missing case.",
   remediation:
-    "Use `void (value satisfies never)` or a helper accepting `never`, preserving any intended runtime fallback.",
+    "Use `void (value satisfies never)` or a helper accepting `never`, preserving any intended runtime fallback. If the switch expression is a function call, capture its result once in a local variable, switch on that variable, and use it for the never witness.",
   category: "correctness",
   autofix: "safe",
   limitations: [
     "Requires type information and singleton case values covering the current union. A helper must accept or return `never` (or use `satisfies never` / `: never`) to establish compile-time exhaustiveness. Review the desired runtime behavior for unexpected external values.",
+    "The rule skips defaults with a preceding case unless it can prove that the case exits before reaching the default.",
     "Unique-symbol alternatives are compared by native compiler type identity. Distinct symbols can share the same printed type name; a handled symbol or its typed alias covers only that identity. Unavailable literal names do not establish coverage.",
     "Automatic fixes apply only to empty or break defaults and add `void (parameter satisfies never)`, which only reads the existing parameter at runtime and introduces no helper dependency when the exported function is serialized on its own. Silent fallback returns require manual remediation.",
   ],

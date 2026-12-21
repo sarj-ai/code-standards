@@ -7,7 +7,7 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild } from "../utils/ast.js";
+import { forEachOwnAstChild, unconditionallyTerminates } from "../utils/ast.js";
 import { nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import type { TsrsFile, TsrsServices, TsrsTypeFlags } from "../utils/tsrs-services.js";
@@ -65,9 +65,13 @@ function collectCalls(node: Node, calls: ESTree.CallExpression[]): void {
 }
 
 function unwrapDefaultStatements(defaultCase: ESTree.SwitchCase): readonly ESTree.Statement[] {
-  const only = defaultCase.consequent[0];
-  if (defaultCase.consequent.length === 1 && only?.type === "BlockStatement") return only.body;
-  return defaultCase.consequent;
+  const [outer, second] = defaultCase.consequent;
+  if (second !== undefined || outer?.type !== "BlockStatement") return defaultCase.consequent;
+  let statements = outer.body;
+  while (statements.length === 1 && statements[0]?.type === "BlockStatement" && statements[0].body.length === 1) {
+    statements = statements[0].body;
+  }
+  return statements;
 }
 
 interface Candidate {
@@ -199,6 +203,8 @@ export default defineRule({
         if (defaultIndex === -1) return;
         const defaultCase = node.cases[defaultIndex];
         if (defaultCase === undefined) return;
+        const previousCase = node.cases[defaultIndex - 1];
+        if (previousCase !== undefined && !previousCase.consequent.some(unconditionallyTerminates)) return;
         if (!defaultCase.consequent.some(isRuntimeHandlingStatement)) {
           // A non-final empty default is handled by its following case.
           if (isFallthroughDefault(node, defaultIndex)) return;
@@ -209,7 +215,10 @@ export default defineRule({
         }
         const statements = unwrapDefaultStatements(defaultCase);
         const last = statements.at(-1);
-        if (last?.type !== "ReturnStatement" || hasSyntacticNeverOrThrow(defaultCase)) return;
+        if (
+          last?.type !== "ReturnStatement" || statements.slice(0, -1).some(unconditionallyTerminates) ||
+          hasSyntacticNeverOrThrow(defaultCase)
+        ) return;
         const calls: ESTree.CallExpression[] = [];
         collectCalls(defaultCase, calls);
         candidates.push({ kind: "silentFallback", node, defaultCase, returnArg: last.argument, calls });

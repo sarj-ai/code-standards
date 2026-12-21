@@ -256,6 +256,77 @@ RULE_TESTER.run("require-assert-never", rule, typed({
       `,
     },
     {
+      name: "allows an exhaustive witness on a captured call result",
+      code: `declare function getState(): 'ready' | 'pending';
+        export function render(): string {
+          const state = getState();
+          switch (state) {
+            case 'ready': return 'Ready';
+            case 'pending': return 'Pending';
+            default: void (state satisfies never); return 'other';
+          }
+        }
+      `,
+    },
+    {
+      name: "allows nested fallback blocks for an incompletely handled union",
+      code: `export function label(kind: 'a' | 'b' | 'c'): string {
+        switch (kind) {
+          case 'a': return 'A';
+          case 'b': return 'B';
+          default: { { return 'other'; } }
+        }
+      }`,
+    },
+    {
+      name: "allows a nested default return shared by an explicit case",
+      code: `export function label(kind: 'a' | 'b'): string {
+        switch (kind) {
+          case 'a': return 'A';
+          case 'b':
+          default: { { return 'B'; } }
+        }
+      }`,
+    },
+    {
+      name: "allows a break default when the preceding case can fall through",
+      code: `export function handle(kind: 'a' | 'b', stop: boolean): void {
+        switch (kind) {
+          case 'a': return;
+          case 'b': if (stop) return;
+          default: break;
+        }
+      }`,
+    },
+    {
+      name: "allows a default that continues before an unreachable return",
+      code: `declare function recover(): void;
+        export function label(kind: 'a' | 'b'): string {
+          for (;;) {
+            switch (kind) {
+              case 'a': return 'A';
+              case 'b': break;
+              default: { recover(); continue; return 'other'; }
+            }
+            return 'B';
+          }
+        }`,
+    },
+    {
+      name: "allows a nested default that continues before an unreachable return",
+      code: `declare function recover(): void;
+        export function label(kind: 'a' | 'b'): string {
+          for (;;) {
+            switch (kind) {
+              case 'a': return 'A';
+              case 'b': break;
+              default: { { recover(); continue; return 'other'; } }
+            }
+            return 'B';
+          }
+        }`,
+    },
+    {
       name: "allows default returning fallback after a never-typed binding",
       code: `export function label(kind: 'a' | 'b'): string {
           switch (kind) {
@@ -459,6 +530,35 @@ RULE_TESTER.run("require-assert-never", rule, typed({
           default: { return null; }
         }
       }`,
+      errors: [{ messageId: "silentFallbackDefault" }],
+      output: null,
+    },
+    {
+      name: "reports a silent fallback nested inside default blocks",
+      code: `export function label(kind: 'a' | 'b', active: boolean): string {
+        switch (kind) {
+          case 'a': return 'A';
+          case 'b': {
+            if (active) return 'B';
+            else throw new Error('Inactive');
+          }
+          default: { { return 'other'; } }
+        }
+      }`,
+      errors: [{ messageId: "silentFallbackDefault" }],
+      output: null,
+    },
+    {
+      name: "reports a silent fallback for an exhaustive call result without an unsafe fix",
+      code: `declare function getState(): 'ready' | 'pending';
+        export function render(): string {
+          switch (getState()) {
+            case 'ready': return 'Ready';
+            case 'pending': return 'Pending';
+            default: return 'other';
+          }
+        }
+      `,
       errors: [{ messageId: "silentFallbackDefault" }],
       output: null,
     },
