@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._composed_keyset import ScalarCursorPredicate, composed_scalar_seeks
 from sarj_python_lint.rules._sql import is_store_module, sql_string_value, strip_sql_noise
 from sarj_python_lint.rules._store_writes import own_nodes
 
@@ -54,6 +55,7 @@ _SCALAR_CURSOR = re.compile(
     re.IGNORECASE,
 )
 _SCALAR_CURSOR_HINT = re.compile(r"_at\s*(?:<=|>=|<|>)\s*%", re.IGNORECASE)
+_APPENDED_SCALAR_CURSOR = re.compile(r"\s*AND\s+" + _SCALAR_CURSOR.pattern, re.IGNORECASE)
 _TRAILING_PLACEHOLDER = re.compile(r"\s*\{(?:[A-Za-z_][A-Za-z0-9_]*\})?\s*\Z")
 _ROW_COMPARISON = re.compile(
     r"\(\s*(?:[A-Za-z_][A-Za-z0-9_$]*\s*\.\s*)*(?P<column>[A-Za-z_][A-Za-z0-9_$]*_at)\s*,[^()]*\)\s*(?:<=|>=|<|>)",
@@ -94,9 +96,13 @@ class TimestampOrderRequiresTiebreaker(Rule):
                 "a timestamp column, and non-SELECT fragments are excluded."
             ),
             (
-                "A scalar `*_at` cursor predicate fragment such as `created_at <= %s` is reported only when the same "
+                "A standalone scalar `*_at` cursor predicate fragment such as `created_at <= %s` is reported when the same "
                 "function has a static ORDER BY that follows that timestamp with a stable key, assigns a row's "
                 "timestamp attribute to a cursor-named variable or keyword, and has no row comparison on it."
+            ),
+            (
+                "For an appended Psycopg WHERE fragment, the rule requires a bounded query at the execution site, "
+                "a scalar seek bound from the page token, and a returned token encoded from that query's rows."
             ),
             "The intended stable key cannot be inferred safely, so the rule does not offer an autofix.",
             "Grouped, DISTINCT, WITH TIES, unbounded, window-only, aggregate-only, and docstring SQL are excluded.",
@@ -227,8 +233,16 @@ class TimestampOrderRequiresTiebreaker(Rule):
         return diagnostics
 
     def _scalar_cursor_diagnostics(self, context: PythonFileContext, docstrings: Collection[int]) -> list[Diagnostic]:
-        predicates = _cursor_predicates(context, docstrings)
+        candidates = tuple(_cursor_predicates(context, docstrings))
+        predicates = {id(candidate.node): candidate for candidate in candidates if not candidate.appended}
         lines = {predicate.node.lineno for predicate in predicates.values()}
+        unpaired = [
+            predicate
+            for function in (context.nodes(ast.FunctionDef, ast.AsyncFunctionDef) if lines else [])
+            if any(function.lineno <= line <= (function.end_lineno or line) for line in lines)
+            for predicate in _unpaired_cursor_predicates(function, predicates, docstrings)
+        ]
+        appended = composed_scalar_seeks((candidate for candidate in candidates if candidate.appended), context)
         return [
             Diagnostic(
                 path=context.path,
@@ -239,13 +253,10 @@ class TimestampOrderRequiresTiebreaker(Rule):
                 message=(
                     f"Keyset cursor compares only `{predicate.column}` while the page is ordered by "
                     f"`{predicate.column}` and a secondary key, so rows sharing a timestamp repeat or are skipped; "
-                    "compare the whole ordering tuple, such as `(created_at, id) <= (%s, %s)`, and carry the key in "
-                    "the cursor."
+                    "compare the whole ordering tuple and carry the secondary key in the cursor."
                 ),
             )
-            for function in (context.nodes(ast.FunctionDef, ast.AsyncFunctionDef) if lines else [])
-            if any(function.lineno <= line <= (function.end_lineno or line) for line in lines)
-            for predicate in _unpaired_cursor_predicates(function, predicates, docstrings)
+            for predicate in (*unpaired, *appended)
         ]
 
 
@@ -294,27 +305,22 @@ def _clause_items(sql: str, clause: _OrderClauseItems) -> list[str]:
     return [sql[start:end].strip() for start, end in zip(clause.item_starts, item_ends, strict=True)]
 
 
-@dataclass(frozen=True, slots=True)
-class _CursorPredicate:
-    node: ast.Constant
-    column: str
-
-
-def _cursor_predicates(context: PythonFileContext, docstrings: Collection[int]) -> dict[int, _CursorPredicate]:
-    found: dict[int, _CursorPredicate] = {}
+def _cursor_predicates(context: PythonFileContext, docstrings: Collection[int]) -> Iterator[ScalarCursorPredicate]:
     for node in context.nodes(ast.Constant):
         if not isinstance(value := node.value, str) or id(node) in docstrings or not _SCALAR_CURSOR_HINT.search(value):
             continue
-        if (match := _SCALAR_CURSOR.fullmatch(strip_sql_noise(value))) is not None:
-            found[id(node)] = _CursorPredicate(node, match.group("column").casefold())
-    return found
+        sql = strip_sql_noise(value)
+        if (match := _SCALAR_CURSOR.fullmatch(sql)) is not None:
+            yield ScalarCursorPredicate(node, match.group("column").casefold(), appended=False)
+        elif (match := _APPENDED_SCALAR_CURSOR.fullmatch(sql)) is not None:
+            yield ScalarCursorPredicate(node, match.group("column").casefold(), appended=True)
 
 
 def _unpaired_cursor_predicates(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
-    predicates: Mapping[int, _CursorPredicate],
+    predicates: Mapping[int, ScalarCursorPredicate],
     docstrings: Collection[int],
-) -> list[_CursorPredicate]:
+) -> list[ScalarCursorPredicate]:
     nodes = list(own_nodes(function))
     owned = [predicate for node in nodes if (predicate := predicates.get(id(node))) is not None]
     if not owned:
