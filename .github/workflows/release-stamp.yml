@@ -24,8 +24,11 @@ jobs:
   stamp:
     runs-on: ubuntu-latest
     permissions:
+      checks: read
       contents: read
       issues: write
+      pull-requests: read
+      statuses: read
     timeout-minutes: 75
     steps:
       - name: Harden the runner
@@ -67,11 +70,11 @@ jobs:
           private-key: ${{ secrets.STANDARDS_ROLLOUT_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-          permission-checks: read
       - name: Open, verify and merge the stamp pull request
         if: steps.app-token.outcome == 'success'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_CHECKS_TOKEN: ${{ github.token }}
         run: bash .github/scripts/release-stamp-pr.sh
       # Without the App token, keep one issue that lists the pending stamp and
       # the command to run, instead of a red run every hour.
