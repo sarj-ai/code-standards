@@ -19,6 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
+    from typing import Literal
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -48,9 +49,11 @@ def _builtin_exception_names(root: type[BaseException]) -> Iterator[str]:
 BUILTIN_EXCEPTIONS = frozenset(_builtin_exception_names(BaseException))
 _HIDDEN_LEVELS = frozenset({"debug", "trace"})
 _MESSAGE = (
-    "This handler records {caught} only at debug level and continues; let it propagate, return a typed failure, "
-    "or log it at warning/error with the exception attached."
+    "This handler records {caught} only at debug or trace level and continues. Let it propagate, return a typed "
+    "failure, or log a safe description at warning or error level."
 )
+
+type _ExceptionOption = Literal["exc_info", "exception"]
 
 _SOURCE = """\
 import logging
@@ -82,8 +85,8 @@ class NoSwallowedException(Rule):
         ),
         remediation=(
             "Let the error propagate, or handle it explicitly with a typed result the caller must inspect. For "
-            "deliberate best-effort cleanup, record it at warning or error level with the exception attached, for "
-            "example logger.exception(...), logger.warning(..., exc_info=True) or "
+            "deliberate best-effort cleanup, log a safe description at warning or error level. If the exception "
+            "is safe to log, attach it with logger.exception(...), logger.warning(..., exc_info=True) or "
             "logger.opt(exception=error).warning(...)."
         ),
         category=RuleCategory.CORRECTNESS,
@@ -91,10 +94,10 @@ class NoSwallowedException(Rule):
         limitations=(
             (
                 "Only handlers whose whole body is debug/trace logging, optionally with pass, an ellipsis, continue "
-                "or a bare return from a function annotated -> None, are reported. A logging call with exc_info or "
-                "a loguru opt(exception=...) receiver attaches the exception and is accepted. Info-level records "
-                "and handlers without any log call are out of scope: on the evaluated corpora they were deliberate "
-                "control flow such as fallbacks, retries and disconnects."
+                "or a bare return from a function annotated -> None, are reported. The rule allows an exc_info "
+                "or Loguru opt(exception=...) option that may attach a traceback. Literal False and None leave "
+                "the exception unattached. Info-level records and handlers without any log call are out of scope "
+                "because they often implement deliberate fallbacks, retries and disconnects."
             ),
             (
                 "Bare, Exception and BaseException handlers belong to Ruff BLE001, S110 and S112. CancelledError "
@@ -251,9 +254,11 @@ def _returns_none(function: ast.FunctionDef | ast.AsyncFunctionDef | None) -> bo
 
 
 def _hidden_log(call: ast.Call, imports: ImportIndex) -> bool:
-    if not isinstance(call.func, ast.Attribute) or call.func.attr not in _HIDDEN_LEVELS:
-        return False
-    if any(keyword.arg is None or keyword.arg == "exc_info" for keyword in call.keywords):
+    if (
+        not isinstance(call.func, ast.Attribute)
+        or call.func.attr not in _HIDDEN_LEVELS
+        or _may_attach_exception(call, "exc_info")
+    ):
         return False
     receiver = call.func.value
     while (
@@ -261,7 +266,20 @@ def _hidden_log(call: ast.Call, imports: ImportIndex) -> bool:
         and isinstance(receiver.func, ast.Attribute)
         and receiver.func.attr in {"bind", "opt"}
     ):
-        if any(keyword.arg is None or keyword.arg == "exception" for keyword in receiver.keywords):
+        if _may_attach_exception(receiver, "exception"):
             return False
         receiver = receiver.func.value
     return is_logger_expr(receiver) or imports.resolved_qualified_name(receiver) == "loguru.logger"
+
+
+def _may_attach_exception(call: ast.Call, option: _ExceptionOption) -> bool:
+    for keyword in call.keywords:
+        if keyword.arg is None:
+            return True
+        if keyword.arg == option:
+            match keyword.value:
+                case ast.Constant(value=False | None):
+                    continue
+                case _:
+                    return True
+    return False

@@ -170,6 +170,20 @@ def test_visible_or_deliberate_handlers_pass(tmp_path: Path, source: str) -> Non
     assert _findings(tmp_path, source) == []
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        _CLEANUP.replace("})\n", "}, exc_info=False)\n"),
+        _CLEANUP.replace("})\n", "}, exc_info=None)\n"),
+        _CLEANUP.replace("logger.debug", "loguru_logger.opt(exception=False).trace"),
+        _CLEANUP.replace("logger.debug", "loguru_logger.opt(exception=None).debug"),
+    ],
+    ids=["exc-info-false", "exc-info-none", "loguru-opt-false", "loguru-opt-none"],
+)
+def test_disabled_exception_logging_is_still_hidden(tmp_path: Path, source: str) -> None:
+    assert [finding.code for finding in _findings(tmp_path, source)] == ["SARJ597"]
+
+
 @pytest.mark.parametrize("name", ["test_cleanup.py", "conftest.py"])
 def test_tests_are_excluded(tmp_path: Path, name: str) -> None:
     assert _findings(tmp_path, _CLEANUP, name) == []
