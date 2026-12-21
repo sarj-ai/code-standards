@@ -62,7 +62,9 @@ def test_python_scaffold_reserves_both_code_ledgers(tmp_path: Path) -> None:
     assert '"SARJ400"' in (tmp_path / rule_registration.LEDGER).read_text()
 
 
-@pytest.mark.parametrize(("reserved", "available"), [("SARJ450", "SARJ451"), ("SARJ599", "SARJ600")])
+@pytest.mark.parametrize(
+    ("reserved", "available"), [("SARJ450", "SARJ451"), ("SARJ599", "SARJ600"), ("SARJ799", "SARJ800")]
+)
 def test_python_allocator_keeps_legacy_reserved_codes_burned(tmp_path: Path, reserved: str, available: str) -> None:
     history = tmp_path / "packages/python/tests/code_ledger.json"
     history.parent.mkdir(parents=True)
@@ -71,6 +73,26 @@ def test_python_allocator_keeps_legacy_reserved_codes_burned(tmp_path: Path, res
         tmp_path, RuleSelector.parse("python:explicit-clock"), category="testing", summary="Require a clock."
     )
     assert plan.code == available
+
+
+def test_python_allocator_stops_at_the_end_of_its_band(tmp_path: Path) -> None:
+    history = tmp_path / "packages/python/tests/code_ledger.json"
+    history.parent.mkdir(parents=True)
+    history.write_text('{"SARJ899": null}\n')
+    with pytest.raises(ValueError, match="no unreserved SARJ codes remain in the python band"):
+        rule_authoring.plan_new(
+            tmp_path, RuleSelector.parse("python:explicit-clock"), category="testing", summary="Require a clock."
+        )
+
+
+def test_python_allocator_hands_out_the_last_code_of_its_band(tmp_path: Path) -> None:
+    history = tmp_path / "packages/python/tests/code_ledger.json"
+    history.parent.mkdir(parents=True)
+    history.write_text('{"SARJ898": null}\n')
+    plan = rule_authoring.plan_new(
+        tmp_path, RuleSelector.parse("python:explicit-clock"), category="testing", summary="Require a clock."
+    )
+    assert plan.code == "SARJ899"
 
 
 def test_concurrent_python_code_ledger_change_rolls_back_scaffold(tmp_path: Path) -> None:
