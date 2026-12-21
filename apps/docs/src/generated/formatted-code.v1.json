@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "bde69a20c63f97c8bbb263f004eb04ce80edfebe85e1147bdc5ef4963729c881",
+  "catalogSha256": "ac22c6a2de035de94c25fd63917dae99a2dd07f7c95582f146157e4ae51e0d97",
   "cliSha256": "604f3eb169ff72327a614b5d2724d9ea3cd773a0bd051172b3b6bac2354da5d0",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -17997,6 +17997,50 @@
           "title": "A count and a coerced value lack numeric constraints"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/wire-settings.ts",
+              "source": "import { z } from \"zod\";\nconst WireSettings = z.object({ providerTimeoutMs: z.int().nullish() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/wire-settings.ts",
+          "id": "signed-wire-duration-after",
+          "outcome": "accept",
+          "ruleOptions": [
+            {
+              "signedDurationFields": [
+                "providerTimeoutMs"
+              ]
+            }
+          ],
+          "scenarioId": "signed-wire-duration",
+          "title": "Preserve a signed integer wire duration"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/wire-settings.ts",
+              "source": "import { z } from \"zod\";\nconst WireSettings = z.object({ providerTimeoutMs: z.number().nullish() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/wire-settings.ts",
+          "id": "signed-wire-duration-before",
+          "outcome": "reject",
+          "ruleOptions": [
+            {
+              "signedDurationFields": [
+                "providerTimeoutMs"
+              ]
+            }
+          ],
+          "scenarioId": "signed-wire-duration",
+          "title": "A signed wire duration still requires integer validation"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -18012,7 +18056,7 @@
           "title": "A number is broader than a limit"
         }
       ],
-      "optionsSchemaSource": null
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"signedDurationFields\": {\n      \"description\": \"Exact duration field names whose wire contracts allow signed integers.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-draggable-keyboard-alternative": {
       "examples": [
