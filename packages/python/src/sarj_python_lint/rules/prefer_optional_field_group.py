@@ -98,9 +98,10 @@ class PreferOptionalFieldGroup(ProjectRule):
                 "when every project reference is a keyword constructor and no model_copy or replace call rebuilds them."
             ),
             (
-                "Two or more fields form a group only when each constructor passes all of them as `value if guard else "
-                "None` with the same guard, or omits all of them, and at least one constructor uses a guard. Any field "
-                "set unconditionally, positionally, through `**` or under a different guard leaves the group unreported."
+                "A guarded group requires the same guard and provably non-None values when it selects the fields. "
+                "The rule recognizes literals, known builtin calls, direct `is None` or `is not None` guards, and "
+                "non-null builtin annotations on parameters, tuple elements and local function returns. "
+                "A constructor can also omit the whole group."
             ),
             (
                 "Warns when every constructor explicitly passes either None or a provably non-None value for all "

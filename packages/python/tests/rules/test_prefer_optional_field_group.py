@@ -11,6 +11,8 @@ from sarj_python_lint.rules.prefer_optional_field_group import PreferOptionalFie
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from sarj_python_lint.rule_base import DiagnosticSeverity
+
 _RECORD = """\
 from pydantic import BaseModel, BeforeValidator, Field, NonNegativeInt, model_validator
 from copy import replace
@@ -64,6 +66,93 @@ def test_unproven_or_independent_presence_abstains(tmp_path: Path, producers: st
     source.write_text(f"{_RECORD}\n{producers}\n", encoding="utf-8")
 
     assert analyze([PreferOptionalFieldGroup.id], [source]) == []
+
+
+@pytest.mark.parametrize(
+    ("measured_value", "expected_severities"),
+    [
+        ("sample[0]", [Severity.ERROR]),
+        ("sample[1]", []),
+        ("rounded(sample[0])", [Severity.ERROR]),
+        ("measured(sample[1])", []),
+        ("read_frames()", []),
+        ("frames", [Severity.ERROR]),
+    ],
+)
+def test_shared_guard_requires_present_values(
+    tmp_path: Path, measured_value: str, expected_severities: list[DiagnosticSeverity]
+) -> None:
+    source = tmp_path / "playback.py"
+    source.write_text(
+        "from capture import read_frames\n"
+        + _RECORD
+        + f"""\
+def rounded(value: float) -> int:
+    return round(value)
+
+def measured(value: float | None) -> int | None:
+    return None if value is None else rounded(value)
+
+def playback(frames: int, sample: tuple[int, int | None], *, recording: bool) -> PlaybackCounts:
+    return PlaybackCounts(
+        audio_frames=frames if recording else None,
+        dropped_frames={measured_value} if recording else None,
+    )
+""",
+        encoding="utf-8",
+    )
+
+    assert [item.severity for item in analyze([PreferOptionalFieldGroup.id], [source])] == expected_severities
+
+
+@pytest.mark.parametrize(
+    ("sample_type", "field_type", "audio_frames", "dropped_frames", "expected_count"),
+    [
+        ("tuple[int]", "int", "sample[0] if recording else None", "0 if recording else None", 1),
+        ("tuple[int, int]", "int", "sample[-1] if recording else None", "0 if recording else None", 1),
+        ("tuple[int, ...]", "int", "sample[-1] if recording else None", "0 if recording else None", 1),
+        (
+            "tuple[int, *tuple[int | None, ...]]",
+            "int",
+            "sample[0] if recording else None",
+            "0 if recording else None",
+            1,
+        ),
+        (
+            "tuple[*tuple[int | None, ...], int]",
+            "int",
+            "sample[-1] if recording else None",
+            "0 if recording else None",
+            1,
+        ),
+        (
+            "tuple[int, *tuple[int | None, ...]]",
+            "int",
+            "sample[-1] if recording else None",
+            "0 if recording else None",
+            0,
+        ),
+        ("list[int]", "list[int]", "sample if recording else None", "0 if recording else None", 1),
+        ("int | None", "int", "sample if sample is not None else None", "0 if sample is not None else None", 1),
+        ("int | None", "int", "None if sample is None else sample", "None if sample is None else 0", 1),
+    ],
+)
+def test_guarded_values_proven_by_type_or_identity_check(
+    tmp_path: Path, *, sample_type: str, field_type: str, audio_frames: str, dropped_frames: str, expected_count: int
+) -> None:
+    source = tmp_path / "playback.py"
+    model = _RECORD.replace("audio_frames: NonNegativeInt", f"audio_frames: {field_type}")
+    source.write_text(
+        model
+        + f"""\
+def playback(sample: {sample_type}, *, recording: bool) -> PlaybackCounts:
+    return PlaybackCounts(audio_frames={audio_frames}, dropped_frames={dropped_frames})
+""",
+        encoding="utf-8",
+    )
+
+    diagnostics = analyze([PreferOptionalFieldGroup.id], [source])
+    assert [item.severity for item in diagnostics] == [Severity.ERROR] * expected_count
 
 
 @pytest.mark.parametrize(
