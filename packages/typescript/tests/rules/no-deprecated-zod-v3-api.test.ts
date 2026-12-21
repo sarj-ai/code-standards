@@ -1,5 +1,20 @@
+import { expect, it } from "vitest";
+import { z } from "zod";
+
 import rule from "../../src/rules/no-deprecated-zod-v3-api.js";
 import { ruleTester } from "./_tester.js";
+
+it.each([
+  { value: "bad", message: "ZodNumber" },
+  { value: 1.5, message: "ZodNumberFormat" },
+])("preserves the numeric schema observed by the error callback for $value", ({ value, message }) => {
+  const schema = z.object({ count: z.number().check(z.int()) });
+
+  expect(schema.safeParse({ count: value }, { error: (issue) => issue.inst?.constructor.name })).toMatchObject({
+    success: false,
+    error: { issues: [{ path: ["count"], message }] },
+  });
+});
 
 ruleTester().run("no-deprecated-zod-v3-api", rule, {
   valid: [
@@ -17,6 +32,7 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
           createdAt: z.iso.datetime(),
           birthDate: z.iso.date(),
           count: z.int().min(0),
+          checkedCount: z.number().check(z.int()),
           page: z.coerce.number().int().positive(),
           tags: z.array(z.string()).min(1),
         });
@@ -123,7 +139,19 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
       `,
       output: `
         import { z } from "zod";
-        export const CountSchema = z.int().min(0);
+        export const CountSchema = z.number().check(z.int()).min(0);
+      `,
+      errors: [{ messageId: "deprecatedNumberInt" }],
+    },
+    {
+      filename: "src/user.ts",
+      code: `
+        import { z as schema } from "zod";
+        export const CountSchema = schema.number().int("Use a whole number");
+      `,
+      output: `
+        import { z as schema } from "zod";
+        export const CountSchema = schema.number().check(schema.int("Use a whole number"));
       `,
       errors: [{ messageId: "deprecatedNumberInt" }],
     },

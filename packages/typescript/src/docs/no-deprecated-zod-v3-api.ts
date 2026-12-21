@@ -9,7 +9,7 @@ export const NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION = {
   rationale:
     "Zod v4 deprecates chained string format helpers (`z.string().email()`, `.url()`, `.uuid()`, `.datetime()`, `.date()`, `.time()`, `.duration()`, `.ulid()`, `.cuid()`, `.cuid2()`, `.jwt()`, `.base64()`, `.base64url()`, `.guid()`, `.nanoid()`), `z.number().int()`, object mode modifiers (`.strict()`, `.passthrough()`, `.merge()`), `.nonempty()`, and `errorMap` in favor of tree-shakeable top-level formats, `z.int()`, and unified error options.",
   remediation:
-    "Replace chained string formats with `z.email()`, `z.url()`, `z.uuid()`, `z.iso.datetime()`, or their sibling Zod v4 top-level helpers, replace `z.number().int()` with `z.int()`, replace `.strict()`/`.passthrough()`/`.merge()` with `z.strictObject()`/`z.looseObject()`/`.extend(...)`, use `.min(1)` instead of `.nonempty()`, and pass `error` instead of `errorMap`.",
+    "Replace chained string formats with `z.email()`, `z.url()`, `z.uuid()`, `z.iso.datetime()`, or their sibling Zod v4 top-level helpers, replace `z.number().int()` with `z.number().check(z.int())` to preserve the numeric schema and its error callback context, replace `.strict()`/`.passthrough()`/`.merge()` with `z.strictObject()`/`z.looseObject()`/`.extend(...)`, use `.min(1)` instead of `.nonempty()`, and pass `error` instead of `errorMap`.",
   category: "maintainability",
   limitations: [
     "Inspects verified Zod schema chains constructed from an imported `zod` binding.",
@@ -35,7 +35,7 @@ export const NO_DEPRECATED_ZOD_V3_API_DOCUMENTATION = {
           path: "src/user.ts",
           source:
             "import { z } from 'zod';\n" +
-            "export const UserSchema = z.strictObject({ id: z.uuid(), count: z.int() });\n",
+            "export const UserSchema = z.strictObject({ id: z.uuid(), count: z.number().check(z.int()) });\n",
         },
       ],
       focusPath: "src/user.ts",
