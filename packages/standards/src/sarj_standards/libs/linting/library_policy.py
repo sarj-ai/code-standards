@@ -88,8 +88,8 @@ CATALOG: Final[tuple[LibraryMapping, ...]] = (
         "python",
         "preferred-stack",
         "pandas",
-        "Polars",
-        "Use Polars; migration must account for its expressions and lack of a pandas index model.",
+        "Polars for dataframe operations, csv for CSV or openpyxl for XLSX",
+        "Review reliance on pandas index and missing-value behavior when migrating.",
     ),
     _mapping(
         "LIB004",

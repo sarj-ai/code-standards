@@ -322,3 +322,5 @@ def test_findings_have_actionable_rendered_locations(tmp_path: Path) -> None:
     assert finding.line == 2
     assert finding.column == 1
     assert finding.render().startswith("requirements.txt:2:1 LIB003")
+    assert "csv for CSV or openpyxl for XLSX" in finding.render()
+    assert "missing-value behavior" in library_policy.python_banned_api()["pandas"]
