@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f77e98d29f4229c36a696222dfcf386b86ac0c3992fa593465d086e15e948a24",
+  "catalogSha256": "860f56055f5a031da901f207bd77877bf5c7947782f68becb8732e71ec9664ab",
   "cliSha256": "4ff3e33294df7a293c62a09d6633bd5c5bf10577088a49d6d78dfa09760dd36b",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -9875,6 +9875,21 @@
           "expectedCount": 1,
           "files": [
             {
+              "path": "src/components.ts",
+              "source": "type Components = Record<string, import(\"react\").FC<{ label: string }>>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components.ts",
+          "id": "inline-react-fc",
+          "outcome": "reject",
+          "scenarioId": "component-collection",
+          "title": "Component collection typed with an inline React import"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
               "path": "src/greeting.tsx",
               "source": "import type { FC } from \"react\";\n\ninterface GreetingProps {\n  name: string;\n}\n\nconst Greeting: FC<GreetingProps> = ({ name }) => <p>Hello, {name}</p>;\n\nexport function Page() {\n  return <Greeting name=\"Ada\" />;\n}\n"
             }
@@ -9890,6 +9905,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Component annotated with React.FC"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/components.ts",
+              "source": "type Components = Record<\n  string,\n  (props: { label: string }) => import(\"react\").ReactElement\n>;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/components.ts",
+          "id": "typed-component-collection",
+          "outcome": "accept",
+          "scenarioId": "component-collection",
+          "title": "Component collection with an explicit function signature"
         },
         {
           "expectedCount": 0,

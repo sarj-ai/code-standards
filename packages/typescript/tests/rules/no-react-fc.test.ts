@@ -15,10 +15,51 @@ ruleTester({ lang: "tsx" }).run("no-react-fc", rule, {
     { name: "typed arrow component", languageOptions: JSX, code: "const Badge = ({ label }: { label: string }) => <span>{label}</span>;" },
     { name: "local FC type alias", code: "type FC = { id: string }; const item: FC = { id: '1' };" },
     { name: "FC imported from non-react module", code: "import type { FC } from './types'; const item: FC = {};" },
+    {
+      name: "local type shadows an aliased React import",
+      code: "import type { FC as Component } from 'react'; function scope() { type Component = () => number; const calculate: Component = () => 1; return calculate(); }",
+    },
+    {
+      name: "type parameter shadows a React import",
+      code: "import type { FC } from 'react'; function identity<FC>(value: FC): FC { return value; }",
+    },
+    { name: "inline FC import from a different module", code: "type Item = import('./types').FC;" },
+    { name: "inline React import of an unrelated type", code: "type Item = import('react').ReactNode;" },
+    { name: "inline React module value query", code: "type Item = typeof import('react').FC;" },
     { name: "shadowed React namespace", code: "namespace React { export type FC = string; } const value: React.FC = 'ok';" },
     { name: "declaration file", filename: "types/component.d.ts", code: "import type { FC } from 'react'; export declare const Button: FC;" },
   ],
   invalid: [
+    {
+      name: "inline React FC type inside a component map",
+      code: "type ComponentMap = Record<string, import('react').FC<{ label: string }>>;",
+      output: null,
+      errors: flagged,
+    },
+    {
+      name: "inline React FunctionComponent type",
+      code: "const Badge: import('react').FunctionComponent = () => <span />;",
+      output: null,
+      errors: flagged,
+    },
+    {
+      name: "inline legacy React alias",
+      code: "type Badge = import('react').VoidFunctionComponent<{ label: string }>;",
+      output: null,
+      errors: flagged,
+    },
+    {
+      name: "react import is still visible where a shadow is out of scope",
+      code: "import type { FC as Component } from 'react'; function identity<Component>(value: Component): Component { return value; } type Badge = Component;",
+      output: null,
+      errors: flagged,
+    },
+    {
+      name: "react type import shares its name with a value declaration",
+      code: "import type { FC } from 'react'; const FC = 0; type Badge = FC;",
+      output: null,
+      errors: flagged,
+    },
     {
       name: "named FC type import with destructured props",
       languageOptions: JSX,

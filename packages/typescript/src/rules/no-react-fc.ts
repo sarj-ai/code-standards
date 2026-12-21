@@ -17,7 +17,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { runtimeExports } from "../utils/runtime-exports.js";
-import { findTypeBinding } from "../utils/type-binding.js";
+import { findTypeBinding, typeBinding } from "../utils/type-binding.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 
 const NAME = "no-react-fc";
@@ -37,7 +37,7 @@ const DIRECTIVE_COMMENT_RE =
   /(?:(?:eslint|oxlint)-disable-next-line|@ts-(?:expect-error|ignore)|prettier-ignore|biome-ignore|istanbul ignore next|[cv]8 ignore next)\b/iu;
 
 interface CollectedImports {
-  readonly fcAliases: Set<string>;
+  readonly fcAliases: Map<string, ESTree.ImportSpecifier>;
   readonly reactNamespaces: Set<string>;
   shadowedReact: boolean;
 }
@@ -65,7 +65,7 @@ interface FixPlan {
 
 function collectImports(program: ESTree.Program): CollectedImports {
   const result: CollectedImports = {
-    fcAliases: new Set(),
+    fcAliases: new Map(),
     reactNamespaces: new Set(),
     shadowedReact: false,
   };
@@ -91,7 +91,7 @@ function recordImportStatement(statement: ESTree.ImportDeclaration, result: Coll
     if (specifier.type === "ImportDefaultSpecifier" || specifier.type === "ImportNamespaceSpecifier") {
       result.reactNamespaces.add(specifier.local.name);
     } else if (FC_NAMES.has(importSpecifierName(specifier))) {
-      result.fcAliases.add(specifier.local.name);
+      result.fcAliases.set(specifier.local.name, specifier);
     }
   }
 }
@@ -683,7 +683,7 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    let fcAliases = new Set<string>();
+    let fcAliases = new Map<string, ESTree.ImportSpecifier>();
     let reactNamespaces = new Set<string>();
     let shadowedReact = false;
     let exportedLocals: ReadonlySet<string> = new Set();
@@ -709,7 +709,12 @@ export default defineRule({
       },
       TSTypeReference(node: ESTree.TSTypeReference) {
         const { typeName } = node;
-        if (typeName.type === "Identifier" && fcAliases.has(typeName.name)) {
+        if (typeName.type === "Identifier") {
+          const specifier = fcAliases.get(typeName.name);
+          if (specifier === undefined) return;
+          const binding = typeBinding(context.sourceCode, typeName);
+          if (!binding?.defs.some((definition) => definition.node === specifier)) return;
+
           const fix = buildSafeFix(node, context.sourceCode, exportedLocals);
           context.report({
             node,
@@ -734,6 +739,22 @@ export default defineRule({
             ...(fix !== null && { fix }),
           });
         }
+      },
+      TSImportType(node: ESTree.TSImportType) {
+        const { qualifier } = node;
+        if (
+          node.source.value !== REACT_MODULE ||
+          qualifier?.type !== "Identifier" ||
+          !FC_NAMES.has(qualifier.name) ||
+          parentOf(node)?.type === "TSTypeQuery"
+        ) {
+          return;
+        }
+        context.report({
+          node,
+          messageId: "noReactFc",
+          data: { name: `import("react").${qualifier.name}` },
+        });
       },
     };
   },
