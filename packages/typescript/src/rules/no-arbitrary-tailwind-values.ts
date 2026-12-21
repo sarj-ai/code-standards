@@ -17,7 +17,7 @@ const NAME = "no-arbitrary-tailwind-values";
 const DEFAULT_ALLOWED_PREFIXES: readonly string[] = ["grid-cols-", "grid-rows-"];
 const ARBITRARY_UTILITY_RE = /^([a-z][a-z0-9-]*-)\[([^\]]+)\](?:\/[^\s]+)?$/u;
 const ARBITRARY_SCALE_PROP_RE =
-  /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-size|line-height|letter-spacing|border-radius|opacity|z-index|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left):([^\]]+)\]$/iu;
+  /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-size|line-height|letter-spacing|border-radius|opacity|z-index|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left|transition-(?:duration|delay|timing-function)):([^\]]+)\]$/iu;
 const CSS_CUSTOM_PROP_RE = /\bvar\(\s*--|\benv\(/u;
 const URL_VALUE_RE = /^(?:url|image):|^url\(/iu;
 
@@ -47,6 +47,7 @@ function isAllowedArbitrary(
   allow: readonly string[],
 ): boolean {
   return (
+    prefix === "transition-" ||
     CSS_CUSTOM_PROP_RE.test(inner) ||
     URL_VALUE_RE.test(inner) ||
     allowedPrefixes.includes(prefix) ||

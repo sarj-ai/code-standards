@@ -16,6 +16,8 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
     { name: "allows custom property declarations and CSS variables in arbitrary CSS properties", code: '<div className="[--panel-width:342px] [width:var(--panel-width)] [content-visibility:auto]" />', filename: COMPONENT },
     { name: "allows data, aria, and child attribute selectors", code: '<div className="data-[state=open]:bg-accent aria-[invalid=true]:border-destructive [&_svg]:size-4 [&>*]:p-2" />', filename: COMPONENT },
     { name: "allows default structural grid track prefixes", code: '<div className="grid grid-cols-[200px_1fr] grid-rows-[auto_1fr_auto]" />', filename: COMPONENT },
+    { name: "allows explicit transition property names", code: '<header className="transition-[width,height] ease-linear" />', filename: COMPONENT },
+    { name: "allows transition properties and timing tokens with no allowed prefixes", code: '<div className={cn("motion-safe:transition-[opacity,_background-color]", "[transition-property:opacity] [transition-duration:var(--duration-fast)]")} />', filename: COMPONENT, options: [{ allowedPrefixes: [] }] },
     { name: "allows env safe-area expressions", code: '<div className="pb-[max(0.75rem,env(safe-area-inset-bottom))]" />', filename: COMPONENT },
     { name: "allows configured allow entries", code: '<div className="max-h-[70vh]" />', filename: COMPONENT, options: [{ allow: ["max-h-[70vh]"] }] },
     { name: "excludes components/ui primitives", code: '<div className="w-[120px] rounded-[7px]" />', filename: "/repo/src/components/ui/dialog.tsx" },
@@ -50,6 +52,19 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
       code: '<div className={cn("flex", "sm:max-w-[600px]")} />',
       filename: COMPONENT,
       errors: [{ messageId: "arbitraryValue", data: { utility: "sm:max-w-[600px]" } }],
+    },
+    {
+      name: "flags arbitrary transition timing in both Tailwind utility and property forms",
+      code: '<div className="duration-[173ms] delay-[37ms] ease-[cubic-bezier(0.2,0,0,1)] [transition-duration:173ms] hover:[transition-delay:37ms] [transition-timing-function:cubic-bezier(0.2,0,0,1)]" />',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "arbitraryValue", data: { utility: "duration-[173ms]" } },
+        { messageId: "arbitraryValue", data: { utility: "delay-[37ms]" } },
+        { messageId: "arbitraryValue", data: { utility: "ease-[cubic-bezier(0.2,0,0,1)]" } },
+        { messageId: "arbitraryValue", data: { utility: "[transition-duration:173ms]" } },
+        { messageId: "arbitraryValue", data: { utility: "hover:[transition-delay:37ms]" } },
+        { messageId: "arbitraryValue", data: { utility: "[transition-timing-function:cubic-bezier(0.2,0,0,1)]" } },
+      ],
     },
     {
       name: "flags arbitrary grid-cols when allowedPrefixes is cleared",
