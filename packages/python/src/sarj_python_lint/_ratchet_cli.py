@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Annotated, TypeGuard
 import typer
 
 from sarj_python_lint._filesystem import atomic_write_text
+from sarj_python_lint._ratchet_cache import SuppressionCountCache
 from sarj_python_lint._version import __version__
 from sarj_python_lint.json_boundary import parse_json
 from sarj_python_lint.ratchet import (
@@ -91,13 +92,7 @@ def _run(args: _Options) -> int:
         excluded_subtrees=excluded_subtrees,
     )
     try:
-        ruff_aliases = _ruff_selector_aliases()
-        measurement = measure(
-            root,
-            packages,
-            excluded_subtrees=excluded_subtrees,
-            ruff_aliases=ruff_aliases,
-        )
+        measurement = _measure_suppressions(root, packages, excluded_subtrees, update=args.update)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.stderr.write(f"sarj-ratchet: cannot measure suppressions: {exc}\n")
         return 2
@@ -112,6 +107,23 @@ def _run(args: _Options) -> int:
         )
 
     return _report_gate(measurement, baseline, packages)
+
+
+def _measure_suppressions(
+    root: Path, packages: Sequence[str], excluded_subtrees: Sequence[str], *, update: bool
+) -> Measurement:
+    ruff_aliases = _ruff_selector_aliases()
+    cache = None if update else SuppressionCountCache.open(root, ruff_aliases)
+    measurement = measure(
+        root,
+        packages,
+        excluded_subtrees=excluded_subtrees,
+        ruff_aliases=ruff_aliases,
+        source_counter=cache.count if cache is not None else None,
+    )
+    if cache is not None:
+        cache.save()
+    return measurement
 
 
 def _report_gate(measurement: Measurement, baseline: Baseline, packages: Sequence[str]) -> int:
