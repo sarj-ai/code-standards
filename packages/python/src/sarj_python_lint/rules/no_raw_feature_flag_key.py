@@ -39,6 +39,11 @@ _METHOD_KEY_PARAMETERS: Final[Mapping[str, str]] = MappingProxyType(
     dict.fromkeys(_POSTHOG_METHODS | _POSTHOG_RESULT_METHODS, "key") | dict.fromkeys(_OPENFEATURE_METHODS, "flag_key")
 )
 _OPENFEATURE_CLIENTS: Final = frozenset({"openfeature.api.get_client", "openfeature.client.OpenFeatureClient"})
+_POSTHOG_COMPAT_CLIENTS: Final = frozenset({"posthog.Posthog"})
+_POSTHOG_CORE_CLIENTS: Final = frozenset({"posthog.Client", "posthog.client.Client"})
+_POSTHOG_CLIENTS: Final = _POSTHOG_COMPAT_CLIENTS | _POSTHOG_CORE_CLIENTS
+_POSTHOG_CORE_WRITES: Final = _POSTHOG_CORE_CLIENTS | {"posthog.client"}
+_POSTHOG_CORE_WRITE_PREFIXES: Final = tuple(f"{name}." for name in sorted(_POSTHOG_CORE_CLIENTS))
 _POSTHOG_RESULTS: Final = frozenset(
     {
         "posthog.evaluate_flags",
@@ -155,38 +160,75 @@ def _findings(context: PythonFileContext) -> Iterator[_RawFlagKeyCall]:
     origins = AnnotationOrigins(context)
     if origins.provenance.dynamic_namespace:
         return
+    posthog_clients = _POSTHOG_COMPAT_CLIENTS if _writes_posthog_core(origins) else _POSTHOG_CLIENTS
     for call in context.nodes(ast.Call):
         if (
-            (method := _sdk_method(origins, call.func)) is not None
-            and (key_arg := _flag_key_arg(call, _METHOD_KEY_PARAMETERS[method])) is not None
+            (parameter := _key_parameter(call.func)) is not None
+            and (key_arg := _flag_key_arg(call, parameter)) is not None
             and _is_raw_string_key(key_arg)
+            and (method := _sdk_method(origins, call.func, posthog_clients)) is not None
         ):
             yield _RawFlagKeyCall(arg=key_arg, method=method)
 
 
-def _sdk_method(origins: AnnotationOrigins, callee: ast.expr) -> str | None:
+def _key_parameter(callee: ast.expr) -> str | None:
+    match callee:
+        case ast.Name():
+            return "key"
+        case ast.Attribute(attr=method):
+            return _METHOD_KEY_PARAMETERS.get(method)
+        case _:
+            return None
+
+
+def _sdk_method(origins: AnnotationOrigins, callee: ast.expr, posthog_clients: frozenset[str]) -> str | None:
     if isinstance(callee, ast.Name) or (isinstance(callee, ast.Attribute) and callee.attr in _POSTHOG_METHODS):
         qualified = origins.context.resource_provenance.runtime_import_name(callee) or ""
         module, _, imported = qualified.rpartition(".")
         if module == "posthog" and imported in _POSTHOG_METHODS:
             return imported
-    if isinstance(callee, ast.Attribute) and callee.attr in _METHOD_KEY_PARAMETERS and _allows_method(origins, callee):
+    if (
+        isinstance(callee, ast.Attribute)
+        and callee.attr in _METHOD_KEY_PARAMETERS
+        and _allows_method(origins, callee, posthog_clients)
+    ):
         return callee.attr
     return None
 
 
-def _allows_method(origins: AnnotationOrigins, callee: ast.Attribute) -> bool:
+def _allows_method(origins: AnnotationOrigins, callee: ast.Attribute, posthog_clients: frozenset[str]) -> bool:
     match _receiver_producer(origins, callee.value):
         case str() as origin if origin in _OPENFEATURE_CLIENTS:
             return callee.attr in _OPENFEATURE_METHODS
-        case "posthog.Posthog":
+        case str() as origin if origin in posthog_clients:
             return callee.attr in _POSTHOG_METHODS
         case str() as origin if origin in _POSTHOG_RESULTS:
             return callee.attr in _POSTHOG_RESULT_METHODS
         case ast.Attribute(value=client, attr="evaluate_flags"):
-            return callee.attr in _POSTHOG_RESULT_METHODS and _receiver_producer(origins, client) == "posthog.Posthog"
+            return callee.attr in _POSTHOG_RESULT_METHODS and _receiver_producer(origins, client) in posthog_clients
         case _:
             return False
+
+
+def _writes_posthog_core(origins: AnnotationOrigins) -> bool:
+    provenance = origins.context.resource_provenance
+    if not provenance.mutated or all(
+        provenance.mutated.isdisjoint(index.bindings) for index in origins.imports.values()
+    ):
+        return False
+    for target in origins.context.nodes(ast.Attribute):
+        if not (
+            isinstance(target.ctx, ast.Store | ast.Del)
+            and (root := root_name(target)) is not None
+            and isinstance(binding := provenance.runtime_binding(root, target), ast.alias)
+        ):
+            continue
+        qualified = import_name_for_binding(target, binding, origins.context.parents.get(binding))
+        if qualified is not None and (
+            qualified in _POSTHOG_CORE_WRITES or qualified.startswith(_POSTHOG_CORE_WRITE_PREFIXES)
+        ):
+            return True
+    return False
 
 
 def _receiver_producer(origins: AnnotationOrigins, receiver: ast.expr) -> str | ast.expr | None:
