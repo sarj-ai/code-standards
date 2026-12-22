@@ -448,6 +448,7 @@ from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonM
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
+from sarj_python_lint.rules.require_bounded_fetchall import RequireBoundedFetchall
 from sarj_python_lint.rules.require_bounded_while_loop import RequireBoundedWhileLoop
 from sarj_python_lint.rules.require_entry_point_lifecycle import RequireEntryPointLifecycle
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
@@ -480,6 +481,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoRaisingAbcMethodWithoutAbstractmethod.id: NoRaisingAbcMethodWithoutAbstractmethod,
         PreferAsyncDependencyMethod.id: PreferAsyncDependencyMethod,
         NoQuadraticLookupInLoop.id: NoQuadraticLookupInLoop,
+        RequireBoundedFetchall.id: RequireBoundedFetchall,
         RequireFiniteTimedeltaInput.id: RequireFiniteTimedeltaInput,
         NoGuardedFlagPair.id: NoGuardedFlagPair,
         NoStringifiedNominalId.id: NoStringifiedNominalId,
