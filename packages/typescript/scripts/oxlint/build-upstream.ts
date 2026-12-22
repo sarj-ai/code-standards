@@ -9,8 +9,9 @@
 // Then run this script with --refresh and SARJ_UPSTREAM_SOURCE set to that
 // temporary installation. Its upstream peers include ESLint; keep it isolated.
 // After a refresh, build again and, with the same SARJ_UPSTREAM_SOURCE, run
-// verify-next-upstream.ts and verify-unicorn-upstream.ts in this folder. They fail
-// when those bundles report or fix anything differently from upstream.
+// verify-next-upstream.ts and verify-unicorn-upstream.ts in this folder. They compare
+// the Next navigation rule and the unicorn rules with upstream on small fixtures.
+// Update the expected rule count or known crash there when a refresh changes it.
 import { readFile, readdir, writeFile, mkdir, copyFile } from "node:fs/promises";
 import { hash } from "node:crypto";
 import { createRequire } from "node:module";

@@ -267,7 +267,12 @@ export async function selectCorpora(filter: string | undefined): Promise<readonl
     const batch = selected.slice(index, index + batchSize);
     present.push(...(await Promise.all(batch.map(async (corpus) => exists(corpus.cwd)))));
   }
-  return selected.filter((_, index) => present[index] === true);
+  const found = selected.filter((_, index) => present[index] === true);
+  if (found.length === 0)
+    throw new Error(
+      `No checkout to lint in ${SARJ_REPOS}: set SARJ_REPOS to the folder that holds platform, banking and the others, and check --corpora`,
+    );
+  return found;
 }
 
 async function exists(path: string): Promise<boolean> {
