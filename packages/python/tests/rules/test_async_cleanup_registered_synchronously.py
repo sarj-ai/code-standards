@@ -233,6 +233,7 @@ def test_default_walrus_registers_a_synchronous_callback_at_runtime() -> None:
 
         async with AsyncExitStack() as stack:
             stack.callback(close)
+            nested()
 
     asyncio.run(run())
 
