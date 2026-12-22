@@ -39,6 +39,26 @@ CASES = (
     EvaluationCase("lazy-input", Language.PYTHON, _EAGER, ExpectedOutcome.MATCH),
     EvaluationCase("implicit-gather-tasks", Language.PYTHON, _IMPLICIT_EAGER, ExpectedOutcome.MATCH),
     EvaluationCase(
+        "assigned-implicit-gather",
+        Language.PYTHON,
+        _IMPLICIT_EAGER.replace("return await", "results = await") + "    return len(results)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "annotated-explicit-gather",
+        Language.PYTHON,
+        _EAGER.replace("return await", "results: list[int] = await") + "    return len(results)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "assigned-gather-after-input-cap",
+        Language.PYTHON,
+        _IMPLICIT_EAGER.replace("    limit =", "    records = bounded(records)\n    limit =").replace(
+            "return await", "results = await"
+        )
+        + "    return len(results)\n",
+    ),
+    EvaluationCase(
         "implicit-gather-aliased-import",
         Language.PYTHON,
         _IMPLICIT_EAGER.replace("import asyncio", "from asyncio import Semaphore as Limit, gather as join")

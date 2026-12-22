@@ -104,8 +104,9 @@ class NoEagerAsyncioTaskFanout(Rule):
         limitations=(
             (
                 "Recognizes a straight-line async function that constructs a local asyncio.Semaphore or "
-                "BoundedSemaphore, defines one local coroutine that enters it, and directly awaits or returns "
-                "an awaited asyncio.gather or enters an import-proven asyncio.TaskGroup block. The semaphore has its "
+                "BoundedSemaphore and defines one local coroutine that enters it. It then awaits asyncio.gather in an "
+                "expression, return or local assignment, or enters an import-proven asyncio.TaskGroup block. "
+                "The semaphore has its "
                 "default size or a positive integer size known from the source."
             ),
             (
@@ -214,21 +215,23 @@ def _straight_line_fanout(function: ast.AsyncFunctionDef, proof: AsyncApiProof) 
         case [
             ast.Assign(targets=[ast.Name() as binding], value=ast.Call() as semaphore),
             ast.AsyncFunctionDef() as worker,
-            ast.Return(value=ast.Await(value=ast.Call() as gather))
-            | ast.Expr(value=ast.Await(value=ast.Call() as gather)),
+            *dispatch,
         ] if _semaphore_constructor(semaphore, proof) and _enters_semaphore(worker, binding, proof):
+            pass
+        case _:
+            return None
+    match dispatch:
+        case [
+            ast.Return(value=ast.Await(value=ast.Call() as gather))
+            | ast.Expr(value=ast.Await(value=ast.Call() as gather))
+        ] | [
+            ast.Assign(targets=[ast.Name()], value=ast.Await(value=ast.Call() as gather))
+            | ast.AnnAssign(target=ast.Name(), simple=1, value=ast.Await(value=ast.Call() as gather)),
+            *_,
+        ]:
             task = _task_from_gather(gather, worker, proof)
             return None if task is None else (task, _MESSAGE)
-        case [
-            ast.Assign(targets=[ast.Name() as binding], value=ast.Call() as semaphore),
-            ast.AsyncFunctionDef() as worker,
-            ast.AsyncWith() as group_block,
-        ] | [
-            ast.Assign(targets=[ast.Name() as binding], value=ast.Call() as semaphore),
-            ast.AsyncFunctionDef() as worker,
-            ast.AsyncWith() as group_block,
-            ast.Return(),
-        ] if _semaphore_constructor(semaphore, proof) and _enters_semaphore(worker, binding, proof):
+        case [ast.AsyncWith() as group_block] | [ast.AsyncWith() as group_block, ast.Return()]:
             task = _task_from_task_group(group_block, worker, proof)
             return None if task is None else (task, _TASK_GROUP_MESSAGE)
         case _:
