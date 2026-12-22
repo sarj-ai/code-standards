@@ -26,6 +26,7 @@ from sarj_python_lint.rules.no_nominal_rebrand import (
 )
 from sarj_python_lint.rules.no_optional_nominal_rewrap import (
     _AnnotatedSources,  # pyright: ignore[reportPrivateUsage] -- Reuse first-party receiver and field resolution.
+    _encloses,  # pyright: ignore[reportPrivateUsage] -- Find reads inside a comprehension's first iterable.
     _Reference,  # pyright: ignore[reportPrivateUsage] -- Carry the source of a mapping value annotation.
 )
 
@@ -34,7 +35,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
-    from sarj_python_lint.rules.no_optional_nominal_rewrap import _Model  # pyright: ignore[reportPrivateUsage] -- Type the result of the existing receiver resolver.
+    from sarj_python_lint.rules.no_optional_nominal_rewrap import (
+        _Comprehension,  # pyright: ignore[reportPrivateUsage] -- Type the overridden row resolver.
+        _Model,  # pyright: ignore[reportPrivateUsage] -- Type the result of the existing receiver resolver.
+        _Source,  # pyright: ignore[reportPrivateUsage] -- Type the overridden value resolver.
+    )
 
 
 _MODEL_BASES = (
@@ -73,6 +78,35 @@ class ProvisionSettings(BaseModel):
 def has_credentials(settings: ProvisionSettings) -> bool:
     return settings.google is not None
 """
+
+
+class _ElementSources(_AnnotatedSources):
+    def __init__(self, context: PythonFileContext, bindings: _NominalBindings) -> None:
+        super().__init__(context, bindings)
+        self.typed_list_rows = True
+
+    @override
+    def _value(self, expression: ast.expr, remaining: int, *, at: ast.expr | None = None) -> _Source | None:
+        source = super()._value(expression, remaining, at=at)
+        if (
+            source is not None
+            and isinstance(expression, ast.Subscript)
+            and self._model(source.reference, remaining) is not None
+        ):
+            return None
+        return source
+
+    @override
+    def _comprehension_row(self, scope: _Comprehension, expression: ast.Name, remaining: int) -> _Source | None:
+        first, *later = scope.generators
+        rebound = any(
+            isinstance(node, ast.Name) and node.id == expression.id
+            for generator in later
+            for node in ast.walk(generator.target)
+        )
+        if rebound or _encloses(self.context, first.iter, expression):
+            return None
+        return super()._comprehension_row(scope, expression, remaining)
 
 
 @final
@@ -304,7 +338,7 @@ def _record_evidence(
     if (tree := context.tree) is None:
         return
     bindings = _NominalBindings(context, tree)
-    sources = _AnnotatedSources(context, bindings)
+    sources = _ElementSources(context, bindings)
     path = context.path
     if path.is_absolute() and path.is_relative_to(Path.cwd()):
         path = path.relative_to(Path.cwd())

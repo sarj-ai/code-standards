@@ -290,6 +290,35 @@ def test_ignores_a_flag_that_is_not_its_payload_presence(spill: str, reset: str,
     assert _lines(_BUFFER.format(spill=spill, reset=reset, size=size)) == []
 
 
+@pytest.mark.parametrize(
+    ("value", "returns", "lines"),
+    [
+        pytest.param("self._load()", "Model | None", [], id="optional-method"),
+        pytest.param("await self._load()", "Optional[Model]", [], id="awaited-optional-method"),
+        pytest.param("self._load() if self._path else None", "Model", [], id="none-branch"),
+        pytest.param("self._load()", "Model", [10], id="required-method"),
+    ],
+)
+def test_keeps_a_loaded_flag_whose_value_may_be_none(value: str, returns: str, lines: list[int]) -> None:
+    source = (
+        "from typing import Optional\n\n"
+        "class Detector:\n"
+        "    def __init__(self, path: str) -> None:\n"
+        "        self._path = path\n"
+        "        self._model: Model | None = None\n"
+        "        self._loaded = False\n\n"
+        "    async def get(self) -> Model | None:\n"
+        "        if self._loaded:\n"
+        "            return self._model\n"
+        f"        self._model = {value}\n"
+        "        self._loaded = True\n"
+        "        return self._model\n\n"
+        f"    def _load(self) -> {returns}:\n"
+        "        return load(self._path)\n"
+    )
+    assert _lines(source) == lines
+
+
 def test_ignores_a_queued_flag_reset_before_its_handle() -> None:
     source = (
         "class Player:\n"

@@ -117,6 +117,37 @@ import { flushSync } from "react-dom";`),
   };`, `import { useEffect, useState, useRef } from "react";`),
     },
     {
+      name: "a ref owns the URL and a shared helper revokes it on replacement and unmount",
+      filename,
+      code: component(`  const [take, setTake] = useState<{ url: string } | null>(null);
+  const owner = useRef<string | null>(null);
+  const release = useCallback(() => {
+    if (owner.current) URL.revokeObjectURL(owner.current);
+    owner.current = null;
+  }, []);
+  useEffect(() => () => { release(); }, [release]);
+  const show = async () => {
+    release();
+    const next = await record();
+    const url = URL.createObjectURL(next);
+    owner.current = url;
+    setTake({ url });
+  };`, `import { useCallback, useEffect, useRef, useState } from "react";`),
+    },
+    {
+      name: "a ref owns the URL with separate replacement and unmount revocations",
+      filename,
+      code: component(`  const [url, setUrl] = useState<string | null>(null);
+  const owner = useRef<string | null>(null);
+  useEffect(() => () => { if (owner.current) URL.revokeObjectURL(owner.current); }, []);
+  const show = () => {
+    const next = URL.createObjectURL(blob);
+    if (owner.current) URL.revokeObjectURL(owner.current);
+    owner.current = next;
+    setUrl(next);
+  };`, `import { useCallback, useEffect, useRef, useState } from "react";`),
+    },
+    {
       name: "a cleanup keyed on the URL state revokes it",
       filename,
       code: component(`  const [url, setUrl] = useState<string | null>(null);
@@ -187,6 +218,32 @@ import { flushSync } from "react-dom";`),
     },
   ],
   invalid: [
+    {
+      name: "a ref revoked only on unmount leaks every replaced URL",
+      filename,
+      code: component(`  const [url, setUrl] = useState<string | null>(null);
+  const owner = useRef<string | null>(null);
+  useEffect(() => () => { if (owner.current) URL.revokeObjectURL(owner.current); }, []);
+  const show = () => {
+    const next = URL.createObjectURL(blob);
+    owner.current = next;
+    setUrl(next);
+  };`, `import { useCallback, useEffect, useRef, useState } from "react";`),
+      errors: [error("url")],
+    },
+    {
+      name: "a ref helper that no effect runs leaks the last URL",
+      filename,
+      code: component(`  const [url, setUrl] = useState<string | null>(null);
+  const owner = useRef<string | null>(null);
+  const release = () => { if (owner.current) URL.revokeObjectURL(owner.current); };
+  const show = () => {
+    const next = URL.createObjectURL(blob);
+    owner.current = next;
+    setUrl(next);
+  };`, `import { useCallback, useEffect, useRef, useState } from "react";`),
+      errors: [error("url")],
+    },
     {
       name: "a guarded property publication after an await in a switch case",
       filename,

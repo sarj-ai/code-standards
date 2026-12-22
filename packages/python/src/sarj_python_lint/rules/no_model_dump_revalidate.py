@@ -80,7 +80,8 @@ class NoModelDumpRevalidate(Rule):
                 "Skipped, because neither remedy is equivalent: dumps with serializer options (`by_alias`, "
                 "`exclude_unset`, `exclude_defaults`, `exclude_none`, `round_trip`, `context`, `serialize_as_any`, "
                 "`mode='json'`), a dump of a `model_copy(...)`, a merge with another non-literal mapping or an "
-                "`include` dump, and a same-type copy inside a `try` that catches Pydantic's `ValidationError`."
+                "`include` dump, a same-type copy inside a `try` that catches Pydantic's `ValidationError`, and a "
+                "projection whose `.root` is read at once: a `RootModel` over a mapping cannot read attributes."
             ),
             "A dump assigned to a variable first, or nested as one field's value, is not reported. Calls are matched by method name; the receiver's type is not resolved.",
             "Tests and test support are skipped: a serialization round trip is what many tests assert. There is no automatic fix: whether the result keeps the source's type decides between model_copy and from_attributes.",
@@ -165,7 +166,9 @@ def _production(path: Path, source: str) -> bool:
 def _message(call: ast.Call, receiver: ast.expr, trip: _RoundTrip, head: str, context: PythonFileContext) -> str | None:
     target, origin = ast.unparse(receiver), ast.unparse(trip.source)
     if not _same_type(receiver, trip.source, call, context):
-        return None if trip.merged else f"{head}; use `{target}.model_validate({origin}, from_attributes=True)`."
+        if trip.merged or _reads_root(call, context):
+            return None
+        return f"{head}; use `{target}.model_validate({origin}, from_attributes=True)`."
     if _guards_validation(call, context):
         return None
     if trip.merged:
@@ -340,6 +343,14 @@ def _enclosing(node: ast.AST, context: PythonFileContext, kind: type[ast.AST] | 
     while current is not None and not isinstance(current, kind):
         current = context.parents.get(current)
     return current
+
+
+def _reads_root(call: ast.Call, context: PythonFileContext) -> bool:
+    match context.parents.get(call):
+        case ast.Attribute(attr="root"):
+            return True
+        case _:
+            return False
 
 
 def _guards_validation(call: ast.Call, context: PythonFileContext) -> bool:

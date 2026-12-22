@@ -211,7 +211,11 @@ def test_return_declaration_identity(
         pytest.param("South", "second", [], id="different-declarations"),
         pytest.param("str", "second", [], id="raw"),
         pytest.param("North", "str(second)", [], id="conversion"),
-        pytest.param("North | None", "second", [], id="uncertain-optional"),
+        pytest.param("North | None", "second", [5], id="optional-alternative"),
+        pytest.param("South | None", "second", [], id="optional-different-declaration"),
+        pytest.param("North", "None", [5], id="none-alternative"),
+        pytest.param("North", "None if second else second", [5], id="nested-none-alternative"),
+        pytest.param("str | None", "second", [], id="optional-raw"),
     ],
 )
 def test_conditional_return(declaration_project: Path, annotation: str, alternative: str, expected: list[int]) -> None:
@@ -228,6 +232,27 @@ def test_conditional_return(declaration_project: Path, annotation: str, alternat
 
     assert [item.line for item in findings] == expected
     assert all(item.col == 12 and item.severity is Severity.ERROR for item in findings)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param("first if flag else None", id="none-alternative"),
+        pytest.param("first if flag else second", id="optional-alternative"),
+        pytest.param("None if flag else None", id="only-none"),
+    ],
+)
+def test_conditional_return_that_may_be_absent_needs_an_optional_annotation(
+    declaration_project: Path, value: str
+) -> None:
+    target = declaration_project
+    target.write_text(
+        "from app.north import DockId as North\n\n"
+        f"def carrier(first: North, second: North | None, flag: bool) -> str:\n    return {value}\n",
+        encoding="utf-8",
+    )
+
+    assert analyze([NoErasedNominalReturn.id], [target]) == []
 
 
 def test_documented_public_example_autofixes_to_good() -> None:
@@ -256,6 +281,11 @@ def test_documented_public_example_autofixes_to_good() -> None:
             "def bay(raw: int) -> int:\n    return BayId(raw)\n",
             "def bay(raw: int) -> BayId:\n    return BayId(raw)\n",
             id="bare-int",
+        ),
+        pytest.param(
+            "def crane(visit: Visit, flag: bool) -> str | None:\n    return visit.crane_id if flag else None\n",
+            "def crane(visit: Visit, flag: bool) -> CraneId | None:\n    return visit.crane_id if flag else None\n",
+            id="optional-conditional",
         ),
         pytest.param(
             "def visit_key(visit: Visit) -> UUID:\n    return visit.id\n",

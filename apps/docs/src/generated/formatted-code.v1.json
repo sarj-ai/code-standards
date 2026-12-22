@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "85ffc28c5306259fff2ddf62701cb4ea1c1e97f5dc87ca35384ff24df534f03c",
-  "cliSha256": "7f40c4d5e30bf21e3e14b3aeb96cc225d210bc44b8df3231a08b3cafa2552cf8",
+  "catalogSha256": "7987249ea252928448f245d810b2af52a4b0351539c4541abb6aa7866365aa75",
+  "cliSha256": "bf43700e78db676f07b0b6fe6e19ec427e5f7b1ff4b8068f07b682c1b828c135",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -3337,6 +3337,21 @@
           "title": "Durable-data bucket protected by provider policy"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "kms.tf",
+              "source": "resource \"google_kms_crypto_key\" \"recordings\" {\n  name            = \"recordings\"\n  key_ring        = google_kms_key_ring.recordings.id\n  deletion_policy = \"PREVENT\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "kms.tf",
+          "id": "protected-kms-key",
+          "outcome": "accept",
+          "scenarioId": "encryption-key",
+          "title": "Encryption key protected by provider policy"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -3350,6 +3365,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Durable-data bucket without a deletion guard"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "kms.tf",
+              "source": "resource \"google_kms_crypto_key\" \"recordings\" {\n  name     = \"recordings\"\n  key_ring = google_kms_key_ring.recordings.id\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "kms.tf",
+          "id": "unguarded-kms-key",
+          "outcome": "reject",
+          "scenarioId": "encryption-key",
+          "title": "Encryption key without a deletion guard"
         }
       ],
       "optionsSchemaSource": null
@@ -25126,6 +25156,46 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-import-retention-constant": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import Sequence\n\nfrom livekit import rtc\n\n_RUNTIME_ANNOTATION_TYPES = (Sequence, rtc.AudioFrame)\n\n\ndef merge(frames: Sequence[rtc.AudioFrame]) -> rtc.AudioFrame:\n    return rtc.combine_audio_frames(list(frames))\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import Sequence\n\nfrom livekit import rtc\n\n\ndef merge(frames: Sequence[rtc.AudioFrame]) -> rtc.AudioFrame:\n    return rtc.combine_audio_frames(list(frames))\n"
+            }
+          ],
+          "focusPath": "app/speech.py",
+          "id": "annotation-imports-kept-alive",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A tuple exists only to look like a use of annotation imports"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from httpx import ConnectError, ReadTimeout\n\n_RETRYABLE = (ConnectError, ReadTimeout)\n\n\ndef should_retry(error: Exception) -> bool:\n    return isinstance(error, _RETRYABLE)\n\n\ndef timed_out(error: Exception) -> bool:\n    return isinstance(error, ReadTimeout)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "exception-tuple-is-read",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An isinstance tuple of imported classes is read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-impossible-pydantic-field-bounds": {
       "examples": [
         {
@@ -29169,6 +29239,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/languages.py",
+              "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\ndef view(setting: LanguageSetting, profile: AgentProfile | None) -> LanguageView:\n    return LanguageView(setting.language, profile)\n\n\nasync def views(\n    store: AgentProfileStore, settings: list[LanguageSetting]\n) -> list[LanguageView]:\n    profiles = await store.get_many([setting.profile_id for setting in settings])\n    return [\n        view(setting, profile)\n        for setting, profile in zip(settings, profiles, strict=True)\n    ]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/languages.py",
+          "id": "bulk-read-before-helper",
+          "outcome": "accept",
+          "scenarioId": "helper-read",
+          "title": "Read every profile first and pass each one to the helper"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/profiles.py",
               "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n    return await store.get_many(profile_ids)\n"
             }
@@ -29224,6 +29309,21 @@
           "outcome": "reject",
           "scenarioId": "callback-read",
           "title": "Await an injected lookup once per connector"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/languages.py",
+              "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n\n\nasync def view(store: AgentProfileStore, setting: LanguageSetting) -> LanguageView:\n    profile = await store.get(setting.profile_id)\n    return LanguageView(setting.language, profile)\n\n\nasync def views(\n    store: AgentProfileStore, settings: list[LanguageSetting]\n) -> list[LanguageView]:\n    return [await view(store, setting) for setting in settings]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/languages.py",
+          "id": "per-item-helper-read",
+          "outcome": "reject",
+          "scenarioId": "helper-read",
+          "title": "Await a helper that reads one profile per language"
         },
         {
           "expectedCount": 1,

@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._frozen_config_fix import FrozenConfigFixer
 from sarj_python_lint.rules._model_scope import (
     SPREAD,
     config_entries,
@@ -54,6 +55,17 @@ class CustomerOrder(BaseModel):
     total_cents: int
 """
 
+_BAD_PRIVATE = """\
+from pydantic import BaseModel, ConfigDict
+
+
+class _Receipt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    total_cents: int
+"""
+
+_FIXED_PRIVATE = _BAD_PRIVATE.replace("(extra", "(frozen=True, extra")
+
 
 @final
 class RequireExplicitPydanticModelConfig(Rule):
@@ -73,7 +85,7 @@ class RequireExplicitPydanticModelConfig(Rule):
             "explicitly (`extra` is not supported on `RootModel`)."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "Inspects module-level Pydantic `BaseModel` and `RootModel` subclasses whose bases resolve to "
@@ -91,6 +103,21 @@ class RequireExplicitPydanticModelConfig(Rule):
                 "`frozen` because Pydantic rejects `extra` on `RootModel`."
             ),
             "Tests, test-support modules, and generated files are excluded.",
+            (
+                "When only `frozen` is missing, the fix sets `frozen=True` on a private model whose file never writes or deletes an "
+                "attribute (except `self.name` in a method of a class that is not a model), subclasses the model, names it through an import or attribute, assigns it to another name, reads a `model_config` or builds the "
+                "model at import time, when that adds no `SARJ728` mutable field finding."
+            ),
+            (
+                "The fix also refuses a model whose body holds anything but public fields, methods and `model_config`. It "
+                "reads direct uses of the class name: it does not see reflection, a model passed as `self` to another "
+                "class's method, a write made outside the file, including by a library that calls `setattr`, or a model "
+                "built or subclassed through a helper or a type alias."
+            ),
+            (
+                "Freezing makes instances hashable by their fields: they become valid set items and dictionary keys, and "
+                "Pydantic shares a hashable one used as a default instead of copying it, along with any mutable object it holds."
+            ),
         ),
         examples={
             "model-without-config": RuleExample(
@@ -100,6 +127,14 @@ class RequireExplicitPydanticModelConfig(Rule):
                 focus_path="app/orders.py",
                 expected_count=1,
                 public=True,
+            ),
+            "private-model-without-frozen": RuleExample(
+                title="A private model that nothing writes to leaves frozen implicit",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/receipts.py": _BAD_PRIVATE},
+                focus_path="app/receipts.py",
+                expected_count=1,
+                fixed_files={"app/receipts.py": _FIXED_PRIVATE},
             ),
             "model-with-explicit-config": RuleExample(
                 title="A domain BaseModel declares frozen=True and extra='forbid'",
@@ -125,6 +160,7 @@ class RequireExplicitPydanticModelConfig(Rule):
             return []
         models = pydantic_models(context)
         module_configs = module_config_constants(context.tree)
+        fixer = FrozenConfigFixer(models, context)
         findings: list[Diagnostic] = []
         for model in models.values():
             node = model.node
@@ -150,6 +186,7 @@ class RequireExplicitPydanticModelConfig(Rule):
                     self.code,
                     _format_message(node.name, missing),
                     severity=Severity.ERROR,
+                    fixes=fixer.fixes(model) if missing == ("frozen",) else (),
                 )
             )
         return findings

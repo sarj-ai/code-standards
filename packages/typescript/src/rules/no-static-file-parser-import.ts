@@ -2,10 +2,11 @@
  * @fileoverview no-static-file-parser-import — require dynamic import() for heavy on-demand client file parsers.
  */
 
-import { defineRule, type ESTree } from "../types.js";
+import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
+import { declaresPackage, FRONTEND_PACKAGES } from "../utils/is-frontend-source.js";
+import { isGeneratedFile, isScriptFile, isTestFile, scopedFilename } from "../utils/paths.js";
 import { findVariable, staticString } from "../utils/static-string.js";
 
 const NAME = "no-static-file-parser-import";
@@ -25,6 +26,11 @@ function matchHeavyParser(source: string): string | null {
   return (
     HEAVY_FILE_PARSERS.find((pkg) => source === pkg || source.startsWith(`${pkg}/`)) ?? null
   );
+}
+
+/** A package that ships the parser without any frontend framework has no route bundle to protect. */
+function isServerPackage(filename: string, parser: string): boolean {
+  return declaresPackage(filename, new Set([parser])) && !declaresPackage(filename, FRONTEND_PACKAGES);
 }
 
 function hasServerBoundary(program: ESTree.Program): boolean {
@@ -64,6 +70,12 @@ export default defineRule({
     },
   },
   createOnce(context) {
+    function check(node: Node, source: string): void {
+      const pkg = matchHeavyParser(source);
+      if (pkg === null || isServerPackage(context.filename, pkg)) return;
+      context.report({ node, messageId: "noStaticFileParserImport", data: { pkg, source } });
+    }
+
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
@@ -71,6 +83,7 @@ export default defineRule({
           context.filename.endsWith(".d.ts") ||
           isTestFile(file) ||
           isScriptFile(file) ||
+          scopedFilename(file).includes("/server/") ||
           isGeneratedFile(file, context.sourceCode.text) ||
           hasServerBoundary(context.sourceCode.ast)
         ) {
@@ -80,36 +93,15 @@ export default defineRule({
       },
       ImportDeclaration(node: ESTree.ImportDeclaration) {
         if (isTypeOnlyImport(node)) return;
-        const source = node.source.value;
-        const pkg = matchHeavyParser(source);
-        if (pkg === null) return;
-        context.report({
-          node,
-          messageId: "noStaticFileParserImport",
-          data: { pkg, source },
-        });
+        check(node, node.source.value);
       },
       ExportNamedDeclaration(node: ESTree.ExportNamedDeclaration) {
         if (node.source === null || node.source === undefined || isTypeOnlyExportNamed(node)) return;
-        const source = node.source.value;
-        const pkg = matchHeavyParser(source);
-        if (pkg === null) return;
-        context.report({
-          node,
-          messageId: "noStaticFileParserImport",
-          data: { pkg, source },
-        });
+        check(node, node.source.value);
       },
       ExportAllDeclaration(node: ESTree.ExportAllDeclaration) {
         if (node.exportKind === "type") return;
-        const source = node.source.value;
-        const pkg = matchHeavyParser(source);
-        if (pkg === null) return;
-        context.report({
-          node,
-          messageId: "noStaticFileParserImport",
-          data: { pkg, source },
-        });
+        check(node, node.source.value);
       },
       CallExpression(node: ESTree.CallExpression) {
         const callee = unwrapExpression(node.callee);
@@ -117,14 +109,7 @@ export default defineRule({
         const requireVar = findVariable(context.sourceCode.getScope(callee), "require");
         if (requireVar !== null && requireVar.defs.length > 0) return;
         const source = staticString(node.arguments[0]);
-        if (source === null) return;
-        const pkg = matchHeavyParser(source);
-        if (pkg === null) return;
-        context.report({
-          node,
-          messageId: "noStaticFileParserImport",
-          data: { pkg, source },
-        });
+        if (source !== null) check(node, source);
       },
     };
   },
