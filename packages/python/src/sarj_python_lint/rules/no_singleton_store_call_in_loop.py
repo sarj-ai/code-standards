@@ -56,7 +56,8 @@ _AWAITABLES = frozenset({"collections.abc.Awaitable", "typing.Awaitable"})
 _COROUTINES = frozenset({"collections.abc.Coroutine", "typing.Coroutine"})
 _MISSING_ROW_ERRORS = ("NotFound", "NotFoundError", "KeyError", "LookupError", "DoesNotExist")
 _OTHER_MISSING_ERRORS = frozenset({"FileNotFoundError", "ModuleNotFoundError"})
-_CALLBACK_ROLES = ("lookup", "reader", "loader", "fetcher", "getter", "finder")
+_CALLBACK_ROLES = frozenset({"lookup", "reader", "loader", "fetcher", "getter", "finder"})
+_COMPOUND_WORDS = frozenset({"and", "or", "into"})
 _NESTED_EVALUATIONS = (
     ast.FunctionDef,
     ast.AsyncFunctionDef,
@@ -182,8 +183,8 @@ class NoSingletonStoreCallInLoop(ProjectRule):
         limitations=(
             "Checks directly awaited calls in for and async for bodies, awaited calls inside a list, set or generator element or a dictionary value, including conditional ones, raw comprehension elements unpacked into import-proven asyncio.gather, and calls scheduled inside loops or comprehensions via import-proven asyncio.create_task or an enclosing asyncio.TaskGroup's create_task. Comprehensions require a single generator without filters.",
             "Receivers resolve to typed parameters or constructor-injected attributes on first-party Store or Repository contracts. The method and any bases that can declare a bulk peer must be visible in the declaring module. A bulk-style name or collection parameter can already indicate a bulk operation.",
-            "A list-prefixed read counts as a singleton when its name selects one owner or its only parameter is one identifier. An awaited callback counts when its parameter or type alias is named as a read or lookup and its parameter is typed as a Callable, directly or through an alias in the same module, that returns an awaitable value other than None or bool and receives the item as an Id-suffixed type.",
-            "Known bulk member names include a plural, a many or batch suffix, a bulk prefix, a by_ids suffix, and many after the leading verb. Loops with a per-item try other than one that only skips a missing row, an early exit, an else clause, or a visible loop-carried call argument are excluded.",
+            "A list-prefixed read counts as a singleton when its name selects one owner or its only parameter is one identifier. An awaited callback counts when its parameter starts with a read verb, or its parameter or type alias ends in a role such as lookup or loader, and its parameter is typed as a Callable, directly or through a type statement in the same module, that returns an awaitable value other than None or bool and receives the item as an Id-suffixed type.",
+            "Known bulk member names include a plural, a many or batch suffix, a bulk prefix, a by_ids suffix, and many after the leading verb. For list reads, a sibling extending the name with by or for and taking a collection also counts. Loops with a per-item try other than one that only skips a missing row, an early exit, an else clause, or a visible loop-carried call argument are excluded.",
             "Literal containers, constant ranges, enum-style class names, uppercase names, and stable locals bound to such expressions are treated as bounded. Known mutations of a local literal can invalidate that evidence.",
             "Results of singleton reads may be consumed in each iteration. Writes must be discarded or collected by the comprehension. Helper calls, enclosing loops, tests, test support and generated sources are outside the proof. The source shape alone cannot establish round trips or transaction equivalence.",
         ),
@@ -351,7 +352,7 @@ def _callback_message(function: ast.Name, candidate: _RepeatedCall, owners: Stor
     if (
         not isinstance(parameter, ast.arg)
         or isinstance(owners.context.parents.get(owners.context.parents.get(candidate.call, function)), ast.Expr)
-        or not _names_a_read(function.id, parameter.annotation)
+        or not _names_a_read(function.id, parameter.annotation, owners.context.annotation_imports)
         or not _looks_up_one_identifier(parameter.annotation, candidate, owners)
     ):
         return None
@@ -362,14 +363,22 @@ def _callback_message(function: ast.Name, candidate: _RepeatedCall, owners: Stor
     )
 
 
-def _names_a_read(name: str, annotation: ast.expr | None) -> bool:
+def _names_a_read(name: str, annotation: ast.expr | None, imports: ImportIndex) -> bool:
     words = name.strip("_").split("_")
-    if words[0] in _READ_VERBS or words[-1] in _CALLBACK_ROLES:
+    if words[-1] in _CALLBACK_ROLES or (words[0] in _READ_VERBS and _COMPOUND_WORDS.isdisjoint(words)):
         return True
+    parsed = AnnotationSemantics.parse(annotation)
+    if parsed is None:
+        return False
     return any(
-        isinstance(node, ast.Name) and node.id.lower().endswith(_CALLBACK_ROLES)
-        for node in own_nodes(AnnotationSemantics.parse(annotation) or ast.Constant(None))
+        isinstance(member, ast.Name) and _last_camel_word(member.id) in _CALLBACK_ROLES
+        for member in union_members(parsed, imports) or [parsed]
     )
+
+
+def _last_camel_word(name: str) -> str:
+    start = max((index for index, character in enumerate(name) if character.isupper()), default=0)
+    return name[start:].lower()
 
 
 def _looks_up_one_identifier(annotation: ast.expr | None, candidate: _RepeatedCall, owners: StoreOwners) -> bool:

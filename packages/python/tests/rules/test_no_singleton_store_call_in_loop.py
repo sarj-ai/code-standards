@@ -444,6 +444,10 @@ def test_list_read_with_a_bulk_peer_for_many_owners_is_skipped(peer: str) -> Non
         ("dispatch", "Receipt", 0),
         ("publish", "MessageId", 0),
         ("budget", "Budget", 0),
+        ("get_or_create_user", "User", 0),
+        ("read_and_delete", "User", 0),
+        ("load_into_warehouse", "Receipt", 0),
+        ("start_job", "DocumentLoader", 0),
         ("get_user", "User", 1),
         ("user_loader", "User", 1),
         ("find_user", "User | None", 1),
@@ -456,6 +460,21 @@ def test_only_callbacks_named_as_reads_are_reported(parameter: str, result: str,
         "from collections.abc import Awaitable, Callable\n\n"
         f"async def run({parameter}: Callable[[UserId], Awaitable[{result}]], items):\n"
         f"    return [await {parameter}(item) for item in items]\n"
+    )
+
+    assert len(NoSingletonStoreCallInLoop().check(Path("app/service.py"), source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("alias", "expected"),
+    [("UserLookup", 1), ("UserLoader", 1), ("RecordingUploader", 0), ("FileDownloader", 0), ("ButterSpreader", 0)],
+)
+def test_callback_alias_role_is_a_whole_word(alias: str, expected: int) -> None:
+    source = (
+        "from collections.abc import Awaitable, Callable\n\n"
+        f"type {alias} = Callable[[UserId], Awaitable[User]]\n\n"
+        f"async def run(act: {alias} | None, items):\n"
+        "    return [await act(item) for item in items]\n"
     )
 
     assert len(NoSingletonStoreCallInLoop().check(Path("app/service.py"), source)) == expected
