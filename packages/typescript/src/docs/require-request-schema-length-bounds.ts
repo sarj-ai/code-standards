@@ -15,7 +15,8 @@ export const REQUIRE_REQUEST_SCHEMA_LENGTH_BOUNDS_DOCUMENTATION = {
     "Scoped to named Zod object schemas matching `*RequestSchema`, `*InputSchema`, `*BodySchema`, `*QuerySchema`, or `*ParamsSchema` (including chained `.refine()`, `.strict()`, `.meta()`, and `.extend()` schemas, while excluding outbound, error, failure, receipt, webhook, and event schemas as well as `z.looseObject()` / `.loose()` schemas on name-only matches).",
     "Also inspects explicit boundary schemas passed to `zValidator(...)`, OpenAPI `request` blocks, and inline or local module-level schemas (including `z.discriminatedUnion(...)` and `z.union(...)`) parsed from inbound handler or action input in `route.ts` or `'use server'` files, excluding `catch` blocks and upstream responses.",
     "Checks `z.array(...)` elements recursively (including bounded arrays of unbounded strings and nested arrays) as well as `z.optional(...)`, `z.nullable(...)`, `z.nullish(...)`, and `z.readonly(...)` wrappers.",
-    "Fixed-format string schemas (`z.uuid()`, `z.ulid()`, `z.email()`, `z.iso.*`, `z.enum(...)`, `z.literal(...)`), regex/piped/refined/transformed schemas, named schema references on fields, test files, and generated files are excluded.",
+    "A field that names a `const` string or array schema declared earlier in the same file is checked against that declaration. Imported schemas and named object schemas used as fields are not followed.",
+    "Fixed-format string schemas (`z.uuid()`, `z.ulid()`, `z.email()`, `z.iso.*`, `z.enum(...)`, `z.literal(...)`), regex/piped/refined/transformed/branded schemas, test files, and generated files are excluded.",
   ],
   examples: [
     {

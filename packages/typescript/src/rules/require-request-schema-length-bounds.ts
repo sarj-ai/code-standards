@@ -25,6 +25,7 @@ import {
   type ZodMethod,
   zodFactory,
   zodObjectFields,
+  type ZodSchemaChain,
   zodSchemaChain,
 } from "./_zod-schema.js";
 
@@ -572,7 +573,7 @@ function checkFieldValue(
     }
     return;
   }
-  const chain = zodSchemaChain(valueNode, sourceCode);
+  const chain = fieldSchemaChain(valueNode, sourceCode);
   if (chain === null) return;
   if (STRING_FACTORIES.has(chain.factory)) {
     checkStringChain(chain.methods, reportTarget, fieldName, sourceCode, report);
@@ -587,6 +588,22 @@ function checkFieldValue(
     return;
   }
   checkArraySegments(chain.methods, false, reportTarget, fieldName, sourceCode, report);
+}
+
+/** The schema chain of a field, followed through `const` schemas declared earlier in the same file. */
+function fieldSchemaChain(node: Node, sourceCode: Readonly<SourceCode>): ZodSchemaChain | null {
+  const direct = zodSchemaChain(node, sourceCode);
+  if (direct !== null) return direct;
+  const current = unwrapExpression(node);
+  if (current.type === "Identifier") {
+    const resolved = stableConstInitializer(sourceCode, current);
+    return resolved === null ? null : fieldSchemaChain(resolved.value, sourceCode);
+  }
+  if (current.type !== "CallExpression" || current.optional) return null;
+  const step = schemaMemberStep(current);
+  if (step === null) return null;
+  const base = fieldSchemaChain(step.object, sourceCode);
+  return base === null ? null : { ...base, methods: [...base.methods, { name: step.method, call: current }] };
 }
 
 function collectInlineObjectShapes(node: Node, sourceCode: Readonly<SourceCode>): ESTree.ObjectExpression[] {
