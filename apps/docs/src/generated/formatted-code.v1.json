@@ -23727,7 +23727,7 @@
       "optionsSchemaSource": null
     },
     "python:no-duplicate-record-class": {
-      "sourceSha256": "70c072c71c4840d3438d86939da300c10d5044055b56af6afcb1f46e62d989a8",
+      "sourceSha256": "b7e002c344d67e0ce708a40c200c79ce7f6a13b5471f4e289672f4a1eaa22894",
       "examples": [
         {
           "expectedCount": 1,
