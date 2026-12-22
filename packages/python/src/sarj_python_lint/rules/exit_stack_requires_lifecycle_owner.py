@@ -73,7 +73,9 @@ class ExitStackRequiresLifecycleOwner(Rule):
             "Inject already-open clients and let the lifespan, `main` or an `@asynccontextmanager` own closing. "
             "For a fixed set of resources use one multi-item `async with`. To transfer ownership, return a "
             "context manager to the caller instead of guarding with `pop_all()`; for rollback on failure use "
-            "`try`/`except` that performs the compensating action and re-raises."
+            "`try`/`except` that performs the compensating action and re-raises. When a streaming response must keep "
+            "a resource open after the handler returns, open it in a FastAPI `yield` dependency: the framework closes "
+            "it after the response is sent, even if the body never starts."
         ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
@@ -131,7 +133,7 @@ class ExitStackRequiresLifecycleOwner(Rule):
                     col=call.col_offset + 1,
                     code=self.code,
                     severity=Severity.ERROR,
-                    message=_message(function),
+                    message=_message(function, scoped=isinstance(parents.get(call), ast.withitem)),
                 )
             )
         return findings
@@ -146,7 +148,7 @@ def _in_scope(context: PythonFileContext) -> bool:
     return not context.has_wildcard_import
 
 
-def _message(function: _Function) -> str:
+def _message(function: _Function, *, scoped: bool) -> str:
     base = (
         f"`{function.name}` owns an exit stack outside a lifecycle owner; inject already-open clients and let the "
         "composition root (lifespan, main or a context manager) close them, or use one multi-item `async with` "
@@ -157,6 +159,11 @@ def _message(function: _Function) -> str:
         for node in _own_scope(function)
     ):
         return f"{base}; return a context manager to transfer ownership instead of a `pop_all()` guard."
+    if not scoped:
+        return (
+            f"{base}; to keep a resource open after `{function.name}` returns, yield it from a context manager "
+            "or a FastAPI `yield` dependency."
+        )
     return f"{base}."
 
 

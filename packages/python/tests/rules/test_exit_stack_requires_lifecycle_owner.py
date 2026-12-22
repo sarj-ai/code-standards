@@ -48,6 +48,13 @@ _MATCHES = {
         "    app.state.client = await build()\n"
         "    yield\n"
     ),
+    "streaming-response-handoff": (
+        "from contextlib import AsyncExitStack\n"
+        "async def document_response(client):\n"
+        "    stack = AsyncExitStack()\n"
+        "    pdf = await stack.enter_async_context(client.stream())\n"
+        "    return StreamingResponse(body(pdf, stack))\n"
+    ),
     "init-without-release": (
         "from contextlib import AsyncExitStack\n"
         "class Holder:\n"
@@ -88,6 +95,14 @@ _NO_MATCHES = {
         "            yield await resources.enter_async_context(client(request))\n"
         "        finally:\n"
         "            await resources.aclose()\n"
+    ),
+    "opened-in-yield-dependency": (
+        "from contextlib import AsyncExitStack\n"
+        "async def open_document(client):\n"
+        "    async with AsyncExitStack() as stack:\n"
+        "        yield await stack.enter_async_context(client.stream())\n"
+        "async def document_response(pdf):\n"
+        "    return StreamingResponse(body(pdf))\n"
     ),
     "main-guard-entry": (
         "from contextlib import ExitStack\n"
@@ -166,6 +181,14 @@ def test_plain_stack_message_omits_pop_all_advice(tmp_path: Path) -> None:
 
     assert "pop_all" not in diagnostic.message
     assert "composition root" in diagnostic.message
+
+
+def test_stack_that_outlives_the_function_recommends_a_yield_dependency(tmp_path: Path) -> None:
+    (handoff,) = _analyze(tmp_path, _MATCHES["streaming-response-handoff"])
+    (scoped,) = _analyze(tmp_path, _MATCHES["plain-function"])
+
+    assert "`yield` dependency" in handoff.message
+    assert "`yield` dependency" not in scoped.message
 
 
 @pytest.mark.parametrize("name", ["tests/test_service.py", "app/tests/fakes/clients.py", "app/conftest.py"])
