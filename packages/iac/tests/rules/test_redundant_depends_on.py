@@ -126,8 +126,9 @@ def test_reports_and_fixes_an_entry_implied_through_locals(tmp_path: Path) -> No
         _THROUGH_LOCALS.replace("  query  = local.events\n", ""),
         'locals {\n  name = local.name\n}\nresource "google_y" "b" {\n  name = local.name\n  depends_on = [google_x.a]\n}\n',
         _THROUGH_LOCALS.replace("  view {", "  lifecycle {"),
+        _THROUGH_LOCALS.replace("${local.query}", "${var.sources[0].local.query}"),
     ],
-    ids=["unused-local", "local-in-another-file", "cycle", "lifecycle-only"],
+    ids=["unused-local", "local-in-another-file", "cycle", "lifecycle-only", "attribute-named-local"],
 )
 def test_keeps_an_entry_locals_do_not_imply(tmp_path: Path, source: str) -> None:
     assert _findings(tmp_path, source) == []

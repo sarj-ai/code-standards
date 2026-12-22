@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -239,7 +240,7 @@ def _with_locals(references: set[str], local_values: Mapping[str, str]) -> set[s
 
 
 def _lexemes(value: str) -> Iterator[str]:
-    yield from tokens(value)
+    yield from (token for previous, token in pairwise(("", *tokens(value))) if previous != ".")
     for expression in template_expressions(value):
         yield from _lexemes(expression)
 
