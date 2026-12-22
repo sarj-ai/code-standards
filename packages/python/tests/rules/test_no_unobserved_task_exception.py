@@ -89,8 +89,117 @@ async def lifespan():
     finally:
         task.cancel()
 """
+_EXECUTOR = """import asyncio
+
+
+def produce() -> None:
+    work()
+
+
+async def stream() -> None:
+    future = asyncio.get_running_loop().run_in_executor(None, produce)
+    try:
+        await drain()
+    finally:
+        future.cancel()
+"""
+_THREADSAFE = """import asyncio
+
+
+async def publish() -> None:
+    await send()
+
+
+def notify(loop: asyncio.AbstractEventLoop) -> None:
+    asyncio.run_coroutine_threadsafe(publish(), loop)
+"""
+_GUARDED = "    try:\n        {}\n    except Exception:\n        log()\n"
 
 CASES = (
+    EvaluationCase("executor-future-only-cancelled", Language.PYTHON, _EXECUTOR, ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "executor-future-logged-by-callback",
+        Language.PYTHON,
+        _EXECUTOR.replace("    try:", "    future.add_done_callback(lambda done: log(done.exception()))\n    try:"),
+    ),
+    EvaluationCase("executor-future-awaited", Language.PYTHON, _EXECUTOR.replace("future.cancel()", "await future")),
+    EvaluationCase(
+        "self-observing-executor-function",
+        Language.PYTHON,
+        _EXECUTOR.replace("    work()\n", _GUARDED.format("work()") + "    finally:\n        close()\n"),
+    ),
+    EvaluationCase(
+        "self-observing-after-literal-setup",
+        Language.PYTHON,
+        _EXECUTOR.replace("    work()\n", "    chunks: list[str] = []\n    count = 0\n" + _GUARDED.format("work()")),
+    ),
+    EvaluationCase(
+        "fallible-setup-before-handler",
+        Language.PYTHON,
+        _EXECUTOR.replace("    work()\n", "    chunks = load()\n" + _GUARDED.format("work()")),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "executor-function-raising-in-finally",
+        Language.PYTHON,
+        _EXECUTOR.replace("    work()\n", _GUARDED.format("work()") + "    finally:\n        raise RuntimeError\n"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase("discarded-run-coroutine-threadsafe", Language.PYTHON, _THREADSAFE, ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "imported-run-coroutine-threadsafe",
+        Language.PYTHON,
+        _THREADSAFE.replace("import asyncio", "import asyncio\nfrom asyncio import run_coroutine_threadsafe").replace(
+            "    asyncio.run_coroutine", "    run_coroutine"
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "stored-run-coroutine-threadsafe-only-cancelled",
+        Language.PYTHON,
+        _THREADSAFE.replace("    asyncio.run_coroutine", "    future = asyncio.run_coroutine")
+        + "    future.cancel()\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "run-coroutine-threadsafe-result",
+        Language.PYTHON,
+        _THREADSAFE.replace("publish(), loop)", "publish(), loop).result()"),
+    ),
+    EvaluationCase(
+        "self-observing-run-coroutine-threadsafe",
+        Language.PYTHON,
+        _THREADSAFE.replace("    await send()\n", _GUARDED.format("await send()")),
+    ),
+    EvaluationCase(
+        "self-observing-run-coroutine-threadsafe-with-finally",
+        Language.PYTHON,
+        _THREADSAFE.replace("    await send()\n", _GUARDED.format("await send()") + "    finally:\n        close()\n"),
+    ),
+    EvaluationCase(
+        "self-observing-executor-partial",
+        Language.PYTHON,
+        "from functools import partial\n"
+        + _EXECUTOR.replace("    work()\n", _GUARDED.format("work()")).replace(
+            "(None, produce)", "(None, partial(produce))"
+        ),
+    ),
+    EvaluationCase(
+        "self-observing-executor-keyword",
+        Language.PYTHON,
+        _EXECUTOR.replace("    work()\n", _GUARDED.format("work()")).replace("(None, produce)", "(None, func=produce)"),
+    ),
+    EvaluationCase(
+        "fallible-executor-partial",
+        Language.PYTHON,
+        "from functools import partial\n" + _EXECUTOR.replace("(None, produce)", "(None, partial(produce))"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "unrelated-run-coroutine-threadsafe",
+        Language.PYTHON,
+        "def notify(bridge, loop) -> None:\n    bridge.run_coroutine_threadsafe(publish(), loop)\n",
+    ),
     EvaluationCase("owned-attribute-only-cancelled", Language.PYTHON, _OWNED, ExpectedOutcome.MATCH),
     EvaluationCase("local-only-cancelled", Language.PYTHON, _LOCAL, ExpectedOutcome.MATCH),
     EvaluationCase(
@@ -464,6 +573,20 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 def test_reports_the_creating_call() -> None:
     [finding] = NoUnobservedTaskException().check(Path("app/recorder.py"), _OWNED)
     assert (finding.line, finding.col) == (6, 24)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (_OWNED, '"Task exception was never retrieved"'),
+        (_EXECUTOR, '"Future exception was never retrieved"'),
+        (_THREADSAFE, "run_coroutine_threadsafe"),
+    ],
+    ids=["task", "executor", "threadsafe"],
+)
+def test_message_names_how_the_failure_is_lost(source: str, expected: str) -> None:
+    [finding] = NoUnobservedTaskException().check(Path("app/tasks.py"), source)
+    assert expected in finding.message
 
 
 def test_cancelled_lifespan_task_is_left_to_its_specific_rule(tmp_path: Path) -> None:
