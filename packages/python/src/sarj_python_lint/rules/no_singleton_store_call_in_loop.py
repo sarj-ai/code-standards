@@ -97,7 +97,18 @@ _NESTED_EVALUATIONS = (
     ast.GeneratorExp,
     ast.DictComp,
 )
-_HELPER_BOUNDARIES = (ast.AsyncFor, ast.AsyncWith, ast.Try, ast.TryStar, ast.Raise, ast.Yield, ast.YieldFrom)
+_HELPER_BOUNDARIES = (
+    ast.AsyncFor,
+    ast.AsyncWith,
+    ast.Try,
+    ast.TryStar,
+    ast.Raise,
+    ast.Yield,
+    ast.YieldFrom,
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+)
 _GROWING_METHODS = frozenset({"append", "extend", "add", "update", "insert", "setdefault"})
 _MAX_ITERABLE_DEPTH = 4
 
@@ -454,7 +465,7 @@ class _StoreRead:
             return False
         arguments = [*self.call.args, *(keyword.value for keyword in self.call.keywords)]
         return any(depends_on_target(argument, varying) for argument in arguments) and _declares_singleton(
-            owners, self.declaration, self.imports, self.call, varying
+            owners, self.declaration, self.imports, self.call, varying, behind_helper=True
         )
 
 
@@ -809,7 +820,13 @@ def _is_collected_or_discarded(parent: ast.AST | None, call: ast.Call) -> bool:
 
 
 def _declares_singleton(
-    owners: StoreOwners, declaration: ast.ClassDef, imports: ImportIndex, call: ast.Call, target: ast.expr
+    owners: StoreOwners,
+    declaration: ast.ClassDef,
+    imports: ImportIndex,
+    call: ast.Call,
+    target: ast.expr,
+    *,
+    behind_helper: bool = False,
 ) -> bool:
     if (tree := owners.declaring_module(declaration)) is None:
         return False
@@ -818,30 +835,47 @@ def _declares_singleton(
         return False
     name = _method_name(call)
     peer_names = _bulk_names(name)
+    any_container = behind_helper or (
+        name.startswith("list_") and not _is_singular_list_read(name) and len(call.args) + len(call.keywords) > 1
+    )
     member_found = False
     for owner in ancestors:
         members = scope_bound_names(owner.body)
-        if not peer_names.isdisjoint(members) or _lists_for_many_owners(owner, name, imports):
+        if not peer_names.isdisjoint(members) or _lists_for_many_owners(
+            owner, name, imports, any_container=any_container
+        ):
             return False
         if name in members and not member_found:
-            if not _is_async_singleton(owner, name, imports):
-                return False
-            varying = _varying_store_parameters(methods(owner)[name], call, target)
-            if any(_takes_a_collection(parameter, imports) for parameter in varying) or _lists_several_owners(
-                methods(owner)[name], call, varying
+            if not _is_async_singleton(owner, name, imports) or _takes_many_items(
+                methods(owner)[name], call, target, imports, any_container=any_container
             ):
                 return False
             member_found = True
     return member_found
 
 
-def _lists_for_many_owners(owner: ast.ClassDef, name: str, imports: ImportIndex) -> bool:
+def _takes_many_items(
+    method: ast.FunctionDef | ast.AsyncFunctionDef,
+    call: ast.Call,
+    target: ast.expr,
+    imports: ImportIndex,
+    *,
+    any_container: bool,
+) -> bool:
+    varying = _varying_store_parameters(method, call, target)
+    return (any_container and any(_takes_a_collection(parameter, imports) for parameter in varying)) or (
+        _lists_several_owners(method, call, varying)
+    )
+
+
+def _lists_for_many_owners(owner: ast.ClassDef, name: str, imports: ImportIndex, *, any_container: bool) -> bool:
     if not name.startswith("list_"):
         return False
     return any(
         member.startswith((f"{name}_by_", f"{name}_for_"))
         and any(
-            _takes_a_collection(parameter, imports)
+            collection_item(parameter.annotation, imports) is not None
+            or (any_container and _takes_a_collection(parameter, imports))
             for parameter in (*method.args.posonlyargs, *method.args.args, *method.args.kwonlyargs)
         )
         for member, method in methods(owner).items()

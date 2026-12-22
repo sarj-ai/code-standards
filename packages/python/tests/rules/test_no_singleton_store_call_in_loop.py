@@ -620,6 +620,7 @@ def test_read_behind_a_local_helper_is_reported_at_the_loop(helper: str, body: s
         "    item = normalize(item)\n    return await store.get_by_email(item)",
         "    return await store.list_page(item.id, 10)",
         "    async with lock:\n        return await store.get_by_email(item)",
+        "    async def read():\n        return await store.get_by_email(item)\n    return read",
     ],
     ids=[
         "no-item-read",
@@ -634,6 +635,7 @@ def test_read_behind_a_local_helper_is_reported_at_the_loop(helper: str, body: s
         "rebound-parameter",
         "paged-list",
         "locked",
+        "nested-function",
     ],
 )
 def test_helpers_that_do_more_than_read_the_item_are_skipped(body: str) -> None:
@@ -725,3 +727,29 @@ def test_list_read_with_a_collection_sibling_is_skipped(annotation: str) -> None
     )
 
     assert _check("return [await store.list_runs(item.id, group) for item in items]", contract) == []
+
+
+@pytest.mark.parametrize(
+    ("member", "call"),
+    [
+        (
+            "async def set_result(self, user_id: str, result: dict[str, str]) -> None: ...",
+            "set_result(item.id, item.result)",
+        ),
+        ("async def save(self, user_id: str, tags: tuple[str, ...]) -> None: ...", "save(item.id, item.tags)"),
+        ("async def save(self, user_id: str, data: Mapping[str, str] | None) -> None: ...", "save(item.id, item.data)"),
+        ("async def get_config(self, key: tuple[str, str]) -> User: ...", "get_config(item.key)"),
+    ],
+    ids=["mapping-payload", "tuple-payload", "optional-payload", "composite-key"],
+)
+def test_direct_calls_with_one_row_in_a_container_are_reported(member: str, call: str) -> None:
+    assert len(_check(f"for item in items:\n    await store.{call}", _CONTRACT + f"    {member}\n")) == 1
+
+
+def test_singular_list_read_with_a_set_sibling_is_still_reported() -> None:
+    contract = _LISTING_CONTRACT + (
+        "    async def list_runs_for_user(self, user_id: str, group_id: str) -> list[Run]: ...\n"
+        "    async def list_runs_for_user_by_state(self, states: set[str]) -> list[Run]: ...\n"
+    )
+
+    assert len(_check("return [await store.list_runs_for_user(item.id, group) for item in items]", contract)) == 1
