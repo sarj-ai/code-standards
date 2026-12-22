@@ -32999,7 +32999,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-direct-iteration": {
-      "sourceSha256": "8674a7ca0cd08cb67018c7791db8c3a7a00e55a96c3266fb70c75259f8716b78",
+      "sourceSha256": "ef9d784f45b14e433bc12b3fd383f2da05bb5c09501652cbdc81f393ace368c3",
       "examples": [
         {
           "expectedCount": 0,
@@ -33832,7 +33832,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-itertools-batched": {
-      "sourceSha256": "2c52b3820ec17a9537f54ad77bb6589b5e74b0c2862bec83c529887925f9f411",
+      "sourceSha256": "d8eebb4e6965751921182df62e365d2d617ceea968889fe24deebdece7629cf5",
       "examples": [
         {
           "expectedCount": 0,
