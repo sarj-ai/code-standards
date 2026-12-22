@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catch bounded native runner failures.
 import sys
 from time import monotonic
@@ -24,13 +25,15 @@ from sarj_standards.libs.json_boundary import parse_unique_json
 
 from .analysis import PythonSourceDocument, report_from_tools
 from .external import DEFAULT_EXECUTOR, process_request
-from .result_cache import CachedResult, cached_python_analysis
+from .result_cache import KEEP_PER_UNIT, CachedResult, cached_python_analysis, cached_value, notice_outcomes
 from .sqlfluff_protocol import MAX_INPUT_BYTES, MAX_QUERIES, SQLFLUFF_VERSION, SQLRequest, SQLResponse, SQLViolation
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
+
+    from pydantic import PositiveInt
 
     from sarj_standards.libs.adoption.manifest import Manifest
 
@@ -52,6 +55,7 @@ class _Query:
 
 @dataclass(frozen=True, slots=True)
 class _BatchReport:
+    response: SQLResponse
     diagnostics: tuple[Diagnostic, ...]
     unsupported_paths: frozenset[str]
 
@@ -145,13 +149,15 @@ def analyze_sources(files: Sequence[str], *, root: Path, runner: ProcessExecutor
                 ExecutionIssue("sqlfluff", "source-failure", f"Cannot extract SQL from {name}: {type(error).__name__}")
             )
     deadline = monotonic() + _ANALYSIS_SECONDS
+    outcomes: list[bool] = []
     try:
         for batch in _batches(queries):
-            result = _analyze_batch(batch, root=root, deadline=deadline, runner=runner)
+            result = _analyze_batch(batch, root=root, deadline=deadline, runner=runner, outcomes=outcomes)
             diagnostics.extend(result.diagnostics)
             uncovered.update(result.unsupported_paths)
     except (OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         issues.append(ExecutionIssue("sqlfluff", "tool-failure", f"SQL parser failed: {type(error).__name__}"))
+    notice_outcomes("sqlfluff-embedded-batch", outcomes)
     notices = (
         (
             CoverageNotice(
@@ -206,13 +212,44 @@ def _batches(queries: Sequence[_Query]) -> Iterator[tuple[_Query, ...]]:
         yield tuple(batch)
 
 
-def _analyze_batch(batch: tuple[_Query, ...], *, root: Path, deadline: float, runner: ProcessExecutor) -> _BatchReport:
-    request = SQLRequest(queries=tuple(query.literal.text for query in batch)).model_dump_json().encode("utf-8")
+def _analyze_batch(
+    batch: tuple[_Query, ...], *, root: Path, deadline: float, runner: ProcessExecutor, outcomes: list[bool]
+) -> _BatchReport:
+    request = SQLRequest(queries=tuple(query.literal.text for query in batch))
+
+    def compute() -> _BatchReport:
+        return _map_response(batch, _run_worker(request, root=root, deadline=deadline, runner=runner))
+
+    if runner is not DEFAULT_EXECUTOR:
+        return compute()
+    return cached_value(
+        "sqlfluff-embedded-batch",
+        inputs=lambda: (SQLFLUFF_VERSION, *request.queries),
+        compute=compute,
+        encode=lambda value: parse_unique_json(value.response.model_dump_json()),
+        decode=lambda payload: _map_response(batch, _worker_response(json.dumps(payload), len(request.queries))),
+        keep=KEEP_PER_UNIT,
+        outcomes=outcomes,
+    )
+
+
+def _map_response(batch: tuple[_Query, ...], response: SQLResponse) -> _BatchReport:
+    diagnostics: list[Diagnostic] = []
+    uncovered: set[str] = set()
+    for query, result in zip(batch, response.results, strict=True):
+        if result.unsupported:
+            uncovered.add(query.relative)
+        else:
+            diagnostics.extend(_diagnostic(item, query) for item in result.violations)
+    return _BatchReport(response, tuple(diagnostics), frozenset(uncovered))
+
+
+def _run_worker(request: SQLRequest, *, root: Path, deadline: float, runner: ProcessExecutor) -> SQLResponse:
     output = runner.run(
         process_request(
             (sys.executable, "-I", "-m", "sarj_standards.libs.linting.sqlfluff_worker"),
             cwd=root,
-            input_bytes=request,
+            input_bytes=request.model_dump_json().encode("utf-8"),
             max_input_bytes=MAX_INPUT_BYTES,
             timeout_seconds=_TIMEOUT_SECONDS,
             deadline=deadline,
@@ -221,19 +258,16 @@ def _analyze_batch(batch: tuple[_Query, ...], *, root: Path, deadline: float, ru
     if output.returncode or output.stderr.strip():
         message = "SQL worker returned an execution failure"
         raise ValueError(message)
-    parse_unique_json(output.stdout)
-    response = SQLResponse.model_validate_json(output.stdout)
-    if response.version != SQLFLUFF_VERSION or len(response.results) != len(batch):
+    return _worker_response(output.stdout, len(request.queries))
+
+
+def _worker_response(data: str, query_count: PositiveInt) -> SQLResponse:
+    parse_unique_json(data)
+    response = SQLResponse.model_validate_json(data)
+    if response.version != SQLFLUFF_VERSION or len(response.results) != query_count:
         message = "SQL worker version or query count does not match the request"
         raise ValueError(message)
-    diagnostics: list[Diagnostic] = []
-    uncovered: set[str] = set()
-    for query, result in zip(batch, response.results, strict=True):
-        if result.unsupported:
-            uncovered.add(query.relative)
-        else:
-            diagnostics.extend(_diagnostic(item, query) for item in result.violations)
-    return _BatchReport(tuple(diagnostics), frozenset(uncovered))
+    return response
 
 
 def _diagnostic(violation: SQLViolation, query: _Query) -> Diagnostic:
