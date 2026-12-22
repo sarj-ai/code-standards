@@ -12,7 +12,7 @@ import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
-import { stableValueBinding } from "../utils/stable-value-binding.js";
+import { enclosingFunction, stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
 import { findVariable, staticPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-unreleased-object-url-state";
@@ -139,7 +139,8 @@ function storedUrl(source: SourceCode, call: ESTree.CallExpression): StoredUrl |
     return null;
   }
   const variable = (source.getDeclaredVariables(declarator) as TsVariable[])[0];
-  if (variable === undefined || !stableValueBinding(variable) || isRevokedDirectly(source, variable)) return null;
+  if (variable === undefined || !stableValueBinding(variable) || isRevokedDirectly(source, variable) ||
+    ownedByRef(source, variable)) return null;
   for (const reference of variable.references) {
     if (reference.identifier === declarator.id || !reference.isRead()) continue;
     const stored = storedExpression(source, reference.identifier);
@@ -154,6 +155,36 @@ function isRevokedDirectly(source: SourceCode, variable: TsVariable): boolean {
     const parent = parentOf(outer);
     return parent?.type === "CallExpression" && parent.arguments[0] === outer && isUrlCall(source, parent, "revokeObjectURL");
   });
+}
+
+/** The URL is also assigned to a `useRef` value that is revoked both outside effects and from an effect. */
+function ownedByRef(source: SourceCode, variable: TsVariable): boolean {
+  return variable.references.some((reference) => {
+    const value = outerExpression(reference.identifier);
+    const assignment = parentOf(value);
+    if (assignment?.type !== "AssignmentExpression" || assignment.operator !== "=" || assignment.right !== value ||
+      assignment.left.type !== "MemberExpression" || staticPropertyName(assignment.left, source) !== "current" ||
+      assignment.left.object.type !== "Identifier") return false;
+    const owner = stableConstInitializer(source, assignment.left.object);
+    if (owner?.value.type !== "CallExpression" || !reactHook(source, owner.value.callee, "useRef")) return false;
+    const revocations = owner.variable.references.flatMap((held) => revocationOf(source, held.identifier, "current") ?? []);
+    return revocations.some((revoke) => enclosingEffect(source, revoke) === null) &&
+      revocations.some((revoke) => enclosingEffect(source, revoke) !== null || helperRunsInEffect(source, revoke));
+  });
+}
+
+/** The nearest function holding `node` is a named helper, optionally in `useCallback`, that an effect mentions. */
+function helperRunsInEffect(source: SourceCode, node: Node): boolean {
+  const helper = enclosingFunction(node);
+  if (helper === null) return false;
+  const callback = outerExpression(helper);
+  const memo = parentOf(callback);
+  const value = memo?.type === "CallExpression" && memo.arguments[0] === callback && reactHook(source, memo.callee, "useCallback")
+    ? outerExpression(memo) : callback;
+  const declaration = helper.type === "FunctionDeclaration" ? helper : parentOf(value);
+  if (declaration?.type !== "FunctionDeclaration" && declaration?.type !== "VariableDeclarator") return false;
+  const variable = (source.getDeclaredVariables(declaration) as TsVariable[]).find((item) => item.identifiers.some((name) => name === declaration.id));
+  return variable?.references.some((reference) => enclosingEffect(source, reference.identifier) !== null) === true;
 }
 
 function storedExpression(source: SourceCode, expr: Node): StoredUrl | null {
@@ -229,11 +260,17 @@ function stateOfSetter(source: SourceCode, setter: TsVariable): TsVariable | nul
 /** Some `URL.revokeObjectURL(state)` or `URL.revokeObjectURL(state.property)` inside an effect keyed on `state`. */
 function releasedByEffect(source: SourceCode, { state, property }: StoredUrl): boolean {
   return state.references.some((reference) => {
-    const released = revokedExpression(reference.identifier, property);
-    const revoke = released === null ? null : parentOf(released);
-    return revoke?.type === "CallExpression" && isUrlCall(source, revoke, "revokeObjectURL") && revoke.arguments[0] === released &&
-      insideKeyedEffect(source, revoke, state);
+    const revoke = revocationOf(source, reference.identifier, property);
+    return revoke !== null && insideKeyedEffect(source, revoke, state);
   });
+}
+
+/** The `URL.revokeObjectURL(read)` or `URL.revokeObjectURL(read.property)` call that releases this read. */
+function revocationOf(source: SourceCode, read: Node, property: string | null): ESTree.CallExpression | null {
+  const released = revokedExpression(read, property);
+  const revoke = released === null ? null : parentOf(released);
+  return revoke?.type === "CallExpression" && isUrlCall(source, revoke, "revokeObjectURL") && revoke.arguments[0] === released
+    ? revoke : null;
 }
 
 function revokedExpression(read: Node, property: string | null): Node | null {
@@ -249,16 +286,20 @@ function revokedExpression(read: Node, property: string | null): Node | null {
 
 /** The nearest enclosing effect callback must list `state` in its dependency array. */
 function insideKeyedEffect(source: SourceCode, node: Node, state: TsVariable): boolean {
+  const dependencies = enclosingEffect(source, node)?.arguments[1];
+  return dependencies?.type === "ArrayExpression" && dependencies.elements.some((element) =>
+    element?.type === "Identifier" &&
+    findVariable(source.getScope(element), element.name)?.identifiers[0] === state.identifiers[0]);
+}
+
+/** The nearest effect call whose callback contains `node`. */
+function enclosingEffect(source: SourceCode, node: Node): ESTree.CallExpression | null {
   for (let current = parentOf(node); current !== null; current = parentOf(current)) {
     if (current.type !== "ArrowFunctionExpression" && current.type !== "FunctionExpression") continue;
     const callback = outerExpression(current);
     const call = parentOf(callback);
-    if (call?.type !== "CallExpression" || call.arguments[0] !== callback ||
-      !EFFECT_HOOKS.some((hook) => reactHook(source, call.callee, hook))) continue;
-    const dependencies = call.arguments[1];
-    return dependencies?.type === "ArrayExpression" && dependencies.elements.some((element) =>
-      element?.type === "Identifier" &&
-      findVariable(source.getScope(element), element.name)?.identifiers[0] === state.identifiers[0]);
+    if (call?.type === "CallExpression" && call.arguments[0] === callback &&
+      EFFECT_HOOKS.some((hook) => reactHook(source, call.callee, hook))) return call;
   }
-  return false;
+  return null;
 }
