@@ -194,6 +194,21 @@ def test_withholds_the_fix_when_only_the_annotation_uses_an_import(tmp_path: Pat
     assert [finding.fixes for finding in _analyze_source(tmp_path, source)] == [()]
 
 
+@pytest.mark.parametrize(
+    "module",
+    [
+        "from fixtures import Client, client\n\n_FIXTURES = (client, Client)\n\n\ndef test_open(client: Client) -> None:\n    client.open()\n",
+        (
+            "from typing import TYPE_CHECKING\n\nfrom livekit.agents import Agent\n\nif TYPE_CHECKING:\n    from livekit import rtc\n\n"
+            "_TYPES = (Agent, rtc)\n\n\ndef start(agent: Agent) -> None:\n    agent.start()\n"
+        ),
+    ],
+    ids=["fixture-shadowed-by-parameter", "type-checking-import"],
+)
+def test_withholds_the_fix_when_an_import_would_become_unused(tmp_path: Path, module: str) -> None:
+    assert [finding.fixes for finding in _analyze_source(tmp_path, module, "test_module.py")] == [()]
+
+
 def test_fixes_two_constants_whose_imports_are_read(tmp_path: Path) -> None:
     imports = f"from typing import Final\n{_IMPORTS}"
     source = f"{imports}_FIRST = (Agent,)\n_LIMIT: Final = 3\n_SECOND: Final = (Agent, Tool)\n{_USES}"
