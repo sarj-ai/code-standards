@@ -190,6 +190,11 @@ def test_withholds_both_fixes_when_only_constants_share_an_import(tmp_path: Path
     assert [(finding.line, finding.fixes) for finding in _analyze_source(tmp_path, source)] == [(7, ()), (8, ())]
 
 
+def test_withholds_the_fix_when_only_the_annotation_uses_an_import(tmp_path: Path) -> None:
+    source = f"from typing import Final\n{_IMPORTS}_TYPES: Final = (Agent, Tool)\n{_USES}"
+    assert [finding.fixes for finding in _analyze_source(tmp_path, source)] == [()]
+
+
 def test_fixes_two_constants_whose_import_is_read(tmp_path: Path) -> None:
     source = f"{_IMPORTS}_FIRST = (Agent,)\n_LIMIT = 3\n_SECOND = (Agent, Tool)\n{_USES}"
     fixes = [fix for finding in _analyze_source(tmp_path, source) for fix in finding.fixes]

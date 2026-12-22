@@ -134,9 +134,13 @@ class NoImportRetentionConstant(Rule):
         read = _read_imports(candidates, context)
         for candidate in candidates:
             statement = candidate.statement
-            unread = candidate.imports - read
-            if unread == candidate.imports:
+            if candidate.imports.isdisjoint(read):
                 continue
+            unread = {
+                node.id
+                for node in ast.walk(statement)
+                if isinstance(node, ast.Name) and node.id in context.imports.bindings and node.id not in read
+            }
             findings.append(
                 Diagnostic(
                     path=context.path,
