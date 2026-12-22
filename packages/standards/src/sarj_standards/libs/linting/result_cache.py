@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from enum import StrEnum
 from functools import cache
@@ -15,7 +16,9 @@ import sys
 import tempfile
 import threading
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, PositiveInt
 
 from sarj_standards.libs.diagnostics import (
     CacheStatus,
@@ -44,11 +47,9 @@ _CACHE_BLOCK_SHIFT = 20
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping
 
     from _typeshed import DataclassInstance
-    from pydantic import JsonValue
-
 type _Field = bool | int | str | StrEnum | tuple[_Field, ...] | DataclassInstance | None
 
 
@@ -64,6 +65,7 @@ _ENGINE_DISTRIBUTIONS: Final = (
     "sarj-sql-lint",
     "sarj-iac-lint",
     "sarj-rule-contracts",
+    "sqlfluff",
 )
 _PRUNED_DIRECTORIES: Final = frozenset(
     {
@@ -104,6 +106,16 @@ PYTHON_MARKER_NAMES: Final = frozenset(
         "py.typed",
     }
 )
+
+
+class _CacheEntry(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    schema_version: PositiveInt = Field(alias="schema")
+    analyzer: str
+    fingerprint: str
+    result: JsonValue
+    reads: Sequence[Annotated[Sequence[str], Field(min_length=2, max_length=2)]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +161,27 @@ def cached_analysis(
     keep: int = _KEEP_PER_ANALYZER,
     outcomes: list[bool] | None = None,
 ) -> CachedResult:
+    return cached_value(
+        analyzer,
+        inputs=inputs,
+        compute=compute,
+        encode=_encode_complete_result,
+        decode=decode_result,
+        keep=keep,
+        outcomes=outcomes,
+    )
+
+
+def cached_value[T](
+    analyzer: str,
+    *,
+    inputs: Callable[[], Iterable[str]],
+    compute: Callable[[], T],
+    encode: Callable[[T], JsonValue],
+    decode: Callable[[JsonValue], T],
+    keep: int,
+    outcomes: list[bool] | None,
+) -> T:
     cache = ResultCache.from_environment()
     if cache is None:
         return compute()
@@ -160,7 +193,7 @@ def cached_analysis(
         _notice(analyzer, f"runs: fingerprint unavailable ({type(error).__name__})")
         return compute()
     entry = cache.directory / f"v{_SCHEMA}" / analyzer / f"{fingerprint}.json"
-    loaded = _load(entry, analyzer, fingerprint)
+    loaded = _load(entry, analyzer, fingerprint, decode)
     if outcomes is not None:
         outcomes.append(loaded is not None)
     if loaded is not None:
@@ -170,10 +203,12 @@ def cached_analysis(
             _touch(entry)
         return loaded
     result = compute()
-    if cache.writable and _storable(result):
+    if cache.writable:
         try:
-            _store(entry, analyzer, fingerprint, result)
-            _prune_once(entry.parent, keep)
+            payload = encode(result)
+            if payload is not None:
+                _store(entry, analyzer, fingerprint, payload)
+                _prune_once(entry.parent, keep)
         except OSError as error:
             _notice(analyzer, f"result not stored ({type(error).__name__})")
     if outcomes is None:
@@ -207,7 +242,7 @@ def cached_tracked_analysis(
         _notice(analyzer, f"runs: fingerprint unavailable ({type(error).__name__})")
         return compute().result
     entry = cache.directory / f"v{_SCHEMA}" / analyzer / f"{fingerprint}.json"
-    loaded = _load(entry, analyzer, fingerprint, identity=identity)
+    loaded = _load(entry, analyzer, fingerprint, decode_result, identity=identity)
     if outcomes is not None:
         outcomes.append(loaded is not None)
     if loaded is not None:
@@ -218,7 +253,7 @@ def cached_tracked_analysis(
     if cache.writable and _storable(tracked.result):
         try:
             reads = tuple((path, identity(path)) for path in dict.fromkeys(tracked.reads))
-            _store(entry, analyzer, fingerprint, tracked.result, reads=reads)
+            _store(entry, analyzer, fingerprint, encode_result(tracked.result), reads=reads)
             _prune_once(entry.parent, keep)
         except (OSError, ValueError) as error:
             _notice(analyzer, f"result not stored ({type(error).__name__})")
@@ -383,9 +418,14 @@ def _feed(digest: _Digest, text: str) -> None:
     digest.update(data)
 
 
-def _load(
-    entry: Path, analyzer: str, fingerprint: str, *, identity: Callable[[str], str] | None = None
-) -> CachedResult | None:
+def _load[T](
+    entry: Path,
+    analyzer: str,
+    fingerprint: str,
+    decode: Callable[[JsonValue], T],
+    *,
+    identity: Callable[[str], str] | None = None,
+) -> T | None:
     try:
         payload = parse_unique_json(entry.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -394,27 +434,22 @@ def _load(
         _notice(analyzer, f"ignores unreadable entry ({type(error).__name__})")
         return None
     try:
-        result = _entry_result(payload, analyzer, fingerprint)
-        if identity is not None and not _reads_unchanged(payload, identity):
+        record = _CacheEntry.model_validate(payload)
+        if record.schema_version != _SCHEMA or record.analyzer != analyzer or record.fingerprint != fingerprint:
+            _notice(analyzer, "ignores entry with different schema, analyzer or fingerprint")
             return None
+        if identity is not None and not _reads_unchanged(record.reads, identity):
+            return None
+        return decode(record.result)
     except (TypeError, ValueError) as error:
-        _notice(analyzer, f"ignores invalid entry ({error})")
+        _notice(analyzer, f"ignores invalid entry ({type(error).__name__})")
         return None
-    return result
 
 
-def _reads_unchanged(payload: JsonValue, identity: Callable[[str], str]) -> bool:
-    reads = payload.get("reads") if isinstance(payload, dict) else None
-    if not isinstance(reads, list):
-        msg = "tracked cache entry has no reads"
-        raise TypeError(msg)
-    for item in reads:
-        match item:
-            case [str() as path, str() as recorded]:
-                pass
-            case _:
-                msg = "tracked cache entry read must be a path and identity"
-                raise TypeError(msg)
+def _reads_unchanged(reads: Sequence[Sequence[str]] | None, identity: Callable[[str], str]) -> bool:
+    if reads is None:
+        return False
+    for path, recorded in reads:
         try:
             if identity(path) != recorded:
                 return False
@@ -423,28 +458,19 @@ def _reads_unchanged(payload: JsonValue, identity: Callable[[str], str]) -> bool
     return True
 
 
-def _entry_result(payload: JsonValue, analyzer: str, fingerprint: str) -> CachedResult:
-    if not isinstance(payload, dict):
-        msg = "cache entry must be an object"
-        raise TypeError(msg)
-    if payload.get("schema") != _SCHEMA or payload.get("analyzer") != analyzer:
-        msg = "cache entry schema or analyzer differs"
-        raise ValueError(msg)
-    if payload.get("fingerprint") != fingerprint:
-        msg = "cache entry fingerprint differs"
-        raise ValueError(msg)
-    return decode_result(payload.get("result"))
-
-
 def _storable(result: CachedResult) -> bool:
     return all(report.completion is Completion.COMPLETE and not report.issues for report in result.reports)
+
+
+def _encode_complete_result(result: CachedResult) -> JsonValue:
+    return encode_result(result) if _storable(result) else None
 
 
 def _store(
     entry: Path,
     analyzer: str,
     fingerprint: str,
-    result: CachedResult,
+    payload: JsonValue,
     *,
     reads: tuple[tuple[str, str], ...] | None = None,
 ) -> None:
@@ -453,7 +479,7 @@ def _store(
         "schema": _SCHEMA,
         "analyzer": analyzer,
         "fingerprint": fingerprint,
-        "result": encode_result(result),
+        "result": payload,
     }
     if reads is not None:
         document["reads"] = [[path, recorded] for path, recorded in reads]

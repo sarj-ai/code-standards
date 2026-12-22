@@ -27,9 +27,13 @@ from sarj_standards.libs.diagnostics import (
     ToolReport,
 )
 from sarj_standards.libs.diagnostics.baseline import is_baselineable
+from sarj_standards.libs.diagnostics.serialize import to_json
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import analysis, result_cache
+from sarj_standards.libs.linting.embedded_sql import analyze_sources
+from sarj_standards.libs.linting.process import ProcessCapabilities, ProcessOutput, RequestExecutor
 from sarj_standards.libs.linting.result_cache import CachedResult, cached_python_analysis
+from sarj_standards.libs.linting.sqlfluff_protocol import SQLFLUFF_VERSION, SQLResponse, SQLResult
 
 
 if TYPE_CHECKING:
@@ -89,6 +93,68 @@ def _analyze(
         return CachedResult((report or _report(),), (CoverageNotice("sqlfluff", "unsupported", 1),))
 
     return cached_python_analysis("sarj-python-lint", root, selected=selected, parameters=("rules=*",), compute=compute)
+
+
+def _write_sql_query(path: Path, query: str) -> None:
+    path.write_text(
+        f"from psycopg import Connection\ndef query(conn: Connection):\n    conn.execute({query!r})\n",
+        encoding="utf-8",
+    )
+
+
+def test_cached_sql_batch_maps_findings_and_coverage_from_current_source(
+    cached_repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = cached_repository / "query.py"
+    _write_sql_query(path, "SELECT a UNION SELECT a, b")
+    analyze_sources(("query.py",), root=cached_repository)
+
+    moved = path.rename(cached_repository / "moved.py")
+    moved.write_text("\n" + moved.read_text(encoding="utf-8"), encoding="utf-8")
+    (cached_repository / "dynamic.py").write_text(
+        "from psycopg import Connection\ndef query(conn: Connection, sql: str):\n    conn.execute(sql)\n",
+        encoding="utf-8",
+    )
+    files = ("moved.py", "dynamic.py")
+    warm = analyze_sources(files, root=cached_repository)
+    assert "sqlfluff-embedded-batch reused 1 of 1 units" in capsys.readouterr().err
+
+    with monkeypatch.context() as environment:
+        environment.setenv("SARJ_STANDARDS_RESULT_CACHE", "off")
+        cold = analyze_sources(files, root=cached_repository)
+    assert to_json(warm) == to_json(cold)
+    assert {item.location.path for item in warm.diagnostics} == {"moved.py"}
+    assert [item.file_count for item in warm.coverage] == [1]
+
+
+def test_changed_sql_batch_runs_the_worker(cached_repository: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = cached_repository / "query.py"
+    _write_sql_query(path, "SELECT a UNION SELECT b")
+    clean = analyze_sources(("query.py",), root=cached_repository)
+    assert not clean.diagnostics
+    capsys.readouterr()
+
+    _write_sql_query(path, "SELECT a UNION SELECT a, b")
+    changed = analyze_sources(("query.py",), root=cached_repository)
+    assert {item.code for item in changed.diagnostics} == {"AM07"}
+    assert "sqlfluff-embedded-batch reused 0 of 1 units" in capsys.readouterr().err
+
+
+def test_custom_sql_executor_cannot_read_or_write_worker_results(cached_repository: Path) -> None:
+    _write_sql_query(cached_repository / "query.py", "SELECT a UNION SELECT a, b")
+    payload = SQLResponse(version=SQLFLUFF_VERSION, results=(SQLResult(),)).model_dump_json()
+    executor = RequestExecutor(lambda _: ProcessOutput(0, payload, ""), ProcessCapabilities())
+    files = ("query.py",)
+
+    cold_custom = analyze_sources(files, root=cached_repository, runner=executor)
+    standard = analyze_sources(files, root=cached_repository)
+    warm_custom = analyze_sources(files, root=cached_repository, runner=executor)
+
+    assert cold_custom.completion is Completion.COMPLETE
+    assert warm_custom.completion is Completion.COMPLETE
+    assert not cold_custom.diagnostics
+    assert not warm_custom.diagnostics
+    assert {item.code for item in standard.diagnostics} == {"AM07"}
 
 
 def test_cached_result_round_trips_every_report_field() -> None:
