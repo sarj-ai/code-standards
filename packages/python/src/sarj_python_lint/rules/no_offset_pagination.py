@@ -39,6 +39,7 @@ _QUERY_SHAPE = re.compile(r"\bSELECT\b[\s\S]*?\bFROM\b", re.IGNORECASE)
 _MIGRATION_PARTS = frozenset({"migration", "migrations"})
 _QUOTED_IDENTIFIER = re.compile(r"`[^`\n]*`|\[[^\]\n]*\]")
 _MYSQL_COMMENT = re.compile(r"(?m)#[^\n]*$")
+_PAGE_NUMBER = re.compile(r"(?:(?:requested|target|current)_)?page|(?:.*_)?page_(?:number|num|no|index)", re.IGNORECASE)
 
 
 @final
@@ -46,9 +47,10 @@ class NoOffsetPagination(Rule):
     id: str = "no-offset-pagination"
     code: str = "SARJ025"
     documentation = RuleDocumentation(
-        summary="Potentially unbounded `OFFSET` pagination in store SQL.",
+        summary="Potentially unbounded `OFFSET` pagination, or a loop that replays earlier pages, in store SQL.",
         rationale=(
-            "Dynamic offsets may require scanning discarded rows and may skip or repeat results during concurrent writes."
+            "Dynamic offsets may require scanning discarded rows and may skip or repeat results during concurrent writes. "
+            "Running the page query once per earlier page to reach a requested page costs more than OFFSET."
         ),
         remediation=(
             "Use a stable, immutable, unique ordering and a cursor predicate with the same direction; include a unique "
@@ -62,6 +64,8 @@ class NoOffsetPagination(Rule):
             "Only dynamic OFFSET values in credible SELECT queries are reported; fixed ordinal offsets are excluded.",
             "Parenthesized arithmetic and common numeric wrappers such as GREATEST, LEAST, and COALESCE preserve the dynamic driver marker. Arbitrary SQL functions and procedural values remain opaque.",
             "Generated files, migrations, docstrings, comments, quoted identifiers, and BigQuery `WITH OFFSET AS` array indexing are excluded.",
+            "Page walking is reported only for `for _ in range(page)` loops that assign `fetchall()` to a name and use it only to test for rows, count them or index a row; loops that use the page number or pass, collect or yield the rows are excluded.",
+            "Page walks written with `while`, a synchronous cursor, a computed page count or a query helper are not reported.",
             "ORM pagination APIs are outside this embedded-SQL rule.",
         ),
         examples={
@@ -81,6 +85,43 @@ class NoOffsetPagination(Rule):
                 },
                 focus_path="app/task_store.py",
                 expected_count=0,
+                public=True,
+            ),
+            "page-walk": RuleExample(
+                title="Earlier pages replayed to reach the requested page",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/task_store.py": (
+                        "async def list_page(cursor, page):\n"
+                        "    last_id = None\n"
+                        "    for _ in range(page):\n"
+                        "        await cursor.execute(QUERY, (last_id,))\n"
+                        "        rows = await cursor.fetchall()\n"
+                        "        last_id = rows[-1].id\n"
+                        "    return rows\n"
+                    )
+                },
+                focus_path="app/task_store.py",
+                expected_count=1,
+                scenario="page-walk",
+                public=True,
+            ),
+            "every-page-used": RuleExample(
+                title="A bounded export keeps every page it reads",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/task_store.py": (
+                        "async def export(cursor, max_page):\n"
+                        "    rows = []\n"
+                        "    for _ in range(max_page):\n"
+                        "        await cursor.execute(QUERY, (rows[-1].id if rows else None,))\n"
+                        "        rows.extend(await cursor.fetchall())\n"
+                        "    return rows\n"
+                    )
+                },
+                focus_path="app/task_store.py",
+                expected_count=0,
+                scenario="page-walk",
                 public=True,
             ),
             "concatenated-dynamic-offset": RuleExample(
@@ -149,8 +190,74 @@ class NoOffsetPagination(Rule):
                     ),
                 )
             )
+        diags.extend(
+            Diagnostic(
+                path=path,
+                line=loop.lineno,
+                col=loop.col_offset + 1,
+                code=self.code,
+                severity=Severity.ERROR,
+                message=(
+                    "This loop runs the page query once for every earlier page to reach the requested one; accept a "
+                    "keyset cursor, or read a page-numbered API with one OFFSET query and a reasoned suppression."
+                ),
+            )
+            for loop in context.nodes(ast.For, ast.AsyncFor)
+            if _replays_earlier_pages(loop)
+        )
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
+
+
+def _replays_earlier_pages(loop: ast.For | ast.AsyncFor) -> bool:
+    if not (
+        isinstance(loop.target, ast.Name)
+        and isinstance(loop.iter, ast.Call)
+        and isinstance(loop.iter.func, ast.Name)
+        and loop.iter.func.id == "range"
+        and loop.iter.args
+        and _names_page_number(loop.iter.args[0 if len(loop.iter.args) == 1 else 1])
+    ):
+        return False
+    nodes = [node for statement in loop.body for node in walk(statement)]
+    if any(isinstance(node, ast.Name) and node.id == loop.target.id for node in nodes):
+        return False
+    fetched = {name for node in nodes if (name := _fetched_rows_name(node)) is not None}
+    discarding_uses = {id(value) for node in nodes if (value := _tested_or_indexed(node)) is not None}
+    return bool(fetched) and all(
+        id(node) in discarding_uses
+        for node in nodes
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in fetched
+    )
+
+
+def _fetched_rows_name(node: ast.AST) -> str | None:
+    match node:
+        case ast.Assign(
+            targets=[ast.Name(id=name)], value=ast.Await(value=ast.Call(func=ast.Attribute(attr="fetchall")))
+        ):
+            return name
+        case _:
+            return None
+
+
+def _tested_or_indexed(node: ast.AST) -> ast.expr | None:
+    match node:
+        case ast.Subscript(value=value, slice=ast.Constant() | ast.UnaryOp(operand=ast.Constant())):
+            return value
+        case ast.If(test=value) | ast.UnaryOp(op=ast.Not(), operand=value):
+            return value
+        case ast.Call(func=ast.Name(id="len"), args=[value]):
+            return value
+        case _:
+            return None
+
+
+def _names_page_number(node: ast.expr) -> bool:
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add | ast.Sub) and isinstance(node.right, ast.Constant):
+        node = node.left
+    name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+    return _PAGE_NUMBER.fullmatch(name) is not None
 
 
 def _has_dynamic_numeric_offset(sql: str) -> bool:

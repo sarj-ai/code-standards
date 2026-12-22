@@ -15,6 +15,7 @@ ruleTester().run("prefer-cn-class-composition", rule, {
     { filename: "src/a.tsx", code: "const el = <span className={'grid-cols-' + n} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={'p-2 ' + 'm-2'} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={busy ? 'animate-spin' : 'opacity-50'} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={busy ? `bg-${tone}` : 'opacity-50'} />;" },
     { filename: "src/a.tsx", code: "const cls = cn(active ? 'bg-primary' : 'bg-muted');" },
     { filename: "src/a.tsx", code: "const el = <div className={['a', 'b'].join('-')} />;" },
     { filename: "src/a.tsx", code: "const label = active ? '' : '';" },
@@ -45,6 +46,16 @@ ruleTester().run("prefer-cn-class-composition", rule, {
       filename: "src/a.tsx",
       code: "const el = <div className={`text-2xl ${alert ? '' : ''}`} />;",
       errors: [{ messageId: "templateClassName" }, { messageId: "identicalClassTernary" }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: "const el = <div className={on ? `${styles.card} ${styles.on}` : styles.card} />;",
+      errors: [{ messageId: "templateClassName" }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: "const el = <div className={extra && (on ? 'p-2 ' + extra : ['m-2', extra].join(' '))} />;",
+      errors: [{ messageId: "concatClassName" }, { messageId: "concatClassName" }],
     },
     {
       filename: "src/a.tsx",

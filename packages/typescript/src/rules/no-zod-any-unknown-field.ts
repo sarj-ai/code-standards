@@ -27,7 +27,7 @@ export default defineRule({
       noZodAnyField:
         "Field `{{field}}` uses `z.any()`, disabling runtime and static validation. Declare a concrete schema or discriminated union.",
       noZodUnknownField:
-        "Field `{{field}}` uses raw `z.unknown()` without narrowing. Declare the expected schema, a discriminated union, or a structured JSON-value schema. For recoverable fields, use a concrete schema with an explicit fallback.",
+        "Field `{{field}}` uses raw `z.unknown()` without narrowing. Declare the expected schema, a discriminated union, or `z.json()` for arbitrary JSON. For recoverable fields, use a concrete schema with an explicit fallback.",
     },
   },
   createOnce(context) {
@@ -51,7 +51,7 @@ export default defineRule({
             ? zodObjectShape(node, context.sourceCode)
             : zodExtensionShape(node);
         if (shape === null) return;
-        const fields = zodObjectFields(shape);
+        const fields = zodObjectFields(shape, { source: context.sourceCode });
         const allowsUnknownMeta = factory === "looseObject" || hasCatchallModifier(node) || isJsonSchemaMetaObject(fields);
         for (const field of fields) {
           const kind = classifyWeakFieldSchema(field.property.value, context.sourceCode);

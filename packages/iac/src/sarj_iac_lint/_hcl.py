@@ -68,11 +68,8 @@ _ANALYSIS_CACHE: ContextVar[_AnalysisCache | None] = ContextVar("hcl_analysis_ca
 
 @contextmanager
 def analysis_session(sources: Iterable[str]) -> Generator[None]:
-    token = _ANALYSIS_CACHE.set(_AnalysisCache(frozenset(sources)))
-    try:
+    with _ANALYSIS_CACHE.set(_AnalysisCache(frozenset(sources))):
         yield
-    finally:
-        _ANALYSIS_CACHE.reset(token)
 
 
 @dataclass(slots=True)

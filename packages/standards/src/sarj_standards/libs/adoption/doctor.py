@@ -318,11 +318,8 @@ def reuse_walk(root: Path) -> Generator[_WalkContext]:
     exclusions = _doctor_exclusions(resolved)
     authored = walked if not exclusions else _filter_excluded_paths(resolved, walked, exclusions)
     context = _WalkContext(resolved, walked, authored, set())
-    token = _REUSED_WALK.set(context)
-    try:
+    with _REUSED_WALK.set(context):
         yield context
-    finally:
-        _REUSED_WALK.reset(token)
 
 
 def _git_environment() -> dict[str, str]:

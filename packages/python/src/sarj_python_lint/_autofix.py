@@ -1693,6 +1693,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ752": _native_fix,
     "SARJ790": _native_fix,
     "SARJ797": _native_fix,
+    "SARJ802": _native_fix,
 }
 
 
