@@ -14,10 +14,16 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import nodes, walk
+from sarj_python_lint.rules._ast_index import nodes
 from sarj_python_lint.rules._ast_names import unqualified_name as _call_name
 from sarj_python_lint.rules._paths import is_test_path
-from sarj_python_lint.rules._sql import is_store_module, sql_string_value, strip_sql_noise
+from sarj_python_lint.rules._sql import (
+    SQL_LITERALS,
+    is_store_module,
+    literal_node_ids,
+    sql_string_value,
+    strip_sql_noise,
+)
 from sarj_python_lint.rules._store_sql import relation_key, store_queries
 from sarj_python_lint.rules.no_analytical_aggregation_in_postgres_store import analytical_signal
 
@@ -386,14 +392,13 @@ def _conventional_findings(context: PythonFileContext, code: str) -> list[Diagno
     query_roots = _query_roots(tree, parents, context=context, node_index=context.node_index)
     diagnostics: list[Diagnostic] = []
     consumed: set[int] = set()
-    for node in context.nodes(ast.Constant, ast.BinOp, ast.JoinedStr):
+    for node in context.nodes(*SQL_LITERALS):
         if id(node) in consumed or id(node) in docstrings or not _is_query_context(node, parents, query_roots):
             continue
         text_value = sql_string_value(node, interpolation_placeholder=_SQL_HOLE)
         if text_value is None:
             continue
-        if isinstance(node, (ast.BinOp, ast.JoinedStr)):
-            consumed.update(id(child) for child in walk(node))
+        consumed |= literal_node_ids(node)
 
         signal = _query_architecture_signal(text_value, path)
         if signal is None:

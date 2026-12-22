@@ -10,6 +10,7 @@ from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._ast_position import ast_position
 from sarj_python_lint.rules._paths import is_generated
 from sarj_python_lint.rules._project_index import ProjectIndexSet
+from sarj_python_lint.rules._sql import sql_string_value, template_parameters
 
 
 if TYPE_CHECKING:
@@ -791,13 +792,15 @@ def sql_query(node: ast.expr, imports: ImportIndex) -> exp.Expr | None:
         and not node.keywords
     ):
         node = node.args[0]
-    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+    if (not isinstance(node, ast.Constant) and template_parameters(node) is None) or (
+        text := sql_string_value(node, interpolation_placeholder=None)
+    ) is None:
         return None
     import sqlglot  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
 
     try:
-        statements = sqlglot.parse(node.value, read="postgres")
+        statements = sqlglot.parse(text, read="postgres")
     except SqlglotError:
         return None
     return statements[0] if len(statements) == 1 else None

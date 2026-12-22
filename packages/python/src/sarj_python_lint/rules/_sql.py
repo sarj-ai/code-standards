@@ -15,8 +15,10 @@ _SQL_LINE_END = re.compile(r"[\r\n]")
 _CONTINUED_QUOTE = re.compile(r"[ \t\f\v]*(?:--[^\r\n]*)?[\r\n](?:[ \t\f\v\r\n]|--[^\r\n]*[\r\n])*'")
 POSTGRES_IDENTIFIER_CONTINUATION = r"[A-Za-z0-9_$\u0080-\U0010ffff]"
 POSTGRES_UNQUOTED_IDENTIFIER = rf"[A-Za-z_\u0080-\U0010ffff]{POSTGRES_IDENTIFIER_CONTINUATION}*"
+SQL_LITERALS = (ast.Constant, ast.BinOp, ast.JoinedStr, ast.TemplateStr)
 SQL_WHITESPACE = " \t\r\n\f\v"
 _IDENTIFIER_CONTINUATION = re.compile(POSTGRES_IDENTIFIER_CONTINUATION)
+_BOUND_VALUE = "%s"
 _DOLLAR_DELIMITER = re.compile(r"\$(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z0-9_\u0080-\U0010ffff]*)?\$")
 
 
@@ -42,25 +44,88 @@ def _sql_string_value(node: ast.expr, *, interpolation_placeholder: str | None) 
             right = _sql_string_value(node.right, interpolation_placeholder=interpolation_placeholder)
             if left is not None and right is not None:
                 return left + right
-        case ast.JoinedStr():
+        case ast.JoinedStr() | ast.TemplateStr():
             return _joined_sql_value(node, interpolation_placeholder=interpolation_placeholder)
         case _:
             pass
     return None
 
 
-def _joined_sql_value(node: ast.JoinedStr, *, interpolation_placeholder: str | None) -> str | None:
+def _joined_sql_value(node: ast.JoinedStr | ast.TemplateStr, *, interpolation_placeholder: str | None) -> str | None:
     pieces: list[str] = []
     for value in node.values:
         if isinstance(value, ast.Constant) and isinstance(value.value, str):
             pieces.append(value.value)
-        elif isinstance(value, ast.FormattedValue):
+        elif isinstance(value, ast.Interpolation) and not _splices_sql(value):
+            pieces.append(_BOUND_VALUE)
+        elif isinstance(value, ast.FormattedValue | ast.Interpolation):
             if interpolation_placeholder is None:
                 return None
             pieces.append(interpolation_placeholder)
-        else:  # pragma: no cover - the parser emits only these two forms
+        else:  # pragma: no cover - the parser emits only these forms
             return None
     return "".join(pieces)
+
+
+def _splices_sql(interpolation: ast.Interpolation) -> bool:
+    match interpolation.format_spec:
+        case None | ast.JoinedStr(values=[] | [ast.Constant(value="s" | "b" | "t")]):
+            return False
+        case _:
+            return True
+
+
+def template_parameters(query: ast.expr) -> ast.Tuple | None:
+    templates = _templates(query)
+    if not templates:
+        return None
+    return ast.Tuple(
+        elts=[
+            part.value
+            for template in templates
+            for part in template.values
+            if isinstance(part, ast.Interpolation) and not _splices_sql(part)
+        ],
+        ctx=ast.Load(),
+    )
+
+
+def spliced_sql(query: ast.expr) -> list[ast.expr]:
+    templates = _templates(query)
+    if not templates:
+        return [query]
+    return [
+        part.value
+        for template in templates
+        for part in template.values
+        if isinstance(part, ast.Interpolation) and _splices_sql(part)
+    ]
+
+
+def _templates(query: ast.expr) -> list[ast.TemplateStr]:
+    templates: list[ast.TemplateStr] = []
+    pending = [query]
+    while pending:
+        match pending.pop():
+            case ast.TemplateStr() as template:
+                templates.append(template)
+            case ast.BinOp(left=left, op=ast.Add(), right=right):
+                pending += (left, right)
+            case _:
+                return []
+    return templates
+
+
+def literal_node_ids(node: ast.expr) -> set[int]:
+    if isinstance(node, ast.Constant):
+        return {id(node)}
+    ids: set[int] = set()
+    pending: list[ast.AST] = [node]
+    while pending:
+        current = pending.pop()
+        ids.add(id(current))
+        pending.extend(child for child in ast.iter_child_nodes(current) if not isinstance(child, ast.Interpolation))
+    return ids
 
 
 def strip_sql_noise(

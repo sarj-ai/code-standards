@@ -46,6 +46,23 @@ def test_a_plain_string_literal_is_read_as_sql() -> None:
     assert sql_string_value(_expr('"SELECT 1"')) == "SELECT 1"
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ('t"SELECT id FROM item WHERE id = {item_id}"', "SELECT id FROM item WHERE id = %s"),
+        ('t"SELECT id FROM item WHERE id = {item_id:b}"', "SELECT id FROM item WHERE id = %s"),
+        ('t"SELECT {fields:q} FROM {table:i}"', "SELECT <spliced> FROM <spliced>"),
+    ],
+)
+def test_a_t_string_binds_values_and_splices_sql(source: str, expected: str) -> None:
+    assert sql_string_value(_expr(source), interpolation_placeholder="<spliced>") == expected
+
+
+def test_a_t_string_is_static_until_it_splices_sql() -> None:
+    assert sql_string_value(_expr('t"id = {item_id}"'), interpolation_placeholder=None) == "id = %s"
+    assert sql_string_value(_expr('t"id = {condition:q}"'), interpolation_placeholder=None) is None
+
+
 def test_a_concatenated_literal_is_reassembled() -> None:
     assert sql_string_value(_expr('"SELECT a " + "FROM t " + "JOIN u ON 1"')) == "SELECT a FROM t JOIN u ON 1"
 

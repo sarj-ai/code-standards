@@ -8,7 +8,7 @@ import re
 from typing import TYPE_CHECKING, final
 
 from sarj_python_lint.rules._ast_index import walk
-from sarj_python_lint.rules._sql import sql_string_value
+from sarj_python_lint.rules._sql import SQL_LITERALS, literal_node_ids, sql_string_value
 
 
 if TYPE_CHECKING:
@@ -555,14 +555,13 @@ def _literal_order_direction(expression: ast.expr, context: PythonFileContext) -
 
 def _recover_queries(context: PythonFileContext) -> Iterator[_RecoveredQuery]:
     consumed: set[int] = set()
-    for node in context.nodes(ast.Constant, ast.BinOp, ast.JoinedStr):
+    for node in context.nodes(*SQL_LITERALS):
         if id(node) in consumed or id(node) in context.docstring_node_ids:
             continue
         sql = _query_text(node)
         if sql is None:
             continue
-        if isinstance(node, ast.BinOp | ast.JoinedStr):
-            consumed.update(id(child) for child in walk(node))
+        consumed |= literal_node_ids(node)
         if _SELECT.search(sql) is None and ("{" not in sql or _psycopg_format_call(node, context) is None):
             continue
         yield _RecoveredQuery(node, sql)

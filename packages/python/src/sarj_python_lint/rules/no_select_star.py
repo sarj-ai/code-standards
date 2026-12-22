@@ -14,10 +14,15 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._ast_names import unqualified_name as _call_name
 from sarj_python_lint.rules._paths import is_test_path
-from sarj_python_lint.rules._sql import POSTGRES_UNQUOTED_IDENTIFIER, sql_string_value, strip_sql_noise
+from sarj_python_lint.rules._sql import (
+    POSTGRES_UNQUOTED_IDENTIFIER,
+    SQL_LITERALS,
+    literal_node_ids,
+    sql_string_value,
+    strip_sql_noise,
+)
 
 
 if TYPE_CHECKING:
@@ -238,13 +243,13 @@ class NoSelectStar(Rule):
         parents = context.parents
         docstrings = context.docstring_node_ids
         consumed: set[int] = set()
-        for node in context.nodes(ast.Constant, ast.BinOp, ast.JoinedStr):
+        for node in context.nodes(*SQL_LITERALS):
             if id(node) in consumed or id(node) in docstrings or not _is_query_context(node, parents):
                 continue
             text = sql_string_value(node, interpolation_placeholder=" __SARJ_DYNAMIC__ ")
             if text is None:
                 continue
-            consumed.update(id(sub) for sub in walk(node))
+            consumed |= literal_node_ids(node)
 
             sql = strip_sql_noise(text, preserve_quoted_tokens=True)
             if not _has_real_select_star(sql):

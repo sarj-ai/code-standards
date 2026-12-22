@@ -14,9 +14,15 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import nodes, walk, walk as walk_ast
+from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name as _call_name
-from sarj_python_lint.rules._sql import is_store_module, sql_string_value, strip_sql_noise
+from sarj_python_lint.rules._sql import (
+    SQL_LITERALS,
+    is_store_module,
+    literal_node_ids,
+    sql_string_value,
+    strip_sql_noise,
+)
 
 
 if TYPE_CHECKING:
@@ -126,13 +132,13 @@ class StoreInsertRequiresOnConflict(Rule):
         diags: list[Diagnostic] = []
         parents = context.parents
         consumed: set[int] = set()
-        for node in context.nodes(ast.Constant, ast.BinOp, ast.JoinedStr):
+        for node in context.nodes(*SQL_LITERALS):
             if id(node) in consumed:
                 continue
             text = _sql_template_value(node)
             if text is None:
                 continue
-            consumed.update(id(sub) for sub in walk(node))
+            consumed |= literal_node_ids(node)
 
             sql = strip_sql_noise(text, mask_dollar_quotes=False, mask_double_quotes=False)
             owner = _enclosing_callable(tree, node, node_index=context.node_index)
@@ -212,7 +218,7 @@ def _has_dynamic_duplicate_policy(
     owner: ast.FunctionDef | ast.AsyncFunctionDef,
     parents: Mapping[ast.AST, ast.AST],
 ) -> bool:
-    if isinstance(node, ast.JoinedStr):
+    if isinstance(node, ast.JoinedStr | ast.TemplateStr):
         return _has_interpolated_duplicate_policy(node)
     current: ast.AST = node
     while current is not owner:
@@ -263,14 +269,14 @@ def _is_sql_call_argument(parent: ast.Call, current: ast.AST) -> bool:
     return is_query_argument and name is not None and name.lower() in _SQL_CALL
 
 
-def _has_interpolated_duplicate_policy(node: ast.JoinedStr) -> bool:
+def _has_interpolated_duplicate_policy(node: ast.JoinedStr | ast.TemplateStr) -> bool:
     prefix = ""
     for part in node.values:
         if isinstance(part, ast.Constant) and isinstance(part.value, str):
             prefix += part.value
             continue
         if (
-            isinstance(part, ast.FormattedValue)
+            isinstance(part, ast.FormattedValue | ast.Interpolation)
             and prefix.rstrip().endswith(")")
             and _DYNAMIC_POLICY_NAME.fullmatch(ast.unparse(part.value)) is not None
         ):

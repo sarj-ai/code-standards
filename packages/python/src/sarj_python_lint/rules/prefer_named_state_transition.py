@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
 from sarj_python_lint.rules._paths import is_test_path
-from sarj_python_lint.rules._sql import sql_string_value
+from sarj_python_lint.rules._sql import sql_string_value, template_parameters
 from sarj_python_lint.rules._store_sql import query_owner, sql_child, sql_children
 
 
@@ -705,5 +705,9 @@ def _guarded_set_column(statement: exp.Expr) -> str | None:
 
 
 def _bound_names(execution: ast.Call) -> frozenset[str]:
-    arguments = [*execution.args[1:], *(keyword.value for keyword in execution.keywords if keyword.arg != "query")]
+    arguments = [
+        *(parameters.elts if (parameters := template_parameters(execution.args[0])) is not None else ()),
+        *execution.args[1:],
+        *(keyword.value for keyword in execution.keywords if keyword.arg != "query"),
+    ]
     return frozenset(node.id for argument in arguments for node in ast.walk(argument) if isinstance(node, ast.Name))
