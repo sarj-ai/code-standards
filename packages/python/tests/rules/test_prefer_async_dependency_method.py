@@ -112,3 +112,13 @@ def test_ignores_module_functions_and_tests() -> None:
     assert PreferAsyncDependencyMethod().check(Path("app/routes.py"), source) == []
     body = "    def _gate(self) -> None:\n        pass\n\n    def build(self):\n        return [Depends(self._gate)]\n"
     assert _check(body, path="tests/test_routes.py") == []
+
+
+def test_reports_marker_spelled_with_compatibility_characters() -> None:
+    source = (
+        "from fastapi import \uff24epends\n\nclass Routes:\n"
+        "    def _gate(self) -> None:\n        pass\n\n"
+        "    def build(self):\n        return [\uff24epends(self._gate)]\n"
+    )
+    [finding] = PreferAsyncDependencyMethod().check(Path("app/routes.py"), source)
+    assert finding.line == 4
