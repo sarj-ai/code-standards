@@ -117,7 +117,8 @@ class PreferNominalIndexKey(ProjectRule):
             ),
             (
                 "A function return annotation is checked only when the function returns the comprehension itself, and "
-                "never for groups. Writes through another name for the mapping are not seen."
+                "never for groups. Writes through another name for the mapping or group, and writes to an attribute from "
+                "outside the class that declares it, are not seen."
             ),
             "Keys derived by a call, such as `str(job.id)`, and collections other than mappings are not checked.",
         ),
@@ -285,8 +286,9 @@ class _Writes:
                 ):
                     yield from self._expression(node.value)
             return
-        if isinstance(declaration.anchor, ast.AnnAssign) and declaration.anchor.value is not None:
-            yield from self._expression(declaration.anchor.value)
+        name = declaration.target.receiver if isinstance(declaration.target, _Attribute) else declaration.target
+        if name in self.context.static_resource_provenance.external_bindings:
+            return
         for node in ast.walk(self._region()):
             yield from self._node(node)
 
@@ -300,7 +302,14 @@ class _Writes:
             case ast.Assign(targets=targets, value=value):
                 for target in targets:
                     yield from self._assigned(target, value)
-            case ast.AugAssign(target=ast.Subscript() as target):
+            case ast.AnnAssign(target=target, value=ast.expr() as value) | ast.NamedExpr(target=target, value=value):
+                yield from self._assigned(target, value)
+            case (
+                ast.AugAssign(target=ast.Subscript() as target)
+                | ast.For(target=target)
+                | ast.AsyncFor(target=target)
+                | ast.withitem(optional_vars=ast.expr() as target)
+            ):
                 yield from self._assigned(target, None)
             case ast.AugAssign(target=mapping, value=value) if self._is_target(mapping):
                 yield from self._expression(value)
@@ -314,8 +323,18 @@ class _Writes:
                 pass
 
     def _assigned(self, target: ast.expr, value: ast.expr | None) -> Iterator[_Write]:
-        if isinstance(target, ast.Subscript) and self._is_target(target.value):
-            yield self._write(target.slice, None if self.grouped else value)
+        match target:
+            case ast.Subscript(value=mapping, slice=key) if self._is_target(mapping):
+                yield self._write(key, None if self.grouped else value)
+            case ast.Tuple(elts=elements) | ast.List(elts=elements):
+                for element in elements:
+                    yield from self._assigned(element, None)
+            case ast.Starred(value=element):
+                yield from self._assigned(element, None)
+            case _ if self._is_target(target):
+                yield from self._expression(value if value is not None else target)
+            case _:
+                pass
 
     def _mapping_call(self, method: str, values: Sequence[ast.expr]) -> Iterator[_Write]:
         match method, values:
@@ -350,9 +369,9 @@ class _Writes:
                 or self.origins.qualified(constructor, expression) == "builtins.dict"
             ):
                 yield self._generated(key, value, generators)
-            case ast.Dict(keys=keys):
-                for key in keys:
-                    yield self._write(key if key is not None else expression, None)
+            case ast.Dict(keys=keys, values=values):
+                for key, value in zip(keys, values, strict=True):
+                    yield self._write(key if key is not None else expression, None if self.grouped else value)
             case ast.Call(args=[], keywords=[]):
                 pass
             case ast.Call(func=constructor, args=values) if len(values) <= 1 and (
@@ -401,8 +420,11 @@ class _Writes:
             case ast.FunctionDef(args=arguments) | ast.AsyncFunctionDef(args=arguments):
                 parent = self.context.parents.get(method)
                 first = next(iter((*arguments.posonlyargs, *arguments.args)), None)
+                static = any(isinstance(node, ast.Name) and node.id == "staticmethod" for node in method.decorator_list)
                 return (
-                    parent if isinstance(parent, ast.ClassDef) and first is not None and first.arg == receiver else None
+                    parent
+                    if isinstance(parent, ast.ClassDef) and first is not None and first.arg == receiver and not static
+                    else None
                 )
             case _:
                 return None

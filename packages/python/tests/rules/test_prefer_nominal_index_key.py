@@ -153,6 +153,18 @@ def test_documented_examples() -> None:
             id="attribute-written-in-another-method",
         ),
         pytest.param(
+            "class Reader:\n"
+            "    def __init__(self, first: Order) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {first.id: first}\n"
+            "\n"
+            "    def reload(self, rows: list[Order]) -> None:\n"
+            "        self.orders = {order.id: order for order in rows}\n"
+            "\n"
+            "    def clear(self) -> None:\n"
+            "        self.orders = {}\n",
+            id="attribute-replaced-under-the-same-key",
+        ),
+        pytest.param(
             "def group(refusals: list[Refusal]) -> int:\n"
             "    by_order: dict[UUID, list[Refusal]] = {}\n"
             "    for refusal in refusals:\n"
@@ -318,6 +330,82 @@ def test_finding_is_an_error_at_the_annotation() -> None:
             "    def alias(self, key: UUID, order: Order) -> None:\n"
             "        self.orders[key] = order\n",
             id="attribute-with-a-raw-key-in-another-method",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def restore(self, snapshot: dict[UUID, Order]) -> None:\n"
+            "        self.orders = snapshot\n",
+            id="attribute-replaced-in-another-method",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def swap(self, other: dict[UUID, Order]) -> None:\n"
+            "        self.orders, self.previous = other, self.orders\n",
+            id="attribute-replaced-by-unpacking",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = {}\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "    by_id = {order.parent_id: order for order in rows}\n"
+            "    return len(by_id)\n",
+            id="local-rebuilt-with-raw-keys",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = {}\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "    for by_id[UUID(int=0)] in rows:\n"
+            "        pass\n"
+            "    return len(by_id)\n",
+            id="loop-target-writes-a-raw-key",
+        ),
+        pytest.param(
+            "def group(rows: list[Order], seeds: list[UUID]) -> int:\n"
+            "    groups: dict[UUID, list[Order]]\n"
+            "    groups = {seed: [] for seed in seeds}\n"
+            "    for order in rows:\n"
+            "        groups[order.id].append(order)\n"
+            "    return len(groups)\n",
+            id="group-seeded-with-raw-keys",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = {}\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "\n"
+            "    def put(key: UUID, order: Order) -> None:\n"
+            "        nonlocal by_id\n"
+            "        by_id = {key: order}\n"
+            "\n"
+            "    put(UUID(int=0), rows[0])\n"
+            "    return len(by_id)\n",
+            id="nonlocal-rebinding",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    @staticmethod\n"
+            "    def add(other: Holder, order: Order) -> None:\n"
+            "        other.orders[order.id] = order\n",
+            id="static-method-writes-another-object",
         ),
     ],
 )
