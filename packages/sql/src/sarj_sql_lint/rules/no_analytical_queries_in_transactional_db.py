@@ -205,7 +205,8 @@ class NoAnalyticalQueriesInTransactionalDb(Rule):
         remediation=(
             "Move reporting queries to ClickHouse or another analytical database with an explicit freshness "
             "contract. Use EXISTS or indexed row lookups for operational reads. Preserve atomicity; a reviewed "
-            "transactional invariant needs an exact, explained SARJ122 exception."
+            "transactional invariant needs an exact, explained SARJ122 exception. In a migration, scope it to the file "
+            "with a [[exclude.overrides]] entry in .sarj-standards.toml, because SARJ128 rejects inline sarj-noqa there."
         ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
