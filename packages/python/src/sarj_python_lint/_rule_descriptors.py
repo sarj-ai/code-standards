@@ -3399,6 +3399,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-import-retention-constant"),
+        module="sarj_python_lint.rules.no_import_retention_constant",
+        class_name="NoImportRetentionConstant",
+        code="SARJ765",
+        description="Delete a private constant that only lists imported names and is never read.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-unique-violation-message-match"),
         module="sarj_python_lint.rules.no_unique_violation_message_match",
         class_name="NoUniqueViolationMessageMatch",

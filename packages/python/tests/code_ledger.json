@@ -548,5 +548,6 @@
   "SARJ757": "no-vendor-exception-without-client",
   "SARJ758": "no-vendor-sdk-import-outside-adapter",
   "SARJ759": "no-raising-abc-method-without-abstractmethod",
-  "SARJ779": "no-raw-feature-flag-key"
+  "SARJ779": "no-raw-feature-flag-key",
+  "SARJ765": "no-import-retention-constant"
 }
