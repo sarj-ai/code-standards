@@ -277,6 +277,7 @@
       "prefer-collection-comprehension",
       "prefer-configured-cloud-scope",
       "prefer-constant-time-secret-compare",
+      "prefer-contextvar-token-with",
       "prefer-coordinated-state-owner",
       "prefer-dataclass-slots",
       "prefer-decimal-money",
@@ -1255,7 +1256,8 @@
       "SARJ796",
       "SARJ797",
       "SARJ798",
-      "SARJ799"
+      "SARJ799",
+      "SARJ802"
     ],
     "sql": [
       "SARJ101",

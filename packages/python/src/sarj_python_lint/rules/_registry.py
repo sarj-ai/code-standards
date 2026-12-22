@@ -393,6 +393,7 @@ from sarj_python_lint.rules.no_work_verb_get_route import NoWorkVerbGetRoute
 from sarj_python_lint.rules.numeric_literal_separators import NumericLiteralSeparators
 from sarj_python_lint.rules.prefer_application_model_joins import PreferApplicationModelJoins
 from sarj_python_lint.rules.prefer_bulk_upsert import PreferBulkUpsert
+from sarj_python_lint.rules.prefer_contextvar_token_with import PreferContextvarTokenWith
 from sarj_python_lint.rules.prefer_coordinated_state_owner import PreferCoordinatedStateOwner
 from sarj_python_lint.rules.prefer_dataclass_slots import PreferDataclassSlots
 from sarj_python_lint.rules.prefer_decimal_money import PreferDecimalMoney
@@ -471,6 +472,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PreferContextvarTokenWith.id: PreferContextvarTokenWith,
         NoBaseHttpMiddleware.id: NoBaseHttpMiddleware,
         NoVendorExceptionWithoutClient.id: NoVendorExceptionWithoutClient,
         NoVendorSdkImportOutsideAdapter.id: NoVendorSdkImportOutsideAdapter,

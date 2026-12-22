@@ -329,6 +329,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-class-row": RulePrefilter("prod", ((False, ("psycopg",)),)),
         "prefer-configured-cloud-scope": RulePrefilter("prod"),
         "prefer-constant-time-secret-compare": RulePrefilter("prod", ((False, ("==", "!=")),)),
+        "prefer-contextvar-token-with": RulePrefilter(None, ((False, ("ContextVar",)),)),
         "prefer-coordinated-state-owner": RulePrefilter("prod", ((False, ("dict",)),)),
         "prefer-dataclass-slots": RulePrefilter("prod", ((False, ("dataclass",)),)),
         "prefer-decimal-money": RulePrefilter("prod", ((False, ("float", "Float")),)),

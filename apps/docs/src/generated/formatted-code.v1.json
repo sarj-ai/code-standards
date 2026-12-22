@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "6702981728407a5bae40643af1bf74e523d5efc55958465c9465323140a68fc3",
+  "catalogSha256": "d1375e5066e5faf25739448e58c039ae7926c80bd6b51a713fece0e5f2878fac",
   "cliSha256": "6edb165f2349b4c41da08cf1396374ae2bda966a6b1f76c754af7d2c1285a0af",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -31776,6 +31776,54 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Request API key uses ordinary equality"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-contextvar-token-with": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/serve.py",
+              "source": "from contextvars import ContextVar\n\n_tenant = ContextVar(\"tenant\", default=\"\")\n\n\ndef serve(tenant, handler):\n    token = _tenant.set(tenant)\n    try:\n        return handler()\n    finally:\n        _tenant.reset(token)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/serve.py",
+              "source": "from contextvars import ContextVar\n\n_tenant = ContextVar(\"tenant\", default=\"\")\n\n\ndef serve(tenant, handler):\n    with _tenant.set(tenant):\n        return handler()\n"
+            }
+          ],
+          "focusPath": "app/serve.py",
+          "id": "reset-in-finally",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A token is stored only to reset it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/serve.py",
+              "source": "from contextvars import ContextVar\n\n_tenant = ContextVar(\"tenant\", default=\"\")\n\n\ndef serve(tenant, handler):\n    with _tenant.set(tenant):\n        return handler()\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/serve.py",
+          "id": "token-as-context-manager",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The token restores the previous value itself"
         }
       ],
       "optionsSchemaSource": null

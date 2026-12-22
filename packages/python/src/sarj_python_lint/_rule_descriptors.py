@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-contextvar-token-with"),
+        module="sarj_python_lint.rules.prefer_contextvar_token_with",
+        class_name="PreferContextvarTokenWith",
+        code="SARJ802",
+        description="Use a ContextVar token as a context manager instead of resetting it in `finally`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-base-http-middleware"),
         module="sarj_python_lint.rules.no_base_http_middleware",
         class_name="NoBaseHttpMiddleware",
