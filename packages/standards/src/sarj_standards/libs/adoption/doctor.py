@@ -2938,10 +2938,6 @@ def _parts_are_skill_artifact(parts: Sequence[str]) -> bool:
     return any(parent in _SKILL_ARTIFACT_ROOTS and child == "skills" for parent, child in pairwise(parts))
 
 
-def _is_skill_artifact(path: Path) -> bool:
-    return any(root in _SKILL_ARTIFACT_ROOTS and child == "skills" for root, child in pairwise(path.parts))
-
-
 def _read_bytes(path: Path) -> bytes:
     try:
         return path.read_bytes()

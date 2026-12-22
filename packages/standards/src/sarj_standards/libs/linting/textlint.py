@@ -1692,16 +1692,6 @@ def _workflow_step_nodes(source: str) -> list[MappingNode]:
     return _unique_workflow_steps(steps)
 
 
-def _workflow_steps(source: str) -> list[_ShellLogicalLine]:
-    commands: list[_ShellLogicalLine] = []
-    for step in _workflow_step_nodes(source):
-        run = _mapping_value(step, "run")
-        if not isinstance(run, ScalarNode):
-            continue
-        commands.append(_ShellLogicalLine(run.start_mark.line + 1, _scalar_value(run)))
-    return commands
-
-
 def _workflow_action_mutates(action: _WorkflowAction) -> bool:
     identifier = action.uses.partition("@")[0].casefold()
     if identifier == "google-github-actions/deploy-cloud-functions":
