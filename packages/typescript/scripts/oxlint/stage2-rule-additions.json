@@ -1033,6 +1033,9 @@
     "@sarj/no-static-heavy-client-import": {
       "level": "error"
     },
+    "@sarj/no-ambient-locale-format": {
+      "level": "warn"
+    },
     "@sarj/no-overlapping-state-reset-timer": {
       "level": "warn"
     },

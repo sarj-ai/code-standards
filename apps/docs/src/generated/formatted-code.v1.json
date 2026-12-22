@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "fc9d5f9de8cbc99f721e6325998042ad17399a460555969dd69b791a7734747e",
+  "catalogSha256": "04646f18c031f8963dbf80697b02b4d767c4e494e4d6b8e8a5137ce879babebe",
   "cliSha256": "8f401d629b21692dd897060848d44654cb3b4d08124ddb1c5094b76d530665c4",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -4125,6 +4125,41 @@
           "outcome": "reject",
           "scenarioId": "named-flags",
           "title": "Positional flags can be reversed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-ambient-locale-format": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/updated-at.tsx",
+              "source": "export function UpdatedAt({ at, calls }: { at: Date; calls: number }) {\n  return (\n    <p>\n      Updated {at.toLocaleDateString()} after {calls.toLocaleString()} calls\n    </p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/updated-at.tsx",
+          "id": "browser-locale",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The viewer's browser picks the date order and the digits"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/updated-at.tsx",
+              "source": "export function UpdatedAt({ at, calls }: { at: Date; calls: number }) {\n  return (\n    <p>\n      Updated {at.toLocaleDateString(\"en-US\")} after {calls.toLocaleString(\"en-US\")}{\" \"}\n      calls\n    </p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/updated-at.tsx",
+          "id": "interface-locale",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Every viewer sees the interface's locale"
         }
       ],
       "optionsSchemaSource": null
