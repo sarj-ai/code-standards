@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+    from sarj_python_lint.rules.no_nominal_rebrand import (
+        _Brand,  # pyright: ignore[reportPrivateUsage] -- share the resolved NewType record.
+    )
 
 
 _MAPPINGS: Final = frozenset(
@@ -55,7 +58,9 @@ _GROUPS: Final = frozenset(
         "typing.Deque",
     }
 )
-_GROUP_WRITES: Final = frozenset({"add", "append", "appendleft"})
+_GROUP_ADDS: Final = frozenset({"add", "append", "appendleft"})
+_GROUP_MERGES: Final = frozenset({"extend", "extendleft", "insert", "update"})
+_EMPTY_FACTORIES: Final = frozenset({"collections.defaultdict", "dataclasses.field", "pydantic.Field"})
 _MAPPING_WORDS: Final = ("dict", "Dict", "Mapping")
 _MAX_PATH: Final = 4
 _PATH = "app/jobs.py"
@@ -107,7 +112,12 @@ class PreferNominalIndexKey(ProjectRule):
                 "dictionary comprehension (`{job.id: job for job in jobs}`), a subscript assignment "
                 "(`index[job.id] = job`), `setdefault(job.id, job)` or a write to its group "
                 "(`groups[job.owner_id].append(job)`), and that path resolves through first-party class fields to a "
-                "`NewType` over the same carrier. Optional, union and unresolved fields abstain."
+                "`NewType` over the same carrier. Optional, union and unresolved fields abstain, and so does a mapping "
+                "with any visible write whose key is not proven to be that same `NewType`."
+            ),
+            (
+                "A function return annotation is checked only when the function returns the comprehension itself, and "
+                "never for groups. Writes through another name for the mapping are not seen."
             ),
             "Keys derived by a call, such as `str(job.id)`, and collections other than mappings are not checked.",
         ),
@@ -150,28 +160,22 @@ class PreferNominalIndexKey(ProjectRule):
                 continue
             carrier = _carrier_identity(mapping.key, bindings.origins, annotation)
             element = _group_element(mapping.value, annotation, bindings.origins)
-            paths = (
-                _stored_key_paths(declaration, bindings.origins, context)
-                if element is None
-                else _grouped_key_paths(declaration)
-            )
-            for path in paths:
-                brand = sources.field_brand(mapping.value if element is None else element, path, annotation)
-                if brand is None or brand.carrier != carrier:
-                    continue
-                nominal = brand.declaration.id
-                findings.append(
-                    Diagnostic(
-                        context.path,
-                        annotation.lineno,
-                        annotation.col_offset + 1,
-                        self.code,
-                        f"Entries are keyed by `{'.'.join(path)}`, a `{nominal}`; declare the key as `{nominal}` "
-                        f"instead of `{ast.unparse(mapping.key)}`.",
-                        severity=Severity.ERROR,
-                    )
+            writes = list(_Writes(context, bindings.origins, declaration, grouped=element is not None).keys())
+            stored = element if element is not None else mapping.value
+            if (proof := _proven_key(writes, stored, annotation, sources)) is None or proof.brand.carrier != carrier:
+                continue
+            nominal = proof.brand.declaration.id
+            findings.append(
+                Diagnostic(
+                    context.path,
+                    annotation.lineno,
+                    annotation.col_offset + 1,
+                    self.code,
+                    f"Entries are keyed by `{'.'.join(proof.path)}`, a `{nominal}`; declare the key as `{nominal}` "
+                    f"instead of `{ast.unparse(mapping.key)}`.",
+                    severity=Severity.ERROR,
                 )
-                break
+            )
         return findings
 
 
@@ -237,103 +241,171 @@ def _group_element(value: ast.expr, annotation: ast.expr, origins: AnnotationOri
             return None
 
 
-def _stored_key_paths(
-    declaration: _Declaration, origins: AnnotationOrigins, context: PythonFileContext
-) -> Iterator[tuple[str, ...]]:
-    if declaration.target is None:
-        yield from _returned_mapping_paths(declaration.scope, origins, context)
-        return
-    if isinstance(declaration.anchor, ast.AnnAssign) and declaration.anchor.value is not None:
-        yield from _mapping_expression_paths(declaration.anchor.value, origins)
-    yield from _target_write_paths(declaration.scope, declaration.target, origins)
+@dataclass(frozen=True, slots=True)
+class _Write:
+    scope: ast.AST | None
+    text: str
+    path: tuple[str, ...]
 
 
-def _returned_mapping_paths(
-    scope: ast.AST, origins: AnnotationOrigins, context: PythonFileContext
-) -> Iterator[tuple[str, ...]]:
-    for node in ast.walk(scope):
-        if isinstance(node, ast.Return) and node.value is not None and _scope(node, context) is scope:
-            yield from _mapping_expression_paths(node.value, origins)
+@dataclass(frozen=True, slots=True)
+class _Proof:
+    path: tuple[str, ...]
+    brand: _Brand
 
 
-def _target_write_paths(
-    scope: ast.AST, target: str | _Attribute, origins: AnnotationOrigins
-) -> Iterator[tuple[str, ...]]:
-    for node in ast.walk(scope):
+def _proven_key(
+    writes: Sequence[_Write], stored: ast.expr, annotation: ast.expr, sources: _AnnotatedSources
+) -> _Proof | None:
+    proofs: dict[tuple[ast.AST | None, str], _Proof] = {}
+    for write in writes:
+        if write.path and (brand := sources.field_brand(stored, write.path, annotation)) is not None:
+            proofs[write.scope, write.text] = _Proof(write.path, brand)
+    nominals = {(proof.brand.declaration_path, proof.brand.declaration.id) for proof in proofs.values()}
+    if len(nominals) != 1 or any((write.scope, write.text) not in proofs for write in writes):
+        return None
+    return next(iter(proofs.values()), None)
+
+
+@dataclass(frozen=True, slots=True)
+class _Writes:
+    context: PythonFileContext
+    origins: AnnotationOrigins
+    declaration: _Declaration
+    grouped: bool
+
+    def keys(self) -> Iterator[_Write]:
+        declaration = self.declaration
+        if declaration.target is None:
+            for node in ast.walk(declaration.scope):
+                if (
+                    isinstance(node, ast.Return)
+                    and node.value is not None
+                    and _scope(node, self.context) is declaration.scope
+                ):
+                    yield from self._expression(node.value)
+            return
+        if isinstance(declaration.anchor, ast.AnnAssign) and declaration.anchor.value is not None:
+            yield from self._expression(declaration.anchor.value)
+        for node in ast.walk(self._region()):
+            yield from self._node(node)
+
+    def _region(self) -> ast.AST:
+        scope = self.declaration.scope
+        parent = self.context.parents.get(scope)
+        return parent if isinstance(self.declaration.target, _Attribute) and isinstance(parent, ast.ClassDef) else scope
+
+    def _node(self, node: ast.AST) -> Iterator[_Write]:
         match node:
-            case ast.Assign(targets=[ast.Subscript(value=mapping, slice=key)], value=ast.Name(id=stored)) if _is_target(
-                mapping, target
-            ):
-                yield from _own_path(key, stored)
-            case ast.AugAssign(target=mapping, op=ast.BitOr(), value=value) if _is_target(mapping, target):
-                yield from _mapping_expression_paths(value, origins)
-            case ast.Call(
-                func=ast.Attribute(value=mapping, attr="setdefault"), args=[key, ast.Name(id=stored)], keywords=[]
-            ) if _is_target(mapping, target):
-                yield from _own_path(key, stored)
-            case ast.Call(func=ast.Attribute(value=mapping, attr="update"), args=[value], keywords=[]) if _is_target(
-                mapping, target
-            ):
-                yield from _mapping_expression_paths(value, origins)
+            case ast.Assign(targets=targets, value=value):
+                for target in targets:
+                    yield from self._assigned(target, value)
+            case ast.AugAssign(target=ast.Subscript() as target):
+                yield from self._assigned(target, None)
+            case ast.AugAssign(target=mapping, value=value) if self._is_target(mapping):
+                yield from self._expression(value)
+            case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=values):
+                if self._is_target(receiver):
+                    yield from self._mapping_call(method, values)
+                elif self.grouped and method in _GROUP_ADDS | _GROUP_MERGES:
+                    single = len(values) == 1 and method in _GROUP_ADDS
+                    yield from self._group_write(receiver, values[0] if single else None)
             case _:
                 pass
 
+    def _assigned(self, target: ast.expr, value: ast.expr | None) -> Iterator[_Write]:
+        if isinstance(target, ast.Subscript) and self._is_target(target.value):
+            yield self._write(target.slice, None if self.grouped else value)
 
-def _grouped_key_paths(declaration: _Declaration) -> Iterator[tuple[str, ...]]:
-    if (target := declaration.target) is None:
-        return
-    for node in ast.walk(declaration.scope):
-        match node:
-            case ast.Call(func=ast.Attribute(value=group, attr=method), args=[ast.Name(id=stored)], keywords=[]) if (
-                method in _GROUP_WRITES
-            ):
-                pass
+    def _mapping_call(self, method: str, values: Sequence[ast.expr]) -> Iterator[_Write]:
+        match method, values:
+            case "setdefault", [key, *stored]:
+                yield self._write(key, stored[0] if stored and not self.grouped else None)
+            case "update", _:
+                for value in values:
+                    yield from self._expression(value)
             case _:
-                continue
+                pass
+
+    def _group_write(self, group: ast.expr, stored: ast.expr | None) -> Iterator[_Write]:
         match group:
             case (
                 ast.Subscript(value=mapping, slice=key)
-                | ast.Call(func=ast.Attribute(value=mapping, attr="setdefault"), args=[key, _], keywords=[])
-            ) if _is_target(mapping, target):
-                yield from _own_path(key, stored)
+                | ast.Call(func=ast.Attribute(value=mapping, attr="setdefault"), args=[key, *_])
+            ) if self._is_target(mapping):
+                yield self._write(key, stored)
             case _:
                 pass
 
+    def _expression(self, expression: ast.expr) -> Iterator[_Write]:
+        match expression:
+            case ast.DictComp(key=key, value=value, generators=generators):
+                yield self._generated(key, value, generators)
+            case ast.Call(
+                func=constructor,
+                args=[ast.GeneratorExp(elt=ast.Tuple(elts=[key, value]), generators=generators)],
+                keywords=[],
+            ) if (
+                self.origins.builtin(constructor, "dict", expression)
+                or self.origins.qualified(constructor, expression) == "builtins.dict"
+            ):
+                yield self._generated(key, value, generators)
+            case ast.Dict(keys=keys):
+                for key in keys:
+                    yield self._write(key if key is not None else expression, None)
+            case ast.Call(args=[], keywords=[]):
+                pass
+            case ast.Call(func=constructor, args=values) if len(values) <= 1 and (
+                self.origins.qualified(constructor, expression) in _EMPTY_FACTORIES
+            ):
+                pass
+            case _:
+                yield self._write(expression, None)
 
-def _is_target(expression: ast.expr, target: str | _Attribute) -> bool:
-    match expression, target:
-        case ast.Name(id=name), str():
-            return name == target
-        case ast.Attribute(value=ast.Name(id=receiver), attr=attribute), _Attribute():
-            return _Attribute(receiver, attribute) == target
-        case _:
-            return False
+    def _generated(self, key: ast.expr, value: ast.expr, generators: Sequence[ast.comprehension]) -> _Write:
+        stored = isinstance(value, ast.Name) and value.id in _generator_targets(generators)
+        return self._write(key, value if stored and not self.grouped else None)
 
+    def _write(self, key: ast.expr, stored: ast.expr | None) -> _Write:
+        path = _own_path(key, stored.id) if isinstance(stored, ast.Name) else ()
+        return _Write(self.context.static_resource_provenance.scope(key), ast.unparse(key), path)
 
-def _mapping_expression_paths(expression: ast.expr, origins: AnnotationOrigins) -> Iterator[tuple[str, ...]]:
-    match expression:
-        case ast.DictComp():
-            yield from _comprehension_path(expression)
-        case ast.Call(
-            func=constructor,
-            args=[ast.GeneratorExp(elt=ast.Tuple(elts=[key, ast.Name(id=stored)]), generators=generators)],
-            keywords=[],
-        ) if (
-            origins.builtin(constructor, "dict", expression)
-            or origins.qualified(constructor, expression) == "builtins.dict"
-        ):
-            if stored in _generator_targets(generators):
-                yield from _own_path(key, stored)
-        case _:
-            pass
+    def _is_target(self, expression: ast.expr) -> bool:
+        declaration = self.declaration
+        match expression, declaration.target:
+            case ast.Name(id=name), str() as target:
+                return name == target and self._owner(name, expression) is self._owner(name, declaration.annotation)
+            case ast.Attribute(value=ast.Name(id=receiver), attr=attribute), _Attribute() as target:
+                if attribute != target.name:
+                    return False
+                owner = self._owner(receiver, expression)
+                declared = self._owner(target.receiver, declaration.annotation)
+                return (receiver == target.receiver and owner is declared) or (
+                    (parent := self._instance_class(owner, receiver)) is not None
+                    and parent is self._instance_class(declared, target.receiver)
+                )
+            case _:
+                return False
 
+    def _owner(self, name: str, at: ast.AST) -> ast.AST | None:
+        provenance = self.context.static_resource_provenance
+        first = scope = provenance.scope(at)
+        while scope is not None:
+            if name in provenance.bindings.get(scope, {}) and (scope is first or not isinstance(scope, ast.ClassDef)):
+                return scope
+            scope = provenance.scope(scope)
+        return None
 
-def _comprehension_path(comprehension: ast.DictComp) -> Iterator[tuple[str, ...]]:
-    match comprehension:
-        case ast.DictComp(value=ast.Name(id=stored), generators=generators) if stored in _generator_targets(generators):
-            yield from _own_path(comprehension.key, stored)
-        case _:
-            pass
+    def _instance_class(self, method: ast.AST | None, receiver: str) -> ast.ClassDef | None:
+        match method:
+            case ast.FunctionDef(args=arguments) | ast.AsyncFunctionDef(args=arguments):
+                parent = self.context.parents.get(method)
+                first = next(iter((*arguments.posonlyargs, *arguments.args)), None)
+                return (
+                    parent if isinstance(parent, ast.ClassDef) and first is not None and first.arg == receiver else None
+                )
+            case _:
+                return None
 
 
 def _generator_targets(generators: Sequence[ast.comprehension]) -> set[str]:
@@ -345,16 +417,10 @@ def _generator_targets(generators: Sequence[ast.comprehension]) -> set[str]:
     }
 
 
-def _own_path(key: ast.expr, stored: str) -> Iterator[tuple[str, ...]]:
+def _own_path(key: ast.expr, stored: str) -> tuple[str, ...]:
     path: list[str] = []
     current = key
-    while len(path) < _MAX_PATH:
-        match current:
-            case ast.Attribute(value=receiver, attr=name):
-                path.append(name)
-                current = receiver
-            case ast.Name(id=root) if path and root == stored:
-                yield tuple(reversed(path))
-                return
-            case _:
-                return
+    while isinstance(current, ast.Attribute) and len(path) < _MAX_PATH:
+        path.append(current.attr)
+        current = current.value
+    return tuple(reversed(path)) if isinstance(current, ast.Name) and current.id == stored else ()

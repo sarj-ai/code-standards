@@ -145,6 +145,24 @@ def test_documented_examples() -> None:
             id="quoted-return",
         ),
         pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n",
+            id="attribute-written-in-another-method",
+        ),
+        pytest.param(
+            "def group(refusals: list[Refusal]) -> int:\n"
+            "    by_order: dict[UUID, list[Refusal]] = {}\n"
+            "    for refusal in refusals:\n"
+            "        if refusal.owner.order_id not in by_order:\n"
+            "            by_order[refusal.owner.order_id] = []\n"
+            "        by_order[refusal.owner.order_id].append(refusal)\n"
+            "    return len(by_order)\n",
+            id="group-created-under-the-same-key",
+        ),
+        pytest.param(
             "class Queue:\n"
             "    def __init__(self, owners: list[Owner]) -> None:\n"
             '        self.pending: "dict[UUID, deque[Owner]]" = {}\n'
@@ -245,6 +263,61 @@ def test_finding_is_an_error_at_the_annotation() -> None:
             "        by_id[order.id].append(order)\n"
             "    return len(by_id)\n",
             id="union-group-element",
+        ),
+        pytest.param(
+            "def index(owners: list[Owner], fallback: UUID) -> int:\n"
+            "    by_id: dict[UUID, Owner] = {}\n"
+            "    for owner in owners:\n"
+            "        by_id[owner.order_id] = owner\n"
+            "        by_id[fallback] = owner\n"
+            "    return len(by_id)\n",
+            id="index-also-holds-a-raw-key",
+        ),
+        pytest.param(
+            "def group(rows: list[Order]) -> int:\n"
+            "    by_id: defaultdict[UUID, list[Order]] = defaultdict(list)\n"
+            "    for order in rows:\n"
+            "        by_id[order.id].append(order)\n"
+            "        by_id[order.parent_id].append(order)\n"
+            "    return len(by_id)\n",
+            id="group-also-holds-a-raw-key",
+        ),
+        pytest.param(
+            "def index(rows: list[Order], known: dict[UUID, Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = {order.id: order for order in rows}\n"
+            "    by_id.update(known)\n"
+            "    return len(by_id)\n",
+            id="merged-with-an-unproven-mapping",
+        ),
+        pytest.param(
+            "class State(BaseModel):\n"
+            "    groups: dict[UUID, list[Order]]\n\n\n"
+            "def group(rows: list[Order]) -> int:\n"
+            "    groups: dict[OrderId, list[Order]] = defaultdict(list)\n"
+            "    for order in rows:\n"
+            "        groups[order.id].append(order)\n"
+            "    return len(groups)\n",
+            id="class-field-shares-a-local-name",
+        ),
+        pytest.param(
+            "def group(rows: list[Order]) -> int:\n"
+            "    groups: dict[UUID, list[Order]] = {}\n\n"
+            "    def fill(groups: dict[OrderId, list[Order]]) -> None:\n"
+            "        for order in rows:\n"
+            "            groups[order.id].append(order)\n\n"
+            "    fill({})\n"
+            "    return len(groups)\n",
+            id="nested-parameter-shadows-the-name",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n\n"
+            "    def alias(self, key: UUID, order: Order) -> None:\n"
+            "        self.orders[key] = order\n",
+            id="attribute-with-a-raw-key-in-another-method",
         ),
     ],
 )

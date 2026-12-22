@@ -35465,7 +35465,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nominal-index-key": {
-      "sourceSha256": "7f50a0a4d7b253ab61177510f066b01d7c3a38f690d0abb7ab9c8fec119132a7",
+      "sourceSha256": "13cf643646c422ea30f9332529a14c5e9d1ec5afe941f4e153756ebadd40b5fb",
       "examples": [
         {
           "expectedCount": 1,
