@@ -94,6 +94,7 @@ async with conn.cursor("reader") as reader:
         pytest.param("async with conn.pipeline():\n" + indent(_PAIR, "    "), id="pipeline"),
         pytest.param(_FIRST.replace("fetchall", "fetchone") + _SECOND, id="partial-result"),
         pytest.param(_FIRST.replace("FROM item", "FROM item; SELECT 1") + _SECOND, id="multiple-result-sets"),
+        pytest.param(_FIRST.replace("id FROM item", "3 # 1; SELECT 1") + _SECOND, id="multiple-results-after-xor"),
         pytest.param(_FIRST.replace("items =", "cursor =") + _SECOND, id="cursor-target-rebound"),
         pytest.param(
             _FIRST + _SECOND.replace('"SELECT id FROM owner"', '"SELECT %s", (cursor.rowcount,)'),

@@ -492,7 +492,7 @@ def _record_sql_constructors(
 
 
 def _query_architecture_signal(text_value: str, path: Path, *, native_postgres: bool = False) -> str | None:
-    sql_without_noise = strip_sql_noise(text_value)
+    sql_without_noise = strip_sql_noise(text_value, mask_hash_comments=not native_postgres)
     if _QUERY_SHAPE.search(sql_without_noise) is None:
         return None
     if not native_postgres and (_CLICKHOUSE_SQL.search(sql_without_noise) or _BIGQUERY_SQL.search(sql_without_noise)):
@@ -555,7 +555,7 @@ def _native_diagnostic(context: PythonFileContext, node: ast.expr, signal: str, 
         node.lineno,
         node.col_offset + 1,
         code,
-        f"Complex PostgreSQL query: {signal}. Architecture review required;{_query_review_guidance(sql)} "
+        f"Complex PostgreSQL query: {signal}. Architecture review required;{_query_review_guidance(sql, native_postgres=True)} "
         "Prefer ClickHouse for reporting, historical analysis, and broad aggregations. "
         "For transactional work, simplify the query or document why PostgreSQL is required, "
         "with query bounds and EXPLAIN evidence. Do not add reporting-specific indexes without "
@@ -681,10 +681,10 @@ def _record_sql_module_imports(node: ast.Import, owner_id: int, constructors: se
             constructors.add(_ConstructorImport(owner_id, f"{alias.asname}.SQL" if alias.asname else "psycopg.sql.SQL"))
 
 
-def _query_review_guidance(text_value: str) -> str:
+def _query_review_guidance(text_value: str, *, native_postgres: bool = False) -> str:
     coordination = re.search(
         r"\b(?:FOR\s+(?:(?:NO\s+KEY\s+)?UPDATE|(?:KEY\s+)?SHARE)|SKIP\s+LOCKED)\b",
-        strip_sql_noise(text_value),
+        strip_sql_noise(text_value, mask_hash_comments=not native_postgres),
         re.IGNORECASE,
     )
     return (

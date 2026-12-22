@@ -1018,6 +1018,13 @@ def _executed_query_source(query: str, *, native: bool) -> str:
     return f"import psycopg\ncursor.execute({query!r})\n"
 
 
+def test_native_postgres_architecture_signal_keeps_sql_after_hash_operator() -> None:
+    query = "SELECT payload #>> '{a}' FROM item JOIN a ON TRUE JOIN b ON TRUE JOIN c ON TRUE JOIN d ON TRUE FOR UPDATE"
+    [finding] = _check(_executed_query_source(query, native=True))
+    assert "4 JOINs" in finding.message
+    assert "preserve the atomic statement" in finding.message
+
+
 @pytest.mark.parametrize("backend", ["sqlite3", "aiosqlite"])
 @pytest.mark.parametrize("form", ["literal", "module-binding", "same-class-wrapper"])
 def test_mixed_sqlite_import_keeps_import_proven_psycopg_execution(backend: str, form: str) -> None:
