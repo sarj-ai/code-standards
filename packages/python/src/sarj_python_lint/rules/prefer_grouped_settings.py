@@ -53,7 +53,7 @@ class PreferGroupedSettings(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only source-proven Pydantic BaseSettings classes and directly owned public fields are checked. Two distinct fields must share the first complete snake-case namespace token; character prefixes, environment aliases, inherited fields and unrelated data classes do not establish a group.",
-            "Boolean, expectation and quantitative modifiers such as is, has, use, expected, min, max, num, total and default do not establish component namespaces. A prefix already present as a field is left for explicit API review.",
+            "Boolean, expectation and quantitative modifiers such as is, has, use, enable, disable, expected, min, max, num, total and default, in any letter case, do not establish component namespaces. A prefix already present as a field is left for explicit API review.",
             "ClassVar, Final, private attributes, model_config, computed fields, tests, generated code, unknown decorators and unresolved bases are excluded. Each namespace produces one error, anchored at its first field; an exact class or first-field suppression is honored.",
             "Source-proven nested BaseSettings fields do not count as flat candidates. A source-proven nested child already groups a namespace when its parent field has the same first complete Python namespace token, or when its public directly owned fields share that prefix apart from bare fields that are not other source-proven nested settings objects. A competing namespace or nested settings component under a different parent namespace retains subgroup findings. Class names alone, unknown annotations and unknown parent types do not establish ownership.",
             "There is no automatic rewrite: nesting may change environment-variable decoding, aliases, source precedence and consumer access paths.",
@@ -186,7 +186,7 @@ def _settings_groups(
         if name in nested_fields:
             continue
         prefix, separator, tail = name.partition("_")
-        if separator and tail and prefix not in _MODIFIER_PREFIXES and prefix not in fields:
+        if separator and tail and prefix.casefold() not in _MODIFIER_PREFIXES and prefix not in fields:
             groups[prefix][name] = field
     return {prefix: members for prefix, members in groups.items() if len(members) >= _MIN_GROUP_FIELDS}
 
