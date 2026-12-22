@@ -39,6 +39,23 @@ def test_shipped_catalog_load_rejects_duplicate_keys(tmp_path: Path) -> None:
         rule_catalog_artifact.load(path)
 
 
+def test_catalog_has_one_rule_per_line_and_keeps_its_content() -> None:
+    rules: list[JsonValue] = [
+        {"key": "python:a", "summary": "First\nline"},
+        {"key": "python:b", "summary": "\u00e9"},
+    ]
+
+    text = rule_catalog_artifact.serialize(rules, schema_version=1)
+
+    assert json.loads(text) == {"schemaVersion": 1, "rules": rules}
+    assert text.splitlines() == [
+        '{"rules":[',
+        '{"key":"python:a","summary":"First\\nline"},',
+        '{"key":"python:b","summary":"\u00e9"}',
+        '],"schemaVersion":1}',
+    ]
+
+
 def _typescript_rule() -> dict[str, JsonValue]:
     return {
         "engine": "oxlint",
