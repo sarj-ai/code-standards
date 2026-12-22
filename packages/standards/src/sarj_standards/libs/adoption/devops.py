@@ -28,11 +28,8 @@ _REUSED_MANIFEST: ContextVar[tuple[Path, manifest.Manifest | None] | None] = Con
 
 @contextmanager
 def reuse_manifest(root: Path, adopted: manifest.Manifest | None) -> Generator[None]:
-    token = _REUSED_MANIFEST.set((root.resolve(), adopted))
-    try:
+    with _REUSED_MANIFEST.set((root.resolve(), adopted)):
         yield
-    finally:
-        _REUSED_MANIFEST.reset(token)
 
 
 @dataclass(frozen=True, slots=True)

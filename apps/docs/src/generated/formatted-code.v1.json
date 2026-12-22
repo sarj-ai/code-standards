@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "def5abba9d3ee9044a61693785d9a6e432681e56d63939714ac3b2c7f77cee85",
-  "cliSha256": "d3e0351e96a950f920d183b1f923c4df7026275747fcddf5006442dfb7a9426d",
+  "catalogSha256": "f938a6f362dbdac2ee4d5fbde9ccf68c9bc26945164722b694b387b0ab74ea35",
+  "cliSha256": "6edb165f2349b4c41da08cf1396374ae2bda966a6b1f76c754af7d2c1285a0af",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -26880,6 +26880,21 @@
           "files": [
             {
               "path": "app/task_store.py",
+              "source": "async def export(cursor, max_page):\n    rows = []\n    for _ in range(max_page):\n        await cursor.execute(QUERY, (rows[-1].id if rows else None,))\n        rows.extend(await cursor.fetchall())\n    return rows\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "every-page-used",
+          "outcome": "accept",
+          "scenarioId": "page-walk",
+          "title": "A bounded export keeps every page it reads"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/task_store.py",
               "source": "QUERY = \"SELECT id FROM task WHERE (created_at, id) < (:cursor_created_at, :cursor_id) ORDER BY created_at DESC, id DESC LIMIT :limit\"\n"
             }
           ],
@@ -26904,6 +26919,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Page selected with an offset"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/task_store.py",
+              "source": "async def list_page(cursor, page):\n    last_id = None\n    for _ in range(page):\n        await cursor.execute(QUERY, (last_id,))\n        rows = await cursor.fetchall()\n        last_id = rows[-1].id\n    return rows\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "page-walk",
+          "outcome": "reject",
+          "scenarioId": "page-walk",
+          "title": "Earlier pages replayed to reach the requested page"
         }
       ],
       "optionsSchemaSource": null
@@ -31786,6 +31816,54 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Request API key uses ordinary equality"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-contextvar-token-with": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/serve.py",
+              "source": "from contextvars import ContextVar\n\n_tenant = ContextVar(\"tenant\", default=\"\")\n\n\ndef serve(tenant, handler):\n    token = _tenant.set(tenant)\n    try:\n        return handler()\n    finally:\n        _tenant.reset(token)\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/serve.py",
+              "source": "from contextvars import ContextVar\n\n_tenant = ContextVar(\"tenant\", default=\"\")\n\n\ndef serve(tenant, handler):\n    with _tenant.set(tenant):\n        return handler()\n"
+            }
+          ],
+          "focusPath": "app/serve.py",
+          "id": "reset-in-finally",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A token is stored only to reset it"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/serve.py",
+              "source": "from contextvars import ContextVar\n\n_tenant = ContextVar(\"tenant\", default=\"\")\n\n\ndef serve(tenant, handler):\n    with _tenant.set(tenant):\n        return handler()\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"app\"\nversion = \"0.1.0\"\nrequires-python = \">=3.14\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/serve.py",
+          "id": "token-as-context-manager",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The token restores the previous value itself"
         }
       ],
       "optionsSchemaSource": null

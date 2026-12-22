@@ -7,6 +7,16 @@ ruleTester().run("no-zod-any-unknown-field", rule, {
       filename: "src/webhook.ts",
       code: `
         import { z } from "zod";
+        import { KEY } from "./keys";
+        const PAYLOAD = "payload";
+        export const ReplacedSchema = z.object({ payload: z.unknown(), [PAYLOAD]: z.json() });
+        export const OpaqueSchema = z.object({ payload: z.unknown(), [KEY]: z.string() });
+      `,
+    },
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
         const DetailSchema = z.object({ id: z.uuid() });
         export const ErrorSchema = z.object({
           code: z.string(),
@@ -47,6 +57,20 @@ ruleTester().run("no-zod-any-unknown-field", rule, {
     },
   ],
   invalid: [
+    {
+      filename: "src/webhook.ts",
+      code: `
+        import { z } from "zod";
+        const METADATA = "llm_metadata";
+        export const ItemSchema = z.object({ action: z.unknown(), [METADATA]: z.string() });
+        export const KeyedSchema = z.object({ [METADATA]: z.any(), ["raw"]: z.unknown() });
+      `,
+      errors: [
+        { messageId: "noZodUnknownField", data: { field: "action" } },
+        { messageId: "noZodAnyField", data: { field: "llm_metadata" } },
+        { messageId: "noZodUnknownField", data: { field: "raw" } },
+      ],
+    },
     {
       filename: "src/webhook.ts",
       code: `

@@ -143,3 +143,23 @@ def test_baseline_update_accepts_a_smaller_measure_and_records_it() -> None:
 
     assert retained == (_max_lines(684),)
     assert f'"fingerprint": "{_max_lines(684).fingerprint}"' in baseline.render(retained)
+
+
+def test_reworded_rule_keeps_rows_written_with_its_former_message() -> None:
+    def wrapper(path: str) -> Diagnostic:
+        return Diagnostic(
+            "sarj(no-unnecessary-div-wrapper)",
+            "This `<div>` wraps a single JSX element without meaningful attributes. Render the child directly if the "
+            "wrapper serves no layout or semantic purpose.",
+            Severity.ERROR,
+            "oxlint",
+            Location(path),
+            rule_id="@sarj/no-unnecessary-div-wrapper",
+        )
+
+    written = "251109d8e276bb270ca9e322e5f2ccb9c8b613d51cb55b696d765493dd818920"
+    accepted, added, elsewhere = _report(wrapper(_PAGE), wrapper(_PAGE), wrapper("app/panel.tsx")).diagnostics
+
+    visible = api._without_baselined_diagnostics(_report(accepted, added, elsewhere), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (added, elsewhere)

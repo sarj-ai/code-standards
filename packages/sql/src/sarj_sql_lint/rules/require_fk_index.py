@@ -125,11 +125,8 @@ _INDEX_SNAPSHOTS: ContextVar[dict[Path, _IndexScan] | None] = ContextVar("sql_in
 
 @contextmanager
 def index_analysis_session() -> Generator[None]:
-    token = _INDEX_SNAPSHOTS.set({})
-    try:
+    with _INDEX_SNAPSHOTS.set({}):
         yield
-    finally:
-        _INDEX_SNAPSHOTS.reset(token)
 
 
 _QUALIFIED_IDENTIFIER = (

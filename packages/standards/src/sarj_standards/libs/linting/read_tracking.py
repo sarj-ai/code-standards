@@ -22,8 +22,5 @@ def record_read(path: Path) -> None:
 @contextmanager
 def tracked_reads() -> Generator[list[Path]]:
     reads: list[Path] = []
-    token = _READS.set(reads)
-    try:
+    with _READS.set(reads):
         yield reads
-    finally:
-        _READS.reset(token)

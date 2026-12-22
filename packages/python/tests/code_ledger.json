@@ -549,5 +549,6 @@
   "SARJ758": "no-vendor-sdk-import-outside-adapter",
   "SARJ759": "no-raising-abc-method-without-abstractmethod",
   "SARJ779": "no-raw-feature-flag-key",
+  "SARJ802": "prefer-contextvar-token-with",
   "SARJ765": "no-import-retention-constant"
 }

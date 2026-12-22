@@ -6484,6 +6484,14 @@
       "outcome": "Introduce at WARNING without autofix for import-proven single-key calls. Require labeled live evidence before evaluating error promotion."
     },
     {
+      "task": "rule-audit/python/prefer-contextvar-token-with",
+      "family": "python",
+      "ruleId": "prefer-contextvar-token-with",
+      "state": "pending",
+      "evidence": "Checked on every tracked Python file that names ContextVar in three consumer repositories and this one (48 files): 16 findings, all correct on reading. The eight other resets are correctly left alone: more or nested cleanup in the same finally, a token set inside the guarded block, a reset in another function, or a project below Python 3.14.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate promotion to error once consumers have no findings."
+    },
+    {
       "task": "rule-audit/typescript/repeated-single-assertion-tests",
       "family": "typescript",
       "ruleId": "repeated-single-assertion-tests",
