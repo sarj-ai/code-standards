@@ -58,6 +58,10 @@ ruleTester().run("require-request-schema-length-bounds", rule, {
       code: "import { z, parse } from 'zod'; const Body = z.object({ note: z.nonoptional(z.string().max(120)), label: z.prefault(z.string().max(40), 'a'), fallback: z.catch(z.string().max(40), 'b') }); export async function POST(req: Request) { return Response.json(parse(Body, await req.json())); }",
     },
     {
+      name: "named field schemas that are bounded, branded, bounded at the field, imported, reassignable, or objects",
+      code: "import { z } from 'zod'; import { NoteSchema } from './note'; const NameSchema = z.string().min(1).max(80); const IdSchema = z.string().min(1).brand<'Id'>(); const TextSchema = z.string().min(1); const TagsSchema = z.array(NameSchema).max(5); let LooseSchema = z.string(); const OwnerSchema = z.object({ bio: z.string() }); export const SaveInputSchema = z.object({ name: NameSchema.optional(), id: IdSchema, text: TextSchema.max(20), tags: TagsSchema, note: NoteSchema, loose: LooseSchema, owner: OwnerSchema });",
+    },
+    {
       name: "non-Zod file abstains cleanly",
       code: "export const CreateRequestSchema = { name: 'unbounded' };",
     },
@@ -68,6 +72,18 @@ ruleTester().run("require-request-schema-length-bounds", rule, {
     },
   ],
   invalid: [
+    {
+      name: "named field schemas declared in the same file without a bound",
+      code: "import { z } from 'zod'; const NonEmptyStringSchema = z.string().min(1); const AliasSchema = NonEmptyStringSchema; const TagsSchema = z.array(z.string().max(8)); export const SaveInputSchema = z.object({ id: NonEmptyStringSchema, alias: AliasSchema.optional(), names: z.array(NonEmptyStringSchema).max(5), tags: TagsSchema.nullable(), ids: NonEmptyStringSchema.array().max(5), note: z.optional(NonEmptyStringSchema) });",
+      errors: [
+        { messageId: "unboundedString", data: { field: "id" } },
+        { messageId: "unboundedString", data: { field: "alias" } },
+        { messageId: "unboundedString", data: { field: "names" } },
+        { messageId: "unboundedArray", data: { field: "tags" } },
+        { messageId: "unboundedString", data: { field: "ids" } },
+        { messageId: "unboundedString", data: { field: "note" } },
+      ],
+    },
     {
       name: "unbounded string and array in RequestSchema",
       code: "import { z } from 'zod';\nexport const CreateProjectRequestSchema = z.strictObject({ name: z.string().min(1), tags: z.array(z.string().max(32)) });\n",
