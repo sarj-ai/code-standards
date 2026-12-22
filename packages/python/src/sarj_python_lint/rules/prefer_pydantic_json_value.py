@@ -3,9 +3,10 @@ from __future__ import annotations
 import ast
 from functools import lru_cache
 import tomllib
-from typing import TYPE_CHECKING, ClassVar, NotRequired, TypedDict, TypeGuard, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, NotRequired, TypedDict, TypeGuard, final, override
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
 from packaging.version import Version
 
 from sarj_python_lint.rule_base import (
@@ -23,6 +24,7 @@ from sarj_python_lint.rules._static_json_alias import private_static_json_alias
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -32,6 +34,7 @@ if TYPE_CHECKING:
 _JSON_SCALARS = frozenset({"None", "bool", "float", "int", "str"})
 _MAPPING_ARGUMENT_COUNT = 2
 _PYDANTIC_V2_MAJOR = 2
+_MINIMUM_WITH_JSON_VALUE: Final[Mapping[str, Version]] = {"pydantic": Version("2.5"), "pydantic-settings": Version("2.3")}
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
 _V2_CANDIDATES = tuple(Version(f"2.{minor}.{patch}") for minor in range(100) for patch in (0, 5, 99))
 
@@ -65,9 +68,9 @@ class PreferPydanticJsonValue(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only exact recursive JSON domains in distributions proven to depend on Pydantic v2 are reported.",
+            "Only exact recursive JSON domains in distributions proven to depend on Pydantic v2, directly or through pydantic-settings v2, are reported. A direct Pydantic requirement takes precedence.",
             "Generic, imported, narrower, extended, mutually recursive, ambiguous, generated, and vendored aliases are excluded.",
-            "ERROR requires a declared Pydantic floor of at least 2.5 and private annotation-only uses in undecorated, non-escaping module functions. Public aliases, runtime schemas/metadata/introspection, dynamic namespaces and older supported Pydantic targets retain WARNING.",
+            "ERROR requires a declared Pydantic floor of at least 2.5 (or pydantic-settings 2.3) and private annotation-only uses in undecorated, non-escaping module functions. Public aliases, runtime schemas/metadata/introspection, dynamic namespaces and older supported Pydantic targets retain WARNING.",
         ),
         examples={
             "home-grown-json-value": RuleExample(
@@ -183,20 +186,11 @@ def _document_has_json_value_floor(source: str) -> bool:
         document: object = tomllib.loads(source)
     except tomllib.TOMLDecodeError:
         return False
-    requirements: list[Requirement] = []
-    for raw in _project_dependencies(document):
-        if not isinstance(raw, str):
-            continue
-        try:
-            requirement = Requirement(raw)
-        except InvalidRequirement:
-            continue
-        if requirement.name.casefold() != "pydantic":
-            continue
-        if requirement.marker is not None or requirement.url is not None:
-            return False
-        requirements.append(requirement)
-    return bool(requirements) and all(_json_value_floor(requirement) for requirement in requirements)
+    requirements = _pydantic_requirements(document)
+    return bool(requirements) and all(
+        requirement.marker is None and requirement.url is None and _json_value_floor(requirement)
+        for requirement in requirements
+    )
 
 
 def _json_value_floor(requirement: Requirement) -> bool:
@@ -207,7 +201,7 @@ def _json_value_floor(requirement: Requirement) -> bool:
             version = Version(specifier.version.removesuffix(".*"))
         except ValueError:
             continue
-        if version >= Version("2.5"):
+        if version >= _MINIMUM_WITH_JSON_VALUE[canonicalize_name(requirement.name)]:
             return True
     return False
 
@@ -304,11 +298,30 @@ def _document_depends_on_pydantic_v2(source: str) -> bool:
         document: object = tomllib.loads(source)
     except tomllib.TOMLDecodeError:
         return False
-    for raw in _project_dependencies(document):
-        requirement = _pydantic_requirement(raw)
-        if requirement is not None:
+    for requirement in _pydantic_requirements(document):
+        if requirement.marker is None:
             return _requirement_targets_pydantic_v2(requirement)
     return False
+
+
+def _pydantic_requirements(document: object) -> list[Requirement]:
+    direct: list[Requirement] = []
+    through_settings: list[Requirement] = []
+    for raw in _project_dependencies(document):
+        if not isinstance(raw, str):
+            continue
+        try:
+            requirement = Requirement(raw)
+        except InvalidRequirement:
+            continue
+        match canonicalize_name(requirement.name):
+            case "pydantic":
+                direct.append(requirement)
+            case "pydantic-settings":
+                through_settings.append(requirement)
+            case _:
+                pass
+    return direct or through_settings
 
 
 def _project_dependencies(
@@ -322,18 +335,6 @@ def _project_dependencies(
     if project is None:
         return []
     return project.get("dependencies", [])
-
-
-def _pydantic_requirement(raw: object) -> Requirement | None:
-    if not isinstance(raw, str):
-        return None
-    try:
-        requirement = Requirement(raw)
-    except InvalidRequirement:
-        return None
-    if requirement.name.casefold() != "pydantic" or requirement.marker is not None:
-        return None
-    return requirement
 
 
 def _requirement_targets_pydantic_v2(requirement: Requirement) -> bool:
