@@ -202,3 +202,35 @@ def read(handle: Cursor):
     [query] = store_queries(PythonFileContext(Path("app/reader.py"), source))
     assert query.node.lineno == 2
     assert query.sql == "SELECT id FROM item WHERE id=%s"
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "payload #> '{a}'",
+        "payload #>> '{a}'",
+        "payload #- '{a}'",
+        "record_value #= extension_fields",
+        "point_value ## segment_value",
+        "flags # 2",
+    ],
+)
+def test_postgres_hash_operators_leave_following_sql_visible(expression: str) -> None:
+    source = "SELECT EXPRESSION FROM item ORDER BY id LIMIT 1".replace("EXPRESSION", expression)
+    masked = strip_sql_noise(source, mask_hash_comments=False)
+    assert expression.split()[1] in masked
+    assert " FROM item ORDER BY id LIMIT 1" in masked
+    assert len(masked) == len(source)
+
+
+@pytest.mark.parametrize("comment", ["## LIMIT 1", "#>> '{a}' LIMIT 1", "#- WHERE id = 1", "#= ORDER BY id", "# 2"])
+@pytest.mark.parametrize("prefix", ["", "SELECT id "])
+def test_default_masking_keeps_mysql_hash_comments_including_operator_spellings(prefix: str, comment: str) -> None:
+    source = prefix + comment + "\r\nSELECT id FROM item"
+    assert strip_sql_noise(source) == prefix + " " * len(comment) + "\r\nSELECT id FROM item"
+
+
+def test_postgres_mode_preserves_operators_and_masks_quotes_and_comments() -> None:
+    source = "SELECT payload #>> '{a}' AS value -- ## LIMIT 1\r\nFROM item /* # 2 */"
+    masked = strip_sql_noise(source, mask_hash_comments=False, preserve_quoted_tokens=True)
+    assert masked == "SELECT payload #>> ?     AS value              \r\nFROM item          "

@@ -62,6 +62,7 @@ def strip_sql_noise(
     *,
     mask_dollar_quotes: bool = True,
     mask_double_quotes: bool = True,
+    mask_hash_comments: bool = True,
     preserve_quoted_tokens: bool = False,
 ) -> str:
     out = list(text)
@@ -70,7 +71,7 @@ def strip_sql_noise(
         if text[i] == '"' and not mask_double_quotes:
             i = _quoted_sql_end(text, i)
             continue
-        end = _sql_noise_end(text, i, mask_dollar_quotes=mask_dollar_quotes)
+        end = _sql_noise_end(text, i, mask_dollar_quotes=mask_dollar_quotes, mask_hash_comments=mask_hash_comments)
         if end is None:
             i += 1
             continue
@@ -110,11 +111,11 @@ def _quoted_sql_end(text: str, start: int) -> int:
     return i
 
 
-def _sql_noise_end(text: str, start: int, *, mask_dollar_quotes: bool) -> int | None:
+def _sql_noise_end(text: str, start: int, *, mask_dollar_quotes: bool, mask_hash_comments: bool) -> int | None:
     ch = text[start]
     if ch in {"'", '"'}:
         return _quoted_sql_end(text, start)
-    if text.startswith("--", start) or (ch == "#" and (start == 0 or text[start - 1].isspace())):
+    if text.startswith("--", start) or (mask_hash_comments and ch == "#" and (start == 0 or text[start - 1].isspace())):
         end = _SQL_LINE_END.search(text, start)
         return len(text) if end is None else end.start()
     if text.startswith("/*", start):

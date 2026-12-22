@@ -172,9 +172,11 @@ def _drains_query(body: list[ast.stmt], name: str) -> bool:
     if execute is None or not execute.args:
         return False
     query = execute.args[0]
-    if not isinstance(query, ast.Constant) or not isinstance(query.value, str):
-        return False
-    if ";" in strip_sql_noise(query.value).strip().removesuffix(";"):
+    if (
+        not isinstance(query, ast.Constant)
+        or not isinstance(query.value, str)
+        or ";" in strip_sql_noise(query.value, mask_hash_comments=False).strip().removesuffix(";")
+    ):
         return False
     match fetch_statement:
         case ast.Expr(value=ast.Await(value=fetch)):
