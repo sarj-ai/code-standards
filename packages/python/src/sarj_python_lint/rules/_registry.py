@@ -289,6 +289,7 @@ from sarj_python_lint.rules.failed_probe_zero_threshold import FailedProbeZeroTh
 from sarj_python_lint.rules.fastapi_route_declares_security import FastapiRouteDeclaresSecurity
 from sarj_python_lint.rules.inline_single_use_fixture import InlineSingleUseFixture
 from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
+from sarj_python_lint.rules.limit_requires_order_by import LimitRequiresOrderBy
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
 from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinMin
 from sarj_python_lint.rules.no_all_string_record import NoAllStringRecord
@@ -481,6 +482,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoRaisingAbcMethodWithoutAbstractmethod.id: NoRaisingAbcMethodWithoutAbstractmethod,
         PreferAsyncDependencyMethod.id: PreferAsyncDependencyMethod,
         NoQuadraticLookupInLoop.id: NoQuadraticLookupInLoop,
+        LimitRequiresOrderBy.id: LimitRequiresOrderBy,
         RequireBoundedFetchall.id: RequireBoundedFetchall,
         RequireFiniteTimedeltaInput.id: RequireFiniteTimedeltaInput,
         NoGuardedFlagPair.id: NoGuardedFlagPair,
