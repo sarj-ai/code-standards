@@ -33574,7 +33574,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-grouped-settings": {
-      "sourceSha256": "538912440a9e0ec39554d794549a0f97d5debcb0fb57614afbfd188fbbff68c1",
+      "sourceSha256": "1d9dc6b84008427ad39980720536b2e884d18242607d568c90f4e130b6db8262",
       "examples": [
         {
           "expectedCount": 1,
