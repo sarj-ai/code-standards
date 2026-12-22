@@ -36120,7 +36120,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-pydantic-json-value": {
-      "sourceSha256": "38f688d460b18848b0fb1bc48fa4d352079241af46cf61e9c4a5ed9e3960ad78",
+      "sourceSha256": "b68b15896de026c99fd6f4df936df2c1098e25ed4180ef4d6c0628e2a4436308",
       "examples": [
         {
           "expectedCount": 0,

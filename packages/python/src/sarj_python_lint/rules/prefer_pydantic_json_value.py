@@ -34,7 +34,10 @@ if TYPE_CHECKING:
 _JSON_SCALARS = frozenset({"None", "bool", "float", "int", "str"})
 _MAPPING_ARGUMENT_COUNT = 2
 _PYDANTIC_V2_MAJOR = 2
-_MINIMUM_WITH_JSON_VALUE: Final[Mapping[str, Version]] = {"pydantic": Version("2.5"), "pydantic-settings": Version("2.3")}
+_MINIMUM_WITH_JSON_VALUE: Final[Mapping[str, Version]] = {
+    "pydantic": Version("2.5"),
+    "pydantic-settings": Version("2.3"),
+}
 _TYPING_SOURCES = frozenset({"typing", "typing_extensions"})
 _V2_CANDIDATES = tuple(Version(f"2.{minor}.{patch}") for minor in range(100) for patch in (0, 5, 99))
 
