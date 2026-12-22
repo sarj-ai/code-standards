@@ -163,7 +163,7 @@ class PreferConstrainedStatus(Rule):
         limitations=(
             "Advisory only: SQL proves CHECK dependence or identifies three or more unguarded lifecycle-stage boolean columns, not that every flag belongs to one domain workflow. Independent feature, preference, and mode toggles never produce findings.",
             "Checks only authored PostgreSQL migration CREATE TABLE definitions. For CHECK-based analysis, checks two to six NOT NULL BOOLEAN columns in each connected CHECK group; nullable flags, unknown expressions, functions and generated columns exclude their group. Duplicate columns, empty delimited identifiers, dumps and generated migrations are excluded.",
-            "Truth tables conjoin every CHECK sharing a participating column, covering AND, OR, NOT, boolean equality/inequality and IS TRUE/FALSE. Constant false CHECKs and opaque column-free CHECKs exclude the table. Tautologies, contradictions and restrictions equivalent to independent fields are excluded.",
+            "Truth tables conjoin every CHECK sharing a participating column. Supported predicates include AND, OR, NOT, boolean equality/inequality, IS TRUE/FALSE and IS [NOT] DISTINCT FROM between known boolean operands. Constant false CHECKs and opaque column-free CHECKs exclude the table. Tautologies, contradictions and restrictions equivalent to independent fields are excluded.",
             "For unguarded tables, matches three or more distinct curated lifecycle-stage boolean columns (bare or prefixed with is_/was_/has_/been_/has_been_) that do not participate in any table CHECK constraint.",
             "Tables exceeding 32 CHECKs or 512 CHECK expression nodes abstain from truth-table analysis. Connected groups exceeding six referenced columns abstain. No automatic schema rewrite is offered; DML, later ALTER statements, defaults, serialized interfaces and transition ordering require review.",
         ),
@@ -492,7 +492,7 @@ def _boolean_value(node: exp.Expr | None, values: Mapping[str, bool]) -> bool | 
     if isinstance(node, exp.Not):
         value = _boolean_value(child(node, "this"), values)
         return None if value is None else not value
-    if isinstance(node, exp.And | exp.Or | exp.EQ | exp.NEQ | exp.Is):
+    if isinstance(node, exp.And | exp.Or | exp.EQ | exp.NEQ | exp.Is | exp.NullSafeEQ | exp.NullSafeNEQ):
         left = _boolean_value(child(node, "this"), values)
         right = _boolean_value(child(node, "expression"), values)
         if left is None or right is None:
@@ -501,5 +501,5 @@ def _boolean_value(node: exp.Expr | None, values: Mapping[str, bool]) -> bool | 
             return left and right
         if isinstance(node, exp.Or):
             return left or right
-        return left != right if isinstance(node, exp.NEQ) else left == right
+        return left != right if isinstance(node, exp.NEQ | exp.NullSafeNEQ) else left == right
     return None
