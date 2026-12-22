@@ -11,6 +11,7 @@ from sarj_python_lint.rules.prefer_nominal_index_key import PreferNominalIndexKe
 
 
 _RECORDS = """\
+from collections import OrderedDict, defaultdict, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import NewType
@@ -115,6 +116,42 @@ def test_documented_examples() -> None:
             "    return list(by_id.values())\n",
             id="bitor-comprehension",
         ),
+        pytest.param(
+            "def index(rows: list[Order]) -> OrderedDict[UUID, Order]:\n"
+            "    by_id: OrderedDict[UUID, Order] = OrderedDict()\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "    return by_id\n",
+            id="ordered-dict",
+        ),
+        pytest.param(
+            "def group(refusals: list[Refusal]) -> int:\n"
+            "    by_order: dict[UUID, list[Refusal]] = {}\n"
+            "    for refusal in refusals:\n"
+            "        by_order.setdefault(refusal.owner.order_id, []).append(refusal)\n"
+            "    return len(by_order)\n",
+            id="setdefault-group",
+        ),
+        pytest.param(
+            "def group(drafts: list[Draft]) -> int:\n"
+            "    by_code: defaultdict[str, set[Draft]] = defaultdict(set)\n"
+            "    for draft in drafts:\n"
+            "        by_code[draft.rule_code].add(draft)\n"
+            "    return len(by_code)\n",
+            id="defaultdict-group",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> 'dict[UUID, Order]':\n    return {order.id: order for order in rows}\n",
+            id="quoted-return",
+        ),
+        pytest.param(
+            "class Queue:\n"
+            "    def __init__(self, owners: list[Owner]) -> None:\n"
+            '        self.pending: "dict[UUID, deque[Owner]]" = {}\n'
+            "        for owner in owners:\n"
+            "            self.pending[owner.order_id].appendleft(owner)\n",
+            id="quoted-attribute-group",
+        ),
     ],
 )
 def test_reports_index_that_erases_the_stored_value_key(body: str) -> None:
@@ -176,6 +213,38 @@ def test_finding_is_an_error_at_the_annotation() -> None:
             "def index(rows: list[Order | Owner]) -> dict[UUID, Order | Owner]:\n"
             "    return {row.id: row for row in rows}\n",
             id="union-value",
+        ),
+        pytest.param(
+            "def group(owners: list[Owner]) -> int:\n"
+            "    by_order: defaultdict[OrderId, list[Owner]] = defaultdict(list)\n"
+            "    for owner in owners:\n"
+            "        by_order[owner.order_id].append(owner)\n"
+            "    return len(by_order)\n",
+            id="nominal-group-key",
+        ),
+        pytest.param(
+            "def group(rows: list[Order]) -> int:\n"
+            "    by_parent: defaultdict[UUID, list[Order]] = defaultdict(list)\n"
+            "    for order in rows:\n"
+            "        by_parent[order.parent_id].append(order)\n"
+            "    return len(by_parent)\n",
+            id="raw-group-key",
+        ),
+        pytest.param(
+            "def group(rows: list[Order], owners: list[Owner]) -> int:\n"
+            "    by_order: defaultdict[UUID, list[Order]] = defaultdict(list)\n"
+            "    for order, owner in zip(rows, owners, strict=True):\n"
+            "        by_order[owner.order_id].append(order)\n"
+            "    return len(by_order)\n",
+            id="group-key-from-another-record",
+        ),
+        pytest.param(
+            "def group(rows: list[Order]) -> int:\n"
+            "    by_id: defaultdict[UUID, list[Order | Owner]] = defaultdict(list)\n"
+            "    for order in rows:\n"
+            "        by_id[order.id].append(order)\n"
+            "    return len(by_id)\n",
+            id="union-group-element",
         ),
     ],
 )

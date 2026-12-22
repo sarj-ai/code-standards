@@ -37,8 +37,25 @@ _MAPPINGS: Final = frozenset(
         "typing.MutableMapping",
         "collections.abc.Mapping",
         "collections.abc.MutableMapping",
+        "collections.OrderedDict",
+        "collections.defaultdict",
+        "typing.DefaultDict",
+        "typing.OrderedDict",
     }
 )
+_GROUPS: Final = frozenset(
+    {
+        "typing.List",
+        "typing.MutableSequence",
+        "typing.MutableSet",
+        "typing.Set",
+        "collections.abc.MutableSequence",
+        "collections.abc.MutableSet",
+        "collections.deque",
+        "typing.Deque",
+    }
+)
+_GROUP_WRITES: Final = frozenset({"add", "append", "appendleft"})
 _MAPPING_WORDS: Final = ("dict", "Dict", "Mapping")
 _MAX_PATH: Final = 4
 _PATH = "app/jobs.py"
@@ -82,14 +99,15 @@ class PreferNominalIndexKey(ProjectRule):
         limitations=(
             (
                 "Checks annotated variables and attributes and function return annotations declared as `dict`, "
-                "`Dict`, `Mapping` or `MutableMapping` with a bare `str`, `int` or `uuid.UUID` key and a single "
-                "first-party class as the value."
+                "`Dict`, `defaultdict`, `OrderedDict`, `Mapping` or `MutableMapping` with a bare `str`, `int` or "
+                "`uuid.UUID` key and, as the value, one first-party class or a list, set or deque of it."
             ),
             (
                 "Reports only when an entry is stored under an attribute path of the stored value itself, through a "
                 "dictionary comprehension (`{job.id: job for job in jobs}`), a subscript assignment "
-                "(`index[job.id] = job`) or `setdefault(job.id, job)`, and that path resolves through first-party "
-                "class fields to a `NewType` over the same carrier. Optional, union and unresolved fields abstain."
+                "(`index[job.id] = job`), `setdefault(job.id, job)` or a write to its group "
+                "(`groups[job.owner_id].append(job)`), and that path resolves through first-party class fields to a "
+                "`NewType` over the same carrier. Optional, union and unresolved fields abstain."
             ),
             "Keys derived by a call, such as `str(job.id)`, and collections other than mappings are not checked.",
         ),
@@ -130,9 +148,15 @@ class PreferNominalIndexKey(ProjectRule):
             mapping = _mapping(annotation, bindings.origins, context)
             if mapping is None or context.suppressions.is_suppressed(declaration.anchor.lineno, self.code):
                 continue
-            carrier = _carrier_identity(mapping.key, bindings.origins)
-            for path in _stored_key_paths(declaration, bindings.origins, context):
-                brand = sources.field_brand(mapping.value, path)
+            carrier = _carrier_identity(mapping.key, bindings.origins, annotation)
+            element = _group_element(mapping.value, annotation, bindings.origins)
+            paths = (
+                _stored_key_paths(declaration, bindings.origins, context)
+                if element is None
+                else _grouped_key_paths(declaration)
+            )
+            for path in paths:
+                brand = sources.field_brand(mapping.value if element is None else element, path, annotation)
                 if brand is None or brand.carrier != carrier:
                     continue
                 nominal = brand.declaration.id
@@ -201,6 +225,18 @@ def _mapping(annotation: ast.expr, origins: AnnotationOrigins, context: PythonFi
             return None
 
 
+def _group_element(value: ast.expr, annotation: ast.expr, origins: AnnotationOrigins) -> ast.expr | None:
+    match value:
+        case ast.Subscript(value=head, slice=ast.Name() | ast.Attribute() | ast.Constant() as element) if (
+            origins.builtin(head, "list", annotation)
+            or origins.builtin(head, "set", annotation)
+            or origins.qualified(head, annotation) in _GROUPS
+        ):
+            return element
+        case _:
+            return None
+
+
 def _stored_key_paths(
     declaration: _Declaration, origins: AnnotationOrigins, context: PythonFileContext
 ) -> Iterator[tuple[str, ...]]:
@@ -239,6 +275,27 @@ def _target_write_paths(
                 mapping, target
             ):
                 yield from _mapping_expression_paths(value, origins)
+            case _:
+                pass
+
+
+def _grouped_key_paths(declaration: _Declaration) -> Iterator[tuple[str, ...]]:
+    if (target := declaration.target) is None:
+        return
+    for node in ast.walk(declaration.scope):
+        match node:
+            case ast.Call(func=ast.Attribute(value=group, attr=method), args=[ast.Name(id=stored)], keywords=[]) if (
+                method in _GROUP_WRITES
+            ):
+                pass
+            case _:
+                continue
+        match group:
+            case (
+                ast.Subscript(value=mapping, slice=key)
+                | ast.Call(func=ast.Attribute(value=mapping, attr="setdefault"), args=[key, _], keywords=[])
+            ) if _is_target(mapping, target):
+                yield from _own_path(key, stored)
             case _:
                 pass
 
