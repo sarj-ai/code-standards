@@ -213,6 +213,8 @@ def test_skips_sequences_whose_slices_keep_their_type(source: str) -> None:
         "def run(names, size):\n    files: list[str] = load(names)\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
         "def run(names, size):\n    files = sorted(names)\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
         "def run(raw: bytes):\n    fields = raw.decode().split('\\0')\n    for offset in range(0, len(fields), 3):\n        status, source, target = fields[offset : offset + 3]\n",
+        "def run(text: str, size: int):\n    parts = text.splitlines(keepends=True)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
+        "def run(text: str, size: int):\n    parts = re.split(',', text)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
         "def run(text: str, size: int):\n    parts = text.split()\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
         "def run(text: str, size: int):\n    parts = text.rsplit(sep=',', maxsplit=9)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
         "def run(text: str, size: int):\n    lines = text.splitlines()\n    for offset in range(0, len(lines), size):\n        consume(lines[offset : offset + size])\n",
@@ -226,6 +228,8 @@ def test_skips_sequences_whose_slices_keep_their_type(source: str) -> None:
         "annotated-local",
         "sorted",
         "split",
+        "splitlines-keepends",
+        "regex-split",
         "split-whitespace",
         "rsplit-keyword",
         "splitlines",
@@ -249,6 +253,9 @@ def test_reports_sequences_proven_to_be_lists(source: str) -> None:
         "def run(source, count, size):\n    parts = jax.random.split(source, count)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
         "def run(source, count, size):\n    parts = np.char.split(source)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
         "def run(source, count, size):\n    parts = source.split(count)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
+        "def run(source, size):\n    parts = np.char.split(source, sep=',')\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
+        "def run(source, size):\n    parts = np.char.splitlines(source)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
+        "def run(source, size):\n    parts = source.split(',', expand=True)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
     ],
     ids=[
         "other-call",
@@ -261,6 +268,9 @@ def test_reports_sequences_proven_to_be_lists(source: str) -> None:
         "random-key-split",
         "character-array-split",
         "tensor-split",
+        "character-array-split-keyword",
+        "character-array-splitlines",
+        "expanded-column-split",
     ],
 )
 def test_skips_sequences_without_list_evidence(source: str) -> None:

@@ -33832,7 +33832,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-itertools-batched": {
-      "sourceSha256": "32c05c8cde56b796a1804a101da4bc9504eba8bac7e88756f5e4df0a879295e5",
+      "sourceSha256": "d8eebb4e6965751921182df62e365d2d617ceea968889fe24deebdece7629cf5",
       "examples": [
         {
           "expectedCount": 0,
