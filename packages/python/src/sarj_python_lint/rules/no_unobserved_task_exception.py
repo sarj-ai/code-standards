@@ -58,6 +58,16 @@ _UNSTORED_MESSAGE = (
     "this unstored asyncio task or executor future is discarded immediately, so CPython may garbage-collect "
     "it mid-flight and silently drop its exception; store a strong reference owned by the lifecycle or await it"
 )
+_EXECUTOR_MESSAGE = (
+    "nothing observes this stored executor future's outcome, so its failure surfaces only as "
+    '"Future exception was never retrieved" at garbage collection, or never once the future is cancelled; '
+    "await or gather it where its owner stops, or add a done callback that logs future.exception()"
+)
+_THREADSAFE_MESSAGE = (
+    "nothing reads this run_coroutine_threadsafe future, so asyncio drops the coroutine's exception without "
+    "logging it; call result() from the submitting thread, await asyncio.wrap_future(future), "
+    "or add a done callback that logs future.exception()"
+)
 _BAD = """import asyncio
 
 
@@ -76,6 +86,12 @@ _GOOD = _BAD.replace(
     "    async def stop(self) -> None:\n        self._upload.cancel()\n"
     "        await asyncio.gather(self._upload, return_exceptions=True)\n",
 )
+
+
+class _Source(Enum):
+    TASK = _MESSAGE
+    EXECUTOR = _EXECUTOR_MESSAGE
+    THREADSAFE = _THREADSAFE_MESSAGE
 
 
 class _Kind(Enum):
@@ -104,7 +120,8 @@ class NoUnobservedTaskException(Rule):
             "An unstored task or executor future is only weakly referenced by the event loop, so CPython can "
             "garbage-collect it mid-flight, and a failed task that nothing awaits, gathers or inspects reports "
             'its exception only as "Task exception was never retrieved" at garbage collection—late, without the '
-            "logging context of the code that started it."
+            "logging context of the code that started it. A discarded run_coroutine_threadsafe future is worse: "
+            "asyncio copies the exception onto it and reports nothing."
         ),
         remediation=(
             "Give every task or executor future one owner that retains a strong reference and observes its "
@@ -116,10 +133,10 @@ class NoUnobservedTaskException(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Recognizes import-proven asyncio.create_task, asyncio.ensure_future of a call, and create_task or bare run_in_executor on a loop from asyncio.get_running_loop, get_event_loop or new_event_loop. TaskGroup tasks and custom factories are not reported. Ruff RUF006 still owns never-read local bindings.",
+            "Recognizes import-proven asyncio.create_task, asyncio.ensure_future of a call, and create_task or run_in_executor on a loop from asyncio.get_running_loop, get_event_loop or new_event_loop, and asyncio.run_coroutine_threadsafe. TaskGroup tasks and custom factories are not reported. Never-read local bindings are left to Ruff RUF006 and F841, so an executor or threadsafe future assigned to _ is not reported.",
             "Follows a task through local and closure names, private module names, private attributes of its own class, and set, list or dict containers those names build. Public attributes, parameters, other objects' attributes, global or nonlocal rebinding and reflective attribute access abstain because another component may own the task. Subclasses in other files are not inspected.",
             "Await, result(), exception(), return, yield, asyncio.gather/wait/wait_for/shield, asserting task.cancelled() and every unrecognized consumer count as observation. The exception is a statement that only awaits an import-proven asyncio.wait of one positional container without keywords: it retrieves no failure, so the task's other uses decide. A done callback observes unless it resolves in the file to a container discard/remove or to a function whose task parameter is only cancelled, inspected for state or discarded.",
-            "A coroutine resolved in the file whose whole body is one try statement with a non-re-raising except Exception or BaseException handler observes its own failures. Lifespan tasks reported by cancel-owned-task-without-join are left to that rule.",
+            "A coroutine resolved in the file whose body is one try statement, after at most assignments of constants or empty lists and dicts, with a non-re-raising except Exception or BaseException handler observes its own failures; so does a stored executor function of that shape, passed directly or through functools.partial. Executor functions and run_coroutine_threadsafe coroutines may also have a finally block that does not raise. Lifespan tasks reported by cancel-owned-task-without-join are left to that rule.",
             "Observation is not flow-sensitive: an observation of any binding of the same name, attribute or container counts for every task stored there.",
         ),
         examples={
@@ -151,6 +168,7 @@ class NoUnobservedTaskException(Rule):
             "create_task" not in context.symbol_source
             and "ensure_future" not in context.symbol_source
             and "run_in_executor" not in context.symbol_source
+            and "run_coroutine_threadsafe" not in context.symbol_source
         ):
             return []
         analysis = _TaskObservation(context)
@@ -190,17 +208,25 @@ class _TaskObservation:
         self._reflected = reflected_attributes(context)
 
     def diagnostic_message(self, call: ast.Call) -> str | None:
-        if isinstance(self._parents.get(call), ast.Expr):
-            if self._creates_task(call) or self._runs_in_executor(call):
-                return _UNSTORED_MESSAGE
+        if (source := self._source(call)) is None:
             return None
-        return _MESSAGE if self.unobserved(call) else None
+        discarded = isinstance(self._parents.get(call), ast.Expr)
+        if discarded and source is not _Source.THREADSAFE:
+            return _UNSTORED_MESSAGE
+        if self._self_observing(call, source):
+            return None
+        return source.value if discarded or self._unobserved(call) else None
 
-    def unobserved(self, call: ast.Call) -> bool:
-        if not self._creates_task(call) or isinstance(self._parents.get(call), ast.Expr):
-            return False
-        if self._self_observing(call.args[0], call):
-            return False
+    def _source(self, call: ast.Call) -> _Source | None:
+        if self._creates_task(call):
+            return _Source.TASK
+        if self._runs_in_executor(call):
+            return _Source.EXECUTOR
+        if call.args and self._proof.imported(call.func, "asyncio.run_coroutine_threadsafe"):
+            return _Source.THREADSAFE
+        return None
+
+    def _unobserved(self, call: ast.Call) -> bool:
         match self._parents.get(call):
             case ast.Assign(targets=[target]) | ast.AnnAssign(target=target) if target in self._lifespan_children:
                 return False
@@ -254,22 +280,44 @@ class _TaskObservation:
             case _:
                 return False
 
-    def _self_observing(self, coroutine: ast.expr, at: ast.AST) -> bool:
-        match coroutine:
-            case ast.Call(func=ast.Name(id=name)):
-                function = self._proof.provenance.binding(name, at)
-            case ast.Call(func=ast.Attribute(value=ast.Name() as receiver, attr=attribute)):
-                owner = self._proof.method_class(receiver)
-                function = _class_method(owner, attribute) if owner is not None else None
-            case _:
-                return False
-        if not isinstance(function, ast.AsyncFunctionDef) or function.decorator_list:
+    def _self_observing(self, call: ast.Call, source: _Source) -> bool:
+        if source is _Source.EXECUTOR:
+            worker = self._executor_worker(call)
+            expected = ast.FunctionDef
+        else:
+            coroutine = call.args[0]
+            worker = coroutine.func if isinstance(coroutine, ast.Call) else None
+            expected = ast.AsyncFunctionDef
+        function = None if worker is None else self._resolved_function(worker, call)
+        if not isinstance(function, expected) or function.decorator_list:
             return False
         match _without_docstring(function.body):
-            case [ast.Try(orelse=[], finalbody=[], handlers=handlers)]:
+            case [*setup, ast.Try(orelse=[], finalbody=cleanup, handlers=handlers)] if all(
+                map(_binds_literal, setup)
+            ) and (not cleanup or (source is not _Source.TASK and not _raises(cleanup))):
                 return any(self._absorbs_failures(handler) for handler in handlers)
             case _:
                 return False
+
+    def _executor_worker(self, call: ast.Call) -> ast.expr | None:
+        worker = next((keyword.value for keyword in call.keywords if keyword.arg == "func"), None)
+        if worker is None and len(call.args) > 1:
+            worker = call.args[1]
+        match worker:
+            case ast.Call(func=function, args=[bound, *_]) if self._proof.imported(function, "functools.partial"):
+                return bound
+            case _:
+                return worker
+
+    def _resolved_function(self, worker: ast.expr, at: ast.AST) -> ast.AST | None:
+        match worker:
+            case ast.Name(id=name):
+                return self._proof.provenance.binding(name, at)
+            case ast.Attribute(value=ast.Name() as receiver, attr=attribute):
+                owner = self._proof.method_class(receiver)
+                return _class_method(owner, attribute) if owner is not None else None
+            case _:
+                return None
 
     def _absorbs_failures(self, handler: ast.ExceptHandler) -> bool:
         caught = handler.type
@@ -278,7 +326,7 @@ class _TaskObservation:
             and caught.id in {"Exception", "BaseException"}
             and self._builtin(caught.id, handler)
         )
-        return broad and not any(isinstance(node, ast.Raise) for node in ast.walk(handler))
+        return broad and not _raises(handler.body)
 
     def _event_loop(self, expression: ast.expr, at: ast.AST) -> bool:
         if isinstance(expression, ast.Name):
@@ -546,6 +594,20 @@ def _collection_element(node: ast.expr, collection: ast.expr) -> bool:
             return element is node
         case ast.DictComp(value=value):
             return value is node
+        case _:
+            return False
+
+
+def _raises(statements: Sequence[ast.stmt]) -> bool:
+    return any(isinstance(node, ast.Raise) for statement in statements for node in ast.walk(statement))
+
+
+def _binds_literal(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.Assign(targets=[ast.Name()], value=value) | ast.AnnAssign(target=ast.Name(), value=value) if (
+            value is not None
+        ):
+            return isinstance(value, ast.Constant) or ast.unparse(value) in {"[]", "{}"}
         case _:
             return False
 
