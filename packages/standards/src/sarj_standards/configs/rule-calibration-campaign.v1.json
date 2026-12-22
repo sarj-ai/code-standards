@@ -6385,15 +6385,6 @@
       "status": "promoted"
     },
     {
-      "task": "rule-audit/typescript/no-motion-reduced-motion-only",
-      "family": "typescript",
-      "ruleId": "no-motion-reduced-motion-only",
-      "state": "pending",
-      "evidence": "Flags files that import only useReducedMotion as a runtime value from motion/react, motion, or framer-motion, pulling the animation runtime into route bundles solely to read prefers-reduced-motion. Calibrated against sarj-ai/platform apps/web/src: 2/2 true positives (dashboard/period-selector.tsx, (playground)/voice-transcript.tsx) and 0 false positives across modules that also import motion/AnimatePresence or use type-only imports.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion.",
-      "status": "promoted"
-    },
-    {
       "task": "rule-audit/typescript/prefer-cn-class-composition",
       "family": "typescript",
       "ruleId": "prefer-cn-class-composition",

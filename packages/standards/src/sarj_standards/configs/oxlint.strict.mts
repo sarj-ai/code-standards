@@ -1042,7 +1042,6 @@ const RULES = {
   "@sarj/no-layout-copy-in-loading": "error",
   "@sarj/no-logical-or-fallback": "warn",
   "@sarj/no-long-comment": "error",
-  "@sarj/no-motion-reduced-motion-only": "error",
   "@sarj/no-nested-next-dynamic": "error",
   "@sarj/no-mutating-container-transform": "error",
   "@sarj/no-mutating-input-with-result": "warn",

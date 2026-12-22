@@ -37,6 +37,11 @@ export const RETIRED_RULES: Readonly<Record<string, RetiredRule>> = {
     reason:
       "Delete the entry and use a framework plugin only if its broader conditional-test policy is intentional; syntax cannot distinguish weak expectations from valid filtering, discriminant invariants, or implication checks.",
   },
+  "no-motion-reduced-motion-only": {
+    removedIn: "19.198.0",
+    reason:
+      "Delete the config entry and suppressions; bundlers tree-shake a lone `useReducedMotion` import, so it does not pull in the animation runtime.",
+  },
   "no-sequential-await": {
     removedIn: "3.0.0",
     reason: "Delete the entry; core `no-await-in-loop` covers it.",

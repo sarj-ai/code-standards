@@ -1021,9 +1021,6 @@
     "@sarj/no-static-file-parser-import": {
       "level": "error"
     },
-    "@sarj/no-motion-reduced-motion-only": {
-      "level": "error"
-    },
     "@sarj/no-nested-next-dynamic": {
       "level": "error"
     },
