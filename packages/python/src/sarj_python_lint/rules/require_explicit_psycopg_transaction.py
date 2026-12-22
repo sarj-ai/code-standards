@@ -54,6 +54,7 @@ class RequireExplicitPsycopgTransaction(Rule):
             "A locking SELECT followed by a write on the same connection outside transaction() is reported; a single statement containing a mutation is treated as atomic. Multiple writes on a reachable local path are a warning because independent writes can be intentional.",
             "Advisory locking reads are limited to a bare SELECT with one direct blocking transaction-lock call as its projection. Unqualified calls are assumed to resolve to PostgreSQL built-ins. Try-lock results and argument values are not analyzed.",
             "A later commit() on the same connection is taken as proof of an implicit non-autocommit transaction and exempts the preceding statements; a write after a commit that followed an earlier write or lock is reported. Autocommit configured elsewhere cannot be seen, so a needless commit() on an autocommit connection is missed.",
+            "A context manager counts as this connection's transaction when the connection is passed to a function or class whose name ends in transaction, such as PipelineTransaction(conn).opened(). The helper's body is not checked.",
             "Loops, match statements, comprehensions, and nested closures are not analyzed as execution paths. A try statement is followed through its body, else and finally blocks; each exception handler starts from the state before the try merged with the state at each raise statement in the body, so a lock or write inside the body is paired with a handler statement only through an explicit raise. Manual BEGIN statements are not inferred. Tests, support fixtures, and generated files are excluded.",
             "The rule cannot prove isolation level, database constraints, or application-level atomicity; fault-injection integration tests remain necessary.",
         ),
@@ -299,6 +300,11 @@ class _Analysis:
                 binding = state.bindings.get(_key(call.func.value))
                 if binding and call.func.attr == "transaction" and binding.kind == "connection":
                     state.transactions.add(binding.connection)
+            state.transactions.update(
+                binding.connection
+                for argument in _transaction_helper_arguments(call)
+                if (binding := state.bindings.get(_key(argument))) and binding.kind == "connection"
+            )
             if item.optional_vars:
                 self.bind(item.optional_vars, call, state)
         result = self.block(statement.body, state)
@@ -421,6 +427,16 @@ class _Analysis:
             case _:
                 pass
         return sql_string_value(node)
+
+
+def _transaction_helper_arguments(node: ast.expr) -> Iterator[ast.expr]:
+    while isinstance(node, ast.Call | ast.Attribute):
+        match node:
+            case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)) if name.lower().endswith("transaction"):
+                yield from (*node.args, *(keyword.value for keyword in node.keywords))
+            case _:
+                pass
+        node = node.func if isinstance(node, ast.Call) else node.value
 
 
 def _merge(*states: _State | None) -> _State | None:
