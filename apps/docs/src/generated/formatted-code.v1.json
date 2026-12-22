@@ -1993,7 +1993,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-replace-on-file": {
-      "sourceSha256": "1c9871d86c69451dc99cd1e4ff23c859af7653b1541ace043085455d93d62b2d",
+      "sourceSha256": "667f2a4fd19bd2d7f4f57265b2345bfd3bcd76b7ff83838b5f34276d92768efb",
       "examples": [
         {
           "expectedCount": 1,

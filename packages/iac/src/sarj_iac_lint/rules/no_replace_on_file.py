@@ -22,7 +22,8 @@ if TYPE_CHECKING:
 
 
 _CALL_LENGTH = 2
-_WHITESPACE_SEARCH = re.compile(r"\s*|/(?:\\[rnst]|[\s?+*^$|()\[\]])+/")
+_REGEX_SYNTAX = re.compile(r"\\[A-Za-z]|\[:\w+:\]|\(\?\w+\)|\{\d+(?:,\d*)?\}")
+_WORD = re.compile(r"\w")
 
 
 @final
@@ -50,7 +51,11 @@ class NoReplaceOnFile(Rule):
             "Only replace() directly around file(), or around other replace() calls on it, in native .tf files.",
             "A chain of nested replace() calls on one file is reported once.",
             "A file read into a local and replaced elsewhere is not followed.",
-            "Removing or normalizing whitespace and line endings is allowed.",
+            (
+                "A search text without a letter or digit is allowed: normalizing whitespace, escaping quotes and "
+                "stripping comments apply to whatever the file contains."
+            ),
+            "Calls inside a string interpolation or a heredoc are not read.",
         ),
         examples={
             "patched-config-file": RuleExample(
@@ -112,7 +117,7 @@ def _content_replacement(tokens: Sequence[Token], index: int) -> Token | None:
         if search + 1 >= len(tokens) or tokens[search].text != ",":
             return None
         start -= _CALL_LENGTH
-        if not _only_whitespace(tokens[search + 1].text):
+        if _names_content(tokens[search + 1].text):
             return tokens[start]
     return None
 
@@ -130,6 +135,10 @@ def _call_end(tokens: Sequence[Token], index: int) -> int:
     return len(tokens)
 
 
-def _only_whitespace(search: str) -> bool:
+def _names_content(search: str) -> bool:
     text = literal_string(search)
-    return text is not None and _WHITESPACE_SEARCH.fullmatch(text) is not None
+    if text is None:
+        return True
+    if text.startswith("/") and text.endswith("/"):
+        text = _REGEX_SYNTAX.sub("", text)
+    return _WORD.search(text) is not None
