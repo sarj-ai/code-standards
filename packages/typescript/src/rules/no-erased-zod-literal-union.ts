@@ -37,6 +37,7 @@ import {
 const NAME = "no-erased-zod-literal-union";
 const MAX_DEPTH = 4;
 const MAX_PROPERTIES = 128;
+const MAX_VARIANTS = 32;
 
 interface Erasure {
   readonly candidate: ZodParseCandidate;
@@ -65,6 +66,12 @@ interface ObjectPair {
   readonly item: FrontierItem;
   readonly origin: Type;
   readonly target: Type;
+}
+
+interface VariantPair {
+  readonly item: FrontierItem;
+  readonly origins: readonly Type[];
+  readonly targets: readonly Type[];
 }
 
 function resolve(native: NativeTypes, candidates: readonly ZodParseCandidate[]): Erasure[] {
@@ -154,28 +161,80 @@ function collectObjectPairs(
 ): ObjectPair[] {
   const flags = native.sync.TypeFlags;
   const objectPairs: ObjectPair[] = [];
+  const variantPairs: VariantPair[] = [];
   for (const item of frontier) {
     if (item.from.id === item.to.id) continue;
-    const target = presentType(native, cache, item.to);
+    const targets = presentMembers(native, cache, item.to);
+    const [target] = targets;
     if (target === undefined) continue;
-    if (target.flags === flags.String) {
-      const domain = closedDomain(native, cache, item.from);
-      if (domain !== null && item.path !== "") {
-        uncachedByPair.get(item.pairKey)?.push({
-          order: item.order,
-          path: item.path,
-          domain: domain.map((value) => JSON.stringify(value)).join(" | "),
-        });
-      }
+    if (targets.length === 1 && target.flags === flags.String) {
+      recordErasure(native, cache, item, uncachedByPair);
       continue;
     }
     if (depth === MAX_DEPTH) continue;
-    const origin = presentType(native, cache, item.from);
-    if (origin !== undefined && origin.id !== target.id && (origin.flags & flags.Object) !== 0 && (target.flags & flags.Object) !== 0) {
-      objectPairs.push({ item, origin, target });
-    }
+    const origins = presentMembers(native, cache, item.from);
+    const [origin] = origins;
+    if (origin === undefined || !areObjectVariants(native, origins) || !areObjectVariants(native, targets)) continue;
+    if (origins.length > 1 || targets.length > 1) variantPairs.push({ item, origins, targets });
+    else if (origin.id !== target.id) objectPairs.push({ item, origin, target });
   }
-  return objectPairs;
+  return variantPairs.length === 0 ? objectPairs : [...objectPairs, ...matchVariants(native, cache, variantPairs)];
+}
+
+function areObjectVariants(native: NativeTypes, members: readonly Type[]): boolean {
+  return members.length <= MAX_VARIANTS && members.every((member) => (member.flags & native.sync.TypeFlags.Object) !== 0);
+}
+
+function recordErasure(
+  native: NativeTypes,
+  cache: ZodTypeCache,
+  item: FrontierItem,
+  uncachedByPair: Map<string, RelativeErasure[]>,
+): void {
+  const domain = closedDomain(native, cache, item.from);
+  if (domain === null || item.path === "") return;
+  uncachedByPair.get(item.pairKey)?.push({
+    order: item.order,
+    path: item.path,
+    domain: domain.map((value) => JSON.stringify(value)).join(" | "),
+  });
+}
+
+/** Pairs each decoded union variant with the only source variant its string literal tags allow. */
+function matchVariants(native: NativeTypes, cache: ZodTypeCache, pairs: readonly VariantPair[]): ObjectPair[] {
+  ensureProperties(native, cache, pairs.flatMap(({ origins, targets }) => [...origins, ...targets]));
+  const shared = pairs.map((pair) => {
+    const maps = [...pair.origins, ...pair.targets].map((type) => cachedPropertyMap(cache, type));
+    return { ...pair, maps, names: [...(maps[0]?.keys() ?? [])].filter((name) => maps.every((map) => map.has(name))) };
+  });
+  const symbols = shared.flatMap(({ item, maps, names }) =>
+    names.flatMap((name) => maps.flatMap((map) => {
+      const symbol = map.get(name);
+      return symbol === undefined ? [] : [{ symbol, location: item.location }];
+    })),
+  );
+  ensureSymbolTypes(native, cache, symbols);
+  ensureUnions(native, cache, symbols.map(({ symbol }) => cache.symbolTypes.get(symbol.id)));
+
+  const tag = (type: Type, name: string): ReadonlySet<unknown> | null => {
+    const symbol = cachedPropertyMap(cache, type).get(name);
+    const property = symbol === undefined ? undefined : cache.symbolTypes.get(symbol.id);
+    const members = property === undefined ? [] : cachedUnionMembers(cache, property);
+    return members.length > 0 && members.every((member) => member.isStringLiteralType())
+      ? new Set(members.map((member) => member.value))
+      : null;
+  };
+  return shared.flatMap(({ item, origins, targets, names }) =>
+    targets.flatMap((target) => {
+      const matches = origins.filter((origin) => names.every((name) => {
+        const left = tag(origin, name);
+        const right = tag(target, name);
+        return left === null || right === null || !left.isDisjointFrom(right);
+      }));
+      const [origin] = matches;
+      return matches.length === 1 && origin !== undefined && origin.id !== target.id ? [{ item, origin, target }] : [];
+    }),
+  );
 }
 
 function presentType(native: NativeTypes, cache: ZodTypeCache, type: Type): Type | undefined {
