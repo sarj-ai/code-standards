@@ -39,8 +39,7 @@ _QUERY_SHAPE = re.compile(r"\bSELECT\b[\s\S]*?\bFROM\b", re.IGNORECASE)
 _MIGRATION_PARTS = frozenset({"migration", "migrations"})
 _QUOTED_IDENTIFIER = re.compile(r"`[^`\n]*`|\[[^\]\n]*\]")
 _MYSQL_COMMENT = re.compile(r"(?m)#[^\n]*$")
-_PAGE_NUMBER = re.compile(r"(?:.*_)?page(?:_(?:number|num|no|index))?", re.IGNORECASE)
-_ROW_ACCUMULATORS = frozenset({"append", "extend", "add", "update"})
+_PAGE_NUMBER = re.compile(r"(?:(?:requested|target|current)_)?page|(?:.*_)?page_(?:number|num|no|index)", re.IGNORECASE)
 
 
 @final
@@ -65,7 +64,8 @@ class NoOffsetPagination(Rule):
             "Only dynamic OFFSET values in credible SELECT queries are reported; fixed ordinal offsets are excluded.",
             "Parenthesized arithmetic and common numeric wrappers such as GREATEST, LEAST, and COALESCE preserve the dynamic driver marker. Arbitrary SQL functions and procedural values remain opaque.",
             "Generated files, migrations, docstrings, comments, quoted identifiers, and BigQuery `WITH OFFSET AS` array indexing are excluded.",
-            "Page walking is reported only for `for _ in range(page)` loops that execute a query and keep only the last page; loops that use the page number or collect or yield every page are excluded.",
+            "Page walking is reported only for `for _ in range(page)` loops that assign `fetchall()` to a name and use it only to test for rows or index a row; loops that use the page number or pass, collect or yield the rows are excluded.",
+            "Page walks written with `while`, a computed page count or a query helper are not reported.",
             "ORM pagination APIs are outside this embedded-SQL rule.",
         ),
         examples={
@@ -220,14 +220,35 @@ def _replays_earlier_pages(loop: ast.For | ast.AsyncFor) -> bool:
     ):
         return False
     nodes = [node for statement in loop.body for node in walk(statement)]
-    if any(
-        isinstance(node, ast.Yield | ast.YieldFrom | ast.AugAssign)
-        or (isinstance(node, ast.Name) and node.id == loop.target.id)
-        for node in nodes
-    ):
+    if any(isinstance(node, ast.Name) and node.id == loop.target.id for node in nodes):
         return False
-    methods = {node.func.attr for node in nodes if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)}
-    return "execute" in methods and methods.isdisjoint(_ROW_ACCUMULATORS)
+    fetched = {name for node in nodes if (name := _fetched_rows_name(node)) is not None}
+    discarding_uses = {id(value) for node in nodes if (value := _tested_or_indexed(node)) is not None}
+    return bool(fetched) and all(
+        id(node) in discarding_uses
+        for node in nodes
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in fetched
+    )
+
+
+def _fetched_rows_name(node: ast.AST) -> str | None:
+    match node:
+        case ast.Assign(
+            targets=[ast.Name(id=name)], value=ast.Await(value=ast.Call(func=ast.Attribute(attr="fetchall")))
+        ):
+            return name
+        case _:
+            return None
+
+
+def _tested_or_indexed(node: ast.AST) -> ast.expr | None:
+    match node:
+        case ast.Subscript(value=value, slice=ast.Constant() | ast.UnaryOp(operand=ast.Constant())):
+            return value
+        case ast.If(test=value) | ast.UnaryOp(op=ast.Not(), operand=value):
+            return value
+        case _:
+            return None
 
 
 def _names_page_number(node: ast.expr) -> bool:

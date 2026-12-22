@@ -185,7 +185,7 @@ _READ_PAGE = ("await cursor.execute(QUERY, params)", "rows = await cursor.fetcha
     ],
 )
 def test_flags_a_loop_that_replays_earlier_pages(header: str) -> None:
-    [diagnostic] = _check(_page_loop(header, *_READ_PAGE, "if not rows: break"))
+    [diagnostic] = _check(_page_loop(header, *_READ_PAGE, "if not rows: break", "params.append(rows[-1].id)"))
     assert (diagnostic.line, diagnostic.severity) == (2, Severity.ERROR)
 
 
@@ -198,9 +198,31 @@ def test_flags_a_loop_that_replays_earlier_pages(header: str) -> None:
         _page_loop("for number in range(page):", "await cursor.execute(QUERY, (number,))"),
         _page_loop("for _ in range(attempts):", *_READ_PAGE),
         _page_loop("for _ in range(page_size):", *_READ_PAGE),
+        _page_loop("for _ in range(per_page):", *_READ_PAGE),
+        _page_loop("for _ in range(max_page):", *_READ_PAGE),
+        _page_loop("for _ in range(page):", *_READ_PAGE, "everything = everything + rows"),
+        _page_loop("for _ in range(page):", *_READ_PAGE, "everything = [*everything, *rows]"),
+        _page_loop("for _ in range(page):", *_READ_PAGE, "await sink(rows)"),
+        _page_loop("for _ in range(page):", *_READ_PAGE, "pages[last] = rows"),
+        _page_loop("for _ in range(page):", "await cursor.execute(DELETE_BATCH)"),
         _page_loop("for _ in range(page):", "rows = build(rows)"),
     ],
-    ids=["extend", "augmented", "yield", "uses-number", "retry", "page-size", "no-query"],
+    ids=[
+        "extend",
+        "augmented",
+        "yield",
+        "uses-number",
+        "retry",
+        "page-size",
+        "per-page",
+        "max-page",
+        "concatenated",
+        "unpacked",
+        "passed-on",
+        "stored",
+        "no-rows",
+        "no-query",
+    ],
 )
 def test_allows_loops_that_do_not_replay_pages(source: str) -> None:
     assert _check(source) == []
