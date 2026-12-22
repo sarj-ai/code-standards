@@ -112,9 +112,9 @@ def test_allows_secret_manager_deletion_protection_true(resource_type: str):
     assert _check(src) == []
 
 
-def test_kms_key_message_names_the_encrypted_data():
+def test_kms_key_message_names_the_protected_data():
     [diagnostic] = _check('resource "google_kms_crypto_key" "main" {\n  name = "main"\n}\n')
-    assert "may encrypt durable data" in diagnostic.message
+    assert "may protect durable data" in diagnostic.message
     assert "deletion_protection" not in diagnostic.message
 
 

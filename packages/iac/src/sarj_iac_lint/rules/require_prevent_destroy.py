@@ -201,7 +201,7 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
             if detail is None:
                 continue
             rtype, rname = block.labels[0], block.labels[-1]
-            stake = "may encrypt durable data" if rtype == _KMS_CRYPTO_KEY else "may contain durable data"
+            stake = "may protect durable data" if rtype == _KMS_CRYPTO_KEY else "may contain durable data"
             diags.append(
                 Diagnostic(
                     path=path,
