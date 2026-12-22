@@ -68,6 +68,8 @@ def test_reports_literals(source: str) -> None:
             'locals {\n  allowed = [for e in var.emails : e if endswith(e, "@${var.p}.iam.gserviceaccount.com")]\n}\n',
             id="project-suffix-names-no-account",
         ),
+        pytest.param('locals {\n  allowed = "a@%%s.iam.gserviceaccount.com"\n}\n', id="escaped-format-verb"),
+        pytest.param('locals {\n  allowed = "a@$${p}.iam.gserviceaccount.com"\n}\n', id="escaped-interpolation"),
         pytest.param(
             'module "m" {\n  allowed_emails = [for grant in google_project_iam_member.caller : '
             'trimprefix(grant.member, "serviceAccount:")]\n}\n',
@@ -114,6 +116,33 @@ def test_ignores_non_terraform_and_invalid_sources() -> None:
         pytest.param(
             'locals {\n  allowed = ["${each.key}@${ var.p }.iam.gserviceaccount.com"]\n}\n',
             id="spaced-interpolation",
+        ),
+        pytest.param(
+            'locals {\n  allowed = ["a@${merge(var.a, {})[var.k]}.iam.gserviceaccount.com"]\n}\n',
+            id="braces-in-interpolation",
+        ),
+        pytest.param(
+            'locals {\n  allowed = [for n in var.n : join("", [n, "@${var.p}.iam.gserviceaccount.com"])]\n}\n',
+            id="joined-suffix",
+        ),
+        pytest.param(
+            'locals {\n  url            = "https://api.example.com/docs"\n'
+            '  token_audience = "https://api.example.com"\n}\n',
+            id="unrelated-local-url",
+        ),
+        pytest.param(
+            'variable "audience" {\n  description = "https://api.example.com"\n  default     = "https://api.example.com"\n}\n',
+            id="variable-description",
+        ),
+        pytest.param(
+            'resource "x" "y" {\n  a {\n    url = "https://api.example.com/docs"\n  }\n'
+            '  b {\n    audience = "https://api.example.com"\n  }\n}\n',
+            id="sibling-block-url",
+        ),
+        pytest.param(
+            'resource "x" "y" {\n  link     = "https://api.example.com/docs"\n'
+            '  audience = "https://api.example.com"\n}\n',
+            id="non-endpoint-attribute",
         ),
     ],
 )
@@ -164,6 +193,9 @@ def _push_subscription(endpoint: str, audience: str) -> str:
     [
         pytest.param("https://hooks.example.com/push", "https://hooks.example.com/push", [], id="same-endpoint"),
         pytest.param("https://hooks.example.com/push", "https://hooks.example.com", [], id="endpoint-origin"),
+        pytest.param("https://hooks.example.com", "https://hooks.example.com/", [], id="trailing-slash"),
+        pytest.param("https://hooks.example.com?tenant=a", "https://hooks.example.com", [], id="endpoint-query"),
+        pytest.param("https://svc.a.run.app?x=1", "https://svc.a.run.app?x=1", [5], id="generated-url-query"),
         pytest.param("https://hooks.example.com/push", "https://hooks.example", [5], id="partial-host"),
         pytest.param("https://hooks.example.com/push", "https://api.example.com", [5], id="other-service"),
         pytest.param("https://svc-abc.a.run.app/push", "https://svc-abc.a.run.app", [5], id="generated-url"),

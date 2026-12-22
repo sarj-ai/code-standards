@@ -26,13 +26,13 @@ if TYPE_CHECKING:
 
 _ALLOWLIST_NAME = re.compile(r"allow|audience", re.IGNORECASE)
 _SERVICE_ACCOUNT_DOMAIN = ".iam.gserviceaccount.com"
-_CONSTRUCTED_EMAIL = re.compile(
-    r"(?<=[\w}])@[^\s\"@]*(?:\$\{[^{}]*\}|%(?:\[\d+\])?[sv])[^\s\"@]*\.iam\.gserviceaccount\.com"
-)
+_CONSTRUCTED_EMAIL = re.compile(r"@[^\s\"@;,]*(?:(?<!\$)\$\{|(?<!%)%(?:\[\d+\])?[sv])[^@]*?\.iam\.gserviceaccount\.com")
 _URL = re.compile(r"https?://")
-_GENERATED_SERVICE_URL = re.compile(r"https?://[^/]+\.(?:run\.app|cloudfunctions\.net)(?:[:/]|$)", re.IGNORECASE)
+_GENERATED_SERVICE_URL = re.compile(r"https?://[^/]+\.(?:run\.app|cloudfunctions\.net)(?:[:/?]|$)", re.IGNORECASE)
 _OPENERS = frozenset({"{", "[", "("})
 _CLOSERS = frozenset({"}", "]", ")"})
+_ENDPOINT_ATTRIBUTES = frozenset({"endpoint", "push_endpoint", "uri", "url"})
+_SUFFIX_CALLS = frozenset({"endswith", "trimsuffix"})
 _EXEMPT_ATTRIBUTES = frozenset({"custom_audiences"})
 _EXEMPT_RESOURCES = frozenset({"google_iam_workload_identity_pool_provider", "google_iam_workforce_pool_provider"})
 
@@ -68,12 +68,12 @@ class NoLiteralIdentityInAllowlist(Rule):
             (
                 "A service account email is reported when a string or `format` template builds it by hand with an "
                 "interpolated project before `.iam.gserviceaccount.com`. A fully literal address could name an account "
-                "outside the repository, and a bare `@project` suffix names no account; neither is reported. An audience "
-                "is reported when it is a plain http(s) URL string without interpolation."
+                "outside the repository, and a suffix passed to `endswith` or `trimsuffix` names no account; neither is "
+                "reported. An audience is reported when it is a plain http(s) URL string without interpolation."
             ),
             (
-                "An audience that names a literal endpoint in the same block is not reported, since the target is written "
-                "beside it; generated `run.app` and `cloudfunctions.net` URLs are still reported."
+                "An audience that names a literal `endpoint`, `push_endpoint`, `uri` or `url` of its own or an enclosing "
+                "block is not reported, since the target is written beside it; generated `run.app` and `cloudfunctions.net` URLs are still reported."
             ),
             "Values reached through locals, module outputs or functions are not followed, and `.tfvars` files are not read.",
             (
@@ -119,10 +119,7 @@ class NoLiteralIdentityInAllowlist(Rule):
             return []
         findings: list[Diagnostic] = []
         for block in top:
-            endpoints = _literal_endpoints(block)
-            for entry in _literal_entries(block):
-                if _names_literal_endpoint(entry.literal, endpoints):
-                    continue
+            for entry in _literal_entries(block, frozenset()):
                 kind = "service account email" if _SERVICE_ACCOUNT_DOMAIN in entry.literal else "audience URL"
                 findings.append(
                     Diagnostic(
@@ -137,9 +134,10 @@ class NoLiteralIdentityInAllowlist(Rule):
         return findings
 
 
-def _literal_entries(block: Block) -> Iterator[_Entry]:
+def _literal_entries(block: Block, enclosing: frozenset[str]) -> Iterator[_Entry]:
     if block.type == "resource" and block.labels[:1] and block.labels[0] in _EXEMPT_RESOURCES:
         return
+    endpoints = enclosing if block.type in {"locals", "variable"} else enclosing | _literal_endpoints(block)
     variable_default = block.type == "variable" and bool(block.labels) and _ALLOWLIST_NAME.search(block.labels[0])
     for attribute in block.attributes:
         if attribute.name in _EXEMPT_ATTRIBUTES:
@@ -147,28 +145,29 @@ def _literal_entries(block: Block) -> Iterator[_Entry]:
         if variable_default and attribute.name == "default":
             yield from _flagged(tokens(attribute.value), block.labels[0], attribute.line, attribute.col)
         elif _ALLOWLIST_NAME.search(attribute.name):
-            yield from _flagged(tokens(attribute.value), attribute.name, attribute.line, attribute.col)
+            for entry in _flagged(tokens(attribute.value), attribute.name, attribute.line, attribute.col):
+                if not _names_literal_endpoint(entry.literal, endpoints):
+                    yield entry
         else:
             yield from _object_entries(tokens(attribute.value), attribute.line, attribute.col)
     for child in block.blocks:
-        yield from _literal_entries(child)
+        yield from _literal_entries(child, endpoints)
 
 
 def _literal_endpoints(block: Block) -> frozenset[str]:
-    own = {
+    return frozenset(
         value
         for attribute in block.attributes
-        if not _ALLOWLIST_NAME.search(attribute.name)
+        if attribute.name in _ENDPOINT_ATTRIBUTES
         and (value := literal_string(attribute.value.strip())) is not None
         and _URL.match(value)
         and not _GENERATED_SERVICE_URL.match(value)
-    }
-    return frozenset(own).union(*(_literal_endpoints(child) for child in block.blocks))
+    )
 
 
 def _names_literal_endpoint(literal: str, endpoints: frozenset[str]) -> bool:
     origin = literal.rstrip("/")
-    return any(endpoint == literal or endpoint.startswith(f"{origin}/") for endpoint in endpoints)
+    return any(endpoint == origin or endpoint.startswith((f"{origin}/", f"{origin}?")) for endpoint in endpoints)
 
 
 def _object_entries(parts: tuple[str, ...], line: int, col: int) -> Iterator[_Entry]:
@@ -196,8 +195,8 @@ def _entry_value(parts: tuple[str, ...], start: int) -> tuple[str, ...]:
 
 
 def _flagged(parts: tuple[str, ...], key: str, line: int, col: int) -> Iterator[_Entry]:
-    for part in parts:
-        if not part.startswith('"'):
+    for index, part in enumerate(parts):
+        if not part.startswith('"') or _is_suffix_argument(parts, index):
             continue
         if _is_constructed_service_account(part):
             yield _Entry(line, col, key, part)
@@ -208,6 +207,20 @@ def _flagged(parts: tuple[str, ...], key: str, line: int, col: int) -> Iterator[
             and _URL.match(value)
         ):
             yield _Entry(line, col, key, value)
+
+
+def _is_suffix_argument(parts: tuple[str, ...], index: int) -> bool:
+    if not parts[index].startswith('"@') or parts[index + 1 : index + 2] != (")",):
+        return False
+    depth = 0
+    for position in range(index - 1, 0, -1):
+        if parts[position] in _CLOSERS:
+            depth += 1
+        elif parts[position] in _OPENERS:
+            if depth == 0:
+                return parts[position - 1] in _SUFFIX_CALLS
+            depth -= 1
+    return False
 
 
 def _is_constructed_service_account(part: str) -> bool:
