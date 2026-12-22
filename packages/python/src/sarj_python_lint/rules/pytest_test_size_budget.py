@@ -55,7 +55,9 @@ class PytestTestSizeBudget(Rule):
             "Large Cartesian parameter products multiply setup and reporting costs, often repeating equivalent inputs."
         ),
         remediation=(
-            "Split each branch or behavior into its own test, or use pytest.mark.parametrize for a table of inputs. "
+            "Keep one test per behavior that could break, and add a row to an existing table before adding a test. "
+            "Use pytest.mark.parametrize for a table of inputs. When every row shares expensive setup, build it once "
+            "and wrap each row in `with subtests.test(...)`. "
             "Let failed outcome assertions propagate to pytest. When raising is the intended outcome, use "
             "pytest.raises around the operation expected to raise. Collect values with a comprehension and move "
             "repeated arrangement or polling into a fixture, factory or tested helper. "
@@ -68,6 +70,7 @@ class PytestTestSizeBudget(Rule):
             "Statements are counted in the test's own scope, excluding a docstring; a nested function or class counts as one statement and its body is ignored. A long literal or call counts as one statement.",
             "if, match and try with except or else are reported once per test at the first occurrence.",
             "for, async for and while are reported only when they contain an assert, raise or verification-named call such as pytest.raises; loops that only seed or drive state still count toward the budget.",
+            "A for loop is allowed when every verification in it runs inside `with subtests.test(...)` on the test's own subtests parameter, because pytest then reports each row.",
             (
                 "The assertion-specific warning requires a direct assert after straight-line setup in a default-collected "
                 "unit test. It covers a sole return or return None handler without a finalizer, and a final "
@@ -94,6 +97,33 @@ class PytestTestSizeBudget(Rule):
                 focus_path="tests/test_guard.py",
                 expected_count=1,
                 public=True,
+            ),
+            "loop-hides-later-cases": RuleExample(
+                title="The first failing row hides the others",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/test_refusals.py": "def test_refuses_bad_names(client):\n"
+                    "    for name in ('', ' '):\n"
+                    "        assert client.post(name) == 422\n"
+                },
+                focus_path="tests/test_refusals.py",
+                expected_count=1,
+                public=True,
+                scenario="shared-setup-table",
+            ),
+            "subtest-per-row": RuleExample(
+                title="Rows share one client and pytest reports each",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/test_refusals.py": "def test_refuses_bad_names(client, subtests):\n"
+                    "    for name in ('', ' '):\n"
+                    "        with subtests.test(name=name):\n"
+                    "            assert client.post(name) == 422\n"
+                },
+                focus_path="tests/test_refusals.py",
+                expected_count=0,
+                public=True,
+                scenario="shared-setup-table",
             ),
             "one-test-per-outcome": RuleExample(
                 title="One straight-line test per outcome",
@@ -225,14 +255,15 @@ class PytestTestSizeBudget(Rule):
                     )
                 )
                 continue
-            branch = next((statement for statement in statements if _branches(statement)), None)
+            branch = next((statement for statement in statements if _branches(statement, test)), None)
             if branch is not None:
                 diagnostics.append(
                     self._diagnostic(
                         context,
                         branch,
-                        f"`{test.name}` uses `{_keyword(branch)}`; split each branch into its own test, parametrize "
-                        "the cases, or use pytest.raises or a comprehension.",
+                        f"`{test.name}` uses `{_keyword(branch)}`; parametrize the cases, or wrap each row in "
+                        "`with subtests.test(...)` when the rows share expensive setup; otherwise use pytest.raises, "
+                        "a comprehension or one test per outcome.",
                     )
                 )
         return diagnostics
@@ -424,16 +455,34 @@ def _own_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:
                 pass
 
 
-def _branches(statement: ast.stmt) -> bool:
+def _branches(statement: ast.stmt, test: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     match statement:
         case ast.If() | ast.Match():
             return True
+        case ast.For() if _has_subtests_parameter(test):
+            return any(_verifies(node) for node in _outside_subtests(statement))
         case ast.For() | ast.AsyncFor() | ast.While():
             return any(_verifies(node) for node in ast.walk(statement))
         case ast.Try() | ast.TryStar():
             return bool(statement.handlers or statement.orelse)
         case _:
             return False
+
+
+def _has_subtests_parameter(test: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(argument.arg == "subtests" for argument in (*test.args.args, *test.args.kwonlyargs))
+
+
+def _outside_subtests(node: ast.AST) -> Iterator[ast.AST]:
+    yield node
+    match node:
+        case ast.With(
+            items=[ast.withitem(context_expr=ast.Call(func=ast.Attribute(value=ast.Name(id="subtests"), attr="test")))]
+        ):
+            return
+        case _:
+            for child in ast.iter_child_nodes(node):
+                yield from _outside_subtests(child)
 
 
 def _verifies(node: ast.AST) -> bool:
