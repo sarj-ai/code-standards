@@ -15,7 +15,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed read-on
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Literal
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, PositiveInt
 
 from sarj_standards.libs.filesystem import is_link_like
 from sarj_standards.libs.json_boundary import parse_unique_json
@@ -87,6 +87,20 @@ class Provenance:
 class Budget:
     counts: Mapping[str, int]
     provenance: Provenance | None
+
+
+class Row(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    source: str
+    rule_id: str = Field(alias="ruleId")
+    path: str
+    fingerprint: str
+    count: PositiveInt
+
+    @property
+    def rule(self) -> str:
+        return f"{self.source}:{self.rule_id}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -409,6 +423,12 @@ def historical_paths(path: Path, *, selectors: frozenset[str] | None = None) -> 
         for index, entry in enumerate(entries)
         if selectors is None or _entry_selected(entry, selectors)
     )
+
+
+def matching_rows(path: Path, *, selectors: frozenset[str], paths: frozenset[str]) -> tuple[Row, ...]:
+    document = _load_document(path)
+    entries = (_string_object_dict(value, label="diagnostic baseline entry") for value in document.entries)
+    return tuple(Row.model_validate(entry) for entry in entries if _entry_replaced(entry, selectors, paths))
 
 
 def load_budget(

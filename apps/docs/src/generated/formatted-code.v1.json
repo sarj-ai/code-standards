@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "0eed0221f4a2c090670f8441d0903e66da0879b024c72fc69363517933cd2d09",
+  "cliSha256": "558675037b0081cec62716cb80623a71bbef8f1b695824829320edaad3ade7e2",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -45524,10 +45524,11 @@
       "observe": "code-standards observe [-h] [--rule SELECTED_RULES ...] [--test-value] [--pytest-coverage PYTEST_COVERAGE] [--coverage-source COVERAGE_SOURCE] [--coverage-source-text COVERAGE_SOURCE_TEXT] [--pytest-root PYTEST_ROOT] [--base BASE] [--format OUTPUT_FORMAT] [--output OUTPUT] [--trust-repository-code] [--max-annotations-per-level MAX_ANNOTATIONS_PER_LEVEL] [FILES ...]\n",
       "fix": "code-standards fix [-h] [--staged] [FILES ...]\n",
       "update": "code-standards update [-h] [--check] [--offline] [--to VERSION] [--no-install] [--preserve-baselines]\n",
-      "baseline": "code-standards baseline [-h] {init,update,fix}\n",
+      "baseline": "code-standards baseline [-h] {init,update,fix,show}\n",
       "baseline/init": "code-standards baseline init [-h] [--jobs JOBS] [--output OUTPUT] [--trust-repository-code] [FILES ...]\n",
       "baseline/update": "code-standards baseline update [-h] [--jobs JOBS] [--output OUTPUT] [--budget BUDGET] [--trust-repository-code] [--rule BASELINE_RULES ...] [FILES ...]\n",
       "baseline/fix": "code-standards baseline fix [-h] --rule RULE FILES ...\n",
+      "baseline/show": "code-standards baseline show [-h] [--rule RULES ...] [--format OUTPUT_FORMAT] [PATHS ...]\n",
       "ratchet": "code-standards ratchet [-h] {init,check,status,update}\n",
       "ratchet/init": "code-standards ratchet init [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...]\n",
       "ratchet/check": "code-standards ratchet check [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...]\n",
