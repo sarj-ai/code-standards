@@ -1451,14 +1451,25 @@
               "repeatable": false,
               "required": false,
               "summary": "Show this message and exit."
+            },
+            {
+              "choices": [],
+              "kind": "positional",
+              "metavar": "PATH",
+              "names": [
+                "path"
+              ],
+              "repeatable": false,
+              "required": false,
+              "summary": "repository-relative file (default: list every path and rule entry)"
             }
           ],
           "path": [
             "exclude",
             "list"
           ],
-          "summary": "list the complete denylist",
-          "usage": "code-standards exclude list [-h]"
+          "summary": "list the denylist, or only what applies to one path",
+          "usage": "code-standards exclude list [-h] [PATH]"
         },
         {
           "commands": [],

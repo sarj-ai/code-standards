@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "249a74c11fcd8254438ce3263e8317bf956aa073fba22e15ef389998e38eff7e",
+  "cliSha256": "cbd5630fdba299168f2119d7e5b6cc4ddcb307952a021845b454577134d7c414",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -45571,7 +45571,7 @@
       "ratchet/status": "code-standards ratchet status [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...]\n",
       "ratchet/update": "code-standards ratchet update [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...] [--allow-increase]\n",
       "exclude": "code-standards exclude [-h] {list,add,remove}\n",
-      "exclude/list": "code-standards exclude list [-h]\n",
+      "exclude/list": "code-standards exclude list [-h] [PATH]\n",
       "exclude/add": "code-standards exclude add [-h] {path,rule} VALUE\n",
       "exclude/remove": "code-standards exclude remove [-h] {path,rule} VALUE\n",
       "show": "code-standards show [-h] {state,configs,config,peers,rules,ci}\n",

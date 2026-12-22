@@ -2766,13 +2766,19 @@ def cmd_exclude(args: _Args) -> int:
     root = _resolve_dest(args.dest)
     if args.exclude_cmd == "list":
         adopted = exclusions.read(root)
-        if not adopted.excluded_paths and not adopted.excluded_rules:
+        if args.files:
+            return _list_exclusions_for_path(root, adopted, args.files[0])
+        if not adopted.excluded_paths and not adopted.excluded_rules and not adopted.exclusion_overrides:
             print("no exclusions; all rules apply to all paths")
             return 0
         for value in adopted.excluded_paths:
             print(f"path  {value}")
         for value in adopted.excluded_rules:
             print(f"rule  {value}")
+        if adopted.exclusion_overrides:
+            print(
+                f"{len(adopted.exclusion_overrides)} path override(s) not shown; name a path to see which apply to it"
+            )
         return 0
 
     kind: exclusions.ExclusionKind = "path" if args.exclude_kind is _ExcludeKind.PATH else "rule"
@@ -2785,6 +2791,32 @@ def cmd_exclude(args: _Args) -> int:
         print(f"{'excluded' if result.added else 'included'} {result.kind}: {result.value}")
     else:
         print(f"already {'excluded' if result.added else 'included'} {result.kind}: {result.value}")
+    return 0
+
+
+def _list_exclusions_for_path(root: Path, adopted: manifest.Manifest, path: str) -> int:
+    from sarj_standards.libs.linting.policy import Policy  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
+
+    policy = Policy.from_manifest(root, adopted)
+    relative = policy.relative(path)
+    if (root / relative).is_dir():
+        _user_error(f"{relative} is a directory; name one file, because entries can match only part of a directory")
+    if not (root / relative).exists():
+        print(f"note: {relative} does not exist in {root}", file=sys.stderr)
+    if not policy.allows_path(path):
+        print(f"{relative} is excluded from check and analyze by [exclude].paths, except for required policies")
+        return 0
+    for rule in adopted.excluded_rules:
+        print(f"rule  {rule}  (every path)")
+    overrides = [adopted.exclusion_overrides[index] for index in policy.matching_override_indexes(path)]
+    for override in overrides:
+        print(f"override  {', '.join(override.paths)}\n  reason: {override.reason}")
+        for rule in override.rules:
+            print(f"  rule  {rule}")
+    if adopted.excluded_rules or overrides:
+        print("A finding that a required policy protects is reported anyway.")
+    else:
+        print(f"no [exclude] entry applies to {relative}")
     return 0
 
 
@@ -4196,15 +4228,20 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
             )
         )
 
-    @group_exclude.command("list", help="list the complete denylist")
+    @group_exclude.command("list", help="list the denylist, or only what applies to one path")
     def command_exclude_list(
         ctx: typer.Context,
+        *,
+        path: Annotated[
+            str | None, typer.Argument(help="repository-relative file (default: list every path and rule entry)")
+        ] = None,
     ) -> int:
         return handler(
             _Args(
                 dest=_command_root(ctx),
                 cmd="exclude",
                 exclude_cmd="list",
+                files=[] if path is None else [path],
             )
         )
 
