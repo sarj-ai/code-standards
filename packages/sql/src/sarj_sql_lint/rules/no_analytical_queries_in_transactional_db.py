@@ -28,7 +28,7 @@ from sarj_sql_lint.rule_base import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sqlglot import exp
@@ -49,6 +49,11 @@ _GROUP_BY = re.compile(r"\bGROUP\s+BY\b", re.IGNORECASE)
 _SET_OPERATION = re.compile(r"\b(?:UNION|INTERSECT|EXCEPT)\b(?!\s+ALL\b)", re.IGNORECASE)
 _PLACEHOLDER = re.compile(r"%(?:\([^)]+\))?s")
 _POSTGRES_PLACEHOLDER = re.compile(r"%%|%(?:\([^)]+\))?[sbt]")
+_JSON_EXPANDERS = frozenset(
+    f"{kind}_{name}"
+    for kind in ("json", "jsonb")
+    for name in ("array_elements", "array_elements_text", "each", "each_text", "object_keys")
+)
 
 
 def _dialect(path: Path, source: str) -> str:
@@ -184,10 +189,63 @@ def _aggregate_signal(node: exp.Expr, text: str, dialect: str) -> _Signal | None
     if node.find_ancestor(exp.Select) is None:
         return None
     label = aggregate_name(node, text, dialect)
-    if label is None:
+    if label is None or (dialect == "postgres" and _aggregates_own_value(node)):
         return None
     offset = aggregate_offset(node, text, dialect)
     return _Signal(f"{label} aggregate", offset) if offset is not None else None
+
+
+def _aggregates_own_value(node: exp.Expr) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only policy candidates need AST types.
+
+    select = node.find_ancestor(exp.Select)
+    if select is None or not all(_expands_value(source) for source in select.find_all(exp.Table, exp.Lateral)):
+        return False
+    outputs = {
+        name.lower()
+        for source in select.find_all(exp.Table, exp.Lateral, exp.Unnest, exp.Subquery)
+        if isinstance(source.parent, (exp.From, exp.Join)) and source.find_ancestor(exp.Select) is select
+        for name in _output_names(source)
+    }
+    return bool(outputs) and not _belongs_to_outer_query(node, select, outputs)
+
+
+def _belongs_to_outer_query(node: exp.Expr, select: exp.Select, outputs: AbstractSet[str]) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only policy candidates need AST types.
+
+    if node.find_ancestor(exp.Select, exp.From, exp.Join) is not select:
+        return True
+    aggregate = node
+    while isinstance(aggregate.parent, (exp.Dot, exp.WithinGroup, exp.Filter)):
+        aggregate = aggregate.parent
+    columns = list(aggregate.find_all(exp.Column))
+    return bool(columns) and not any(
+        column.find_ancestor(exp.Select) is select and (column.table or column.name).lower() in outputs
+        for column in columns
+    )
+
+
+def _expands_value(source: exp.Table | exp.Lateral) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only policy candidates need AST types.
+
+    call = next(source.iter_expressions(), None)
+    if isinstance(call, (exp.Subquery, exp.Unnest)):
+        return True
+    if isinstance(source, exp.Table) and (source.catalog or source.db.lower() not in {"", "pg_catalog"}):
+        return False
+    return isinstance(call, exp.Anonymous) and call.name.lower() in _JSON_EXPANDERS
+
+
+def _output_names(source: exp.Table | exp.Lateral | exp.Unnest | exp.Subquery) -> list[str]:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only policy candidates need AST types.
+
+    if source.alias_column_names:
+        return [source.alias, *source.alias_column_names]
+    derived = source if isinstance(source, exp.Subquery) else next(source.iter_expressions(), None)
+    if isinstance(derived, exp.Subquery):
+        return [source.alias, *derived.named_selects]
+    keyed = isinstance(derived, exp.Anonymous) and not derived.name.lower().endswith("object_keys")
+    return [source.alias, *(("key", "value") if keyed else ())]
 
 
 @final
@@ -214,6 +272,7 @@ class NoAnalyticalQueriesInTransactionalDb(Rule):
             "Authored SQL defaults to PostgreSQL, matching this linter's migration contract; SQLite and MySQL dialect directives and database directories select their parsers.",
             "SELECT DISTINCT (including DISTINCT ON), deduplicating UNION/INTERSECT/EXCEPT, every GROUP BY, and built-in SQL aggregates are blocking, including CTEs, nested writes, views, windowed aggregates, identity-bounded reads, and LIMIT queries. ALL set operations remain valid.",
             "ClickHouse, BigQuery, DuckDB, Snowflake, Redshift, Trino, Athena, Spark, and Databricks dialect directives or database directories are analytical and excluded. An explicit dialect directive takes precedence over a directory.",
+            "PostgreSQL aggregates over the elements of one value are allowed when every row source in their SELECT is a direct unnest or built-in json/jsonb array_elements, each or object_keys call, or a subquery of those and constants, and an argument names one of their outputs. A table or CTE anywhere inside that SELECT, an aggregate inside FROM, and an aggregate whose arguments name only outer columns are reported. Names are matched without a schema, so an outer column with the same name as an output is not told apart. DISTINCT, GROUP BY and deduplicating set operations stay reported.",
             "One finding is emitted per offending SQL statement. Comments, quoted identifiers and values, scalar dollar-quoted SQL text, and IS DISTINCT FROM do not trigger the policy.",
             "SQLite multi-argument MIN/MAX and MySQL ANY_VALUE retain their scalar semantics; PostgreSQL ANY_VALUE remains an aggregate.",
             "PostgreSQL pg_catalog aggregates and lowercase quoted built-ins retain native identity. Unknown schemas and distinct quoted uppercase PostgreSQL function names abstain. Executing EXPLAIN ANALYZE is analyzed; plan-only EXPLAIN and unsupported PostgreSQL EXPLAIN options abstain.",
@@ -285,6 +344,28 @@ class NoAnalyticalQueriesInTransactionalDb(Rule):
                 files={"queries/events.sql": "SELECT EXISTS(SELECT 1 FROM event WHERE id = $1);\n"},
                 focus_path="queries/events.sql",
                 expected_count=0,
+                public=True,
+            ),
+            "row-json-rebuild": RuleExample(
+                scenario="row-json",
+                title="An update rebuilds the JSON array of its own row",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "queries/events.sql": "UPDATE event SET tags = (SELECT jsonb_agg(tag) FROM jsonb_array_elements(event.tags) AS tag WHERE tag->>'id' <> 'old') WHERE id = $1;\n"
+                },
+                focus_path="queries/events.sql",
+                expected_count=0,
+                public=True,
+            ),
+            "table-json-rollup": RuleExample(
+                scenario="row-json",
+                title="Expanding a JSON column of many rows is still a table aggregate",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "queries/events.sql": "SELECT jsonb_agg(tag) FROM event, jsonb_array_elements(event.tags) AS tag;\n"
+                },
+                focus_path="queries/events.sql",
+                expected_count=1,
                 public=True,
             ),
             "operational-count": RuleExample(
