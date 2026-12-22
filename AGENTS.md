@@ -18,7 +18,12 @@ For rule work, follow `plugins/sarj-skills/skills/lint-rule-generator/SKILL.md`.
 the focused tests for the change before review; CI owns the full suites:
 `make test-rule RULE=SARJ789` (code or name) runs one rule's tests in seconds (`CONTRACTS=1`
 adds the cross-cutting contracts), and `make calibrate-rule RULE=SARJ789 PLATFORM=../platform`
-compares findings with cached results from `BASE`. `make verify`
+compares findings with cached results from `BASE`. To rewrite or
+speed up a TypeScript rule without changing its findings, copy the old build from
+`packages/typescript/dist` to `packages/typescript/build/old-dist` (it needs the package's
+`node_modules`), run `make typescript-build`, then
+`SARJ_REPOS=<folder with the checkouts> node packages/typescript/scripts/oxlint/compare.ts --rules <name> --original packages/typescript/build/old-dist/index.js`.
+`make verify`
 and `Native make verify` are optional diagnostics, not merge gates.
 
 Baseline fingerprints hash the finding message. When you reword a released message, add the

@@ -1451,14 +1451,25 @@
               "repeatable": false,
               "required": false,
               "summary": "Show this message and exit."
+            },
+            {
+              "choices": [],
+              "kind": "positional",
+              "metavar": "PATH",
+              "names": [
+                "path"
+              ],
+              "repeatable": false,
+              "required": false,
+              "summary": "repository-relative file (default: list every path and rule entry)"
             }
           ],
           "path": [
             "exclude",
             "list"
           ],
-          "summary": "list the complete denylist",
-          "usage": "code-standards exclude list [-h]"
+          "summary": "list the denylist, or only what applies to one path",
+          "usage": "code-standards exclude list [-h] [PATH]"
         },
         {
           "commands": [],
@@ -3522,6 +3533,6 @@
   },
   "program": "code-standards",
   "schemaVersion": 1,
-  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.801.0).",
-  "version": "9.801.0"
+  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.803.0).",
+  "version": "9.803.0"
 }

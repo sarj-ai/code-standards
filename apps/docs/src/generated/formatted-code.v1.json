@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "558675037b0081cec62716cb80623a71bbef8f1b695824829320edaad3ade7e2",
+  "cliSha256": "d512bb9a305dc6163a17c96ec4957b639da96ad840628280451b0ffbb9bb2e85",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -1988,6 +1988,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "String validation enforces a narrower domain format"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-replace-on-file": {
+      "sourceSha256": "667f2a4fd19bd2d7f4f57265b2345bfd3bcd76b7ff83838b5f34276d92768efb",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  config = replace(file(\"${path.module}/loki.yaml\"), \"BUCKET_NAME\", var.bucket_name)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "patched-config-file",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A renamed placeholder would be deployed as it is"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  config = templatefile(\"${path.module}/loki.yaml\", { bucket_name = var.bucket_name })\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "rendered-template",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A variable that is not passed fails the plan"
         }
       ],
       "optionsSchemaSource": null
@@ -23727,7 +23763,7 @@
       "optionsSchemaSource": null
     },
     "python:no-duplicate-record-class": {
-      "sourceSha256": "70c072c71c4840d3438d86939da300c10d5044055b56af6afcb1f46e62d989a8",
+      "sourceSha256": "b7e002c344d67e0ce708a40c200c79ce7f6a13b5471f4e289672f4a1eaa22894",
       "examples": [
         {
           "expectedCount": 1,
@@ -28247,7 +28283,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-outside-injected-owner": {
-      "sourceSha256": "4f8abacb990094cfd900d31bf9c717ce5c1da80e1b0b29d15b82b660ce80cd7d",
+      "sourceSha256": "b14b69b7e6e6ac0bba768f5d368ea7bbfe6b2584b381cebe77ca8986ac36f3ab",
       "examples": [
         {
           "expectedCount": 1,
@@ -32999,7 +33035,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-direct-iteration": {
-      "sourceSha256": "8674a7ca0cd08cb67018c7791db8c3a7a00e55a96c3266fb70c75259f8716b78",
+      "sourceSha256": "ef9d784f45b14e433bc12b3fd383f2da05bb5c09501652cbdc81f393ace368c3",
       "examples": [
         {
           "expectedCount": 0,
@@ -33832,7 +33868,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-itertools-batched": {
-      "sourceSha256": "2c52b3820ec17a9537f54ad77bb6589b5e74b0c2862bec83c529887925f9f411",
+      "sourceSha256": "d8eebb4e6965751921182df62e365d2d617ceea968889fe24deebdece7629cf5",
       "examples": [
         {
           "expectedCount": 0,
@@ -36120,7 +36156,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-pydantic-json-value": {
-      "sourceSha256": "38f688d460b18848b0fb1bc48fa4d352079241af46cf61e9c4a5ed9e3960ad78",
+      "sourceSha256": "b68b15896de026c99fd6f4df936df2c1098e25ed4180ef4d6c0628e2a4436308",
       "examples": [
         {
           "expectedCount": 0,
@@ -45535,7 +45571,7 @@
       "ratchet/status": "code-standards ratchet status [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...]\n",
       "ratchet/update": "code-standards ratchet update [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...] [--allow-increase]\n",
       "exclude": "code-standards exclude [-h] {list,add,remove}\n",
-      "exclude/list": "code-standards exclude list [-h]\n",
+      "exclude/list": "code-standards exclude list [-h] [PATH]\n",
       "exclude/add": "code-standards exclude add [-h] {path,rule} VALUE\n",
       "exclude/remove": "code-standards exclude remove [-h] {path,rule} VALUE\n",
       "show": "code-standards show [-h] {state,configs,config,peers,rules,ci}\n",

@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._sql import is_store_module
 from sarj_python_lint.rules._store_writes import (
+    MethodPair,
     decorator_name,
     instance_member_bindings,
     methods as stable_methods,
@@ -81,11 +82,6 @@ _SUPPORTED_DECORATORS = frozenset(
     }
 )
 _MAX_LOCAL_CLASSES = 64
-
-
-class _MethodPair(NamedTuple):
-    singleton: ast.FunctionDef | ast.AsyncFunctionDef
-    bulk: ast.FunctionDef | ast.AsyncFunctionDef
 
 
 class _BulkResultTypes(NamedTuple):
@@ -242,7 +238,7 @@ class StoreGetDelegatesToBulkRead(Rule):
         return diagnostics
 
 
-def _candidate_pairs(owner: ast.ClassDef, context: PythonFileContext) -> list[_MethodPair]:
+def _candidate_pairs(owner: ast.ClassDef, context: PythonFileContext) -> list[MethodPair]:
     masked = _instance_member_masks(owner, context)
     if masked is None or "__class__" in masked:
         return []
@@ -251,8 +247,8 @@ def _candidate_pairs(owner: ast.ClassDef, context: PythonFileContext) -> list[_M
     pairs = ([] if read_pair is None else [read_pair]) + _compatible_write_pairs(owner)
     upserts = upsert_pair(owner, context.module_imports)
     if upserts is not None and _is_concrete(upserts[0]):
-        pairs.append(_MethodPair(*upserts))
-    supported: list[_MethodPair] = []
+        pairs.append(MethodPair(*upserts))
+    supported: list[MethodPair] = []
     for singleton, bulk in pairs:
         if (
             {singleton.name, bulk.name} & masked
@@ -262,7 +258,7 @@ def _candidate_pairs(owner: ast.ClassDef, context: PythonFileContext) -> list[_M
             or not _supported_decorators(bulk, owner, context)
         ):
             continue
-        supported.append(_MethodPair(singleton, bulk))
+        supported.append(MethodPair(singleton, bulk))
     return supported
 
 
@@ -364,7 +360,7 @@ def _methods_by_name(owner: ast.ClassDef) -> dict[str, ast.FunctionDef | ast.Asy
     return {node.name: node for node in owner.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
 
 
-def _compatible_write_pairs(owner: ast.ClassDef) -> list[_MethodPair]:
+def _compatible_write_pairs(owner: ast.ClassDef) -> list[MethodPair]:
     if not owner.name.endswith("Store"):
         return []
     declared_methods = [node for node in owner.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
@@ -381,24 +377,24 @@ def _compatible_write_pairs(owner: ast.ClassDef) -> list[_MethodPair]:
 def _status_write_pairs(
     methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
     status_bulks: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
-) -> list[_MethodPair]:
-    pairs: list[_MethodPair] = []
+) -> list[MethodPair]:
+    pairs: list[MethodPair] = []
     for bulk in status_bulks:
         pairs.extend(
-            _MethodPair(wrapper, bulk)
+            MethodPair(wrapper, bulk)
             for wrapper in methods
             if wrapper is not bulk and _compatible_status_wrapper(wrapper, bulk)
         )
     return pairs
 
 
-def _specialized_status_pairs(methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> list[_MethodPair]:
+def _specialized_status_pairs(methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> list[MethodPair]:
     singletons = [method for method in methods if method.name.startswith("set_to_")]
     bulks = [method for method in methods if method.name.startswith("set_many_to_")]
-    pairs: list[_MethodPair] = []
+    pairs: list[MethodPair] = []
     for singleton in singletons:
         pairs.extend(
-            _MethodPair(singleton, bulk)
+            MethodPair(singleton, bulk)
             for bulk in bulks
             if _same_operation_name(singleton.name, bulk.name) and _compatible_write_contracts(singleton, bulk)
         )
@@ -905,7 +901,7 @@ def _closed_collection_elements(expression: ast.List | ast.Tuple | ast.Set) -> l
 
 def _compatible_pair(
     owner: ast.ClassDef,
-) -> _MethodPair | None:
+) -> MethodPair | None:
     if not owner.name.endswith("Store"):
         return None
     methods = [node for node in owner.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
@@ -921,7 +917,7 @@ def _compatible_pair(
 
 def _compatible_method_contracts(
     singleton: ast.FunctionDef | ast.AsyncFunctionDef, bulk: ast.FunctionDef | ast.AsyncFunctionDef
-) -> _MethodPair | None:
+) -> MethodPair | None:
     singleton_contract = _singleton_key_contract(singleton)
     bulk_contract = _bulk_key_contract(bulk)
     singleton_value = _nullable_value(singleton.returns)
@@ -943,7 +939,7 @@ def _compatible_method_contracts(
         return None
     if ast.dump(singleton_value, include_attributes=False) != ast.dump(result_value, include_attributes=False):
         return None
-    return _MethodPair(singleton, bulk)
+    return MethodPair(singleton, bulk)
 
 
 def _is_concrete(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:

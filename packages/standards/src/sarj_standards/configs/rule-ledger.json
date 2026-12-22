@@ -499,6 +499,7 @@
       "no-project-privileged-role-for-service-account",
       "no-project-secret-access-for-service-account",
       "no-redundant-variable-validation",
+      "no-replace-on-file",
       "no-reserved-serverless-env-name",
       "no-restated-comment",
       "no-retest-on-long-promql-lookback",
@@ -1368,7 +1369,8 @@
       "SARJ256",
       "SARJ257",
       "SARJ258",
-      "SARJ259"
+      "SARJ259",
+      "SARJ260"
     ],
     "text": [
       "SARJ300",
