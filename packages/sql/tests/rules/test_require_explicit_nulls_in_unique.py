@@ -42,13 +42,23 @@ def test_documented_examples() -> None:
             ");\n"
             "ALTER TABLE public.integration ADD CONSTRAINT uq_org_channel UNIQUE (organization_id, channel_id);"
         ),
+        (
+            "CREATE TABLE integration (\n"
+            "  id UUID PRIMARY KEY,\n"
+            "  organization_id UUID NOT NULL,\n"
+            "  external_id TEXT UNIQUE NULLS DISTINCT,\n"
+            "  channel_id TEXT,\n"
+            "  CONSTRAINT uq_external UNIQUE NULLS DISTINCT (organization_id, external_id),\n"
+            "  UNIQUE (organization_id, channel_id)\n"
+            ");"
+        ),
     ],
 )
 def test_flags_nullable_multi_column_unique_without_nulls_not_distinct(ddl: str) -> None:
     findings = RequireExplicitNullsInUnique().check(_PATH, ddl)
     assert len(findings) == 1
     assert findings[0].code == "SARJ145"
-    assert findings[0].severity is DefaultLevel.WARNING
+    assert findings[0].severity is DefaultLevel.ERROR
     assert "channel_id" in findings[0].message
 
 
@@ -61,6 +71,14 @@ def test_flags_nullable_multi_column_unique_without_nulls_not_distinct(ddl: str)
             "  organization_id UUID NOT NULL,\n"
             "  channel_id TEXT,\n"
             "  UNIQUE NULLS NOT DISTINCT (organization_id, channel_id)\n"
+            ");"
+        ),
+        (
+            "CREATE TABLE integration (\n"
+            "  id UUID PRIMARY KEY,\n"
+            "  organization_id UUID NOT NULL,\n"
+            "  channel_id TEXT,\n"
+            "  UNIQUE NULLS DISTINCT (organization_id, channel_id)\n"
             ");"
         ),
         (
