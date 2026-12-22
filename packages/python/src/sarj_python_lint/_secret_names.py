@@ -25,8 +25,6 @@ SECRET_WORDS = frozenset(
     }
 )
 
-_SECRET_WORDS = SECRET_WORDS
-
 _INNOCUOUS_WORDS = frozenset(
     {
         "count",

@@ -350,9 +350,3 @@ def _selected_paths_present(
     )
     found = frozenset(selected.stdout.splitlines())
     return frozenset(path for path in paths if path.as_posix() in found)
-
-
-def _selected_path_exists(
-    root: Path, path: Path, *, staged: bool, environment: Mapping[str, str] | None = None
-) -> bool:
-    return path in _selected_paths_present(root, (path,), staged=staged, environment=environment)

@@ -1583,14 +1583,6 @@ def _filter_tool_report(report: ToolReport, policy: Policy) -> ToolReport:
     return replace(report, diagnostics=policy.filter_diagnostics(report.diagnostics))
 
 
-def _repository_root(root: str | Path) -> Path:
-    resolved = Path(root).resolve()
-    if not resolved.is_dir():
-        msg = f"repository root {resolved} is not a directory"
-        raise ValueError(msg)
-    return resolved
-
-
 def _path_inputs(value: object) -> tuple[str, ...]:
     if not _is_path_sequence(value):
         msg = "paths must be a sequence of path strings; pass a list of paths, for example ['source.py']"

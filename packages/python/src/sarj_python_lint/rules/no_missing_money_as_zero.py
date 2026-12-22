@@ -32,7 +32,6 @@ _NOT_MONEY: Final = frozenset({"count", "loyalty", "points"})
 _NUMERIC: Final = frozenset({"int", "float", "Decimal", "NonNegativeInt", "NonNegativeFloat", "NonNegativeDecimal"})
 _CONVERSIONS: Final = frozenset({"Decimal", "float", "int", "str"})
 _ARITHMETIC: Final = (ast.Add, ast.Sub, ast.Mult)
-_BOUNDS: Final = frozenset({"max", "min"})
 _WORD: Final = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 _MAX_DEPTH: Final = 4
 _PAIR: Final = 2
