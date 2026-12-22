@@ -64,6 +64,41 @@ def test_ignores_factories_below_the_duplication_contract(tmp_path: Path, call: 
     assert _findings(tmp_path, modules) == []
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param("    total = 1\n    return Order(id='o', customer='c', total=total)", 3, id="local-value"),
+        pytest.param(
+            "    total: int = 1\n    return Order(id='o', customer=_ID, total=total)", 3, id="annotated-local"
+        ),
+        pytest.param(
+            "    key = _ID\n    key = 'k'\n    return Order(id=key, customer='c', total=_ID)", 3, id="rebound"
+        ),
+        pytest.param(
+            "    key = _ID.strip()\n    name = key\n    return Order(id=key, customer=name, total=1)",
+            0,
+            id="parameter-derived-locals",
+        ),
+        pytest.param(
+            "    now = 'n'\n    return Order(id=now, customer=now, total=_ID)", 0, id="one-local-passed-twice"
+        ),
+        pytest.param(
+            "    total = 1\n    if _ID:\n        total = 2\n    return Order(id='o', customer='c', total=total)",
+            0,
+            id="branching-setup",
+        ),
+        pytest.param(
+            "    left, right = 'o', 'c'\n    return Order(id=left, customer=right, total=1)", 0, id="unpacked-local"
+        ),
+    ],
+)
+def test_resolves_factories_that_name_a_value_before_returning(tmp_path: Path, body: str, expected: int) -> None:
+    source = _PRIVATE.replace("    return {call}", body)
+    modules = {f"tests/test_{n}.py": source for n in range(3)}
+
+    assert len(_findings(tmp_path, modules)) == expected
+
+
 def test_ignores_a_third_party_record(tmp_path: Path) -> None:
     source = "from httpx import Response\n\n\ndef _ok() -> Response:\n    return Response(status_code=200, json={}, headers={})\n"
     modules = {f"tests/test_{n}.py": source for n in range(3)}
