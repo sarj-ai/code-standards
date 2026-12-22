@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -165,3 +166,38 @@ def test_malformed_hcl_does_not_crash() -> None:
     diagnostics = _check('resource "terraform_data" "guard" { lifecycle { precondition {')
 
     assert len(diagnostics) <= 1
+
+
+@pytest.mark.parametrize("condition", ["precondition", "postcondition"])
+def test_rejects_conditions_in_terraform_json(condition: str) -> None:
+    guard = {"lifecycle": {condition: [{"condition": "${var.enabled}", "error_message": "Enable it."}]}}
+
+    diagnostics = _check(json.dumps({"resource": {"terraform_data": {"guard": guard}}}), "main.tf.json")
+
+    assert [item.code for item in diagnostics] == ["SARJ210"]
+    assert "terraform_data.guard" in diagnostics[0].message
+
+
+@pytest.mark.parametrize(
+    ("provisioner", "expected"),
+    [
+        ({"local-exec": {"command": "echo ready"}}, 0),
+        ([{"local-exec": {"command": "echo ready"}}], 0),
+        ([{"unknown": {"command": "echo ready"}}], 1),
+    ],
+    ids=("object", "array", "unsupported-label"),
+)
+def test_terraform_json_provisioner_exempts_the_resource(provisioner: object, expected: int) -> None:
+    operation = {
+        "provisioner": provisioner,
+        "lifecycle": {"precondition": {"condition": "${var.ready}", "error_message": "Require readiness."}},
+    }
+
+    assert (
+        len(_check(json.dumps({"resource": {"terraform_data": {"operation": operation}}}), "main.tf.json")) == expected
+    )
+
+
+@pytest.mark.parametrize("source", ["{", "[]", '{"resource": {"terraform_data": 1}}'])
+def test_malformed_terraform_json_does_not_crash(source: str) -> None:
+    assert _check(source, "main.tf.json") == []

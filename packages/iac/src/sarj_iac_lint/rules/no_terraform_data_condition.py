@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, final, override
 
-from sarj_iac_lint._hcl import blocks
+from sarj_iac_lint import _hcl
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -12,6 +12,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.terraform import terraform_blocks
 
 
 if TYPE_CHECKING:
@@ -23,7 +24,7 @@ _RESOURCE = "resource"
 _TERRAFORM_DATA = "terraform_data"
 _LIFECYCLE = "lifecycle"
 _CONDITION_BLOCKS = frozenset({"postcondition", "precondition"})
-_PROVISIONER_LABELS = frozenset({("file",), ("local-exec",), ("remote-exec",)})
+_PROVISIONERS = frozenset({"file", "local-exec", "remote-exec"})
 
 
 @final
@@ -38,7 +39,9 @@ class NoTerraformDataCondition(Rule):
             "deployment boundary that owns the invariant."
         ),
         remediation=(
-            "Identify the invariant and its authoritative owner. Establish equivalent admission and rollback "
+            "Identify the invariant and its authoritative owner. When every caller already satisfies the condition, "
+            "the guard is redundant. When it rejects an unsafe combination of inputs, derive the safe value in a "
+            "local instead, so the unsafe combination cannot reach a resource. Otherwise establish equivalent admission and rollback "
             "protection before reviewed removal; do not relocate it into another prohibited variable validation, "
             "check or lifecycle guard. Preserve resource addresses and substantive safeguards."
         ),
@@ -53,7 +56,7 @@ class NoTerraformDataCondition(Rule):
                 "Ordinary terraform_data replacement triggers are outside this rule. Other guard forms are "
                 "governed separately by SARJ222 and its existing safeguard contracts."
             ),
-            "Only .tf files are read; Terraform test files and other HCL dialects are outside this rule.",
+            "Reads .tf and .tf.json files; safe fixes apply only to .tf. Terraform test files and other HCL dialects are outside this rule.",
         ),
         examples={
             "literal-true-guard": RuleExample(
@@ -110,16 +113,45 @@ class NoTerraformDataCondition(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "unsafe-combination-guard": RuleExample(
+                scenario="unsafe-combination",
+                title="A guard resource rejects public exposure without an allowlist",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "main.tf": 'resource "terraform_data" "exposure_guard" {\n'
+                    "  lifecycle {\n    precondition {\n"
+                    '      condition     = var.exposure != "public" || length(var.allowed_cidrs) > 0\n'
+                    '      error_message = "Public exposure requires an allowlist."\n'
+                    "    }\n  }\n}\n"
+                },
+                focus_path="main.tf",
+                expected_count=1,
+                public=True,
+            ),
+            "safe-derived-exposure": RuleExample(
+                scenario="unsafe-combination",
+                title="Derive the exposure so it stays internal without an allowlist",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "main.tf": 'locals {\n  exposure = length(var.allowed_cidrs) == 0 ? "internal" : var.exposure\n}\n'
+                },
+                focus_path="main.tf",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description = documentation.summary
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if path.suffix.lower() != ".tf":
-            return []
         try:
-            top = blocks(source)
+            if path.suffix.lower() == ".tf":
+                top = _hcl.blocks(source)
+            elif path.name.endswith(".tf.json"):
+                top = terraform_blocks(path, source)
+            else:
+                return []
         except ValueError:
             return []
         return [self._diagnostic(path, block) for block in top if _is_guard(block)]
@@ -139,9 +171,19 @@ class NoTerraformDataCondition(Rule):
 
 
 def _is_guard(block: Block) -> bool:
-    if block.type != _RESOURCE or not block.labels or block.labels[0] != _TERRAFORM_DATA:
-        return False
-    if any(child.type == "provisioner" and child.labels in _PROVISIONER_LABELS for child in block.blocks):
+    if (
+        block.type != _RESOURCE
+        or not block.labels
+        or block.labels[0] != _TERRAFORM_DATA
+        or any(_provisions(child) for child in block.blocks)
+    ):
         return False
     lifecycle = block.child(_LIFECYCLE)
     return lifecycle is not None and any(child.type in _CONDITION_BLOCKS for child in lifecycle.blocks)
+
+
+def _provisions(block: Block) -> bool:
+    if block.type != "provisioner":
+        return False
+    names = block.labels or tuple(child.type for child in block.blocks)
+    return len(names) == 1 and names[0] in _PROVISIONERS

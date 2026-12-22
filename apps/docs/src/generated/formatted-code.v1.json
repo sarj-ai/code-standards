@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "307786c194aa47706d929ab3bfeceb9e2806a19447adaf81ed2cf8b2215ab52f",
+  "catalogSha256": "433d549364c576467d85a8e1a219aeac868b0e0fac35776e2efcb5fa511fc201",
   "cliSha256": "589afb237982ec75c56a95cbc0d737fa16cfd06e784a94dd795a4d505ebaec5e",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -2342,6 +2342,21 @@
           "title": "Retain the resource without an inert assertion"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  exposure = length(var.allowed_cidrs) == 0 ? \"internal\" : var.exposure\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "safe-derived-exposure",
+          "outcome": "accept",
+          "scenarioId": "unsafe-combination",
+          "title": "Derive the exposure so it stays internal without an allowlist"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -2370,6 +2385,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Keep a lifecycle condition protecting a provisioning operation"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"terraform_data\" \"exposure_guard\" {\n  lifecycle {\n    precondition {\n      condition     = var.exposure != \"public\" || length(var.allowed_cidrs) > 0\n      error_message = \"Public exposure requires an allowlist.\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unsafe-combination-guard",
+          "outcome": "reject",
+          "scenarioId": "unsafe-combination",
+          "title": "A guard resource rejects public exposure without an allowlist"
         }
       ],
       "optionsSchemaSource": null
