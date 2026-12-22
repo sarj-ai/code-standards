@@ -201,6 +201,46 @@ def test_allows_reversible_process_state_operations(call: str) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("header", "call", "expected"),
+    [
+        ("import sys", "monkeypatch.setattr(sys, 'argv', ['tool', 'sync'])", 0),
+        ("import sys", "monkeypatch.setattr(sys, 'argv', ['tool', *arguments], raising=True)", 0),
+        ("import sys as system", "monkeypatch.setattr(system, 'argv', ['tool'])", 0),
+        ("import sys", "monkeypatch.setattr(sys, 'argv', fake_argv)", 1),
+        ("", "import sys; monkeypatch.setattr(sys, 'argv', ['tool'])", 1),
+        ("import sys", "monkeypatch.setattr(sys, 'stdout', ['tool'])", 1),
+        ("import sys", "monkeypatch.setattr(sys, name, ['tool'])", 1),
+        ("import sys", "monkeypatch.delattr(sys, 'argv')", 1),
+        ("import sys", "monkeypatch.setattr(cli.sys, 'argv', ['tool'])", 1),
+        ("import sys", "monkeypatch.setattr(cli, 'argv', ['tool'])", 1),
+        ("import runtime as sys", "monkeypatch.setattr(sys, 'argv', ['tool'])", 1),
+        ("from app import sys", "monkeypatch.setattr(sys, 'argv', ['tool'])", 1),
+        ("", "monkeypatch.setattr(sys, 'argv', ['tool'])", 1),
+    ],
+)
+def test_allows_only_command_line_on_the_sys_module(header: str, call: str, expected: int) -> None:
+    source = f"{header}\ndef test_command(monkeypatch, arguments):\n    {call}\n"
+    assert len(_check(source)) == expected
+
+
+def test_shadowed_sys_module_is_reported() -> None:
+    source = "import sys\ndef test_command(monkeypatch, sys):\n    monkeypatch.setattr(sys, 'argv', ['tool'])\n"
+    assert len(_check(source)) == 1
+
+
+def test_command_line_does_not_hide_a_client_patch_in_the_same_test() -> None:
+    diagnostics = _check("""
+        import sys
+
+        def test_command(monkeypatch):
+            monkeypatch.setattr(sys, "argv", ["tool", "sync"])
+            monkeypatch.setattr(cli, "client", fake)
+            cli.main()
+    """)
+    assert [diagnostic.line for diagnostic in diagnostics] == [6]
+
+
 def test_unrelated_local_named_monkeypatch_is_ignored() -> None:
     assert (
         _check("""
