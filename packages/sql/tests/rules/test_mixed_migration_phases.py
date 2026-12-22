@@ -369,7 +369,7 @@ def test_existing_phase_warning_takes_precedence_over_adjacent_check_validation(
     source = (
         "-- migrate:up\n"
         "ALTER TABLE account ADD COLUMN spending_limit integer;\n"
-        "ALTER TABLE account DROP CONSTRAINT IF EXISTS positive_limit;\n"
+        "ALTER TABLE account DROP COLUMN legacy_limit;\n"
         f"{ADD_CHECK}\n{VALIDATE_CHECK}\n"
     )
     [finding] = _check(source)
@@ -396,4 +396,105 @@ def test_sarj119_suppression_applies_on_the_check_validation_line() -> None:
     ],
 )
 def test_lock_check_requires_postgresql_dbmate_execution(source: str) -> None:
+    assert _check(source) == []
+
+
+REWRITE = "UPDATE account SET status = 'open';"
+SWAPPED_CHECK = "DROP CONSTRAINT IF EXISTS account_status_check"
+WIDER_CHECK = "ADD CONSTRAINT account_status_check CHECK (status IN ('open', 'closed')) NOT VALID"
+
+
+@pytest.mark.parametrize(
+    "swap",
+    [
+        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK}, {WIDER_CHECK};", id="one-statement"),
+        pytest.param(f"ALTER TABLE account {WIDER_CHECK}, {SWAPPED_CHECK};", id="added-first"),
+        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK}; ALTER TABLE account {WIDER_CHECK};", id="two-statements"),
+        pytest.param(
+            f'ALTER TABLE "account" DROP CONSTRAINT "account_status_check" RESTRICT; ALTER TABLE account {WIDER_CHECK};',
+            id="quoted",
+        ),
+        pytest.param(
+            "ALTER TABLE account DROP CONSTRAINT owner_fk, "
+            "ADD CONSTRAINT owner_fk FOREIGN KEY (owner_id) REFERENCES owner (id) ON DELETE CASCADE NOT VALID;",
+            id="foreign-key",
+        ),
+    ],
+)
+def test_constraint_swap_is_not_a_contract_phase(swap: str) -> None:
+    source = (
+        "-- migrate:up transaction:false\nBEGIN;\n"
+        f"{swap}\nALTER TABLE account ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ;\nCOMMIT;\n"
+        "ALTER TABLE account VALIDATE CONSTRAINT account_status_check;\n"
+    )
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "contract",
+    [
+        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK};", id="never-added-back"),
+        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK}; ALTER TABLE archive {WIDER_CHECK};", id="other-table"),
+        pytest.param(
+            f"ALTER TABLE account {SWAPPED_CHECK}, {WIDER_CHECK.replace('account_status', 'state')};", id="other-name"
+        ),
+        pytest.param(f"ALTER TABLE account {WIDER_CHECK}; ALTER TABLE account {SWAPPED_CHECK};", id="dropped-last"),
+        pytest.param(
+            f"ALTER TABLE account {SWAPPED_CHECK}; COMMIT; ALTER TABLE account {WIDER_CHECK};", id="other-transaction"
+        ),
+        pytest.param(
+            f"ALTER TABLE account {SWAPPED_CHECK}; {REWRITE} ALTER TABLE account {WIDER_CHECK};",
+            id="rewrite-between",
+        ),
+        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK} CASCADE, {WIDER_CHECK};", id="cascade"),
+        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK}, {WIDER_CHECK}, DROP COLUMN legacy;", id="dropped-column"),
+        pytest.param(
+            "ALTER TABLE account DROP CONSTRAINT account_key, ADD CONSTRAINT account_key UNIQUE (tenant_id, name);",
+            id="unique-key",
+        ),
+    ],
+)
+def test_dropped_constraint_without_a_swap_stays_a_contract_phase(contract: str) -> None:
+    [finding] = _check(f"{REWRITE}\n{contract}\n")
+    assert "CONTRACT" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("action", "contracts"),
+    [
+        ("ADD COLUMN type TEXT", False),
+        ("ADD COLUMN kind TEXT CHECK (type <> kind)", False),
+        ("ALTER COLUMN type SET DEFAULT 'person'", False),
+        ("ALTER COLUMN name DROP NOT NULL", False),
+        ("ALTER COLUMN name DROP DEFAULT", True),
+        ("ALTER COLUMN name TYPE VARCHAR(20)", True),
+        ("ALTER name SET DATA TYPE VARCHAR(20)", True),
+        ('ALTER COLUMN "name" TYPE VARCHAR(20)', True),
+        ("ALTER COLUMN type TYPE VARCHAR(20)", True),
+    ],
+)
+def test_only_narrowing_column_actions_are_contract(action: str, contracts: bool) -> None:
+    source = f"{REWRITE}\nALTER TABLE account {action};\n"
+    assert len(_check(source)) == contracts
+
+
+def test_reports_check_validation_after_several_tables_are_altered() -> None:
+    source = (
+        f"-- migrate:up\n{ADD_CHECK}\n"
+        "ALTER TABLE ledger ADD CONSTRAINT positive_total CHECK (total > 0) NOT VALID;\n"
+        f"{VALIDATE_CHECK}\n"
+        "ALTER TABLE ledger VALIDATE CONSTRAINT positive_total;\n"
+    )
+    [finding] = _check(source)
+    assert finding.line == 4
+    assert "ACCESS EXCLUSIVE" in finding.message
+    assert _check(source.replace(VALIDATE_CHECK, f"COMMIT;\n{VALIDATE_CHECK}")) == []
+
+
+def test_idempotent_constraint_drop_adds_no_phase() -> None:
+    source = (
+        "UPDATE account SET status = 'open';\n"
+        "ALTER TABLE account DROP CONSTRAINT IF EXISTS account_status_check RESTRICT;\n"
+        "ALTER TABLE account ADD CONSTRAINT account_status_check CHECK (status IN ('open', 'closed'));\n"
+    )
     assert _check(source) == []
