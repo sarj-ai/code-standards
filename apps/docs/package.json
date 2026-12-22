@@ -40,7 +40,7 @@
     "oxlint-tsgolint": "7.0.2009",
     "sql-formatter": "15.10.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "tsrs": "7.1.0-beta.tsrs3",
+    "tsrs": "7.1.0-beta.tsrs7",
     "wrangler": "4.173.1",
     "@types/node": "26.6.12"
   },
