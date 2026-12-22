@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "d1375e5066e5faf25739448e58c039ae7926c80bd6b51a713fece0e5f2878fac",
+  "catalogSha256": "8454fce443b0b1170ab26126e70f6ec61fce1f001a96fe0fb76f8d7004be4183",
   "cliSha256": "830bed45e4cfed9831fd44b02153c6238005430818917ae37746785a1501396f",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -38235,6 +38235,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Replay-named store callable omits duplicate behavior"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:require-bounded-fetchall": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/report_store.py",
+              "source": "async def list_reports(connection):\n    cursor = await connection.execute(\n        \"SELECT id, title FROM report WHERE status = %s\", (\"open\",)\n    )\n    return await cursor.fetchall()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/report_store.py",
+          "id": "fetches-the-whole-table",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Every row of a table is loaded"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/report_store.py",
+              "source": "async def list_reports(connection, after):\n    cursor = await connection.execute(\n        \"SELECT id, title FROM report WHERE id > %s ORDER BY id LIMIT 100\", (after,)\n    )\n    return await cursor.fetchall()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/report_store.py",
+          "id": "limit-bounds-the-read",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A LIMIT bounds the read"
         }
       ],
       "optionsSchemaSource": null

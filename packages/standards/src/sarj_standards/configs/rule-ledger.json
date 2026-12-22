@@ -380,6 +380,7 @@
       "repeated-static-call-cases",
       "repeated-test-composition",
       "replay-contract-insert-requires-duplicate-policy",
+      "require-bounded-fetchall",
       "require-bounded-while-loop",
       "require-constrained-api-integer",
       "require-entry-point-lifecycle",
@@ -1257,6 +1258,7 @@
       "SARJ797",
       "SARJ798",
       "SARJ799",
+      "SARJ800",
       "SARJ802"
     ],
     "sql": [

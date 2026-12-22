@@ -6364,6 +6364,12 @@
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
+      "task": "rule-audit/python/require-bounded-fetchall",
+      "family": "python",
+      "ruleId": "require-bounded-fetchall",
+      "state": "pending"
+    },
+    {
       "task": "rule-audit/typescript/no-static-file-parser-import",
       "family": "typescript",
       "ruleId": "no-static-file-parser-import",
