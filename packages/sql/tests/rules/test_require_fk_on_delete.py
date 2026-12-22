@@ -60,7 +60,7 @@ def test_flags_reference_without_delete_action(source: str) -> None:
     findings = _check(source)
     assert len(findings) == 1
     assert findings[0].code == "SARJ133"
-    assert findings[0].severity is DefaultLevel.WARNING
+    assert findings[0].severity is DefaultLevel.ERROR
     assert "ON DELETE" in findings[0].message
 
 

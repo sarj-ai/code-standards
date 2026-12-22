@@ -72,7 +72,7 @@ class RequireFkOnDelete(Rule):
     id = "require-fk-on-delete"
     code = "SARJ133"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Foreign keys added by a migration should state their ON DELETE action.",
         rationale=(
             "Without ON DELETE, PostgreSQL applies NO ACTION: deleting a referenced parent row fails with a "
@@ -163,7 +163,7 @@ class RequireFkOnDelete(Rule):
                     col=location.column,
                     code=self.code,
                     message=_MESSAGE.format(target=normalize_sql_identifier(match.group("target"))),
-                    severity=DefaultLevel.WARNING,
+                    severity=DefaultLevel.ERROR,
                 )
             )
         return redirect_to_model(diags, model_owned=is_generated_migration(path, source))
