@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_literal_identity_in_allowlist import NoLiteralIdentityInAllowlist
 
 
@@ -63,6 +64,15 @@ def test_reports_literals(source: str) -> None:
             '    other = "a@p.iam.gserviceaccount.com"\n  }\n}\n',
             id="literal-outside-allowlist-key",
         ),
+        pytest.param(
+            'locals {\n  allowed = [for e in var.emails : e if endswith(e, "@${var.p}.iam.gserviceaccount.com")]\n}\n',
+            id="project-suffix-names-no-account",
+        ),
+        pytest.param(
+            'module "m" {\n  allowed_emails = [for grant in google_project_iam_member.caller : '
+            'trimprefix(grant.member, "serviceAccount:")]\n}\n',
+            id="derived-from-iam-binding",
+        ),
     ],
 )
 def test_accepts_references_and_other_names(source: str) -> None:
@@ -89,14 +99,32 @@ def test_ignores_non_terraform_and_invalid_sources() -> None:
             'variable "allowed_audience" {\n  type    = string\n  default = "https://svc.example.run.app"\n}\n',
             id="variable-default-audience",
         ),
+        pytest.param(
+            'locals {\n  allowed = format("a@%s.iam.gserviceaccount.com", var.p)\n}\n',
+            id="format-template",
+        ),
+        pytest.param(
+            'locals {\n  allowed = format("%[1]s@%[2]s.iam.gserviceaccount.com", "a", var.p)\n}\n',
+            id="indexed-format-template",
+        ),
+        pytest.param(
+            'locals {\n  allowed = ["a@${var.projects["dev"]}.iam.gserviceaccount.com"]\n}\n',
+            id="quoted-index-in-interpolation",
+        ),
+        pytest.param(
+            'locals {\n  allowed = ["${each.key}@${ var.p }.iam.gserviceaccount.com"]\n}\n',
+            id="spaced-interpolation",
+        ),
     ],
 )
 def test_reports_tricky_forms(source: str) -> None:
     assert len(_lines(source)) == 1
 
 
-def test_format_built_email_is_not_followed() -> None:
-    assert _lines('locals {\n  allowed = format("a@%s.iam.gserviceaccount.com", var.p)\n}\n') == []
+def test_severity_is_error() -> None:
+    source = 'locals {\n  allowed = ["a@${var.p}.iam.gserviceaccount.com"]\n}\n'
+    findings = NoLiteralIdentityInAllowlist().check(Path("main.tf"), source)
+    assert [finding.severity for finding in findings] == [DefaultLevel.ERROR]
 
 
 def test_accepts_workload_identity_provider_audiences() -> None:
@@ -122,3 +150,26 @@ def test_reports_object_key_written_with_colon() -> None:
         'module "m" {\n  settings = {\n    "allowed_emails": ["a@${var.project}.iam.gserviceaccount.com"]\n  }\n}\n'
     )
     assert _lines(source) == [2]
+
+
+def _push_subscription(endpoint: str, audience: str) -> str:
+    return (
+        f'resource "google_pubsub_subscription" "x" {{\n  push_config {{\n    push_endpoint = "{endpoint}"\n'
+        f'    oidc_token {{\n      audience = "{audience}"\n    }}\n  }}\n}}\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "audience", "expected"),
+    [
+        pytest.param("https://hooks.example.com/push", "https://hooks.example.com/push", [], id="same-endpoint"),
+        pytest.param("https://hooks.example.com/push", "https://hooks.example.com", [], id="endpoint-origin"),
+        pytest.param("https://hooks.example.com/push", "https://hooks.example", [5], id="partial-host"),
+        pytest.param("https://hooks.example.com/push", "https://api.example.com", [5], id="other-service"),
+        pytest.param("https://svc-abc.a.run.app/push", "https://svc-abc.a.run.app", [5], id="generated-url"),
+    ],
+)
+def test_audience_naming_a_literal_endpoint_in_the_same_block(
+    endpoint: str, audience: str, expected: list[int]
+) -> None:
+    assert _lines(_push_subscription(endpoint, audience)) == expected

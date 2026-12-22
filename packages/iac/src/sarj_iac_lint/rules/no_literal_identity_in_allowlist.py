@@ -26,8 +26,11 @@ if TYPE_CHECKING:
 
 _ALLOWLIST_NAME = re.compile(r"allow|audience", re.IGNORECASE)
 _SERVICE_ACCOUNT_DOMAIN = ".iam.gserviceaccount.com"
-_CONSTRUCTED_EMAIL = re.compile(r"@[^\s\"@]*\$\{[^\s\"@]*\.iam\.gserviceaccount\.com")
+_CONSTRUCTED_EMAIL = re.compile(
+    r"(?<=[\w}])@[^\s\"@]*(?:\$\{[^{}]*\}|%(?:\[\d+\])?[sv])[^\s\"@]*\.iam\.gserviceaccount\.com"
+)
 _URL = re.compile(r"https?://")
+_GENERATED_SERVICE_URL = re.compile(r"https?://[^/]+\.(?:run\.app|cloudfunctions\.net)(?:[:/]|$)", re.IGNORECASE)
 _OPENERS = frozenset({"{", "[", "("})
 _CLOSERS = frozenset({"}", "]", ")"})
 _EXEMPT_ATTRIBUTES = frozenset({"custom_audiences"})
@@ -47,7 +50,7 @@ class NoLiteralIdentityInAllowlist(Rule):
     id = "no-literal-identity-in-allowlist"
     code = "SARJ229"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="An identity or audience allowlist should reference the resource that owns it, not a hand-copied literal.",
         rationale=(
             "A service account email or token audience typed into an allowlist drifts when the account or service is "
@@ -55,16 +58,22 @@ class NoLiteralIdentityInAllowlist(Rule):
         ),
         remediation=(
             "Reference the owning resource, for example the service account's `email` or the service's `uri`, so the "
-            "allowlist changes with the resource."
+            "allowlist changes with the resource. When another Terraform root owns the account, derive the email from a "
+            "data source or from an IAM binding in this root that already names the account."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only attributes, object keys and variable defaults whose name contains `allow` or `audience` are checked.",
             (
-                "A service account email is reported when a string builds it by hand with an interpolated project before "
-                "`.iam.gserviceaccount.com`; a fully literal address could name an account outside the repository and is "
-                "not reported. An audience is reported when it is a plain http(s) URL string without interpolation."
+                "A service account email is reported when a string or `format` template builds it by hand with an "
+                "interpolated project before `.iam.gserviceaccount.com`. A fully literal address could name an account "
+                "outside the repository, and a bare `@project` suffix names no account; neither is reported. An audience "
+                "is reported when it is a plain http(s) URL string without interpolation."
+            ),
+            (
+                "An audience that names a literal endpoint in the same block is not reported, since the target is written "
+                "beside it; generated `run.app` and `cloudfunctions.net` URLs are still reported."
             ),
             "Values reached through locals, module outputs or functions are not followed, and `.tfvars` files are not read.",
             (
@@ -110,7 +119,10 @@ class NoLiteralIdentityInAllowlist(Rule):
             return []
         findings: list[Diagnostic] = []
         for block in top:
+            endpoints = _literal_endpoints(block)
             for entry in _literal_entries(block):
+                if _names_literal_endpoint(entry.literal, endpoints):
+                    continue
                 kind = "service account email" if _SERVICE_ACCOUNT_DOMAIN in entry.literal else "audience URL"
                 findings.append(
                     Diagnostic(
@@ -119,7 +131,7 @@ class NoLiteralIdentityInAllowlist(Rule):
                         entry.col,
                         self.code,
                         f"{entry.key} contains a hand-copied {kind}; reference the resource that owns it instead",
-                        severity=DefaultLevel.WARNING,
+                        severity=DefaultLevel.ERROR,
                     )
                 )
         return findings
@@ -140,6 +152,23 @@ def _literal_entries(block: Block) -> Iterator[_Entry]:
             yield from _object_entries(tokens(attribute.value), attribute.line, attribute.col)
     for child in block.blocks:
         yield from _literal_entries(child)
+
+
+def _literal_endpoints(block: Block) -> frozenset[str]:
+    own = {
+        value
+        for attribute in block.attributes
+        if not _ALLOWLIST_NAME.search(attribute.name)
+        and (value := literal_string(attribute.value.strip())) is not None
+        and _URL.match(value)
+        and not _GENERATED_SERVICE_URL.match(value)
+    }
+    return frozenset(own).union(*(_literal_endpoints(child) for child in block.blocks))
+
+
+def _names_literal_endpoint(literal: str, endpoints: frozenset[str]) -> bool:
+    origin = literal.rstrip("/")
+    return any(endpoint == literal or endpoint.startswith(f"{origin}/") for endpoint in endpoints)
 
 
 def _object_entries(parts: tuple[str, ...], line: int, col: int) -> Iterator[_Entry]:
