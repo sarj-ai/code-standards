@@ -187,9 +187,9 @@ class PreferReadOnlyContainerAttribute(ProjectRule):
             ),
             (
                 "Direct method reads are `Mapping.get/items/keys/values`, `Sequence.count/index`, and "
-                "`AbstractSet.isdisjoint`. Concrete `.copy()`, named set operations such as `.union()`, and "
-                "list slices keep the rule silent. Explicit copying via `dict(...)`, `list(...)` or `set(...)` "
-                "counts as a read, as does `reversed(...)` on a list."
+                "`AbstractSet.isdisjoint`. Concrete `.copy()`, named set operations such as `.union()`, list "
+                "slices, and list ordering comparisons (`<`, `<=`, `>`, `>=`) keep the rule silent. Explicit "
+                "copying via `dict(...)`, `list(...)` or `set(...)` counts as a read, as does `reversed(...)` on a list."
             ),
             (
                 "`defaultdict`, `Counter`, `OrderedDict` and `deque` values are not reported: a `defaultdict` "
@@ -633,7 +633,7 @@ def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], kind: _ContainerKi
             call = parents.get(parent)
             return attribute in _READ_METHODS[kind] and isinstance(call, ast.Call) and call.func is parent
         case ast.Compare():
-            return _compared(node, parent)
+            return _compared(node, parent, kind)
         case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable):
             return iterable is node
         case ast.Call():
@@ -648,9 +648,9 @@ def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], kind: _ContainerKi
             return _tested(node, parents)
 
 
-def _compared(node: ast.expr, compare: ast.Compare) -> bool:
+def _compared(node: ast.expr, compare: ast.Compare, kind: _ContainerKind) -> bool:
     if compare.left is node:
-        return True
+        return kind != "list" or not isinstance(compare.ops[0], _ORDERING_OPS)
     return any(item is node for item in compare.comparators) and all(
         isinstance(op, ast.In | ast.NotIn) for op in compare.ops
     )
