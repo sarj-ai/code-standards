@@ -1,5 +1,6 @@
 import ast
-from typing import TYPE_CHECKING, Final, final, override
+from collections import deque
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -11,14 +12,20 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules import _annotation_semantics
 from sarj_python_lint.rules._ast_names import terminal_name
-from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredClass, DeclaredContracts
+from sarj_python_lint.rules._declared_contracts import (
+    MODEL_BASES,
+    DeclaredAnnotation,
+    DeclaredClass,
+    DeclaredContracts,
+)
 from sarj_python_lint.rules._model_scope import parse_annotation, union_members
 from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -77,9 +84,24 @@ _DATETIME: Final = frozenset({"datetime"})
 _PYDANTIC: Final = frozenset({"pydantic", "pydantic.functional_validators"})
 _RAW_INPUT_MODES: Final = frozenset({"before", "wrap", "plain"})
 _RAW_INPUT_VALIDATORS: Final = frozenset({"BeforeValidator", "WrapValidator", "PlainValidator"})
-_MAX_ALIAS_DEPTH: Final = 4
+_MAX_ANNOTATION_TYPES: Final = 200
 _MAX_NESTING: Final = 3
-_COLLECTIONS: Final = frozenset({"list", "List", "Sequence", "tuple", "Tuple", "set", "Set", "frozenset", "FrozenSet"})
+_COLLECTIONS: Final = frozenset(
+    {
+        "list",
+        "List",
+        "Sequence",
+        "tuple",
+        "Tuple",
+        "set",
+        "Set",
+        "frozenset",
+        "FrozenSet",
+        "dict",
+        "Dict",
+        "Mapping",
+    }
+)
 _REASON = (
     "accepts a timestamp without an offset; declare it `AwareDatetime` so a naive value is rejected with 422 "
     "instead of being compared or stored as an unknown local time."
@@ -109,17 +131,21 @@ class PreferAwareDatetimeInput(ProjectRule):
         limitations=(
             (
                 "Checks functions decorated with `<router>.get/post/put/patch/delete/head/options/api_route` "
-                "called with a path. Reports a parameter whose annotation (through Optional, unions, `Annotated` "
-                "and type aliases) includes `datetime.datetime`, and the fields of a Pydantic model the route "
-                "takes as a body or query model, recursing up to three levels into fields typed as a first-party "
-                "model or a list, tuple, set or Sequence of one. A field is reported at its deepest declaration "
+                "called with a path. Reports a parameter whose annotation (through Optional, unions, `Annotated`, "
+                "type aliases and list, tuple, set, Sequence, dict or Mapping items) includes `datetime.datetime`, "
+                "and the fields of each Pydantic model the route takes, alone or in such a collection, recursing "
+                "up to three levels into fields typed the same way. A field is reported at its deepest declaration "
                 "in the route module, or at the route parameter, with its path in the message."
             ),
-            "Parameters injected with `Depends` or `Security`, tests and generated files are skipped.",
+            (
+                "Parameters injected with `Depends` or `Security`, OpenAPI webhook descriptions (a literal path "
+                "that starts with a letter or digit), tests and generated files are skipped."
+            ),
             (
                 "A model field named by a Pydantic `field_validator` in `before`, `wrap` or `plain` mode on the same "
-                "class, or annotated with `BeforeValidator`, `WrapValidator` or `PlainValidator`, is skipped, since "
-                "that validator may attach or require a time zone before parsing."
+                "class, or a datetime annotated with `BeforeValidator`, `WrapValidator` or `PlainValidator`, is skipped, since "
+                "that validator may attach or require a time zone before parsing. An `after` validator is trusted "
+                "only when its first-party function calls `.replace(tzinfo=...)` with a zone."
             ),
         ),
         examples={
@@ -175,7 +201,16 @@ class PreferAwareDatetimeInput(ProjectRule):
 def _route_decorator(decorator: ast.expr) -> bool:
     match decorator:
         case ast.Call(func=ast.Attribute(attr=method), args=args, keywords=keywords) if method in _ROUTE_METHODS:
-            return bool(args) or any(keyword.arg == "path" for keyword in keywords)
+            paths = [*args[:1], *(keyword.value for keyword in keywords if keyword.arg == "path")]
+            return bool(paths) and not _webhook_name(paths[0])
+        case _:
+            return False
+
+
+def _webhook_name(path: ast.expr) -> bool:
+    match path:
+        case ast.Constant(value=str(name)):
+            return name[:1].isalnum()
         case _:
             return False
 
@@ -239,18 +274,18 @@ def _parameter_findings(
     annotation = parameter.annotation
     if annotation is None:
         return {}
-    if _naive(contracts, annotation, unit, 0):
+    accepted = list(_accepted_types(contracts, annotation, unit))
+    if _accepts_naive(contracts, accepted):
         return {parameter: f"Route parameter `{parameter.arg}` {_REASON}"}
-    model = contracts.annotation(annotation)
-    if model is None or not contracts.inherits(model, MODEL_BASES):
-        return {}
     paths: dict[ast.arg | ast.AnnAssign, list[str]] = {}
-    for path, anchor in _naive_fields(
-        contracts, model, tree, path=model.declaration.name, anchor=None, seen=frozenset({model.declaration})
-    ):
-        paths.setdefault(anchor or parameter, []).append(path)
+    for model in _models(contracts, accepted):
+        for path, anchor in _naive_fields(
+            contracts, model, tree, path=model.declaration.name, anchor=None, seen=frozenset({model.declaration})
+        ):
+            paths.setdefault(anchor or parameter, []).append(path)
     return {
-        node: f"Request field {', '.join(f'`{path}`' for path in names)} {_REASON}" for node, names in paths.items()
+        node: f"Request field {', '.join(f'`{path}`' for path in dict.fromkeys(names))} {_REASON}"
+        for node, names in paths.items()
     }
 
 
@@ -263,53 +298,47 @@ def _naive_fields(
     anchor: ast.AnnAssign | None,
     seen: frozenset[ast.ClassDef],
 ) -> Iterator[tuple[str, ast.AnnAssign | None]]:
-    rewritten = _raw_input_validated_fields(contracts, model)
-    if "*" in rewritten:
+    handled = _offset_handled_fields(contracts, model)
+    if "*" in handled:
         return
     for name, field in contracts.model_fields(model, inherited=True).items():
-        if name in rewritten:
+        if name in handled:
             continue
         here = field if model.unit.tree is tree else anchor
-        if _naive(contracts, field.annotation, model.unit, 0):
+        accepted = list(_accepted_types(contracts, field.annotation, model.unit))
+        if _accepts_naive(contracts, accepted):
             yield f"{path}.{name}", here
         elif len(seen) <= _MAX_NESTING:
-            for nested in _nested_models(contracts, field.annotation, model.unit):
+            for nested in _models(contracts, accepted):
                 if nested.declaration not in seen:
                     yield from _naive_fields(
                         contracts, nested, tree, path=f"{path}.{name}", anchor=here, seen=seen | {nested.declaration}
                     )
 
 
-def _nested_models(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUnit) -> list[DeclaredClass]:
-    semantics = contracts.semantics_for(unit)
-    pending = list(semantics.transparent_members(annotation))
-    models: list[DeclaredClass] = []
-    while pending:
-        member = pending.pop()
-        if isinstance(member, ast.Subscript) and terminal_name(member.value) in _COLLECTIONS:
-            items = member.slice.elts if isinstance(member.slice, ast.Tuple) else [member.slice]
-            pending.extend(nested for item in items for nested in semantics.transparent_members(item))
-        elif (nested := contracts.class_type(member, unit)) is not None and contracts.inherits(nested, MODEL_BASES):
-            models.append(nested)
-    return models
+def _models(contracts: DeclaredContracts, accepted: Sequence[DeclaredAnnotation]) -> list[DeclaredClass]:
+    models = (contracts.class_type(item.expression, item.unit) for item in accepted)
+    distinct = {model.declaration: model for model in models if model is not None}
+    return [model for model in distinct.values() if contracts.inherits(model, MODEL_BASES)]
 
 
-def _raw_input_validated_fields(contracts: DeclaredContracts, model: DeclaredClass) -> frozenset[str]:
+def _offset_handled_fields(contracts: DeclaredContracts, model: DeclaredClass) -> frozenset[str]:
     imports = contracts.semantics_for(model.unit).imports
-    decorators = [
-        decorator
-        for method in model.declaration.body
-        if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
-        for decorator in method.decorator_list
-    ]
-    return frozenset[str]().union(*(_raw_input_targets(imports, decorator) for decorator in decorators))
+    return frozenset[str]().union(
+        *(
+            _validated_fields(imports, decorator, attaches_zone=_attaches_zone(method))
+            for method in model.declaration.body
+            if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
+            for decorator in method.decorator_list
+        )
+    )
 
 
-def _raw_input_targets(imports: ImportIndex, decorator: ast.expr) -> frozenset[str]:
+def _validated_fields(imports: ImportIndex, decorator: ast.expr, *, attaches_zone: bool) -> frozenset[str]:
     match decorator:
         case ast.Call(func=func, args=args, keywords=keywords) if imports.resolves(
             func, sources=_PYDANTIC, symbol="field_validator"
-        ) and any(_raw_input_mode(keyword) for keyword in keywords):
+        ) and (attaches_zone or any(_raw_input_mode(keyword) for keyword in keywords)):
             return frozenset(
                 argument.value
                 for argument in args
@@ -319,28 +348,92 @@ def _raw_input_targets(imports: ImportIndex, decorator: ast.expr) -> frozenset[s
             return frozenset()
 
 
+def _attaches_zone(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "replace"
+        and any(
+            keyword.arg == "tzinfo" and not (isinstance(keyword.value, ast.Constant) and keyword.value.value is None)
+            for keyword in node.keywords
+        )
+        for node in ast.walk(function)
+    )
+
+
 def _raw_input_mode(keyword: ast.keyword) -> bool:
     return keyword.arg == "mode" and isinstance(keyword.value, ast.Constant) and keyword.value.value in _RAW_INPUT_MODES
 
 
-def _naive(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUnit, depth: int) -> bool:
-    if depth > _MAX_ALIAS_DEPTH:
-        return False
-    semantics = contracts.semantics_for(unit)
-    metadata: list[ast.expr] = []
-    members = semantics.transparent_members(annotation, annotated_metadata=metadata)
-    if any(
-        isinstance(item, ast.Call)
-        and semantics.imports.resolved_symbol(item.func, sources=_PYDANTIC) in _RAW_INPUT_VALIDATORS
-        for item in metadata
-    ):
-        return False
-    for member in members:
-        if semantics.imports.resolves(member, sources=_DATETIME, symbol="datetime"):
-            return True
-        if not isinstance(member, ast.Name | ast.Attribute):
+def _accepts_naive(contracts: DeclaredContracts, accepted: Sequence[DeclaredAnnotation]) -> bool:
+    return any(_is_datetime(contracts, item.expression, item.unit) for item in accepted)
+
+
+def _is_datetime(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUnit) -> bool:
+    return contracts.imports_for(unit).resolves(annotation, sources=_DATETIME, symbol="datetime")
+
+
+class _PendingType(NamedTuple):
+    annotation: ast.expr
+    unit: SourceUnit
+    offset_handled: bool = False
+
+
+def _accepted_types(
+    contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUnit
+) -> Iterator[DeclaredAnnotation]:
+    pending = deque([_PendingType(annotation, unit)])
+    for _ in range(_MAX_ANNOTATION_TYPES):
+        if not pending:
+            return
+        for member in _members(contracts, pending.popleft()):
+            if inner := _inner_types(contracts, member):
+                pending.extend(inner)
+            elif not (member.offset_handled and _is_datetime(contracts, member.annotation, member.unit)):
+                yield DeclaredAnnotation(member.unit, member.annotation)
+
+
+def _members(contracts: DeclaredContracts, current: _PendingType) -> list[_PendingType]:
+    semantics = contracts.semantics_for(current.unit)
+    resolved = semantics.resolve_alias(current.annotation)
+    choices = _annotation_semantics.union_members(resolved, semantics.imports) if resolved is not None else None
+    members: list[_PendingType] = []
+    for choice in choices or [resolved]:
+        metadata: list[ast.expr] = []
+        nodes = semantics.transparent_members(choice, annotated_metadata=metadata)
+        if any(_is_injector_call(item, semantics.imports) for item in metadata):
             continue
-        alias = contracts.alias_value(member, unit)
-        if alias is not None and _naive(contracts, alias.expression, alias.unit, depth + 1):
-            return True
-    return False
+        handled = current.offset_handled or any(_handles_offset(contracts, item, current.unit) for item in metadata)
+        members.extend(_PendingType(node, current.unit, handled) for node in nodes)
+    return members
+
+
+def _inner_types(contracts: DeclaredContracts, member: _PendingType) -> list[_PendingType]:
+    match member.annotation:
+        case ast.Subscript(value=container, slice=ast.Tuple(elts=items)) if terminal_name(container) in _COLLECTIONS:
+            return [member._replace(annotation=item) for item in items]
+        case ast.Subscript(value=container, slice=item) if terminal_name(container) in _COLLECTIONS:
+            return [member._replace(annotation=item)]
+        case ast.Name() | ast.Attribute():
+            alias = contracts.alias_value(member.annotation, member.unit)
+            return [member._replace(annotation=alias.expression, unit=alias.unit)] if alias is not None else []
+        case _:
+            return []
+
+
+def _handles_offset(contracts: DeclaredContracts, metadata: ast.expr, unit: SourceUnit) -> bool:
+    match metadata:
+        case ast.Call(func=func, args=args):
+            validator = contracts.imports_for(unit).resolved_symbol(func, sources=_PYDANTIC)
+        case _:
+            return False
+    if validator != "AfterValidator":
+        return validator in _RAW_INPUT_VALIDATORS
+    symbol = contracts.project.resolve(unit, args[0]) if args else None
+    provider = contracts.project.source_unit(symbol.module) if symbol is not None else None
+    if symbol is None or provider is None or provider.tree is None:
+        return False
+    return any(
+        isinstance(statement, ast.FunctionDef) and statement.name == symbol.name and _attaches_zone(statement)
+        for statement in provider.tree.body
+    )
