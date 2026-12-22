@@ -381,7 +381,7 @@ def _constant_value(node: ast.expr, contracts: DeclaredContracts) -> ast.expr:
         return node
     provenance = contracts.context.static_resource_provenance
     binding = provenance.binding(node.id, node)
-    if node.id in provenance.mutated or not isinstance(binding, ast.Name):
+    if node.id in provenance.external_bindings or not isinstance(binding, ast.Name):
         return node
     match provenance.assignment_value(binding, node):
         case (ast.Tuple() | ast.Call(func=ast.Name(id="frozenset"))) as value:

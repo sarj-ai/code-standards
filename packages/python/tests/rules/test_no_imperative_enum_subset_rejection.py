@@ -194,7 +194,17 @@ def test_reports_imperative_enum_subset_rejection(tmp_path: Path, body: str) -> 
         (
             "_SUPPORTED = {Provider.ZOHO}\n"
             "_SUPPORTED.add(Provider.HUBSPOT)\n\n"
-            "def mutated_subset(provider: Provider) -> str:\n"
+            "def mutable_subset(provider: Provider) -> str:\n"
+            "    if provider not in _SUPPORTED:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "_SUPPORTED = (Provider.ZOHO,)\n\n"
+            "def configure(supported: tuple[Provider, ...]) -> None:\n"
+            "    global _SUPPORTED\n"
+            "    _SUPPORTED = supported\n\n"
+            "def globally_rebound_subset(provider: Provider) -> str:\n"
             "    if provider not in _SUPPORTED:\n"
             "        raise ValueError('unsupported')\n"
             "    return provider.value\n"
@@ -216,7 +226,8 @@ def test_reports_imperative_enum_subset_rejection(tmp_path: Path, body: str) -> 
         "full-enum-or-chain",
         "mixed-target-or-chain",
         "rebound-named-subset",
-        "mutated-named-subset",
+        "mutable-named-set",
+        "global-rebound-named-subset",
         "parameter-shadows-named-subset",
     ],
 )
