@@ -2,12 +2,13 @@
  * @fileoverview no-unnecessary-div-wrapper — report bare unstyled `<div>` elements wrapping a single JSX element.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 
 const NAME = "no-unnecessary-div-wrapper";
+const JSX_INDENTATION = /^[ \t]*[\r\n][ \t\r\n]*$/u;
 const EMPTY_CLASS_COMPOSITOR_NAMES: ReadonlySet<string> = new Set([
   "cn",
   "clsx",
@@ -16,6 +17,11 @@ const EMPTY_CLASS_COMPOSITOR_NAMES: ReadonlySet<string> = new Set([
   "classnames",
   "classNames",
 ]);
+
+interface RemovableWrapper {
+  readonly node: ESTree.JSXElement;
+  readonly child: ESTree.JSXElement;
+}
 
 function hasOnlyNoOpAttributes(
   attributes: readonly (ESTree.JSXAttribute | ESTree.JSXSpreadAttribute)[],
@@ -78,9 +84,12 @@ function isEmptyStyleValue(value: ESTree.JSXAttribute["value"]): boolean {
   return expr.type === "Identifier" && expr.name === "undefined";
 }
 
-function meaningfulChildren(children: readonly ESTree.JSXChild[]): readonly ESTree.JSXChild[] {
+function meaningfulChildren(
+  children: readonly ESTree.JSXChild[],
+  sourceCode: SourceCode,
+): readonly ESTree.JSXChild[] {
   return children.filter((child) => {
-    if (child.type === "JSXText") return child.value.trim().length > 0;
+    if (child.type === "JSXText") return !JSX_INDENTATION.test(sourceCode.getText(child));
     return !(child.type === "JSXExpressionContainer" && child.expression.type === "JSXEmptyExpression");
   });
 }
@@ -93,20 +102,50 @@ export default defineRule({
       url: docsUrl(NAME),
     },
     schema: [],
+    hasSuggestions: true,
     messages: {
       unnecessaryDiv:
-        "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add the layout/semantic attributes it requires.",
+        "This `<div>` wraps a single JSX element without meaningful attributes. Render the child directly if the wrapper serves no layout or semantic purpose.",
+      unwrapDiv: "Remove the redundant JSX wrappers. Check layout and selectors that depend on them.",
     },
   },
   createOnce(context) {
+    const removable: RemovableWrapper[] = [];
+    let hasLintDirectives = false;
+
+    function reportGroup(group: readonly RemovableWrapper[]): void {
+      const [first, ...rest] = group;
+      if (first === undefined) return;
+
+      const ranges = group.flatMap(({ node, child }): [number, number][] => [
+        [node.range[0], child.range[0]],
+        [child.range[1], node.range[1]],
+      ]).toSorted((left, right) => left[0] - right[0]);
+      context.report({
+        node: first.node.openingElement,
+        messageId: "unnecessaryDiv",
+        suggest: [
+          {
+            messageId: "unwrapDiv",
+            fix: (fixer) => ranges.map((range) => fixer.removeRange(range)),
+          },
+        ],
+      });
+      for (const { node } of rest) {
+        context.report({ node: node.openingElement, messageId: "unnecessaryDiv" });
+      }
+    }
+
     return {
       before() {
+        removable.length = 0;
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isStoryFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
+        hasLintDirectives = context.sourceCode.getDisableDirectives().directives.length > 0;
         return undefined;
       },
       JSXElement(node: ESTree.JSXElement) {
-        const { openingElement } = node;
+        const { openingElement, closingElement, parent } = node;
         if (
           openingElement.selfClosing ||
           openingElement.name.type !== "JSXIdentifier" ||
@@ -115,10 +154,40 @@ export default defineRule({
         ) {
           return;
         }
-        const children = meaningfulChildren(node.children);
-        if (children.length === 1 && children[0]?.type === "JSXElement") {
-          context.report({ node: openingElement, messageId: "unnecessaryDiv" });
+        const source = context.sourceCode;
+        const children = meaningfulChildren(node.children, source);
+        const child = children[0];
+        if (children.length !== 1 || child?.type !== "JSXElement") return;
+
+        // Keep the child in JSX parsing context rather than exposing a generic arrow ambiguity.
+        const canUnwrap =
+          !hasLintDirectives &&
+          (parent.type === "JSXElement" || parent.type === "JSXFragment") &&
+          openingElement.attributes.length === 0 &&
+          closingElement !== null &&
+          source.getCommentsInside(openingElement).length === 0 &&
+          source.getCommentsInside(closingElement).length === 0 &&
+          node.children.every((sibling) => sibling === child || sibling.type === "JSXText");
+        if (canUnwrap) {
+          removable.push({ node, child });
+          return;
         }
+        context.report({ node: openingElement, messageId: "unnecessaryDiv" });
+      },
+      "Program:exit"() {
+        // Oxlint rejects overlapping and touching suggestion spans.
+        let group: RemovableWrapper[] = [];
+        let end = -1;
+        for (const wrapper of removable.toSorted((left, right) => left.node.range[0] - right.node.range[0])) {
+          const [start, stop] = wrapper.node.range;
+          if (start > end) {
+            reportGroup(group);
+            group = [];
+          }
+          group.push(wrapper);
+          end = Math.max(end, stop);
+        }
+        reportGroup(group);
       },
     };
   },
