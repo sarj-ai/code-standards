@@ -6518,6 +6518,14 @@
       "state": "pending",
       "evidence": "Calibrated on 6,545 tracked Python files from three consumer repositories: 135 findings (133, 2 and 0), every one an unread tuple whose name states the retention purpose. No false positive. A scan of this repository found one more unread tuple, `_SCOPE_NODES` in prefer-constant-time-secret-compare, now deleted. Two related tuples that mix in local definitions are deliberately not reported. Labeled near misses cover isinstance tuples, exports, rebinding, mixed elements, pytest fixture and registration imports.",
       "outcome": "Introduce at WARNING with a safe autofix that deletes the constant and leaves its imports. Evaluate error promotion after consumers are clean."
+    },
+    {
+      "task": "rule-audit/python/no-app-import-per-test-case",
+      "family": "python",
+      "ruleId": "no-app-import-per-test-case",
+      "state": "pending",
+      "evidence": "Checked on every Python test in one consumer repository (about 2,000 files) and on this repository: 3 findings, all correct on reading. One consumer test paid 3.7 seconds per case on a quiet runner and 10 to 12 seconds on a busy one, which failed unrelated pull requests. Known misses are three consumer tests that name the module through an argument or launch a probe script. Tests that launch a standalone script are not reported. Labeled near misses cover single cases, standard-library imports, standalone scripts, dynamic programs, malformed source and first-party packages that share a standard-library or third-party name.",
+      "outcome": "Introduce at ERROR without autofix. The repository owner reviewed the severity and chose error under exact error-first admission, because each finding is a measured cost and a cause of flaky checks. A case that needs its own import-time state takes a suppression naming that state."
     }
   ]
 }

@@ -525,6 +525,7 @@ def test_error_first_approval_is_exact_and_does_not_allow_disabled_rules(
         "python:no-blanket-suppression",
         "sql:new-table-inline-constraints",
         "python:no-async-client-in-constructor",
+        "python:no-app-import-per-test-case",
     ],
 )
 def test_explicit_user_error_first_admission_preserves_exact_selector_scope(

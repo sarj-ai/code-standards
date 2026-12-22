@@ -83,6 +83,7 @@ _ERROR_FIRST_APPROVALS: Final = frozenset(
         "python:no-shared-mutable-default",
         "python:no-sys-path-mutation",
         "python:no-nonlocal-statement",
+        "python:no-app-import-per-test-case",
     }
 )
 
