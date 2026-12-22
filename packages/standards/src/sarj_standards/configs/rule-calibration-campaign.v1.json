@@ -6510,6 +6510,14 @@
       "state": "complete",
       "evidence": "An immutable consumer census of 889 tracked web test modules (5,785,943 bytes) yielded seven manually inspected consecutive literal-case families and 18 redundant declaration findings, with zero known false positives. Two interleaved families intentionally abstain. Five interleaved isolated native scan pairs retained identical existing diagnostics and 18 new findings: baseline 1.753 s median (1.708-1.793), candidate 1.775 s (1.765-1.813). The new rule has 23 focused tests; the neighboring TypeScript rule has 29 passing tests. Six dogfood table conversions removed 14 declarations and 35 lines while preserving all 113 named cases, their order and outcomes, and identical line, branch, function and statement coverage maps in five interleaved runs per variant. The independent review found no substantive defect. Warning versions 9.750.0 (Standards) and 19.172.0 (TypeScript) were verified in their package registries.",
       "outcome": "Promote to ERROR after warning publication. Each redundant declaration after the first receives a finding in a matching run of at least three distinct-title, comment-free cases. Parameterization preserves case names but can affect collection hooks or contextual types, so reviewed rewrites require type and runner validation; there is no unattended autofix."
+    },
+    {
+      "task": "rule-audit/python/no-import-retention-constant",
+      "family": "python",
+      "ruleId": "no-import-retention-constant",
+      "state": "pending",
+      "evidence": "Calibrated on 6,545 tracked Python files from three consumer repositories: 135 findings (133, 2 and 0), every one an unread tuple whose name states the retention purpose. No false positive. A scan of this repository found one more unread tuple, `_SCOPE_NODES` in prefer-constant-time-secret-compare, now deleted. Two related tuples that mix in local definitions are deliberately not reported. Labeled near misses cover isinstance tuples, exports, rebinding, mixed elements, pytest fixture and registration imports.",
+      "outcome": "Introduce at WARNING with a safe autofix that deletes the constant and leaves its imports. Evaluate error promotion after consumers are clean."
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "0fb576ca9d07cbd5f0f3042a8a9c6b3d6a99681faa2a23b38dda186c98f1fbb8",
+  "catalogSha256": "4a5361ea6cbe9fd31c230a4b7e360db60276b650a44fdbbd976f4ede579c51a3",
   "cliSha256": "bf43700e78db676f07b0b6fe6e19ec427e5f7b1ff4b8068f07b682c1b828c135",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -25152,6 +25152,46 @@
           "outcome": "accept",
           "scenarioId": "enum-subset-rejection",
           "title": "The parameter type narrows to the supported enum subset"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-import-retention-constant": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import Sequence\n\nfrom livekit import rtc\n\n_RUNTIME_ANNOTATION_TYPES = (Sequence, rtc.AudioFrame)\n\n\ndef merge(frames: Sequence[rtc.AudioFrame]) -> rtc.AudioFrame:\n    return rtc.combine_audio_frames(list(frames))\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import Sequence\n\nfrom livekit import rtc\n\n\ndef merge(frames: Sequence[rtc.AudioFrame]) -> rtc.AudioFrame:\n    return rtc.combine_audio_frames(list(frames))\n"
+            }
+          ],
+          "focusPath": "app/speech.py",
+          "id": "annotation-imports-kept-alive",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A tuple exists only to look like a use of annotation imports"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from httpx import ConnectError, ReadTimeout\n\n_RETRYABLE = (ConnectError, ReadTimeout)\n\n\ndef should_retry(error: Exception) -> bool:\n    return isinstance(error, _RETRYABLE)\n\n\ndef timed_out(error: Exception) -> bool:\n    return isinstance(error, ReadTimeout)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "exception-tuple-is-read",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An isinstance tuple of imported classes is read"
         }
       ],
       "optionsSchemaSource": null
