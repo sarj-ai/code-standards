@@ -21,6 +21,7 @@ from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._composed_keyset import ScalarCursorPredicate, composed_scalar_seeks
 from sarj_python_lint.rules._sql import (
     SQL_LITERALS,
+    composed_sql_text,
     is_store_module,
     literal_node_ids,
     sql_string_value,
@@ -212,7 +213,7 @@ class TimestampOrderRequiresTiebreaker(Rule):
             if id(node) in consumed or id(node) in docstrings:
                 continue
             consumed |= literal_node_ids(node)
-            text = sql_string_value(node, interpolation_placeholder=None)
+            text = composed_sql_text(node)
             if text is None:
                 continue
             sql = strip_sql_noise(text)

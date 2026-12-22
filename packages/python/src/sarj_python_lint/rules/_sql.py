@@ -36,6 +36,10 @@ def sql_string_value(node: ast.expr, *, interpolation_placeholder: str | None = 
         return None
 
 
+def composed_sql_text(node: ast.expr) -> str | None:
+    return sql_string_value(node, interpolation_placeholder=_SPLICED_SQL if _templates(node) else None)
+
+
 def _sql_string_value(node: ast.expr, *, interpolation_placeholder: str | None) -> str | None:
     match node:
         case ast.Constant() if isinstance(node.value, str):
@@ -60,12 +64,9 @@ def _joined_sql_value(node: ast.JoinedStr | ast.TemplateStr, *, interpolation_pl
         elif isinstance(value, ast.Interpolation) and not _splices_sql(value):
             pieces.append(_BOUND_VALUE)
         elif isinstance(value, ast.FormattedValue | ast.Interpolation):
-            if interpolation_placeholder is not None:
-                pieces.append(interpolation_placeholder)
-            elif isinstance(value, ast.Interpolation):
-                pieces.append(_SPLICED_SQL)
-            else:
+            if interpolation_placeholder is None:
                 return None
+            pieces.append(interpolation_placeholder)
         else:  # pragma: no cover - the parser emits only these forms
             return None
     return "".join(pieces)

@@ -72,6 +72,18 @@ async def page(cursor):
     assert len(diagnostics) == 1
 
 
+def test_a_splice_that_may_hold_the_limit_is_not_an_unbounded_fetch() -> None:
+    source = """from psycopg import AsyncConnection
+
+async def page(conn: AsyncConnection, owner, page):
+    async with conn.cursor() as cursor:
+        await cursor.execute(t"SELECT id, name FROM item WHERE owner = {owner} {page:q}")
+        return await cursor.fetchall()
+"""
+    rule = REGISTRY["require-bounded-fetchall"]()
+    assert rule.check_context(PythonFileContext(Path("app/item_store.py"), source)) == []
+
+
 def test_prose_in_a_t_string_is_not_a_pattern_search() -> None:
     source = """from psycopg import AsyncConnection
 
