@@ -551,5 +551,7 @@
   "SARJ779": "no-raw-feature-flag-key",
   "SARJ800": "require-bounded-fetchall",
   "SARJ801": "limit-requires-order-by",
-  "SARJ802": "prefer-contextvar-token-with"
+  "SARJ802": "prefer-contextvar-token-with",
+  "SARJ765": "no-import-retention-constant",
+  "SARJ803": "no-app-import-per-test-case"
 }

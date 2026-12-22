@@ -1,4 +1,3 @@
-import ast
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -12,7 +11,6 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._query_shape import (
     SELECT_SHAPE,
@@ -21,7 +19,7 @@ from sarj_python_lint.rules._query_shape import (
     clean_sql_with_key_names,
     has_order_by_in_block,
 )
-from sarj_python_lint.rules._sql import sql_string_value
+from sarj_python_lint.rules._sql import SQL_LITERALS, composed_sql_text, literal_node_ids
 
 
 if TYPE_CHECKING:
@@ -115,14 +113,11 @@ class LimitRequiresOrderBy(Rule):
         diagnostics: list[Diagnostic] = []
         consumed: set[int] = set()
         docstrings = context.docstring_node_ids
-        for node in context.nodes(ast.Constant, ast.BinOp, ast.JoinedStr):
+        for node in context.nodes(*SQL_LITERALS):
             if id(node) in consumed or id(node) in docstrings:
                 continue
-            if isinstance(node, ast.BinOp | ast.JoinedStr):
-                consumed.update(id(child) for child in walk(node))
-            if not _is_static(node):
-                continue
-            text = sql_string_value(node)
+            consumed |= literal_node_ids(node)
+            text = composed_sql_text(node)
             if text is None or len(text) > _MAX_SQL_CHARS or not _limit_without_order(text):
                 continue
             diagnostics.append(
@@ -166,26 +161,3 @@ def _limit_without_order(text: str) -> bool:
             continue
         return True
     return False
-
-
-def _is_static(node: ast.expr) -> bool:
-    try:
-        return _is_fully_static_string(node)
-    except RecursionError:
-        return False
-
-
-def _is_fully_static_string(node: ast.expr) -> bool:
-    match node:
-        case ast.Constant():
-            return isinstance(node.value, str)
-        case ast.JoinedStr():
-            return all(isinstance(value, ast.Constant) and isinstance(value.value, str) for value in node.values)
-        case ast.BinOp():
-            return (
-                isinstance(node.op, ast.Add)
-                and _is_fully_static_string(node.left)
-                and _is_fully_static_string(node.right)
-            )
-        case _:
-            return False

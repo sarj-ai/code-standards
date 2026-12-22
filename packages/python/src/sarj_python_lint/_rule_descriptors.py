@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-app-import-per-test-case"),
+        module="sarj_python_lint.rules.no_app_import_per_test_case",
+        class_name="NoAppImportPerTestCase",
+        code="SARJ803",
+        description="Start one interpreter for all cases instead of importing the application again for each parametrized case.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-contextvar-token-with"),
         module="sarj_python_lint.rules.prefer_contextvar_token_with",
         class_name="PreferContextvarTokenWith",
@@ -3423,6 +3432,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         code="SARJ447",
         description="String-keyed mapping types must not erase their values with `Any`.",
         aliases=("no-vague-annotations",),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
+        rule_id=RuleId("no-import-retention-constant"),
+        module="sarj_python_lint.rules.no_import_retention_constant",
+        class_name="NoImportRetentionConstant",
+        code="SARJ765",
+        description="Delete a private constant that only lists imported names and is never read.",
+        aliases=(),
         enabled_by_default=True,
     ),
     RuleDescriptor(

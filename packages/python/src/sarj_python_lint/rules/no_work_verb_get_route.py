@@ -61,9 +61,9 @@ class NoWorkVerbGetRoute(Rule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only literal route paths (including a router's literal `prefix` when the route path is empty or `/`) on a FastAPI or APIRouter receiver created in the same file are checked.",
+            "Only literal route paths (including a router's literal `prefix` when the route path is empty or `/`) and the literal end of an f-string or `+` path (from its last `/`) are checked, on a FastAPI or APIRouter receiver created in the same file.",
             (
-                "The final path segment is read; its first word (split on '-', '_' or '.') must be run, trigger, send, "
+                "The final path segment is read; its first word (split on '-', '_', '.' or a camelCase boundary) must be run, trigger, send, "
                 "dispatch, execute, launch, enqueue or retry. Plural nouns such as runs are accepted."
             ),
             "A GET that dispatches work under any other name is not detected. Tests and generated files are excluded.",

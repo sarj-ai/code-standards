@@ -10,6 +10,7 @@ from sarj_iac_lint.rules.no_unrestricted_global_internal_load_balancer import No
 
 _INTERNAL = '"networking.gke.io/load-balancer-type" = "Internal"'
 _GLOBAL = '"networking.gke.io/internal-load-balancer-allow-global-access" = "true"'
+_DEPRECATED_INTERNAL = '"cloud.google.com/load-balancer-type" = "Internal"'
 
 
 def _service(
@@ -46,6 +47,10 @@ def test_documented_examples() -> None:
 @pytest.mark.parametrize("resource", ["kubernetes_service_v1", "kubernetes_service"])
 def test_reports_omitted_ranges_at_the_spec(resource: str) -> None:
     assert _lines(_service(resource=resource)) == [9]
+
+
+def test_reports_the_deprecated_internal_type_annotation() -> None:
+    assert _lines(_service(annotations=(_DEPRECATED_INTERNAL, _GLOBAL))) == [9]
 
 
 @pytest.mark.parametrize(
@@ -92,6 +97,10 @@ _LEGACY = '"service.beta.kubernetes.io/load-balancer-source-ranges" = "10.0.0.0/
     [
         pytest.param(_service(annotations=(_INTERNAL,)), id="regional-internal"),
         pytest.param(_service(annotations=(_GLOBAL,)), id="global-without-internal-type"),
+        pytest.param(
+            _service(annotations=(_INTERNAL.replace("Internal", "External"), _DEPRECATED_INTERNAL, _GLOBAL)),
+            id="current-type-overrides-deprecated-type",
+        ),
         pytest.param(_service(annotations=(_INTERNAL, _GLOBAL_OFF)), id="global-access-false"),
         pytest.param(_service(annotations=(_INTERNAL, _GLOBAL_VAR)), id="global-access-unresolved"),
         pytest.param(_service(annotations=(_INTERNAL, _GLOBAL, _LEGACY)), id="legacy-annotation-ranges"),

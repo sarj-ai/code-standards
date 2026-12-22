@@ -165,9 +165,9 @@ def _imports_postgres_driver(context: PythonFileContext) -> bool:
 
 
 def _sql_strings(context: PythonFileContext) -> Iterator[ast.expr]:
-    for node in context.nodes(ast.Constant, ast.JoinedStr):
+    for node in context.nodes(ast.Constant, ast.JoinedStr, ast.TemplateStr):
         if isinstance(node, ast.Constant) and (
-            not isinstance(node.value, str) or isinstance(context.parents.get(node), ast.JoinedStr)
+            not isinstance(node.value, str) or isinstance(context.parents.get(node), ast.JoinedStr | ast.TemplateStr)
         ):
             continue
         yield node

@@ -42,6 +42,7 @@ _AUTHORED_EXAMPLES = tuple(
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-invalid-pydantic-bypass", "unchecked-mapping-payloads"): Severity.WARNING,
     ("prefer-match-none-check", "consumed-lookup-binding"): Severity.WARNING,
+    ("prefer-module-level-constant", "pattern-looked-up-in-loop"): Severity.WARNING,
     ("prefer-match-value-dispatch", "finite-format-partition"): Severity.WARNING,
     ("prefer-nominal-id-types", "established-string-domain"): Severity.WARNING,
     ("pytest-test-size-budget", "branching-on-a-parameter"): Severity.WARNING,
@@ -343,7 +344,7 @@ def test_error_level_python_rules_emit_blocking_public_examples(tmp_path: Path, 
         assert all(diagnostic.severity is expected_severity for diagnostic in findings), (
             f"{rule_id}:{example_id}: expected {expected_severity.value} diagnostics"
         )
-        if expected_severity is Severity.WARNING:
+        if expected_severity is Severity.WARNING and not example.fixed_files:
             assert all(diagnostic.fixes == () for diagnostic in findings)
 
 

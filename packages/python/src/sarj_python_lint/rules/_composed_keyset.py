@@ -25,7 +25,7 @@ _SEEK_PARAMETER = "__sarj_keyset_seek__"
 
 @dataclass(frozen=True, slots=True)
 class ScalarCursorPredicate:
-    node: ast.Constant
+    node: ast.expr
     column: str
     appended: bool
 
@@ -54,7 +54,7 @@ def composed_scalar_seeks(
             yield candidate
 
 
-def _seek_execution(literal: ast.Constant, column: str, context: PythonFileContext) -> ast.Call | None:
+def _seek_execution(literal: ast.expr, column: str, context: PythonFileContext) -> ast.Call | None:
     constructor = context.parents.get(literal)
     append = context.parents.get(constructor) if constructor is not None else None
     branch = context.parents.get(append) if append is not None else None

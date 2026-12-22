@@ -21,6 +21,8 @@ from sarj_python_lint.rules._store_sql import store_queries
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sqlglot import exp
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -110,15 +112,7 @@ class NoRedundantSqlAlias(Rule):
         for query in store_queries(context):
             candidates[query.node] = candidates.get(query.node, False) or _statement_alias(query.statement)
         _record_closed_literal(candidates, context.tree, context.source)
-        for call in context.nodes(ast.Call):
-            if context.static_resource_provenance.runtime_import_name(call.func) not in {
-                "psycopg.sql.SQL",
-                "psycopg2.sql.SQL",
-            }:
-                continue
-            if len(call.args) != 1 or call.keywords:
-                continue
-            node = call.args[0]
+        for node in _composed_literals(context):
             text = sql_string_value(node, interpolation_placeholder=_SQL_HOLE)
             if text is not None:
                 candidates[node] = _redundant_alias(text)
@@ -134,6 +128,18 @@ class NoRedundantSqlAlias(Rule):
             for node, redundant in candidates.items()
             if redundant and not context.suppressions.is_suppressed(node.lineno, self.code)
         ]
+
+
+def _composed_literals(context: PythonFileContext) -> Iterator[ast.expr]:
+    if "psycopg" in context.symbol_source:
+        yield from context.nodes(ast.TemplateStr)
+    for call in context.nodes(ast.Call):
+        if (
+            context.static_resource_provenance.runtime_import_name(call.func) in {"psycopg.sql.SQL", "psycopg2.sql.SQL"}
+            and len(call.args) == 1
+            and not call.keywords
+        ):
+            yield call.args[0]
 
 
 def _record_closed_literal(candidates: dict[ast.expr, bool], tree: ast.Module, source: str) -> None:

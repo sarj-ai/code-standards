@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "04a21542542828ccc717372274d1ecbd48de71cf4098bda7c23b5e0f9f15e71f",
-  "cliSha256": "994750ed2313ffb461bc8135d45d90d5710eb258ae040754d9b39c290b52ec4f",
+  "catalogSha256": "f7d71af95a94ee03e7ca0c51b000df6f1fb1a43dc194370f1139107d6f25a915",
+  "cliSha256": "bc1e79c3a65ac814afe993fe00c3fd699621512bd5b18c9bdf2e24be22965831",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -3337,6 +3337,21 @@
           "title": "Durable-data bucket protected by provider policy"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "kms.tf",
+              "source": "resource \"google_kms_crypto_key\" \"recordings\" {\n  name            = \"recordings\"\n  key_ring        = google_kms_key_ring.recordings.id\n  deletion_policy = \"PREVENT\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "kms.tf",
+          "id": "protected-kms-key",
+          "outcome": "accept",
+          "scenarioId": "encryption-key",
+          "title": "Encryption key protected by provider policy"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -3350,6 +3365,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Durable-data bucket without a deletion guard"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "kms.tf",
+              "source": "resource \"google_kms_crypto_key\" \"recordings\" {\n  name     = \"recordings\"\n  key_ring = google_kms_key_ring.recordings.id\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "kms.tf",
+          "id": "unguarded-kms-key",
+          "outcome": "reject",
+          "scenarioId": "encryption-key",
+          "title": "Encryption key without a deletion guard"
         }
       ],
       "optionsSchemaSource": null
@@ -4095,6 +4125,41 @@
           "outcome": "reject",
           "scenarioId": "named-flags",
           "title": "Positional flags can be reversed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-ambient-locale-format": {
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/updated-at.tsx",
+              "source": "export function UpdatedAt({ at, calls }: { at: Date; calls: number }) {\n  return (\n    <p>\n      Updated {at.toLocaleDateString()} after {calls.toLocaleString()} calls\n    </p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/updated-at.tsx",
+          "id": "browser-locale",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The viewer's browser picks the date order and the digits"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/updated-at.tsx",
+              "source": "export function UpdatedAt({ at, calls }: { at: Date; calls: number }) {\n  return (\n    <p>\n      Updated {at.toLocaleDateString(\"en-US\")} after {calls.toLocaleString(\"en-US\")}{\" \"}\n      calls\n    </p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/updated-at.tsx",
+          "id": "interface-locale",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Every viewer sees the interface's locale"
         }
       ],
       "optionsSchemaSource": null
@@ -20856,6 +20921,65 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-app-import-per-test-case": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"shop\"\n"
+            },
+            {
+              "path": "shop/__init__.py",
+              "source": "NAME = \"shop\"\n"
+            },
+            {
+              "path": "shop/main.py",
+              "source": "def start(region):\n    return region\n"
+            },
+            {
+              "path": "tests/test_start.py",
+              "source": "import subprocess\nimport sys\n\nimport pytest\n\n\n@pytest.mark.parametrize(\"region\", [\"eu\", \"me\"])\ndef test_starts_in_each_region(region):\n    started = subprocess.run(\n        [sys.executable, \"-c\", \"import shop.main\"], env={\"REGION\": region}\n    )\n    assert started.returncode == 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_start.py",
+          "id": "import-per-case",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Every region imports the application again"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"shop\"\n"
+            },
+            {
+              "path": "shop/__init__.py",
+              "source": "NAME = \"shop\"\n"
+            },
+            {
+              "path": "shop/main.py",
+              "source": "def start(region):\n    return region\n"
+            },
+            {
+              "path": "tests/test_start.py",
+              "source": "import subprocess\nimport sys\n\n_START_IN_EACH_REGION = (\n    \"import shop.main; [shop.main.start(region) for region in ('eu', 'me')]\"\n)\n\n\ndef test_starts_in_each_region():\n    started = subprocess.run([sys.executable, \"-c\", _START_IN_EACH_REGION])\n    assert started.returncode == 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_start.py",
+          "id": "one-import",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One process checks every region"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-async-client-in-constructor": {
       "examples": [
         {
@@ -25091,6 +25215,46 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-import-retention-constant": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import Sequence\n\nfrom livekit import rtc\n\n_RUNTIME_ANNOTATION_TYPES = (Sequence, rtc.AudioFrame)\n\n\ndef merge(frames: Sequence[rtc.AudioFrame]) -> rtc.AudioFrame:\n    return rtc.combine_audio_frames(list(frames))\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import Sequence\n\nfrom livekit import rtc\n\n\ndef merge(frames: Sequence[rtc.AudioFrame]) -> rtc.AudioFrame:\n    return rtc.combine_audio_frames(list(frames))\n"
+            }
+          ],
+          "focusPath": "app/speech.py",
+          "id": "annotation-imports-kept-alive",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A tuple exists only to look like a use of annotation imports"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from httpx import ConnectError, ReadTimeout\n\n_RETRYABLE = (ConnectError, ReadTimeout)\n\n\ndef should_retry(error: Exception) -> bool:\n    return isinstance(error, _RETRYABLE)\n\n\ndef timed_out(error: Exception) -> bool:\n    return isinstance(error, ReadTimeout)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "exception-tuple-is-read",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An isinstance tuple of imported classes is read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-impossible-pydantic-field-bounds": {
       "examples": [
         {
@@ -29134,6 +29298,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/languages.py",
+              "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\ndef view(setting: LanguageSetting, profile: AgentProfile | None) -> LanguageView:\n    return LanguageView(setting.language, profile)\n\n\nasync def views(\n    store: AgentProfileStore, settings: list[LanguageSetting]\n) -> list[LanguageView]:\n    profiles = await store.get_many([setting.profile_id for setting in settings])\n    return [\n        view(setting, profile)\n        for setting, profile in zip(settings, profiles, strict=True)\n    ]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/languages.py",
+          "id": "bulk-read-before-helper",
+          "outcome": "accept",
+          "scenarioId": "helper-read",
+          "title": "Read every profile first and pass each one to the helper"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/profiles.py",
               "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n    return await store.get_many(profile_ids)\n"
             }
@@ -29189,6 +29368,21 @@
           "outcome": "reject",
           "scenarioId": "callback-read",
           "title": "Await an injected lookup once per connector"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/languages.py",
+              "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n\n\nasync def view(store: AgentProfileStore, setting: LanguageSetting) -> LanguageView:\n    profile = await store.get(setting.profile_id)\n    return LanguageView(setting.language, profile)\n\n\nasync def views(\n    store: AgentProfileStore, settings: list[LanguageSetting]\n) -> list[LanguageView]:\n    return [await view(store, setting) for setting in settings]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/languages.py",
+          "id": "per-item-helper-read",
+          "outcome": "reject",
+          "scenarioId": "helper-read",
+          "title": "Await a helper that reads one profile per language"
         },
         {
           "expectedCount": 1,
@@ -33887,6 +34081,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Immutable membership table defined once"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "service.py",
+              "source": "import re\n\n\n_DIGEST_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.py",
+          "id": "pattern-compiled-once",
+          "outcome": "accept",
+          "scenarioId": "regex",
+          "title": "Pattern compiled once at module scope"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "service.py",
+              "source": "import re\n\n\ndef are_digests(digests):\n    return all(re.fullmatch(r\"[0-9a-f]{64}\", digest) for digest in digests)\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "service.py",
+              "source": "import re\n\n\n_DIGEST_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+            }
+          ],
+          "focusPath": "service.py",
+          "id": "pattern-looked-up-in-loop",
+          "outcome": "reject",
+          "scenarioId": "regex",
+          "title": "Literal pattern looked up on every iteration"
         },
         {
           "expectedCount": 1,

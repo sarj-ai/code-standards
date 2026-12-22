@@ -19,7 +19,14 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._composed_keyset import ScalarCursorPredicate, composed_scalar_seeks
-from sarj_python_lint.rules._sql import is_store_module, sql_string_value, strip_sql_noise
+from sarj_python_lint.rules._sql import (
+    SQL_LITERALS,
+    composed_sql_text,
+    is_store_module,
+    literal_node_ids,
+    sql_string_value,
+    strip_sql_noise,
+)
 from sarj_python_lint.rules._store_writes import own_nodes
 
 
@@ -202,14 +209,11 @@ class TimestampOrderRequiresTiebreaker(Rule):
         diagnostics: list[Diagnostic] = []
         consumed: set[int] = set()
         docstrings = _docstring_nodes(tree)
-        for node in context.nodes(ast.Constant, ast.BinOp, ast.JoinedStr):
+        for node in context.nodes(*SQL_LITERALS):
             if id(node) in consumed or id(node) in docstrings:
                 continue
-            if isinstance(node, (ast.BinOp, ast.JoinedStr)):
-                consumed.update(id(child) for child in walk(node))
-            if not _is_fully_static_string(node):
-                continue
-            text = sql_string_value(node)
+            consumed |= literal_node_ids(node)
+            text = composed_sql_text(node)
             if text is None:
                 continue
             sql = strip_sql_noise(text)
@@ -260,22 +264,6 @@ class TimestampOrderRequiresTiebreaker(Rule):
         ]
 
 
-def _is_fully_static_string(node: ast.expr) -> bool:
-    match node:
-        case ast.Constant():
-            return isinstance(node.value, str)
-        case ast.JoinedStr():
-            return all(isinstance(value, ast.Constant) and isinstance(value.value, str) for value in node.values)
-        case _:
-            pass
-    return (
-        isinstance(node, ast.BinOp)
-        and isinstance(node.op, ast.Add)
-        and _is_fully_static_string(node.left)
-        and _is_fully_static_string(node.right)
-    )
-
-
 @dataclass(frozen=True, slots=True)
 class _OrderClauseItems:
     end: int
@@ -306,8 +294,9 @@ def _clause_items(sql: str, clause: _OrderClauseItems) -> list[str]:
 
 
 def _cursor_predicates(context: PythonFileContext, docstrings: Collection[int]) -> Iterator[ScalarCursorPredicate]:
-    for node in context.nodes(ast.Constant):
-        if not isinstance(value := node.value, str) or id(node) in docstrings or not _SCALAR_CURSOR_HINT.search(value):
+    for node in context.nodes(ast.Constant, ast.TemplateStr):
+        value = sql_string_value(node)
+        if value is None or id(node) in docstrings or not _SCALAR_CURSOR_HINT.search(value):
             continue
         sql = strip_sql_noise(value)
         if (match := _SCALAR_CURSOR.fullmatch(sql)) is not None:
@@ -328,7 +317,9 @@ def _unpaired_cursor_predicates(
     sql = [
         strip_sql_noise(value)
         for node in nodes
-        if isinstance(node, ast.Constant) and isinstance(value := node.value, str) and id(node) not in docstrings
+        if isinstance(node, ast.Constant | ast.TemplateStr)
+        and id(node) not in docstrings
+        and (value := sql_string_value(node)) is not None
     ]
     tie_broken = {column for text in sql for column in _tie_broken_timestamps(text)}
     row_compared = {match.group("column").casefold() for text in sql for match in _ROW_COMPARISON.finditer(text)}

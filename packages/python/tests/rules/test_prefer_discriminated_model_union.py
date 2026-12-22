@@ -60,6 +60,7 @@ _OPAQUE_CONSTRUCTORS = (
     "    Batch(phase='completed', items=previous.items)\n"
     "    Batch(phase='completed', items=items)\n"
 )
+_FIELD_MODEL = _CONSTRUCTOR_MODEL.replace("import BaseModel", "import BaseModel, Field")
 _PARTIAL_DOMAIN_MODEL = _CONSTRUCTOR_MODEL.replace("'completed']", "'completed', 'queued']")
 
 
@@ -172,6 +173,18 @@ def test_incomplete_constructor_evidence_abstains(extra: str) -> None:
         (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "match value:\n    case Batch():\n        pass\n", True),
         (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "match value:\n    case Batch(phase='stopped'):\n        pass\n", True),
         (_CONSTRUCTOR_MODEL, _CONSTRUCTORS + "kind = Batch\n", False),
+        (_CONSTRUCTOR_MODEL.replace(" = None", ""), _OPAQUE_CONSTRUCTORS, True),
+        (_FIELD_MODEL.replace("= None", "= Field(description='Items')"), _OPAQUE_CONSTRUCTORS, True),
+        (_FIELD_MODEL.replace("= None", "= Field(...)"), _OPAQUE_CONSTRUCTORS, True),
+        (_FIELD_MODEL.replace("= None", "= Field(default=[1])"), _OPAQUE_CONSTRUCTORS, False),
+        (
+            _FIELD_MODEL.replace("import Literal", "import Annotated, Literal").replace(
+                "list[int] | None = None", "Annotated[list[int] | None, Field(default=[1])]"
+            ),
+            _OPAQUE_CONSTRUCTORS,
+            False,
+        ),
+        (_CONSTRUCTOR_MODEL, _OPAQUE_CONSTRUCTORS.replace("items=items", "items=items if previous else None"), False),
     ],
     ids=(
         "no-calls",
@@ -189,6 +202,12 @@ def test_incomplete_constructor_evidence_abstains(extra: str) -> None:
         "match-class-pattern",
         "match-class-pattern-with-keywords",
         "class-alias-escape",
+        "required-nullable",
+        "required-nullable-field-call",
+        "required-nullable-ellipsis",
+        "non-null-default",
+        "non-null-annotated-default",
+        "conditional-none",
     ),
 )
 def test_constructor_payload_evidence(model: str, calls: str, *, reports: bool) -> None:

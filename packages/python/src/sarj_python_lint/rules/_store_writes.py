@@ -10,6 +10,7 @@ from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._ast_position import ast_position
 from sarj_python_lint.rules._paths import is_generated
 from sarj_python_lint.rules._project_index import ProjectIndexSet
+from sarj_python_lint.rules._sql import sql_string_value, template_parameters
 
 
 if TYPE_CHECKING:
@@ -584,6 +585,34 @@ def _source_position(node: ast.AST) -> AstPosition:
     return ast_position(node, missing=-1)
 
 
+@dataclass(frozen=True, slots=True)
+class _ClassDefinition:
+    node: ast.ClassDef
+    context: PythonFileContext
+
+    def if_frozen(self) -> _ClassDefinition | None:
+        match self.node.decorator_list:
+            case [ast.Call(func=function, keywords=keywords)] if self.context.module_imports.resolved_qualified_name(
+                function
+            ) == "dataclasses.dataclass" and any(
+                keyword.arg == "frozen" and isinstance(keyword.value, ast.Constant) and keyword.value.value is True
+                for keyword in keywords
+            ):
+                return self
+            case _:
+                return None
+
+    def field_annotation(self, name: str) -> ast.expr | None:
+        annotations = [
+            statement.annotation
+            for statement in self.node.body
+            if isinstance(statement, ast.AnnAssign)
+            and isinstance(statement.target, ast.Name)
+            and statement.target.id == name
+        ]
+        return annotations[0] if len(annotations) == 1 else None
+
+
 class StoreOwners:
     def __init__(self, context: PythonFileContext) -> None:
         self.context = context
@@ -615,24 +644,88 @@ class StoreOwners:
         ):
             return None
         binding = self.provenance.binding("self", at)
-        if not isinstance(binding, ast.arg):
+        if not isinstance(binding, ast.arg) or self._method_owner(binding) is None:
             return None
+        annotation = self._injected_annotation(expression.attr, at)
+        return self.annotation(annotation) if annotation is not None else None
+
+    def reached_receiver(self, expression: ast.expr, remaining: int = 4) -> tuple[ast.ClassDef, ImportIndex] | None:
+        if remaining == 0:
+            return None
+        if (owner := self.receiver(expression, expression)) is not None:
+            return owner
+        match expression:
+            case ast.Name():
+                value = self._sole_local_value(expression)
+                return self.reached_receiver(value, remaining - 1) if value is not None else None
+            case ast.Attribute(value=holder, attr=field):
+                declared = self._frozen_holder(holder, remaining - 1)
+                if declared is None or (annotation := declared.field_annotation(field)) is None:
+                    return None
+                owners = self._owners_in(declared.context)
+                if (owner := owners.annotation(annotation)) is None:
+                    return None
+                if (module := owners.declaring_module(owner[0])) is not None:
+                    self._imported_class_modules[owner[0]] = module
+                return owner
+            case _:
+                return None
+
+    def _frozen_holder(self, expression: ast.expr, remaining: int) -> _ClassDefinition | None:
+        if remaining == 0:
+            return None
+        match expression:
+            case ast.Name(id=name):
+                binding = self.provenance.binding(name, expression)
+                if isinstance(binding, ast.arg):
+                    if binding.annotation is not None:
+                        return self.frozen_dataclass(binding.annotation)
+                    owner = self._method_owner(binding)
+                    return _ClassDefinition(owner, self.context).if_frozen() if owner is not None else None
+                value = self._sole_local_value(expression)
+                return self._frozen_holder(value, remaining - 1) if value is not None else None
+            case ast.Attribute(value=holder, attr=field):
+                declared = self._frozen_holder(holder, remaining - 1)
+                if declared is None or (annotation := declared.field_annotation(field)) is None:
+                    return None
+                return self._owners_in(declared.context).frozen_dataclass(annotation)
+            case _:
+                return None
+
+    def frozen_dataclass(self, annotation: ast.expr) -> _ClassDefinition | None:
+        declared = self._declaration(annotation, decorated=True)
+        return declared.if_frozen() if declared is not None else None
+
+    def _owners_in(self, context: PythonFileContext) -> StoreOwners:
+        return self if context is self.context else StoreOwners(context)
+
+    def _method_owner(self, binding: ast.arg) -> ast.ClassDef | None:
         arguments = self.context.parents.get(binding)
         method = self.context.parents.get(arguments) if arguments is not None else None
         owner = self.context.parents.get(method) if method is not None else None
         if (
             not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
             or not isinstance(owner, ast.ClassDef)
-            or not (positional := [*method.args.posonlyargs, *method.args.args])
-            or positional[0] is not binding
+            or [*method.args.posonlyargs, *method.args.args][:1] != [binding]
             or any(
                 decorator_name(decorator, method, owner, self.context.module_imports) not in _NEUTRAL_DECORATORS
                 for decorator in method.decorator_list
             )
         ):
             return None
-        annotation = self._injected_annotation(expression.attr, at)
-        return self.annotation(annotation) if annotation is not None else None
+        return owner
+
+    def _sole_local_value(self, name: ast.Name) -> ast.expr | None:
+        binding = self.provenance.binding(name.id, name)
+        if not isinstance(binding, ast.Name):
+            return None
+        match self.context.parents.get(binding):
+            case (
+                ast.Assign(targets=[target], value=value) | ast.AnnAssign(target=target, value=ast.expr() as value)
+            ) if target is binding:
+                return value
+            case _:
+                return None
 
     def _receiver_method_replaced(self, binding: ast.arg) -> bool:
         return self.aliases.replaced(_ReceiverOrigin(binding), self.context.nodes(ast.Attribute, ast.Call))
@@ -673,6 +766,11 @@ class StoreOwners:
         return _injected_parameter(constructor, value, self.provenance) if value is not None else None
 
     def annotation(self, expression: ast.expr | None) -> tuple[ast.ClassDef, ImportIndex] | None:
+        if (declared := self._declaration(expression)) is None:
+            return None
+        return declared.node, _decorator_imports(declared.context, declared.node)
+
+    def _declaration(self, expression: ast.expr | None, *, decorated: bool = False) -> _ClassDefinition | None:
         if self.provenance.dynamic_namespace or self.provenance.wildcard:
             return None
         original = expression
@@ -688,22 +786,26 @@ class StoreOwners:
             return None
         if root.id in self.provenance.mutated:
             return None
-        if isinstance(expression, ast.Name):
-            declaration = _declared_class(self.context.tree, expression.id)
-            if declaration is not None:
-                return declaration, _decorator_imports(self.context, declaration)
-        return self._imported_annotation(expression)
+        if (
+            isinstance(expression, ast.Name)
+            and (declaration := _declared_class(self.context.tree, expression.id, decorated=decorated)) is not None
+        ):
+            return _ClassDefinition(declaration, self.context)
+        return self._imported_declaration(expression, decorated=decorated)
 
-    def _imported_annotation(self, expression: ast.expr) -> tuple[ast.ClassDef, ImportIndex] | None:
+    def _imported_declaration(self, expression: ast.expr, *, decorated: bool) -> _ClassDefinition | None:
         if self.project is None or self.context.tree is None:
             return None
         unit = self.project.unit_or_source(self.context.path, self.context.source, self.context.tree)
         symbol = ProjectIndexSet.resolve(unit, expression) if unit is not None else None
         owner = self.project.source_unit(symbol.module) if symbol is not None else None
-        if symbol is None or owner is None or owner.tree is None or is_generated(owner.path, owner.source):
-            return None
-        declaration = _declared_class(owner.tree, symbol.name)
-        if declaration is None:
+        if (
+            symbol is None
+            or owner is None
+            or owner.tree is None
+            or is_generated(owner.path, owner.source)
+            or (declaration := _declared_class(owner.tree, symbol.name, decorated=decorated)) is None
+        ):
             return None
         from sarj_python_lint._file_context import PythonFileContext  # ruff: ignore[import-outside-top-level] -- defer to avoid the rule registry's context import cycle.
 
@@ -717,7 +819,7 @@ class StoreOwners:
         ):
             return None
         self._imported_class_modules[declaration] = owner.tree
-        return declaration, _decorator_imports(definition, declaration)
+        return _ClassDefinition(declaration, definition)
 
 
 def _writes_self_attribute(node: ast.AST, attribute: str) -> bool:
@@ -778,9 +880,9 @@ def _injected_parameter(constructor: Function, value: ast.Name, provenance: Reso
     return parameter.annotation
 
 
-def _declared_class(tree: ast.Module, name: str) -> ast.ClassDef | None:
+def _declared_class(tree: ast.Module, name: str, *, decorated: bool = False) -> ast.ClassDef | None:
     candidates = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == name]
-    return candidates[0] if len(candidates) == 1 and not candidates[0].decorator_list else None
+    return candidates[0] if len(candidates) == 1 and (decorated or not candidates[0].decorator_list) else None
 
 
 def sql_query(node: ast.expr, imports: ImportIndex) -> exp.Expr | None:
@@ -791,13 +893,15 @@ def sql_query(node: ast.expr, imports: ImportIndex) -> exp.Expr | None:
         and not node.keywords
     ):
         node = node.args[0]
-    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+    if (not isinstance(node, ast.Constant) and template_parameters(node) is None) or (
+        text := sql_string_value(node, interpolation_placeholder=None)
+    ) is None:
         return None
     import sqlglot  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
 
     try:
-        statements = sqlglot.parse(node.value, read="postgres")
+        statements = sqlglot.parse(text, read="postgres")
     except SqlglotError:
         return None
     return statements[0] if len(statements) == 1 else None

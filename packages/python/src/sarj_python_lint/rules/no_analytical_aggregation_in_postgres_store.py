@@ -265,6 +265,9 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
         ]
 
 
+_TEMPLATE_SQL = re.compile(r"\b(?:SELECT|WHERE|AND|OR|I?LIKE|SIMILAR\s+TO)\b")
+
+
 @dataclass(frozen=True, slots=True)
 class _Fragment:
     node: ast.expr
@@ -274,6 +277,9 @@ class _Fragment:
 def _psycopg_sql_fragments(context: PythonFileContext) -> Iterator[_Fragment]:
     if "psycopg" not in context.symbol_source:
         return
+    for template in context.nodes(ast.TemplateStr):
+        if (value := sql_string_value(template)) is not None and _TEMPLATE_SQL.search(value) is not None:
+            yield _Fragment(template, value)
     for call in context.nodes(ast.Call):
         if not call.args or not (
             context.imports.resolves(call.func, sources=frozenset({"psycopg.sql"}), symbol="SQL")

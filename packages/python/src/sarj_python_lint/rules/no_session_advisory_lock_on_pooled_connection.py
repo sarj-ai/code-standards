@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._sql import sql_string_value
 
 
 if TYPE_CHECKING:
@@ -169,10 +170,10 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
 
 def _takes_session_lock(call: ast.Call) -> bool:
     match call:
-        case ast.Call(func=ast.Attribute(attr=method), args=[ast.Constant(value=str() as query), *_]) if (
+        case ast.Call(func=ast.Attribute(attr=method), args=[ast.Constant() | ast.TemplateStr() as query, *_]) if (
             method in _QUERY_METHODS
         ):
-            return _SESSION_LOCK.search(query) is not None
+            return _SESSION_LOCK.search(sql_string_value(query) or "") is not None
         case _:
             return False
 

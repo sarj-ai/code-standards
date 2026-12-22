@@ -82,14 +82,13 @@ def locked_validation(path: Path, source: str, masked_forward: str, code: str) -
 
 def _locked_validation_in_batch(section: str) -> int | None:
     fresh_tables: set[TableKey] = set()
-    previous: _Alter | None = None
+    preceding: list[_Alter] = []
     for tokens in _batch_statements(section):
         altered = _alter_statement(tokens)
         if (
-            previous is not None
-            and altered is not None
+            altered is not None
             and altered.table not in fresh_tables
-            and (offset := _matching_validation(previous, altered, section)) is not None
+            and (offset := _matching_validation(preceding, altered, section)) is not None
         ):
             return offset
         if (created := fresh_create_table(tokens)) is not None:
@@ -100,7 +99,10 @@ def _locked_validation_in_batch(section: str) -> int | None:
             consume(tokens, 0, "ROLLBACK") and not any(consume(tokens, index, "TO") for index in (1, 2))
         ):
             fresh_tables.clear()
-        previous = altered
+        if altered is None:
+            preceding.clear()
+        else:
+            preceding.append(altered)
     return None
 
 
@@ -124,14 +126,20 @@ def _batch_statements(section: str) -> Iterator[list[Token]]:
             ]
 
 
-def _matching_validation(previous: _Alter, altered: _Alter, section: str) -> int | None:
-    if previous.table != altered.table or len(altered.actions) != 1:
+def _matching_validation(preceding: Sequence[_Alter], altered: _Alter, section: str) -> int | None:
+    if len(altered.actions) != 1:
         return None
     validate = altered.actions[0]
     name = _validation_name(validate)
     return (
         validate[0].start
-        if name is not None and any(_is_deferred_check(action, name, section) for action in previous.actions)
+        if name is not None
+        and any(
+            _is_deferred_check(action, name, section)
+            for previous in preceding
+            if previous.table == altered.table
+            for action in previous.actions
+        )
         else None
     )
 

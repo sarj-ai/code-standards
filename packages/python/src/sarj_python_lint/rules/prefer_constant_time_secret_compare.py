@@ -67,7 +67,6 @@ _ENV_MAPPINGS = frozenset({"environ"})
 _EQUALITY_DUNDERS = frozenset({"__eq__", "__ne__"})
 _PAIR_OPERAND_COUNT = 2
 _ENCODE_ARGUMENT_LIMIT = 2
-_SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
 class _Role(NamedTuple):

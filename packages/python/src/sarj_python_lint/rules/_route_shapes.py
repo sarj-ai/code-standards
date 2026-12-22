@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final
 
-from sarj_python_lint.rules._fastapi import route_path
+from sarj_python_lint.rules._fastapi import route_path, route_path_expression
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 
 _SEGMENT_WORD: Final = re.compile(r"[-_.]")
+_CAMEL_CASE_BOUNDARY: Final = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,14 +63,25 @@ def final_segment_words(path: str) -> list[str]:
     segment = path.rstrip("/").rsplit("/", 1)[-1]
     if not segment or segment.startswith("{"):
         return []
-    return [word for word in _SEGMENT_WORD.split(segment.lower()) if word]
+    return [word for word in _SEGMENT_WORD.split(_CAMEL_CASE_BOUNDARY.sub("-", segment).lower()) if word]
 
 
 def effective_route_path(route: RouteDecorator) -> str | None:
     if route.path is None:
-        return None
+        return _literal_path_tail(route_path_expression(route.decorator))
     if route.path.strip("/"):
         return route.path
     if isinstance(route.prefix, ast.Constant) and isinstance(route.prefix.value, str):
         return route.prefix.value
     return route.path
+
+
+def _literal_path_tail(node: ast.expr | None) -> str | None:
+    match node:
+        case ast.JoinedStr(values=[*_, ast.Constant(value=str() as tail)]):
+            pass
+        case ast.BinOp(op=ast.Add(), right=ast.Constant(value=str() as tail)):
+            pass
+        case _:
+            return None
+    return tail if "/" in tail.rstrip("/") else None

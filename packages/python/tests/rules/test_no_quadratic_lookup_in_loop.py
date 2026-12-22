@@ -50,6 +50,7 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
         ("ids = list(rows)\nreturn [i for i in range(9, 0, -1) if i in ids]", 3),
         ("ids = list(rows)\nreturn [i for i in range(1, more) if i in ids]", 3),
         ("ids = list(rows)\nreturn [i for i in range(1, 5, 0) if i in ids]", 3),
+        ("ids = list(rows)\nfor item in items:\n    return [i for i in more if i in ids]", 4),
     ],
     ids=[
         "listcomp-not-in",
@@ -68,6 +69,7 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
         "nine-item-range-negative-step",
         "dynamic-range-stop",
         "zero-range-step",
+        "comprehension-in-returned-expression",
     ],
 )
 def test_reports_linear_scans_repeated_by_a_loop(body: str, line: int) -> None:
@@ -252,3 +254,83 @@ def test_reports_del_zero_and_list_parameter_ops(source: str, line: int, needle:
 )
 def test_ignores_out_of_scope_list_param_and_tail_delete(source: str) -> None:
     assert NoQuadraticLookupInLoop().check(Path("app/ops.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "line", "container"),
+    [
+        ("ids = list(rows)\nreturn [i for i in range(len(items)) if i not in set(ids)]", 3, "set(ids)"),
+        ("return [item for item in items if item in frozenset(rows)]", 2, "frozenset(rows)"),
+        ("for item in items:\n    if item in list(rows):\n        use(item)", 3, "list(rows)"),
+        ("while items:\n    use(items.pop() in sorted(rows))", 3, "sorted(rows)"),
+        ("return [i for group in items for i in group if i in tuple(rows)]", 2, "tuple(rows)"),
+        ("return [i for i in items if i in (\n    set(rows))]", 2, "set(rows)"),
+        ("for item in items:\n    return [i for i in more if i in set(rows)]", 3, "set(rows)"),
+    ],
+    ids=[
+        "local-list",
+        "parameter",
+        "list-copy",
+        "while-body",
+        "nested-generators",
+        "wrapped",
+        "comprehension-in-return",
+    ],
+)
+def test_reports_container_rebuilt_for_each_membership_test(body: str, line: int, container: str) -> None:
+    [finding] = _check(body)
+    assert (finding.line, finding.code, finding.severity) == (line, "SARJ657", Severity.ERROR)
+    assert finding.message == (
+        f"`{container}` is rebuilt for every membership test; build a set (or frozenset) once before the loop."
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return 1 in set(rows)",
+        "return [tag for tag in ('a', 'b') if tag in set(rows)]",
+        "return [item for item in set(rows)]",
+        "return [item for item in items if item.id in set(item.names)]",
+        "return [i for group in items for i in more if i in set(group)]",
+        "for item in items:\n    rows = load(item)\n    use(item in set(rows))",
+        "for item in items:\n    return item in set(rows)",
+        "return [item for item in items if item in set(KINDS)]",
+        "set = make\nreturn [item for item in items if item in set(rows)]",
+        "return [item for item in items if item in sorted(rows, key=str)]",
+        "ids = (1, 2)\nreturn [item for item in items if item in set(ids)]",
+        "seen = []\nfor item in items:\n    if item not in set(seen):\n        seen.append(item)",
+        "for item in items:\n    if item in list(rows):\n        rows.discard(item)",
+        "while rows:\n    if rows.pop() in set(rows):\n        use(items)",
+        "for item in items:\n    if item not in set(rows):\n        visit(item, rows)",
+        "for item in items:\n    if item in set(rows):\n        del rows[-1]",
+        "for item in items:\n    if item in set(rows):\n        rows += more",
+        "for item in items:\n    if item.id == more:\n        return item in set(rows)",
+        "for item in items:\n    if item.id == more:\n        raise Missing(item in set(rows))",
+        "ids = list(rows)\nfor item in items:\n    if item.id == more:\n        return item in ids",
+    ],
+    ids=[
+        "outside-loop",
+        "small-literal-loop",
+        "loop-source-built-once",
+        "depends-on-item",
+        "depends-on-outer-loop",
+        "rebound-in-loop",
+        "return-exits-loop",
+        "module-name",
+        "shadowed-builtin",
+        "builder-with-keywords",
+        "small-literal-container",
+        "grown-in-loop",
+        "discarded-in-loop",
+        "popped-in-condition",
+        "passed-to-call-in-loop",
+        "deleted-in-loop",
+        "augmented-in-loop",
+        "conditional-return",
+        "conditional-raise",
+        "conditional-return-direct-scan",
+    ],
+)
+def test_ignores_container_built_once_or_per_item(body: str) -> None:
+    assert _check(body) == []

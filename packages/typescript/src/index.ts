@@ -24,6 +24,7 @@ import mergeConvergingAdjacentGuards from "./rules/merge-converging-adjacent-gua
 import mergeIdenticalAdjacentCases from "./rules/merge-identical-adjacent-cases.js";
 import namedChildSchemaType from "./rules/named-child-schema-type.js";
 import noAdjacentBooleanParameters from "./rules/no-adjacent-boolean-parameters.js";
+import noAmbientLocaleFormat from "./rules/no-ambient-locale-format.js";
 import noArbitraryTailwindValues from "./rules/no-arbitrary-tailwind-values.js";
 import noBareReturnFromTestCatch from "./rules/no-bare-return-from-test-catch.js";
 import noBarrelIconImport from "./rules/no-barrel-icon-import.js";
@@ -331,6 +332,7 @@ const RULES = {
   "merge-identical-adjacent-cases": mergeIdenticalAdjacentCases,
   "named-child-schema-type": namedChildSchemaType,
   "no-adjacent-boolean-parameters": noAdjacentBooleanParameters,
+  "no-ambient-locale-format": noAmbientLocaleFormat,
   "no-arbitrary-tailwind-values": noArbitraryTailwindValues,
   "no-bare-return-from-test-catch": noBareReturnFromTestCatch,
   "no-barrel-icon-import": noBarrelIconImport,

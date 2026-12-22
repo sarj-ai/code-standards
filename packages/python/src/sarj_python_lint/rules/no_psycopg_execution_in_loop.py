@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
 from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty, unqualified_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._sql import spliced_sql, template_parameters
 from sarj_python_lint.rules._store_writes import depends_on_target, discarded_call, known_single_iteration, sql_query
 from sarj_python_lint.rules._test_composition import direct_nodes
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
 _BAD = "from psycopg import AsyncConnection\nasync def remove(connection: AsyncConnection, rows):\n    for row in rows:\n        await connection.execute('DELETE FROM item WHERE id = %s', (row.id,))\n"
 _GOOD = "from psycopg import AsyncConnection\nasync def remove(connection: AsyncConnection, rows):\n    identifiers = [row.id for row in rows]\n    await connection.execute('DELETE FROM item WHERE id = ANY(%s)', (identifiers,))\n"
 _EXECUTEMANY_BAD = "from psycopg import AsyncCursor\nasync def save(cursor: AsyncCursor, rows):\n    for row in rows:\n        await cursor.execute('INSERT INTO users (id) VALUES (%s)', (row.id,))\n"
-_EXECUTE_ARGUMENT_COUNT = 2
 _CHUNK_WORDS = frozenset({"batch", "batches", "batched", "chunk", "chunks", "chunked", "page", "pages", "paged"})
 _ADVISORY_LOCK = re.compile(r"pg_(?:try_)?advisory_(?:xact_)?(?:lock|unlock)(?:_shared|_all)?", re.IGNORECASE)
 
@@ -156,8 +156,8 @@ class NoPsycopgExecutionInLoop(Rule):
                 not isinstance(call.func, ast.Attribute)
                 or call.func.attr != "execute"
                 or not isinstance(call.func.value, ast.Name)
-                or len(call.args) != _EXECUTE_ARGUMENT_COUNT
                 or call.keywords
+                or (parameters := _parameters(call.args)) is None
             ):
                 continue
             provenance = context.static_resource_provenance
@@ -177,7 +177,7 @@ class NoPsycopgExecutionInLoop(Rule):
                 not isinstance(query, exp.Insert | exp.Update | exp.Delete)
                 or query.find(exp.Returning) is not None
                 or query.find(exp.Placeholder) is None
-                or not depends_on_target(call.args[1], loop.target)
+                or not depends_on_target(parameters, loop.target)
                 or context.suppressions.is_suppressed(call.lineno, self.code)
             ):
                 continue
@@ -195,6 +195,16 @@ class NoPsycopgExecutionInLoop(Rule):
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+
+def _parameters(arguments: Sequence[ast.expr]) -> ast.expr | None:
+    match arguments:
+        case [query]:
+            return template_parameters(query)
+        case [_, parameters]:
+            return parameters
+        case _:
+            return None
 
 
 @final
@@ -532,7 +542,7 @@ def _statement_loop_exception(call: ast.Call, loop: ast.For | ast.AsyncFor, cont
     )
     if query is None:
         return False
-    if depends_on_target(query, loop.target) or _chunk_iteration(loop):
+    if any(depends_on_target(part, loop.target) for part in spliced_sql(query)) or _chunk_iteration(loop):
         return True
     return _advisory_lock_query(query, context)
 

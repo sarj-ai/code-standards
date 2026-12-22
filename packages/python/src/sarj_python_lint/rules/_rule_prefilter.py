@@ -197,6 +197,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-http-exception-in-services": RulePrefilter("prod", ((False, ("HTTPException",)), (False, ("raise",)))),
         "no-http-exception-not-found": RulePrefilter(None, ((False, ("HTTPException",)),)),
         "no-imperative-enum-subset-rejection": RulePrefilter("prod", ((False, ("def", "async")),)),
+        "no-import-retention-constant": RulePrefilter(None, ((False, ("import",)),)),
         "no-impossible-pydantic-field-bounds": RulePrefilter(None, ((False, ("Field", "pydantic")),)),
         "no-impure-value-model-or-property": RulePrefilter("prod"),
         "no-injected-dependency-close": RulePrefilter(
@@ -306,7 +307,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-unique-violation-message-match": RulePrefilter("prod"),
         "no-unknown-pydantic-validator-field": RulePrefilter(None, ((False, ("field_validator", "field_serializer")),)),
         "no-unobserved-task-exception": RulePrefilter(
-            None, ((False, ("create_task", "ensure_future", "run_in_executor")),)
+            None, ((False, ("create_task", "ensure_future", "run_in_executor", "run_coroutine_threadsafe")),)
         ),
         "no-unscoped-async-client-factory": RulePrefilter("prod", ((False, ("httpx",)), (False, ("Client",)))),
         "no-unused-underscored-keyword-parameter": RulePrefilter(None, ((False, ("_",)),)),

@@ -4660,9 +4660,9 @@
       "task": "rule-audit/sql/require-fk-on-delete",
       "family": "sql",
       "ruleId": "require-fk-on-delete",
-      "state": "pending",
-      "evidence": "A consumer repository created a foreign key without ON DELETE and later shipped a separate migration that dropped and recreated it with ON DELETE CASCADE. An isolated scan of 441 SQL files from that repository found 43 findings in authored PostgreSQL migration up sections; all 43 are foreign keys without a delete action (40 in CREATE or ALTER TABLE statements, 3 in static DDL inside DO blocks). An independent cross-check found 208 up-section foreign keys, 165 with an explicit action, and no missed or extra finding. Fourteen references in migrate:down sections, ClickHouse migrations and a schema dump were excluded. No false positive and no crash were observed.",
-      "outcome": "Ship SARJ133 at WARNING without autofix. The rule records that a delete action was chosen and cannot judge the choice; calibrate across more consumers before promotion."
+      "state": "complete",
+      "evidence": "A consumer repository created a foreign key without ON DELETE and later shipped a separate migration that dropped and recreated it with ON DELETE CASCADE. An isolated scan of 441 SQL files from that repository found 43 findings in authored PostgreSQL migration up sections; all 43 are foreign keys without a delete action (40 in CREATE or ALTER TABLE statements, 3 in static DDL inside DO blocks). An independent cross-check found 208 up-section foreign keys, 165 with an explicit action, and no missed or extra finding. Fourteen references in migrate:down sections, ClickHouse migrations and a schema dump were excluded. No false positive and no crash were observed. A later scan of 872 SQL files from five consumer repositories found 104 findings in three of them; a scripted check of the text after each reference found no delete action in any.",
+      "outcome": "Promoted SARJ133 to ERROR without autofix: the rule records that a delete action was chosen, and a fix would record a choice nobody made."
     },
     {
       "task": "rule-audit/text/subshell-masked-pipeline-failure",
@@ -6423,6 +6423,14 @@
       "outcome": "Promoted to ERROR after scoping SSR-capable renderers (react-markdown, uqr) to client modules."
     },
     {
+      "task": "rule-audit/typescript/no-ambient-locale-format",
+      "family": "typescript",
+      "ruleId": "no-ambient-locale-format",
+      "state": "pending",
+      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent.",
+      "outcome": "Introduce at WARNING without autofix, because naming a locale changes the text some viewers see. Promotion waits for the remaining sites to be fixed and a warning release."
+    },
+    {
       "task": "rule-audit/typescript/no-overlapping-state-reset-timer",
       "family": "typescript",
       "ruleId": "no-overlapping-state-reset-timer",
@@ -6501,6 +6509,22 @@
       "state": "complete",
       "evidence": "An immutable consumer census of 889 tracked web test modules (5,785,943 bytes) yielded seven manually inspected consecutive literal-case families and 18 redundant declaration findings, with zero known false positives. Two interleaved families intentionally abstain. Five interleaved isolated native scan pairs retained identical existing diagnostics and 18 new findings: baseline 1.753 s median (1.708-1.793), candidate 1.775 s (1.765-1.813). The new rule has 23 focused tests; the neighboring TypeScript rule has 29 passing tests. Six dogfood table conversions removed 14 declarations and 35 lines while preserving all 113 named cases, their order and outcomes, and identical line, branch, function and statement coverage maps in five interleaved runs per variant. The independent review found no substantive defect. Warning versions 9.750.0 (Standards) and 19.172.0 (TypeScript) were verified in their package registries.",
       "outcome": "Promote to ERROR after warning publication. Each redundant declaration after the first receives a finding in a matching run of at least three distinct-title, comment-free cases. Parameterization preserves case names but can affect collection hooks or contextual types, so reviewed rewrites require type and runner validation; there is no unattended autofix."
+    },
+    {
+      "task": "rule-audit/python/no-import-retention-constant",
+      "family": "python",
+      "ruleId": "no-import-retention-constant",
+      "state": "pending",
+      "evidence": "Calibrated on 6,545 tracked Python files from three consumer repositories: 135 findings (133, 2 and 0), every one an unread tuple whose name states the retention purpose. No false positive. A scan of this repository found one more unread tuple, `_SCOPE_NODES` in prefer-constant-time-secret-compare, now deleted. Two related tuples that mix in local definitions are deliberately not reported. Labeled near misses cover isinstance tuples, exports, rebinding, mixed elements, pytest fixture and registration imports.",
+      "outcome": "Introduce at WARNING with a safe autofix that deletes the constant and leaves its imports. Evaluate error promotion after consumers are clean."
+    },
+    {
+      "task": "rule-audit/python/no-app-import-per-test-case",
+      "family": "python",
+      "ruleId": "no-app-import-per-test-case",
+      "state": "pending",
+      "evidence": "Checked on every Python test in one consumer repository (about 2,000 files) and on this repository: 3 findings, all correct on reading. One consumer test paid 3.7 seconds per case on a quiet runner and 10 to 12 seconds on a busy one, which failed unrelated pull requests. Known misses are three consumer tests that name the module through an argument or launch a probe script. Tests that launch a standalone script are not reported. Labeled near misses cover single cases, standard-library imports, standalone scripts, dynamic programs, malformed source and first-party packages that share a standard-library or third-party name.",
+      "outcome": "Introduce at ERROR without autofix. The repository owner reviewed the severity and chose error under exact error-first admission, because each finding is a measured cost and a cause of flaky checks. A case that needs its own import-time state takes a suppression naming that state."
     }
   ]
 }

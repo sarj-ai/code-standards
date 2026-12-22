@@ -153,6 +153,87 @@ def test_closure_receiver_retains_its_proven_constructor() -> None:
     assert [(finding.line, finding.code, finding.severity) for finding in findings] == [(7, "SARJ540", Severity.ERROR)]
 
 
+_ATTRIBUTE = """import asyncio
+from concurrent.futures import ThreadPoolExecutor
+
+
+class Encoder:
+    def __init__(self) -> None:
+        self._pool = ThreadPoolExecutor(max_workers=1)
+
+    async def encode(self, text: str) -> bytes:
+        return await asyncio.get_running_loop().run_in_executor(self._pool, text.encode)
+
+    async def close(self) -> None:
+        self._pool.shutdown(wait=True)
+"""
+
+
+def test_private_attribute_executor_is_reported() -> None:
+    findings = AsyncExecutorShutdown().check(Path("app/encoder.py"), _ATTRIBUTE)
+    assert [(finding.line, finding.code, finding.severity) for finding in findings] == [(13, "SARJ540", Severity.ERROR)]
+
+
+def test_annotated_private_attribute_executor_is_reported() -> None:
+    source = _ATTRIBUTE.replace("self._pool = ", "self._pool: ThreadPoolExecutor = ")
+    assert len(AsyncExecutorShutdown().check(Path("app/encoder.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        pytest.param(
+            "self._pool.shutdown(wait=True)", "await asyncio.to_thread(self._pool.shutdown, wait=True)", id="offloaded"
+        ),
+        pytest.param("wait=True", "wait=False", id="nonwaiting"),
+        pytest.param("async def close", "def close", id="synchronous-method"),
+        pytest.param("self._pool", "self.pool", id="public-attribute"),
+        pytest.param("ThreadPoolExecutor(max_workers=1)", "make_pool()", id="unknown-factory"),
+        pytest.param("    async def close", "    _pool = None\n\n    async def close", id="class-default"),
+        pytest.param(
+            "    async def close",
+            "    def reset(self) -> None:\n        self._pool = make_pool()\n\n    async def close",
+            id="replaced-by-another-method",
+        ),
+        pytest.param(
+            "    async def close",
+            "    def clear(self) -> None:\n        del self._pool\n\n    async def close",
+            id="deleted",
+        ),
+        pytest.param(
+            "    async def close",
+            "    def patch(self) -> None:\n        self._pool.shutdown = custom\n\n    async def close",
+            id="method-replaced",
+        ),
+    ],
+)
+def test_private_attribute_boundaries(before: str, after: str) -> None:
+    assert before in _ATTRIBUTE
+    findings = AsyncExecutorShutdown().check(Path("app/encoder.py"), _ATTRIBUTE.replace(before, after))
+    assert not findings
+
+
+@pytest.mark.parametrize(
+    "addition",
+    [
+        pytest.param("\n\ndef swap(encoder, pool):\n    encoder._pool = pool\n", id="written-from-outside"),
+        pytest.param("\n\ndef swap(encoder, pool):\n    setattr(encoder, '_pool', pool)\n", id="reflected-name"),
+        pytest.param("\n\ndef swap(encoder, name, pool):\n    setattr(encoder, name, pool)\n", id="reflected-any"),
+        pytest.param(
+            "\n\nclass Shared(Encoder):\n    def __init__(self, pool) -> None:\n        self._pool = pool\n",
+            id="subclass-replaces",
+        ),
+    ],
+)
+def test_attribute_replaced_outside_its_class_abstains(addition: str) -> None:
+    assert not AsyncExecutorShutdown().check(Path("app/encoder.py"), _ATTRIBUTE + addition)
+
+
+def test_message_names_the_offloaded_call() -> None:
+    [finding] = AsyncExecutorShutdown().check(Path("app/lifecycle.py"), _BASE)
+    assert "await asyncio.to_thread(executor.shutdown, ...)" in finding.message
+
+
 def test_ordinary_keyword_argument_use_preserves_constructor_identity() -> None:
     source = _BASE.replace("    executor.shutdown", "    queue = EncodeQueue(executor=executor)\n    executor.shutdown")
     assert len(AsyncExecutorShutdown().check(Path("app/lifecycle.py"), source)) == 1

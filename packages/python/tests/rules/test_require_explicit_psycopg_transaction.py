@@ -94,6 +94,22 @@ CASES = (
         _source(_WRITES, transaction=", unrelated.transaction()"),
         ExpectedOutcome.MATCH,
     ),
+    *(
+        EvaluationCase(case_id, Language.PYTHON, _source(f"async with {helper}:\n" + indent(_WRITES, "    ")), expected)
+        for case_id, helper, expected in (
+            ("helper-class-transaction", "PipelineTransaction(conn).opened() as control", ExpectedOutcome.NO_MATCH),
+            ("helper-function-transaction", "database.open_transaction(connection=conn)", ExpectedOutcome.NO_MATCH),
+            ("helper-other-connection", "PipelineTransaction(unrelated).opened()", ExpectedOutcome.MATCH),
+            ("helper-without-transaction-name", "Pipeline(conn).opened()", ExpectedOutcome.MATCH),
+            ("helper-table-name", "TransactionTable(conn).opened()", ExpectedOutcome.MATCH),
+        )
+    ),
+    EvaluationCase(
+        "expired-helper-transaction",
+        Language.PYTHON,
+        _source("async with PipelineTransaction(conn).opened():\n    pass\n" + _WRITES),
+        ExpectedOutcome.MATCH,
+    ),
     EvaluationCase(
         "expired-transaction",
         Language.PYTHON,

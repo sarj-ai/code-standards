@@ -979,6 +979,7 @@ const RULES = {
   "@sarj/merge-identical-adjacent-cases": "error",
   "@sarj/named-child-schema-type": "error",
   "@sarj/no-adjacent-boolean-parameters": "error",
+  "@sarj/no-ambient-locale-format": "warn",
   "@sarj/no-barrel-icon-import": "error",
   "@sarj/no-browser-blocking-dialogs": "error",
   "@sarj/no-react-fc": "error",
