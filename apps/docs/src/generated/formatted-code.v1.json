@@ -2785,7 +2785,7 @@
       "optionsSchemaSource": null
     },
     "iac:redundant-depends-on": {
-      "sourceSha256": "d4e94ca6a328a0d601350dc4a8d5945aa9443a8662da156f15ce53b5c56ccbf1",
+      "sourceSha256": "54e7349acbb7d7636245500abe0d196cd141e6243291caa70ffe4c89b5a3c491",
       "examples": [
         {
           "expectedCount": 1,
