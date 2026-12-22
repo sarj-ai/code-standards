@@ -1992,6 +1992,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-replace-on-file": {
+      "sourceSha256": "667f2a4fd19bd2d7f4f57265b2345bfd3bcd76b7ff83838b5f34276d92768efb",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  config = replace(file(\"${path.module}/loki.yaml\"), \"BUCKET_NAME\", var.bucket_name)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "patched-config-file",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A renamed placeholder would be deployed as it is"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  config = templatefile(\"${path.module}/loki.yaml\", { bucket_name = var.bucket_name })\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "rendered-template",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A variable that is not passed fails the plan"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-reserved-serverless-env-name": {
       "sourceSha256": "72b96a7952a902bdea90c74688f23845bb00ec7018ef0cd5d450c7e0a2b06f32",
       "examples": [
