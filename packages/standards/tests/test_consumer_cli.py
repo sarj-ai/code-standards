@@ -49,6 +49,22 @@ PUBLIC_COMMANDS = (
     "maintain",
 )
 REMOVED_ALIASES = ("init", "sync", "verify", "format", "inspect", "upgrade", "repo", "list", "path", "peers")
+_EXIT_STATUS_BY_COMMAND = """
+import json
+import sys
+
+from sarj_standards.__main__ import main
+
+
+def exit_status(command):
+    try:
+        return main([command])
+    except SystemExit as exc:
+        return exc.code
+
+
+print(json.dumps({command: exit_status(command) for command in sys.argv[1:]}))
+"""
 
 
 def _use_workflow_health_runner(monkeypatch: pytest.MonkeyPatch, root: Path, runner: ProcessExecutor) -> None:
@@ -110,15 +126,14 @@ def test_top_level_help_exposes_only_the_clean_public_verbs() -> None:
     assert "Commands:" in result.stdout
 
 
-@pytest.mark.parametrize("alias", REMOVED_ALIASES)
-def test_removed_aliases_fail_with_a_usage_error(alias: str) -> None:
+def test_removed_aliases_fail_with_a_usage_error() -> None:
     result = subprocess.run(
-        [sys.executable, "-m", "sarj_standards", alias],
-        check=False,
+        [sys.executable, "-c", _EXIT_STATUS_BY_COMMAND, *REMOVED_ALIASES],
+        check=True,
         capture_output=True,
         text=True,
     )
-    assert result.returncode == 2
+    assert parse_json(result.stdout) == dict.fromkeys(REMOVED_ALIASES, 2)
 
 
 def test_setup_uses_one_global_repository_root(tmp_path: Path) -> None:

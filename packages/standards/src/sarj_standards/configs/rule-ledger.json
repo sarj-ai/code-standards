@@ -61,6 +61,7 @@
       "no-all-string-record",
       "no-analytical-aggregation-in-postgres-store",
       "no-any-mapping-types",
+      "no-app-import-per-test-case",
       "no-async-client-in-constructor",
       "no-async-function-cache",
       "no-bare-test-phase-comments",
@@ -1263,7 +1264,8 @@
       "SARJ799",
       "SARJ800",
       "SARJ801",
-      "SARJ802"
+      "SARJ802",
+      "SARJ803"
     ],
     "sql": [
       "SARJ101",

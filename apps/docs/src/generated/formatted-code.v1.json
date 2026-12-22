@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ba653a1fc46dd377e5648cd5e1cfa69429b888bc8b2a4613c119baa756fc40d6",
+  "catalogSha256": "9c6290ded0a3ec78096256e6db58d3e7e41015c0f2e118a3b78f90a819a907dd",
   "cliSha256": "0f53c1cd68f4009514487c1893ead1ec44242b3c4667ecb9dc249b5413adb66b",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -20917,6 +20917,65 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A TypedDict preserves the record schema"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-app-import-per-test-case": {
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"shop\"\n"
+            },
+            {
+              "path": "shop/__init__.py",
+              "source": "NAME = \"shop\"\n"
+            },
+            {
+              "path": "shop/main.py",
+              "source": "def start(region):\n    return region\n"
+            },
+            {
+              "path": "tests/test_start.py",
+              "source": "import subprocess\nimport sys\n\nimport pytest\n\n\n@pytest.mark.parametrize(\"region\", [\"eu\", \"me\"])\ndef test_starts_in_each_region(region):\n    started = subprocess.run(\n        [sys.executable, \"-c\", \"import shop.main\"], env={\"REGION\": region}\n    )\n    assert started.returncode == 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_start.py",
+          "id": "import-per-case",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Every region imports the application again"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"shop\"\n"
+            },
+            {
+              "path": "shop/__init__.py",
+              "source": "NAME = \"shop\"\n"
+            },
+            {
+              "path": "shop/main.py",
+              "source": "def start(region):\n    return region\n"
+            },
+            {
+              "path": "tests/test_start.py",
+              "source": "import subprocess\nimport sys\n\n_START_IN_EACH_REGION = (\n    \"import shop.main; [shop.main.start(region) for region in ('eu', 'me')]\"\n)\n\n\ndef test_starts_in_each_region():\n    started = subprocess.run([sys.executable, \"-c\", _START_IN_EACH_REGION])\n    assert started.returncode == 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_start.py",
+          "id": "one-import",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One process checks every region"
         }
       ],
       "optionsSchemaSource": null
