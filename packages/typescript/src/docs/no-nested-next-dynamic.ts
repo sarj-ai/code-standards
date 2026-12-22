@@ -5,15 +5,17 @@ import type { RuleDocumentation } from "../documentation.js";
 export const NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION = {
   defaultLevel: "error",
   summary:
-    "Declare `next/dynamic(...)` lazy components at module top-level instead of inside functions or components.",
+    "Move direct calls to imported `next/dynamic(...)` and `React.lazy(...)` from functions or instance field initializers to module scope.",
   rationale:
-    "Calling `dynamic(() => import(...))` from `next/dynamic` inside a React component, hook, or render helper creates a fresh lazy component type on every invocation. React treats each new component reference as a distinct type, unmounting and remounting the entire subtree, losing local state, and breaking static chunk preloading.",
+    "Repeated calls to either API create fresh lazy component types. When the component type changes, React remounts its subtree and discards local state. Next.js uses module-level `dynamic()` declarations to preload the corresponding bundles.",
   remediation:
-    "Hoist the `const LazyComponent = dynamic(() => import('./...'), { ssr: false })` declaration to module top-level and conditionally render `<LazyComponent />` inside the component.",
+    "Declare the lazy component once at module scope, then reference that component from the function or instance field.",
   category: "performance",
   requiresTypeInformation: false,
   limitations: [
-    "Tracks default and namespace imports from `next/dynamic` only; `@eslint-react/no-nested-lazy-component-declarations` covers `React.lazy`.",
+    "Tracks direct ES module value bindings for `next/dynamic` (default imports or a namespace's `default` member) and `react` (named `lazy` imports or the `lazy` member of a default or namespace import). Both modules support named default imports.",
+    "Computed field keys, static fields, and static blocks follow the enclosing execution context. A computed key in a module-scope class runs when the class is defined.",
+    "The source scan requires `next/dynamic`, `lazy`, or an escape beginning with `\\u` or `\\x`. A call such as `React[\"la\" + \"zy\"](...)` can go undetected when the file has none of these hints.",
     "Skips test files, script files, `.d.ts` files, and generated files.",
   ],
   examples: [

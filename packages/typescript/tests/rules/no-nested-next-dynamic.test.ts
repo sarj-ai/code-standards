@@ -72,12 +72,35 @@ ruleTester().run("no-nested-next-dynamic", rule, {
       `,
     },
     {
-      name: "static class field calling next/dynamic once at class definition",
+      name: "static class field and block calling next/dynamic at class definition",
       filename: "src/app/page.tsx",
       code: `
         import dynamic from "next/dynamic";
         export class Page {
           static Modal = dynamic(() => import("./modal"));
+          static {
+            dynamic(() => import("./widget"));
+          }
+        }
+      `,
+    },
+    {
+      name: "type-only React defaults do not provide runtime bindings",
+      code: `
+        import type { default as TypeUI } from "react";
+        import { type default as SpecifierUI } from "react";
+        export function makePanel() {
+          return [TypeUI.lazy(() => import("./panel")), SpecifierUI.lazy(() => import("./panel"))];
+        }
+      `,
+    },
+    {
+      name: "local parameter shadows a named default React import",
+      code: `
+        import { default as UI } from "react";
+        export const Top = UI.lazy(() => import("./panel"));
+        export function makePanel(UI: { lazy: () => unknown }) {
+          return UI.lazy();
         }
       `,
     },
@@ -164,6 +187,103 @@ ruleTester().run("no-nested-next-dynamic", rule, {
         }
       `,
       errors: flagged,
+    },
+    {
+      name: "named default React import used inside a component",
+      filename: "src/app/page.tsx",
+      code: `
+        import { default as UI } from "react";
+        export function Page() {
+          const Panel = UI.lazy(() => import("./panel"));
+          return <Panel />;
+        }
+      `,
+      errors: flagged,
+    },
+    {
+      name: "string-named default React import used inside a function",
+      code: `
+        import { "default" as UI } from "react";
+        export function makePanel() {
+          return UI.lazy(() => import("./panel"));
+        }
+      `,
+      errors: flagged,
+    },
+    {
+      name: "direct Next import with a Unicode escape in the module specifier",
+      code: `
+        import dynamic from "next/\\u0064ynamic";
+        export function makePanel() {
+          return dynamic(() => import("./panel"));
+        }
+      `,
+      errors: flagged,
+    },
+    {
+      name: "direct Next import with a hexadecimal escape in the module specifier",
+      code: `
+        import dynamic from "next/\\x64ynamic";
+        export function makePanel() {
+          return dynamic(() => import("./panel"));
+        }
+      `,
+      errors: flagged,
+    },
+    {
+      name: "named React lazy import with an escaped identifier",
+      code: `
+        import { l\\u0061zy as defer } from "react";
+        export function makePanel() {
+          return defer(() => import("./panel"));
+        }
+      `,
+      errors: flagged,
+    },
+    {
+      name: "computed field key and initializer evaluate at different times",
+      code: `
+        import React from "react";
+        declare function register(value: unknown): symbol;
+        export class Entry {
+          [register(React.lazy(() => import("./panel")))] =
+            React.lazy(() => import("./panel"));
+        }
+      `,
+      errors: [{ messageId: "noNestedNextDynamic", line: 6, column: 13, endLine: 6, endColumn: 48 }],
+    },
+    {
+      name: "deep computed key and initializer evaluate at different times",
+      code: `
+        import React from "react";
+        declare function register(value: unknown): symbol;
+        export class Entry {
+          [register(${"[".repeat(128)}React.lazy(() => import("./panel"))${"]".repeat(128)})] =
+            ${"[".repeat(128)}React.lazy(() => import("./panel"))${"]".repeat(128)};
+        }
+      `,
+      errors: [{ messageId: "noNestedNextDynamic", line: 6, column: 141, endLine: 6, endColumn: 176 }],
+    },
+    {
+      name: "nested class keys run within the enclosing function or instance field initializer",
+      code: `
+        import React from "react";
+        declare function register(value: unknown): symbol;
+        export function defineEntry() {
+          return class {
+            [register(React.lazy(() => import("./panel")))] = true;
+          };
+        }
+        export class Entry {
+          Nested = class {
+            [register(React.lazy(() => import("./panel")))] = true;
+          };
+        }
+      `,
+      errors: [
+        { messageId: "noNestedNextDynamic", line: 6 },
+        { messageId: "noNestedNextDynamic", line: 11 },
+      ],
     },
     {
       name: "non-static class instance field calling next/dynamic",
