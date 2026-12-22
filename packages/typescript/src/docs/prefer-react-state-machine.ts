@@ -12,9 +12,10 @@ export const PREFER_REACT_STATE_MACHINE_DOCUMENTATION = {
   category: "correctness",
   limitations: [
     "Inspects top-level `const [value, setValue] = useState(...)` hooks in a React component or custom hook initialized to a boolean literal, `null`, `undefined`, no argument, or a finite string-literal union.",
-    "Reports connected clusters of 3+ coupled hooks (with at least one boolean or status-union hook and at least two toggling hooks) as well as coupled 2-slot `(boolean | status-union, nullable)` pairs where both hooks toggle across at least two distinct transition handlers.",
-    "Each handler is a transition site. An async handler whose writes complete both before and after its first `await` (or `for await`) counts as two sites, start and settle, so one handler that sets `pending`, clears `error`, awaits, then clears `pending` and sets `error` is reported. Handlers that delegate the writes to a helper are not followed.",
-    "Independent UI toggles, single one-shot reset handlers, synchronous handlers, test files, and generated files are excluded.",
+    "Requires at least two shared transition sites. A cluster of three or more hooks needs at least one boolean or status-union hook and two toggling hooks. A pair needs one boolean or status-union hook and one nullable hook, both toggling.",
+    "For boolean hooks, a synchronous arrow updater counts as a toggle when its expression body negates its single plain identifier parameter, as in `setOpen(previous => !previous)`.",
+    "Each synchronous handler counts as one transition site. An async handler can have two sites, with writes completing before and after its first `await` or `for await`. The rule examines handlers that call the setters directly.",
+    "Independent UI toggles and a lone reset fall below the shared-transition threshold. The rule skips test files and generated files.",
   ],
   examples: [
     {

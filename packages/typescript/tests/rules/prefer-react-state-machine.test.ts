@@ -83,6 +83,22 @@ ruleTester().run(
         `,
       },
       {
+        filename: "src/updater-negates-a-prop.tsx",
+        code: `
+          import { useState } from "react";
+          export function ItemDialog({ disabled }: { disabled: boolean }) {
+            const [isOpen, setIsOpen] = useState(false);
+            const [selectedItem, setSelectedItem] = useState<string | null>(null);
+            const openFor = (item: string) => {
+              setIsOpen((_previous) => !disabled);
+              setSelectedItem(item);
+            };
+            const close = () => { setIsOpen(false); setSelectedItem(null); };
+            return String(isOpen) + String(selectedItem) + openFor.name + close.name;
+          }
+        `,
+      },
+      {
         filename: "src/voice.test.tsx",
         code: `
           import { useState } from "react";
@@ -205,6 +221,23 @@ ruleTester().run(
             const start = () => { setLoading(true); setError(null); };
             const fail = (msg: string) => { setLoading(false); setError(msg); };
             return String(loading) + String(error) + start.name + fail.name;
+          }
+        `,
+        errors: [{ messageId: "preferReactStateMachine" }],
+      },
+      {
+        filename: "src/two-slot-functional-toggle.tsx",
+        code: `
+          import { useState } from "react";
+          export function ItemDialog() {
+            const [isOpen, setIsOpen] = useState(false);
+            const [selectedItem, setSelectedItem] = useState<string | null>(null);
+            const toggleFor = (item: string) => {
+              setIsOpen((previous) => !previous);
+              setSelectedItem(isOpen ? null : item);
+            };
+            const close = () => { setIsOpen(false); setSelectedItem(null); };
+            return String(isOpen) + String(selectedItem) + toggleFor.name + close.name;
           }
         `,
         errors: [{ messageId: "preferReactStateMachine" }],
