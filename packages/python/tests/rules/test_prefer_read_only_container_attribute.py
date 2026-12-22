@@ -154,7 +154,13 @@ def test_init_containers(project: Path, body: str, count: int) -> None:
         (_NAMES, "self._names.copy()", 0),
         (_NAMES, "list(self._names)", 1),
         (_NAMES, "tuple(reversed(self._names))", 1),
+        (_NAMES, "self._names < ['x']", 0),
+        (_NAMES, "self._names <= ['x']", 0),
+        (_NAMES, "self._names > ['x']", 0),
+        (_NAMES, "self._names >= ['x']", 0),
+        (_NAMES, "self._names in (['x'], ['y'])", 1),
         (_TAGS, "self._tags.isdisjoint(['other'])", 1),
+        (_TAGS, "self._tags <= {'other'}", 1),
         (_TAGS, "self._tags.copy()", 0),
         (_TAGS, "self._tags.difference(['other'])", 0),
         (_TAGS, "self._tags.intersection(['other'])", 0),
@@ -176,6 +182,14 @@ def test_concrete_container_reader_in_other_module(project: Path, expression: st
     body = _PRICES + "    def price(self, name: str) -> int:\n        return self._prices[name]\n"
     reader = f"from app.catalog import Catalog\n\ndef read(catalog: Catalog) -> object:\n    return {expression}\n"
     assert len(_check(project, body, {"app/reader.py": reader})) == count
+
+
+def test_list_ordering_in_another_module_preserves_concrete_type(project: Path) -> None:
+    body = _NAMES + "    def size(self) -> int:\n        return len(self._names)\n"
+    reader = (
+        "from app.catalog import Catalog\n\ndef before(catalog: Catalog) -> bool:\n    return catalog._names < ['x']\n"
+    )
+    assert _check(project, body, {"app/reader.py": reader}) == []
 
 
 @pytest.mark.parametrize(
@@ -598,28 +612,6 @@ _BAILOUT_CASES = [
             "    pass\n"
         ),
         id="locally-subclassed",
-    ),
-    pytest.param(
-        (
-            "from collections.abc import Sequence\n\n\n"
-            "class Catalog:\n"
-            "    def __init__(self, names: Sequence[str]) -> None:\n"
-            "        self._names: list[str] = list(names)\n\n"
-            "    def before(self, other: list[str]) -> bool:\n"
-            "        return self._names < other\n"
-        ),
-        id="list-ordering-lt",
-    ),
-    pytest.param(
-        (
-            "from collections.abc import Sequence\n\n\n"
-            "class Catalog:\n"
-            "    def __init__(self, names: Sequence[str]) -> None:\n"
-            "        self._names: list[str] = list(names)\n\n"
-            "    def at_least(self, other: list[str]) -> bool:\n"
-            "        return self._names >= other\n"
-        ),
-        id="list-ordering-gte",
     ),
     pytest.param(
         (
