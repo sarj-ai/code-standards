@@ -9,6 +9,7 @@ from sarj_python_lint.rules._annotation_semantics import module_rebindings, scop
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._attribute_writes import attribute_writes
 from sarj_python_lint.rules._model_scope import parent_model_nodes
+from sarj_python_lint.rules._scalar_rewrites import import_edit
 from sarj_python_lint.rules.no_mutable_field_on_frozen_model import mutable_frozen_model_fields
 
 
@@ -315,14 +316,7 @@ def _config_name(model: ModelClass, context: PythonFileContext) -> _ConfigName |
         return _ConfigName(name) if resolved else None
     if not imports or symbol in context.symbol_source.replace(f"Settings{symbol}", ""):
         return None
-    return _ConfigName(symbol, (_import_edit(imports[0].names, symbol),))
-
-
-def _import_edit(names: Sequence[ast.alias], symbol: str) -> TextEdit:
-    if (following := next((alias for alias in names if alias.name > symbol), None)) is not None:
-        return _insertion(following.lineno, following.col_offset, f"{symbol}, ")
-    last = names[-1]
-    return _insertion(last.end_lineno or last.lineno, last.end_col_offset or 0, f", {symbol}")
+    return _ConfigName(symbol, (import_edit(imports[0].names, symbol),))
 
 
 def _insertion(line: int, offset: int, text: str) -> TextEdit:

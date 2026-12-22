@@ -34,6 +34,22 @@ def constraint_fix(
     return (Fix(title, AutofixPolicy.SAFE, python_source_hash(context.source), edits),)
 
 
+def annotation_fix(
+    primitive: ast.Name | ast.Attribute, name: str, imports: Sequence[TextEdit], context: PythonFileContext, title: str
+) -> tuple[Fix, ...]:
+    edits = (*imports, _replace(primitive, name))
+    return (Fix(title, AutofixPolicy.SUGGESTION, python_source_hash(context.source), edits),)
+
+
+def import_edit(names: Sequence[ast.alias], symbol: str) -> TextEdit:
+    if (following := next((alias for alias in names if alias.name > symbol), None)) is not None:
+        point = _Point(following.lineno, following.col_offset + 1)
+        return _span(point, point, f"{symbol}, ")
+    *_, last = names
+    point = _Point(last.end_lineno or last.lineno, (last.end_col_offset or 0) + 1)
+    return _span(point, point, f", {symbol}")
+
+
 def _spans_source(node: ast.Name | ast.Attribute, lines: Sequence[str]) -> bool:
     if (
         not isinstance(node, ast.Name)
