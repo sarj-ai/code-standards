@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
 
 _SERVICE_NAME_RE = re.compile(r"(?:Service|Store|DAO|Dao|Gateway|Provider)$")
-_SERVICE_CLASS_RE = re.compile(r"\bclass\s+\w+(?:Service|Store|DAO|Dao|Gateway|Provider)\b")
 
 
 @dataclass(frozen=True, slots=True)

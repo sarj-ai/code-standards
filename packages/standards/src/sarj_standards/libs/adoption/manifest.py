@@ -770,22 +770,6 @@ def _knip_application(table: Mapping[str, object]) -> bool:
     return value
 
 
-def _applicable_configs(root: Path) -> tuple[str, ...]:
-    has_python = any((root / name).is_file() for name in ("pyproject.toml", "uv.lock", "poetry.lock", "pdm.lock"))
-    has_typescript = any(
-        path.is_file()
-        for path in (
-            root / "package.json",
-            root / "package-lock.json",
-            root / "pnpm-lock.yaml",
-            root / "yarn.lock",
-            root / "bun.lock",
-            root / "bun.lockb",
-        )
-    )
-    return default_configs(has_python=has_python, has_typescript=has_typescript)
-
-
 def _string_list(
     table: Mapping[str, object],
     key: str,

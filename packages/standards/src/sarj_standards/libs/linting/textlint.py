@@ -1748,10 +1748,6 @@ def _strip_jsonc_comments(source: str) -> str:
     return "".join(result)
 
 
-def _offset_shell_lines(source: str, first_line: int) -> list[_ShellLogicalLine]:
-    return [_ShellLogicalLine(first_line + item.line - 1, item.command) for item in _shell_logical_lines(source)]
-
-
 def _shell_line_mutates_control_plane(command: str) -> bool:
     return any(_command_mutates_control_plane(segment.tokens) for segment in _shell_segments(_shell_tokens(command)))
 
@@ -3032,10 +3028,6 @@ def _words(text: str) -> list[str]:
 
 def _normalize_word(word: str) -> str:
     return word.lower().replace("-", "_")
-
-
-def _is_inline_source_flag(argument: str, flags: frozenset[str]) -> bool:
-    return argument in flags or any(argument.startswith(f"{flag}=") for flag in flags if flag.startswith("--"))
 
 
 def _read_heredoc_word(line: str, cursor: int, *, strip_tabs: bool) -> _HeredocWordResult:

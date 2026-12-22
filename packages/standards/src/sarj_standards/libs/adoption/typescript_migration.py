@@ -122,14 +122,6 @@ _SPECIFIER: Final = re.compile(
 _SHELL_OPERATOR: Final = re.compile(r"[;&|<>`$()]")
 _WARNING_BUDGET: Final = re.compile(r"(?:^|\s)--max-warnings(?:=|\s+)\d+(?=\s|$)")
 _RUNNER: Final = re.compile(r"^\s*(?:(?:npx|bunx)\s+|(?:pnpm|npm|yarn|bun)\s+(?:exec|run)\s+)?")
-_FORMATTER_MODES: Final[Mapping[tuple[str, ...], str]] = {
-    ("prettier", "--write"): "oxfmt",
-    ("prettier", "-w"): "oxfmt",
-    ("prettier", "--check"): "oxfmt --check",
-    ("prettier", "-c"): "oxfmt --check",
-    ("biome", "format", "--write"): "oxfmt",
-    ("biome", "format"): "oxfmt --check",
-}
 _TYPE_CHECK: Final = re.compile(
     r"(?P<prefix>^|[\s;&|(])(?P<binary>(?:node\s+)?(?:[^\s;&|()]*/)?tsc6?)(?=\s|$)(?P<arguments>[^;&|()]*)"
 )

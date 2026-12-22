@@ -332,17 +332,6 @@ def _read(path: Path) -> str:
         return ""
 
 
-def _count_line(line: str, counts: Counter[str]) -> None:
-    for token in tokenize.generate_tokens(StringIO(line, newline="").readline):
-        if token.type == tokenize.COMMENT:
-            _count_comment(
-                token.string,
-                counts,
-                standalone=not line[: token.start[1]].strip(),
-                ruff_aliases=None,
-            )
-
-
 def _count_comment(
     comment: str,
     counts: Counter[str],

@@ -158,9 +158,6 @@ _UVX_STANDARDS = re.compile(r"\buvx(?P<args>[^\n]*?--from\s+(?:code|sarj)-standa
 _PERSISTED_CREDENTIALS_OFF = re.compile(r"(?m)^(?P<indent>[ \t]*)persist-credentials:\s*false\s*$")
 
 _REV = re.compile(r"""rev:\s*['"]?(?P<rev>[a-z-]+-v[0-9][0-9A-Za-z.\-]*|[0-9a-f]{7,40})['"]?""")
-_HOOK_ID = re.compile(r"(?m)^\s*-\s+id:\s*(?P<id>[^\s#]+)")
-
-_SHA_REV = re.compile(r"^[0-9a-f]{7,40}$")
 
 _COMMIT_POLICY_CONTEXT: Final = "commit-policy-v1"
 _SARJ_PLUGIN: Final = "@sarj/eslint-plugin"
