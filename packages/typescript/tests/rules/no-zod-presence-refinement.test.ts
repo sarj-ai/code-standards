@@ -19,6 +19,9 @@ ruleTester().run("no-zod-presence-refinement", rule, {
     "import { z } from 'zod';\nexport const PatchSchema = z.object({ name: z.string().optional(), state: z.enum(['on', 'off']).optional() }).refine((input) => input.name !== undefined || input.state !== undefined, 'At least one change is required');\n",
     "import { z } from 'zod';\nexport const TrunksSchema = z.object({ inbound: z.string().nullable(), outbound: z.string().nullable() }).superRefine((value, ctx) => {\n  if (value.inbound === null && value.outbound === null) ctx.addIssue({ code: 'custom', message: 'Pick at least one' });\n});\n",
     "import { z } from 'zod';\nexport const LegsSchema = z.object({ inbound: z.string().nullable(), outbound: z.string().nullable() }).superRefine((value, ctx) => {\n  if (value.outbound !== null && value.outbound === value.inbound) ctx.addIssue({ code: 'custom', message: 'Different legs' });\n});\n",
+    "import { z } from 'zod';\nexport const Tool = z.discriminatedUnion('slug', [z.object({ slug: z.literal('keypad'), size: z.number().optional(), least: z.number().optional() }).refine((pad) => pad.size === undefined || pad.least === undefined), z.object({ slug: z.literal('other') })]);\n",
+    "import { z } from 'zod';\nexport const Keypad = z.object({ slug: z.literal('keypad'), size: z.number().optional(), least: z.number().optional() }).refine((pad) => pad.size === undefined || pad.least === undefined).refine((pad) => pad.slug.length > 0);\nexport const Tool = z.discriminatedUnion('slug', [Keypad, z.object({ slug: z.literal('other') })]);\n",
+    "import { z } from 'zod/v4';\nconst Route = z.object({ slug: z.literal('route'), groupId: z.number().nullable(), userName: z.string().nullable() }).superRefine((route, ctx) => {\n  if (route.groupId !== null && route.userName !== null) ctx.addIssue({ code: 'custom', message: 'Pick one', path: ['userName'] });\n});\nexport const Input = z.discriminatedUnion('slug', [Route, z.object({ slug: z.literal('other') })]);\n",
   ],
   invalid: [
     {
@@ -55,6 +58,14 @@ ruleTester().run("no-zod-presence-refinement", rule, {
     },
     {
       code: "import { z } from 'zod/v4';\nexport const LooseObjectSchema = z.object({ mood: z.enum(['calm', 'bright']).optional(), voice: z.enum(['soft', 'loud']).optional() }).loose().refine((style) => !(style.mood && style.voice));\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nconst Keypad = z.object({ slug: z.literal('keypad'), size: z.number().optional(), least: z.number().optional() }).refine((pad) => pad.size === undefined || pad.least === undefined);\nexport const Tool = z.union([Keypad, z.object({ slug: z.literal('other') })]);\n",
+      errors: [error],
+    },
+    {
+      code: "import { z } from 'zod';\nexport const Tool = z.discriminatedUnion('slug', [z.object({ slug: z.literal('nested'), pad: z.object({ slug: z.literal('keypad'), size: z.number().optional(), least: z.number().optional() }).refine((pad) => pad.size === undefined || pad.least === undefined) }), z.object({ slug: z.literal('other') })]);\n",
       errors: [error],
     },
   ],

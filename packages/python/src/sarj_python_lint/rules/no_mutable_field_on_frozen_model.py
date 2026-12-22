@@ -369,6 +369,18 @@ class NoMutableFieldOnFrozenModel(Rule):
         return sorted(findings, key=lambda item: (item.line, item.col))
 
 
+def mutable_frozen_model_fields(model: ast.ClassDef, context: PythonFileContext) -> list[Diagnostic]:
+    return _class_findings(
+        model,
+        is_pydantic_frozen=True,
+        is_named_tuple=False,
+        accumulators=frozenset(),
+        context=context,
+        generic_aliases={} if context.tree is None else _generic_type_aliases(context.tree),
+        code=NoMutableFieldOnFrozenModel.code,
+    )
+
+
 def _should_skip_file(context: PythonFileContext) -> bool:
     return (
         is_test_path(context.path)

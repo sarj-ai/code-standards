@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "03b2e4cb12189cc83da4cbd85b892a24c341397516a81b363448680743c8e19d",
-  "cliSha256": "830bed45e4cfed9831fd44b02153c6238005430818917ae37746785a1501396f",
+  "catalogSha256": "44d79f714c536d5ab0d15a514f4d5a3152c2f1be3a4110ef64dafb35cbbc8e92",
+  "cliSha256": "e088692d3ad51f775be5530f8ab222a077d03fec02ebb38ef326f76c9f1e9c83",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -3337,6 +3337,21 @@
           "title": "Durable-data bucket protected by provider policy"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "kms.tf",
+              "source": "resource \"google_kms_crypto_key\" \"recordings\" {\n  name            = \"recordings\"\n  key_ring        = google_kms_key_ring.recordings.id\n  deletion_policy = \"PREVENT\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "kms.tf",
+          "id": "protected-kms-key",
+          "outcome": "accept",
+          "scenarioId": "encryption-key",
+          "title": "Encryption key protected by provider policy"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -3350,6 +3365,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Durable-data bucket without a deletion guard"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "kms.tf",
+              "source": "resource \"google_kms_crypto_key\" \"recordings\" {\n  name     = \"recordings\"\n  key_ring = google_kms_key_ring.recordings.id\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "kms.tf",
+          "id": "unguarded-kms-key",
+          "outcome": "reject",
+          "scenarioId": "encryption-key",
+          "title": "Encryption key without a deletion guard"
         }
       ],
       "optionsSchemaSource": null
