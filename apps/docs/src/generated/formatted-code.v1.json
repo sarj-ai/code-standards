@@ -18884,7 +18884,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-schema-for-server-action-input": {
-      "sourceSha256": "d69474f24a5868c9a06440f799c83c2a6830b2e3f96acafb3fd94519fdc420cd",
+      "sourceSha256": "9e6b1ffd0154537e8320e1d925c8dff9b358bc0f9724a390dd84793cf602d5a7",
       "examples": [
         {
           "expectedCount": 1,
