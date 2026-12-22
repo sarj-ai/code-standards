@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
 from enum import StrEnum
 import re
 from typing import TYPE_CHECKING, final, override
@@ -30,6 +31,7 @@ from sarj_sql_lint.rules._dbmate_validation import locked_validation
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -47,6 +49,18 @@ _ALTER_TABLE = re.compile(
     rf"^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?P<table>{_IDENT})(?=\s|\(|;|$)(?P<body>[\s\S]*)",
     re.IGNORECASE,
 )
+_ADDED_CONSTRAINT = re.compile(
+    rf"\bADD\s+CONSTRAINT\s+(?P<name>{_IDENT})\s+(?:CHECK|FOREIGN\s+KEY)(?=\s|\()", re.IGNORECASE
+)
+_DROPPED_CONSTRAINT = re.compile(
+    rf"\bDROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?(?P<name>{_IDENT})(?![\w$])(?:\s+RESTRICT\b|(?P<cascade>\s+CASCADE\b))?",
+    re.IGNORECASE,
+)
+_SWAP_BOUNDARY = re.compile(r"\s*(?:ABORT|COMMIT|END|ROLLBACK|COPY|DELETE|INSERT|MERGE|UPDATE|WITH)\b", re.IGNORECASE)
+_CONTRACT_ACTION = re.compile(
+    r"\bDROP\b(?!\s+NOT\s+NULL\b)|\bRENAME\b"
+    r"|\bALTER\s+(?:COLUMN\s+)?(?:\S+\s+)?(?:SET\s+DATA\s+)?TYPE\b(?!\s+(?:ADD|DROP|RESET|RESTART|SET)\b)"
+)
 _NORMALIZE_SPACE = re.compile(r"\s+")
 _PHASE_REVIEW_LIMIT = 3
 
@@ -56,6 +70,12 @@ class _Phase(StrEnum):
     BACKFILL = "BACKFILL"
     ENFORCE = "ENFORCE"
     CONTRACT = "CONTRACT"
+
+
+@dataclass(frozen=True, slots=True)
+class _Constraint:
+    table: str
+    name: str
 
 
 @final
@@ -79,10 +99,11 @@ class MixedMigrationPhases(Rule):
         limitations=(
             "Only authored production migration forward sections are checked; generated migrations, dumps, tests, fixtures, schemas, and rollback sections are excluded.",
             "Fresh-table seed data, indexes, and constraints are folded into the table's expand phase.",
+            "Dropping a CHECK or foreign key that is added back under the same name, with no data statement or transaction end between them, counts only as the addition; the rule does not compare the old and new definitions.",
             "Dollar-quoted procedure and anonymous-block bodies and dynamically executed SQL are intentionally ignored.",
             "The general phase check reports BACKFILL plus CONTRACT or three distinct phases.",
             "In a PostgreSQL dbmate up section, the rule also reports a plain UPDATE immediately after adding an unconstrained column to the same existing table when the UPDATE has no WHERE clause or only checks that an added column IS NULL. Joins, CTEs, other predicates and intervening statements are outside this check.",
-            "The rule reports a standalone VALIDATE CONSTRAINT immediately after adding the same named CHECK NOT VALID on an existing table in a PostgreSQL dbmate up section. Sections with SQL-standard BEGIN ATOMIC routine bodies are excluded from this lock check.",
+            "The rule reports a standalone VALIDATE CONSTRAINT after adding the same named CHECK NOT VALID on an existing table in a PostgreSQL dbmate up section when only ALTER TABLE statements separate them. Sections with SQL-standard BEGIN ATOMIC routine bodies are excluded from this lock check.",
             "dbmate sends a section as a single SQL batch even with transaction:false. Separate sections or files are evaluated separately.",
             "Header comments cannot waive phase findings; operational review belongs in the change description.",
         ),
@@ -193,11 +214,12 @@ def _find_mixed_phase_diagnostic(path: Path, masked: str, code: str) -> list[Dia
     phases: set[_Phase] = set()
     first_lines: dict[_Phase, int] = {}
     fresh_tables: set[str] = set()
-    for statement in split_statements(masked):
-        text = "\n".join(fragment.text for fragment in statement).strip()
+    statements = split_statements(masked)
+    texts = ["\n".join(fragment.text for fragment in statement).strip() for statement in statements]
+    for statement, text, readded in zip(statements, texts, _readded_constraints(texts), strict=True):
         if not text:
             continue
-        phase = _classify(text, fresh_tables)
+        phase = _classify(text, fresh_tables, readded)
         if phase is None:
             continue
         line = next((fragment.line for fragment in statement if fragment.text.strip()), statement[0].line)
@@ -252,7 +274,24 @@ def _mask_dollar_bodies(source: str, masked: str) -> str:
     return "".join(output)
 
 
-def _classify(statement: str, fresh_tables: set[str]) -> _Phase | None:
+def _readded_constraints(statements: Sequence[str]) -> list[frozenset[_Constraint]]:
+    pending: frozenset[_Constraint] = frozenset()
+    readded: list[frozenset[_Constraint]] = []
+    for statement in reversed(statements):
+        if _SWAP_BOUNDARY.match(statement):
+            pending = frozenset()
+        elif match := _ALTER_TABLE.match(statement):
+            table = normalize_sql_identifier(match.group("table"))
+            pending |= {
+                _Constraint(table, normalize_sql_identifier(added.group("name")))
+                for added in _ADDED_CONSTRAINT.finditer(match.group("body"))
+            }
+        readded.append(pending)
+    readded.reverse()
+    return readded
+
+
+def _classify(statement: str, fresh_tables: set[str], readded: AbstractSet[_Constraint]) -> _Phase | None:
     normalized = statement.strip()
     upper = _NORMALIZE_SPACE.sub(" ", normalized).upper()
     if match := _CREATE_TABLE.match(normalized):
@@ -272,18 +311,27 @@ def _classify(statement: str, fresh_tables: set[str]) -> _Phase | None:
             else _Phase.CONTRACT
         )
     if match := _ALTER_TABLE.match(normalized):
-        return _alter_phase(match, fresh_tables)
+        return _alter_phase(match, fresh_tables, readded)
     if upper.startswith(("CREATE ", "COMMENT ON ")):
         return _Phase.EXPAND
     return None
 
 
-def _alter_phase(match: re.Match[str], fresh_tables: AbstractSet[str]) -> _Phase:
+def _alter_phase(
+    match: re.Match[str], fresh_tables: AbstractSet[str], readded: AbstractSet[_Constraint]
+) -> _Phase | None:
     table = normalize_sql_identifier(match.group("table"))
-    body = _NORMALIZE_SPACE.sub(" ", mask_sql(match.group("body"))).upper()
     if table in fresh_tables:
         return _Phase.EXPAND
-    if re.search(r"\b(?:DROP|RENAME)\b|\b(?:ALTER\s+COLUMN\s+)?TYPE\b|\bSET\s+DATA\s+TYPE\b", body):
+
+    def keep_drop(drop: re.Match[str]) -> str:
+        replaced = _Constraint(table, normalize_sql_identifier(drop.group("name"))) in readded
+        return " " if replaced and drop.group("cascade") is None else drop.group(0)
+
+    body = _NORMALIZE_SPACE.sub(" ", mask_sql(_DROPPED_CONSTRAINT.sub(keep_drop, match.group("body")))).upper()
+    if not body.strip(" ,"):
+        return None
+    if _CONTRACT_ACTION.search(body):
         return _Phase.CONTRACT
     if re.search(r"\bVALIDATE\s+CONSTRAINT\b|\bSET\s+NOT\s+NULL\b", body) or (
         "ADD CONSTRAINT" in body and "NOT VALID" not in body
