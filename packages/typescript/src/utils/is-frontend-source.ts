@@ -10,7 +10,7 @@ import type { Context, ESTree } from "../types.js";
 
 type FrontendContext = Pick<Context, "filename" | "sourceCode">;
 
-const FRONTEND_PACKAGES: ReadonlySet<string> = new Set(["react", "react-dom", "next", "preact", "vue", "svelte", "@angular/core", "solid-js", "@sveltejs/kit", "astro"]);
+export const FRONTEND_PACKAGES: ReadonlySet<string> = new Set(["react", "react-dom", "next", "preact", "vue", "svelte", "@angular/core", "solid-js", "@sveltejs/kit", "astro"]);
 const FRONTEND_IMPORT = /^(?:react(?:-dom)?|next|preact|vue|svelte|@angular\/core|solid-js|@sveltejs\/kit)(?:\/|$)/u;
 const MANIFEST_DEPS = new Map<string, { readonly fingerprint: string; readonly deps: ReadonlySet<string> }>();
 
