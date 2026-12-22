@@ -29,8 +29,18 @@ def _lines(root: Path, source: str) -> list[int]:
         "    if not settings.slack.signing_secret:\n        raise ValueError('missing')\n",
         "    if not settings.api_key or not settings.api_key.strip():\n        raise ValueError('missing')\n",
         "    if not settings.repository or not settings.read_token.get_secret_value():\n        raise ValueError('missing')\n",
+        "    if not settings.azure_speech_key:\n        raise ValueError('missing')\n",
     ],
-    ids=["local", "is-none", "eq-none", "walrus", "secret", "or-strip", "or-secret-value"],
+    ids=[
+        "local",
+        "is-none",
+        "eq-none",
+        "walrus",
+        "secret",
+        "or-strip",
+        "or-secret-value",
+        "speech-key",
+    ],
 )
 def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
     source = f"def send(self, settings):\n{check}    return self._http.post(settings)\n"
@@ -54,6 +64,11 @@ def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
             "def f(settings):\n    if not settings.x.api_key:\n        raise ValueError\n"
             "    key = settings.x.api_key.get_secret_value()\n    client = openai.LLM(api_key=key)\n    return client\n"
         ),
+        (
+            "def f(settings):\n    if not settings.openrouter_api_key:\n        raise ValueError\n"
+            "    client = AsyncOpenAI(api_key=settings.openrouter_api_key)\n    return _OwnedClientLLM(client=client)\n"
+        ),
+        "def f(settings):\n    if not settings.primary_key:\n        raise ValueError\n",
         (
             "def f(settings):\n    if not settings.posthog.api_key:\n        return\n"
             "    _Holder.instance = Posthog(project_api_key=settings.posthog.api_key.get_secret_value())\n"
@@ -90,6 +105,8 @@ def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
         "or-returned-client",
         "and",
         "returned-local-client",
+        "returned-private-client",
+        "not-a-secret-key",
         "stored-client",
         "cls-factory",
         "settings-class",
