@@ -22,9 +22,7 @@ const APP_ROUTER_ENTRYPOINT_RE =
 
 const ALWAYS_LAZY_CLIENT_PACKAGES: readonly string[] = [
   "lexical",
-  "papaparse",
   "react-diff-viewer-continued",
-  "read-excel-file",
   "wavesurfer.js",
 ];
 

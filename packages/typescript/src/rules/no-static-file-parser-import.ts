@@ -3,6 +3,7 @@
  */
 
 import { defineRule, type ESTree } from "../types.js";
+import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
 import { findVariable, staticString } from "../utils/static-string.js";
@@ -111,17 +112,11 @@ export default defineRule({
         });
       },
       CallExpression(node: ESTree.CallExpression) {
-        if (
-          node.callee.type !== "Identifier" ||
-          node.callee.name !== "require" ||
-          node.arguments.length === 0
-        ) {
-          return;
-        }
-        const requireVar = findVariable(context.sourceCode.getScope(node.callee), "require");
+        const callee = unwrapExpression(node.callee);
+        if (callee.type !== "Identifier" || callee.name !== "require") return;
+        const requireVar = findVariable(context.sourceCode.getScope(callee), "require");
         if (requireVar !== null && requireVar.defs.length > 0) return;
-        const firstArg = node.arguments[0];
-        const source = firstArg === undefined ? null : staticString(firstArg);
+        const source = staticString(node.arguments[0]);
         if (source === null) return;
         const pkg = matchHeavyParser(source);
         if (pkg === null) return;

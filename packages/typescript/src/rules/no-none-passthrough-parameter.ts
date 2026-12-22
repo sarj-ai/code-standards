@@ -93,7 +93,7 @@ export default defineRule({
     return {
       before() {
         const source = context.sourceCode;
-        if (source.text.length > MAX_SOURCE_LENGTH || (!source.text.includes("if") && !source.text.includes("?"))) {
+        if (source.text.length > MAX_SOURCE_LENGTH || !/if|\?|&&/u.test(source.text)) {
           return false;
         }
         const file = { filename: context.filename, cwd: context.cwd };
@@ -136,6 +136,11 @@ function extractPassthroughCandidate(body: ESTree.FunctionBody | ESTree.Expressi
 
 function extractConditionalCandidate(expr: Node): PassthroughCandidate | null {
   const unwrapped = unwrapExpression(expr);
+  if (unwrapped.type === "LogicalExpression" && unwrapped.operator === "&&") {
+    const left = unwrapExpression(unwrapped.left);
+    const guard = left.type === "Identifier" ? presentParameterName(left) : null;
+    return guard === null ? null : { guard, useStart: unwrapped.right.range[0], useEnd: unwrapped.right.range[1] };
+  }
   if (unwrapped.type !== "ConditionalExpression") return null;
 
   if (trivialValueReturnKind(unwrapped.consequent) !== null) {
