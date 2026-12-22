@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_pydantic_json_value import PreferPydanticJsonValue
 
 
@@ -84,6 +85,38 @@ def test_accepts_proven_future_pydantic_v2_dependency(tmp_path: Path, dependency
     path = _project(tmp_path, _ALIAS, dependency=dependency)
 
     assert len(PreferPydanticJsonValue().check(path, _ALIAS)) == 1
+
+
+@pytest.mark.parametrize(
+    ("dependency", "severity"),
+    [
+        ("pydantic-settings>=2.3", Severity.ERROR),
+        ("pydantic_settings>=2.16.0", Severity.ERROR),
+        ("pydantic-settings>=2.0", Severity.WARNING),
+    ],
+)
+def test_accepts_pydantic_v2_provided_by_pydantic_settings(tmp_path: Path, dependency: str, severity: Severity) -> None:
+    source = _ALIAS.replace("JsonValue", "_JsonValue") + "def _accept(value: _JsonValue) -> None:\n    pass\n"
+    path = _project(tmp_path, source, dependency=dependency)
+
+    assert [finding.severity for finding in PreferPydanticJsonValue().check(path, source)] == [severity]
+
+
+@pytest.mark.parametrize(
+    "dependency",
+    [
+        "pydantic-settings>=1",
+        "pydantic-settings>=2; python_version >= '3.12'",
+        "pydantic-settings-export>=2",
+        'pydantic<2", "pydantic-settings>=2.3',
+        'pydantic-settings>=2.3", "pydantic<2',
+    ],
+    ids=["v1-settings", "conditional", "other-package", "direct-first", "direct-last"],
+)
+def test_rejects_unproven_or_overridden_pydantic_settings(tmp_path: Path, dependency: str) -> None:
+    path = _project(tmp_path, _ALIAS, dependency=dependency)
+
+    assert PreferPydanticJsonValue().check(path, _ALIAS) == []
 
 
 def test_dependency_cache_tracks_manifest_content(tmp_path: Path) -> None:
