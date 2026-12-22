@@ -36,7 +36,7 @@ class PreferDirectIteration(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only synchronous for loops over range(len(sequence)) with a name target and a name or dotted attribute operand are checked. Operand types are not inferred; review custom indexing semantics before rewriting.",
-            "Every index read in the body and else must be the exact sequence[index] read. Mutation, rebinding, index-capturing nested scopes, shadowed range/len, generated sources and stub files are excluded. There is no automatic fix.",
+            "Every index read in the body and else must be the exact sequence[index] read. Mutation, rebinding, nested scopes that capture the index (other than in a comprehension's first iterable), shadowed range/len, generated sources and stub files are excluded. There is no automatic fix.",
         ),
         examples={
             "index-only-reads": RuleExample(

@@ -47,8 +47,8 @@ class PreferItertoolsBatched(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only synchronous range(0, len(sequence), step) loops, optionally wrapped in enumerate, and single-generator comprehensions without filters are checked. The sequence must be a local name.",
-            "Every offset read must belong to a matching slice bound. Rebindings, index-capturing nested scopes, shadowed builtins, stub files, generated sources and declared targets below Python 3.12 are excluded. While loops are not reported.",
-            "Every binding of the name in the loop's scope must prove a list or tuple: a list, tuple, Sequence or MutableSequence annotation (optionally `| None`), a list or tuple display, a list comprehension, or a list, tuple or sorted call. Attribute chains, unannotated parameters and other values are skipped because str, bytes, array and ndarray slices keep their type while batched yields tuples of elements. Python 3.12 advice omits the strict keyword introduced in Python 3.13.",
+            "Every offset read must belong to a matching slice bound. Rebindings, nested scopes that capture the index (other than in a comprehension's first iterable), shadowed builtins, stub files, generated sources and declared targets below Python 3.12 are excluded. While loops are not reported.",
+            "Every binding of the name in the loop's scope must prove a list or tuple: a list, tuple, Sequence or MutableSequence annotation (optionally `| None`), a list or tuple display, a list comprehension, a list, tuple or sorted call, a splitlines method call, or a split or rsplit method call with no arguments or a literal text separator. Column methods reached through `.str` are not proof. Attribute chains, unannotated parameters and other values are skipped because str, bytes, array and ndarray slices keep their type while batched yields tuples of elements. Python 3.12 advice omits the strict keyword introduced in Python 3.13.",
         ),
         examples={
             "repeated-batch-size": RuleExample(
@@ -162,8 +162,21 @@ def _list_value(value: ast.expr) -> bool:
             return True
         case ast.Call(func=ast.Name(id=name)):
             return name in _LIST_CONSTRUCTORS
+        case ast.Call(func=ast.Attribute(value=ast.Attribute(attr="str"))):
+            return False
+        case ast.Call(func=ast.Attribute(attr="splitlines")):
+            return True
+        case ast.Call(func=ast.Attribute(attr="split" | "rsplit")) as call:
+            return _splits_text(call)
         case _:
             return False
+
+
+def _splits_text(call: ast.Call) -> bool:
+    separators = [*call.args[:1], *(keyword.value for keyword in call.keywords if keyword.arg == "sep")]
+    return (not call.args and not call.keywords) or any(
+        isinstance(separator, ast.Constant) and isinstance(separator.value, str | bytes) for separator in separators
+    )
 
 
 def _shadowed_builtins(context: PythonFileContext, loop: ast.AST) -> bool:

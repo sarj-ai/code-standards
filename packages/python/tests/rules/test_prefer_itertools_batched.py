@@ -43,8 +43,20 @@ def test_error_without_autofix_is_enabled_by_default() -> None:
         "batches = (files[offset : offset + SIZE] for offset in range(0, len(files), SIZE))\n",
         "for offset in range(0, len(files), SIZE):\n    run(files[offset : SIZE + offset])\n",
         "for offset in range(0, len(files), SIZE):\n    batch = files[offset : offset + SIZE]\n    run(tuple(str(path) for path in batch))\n",
+        "totals = [sum(size(path) for path in files[offset : offset + SIZE]) for offset in range(0, len(files), SIZE)]\n",
+        "for offset in range(0, len(files), SIZE):\n    run({path.name: path for path in files[offset : offset + SIZE]})\n",
     ],
-    ids=["loop", "enumerate", "list", "set", "generator", "reversed-add", "unrelated-generator"],
+    ids=[
+        "loop",
+        "enumerate",
+        "list",
+        "set",
+        "generator",
+        "reversed-add",
+        "unrelated-generator",
+        "nested-generator-source",
+        "nested-dict-source",
+    ],
 )
 def test_reports_manual_chunking(source: str) -> None:
     [finding] = _check(FILES + source)
@@ -86,6 +98,8 @@ def test_location_and_mismatched_width() -> None:
         "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\nelse:\n    run(offset)\n",
         "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + offset])\n",
         "for offset in range(0, len(files), SIZE):\n    save(files[offset : offset + SIZE] for _ in other)\n",
+        "for offset in range(0, len(files), SIZE):\n    run((offset, path) for path in files[offset : offset + SIZE])\n",
+        "for offset in range(0, len(files), SIZE):\n    run(path for group in groups for path in files[offset : offset + SIZE])\n",
         "for :\n",
     ],
     ids=[
@@ -109,6 +123,8 @@ def test_location_and_mismatched_width() -> None:
         "else-use",
         "offset-width",
         "nested-generator",
+        "nested-element-offset",
+        "nested-second-source",
         "malformed",
     ],
 )
@@ -196,6 +212,10 @@ def test_skips_sequences_whose_slices_keep_their_type(source: str) -> None:
         "def run(names, size):\n    files = [name.upper() for name in names]\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
         "def run(names, size):\n    files: list[str] = load(names)\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
         "def run(names, size):\n    files = sorted(names)\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
+        "def run(raw: bytes):\n    fields = raw.decode().split('\\0')\n    for offset in range(0, len(fields), 3):\n        status, source, target = fields[offset : offset + 3]\n",
+        "def run(text: str, size: int):\n    parts = text.split()\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
+        "def run(text: str, size: int):\n    parts = text.rsplit(sep=',', maxsplit=9)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
+        "def run(text: str, size: int):\n    lines = text.splitlines()\n    for offset in range(0, len(lines), size):\n        consume(lines[offset : offset + size])\n",
     ],
     ids=[
         "list-parameter",
@@ -205,6 +225,10 @@ def test_skips_sequences_whose_slices_keep_their_type(source: str) -> None:
         "list-comprehension",
         "annotated-local",
         "sorted",
+        "split",
+        "split-whitespace",
+        "rsplit-keyword",
+        "splitlines",
     ],
 )
 def test_reports_sequences_proven_to_be_lists(source: str) -> None:
@@ -221,8 +245,23 @@ def test_reports_sequences_proven_to_be_lists(source: str) -> None:
         "def run(size):\n    samples = tone_samples()\n    for offset in range(0, len(samples), size):\n        emit(samples[offset : offset + size].tobytes())\n",
         "def run(names, size):\n    files = list(names)\n    if names:\n        files = names\n    for offset in range(0, len(files), size):\n        consume(files[offset : offset + size])\n",
         "for offset in range(0, len(files), SIZE):\n    run(files[offset : offset + SIZE])\n",
+        "def run(frame, size):\n    parts = frame.name.str.split(',')\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
+        "def run(source, count, size):\n    parts = jax.random.split(source, count)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
+        "def run(source, count, size):\n    parts = np.char.split(source)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
+        "def run(source, count, size):\n    parts = source.split(count)\n    for offset in range(0, len(parts), size):\n        consume(parts[offset : offset + size])\n",
     ],
-    ids=["other-call", "unannotated-parameter", "attribute", "unknown-buffer", "one-unproven-binding", "unbound"],
+    ids=[
+        "other-call",
+        "unannotated-parameter",
+        "attribute",
+        "unknown-buffer",
+        "one-unproven-binding",
+        "unbound",
+        "column-split",
+        "random-key-split",
+        "character-array-split",
+        "tensor-split",
+    ],
 )
 def test_skips_sequences_without_list_evidence(source: str) -> None:
     assert _check(source) == []
