@@ -49,6 +49,14 @@ def _lines(root: Path, source: str, *, name: str = "app/catalog_store.py") -> li
             "UPDATE shelf SET label = %s WHERE id = %s RETURNING id, COALESCE(owner_name, ''::text) AS owner_name",
             id="returning-list-of-an-update",
         ),
+        pytest.param(
+            "SELECT id, COALESCE(owner_name, '')::text AS owner_name FROM shelf",
+            id="the-whole-coalesce-cast",
+        ),
+        pytest.param(
+            "SELECT id, (COALESCE(position, -1)) FROM shelf",
+            id="the-whole-coalesce-in-parentheses-unaliased",
+        ),
     ],
 )
 def test_reports_sentinel_result_columns(tmp_path: Path, query: str) -> None:
@@ -92,6 +100,10 @@ def test_reports_module_level_query_and_fstring(tmp_path: Path) -> None:
         pytest.param(
             "WITH named AS (SELECT id, COALESCE(label, '') AS label FROM entry) SELECT id, NULLIF(label, '') FROM named",
             id="a-cte-column-feeds-the-outer-query-which-returns-it-nullable",
+        ),
+        pytest.param(
+            "SELECT md5(COALESCE(overrides::text, ''))::text AS revision FROM entry",
+            id="a-hash-input-inside-a-cast",
         ),
         pytest.param(
             "SELECT COALESCE(NULL, '') AS blank FROM entry",
