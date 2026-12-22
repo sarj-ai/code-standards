@@ -184,7 +184,7 @@ function bucketGrowth(sourceCode: SourceCode, statement: Node, definition: Node,
 function helperCalls(sourceCode: SourceCode, helper: Node, owner: Node): Node[] | null {
   const parent = parentOf(helper);
   if ((helper.type !== "FunctionDeclaration" && helper.type !== "ArrowFunctionExpression" && helper.type !== "FunctionExpression") ||
-    helper.async || helper.generator || parent === null || enclosingFunction(helper) !== owner) return null;
+    helper.async || helper.generator || (helper.type === "FunctionExpression" && helper.id !== null) || parent === null || enclosingFunction(helper) !== owner) return null;
   const id = helper.type === "FunctionDeclaration" ? helper.id
     : parent.type === "VariableDeclarator" && isConstDeclaration(parentOf(parent)) ? parent.id : null;
   if (id?.type !== "Identifier") return null;
@@ -194,10 +194,19 @@ function helperCalls(sourceCode: SourceCode, helper: Node, owner: Node): Node[] 
   for (const reference of variable.references) {
     if (reference.init === true || typeOnlyReference(reference)) continue;
     const call = parentOf(reference.identifier);
-    if (call?.type !== "CallExpression" || call.callee !== reference.identifier || enclosingFunction(call) !== owner) return null;
+    if (call?.type !== "CallExpression" || call.callee !== reference.identifier || enclosingFunction(call) !== owner ||
+      inClassBody(call, owner)) return null;
     calls.push(call);
   }
   return calls;
+}
+
+/** Whether a class in `owner` holds the node: a field initializer runs later than its position. */
+function inClassBody(node: Node, owner: Node): boolean {
+  for (let current = parentOf(node); current !== null && current !== owner; current = parentOf(current)) {
+    if (current.type === "ClassBody") return true;
+  }
+  return false;
 }
 
 /** The local `const M = new Map()` declarator of the unshadowed global Map. */

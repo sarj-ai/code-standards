@@ -201,6 +201,8 @@ TYPED_TESTER.run("no-growing-array-spread-in-loop map buckets", rule, typed({
     { name: "skips helpers called once without a loop", code: BUCKET("add('a');", ADD) },
     { name: "skips helpers called for literal inputs", code: BUCKET("for (const row of ['a', 'b']) add(row);", ADD) },
     { name: "skips async helpers", code: BUCKET("for (const row of input) add(row);", ADD.replace("(row: string)", "async (row: string)")) },
+    { name: "skips helpers called from class fields", code: BUCKET("for (const row of input) add(row); class Later { x = add('a'); } const before = groups.get('a'); new Later();", ADD, "return before;") },
+    { name: "skips named function expressions", code: BUCKET("for (const row of input) add(row);", ADD.replace("(row: string) =>", "function self(row: string)")) },
     { name: "skips Maps read between helper calls", code: BUCKET("for (const row of input) add(row); const before = groups.get('a'); add('a');", ADD, "return before;") },
     { name: "skips Maps read in the loop that calls the helper", code: BUCKET("for (const row of input) { add(row); observe(groups.get(row)); }", ADD) },
     { name: "skips Maps owned by the loop that calls the helper", code: `function collect(input: string[]) { for (const row of input) { ${ADD} add(row); observe(groups); } }` },
