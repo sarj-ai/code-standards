@@ -26,14 +26,14 @@ def is_store_module(path: Path) -> bool:
     return path.name == "store.py" or path.name.endswith("_store.py") or "stores" in path.parts
 
 
-def sql_string_value(node: ast.expr, *, interpolation_placeholder: str = " ") -> str | None:
+def sql_string_value(node: ast.expr, *, interpolation_placeholder: str | None = " ") -> str | None:
     try:
         return _sql_string_value(node, interpolation_placeholder=interpolation_placeholder)
     except RecursionError:
         return None
 
 
-def _sql_string_value(node: ast.expr, *, interpolation_placeholder: str) -> str | None:
+def _sql_string_value(node: ast.expr, *, interpolation_placeholder: str | None) -> str | None:
     match node:
         case ast.Constant() if isinstance(node.value, str):
             return node.value
@@ -42,19 +42,25 @@ def _sql_string_value(node: ast.expr, *, interpolation_placeholder: str) -> str 
             right = _sql_string_value(node.right, interpolation_placeholder=interpolation_placeholder)
             if left is not None and right is not None:
                 return left + right
+        case ast.JoinedStr():
+            return _joined_sql_value(node, interpolation_placeholder=interpolation_placeholder)
         case _:
             pass
-    if isinstance(node, ast.JoinedStr):
-        pieces: list[str] = []
-        for value in node.values:
-            if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                pieces.append(value.value)
-            elif isinstance(value, ast.FormattedValue):
-                pieces.append(interpolation_placeholder)
-            else:  # pragma: no cover - the parser emits only these two forms
-                return None
-        return "".join(pieces)
     return None
+
+
+def _joined_sql_value(node: ast.JoinedStr, *, interpolation_placeholder: str | None) -> str | None:
+    pieces: list[str] = []
+    for value in node.values:
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            pieces.append(value.value)
+        elif isinstance(value, ast.FormattedValue):
+            if interpolation_placeholder is None:
+                return None
+            pieces.append(interpolation_placeholder)
+        else:  # pragma: no cover - the parser emits only these two forms
+            return None
+    return "".join(pieces)
 
 
 def strip_sql_noise(
