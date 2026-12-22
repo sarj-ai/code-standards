@@ -16,7 +16,7 @@ from sarj_python_lint.rules._paths import is_generated
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -69,8 +69,10 @@ class NoDuplicateTestRecordFactory(ProjectRule):
         limitations=(
             (
                 "Considers undecorated private module-level functions in `test_*.py` and `*_test.py` modules whose "
-                "body, after an optional docstring, is one return of a keyword construction with at least three "
-                "keywords, no unpacking, and at least two keyword values that use no parameter of the helper."
+                "body, after an optional docstring and plain assignments to local names, is one return of a keyword "
+                "construction with at least three keywords, no unpacking, and at least two keyword values that use "
+                "no parameter of the helper, directly or through those local names; one bare name passed to "
+                "several keywords counts once."
             ),
             "The constructed class must resolve to a class declared in the analyzed project with annotated fields.",
             "Reports only when private factories for the same class exist in at least three test modules.",
@@ -184,10 +186,11 @@ def _returned_construction(function: ast.FunctionDef) -> ast.Call | None:
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
         body = body[1:]
     match body:
-        case [ast.Return(value=ast.Call(args=[], keywords=keywords) as call)] if (
+        case [*bindings, ast.Return(value=ast.Call(args=[], keywords=keywords) as call)] if (
             len(keywords) >= _MINIMUM_KEYWORDS
             and all(keyword.arg is not None for keyword in keywords)
-            and _fixed_keywords(function, keywords) >= _MINIMUM_FIXED_KEYWORDS
+            and (derived := _parameter_derived_names(function, bindings)) is not None
+            and _fixed_values(keywords, derived) >= _MINIMUM_FIXED_KEYWORDS
         ):
             return call
         case _:
@@ -198,9 +201,9 @@ def _test_module(path: Path) -> bool:
     return path.name.startswith("test_") or path.name.endswith("_test.py")
 
 
-def _fixed_keywords(function: ast.FunctionDef, keywords: Sequence[ast.keyword]) -> int:
+def _parameter_derived_names(function: ast.FunctionDef, bindings: Sequence[ast.stmt]) -> set[str] | None:
     arguments = function.args
-    parameters = {
+    derived = {
         argument.arg
         for argument in (
             *arguments.posonlyargs,
@@ -211,7 +214,25 @@ def _fixed_keywords(function: ast.FunctionDef, keywords: Sequence[ast.keyword]) 
         )
         if argument is not None
     }
-    return sum(
-        not any(isinstance(node, ast.Name) and node.id in parameters for node in ast.walk(keyword.value))
-        for keyword in keywords
-    )
+    for binding in bindings:
+        match binding:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=ast.expr() as value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ):
+                if _uses_name(value, derived):
+                    derived.add(name)
+                else:
+                    derived.discard(name)
+            case _:
+                return None
+    return derived
+
+
+def _fixed_values(keywords: Sequence[ast.keyword], derived: Collection[str]) -> int:
+    values = (keyword.value for keyword in keywords if not _uses_name(keyword.value, derived))
+    return len({value.id if isinstance(value, ast.Name) else value for value in values})
+
+
+def _uses_name(expression: ast.expr, names: Collection[str]) -> bool:
+    return any(isinstance(node, ast.Name) and node.id in names for node in ast.walk(expression))
