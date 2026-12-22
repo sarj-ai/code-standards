@@ -12917,7 +12917,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unbounded-promise-all-fanout": {
-      "sourceSha256": "b6835046628c23f9a4e42c537e0675956a865690042def445344237851ea5e4f",
+      "sourceSha256": "7042eacf6b347af8b374e3249378296120c22ab791eab6afeeed276269532ff6",
       "examples": [
         {
           "expectedCount": 0,
