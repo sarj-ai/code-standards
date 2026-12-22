@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Iterator
+import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -28,6 +29,8 @@ type _Loop = ast.For | ast.AsyncFor | ast.While
 
 _SMALL_ITERATION: Final = 8
 _SEQUENCE_BUILDERS: Final = frozenset({"list", "sorted", "tuple"})
+_CONTAINER_BUILDERS: Final = _SEQUENCE_BUILDERS | {"frozenset", "set"}
+_REBUILT_TEST: Final = re.compile(r"\bin[\s(]+(?:frozenset|list|set|sorted|tuple)\(")
 _GROWTH_METHODS: Final = frozenset({"append", "extend", "insert"})
 _SCAN_METHODS: Final = frozenset({"count", "index"})
 _NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -84,6 +87,10 @@ def without(items: list[str], drop: list[str]) -> list[str]:
     drop_set = frozenset(drop)
     return [item for item in items if item not in drop_set]
 """
+_REBUILT_SET_EXAMPLE = """\
+def allowed(items: list[str], names: list[str]) -> list[str]:
+    return [item for item in items if item in set(names)]
+"""
 
 
 @final
@@ -96,7 +103,8 @@ class NoQuadraticLookupInLoop(Rule):
         rationale=(
             "`x in items`, `items.index(x)`, `items.count(x)`, `items.remove(x)`, `items.pop(0)` and `del items[0]` "
             "scan or shift a list or tuple linearly. Inside a loop or comprehension over another collection that work "
-            "runs on every iteration, turning a join, filter, worklist drain or duplicate check into O(n*m) or O(n^2) work."
+            "runs on every iteration, turning a join, filter, worklist drain or duplicate check into O(n*m) or O(n^2) work. "
+            "`x in set(items)` inside the loop is no better: it copies the whole collection before each test."
         ),
         remediation=(
             "Build a `set`/`frozenset` once for membership, a `dict` index for positions or keyed lookups, a "
@@ -108,7 +116,7 @@ class NoQuadraticLookupInLoop(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "For `in` / `not in`, the container must be a local name whose every binding in the enclosing function "
+                "For a direct `in` / `not in`, the container must be a local name whose every binding in the enclosing function "
                 "is a list comprehension, a `list()`/`tuple()`/`sorted()` call, a display with a starred element, or a "
                 "list literal grown with `append`/`extend`/`insert`/`+=`. For O(n) list operations (`.pop(0)`, "
                 "`del items[0]`, `.remove()`, `.index()`, `.count()`), un-rebound parameters explicitly annotated "
@@ -116,8 +124,14 @@ class NoQuadraticLookupInLoop(Rule):
             ),
             (
                 "Loops and comprehensions whose every iteration source is a literal display or `range()` of at most "
-                "eight items, loops that rebind the container, and lookups whose statement unconditionally leaves "
-                "the loop are not reported."
+                "eight items, loops that rebind the container, and lookups evaluated by a `return` or `raise` that "
+                "leaves the loop are not reported."
+            ),
+            (
+                "A container rebuilt for each `in` / `not in` test is reported when a one-argument builtin `set()`, "
+                "`frozenset()`, `list()`, `tuple()` or `sorted()` call copies a named parameter that is never rebound, "
+                "or a local list or tuple that qualifies for a direct test. Any other use of that name inside the "
+                "loop, such as a mutation or a call that receives it, keeps the lookup unreported."
             ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
@@ -137,6 +151,22 @@ class NoQuadraticLookupInLoop(Rule):
                 focus_path="app/allowed.py",
                 expected_count=0,
                 public=True,
+            ),
+            "set-rebuilt-inside-comprehension": RuleExample(
+                title="Building the set inside the condition copies the list for every item",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/allowed.py": _REBUILT_SET_EXAMPLE},
+                focus_path="app/allowed.py",
+                expected_count=1,
+                scenario="rebuilt",
+            ),
+            "set-built-before-comprehension": RuleExample(
+                title="Building the set once keeps each membership test constant time",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/allowed.py": _GOOD_EXAMPLE},
+                focus_path="app/allowed.py",
+                expected_count=0,
+                scenario="rebuilt",
             ),
             "count-inside-comprehension": RuleExample(
                 title="Counting each item against the whole list is quadratic",
@@ -203,6 +233,7 @@ class NoQuadraticLookupInLoop(Rule):
             return []
         names = RuntimeNames(context)
         constants = _small_module_constants(tree)
+        rebuilds = _REBUILT_TEST.search(context.source) is not None
         return [
             Diagnostic(
                 context.path,
@@ -214,21 +245,24 @@ class NoQuadraticLookupInLoop(Rule):
             )
             for function in walk(tree)
             if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
-            for node, message in _FunctionScan(function, names, constants).findings()
+            for node, message in _FunctionScan(function, names, constants, rebuilds=rebuilds).findings()
         ]
 
 
 @final
 class _FunctionScan:
-    def __init__(self, function: _Function, names: RuntimeNames, constants: frozenset[str]) -> None:
+    def __init__(self, function: _Function, names: RuntimeNames, constants: frozenset[str], *, rebuilds: bool) -> None:
         self._function = function
+        self._names = names
         self._constants = constants
         self._sequences = _proven_sequences(function, names)
-        self._list_params = _list_parameters(function, names)
+        list_params = _list_parameters(function, names)
+        self._params = _stable_parameters(function) if rebuilds or list_params else frozenset[str]()
+        self._list_params = list_params & self._params
         self._rebound: dict[ast.AST, frozenset[str]] = {}
 
     def findings(self) -> Iterator[tuple[ast.expr, str]]:
-        if not self._sequences and not self._list_params:
+        if not self._sequences and not self._params:
             return
         pending: list[tuple[ast.AST, tuple[ast.AST, ...]]] = [(statement, ()) for statement in self._function.body]
         while pending:
@@ -247,18 +281,19 @@ class _FunctionScan:
                 return self._loop_children(node, loops)
             case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
                 return self._comprehension_children(node, loops)
+            case ast.Return() | ast.Raise():
+                return ((child, ()) for child in children(node))
             case _:
                 return ((child, loops) for child in children(node))
 
     def _loop_children(self, node: _Loop, loops: tuple[ast.AST, ...]) -> Iterator[tuple[ast.AST, tuple[ast.AST, ...]]]:
-        repeats = not _small_iteration(node, self._constants)
-        inner = (*loops, node) if repeats else loops
+        inner = loops if _small_iteration(node, self._constants) else (*loops, node)
         if isinstance(node, (ast.For, ast.AsyncFor)):
             yield node.target, loops
             yield node.iter, loops
         else:
             yield node.test, inner
-        yield from ((statement, inner) for statement in node.body if not (repeats and isinstance(statement, _EXITS)))
+        yield from ((statement, inner) for statement in node.body)
         yield from ((statement, loops) for statement in node.orelse)
 
     def _comprehension_children(
@@ -277,11 +312,11 @@ class _FunctionScan:
         match node:
             case ast.Compare(ops=ops, comparators=comparators):
                 for operator, container in zip(ops, comparators, strict=True):
-                    if isinstance(operator, (ast.In, ast.NotIn)) and self._scanned(container, loops):
-                        return node, (
-                            f"`in` scans the sequence `{ast.unparse(container)}` on every iteration; "
-                            "build a set (or frozenset) once before the loop."
-                        )
+                    if (
+                        isinstance(operator, (ast.In, ast.NotIn))
+                        and (message := self._membership_message(container, loops)) is not None
+                    ):
+                        return node, message
             case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=[_], keywords=[]) if (
                 method in _SCAN_METHODS and self._scanned_list_op(receiver, loops)
             ):
@@ -314,6 +349,19 @@ class _FunctionScan:
                 pass
         return None
 
+    def _membership_message(self, container: ast.expr, loops: tuple[ast.AST, ...]) -> str | None:
+        if self._scanned(container, loops):
+            return (
+                f"`in` scans the sequence `{ast.unparse(container)}` on every iteration; "
+                "build a set (or frozenset) once before the loop."
+            )
+        if self._rebuilt(container, loops):
+            return (
+                f"`{ast.unparse(container)}` is rebuilt for every membership test; "
+                "build a set (or frozenset) once before the loop."
+            )
+        return None
+
     def _delete_zero_finding(
         self, targets: Sequence[ast.expr], loops: tuple[ast.AST, ...]
     ) -> tuple[ast.expr, str] | None:
@@ -336,6 +384,18 @@ class _FunctionScan:
             and container.id in self._sequences
             and not any(container.id in self._rebound_in(loop) for loop in loops)
         )
+
+    def _rebuilt(self, container: ast.expr, loops: tuple[ast.AST, ...]) -> bool:
+        match container:
+            case ast.Call(func=ast.Name(id=builtin) as function, args=[ast.Name(id=name)], keywords=[]):
+                return (
+                    builtin in _CONTAINER_BUILDERS
+                    and self._names.builtin(function)
+                    and (name in self._sequences or name in self._params)
+                    and _only_copied(name, loops[-1])
+                )
+            case _:
+                return False
 
     def _scanned_list_op(self, container: ast.expr, loops: tuple[ast.AST, ...]) -> bool:
         return (
@@ -390,11 +450,16 @@ def _proven_sequences(function: _Function, names: RuntimeNames) -> frozenset[str
 
 def _list_parameters(function: _Function, names: RuntimeNames) -> frozenset[str]:
     parameters = function.args
-    candidates = {
+    return frozenset(
         argument.arg
         for argument in (*parameters.posonlyargs, *parameters.args, *parameters.kwonlyargs)
         if argument.annotation is not None and _is_list_annotation(argument.annotation, names)
-    }
+    )
+
+
+def _stable_parameters(function: _Function) -> frozenset[str]:
+    parameters = function.args
+    candidates = {argument.arg for argument in (*parameters.posonlyargs, *parameters.args, *parameters.kwonlyargs)}
     if not candidates:
         return frozenset()
     rebound: set[str] = set()
@@ -549,6 +614,22 @@ def _small_iteration(loop: _Loop, constants: frozenset[str]) -> bool:
         and isinstance(loop.body[-1], _EXITS)
         and not any(isinstance(node, ast.Continue) for statement in loop.body[:-1] for node in walk(statement))
     )
+
+
+def _only_copied(name: str, loop: ast.AST) -> bool:
+    uses = 0
+    copies = 0
+    for node in walk(loop):
+        match node:
+            case ast.Name(id=used) if used == name:
+                uses += 1
+            case ast.Call(func=ast.Name(id=builtin), args=[ast.Name(id=used)], keywords=[]) if (
+                used == name and builtin in _CONTAINER_BUILDERS
+            ):
+                copies += 1
+            case _:
+                pass
+    return uses == copies
 
 
 def _rebound_names(loop: ast.AST) -> frozenset[str]:
