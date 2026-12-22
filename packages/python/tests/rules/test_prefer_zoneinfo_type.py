@@ -95,6 +95,46 @@ def test_skips_conversions_outcomes_and_unproven_inputs(tmp_path: Path, source: 
         pytest.param(
             "def validate_tz(v: str) -> str:\n"
             "    try:\n"
+            "        _validated_zone = ZoneInfo(v)\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        raise ValueError('bad tz') from None\n"
+            "    return v\n",
+            [3],
+            id="local-never-read",
+        ),
+        pytest.param(
+            "def validate_tz(v: str) -> str:\n"
+            "    try:\n"
+            "        zone: ZoneInfo = ZoneInfo(v)\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        raise ValueError('bad tz') from None\n"
+            "    return v\n",
+            [3],
+            id="annotated-local-never-read",
+        ),
+        pytest.param(
+            "def parse_tz(v: str) -> ZoneInfo:\n"
+            "    try:\n"
+            "        zone = ZoneInfo(v)\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        raise ValueError('bad tz') from None\n"
+            "    return zone\n",
+            [],
+            id="local-read-after-the-try",
+        ),
+        pytest.param(
+            "def load_tz(v: str) -> None:\n"
+            "    global zone\n"
+            "    try:\n"
+            "        zone = ZoneInfo(v)\n"
+            "    except ZoneInfoNotFoundError:\n"
+            "        raise ValueError('bad tz') from None\n",
+            [],
+            id="global-is-kept",
+        ),
+        pytest.param(
+            "def validate_tz(v: str) -> str:\n"
+            "    try:\n"
             "        ZoneInfo(key=v)\n"
             "    except ZoneInfoNotFoundError:\n"
             "        raise ValueError('bad tz') from None\n"
@@ -123,5 +163,5 @@ def test_skips_conversions_outcomes_and_unproven_inputs(tmp_path: Path, source: 
         ),
     ],
 )
-def test_underscore_keyword_strip_and_inline_return_variants(tmp_path: Path, source: str, expected: list[int]) -> None:
+def test_discarded_and_kept_zone_variants(tmp_path: Path, source: str, expected: list[int]) -> None:
     assert _lines(tmp_path, source) == expected

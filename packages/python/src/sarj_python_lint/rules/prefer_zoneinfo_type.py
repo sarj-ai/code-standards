@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 
 
 if TYPE_CHECKING:
@@ -101,7 +102,7 @@ class PreferZoneinfoType(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only a `try` whose body is the single discarded call `ZoneInfo(value)`, with a handler that catches `ZoneInfoNotFoundError` and raises, is reported. `value` must be a parameter of the enclosing function or a `self` attribute.",
+            "Only a `try` whose body is the single call `ZoneInfo(value)`, discarded or bound to a local that is never read, with a handler that catches `ZoneInfoNotFoundError` and raises, is reported. `value` must be a parameter of the enclosing function or a `self` attribute.",
             "A `try` that returns or keeps the zone, or whose handler falls back instead of raising, is a conversion and is not reported. There is no automatic fix because the stored and serialised type changes.",
         ),
         examples={
@@ -148,12 +149,13 @@ class PreferZoneinfoType(Rule):
         imports = context.imports
         findings: list[Diagnostic] = []
         for statement in context.nodes(ast.Try):
-            if (extracted := _discarded_zoneinfo_call(statement.body, imports)) is None:
+            function = _enclosing_function(context, statement)
+            if (extracted := _discarded_zoneinfo_call(statement.body, imports, function)) is None:
                 continue
             call = extracted.call
             value = extracted.value
             if (
-                not _checked_input(value, _enclosing_function(context, statement))
+                not _checked_input(value, function)
                 or not any(_raises_on_missing_zone(handler, imports) for handler in statement.handlers)
                 or context.suppressions.is_suppressed(call.lineno, self.code)
             ):
@@ -174,7 +176,9 @@ class PreferZoneinfoType(Rule):
         return findings
 
 
-def _discarded_zoneinfo_call(body: list[ast.stmt], imports: ImportIndex) -> _DiscardedZoneInfo | None:
+def _discarded_zoneinfo_call(
+    body: list[ast.stmt], imports: ImportIndex, function: ast.FunctionDef | ast.AsyncFunctionDef | None
+) -> _DiscardedZoneInfo | None:
     match body:
         case [first]:
             returned: ast.expr | None = None
@@ -183,7 +187,7 @@ def _discarded_zoneinfo_call(body: list[ast.stmt], imports: ImportIndex) -> _Dis
         case _:
             return None
     if (
-        (call := _discarded_call_expr(first)) is None
+        (call := _discarded_call_expr(first, function)) is None
         or not imports.resolves(call.func, sources=_ZONEINFO, symbol="ZoneInfo")
         or (value := _zoneinfo_key_argument(call)) is None
         or (returned is not None and ast.dump(returned) not in {ast.dump(value), ast.dump(_unwrap_strip(value))})
@@ -192,14 +196,28 @@ def _discarded_zoneinfo_call(body: list[ast.stmt], imports: ImportIndex) -> _Dis
     return _DiscardedZoneInfo(call=call, value=value)
 
 
-def _discarded_call_expr(statement: ast.stmt) -> ast.Call | None:
+def _discarded_call_expr(
+    statement: ast.stmt, function: ast.FunctionDef | ast.AsyncFunctionDef | None
+) -> ast.Call | None:
     match statement:
         case ast.Expr(value=ast.Call() as call):
             return call
-        case ast.Assign(targets=[ast.Name(id="_")], value=ast.Call() as call):
+        case (
+            ast.Assign(targets=[ast.Name(id=name)], value=ast.Call() as call)
+            | ast.AnnAssign(target=ast.Name(id=name), value=ast.Call() as call)
+        ) if name == "_" or (function is not None and not _uses_again(function, name)):
             return call
         case _:
             return None
+
+
+def _uses_again(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
+    return any(
+        (isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Store))
+        or (isinstance(node, ast.Global | ast.Nonlocal) and name in node.names)
+        or (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"locals", "vars"})
+        for node in walk_ast(function)
+    )
 
 
 def _zoneinfo_key_argument(call: ast.Call) -> ast.expr | None:
