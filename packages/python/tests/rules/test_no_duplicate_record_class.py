@@ -252,6 +252,22 @@ def test_matches_one_definition_imported_in_different_ways(tmp_path: Path, origi
     assert _project(tmp_path, copy, original) == ["app/connector_routes.py"]
 
 
+@pytest.mark.parametrize(
+    ("aliases", "inlined"),
+    [
+        ("type L = list[list[L]]", ("L", "list[L]")),
+        (
+            "\n".join(f"type A{level} = tuple[A{level + 1}, A{level + 1}]" for level in range(60)) + "\ntype A60 = int",
+            ("A0", "tuple[A1, A1]"),
+        ),
+    ],
+    ids=["recursive", "nested"],
+)
+def test_compares_aliases_inlined_at_different_depths(tmp_path: Path, aliases: str, inlined: tuple[str, str]) -> None:
+    original, copy = (_TIMED.format(aliases, annotation, "1") for annotation in inlined)
+    assert _project(tmp_path, copy, original) == ["app/connector_routes.py"]
+
+
 def test_keeps_records_that_use_differently_named_constants(tmp_path: Path) -> None:
     original = _TIMED.format("SLOW = 30.0", "int", "SLOW")
     assert _project(tmp_path, original.replace("SLOW", "FAST"), original) == []

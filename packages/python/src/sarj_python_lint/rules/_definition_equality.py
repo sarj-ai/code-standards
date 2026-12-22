@@ -89,9 +89,9 @@ class DefinitionComparer:
         return () if type(left) is type(right) and left == right else None
 
     def _inner_nodes(self, left: _Site, right: _Site, assumed: set[_NodePair]) -> Sequence[_Comparison] | None:
-        if left.names and right.names:
-            if left.names.isdisjoint(right.names):
-                return None
+        if left.names and right.names and left.names.isdisjoint(right.names):
+            return None
+        if left.names or right.names:
             pair = _NodePair(left.node, right.node)
             if left.node is right.node or pair in assumed or pair in self._equal:
                 return ()
