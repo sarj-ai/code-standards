@@ -151,7 +151,9 @@ function readsLocalArgument(call: ESTree.CallExpression, value: Node, source: So
   if (fn === null || parameter === undefined || parameter.type === "RestElement" ||
     call.arguments.slice(0, index).some(argument => argument.type === "SpreadElement")) return false;
   if (readonlyArrayAnnotation(parameter)) return true;
-  if (visiting.has(parameter) || mutableArrayAnnotation(parameter) === null) return false;
+  if (mutableArrayAnnotation(parameter) === null) return false;
+  // Already part of this check: one write anywhere in it rejects the whole chain.
+  if (visiting.has(parameter)) return true;
   visiting.add(parameter);
   return onlyReads(parameter, fn, source, visiting);
 }

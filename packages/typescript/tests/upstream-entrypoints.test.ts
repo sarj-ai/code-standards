@@ -279,6 +279,58 @@ export function Player({ url }) {
   );
 });
 
+it("reports form and reducer state passed to a parent as live state, not as data to fetch", async () => {
+  await writeFile(
+    join(ROOT, "parent.config.mjs"),
+    `export default {plugins:[], categories:{correctness:"off"},
+jsPlugins:[{name:"effects",specifier:"@sarj/eslint-plugin/effects"}],
+rules:{"effects/no-pass-data-to-parent":"error","effects/no-pass-live-state-to-parent":"error"}};`,
+  );
+  const source = `import { useEffect, useReducer, useState } from "react";
+import { useForm as useLocalForm } from "react-hook-form";
+import { useForm } from "./remote-form";
+import { useRow } from "./use-row";
+
+export function Editor({ onChange }) {
+  const form = useLocalForm();
+  const { isDirty } = form.formState;
+  const remote = useForm();
+  const [saving] = useState(false);
+  const [draft] = useReducer(String, "");
+  const row = useRow();
+  useEffect(() => { onChange(isDirty); }, [isDirty, onChange]);
+  useEffect(() => { onChange(isDirty || saving); }, [isDirty, onChange, saving]);
+  useEffect(() => { onChange(draft); }, [draft, onChange]);
+  useEffect(() => { onChange(row); }, [onChange, row]);
+  useEffect(() => { onChange(remote); }, [onChange, remote]);
+  useEffect(() => { onChange({ draft, row }); }, [draft, onChange, row]);
+  return <output>{draft}</output>;
+}
+`;
+  const file = "parent-fixture.tsx";
+  await writeFile(join(ROOT, file), source);
+  const result = spawnSync(
+    process.execPath,
+    ["node_modules/oxlint/bin/oxlint", "-c", "parent.config.mjs", "--format=json", file],
+    { cwd: ROOT, encoding: "utf8", timeout: 30_000 },
+  );
+  expect(result.error).toBeUndefined();
+  const { diagnostics } = JSON.parse(result.stdout) as {
+    diagnostics: { code: string; message: string; labels: { span: { line: number } }[] }[];
+  };
+  const reports = diagnostics.map(({ code, labels, message }) =>
+    [labels[0]!.span.line, code, /(?:lift|fetch) (.+) (?:to|in) the parent/u.exec(message)?.[1]]);
+  expect(reports.toSorted((left, right) => String(left).localeCompare(String(right)))).toEqual([
+    [13, "effects(no-pass-live-state-to-parent)", '"form"'],
+    [14, "effects(no-pass-live-state-to-parent)", '"saving"'],
+    [15, "effects(no-pass-live-state-to-parent)", '"draft"'],
+    [16, "effects(no-pass-data-to-parent)", '"row"'],
+    [17, "effects(no-pass-data-to-parent)", '"remote"'],
+    [18, "effects(no-pass-data-to-parent)", '"row"'],
+    [18, "effects(no-pass-live-state-to-parent)", '"draft"'],
+  ]);
+});
+
 it("executes the opt-in Next rule from the fresh package under the ESLint import guard", async () => {
   await writeFile(
     join(ROOT, "next.config.mjs"),

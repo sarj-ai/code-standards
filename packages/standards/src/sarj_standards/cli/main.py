@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import (
     asdict,  # ruff: ignore[banned-api] -- serialize internal CLI diagnostic report dataclass to JSON output.
     dataclass,
@@ -2811,6 +2812,7 @@ def cmd_ratchet(args: _Args) -> int:
 
 
 _DEFAULT_DIAGNOSTIC_BASELINE = "diagnostic-baseline.json"
+_BASELINE_SHOW_LIMIT = 20
 
 
 def cmd_baseline(args: _Args) -> int:
@@ -2899,6 +2901,82 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
         return 2
     print(f"Fixed {result.files} file(s) and removed {result.removed} accepted diagnostic(s).")
     return 0
+
+
+def _show_diagnostic_baseline(args: _Args) -> int:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
+
+    root = _resolve_dest(args.dest)
+    adopted = manifest.load(root)
+    recorded = None if adopted is None else adopted.diagnostic_baseline
+    name = recorded if recorded is not None else _DEFAULT_DIAGNOSTIC_BASELINE
+    if outside := [value for value in args.files if not _repository_relative_names(root, [value])]:
+        _user_error(f"{', '.join(outside)} must be inside {root}")
+    paths = _repository_relative_names(root, args.files)
+    catalogued = {value: _catalogued_rules(value) for value in args.baseline_rules}
+    selectors = _baseline_merge_selectors([key for value, keys in catalogued.items() for key in (value, *keys)])
+    rows = baseline.matching_rows(root / name, selectors=frozenset(selectors), paths=frozenset(paths))
+    unknown_rules = [
+        value
+        for value, keys in catalogued.items()
+        if not keys
+        and not baseline.matching_rows(
+            root / name, selectors=frozenset(_baseline_merge_selectors([value])), paths=frozenset()
+        )
+    ]
+    _note_unmatched_baseline_filters(root, paths, unknown_rules)
+    findings = sum(row.count for row in rows)
+    if args.output_format == _TextJsonFormat.JSON:
+        listed = [row.model_dump(by_alias=True) for row in rows]
+        print(json.dumps({"baseline": name, "rows": len(rows), "findings": findings, "diagnostics": listed}, indent=2))
+        return 0
+    print(f"{name}: {findings} baselined finding(s) in {len(rows)} row(s) match")
+    _print_baseline_group("rule", ((row.rule, row.count) for row in rows))
+    _print_baseline_group("path", ((row.path, row.count) for row in rows))
+    return 0
+
+
+def _catalogued_rules(value: str) -> tuple[str, ...]:
+    from sarj_standards.libs.repository import rule_catalog_artifact  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.repository only when this selected operation executes.
+
+    catalog = _baseline_catalog()
+    source, separator, name = value.partition(":")
+    if separator:
+        canonical = catalog.resolve(f"{_RULE_SOURCE_ALIASES.get(source, source)}:{name}")
+        return (canonical,) if canonical in catalog.canonical else ()
+    rules = rule_catalog_artifact.load()["rules"]
+    entries = rules if isinstance(rules, list) else []
+    coded = frozenset(str(rule["key"]) for rule in entries if isinstance(rule, dict) and rule.get("code") == value)
+    return tuple(
+        key
+        for key in sorted(catalog.canonical)
+        if key in coded or value in {selector.partition(":")[2] for selector in catalog.equivalents(key)}
+    )
+
+
+def _note_unmatched_baseline_filters(root: Path, paths: Sequence[str], unknown_rules: Sequence[str]) -> None:
+    for path in paths:
+        if not (root / path).exists():
+            print(f"note: {path} does not exist in {root}", file=sys.stderr)
+    for rule in unknown_rules:
+        print(f"note: {rule} has no row in the baseline and names no rule in this bundle", file=sys.stderr)
+
+
+def _print_baseline_group(label: str, values: Iterable[tuple[str, int]]) -> None:
+    findings: Counter[str] = Counter()
+    rows: Counter[str] = Counter()
+    for name, count in values:
+        findings[name] += count
+        rows[name] += 1
+    if not findings:
+        return
+    print(f"\nfindings  rows  {label}")
+    ranked = sorted(findings, key=lambda name: (-findings[name], name))
+    for name in ranked[:_BASELINE_SHOW_LIMIT]:
+        print(f"{findings[name]:8}  {rows[name]:4}  {name}")
+    if (omitted := len(ranked) - _BASELINE_SHOW_LIMIT) > 0:
+        print(f"{omitted} more {label}(s) not shown; narrow with a path or --rule, or use --format json for every row")
 
 
 def _write_diagnostic_baseline(root: Path, output: Path, rendered: str, recorded: int) -> int:
@@ -3350,6 +3428,8 @@ def _dispatch(args: _Args) -> int:
             return cmd_ratchet(args)
         case "baseline":
             return cmd_baseline(args)
+        case "baseline-show":
+            return _show_diagnostic_baseline(args)
         case "baseline-fix":
             return _fix_diagnostic_baseline(_resolve_dest(args.dest), args.files, args.baseline_rules[0])
         case "maintain":
@@ -3979,6 +4059,32 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 cmd="baseline-fix",
                 baseline_rules=[rule],
                 files=files,
+            )
+        )
+
+    @group_baseline.command("show", help="count the recorded findings for a path or rule without scanning or writing")
+    def command_baseline_show(
+        ctx: typer.Context,
+        *,
+        rules: Annotated[
+            list[str] | None,
+            typer.Option("--rule", help="rule code, name or source:RULE (repeatable; default: every rule)"),
+        ] = None,
+        output_format: Annotated[
+            _TextJsonFormat, typer.Option("--format", help="output format (default: text); json lists every row")
+        ] = _TextJsonFormat.TEXT,
+        paths: Annotated[
+            list[str] | None,
+            typer.Argument(help="repository-relative files or directories (default: the whole repository)"),
+        ] = None,
+    ) -> int:
+        return handler(
+            _Args(
+                dest=_command_root(ctx),
+                cmd="baseline-show",
+                baseline_rules=_canonical_baseline_rules(rules or []),
+                files=paths if paths is not None else [],
+                output_format=output_format.value,
             )
         )
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import pairwise
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from sarj_iac_lint._hcl import Attribute, Block
 
 _ADDRESS = re.compile(r"(?:data\.)?(?!module\.|var\.|local\.)[a-z][a-z0-9_]*\.[A-Za-z_][\w-]*")
+_LOCAL = re.compile(r"local\.([A-Za-z_][\w-]*)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +66,8 @@ class RedundantDependsOn(Rule):
             ),
             "Module entries are never reported; depending on a whole module is wider than referencing one output.",
             "References inside the lifecycle block, including replace_triggered_by and conditions, are not counted.",
-            "Transitive ordering through another resource is not inferred; only a direct reference in the same block counts.",
+            "A reference through locals counts when those locals are in the same file; locals in other files are not read.",
+            "Transitive ordering through another resource is not inferred.",
             "The safe fix deletes whole lines or rewrites a single-line list, and skips arguments that carry comments.",
         ),
         examples={
@@ -134,6 +137,7 @@ def redundant_entries(source: str) -> tuple[RedundantEntry, ...]:
     except ValueError:
         return ()
     lines = physical_lines(source)
+    local_values = _local_values(top)
     found: list[RedundantEntry] = []
     for block in top:
         if block.type != "resource" or (attribute := block.attribute("depends_on")) is None:
@@ -141,7 +145,7 @@ def redundant_entries(source: str) -> tuple[RedundantEntry, ...]:
         entries = _entries(attribute.value)
         if not entries:
             continue
-        references = set(_references(block, top=True))
+        references = _with_locals(set(_references(block, top=True)), local_values)
         last = _last_line(lines, attribute)
         redundant = {
             entry: _entry_position(lines, attribute, last, entry)
@@ -220,8 +224,23 @@ def _references(block: Block, *, top: bool) -> Iterator[str]:
             yield from _references(child, top=False)
 
 
+def _local_values(top: Sequence[Block]) -> dict[str, str]:
+    return {attribute.name: attribute.value for block in top if block.type == "locals" for attribute in block.attributes}
+
+
+def _with_locals(references: set[str], local_values: Mapping[str, str]) -> set[str]:
+    pending = list(references)
+    while pending:
+        match = _LOCAL.match(pending.pop())
+        if match is not None and (value := local_values.get(match.group(1))) is not None:
+            added = set(_lexemes(value)) - references
+            references |= added
+            pending.extend(added)
+    return references
+
+
 def _lexemes(value: str) -> Iterator[str]:
-    yield from tokens(value)
+    yield from (token for previous, token in pairwise(("", *tokens(value))) if previous != ".")
     for expression in template_expressions(value):
         yield from _lexemes(expression)
 
