@@ -4,7 +4,7 @@ import type { ESTree, Node, SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
@@ -121,16 +121,16 @@ export interface ZodObjectField {
   readonly property: ESTree.ObjectProperty;
 }
 
-/** Inspect only properties whose effective value cannot be replaced by a later opaque key. */
+/** Inspect only properties whose effective value cannot be replaced by a later opaque key. Passing `source` also resolves `const` keys. */
 export function zodObjectFields(
   shape: ESTree.ObjectExpression,
-  { staticComputedKeys = false } = {},
+  { staticComputedKeys = false, source }: { staticComputedKeys?: boolean; source?: Readonly<SourceCode> } = {},
 ): readonly ZodObjectField[] {
   const seen = new Set<string>();
   const fields: ZodObjectField[] = [];
   for (const property of [...shape.properties].reverse()) {
-    if (property.type !== "Property" || (property.computed && !staticComputedKeys)) break;
-    const name = getPropertyName(property);
+    if (property.type !== "Property" || (property.computed && !staticComputedKeys && source === undefined)) break;
+    const name = source === undefined ? getPropertyName(property) : staticPropertyName(property, source);
     if (name === null) break;
     if (seen.has(name) || name === "__proto__") continue;
     seen.add(name);
