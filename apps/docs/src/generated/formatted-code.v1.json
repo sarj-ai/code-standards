@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "81d14ca3900b08fbe8d21e0a7af993dc0088675aaaf85a64e4f78f2dea46d863",
+  "catalogSha256": "0556325a2a345d3a74e30790a38703bdc34109e95aa37f2d566785ea3bed4dbb",
   "cliSha256": "e46714567e759475151d1f09cd87973937cd27ddd94dd75ced5c4d0dea25d745",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -33038,6 +33038,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "tests/test_cli.py",
+              "source": "import sys\n\n\ndef test_sync_command(monkeypatch):\n    monkeypatch.setattr(sys, \"argv\", [\"tool\", \"sync\"])\n    cli.main()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_cli.py",
+          "id": "command-line-arguments",
+          "outcome": "accept",
+          "scenarioId": "command-line-arguments",
+          "title": "Set the command line an entry point parses"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "tests/test_adapter.py",
               "source": "import pytest\n\n\ndef unavailable_client():\n    raise ConnectionError\n\n\ndef test_constructor_failure():\n    with pytest.raises(AdapterUnavailable):\n        open_adapter(client_factory=unavailable_client)\n"
             }
@@ -33093,6 +33108,21 @@
           "outcome": "accept",
           "scenarioId": "native-symbol-binding",
           "title": "Process environment operations remain excluded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_cli.py",
+              "source": "import sys\n\n\ndef test_sync_command(monkeypatch):\n    monkeypatch.setattr(sys, \"argv\", [\"tool\", \"sync\"])\n    monkeypatch.setattr(cli, \"client\", fake_client)\n    cli.main()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_cli.py",
+          "id": "patched-client-beside-command-line",
+          "outcome": "reject",
+          "scenarioId": "command-line-arguments",
+          "title": "A command-line test also replaces the client"
         },
         {
           "expectedCount": 1,
