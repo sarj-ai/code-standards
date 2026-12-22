@@ -1,4 +1,5 @@
 import ast
+from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -73,6 +74,7 @@ _NESTED_EVALUATIONS = (
     ast.GeneratorExp,
     ast.DictComp,
 )
+_HELPER_BOUNDARIES = (ast.AsyncFor, ast.AsyncWith, ast.Try, ast.TryStar, ast.Raise, ast.Yield, ast.YieldFrom)
 _GROWING_METHODS = frozenset({"append", "extend", "add", "update", "insert", "setdefault"})
 _MAX_ITERABLE_DEPTH = 4
 
@@ -157,6 +159,21 @@ _BULK_READ = _READ_STORE + (
     "async def load(store: AgentProfileStore, profile_ids: list[str]):\n"
     "    return await store.get_many(profile_ids)\n"
 )
+_HELPER_READ = _READ_STORE + (
+    "\nasync def view(store: AgentProfileStore, setting: LanguageSetting) -> LanguageView:\n"
+    "    profile = await store.get(setting.profile_id)\n"
+    "    return LanguageView(setting.language, profile)\n\n"
+    "async def views(store: AgentProfileStore, settings: list[LanguageSetting]) -> list[LanguageView]:\n"
+    "    return [await view(store, setting) for setting in settings]\n"
+)
+_READ_BEFORE_HELPER = _READ_STORE + (
+    "    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n"
+    "def view(setting: LanguageSetting, profile: AgentProfile | None) -> LanguageView:\n"
+    "    return LanguageView(setting.language, profile)\n\n"
+    "async def views(store: AgentProfileStore, settings: list[LanguageSetting]) -> list[LanguageView]:\n"
+    "    profiles = await store.get_many([setting.profile_id for setting in settings])\n"
+    "    return [view(setting, profile) for setting, profile in zip(settings, profiles, strict=True)]\n"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,10 +200,11 @@ class NoSingletonStoreCallInLoop(ProjectRule):
         limitations=(
             "Checks directly awaited calls in for and async for bodies, awaited calls inside a list, set or generator element or a dictionary value, including conditional ones, raw comprehension elements unpacked into import-proven asyncio.gather, and calls scheduled inside loops or comprehensions via import-proven asyncio.create_task or an enclosing asyncio.TaskGroup's create_task. Comprehensions require a single generator without filters.",
             "Receivers resolve to typed parameters or constructor-injected attributes on first-party Store or Repository contracts. The method and any bases that can declare a bulk peer must be visible in the declaring module. A bulk-style name or collection parameter can already indicate a bulk operation.",
-            "A list-prefixed read counts as a singleton when its name selects one owner or its only parameter is one identifier. An awaited callback counts when its parameter starts with a read verb and contains no and, or, or into, or its parameter or type alias ends in a role such as lookup or loader, and its parameter is typed as a Callable, directly or through a type statement in the same module, that returns an awaitable value other than None or bool and receives the item as an Id-suffixed type.",
+            "A list-prefixed read counts as a singleton when its name selects one owner or it takes only identifiers and one of them changes per item. An awaited callback counts when its parameter starts with a read verb and contains no and, or, or into, or its parameter or type alias ends in a role such as lookup or loader, and its parameter is typed as a Callable, directly or through a type statement in the same module, that returns an awaitable value other than None or bool and receives the item as an Id-suffixed type.",
             "Known bulk member names include a plural, a many or batch suffix, a bulk prefix, a by_ids suffix, and many after the leading verb. For list reads, a sibling extending the name with by or for and taking a collection also counts. Loops with a per-item try other than one that only skips a missing row, an early exit, an else clause, or a visible loop-carried call argument are excluded.",
+            "A call to a module function or an underscore-prefixed method of the same class counts when that helper takes the item, awaits only store reads, and awaits at least one singleton read of the item. Helpers that raise, handle errors, repeat an await in their own loop, assign attributes or subscripts, or await anything else are excluded, and only one helper level is followed.",
             "Literal containers, constant ranges, enum-style class names, uppercase names, and stable locals bound to such expressions are treated as bounded. Known mutations of a local literal can invalidate that evidence.",
-            "Results of singleton reads may be consumed in each iteration. Writes must be discarded or collected by the comprehension. Helper calls, enclosing loops, tests, test support and generated sources are outside the proof. The source shape alone cannot establish round trips or transaction equivalence.",
+            "Results of singleton reads may be consumed in each iteration. Writes must be discarded or collected by the comprehension. Enclosing loops, tests, test support and generated sources are outside the proof. The source shape alone cannot establish round trips or transaction equivalence.",
         ),
         examples={
             "per-item-store-write": RuleExample(
@@ -252,6 +270,24 @@ class NoSingletonStoreCallInLoop(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "per-item-helper-read": RuleExample(
+                scenario="helper-read",
+                title="Await a helper that reads one profile per language",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/languages.py": _HELPER_READ},
+                focus_path="app/languages.py",
+                expected_count=1,
+                public=True,
+            ),
+            "bulk-read-before-helper": RuleExample(
+                scenario="helper-read",
+                title="Read every profile first and pass each one to the helper",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/languages.py": _READ_BEFORE_HELPER},
+                focus_path="app/languages.py",
+                expected_count=0,
+                public=True,
+            ),
             "bulk-store-read": RuleExample(
                 scenario="profile-read",
                 title="Read the profiles through one bulk call",
@@ -308,7 +344,7 @@ class NoSingletonStoreCallInLoop(ProjectRule):
                 message = _store_message(call.func, candidate, owners)
             case _:
                 message = None
-        if message is None:
+        if message is None and (message := _helper_message(candidate, owners)) is None:
             return None
         return Diagnostic(
             path=owners.context.path,
@@ -325,7 +361,7 @@ def _store_message(function: ast.Attribute, candidate: _RepeatedCall, owners: St
     if not _may_be_singleton(name, candidate):
         return None
     owner = owners.receiver(function.value, candidate.call)
-    if owner is None or not _declares_singleton(owners, owner[0], owner[1], name):
+    if owner is None or not _declares_singleton(owners, owner[0], owner[1], candidate.call, candidate.target):
         return None
     declaration, _ = owner
     suggested = f"{name}s" if _is_singular_list_read(name) else f"{name}_many"
@@ -361,6 +397,169 @@ def _callback_message(function: ast.Name, candidate: _RepeatedCall, owners: Stor
         "Type it to take the collection, pass a bulk read, and await it once per bounded batch. "
         "Keep the per-item call with a reasoned exact suppression when the source has no bulk form."
     )
+
+
+def _helper_message(candidate: _RepeatedCall, owners: StoreOwners) -> str | None:
+    helper = _local_helper(candidate.call.func, owners)
+    if helper is None or (varying := _varying_names(helper, candidate)) is None:
+        return None
+    reads = _only_store_reads(helper, owners)
+    repeated = [
+        f"`{read.declaration.name}.{_method_name(read.call)}`" for read in reads if read.repeats(varying, owners)
+    ]
+    if not repeated:
+        return None
+    return (
+        f"`{helper.name}` runs once per item of this loop and each run awaits {', '.join(dict.fromkeys(repeated))}, which hides a query per item behind a helper. "
+        "Read the rows for the whole collection with one bulk store call before the loop and pass them to the helper. "
+        "Keep the per-item call with a reasoned exact suppression when each item needs a fresh read."
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _StoreRead:
+    declaration: ast.ClassDef
+    imports: ImportIndex
+    call: ast.Call
+
+    def repeats(self, varying: ast.expr, owners: StoreOwners) -> bool:
+        arguments = [*self.call.args, *(keyword.value for keyword in self.call.keywords)]
+        return any(depends_on_target(argument, varying) for argument in arguments) and _declares_singleton(
+            owners, self.declaration, self.imports, self.call, varying
+        )
+
+
+def _only_store_reads(helper: ast.AsyncFunctionDef, owners: StoreOwners) -> list[_StoreRead]:
+    reads: list[_StoreRead] = []
+    for node in _body_nodes(helper):
+        if isinstance(node, _HELPER_BOUNDARIES) or _stores_in_place(node):
+            return []
+        if isinstance(node, ast.Await):
+            if not _runs_once(node, helper, owners) or (read := _store_read(node.value, owners)) is None:
+                return []
+            reads.append(read)
+    return reads
+
+
+def _body_nodes(helper: ast.AsyncFunctionDef) -> list[ast.AST]:
+    return [node for statement in helper.body for node in own_nodes(statement)]
+
+
+def _stores_in_place(node: ast.AST) -> bool:
+    return isinstance(node, ast.Attribute | ast.Subscript) and isinstance(node.ctx, ast.Store | ast.Del)
+
+
+def _runs_once(node: ast.AST, helper: ast.AsyncFunctionDef, owners: StoreOwners) -> bool:
+    child, parent = node, owners.context.parents.get(node)
+    while parent is not None and parent is not helper:
+        match parent:
+            case ast.For(iter=iterable) | ast.comprehension(iter=iterable):
+                if child is not iterable:
+                    return False
+            case (
+                ast.ListComp(generators=[first, *_])
+                | ast.SetComp(generators=[first, *_])
+                | ast.DictComp(generators=[first, *_])
+                | ast.GeneratorExp(generators=[first, *_])
+            ):
+                if child is not first:
+                    return False
+            case ast.While():
+                return False
+            case _:
+                pass
+        child, parent = parent, owners.context.parents.get(parent)
+    return True
+
+
+def _local_helper(function: ast.expr, owners: StoreOwners) -> ast.AsyncFunctionDef | None:
+    match function:
+        case ast.Name(id=name):
+            helper = owners.provenance.binding(name, function)
+            owner = owners.context.tree
+        case ast.Attribute(attr=name, value=ast.Name(id="self") as receiver) if name.startswith("_"):
+            parent: ast.AST | None = owners.provenance.binding("self", receiver)
+            if not isinstance(parent, ast.arg):
+                return None
+            while parent is not None and not isinstance(parent, ast.ClassDef):
+                parent = owners.context.parents.get(parent)
+            if parent is None:
+                return None
+            owner, helper = parent, methods(parent).get(name)
+        case _:
+            return None
+    if (
+        not isinstance(helper, ast.AsyncFunctionDef)
+        or owners.context.parents.get(helper) is not owner
+        or helper.decorator_list
+        or helper.args.vararg
+        or helper.args.kwarg
+    ):
+        return None
+    return helper
+
+
+def _varying_names(helper: ast.AsyncFunctionDef, candidate: _RepeatedCall) -> ast.expr | None:
+    call = candidate.call
+    if any(isinstance(argument, ast.Starred) for argument in call.args) or None in {
+        keyword.arg for keyword in call.keywords
+    }:
+        return None
+    positional = [*helper.args.posonlyargs, *helper.args.args]
+    if isinstance(call.func, ast.Attribute):
+        positional = positional[1:]
+    names = [
+        *(
+            parameter.arg
+            for parameter, argument in zip(positional, call.args, strict=False)
+            if depends_on_target(argument, candidate.target)
+        ),
+        *(
+            keyword.arg
+            for keyword in call.keywords
+            if keyword.arg is not None and depends_on_target(keyword.value, candidate.target)
+        ),
+    ]
+    return _derived_names(helper, names)
+
+
+def _derived_names(helper: ast.AsyncFunctionDef, parameters: Sequence[str]) -> ast.expr | None:
+    nodes = _body_nodes(helper)
+    stored = Counter(
+        node.id for node in nodes if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store | ast.Del)
+    )
+    derived = [parameter for parameter in parameters if not stored[parameter]]
+    if not derived:
+        return None
+    assignments = [node for node in nodes if isinstance(node, ast.Assign | ast.NamedExpr)]
+    for assignment in sorted(assignments, key=lambda node: ast_position(node, missing=-1)):
+        target = assignment.target if isinstance(assignment, ast.NamedExpr) else assignment.targets[0]
+        if (
+            isinstance(target, ast.Name)
+            and stored[target.id] == 1
+            and depends_on_target(assignment.value, _name_targets(derived))
+        ):
+            derived.append(target.id)
+    return _name_targets(derived)
+
+
+def _name_targets(names: Sequence[str]) -> ast.expr:
+    return ast.Tuple(elts=[ast.Name(id=name, ctx=ast.Store()) for name in names], ctx=ast.Store())
+
+
+def _store_read(expression: ast.expr, owners: StoreOwners) -> _StoreRead | None:
+    match expression:
+        case ast.Call(func=ast.Attribute(value=receiver, attr=name)) if (
+            name.startswith("list_") or name.partition("_")[0] in _READ_VERBS
+        ):
+            owner = owners.receiver(receiver, expression)
+            return None if owner is None else _StoreRead(owner[0], owner[1], expression)
+        case _:
+            return None
+
+
+def _method_name(call: ast.Call) -> str:
+    return call.func.attr if isinstance(call.func, ast.Attribute) else ""
 
 
 def _names_a_read(name: str, annotation: ast.expr | None, imports: ImportIndex) -> bool:
@@ -580,12 +779,15 @@ def _is_collected_or_discarded(parent: ast.AST | None, call: ast.Call) -> bool:
     )
 
 
-def _declares_singleton(owners: StoreOwners, declaration: ast.ClassDef, imports: ImportIndex, name: str) -> bool:
+def _declares_singleton(
+    owners: StoreOwners, declaration: ast.ClassDef, imports: ImportIndex, call: ast.Call, target: ast.expr
+) -> bool:
     if (tree := owners.declaring_module(declaration)) is None:
         return False
     ancestors = _local_ancestry(declaration, tree, imports)
     if not any(owner.name.endswith(_ROLES) for owner in ancestors):
         return False
+    name = _method_name(call)
     peer_names = _bulk_names(name)
     member_found = False
     for owner in ancestors:
@@ -593,7 +795,7 @@ def _declares_singleton(owners: StoreOwners, declaration: ast.ClassDef, imports:
         if not peer_names.isdisjoint(members) or _lists_for_many_owners(owner, name, imports):
             return False
         if name in members and not member_found:
-            if not _is_async_singleton(owner, name, imports) or _lists_several_owners(owner, name):
+            if not _is_async_singleton(owner, name, imports) or _lists_several_owners(owner, call, target):
                 return False
             member_found = True
     return member_found
@@ -612,12 +814,23 @@ def _lists_for_many_owners(owner: ast.ClassDef, name: str, imports: ImportIndex)
     )
 
 
-def _lists_several_owners(owner: ast.ClassDef, name: str) -> bool:
+def _lists_several_owners(owner: ast.ClassDef, call: ast.Call, target: ast.expr) -> bool:
+    name = _method_name(call)
     if not name.startswith("list_") or _is_singular_list_read(name):
         return False
     arguments = methods(owner)[name].args
-    parameters = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs][1:]
-    return len(parameters) != 1 or not parameters[0].arg.endswith("_id")
+    positional = [parameter.arg for parameter in (*arguments.posonlyargs, *arguments.args)][1:]
+    if not all(parameter.endswith("_id") for parameter in (*positional, *(item.arg for item in arguments.kwonlyargs))):
+        return True
+    varying = [
+        parameter
+        for parameter, argument in (
+            *zip(positional, call.args, strict=False),
+            *((keyword.arg or "", keyword.value) for keyword in call.keywords),
+        )
+        if depends_on_target(argument, target)
+    ]
+    return len(varying) != 1
 
 
 def _bulk_names(name: str) -> frozenset[str]:
