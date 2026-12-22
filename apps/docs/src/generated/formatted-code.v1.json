@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "8454fce443b0b1170ab26126e70f6ec61fce1f001a96fe0fb76f8d7004be4183",
+  "catalogSha256": "54492ae5845e217627c7e2da86a90a6cf748c0a9a388eaa198a4d81fdeab7478",
   "cliSha256": "830bed45e4cfed9831fd44b02153c6238005430818917ae37746785a1501396f",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -20417,6 +20417,41 @@
           "outcome": "accept",
           "scenarioId": "nullability",
           "title": "Declare None when it is an allowed default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:limit-requires-order-by": {
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/task_store.py",
+              "source": "LATEST = \"SELECT id, title FROM task WHERE owner = %s ORDER BY id LIMIT 10\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "limit-with-order",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The LIMIT follows a deterministic order"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/task_store.py",
+              "source": "LATEST = \"SELECT id, title FROM task WHERE owner = %s LIMIT 10\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "limit-without-order",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A LIMIT picks an arbitrary row"
         }
       ],
       "optionsSchemaSource": null
