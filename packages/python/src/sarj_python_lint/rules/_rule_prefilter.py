@@ -238,7 +238,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-nullable-collaborator": RulePrefilter("prod"),
         "no-nullable-dependency-fallback": RulePrefilter("prod", ((False, ("def", "async")),)),
         "no-nullable-tenant-scope": RulePrefilter("prod"),
-        "no-offset-pagination": RulePrefilter(None, ((True, ("offset",)),)),
+        "no-offset-pagination": RulePrefilter(None, ((True, ("offset", "page")),)),
         "no-optional-status-enum-field": RulePrefilter("prod"),
         "no-partial-type-is": RulePrefilter(None, ((False, ("TypeIs",)),)),
         "no-partial-zoneinfo-guard": RulePrefilter(None, ((False, ("ZoneInfo",)), (False, ("try",)))),

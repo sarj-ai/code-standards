@@ -165,3 +165,73 @@ def test_concatenated_fstrings_preserve_dynamic_offset_and_sql_context(expressio
     assert len(findings) == expected
     if findings:
         assert findings[0].col == 9
+
+
+def _page_loop(header: str, *body: str) -> str:
+    lines = "".join(f"        {line}\n" for line in body)
+    return f"async def list_page(cursor, page, filters, rows):\n    {header}\n{lines}    return rows\n"
+
+
+_READ_PAGE = ("await cursor.execute(QUERY, params)", "rows = await cursor.fetchall()")
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "for _ in range(page):",
+        "for _ in range(page - 1):",
+        "for _ in range(1, page + 1):",
+        "for _ in range(filters.page_number):",
+    ],
+)
+def test_flags_a_loop_that_replays_earlier_pages(header: str) -> None:
+    [diagnostic] = _check(_page_loop(header, *_READ_PAGE, "if not rows: break", "params.append(rows[-1].id)"))
+    assert (diagnostic.line, diagnostic.severity) == (2, Severity.ERROR)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _page_loop("for _ in range(page):", "await cursor.execute(QUERY)", "rows.extend(await cursor.fetchall())"),
+        _page_loop("for _ in range(page):", "await cursor.execute(QUERY)", "rows += await cursor.fetchall()"),
+        _page_loop("for _ in range(page):", *_READ_PAGE, "yield rows"),
+        _page_loop("for number in range(page):", "await cursor.execute(QUERY, (number,))"),
+        _page_loop("for _ in range(attempts):", *_READ_PAGE),
+        _page_loop("for _ in range(page_size):", *_READ_PAGE),
+        _page_loop("for _ in range(per_page):", *_READ_PAGE),
+        _page_loop("for _ in range(max_page):", *_READ_PAGE),
+        _page_loop("for _ in range(page):", *_READ_PAGE, "everything = everything + rows"),
+        _page_loop("for _ in range(page):", *_READ_PAGE, "everything = [*everything, *rows]"),
+        _page_loop("for _ in range(page):", *_READ_PAGE, "await sink(rows)"),
+        _page_loop("for _ in range(page):", *_READ_PAGE, "pages[last] = rows"),
+        _page_loop("for _ in range(page):", "await cursor.execute(DELETE_BATCH)"),
+        _page_loop("for _ in range(page):", "rows = build(rows)"),
+    ],
+    ids=[
+        "extend",
+        "augmented",
+        "yield",
+        "uses-number",
+        "retry",
+        "page-size",
+        "per-page",
+        "max-page",
+        "concatenated",
+        "unpacked",
+        "passed-on",
+        "stored",
+        "no-rows",
+        "no-query",
+    ],
+)
+def test_allows_loops_that_do_not_replay_pages(source: str) -> None:
+    assert _check(source) == []
+
+
+def test_page_loops_outside_stores_are_not_reported() -> None:
+    assert _check(_page_loop("for _ in range(page):", *_READ_PAGE), "tests/helpers.py") == []
+
+
+def test_flags_a_page_walk_that_stops_on_a_short_page() -> None:
+    source = _page_loop("for _ in range(page):", *_READ_PAGE, "if len(rows) < page_size: break")
+    assert len(_check(source)) == 1
