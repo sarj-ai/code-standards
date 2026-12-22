@@ -18,7 +18,10 @@ For rule work, follow `plugins/sarj-skills/skills/lint-rule-generator/SKILL.md`.
 the focused tests for the change before review; CI owns the full suites:
 `make test-rule RULE=SARJ789` (code or name) runs one rule's tests in seconds (`CONTRACTS=1`
 adds the cross-cutting contracts), and `make calibrate-rule RULE=SARJ789 PLATFORM=../platform`
-compares findings with cached results from `BASE`. `make verify`
+compares findings with cached results from `BASE`. When a TypeScript rule is rewritten or sped
+up without changing its findings, prove it with `node packages/typescript/scripts/oxlint/compare.ts
+--rules <name> --original <old dist/index.js>`; `SARJ_REPOS` is the folder with the checkouts to
+lint. `make verify`
 and `Native make verify` are optional diagnostics, not merge gates.
 
 Baseline fingerprints hash the finding message. When you reword a released message, add the
