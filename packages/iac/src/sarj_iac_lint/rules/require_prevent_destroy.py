@@ -26,6 +26,8 @@ IRREPLACEABLE_TYPES = frozenset(
     {
         "google_storage_bucket",
         "google_secret_manager_secret",
+        "google_secret_manager_regional_secret",
+        "google_kms_crypto_key",
         "google_artifact_registry_repository",
         "aws_s3_bucket",
         "aws_secretsmanager_secret",
@@ -46,10 +48,13 @@ _GOOGLE_DELETION_POLICY_TYPES = frozenset(
     {
         "google_storage_bucket",
         "google_secret_manager_secret",
+        "google_secret_manager_regional_secret",
+        "google_kms_crypto_key",
         "google_artifact_registry_repository",
     }
 )
-_GOOGLE_DELETION_PROTECTION_TYPES = frozenset({"google_secret_manager_secret"})
+_GOOGLE_DELETION_PROTECTION_TYPES = frozenset({"google_secret_manager_secret", "google_secret_manager_regional_secret"})
+_KMS_CRYPTO_KEY = "google_kms_crypto_key"
 
 _DESTRUCTIVE_ATTRIBUTES: MappingProxyType[str, tuple[str, ...]] = MappingProxyType(
     {
@@ -78,7 +83,8 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
         ),
         rationale=(
             "Buckets, secrets, and registries may hold durable state; unguarded deletion needs review when no "
-            "authoritative recovery source exists."
+            "authoritative recovery source exists. Destroying a Cloud KMS key in Terraform destroys its key versions, "
+            "so data encrypted only with that key becomes unreadable."
         ),
         remediation=(
             "Prefer a supported provider guard. Otherwise consider lifecycle { prevent_destroy = true }, which stops "
@@ -115,6 +121,35 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
                 },
                 focus_path="storage.tf",
                 expected_count=0,
+                public=True,
+            ),
+            "unguarded-kms-key": RuleExample(
+                title="Encryption key without a deletion guard",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "kms.tf": 'resource "google_kms_crypto_key" "recordings" {\n'
+                    '  name     = "recordings"\n'
+                    "  key_ring = google_kms_key_ring.recordings.id\n"
+                    "}\n"
+                },
+                focus_path="kms.tf",
+                expected_count=1,
+                scenario="encryption-key",
+                public=True,
+            ),
+            "protected-kms-key": RuleExample(
+                title="Encryption key protected by provider policy",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "kms.tf": 'resource "google_kms_crypto_key" "recordings" {\n'
+                    '  name            = "recordings"\n'
+                    "  key_ring        = google_kms_key_ring.recordings.id\n"
+                    '  deletion_policy = "PREVENT"\n'
+                    "}\n"
+                },
+                focus_path="kms.tf",
+                expected_count=0,
+                scenario="encryption-key",
                 public=True,
             ),
             "destructive-unguarded-bucket": RuleExample(
@@ -166,16 +201,14 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
             if detail is None:
                 continue
             rtype, rname = block.labels[0], block.labels[-1]
+            stake = "may protect durable data" if rtype == _KMS_CRYPTO_KEY else "may contain durable data"
             diags.append(
                 Diagnostic(
                     path=path,
                     line=block.line,
                     col=block.col,
                     code=self.code,
-                    message=(
-                        f'resource "{rtype}" "{rname}" may contain durable data and {detail} — '
-                        f"{_remediation_for(rtype)}"
-                    ),
+                    message=(f'resource "{rtype}" "{rname}" {stake} and {detail} — {_remediation_for(rtype)}'),
                     severity=(DefaultLevel.WARNING if _unresolved_protection(block) else DefaultLevel.ERROR),
                 )
             )

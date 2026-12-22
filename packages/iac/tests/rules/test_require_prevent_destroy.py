@@ -73,6 +73,8 @@ resource "google_secret_manager_secret" "app_managed" {
     [
         "google_storage_bucket",
         "google_secret_manager_secret",
+        "google_secret_manager_regional_secret",
+        "google_kms_crypto_key",
         "google_artifact_registry_repository",
     ],
 )
@@ -100,13 +102,25 @@ def test_google_deletion_policy_must_be_literal_prevent(value: str):
     assert "deletion_policy" in diags[0].message
 
 
-def test_allows_secret_manager_deletion_protection_true():
-    src = """resource "google_secret_manager_secret" "main" {
+@pytest.mark.parametrize("resource_type", ["google_secret_manager_secret", "google_secret_manager_regional_secret"])
+def test_allows_secret_manager_deletion_protection_true(resource_type: str):
+    src = f"""resource "{resource_type}" "main" {{
   secret_id           = "prod"
   deletion_protection = true
-}
+}}
 """
     assert _check(src) == []
+
+
+def test_kms_key_message_names_the_protected_data():
+    [diagnostic] = _check('resource "google_kms_crypto_key" "main" {\n  name = "main"\n}\n')
+    assert "may protect durable data" in diagnostic.message
+    assert "deletion_protection" not in diagnostic.message
+
+
+def test_kms_key_has_no_deletion_protection_argument():
+    source = 'resource "google_kms_crypto_key" "main" {\n  deletion_protection = true\n}\n'
+    assert len(_check(source)) == 1
 
 
 @pytest.mark.parametrize("value", ["false", "var.deletion_protection", "null"])
@@ -317,6 +331,8 @@ def test_the_curated_set_is_exactly_this():
     expected = {
         "google_storage_bucket",
         "google_secret_manager_secret",
+        "google_secret_manager_regional_secret",
+        "google_kms_crypto_key",
         "google_artifact_registry_repository",
         "aws_s3_bucket",
         "aws_secretsmanager_secret",
