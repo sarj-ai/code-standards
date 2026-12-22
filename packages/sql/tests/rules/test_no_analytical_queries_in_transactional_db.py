@@ -109,6 +109,63 @@ def test_near_misses_are_not_policy_violations(query: str) -> None:
     assert _check(query) == []
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "UPDATE t SET f = (SELECT jsonb_agg(elem)::json FROM (SELECT elem FROM jsonb_array_elements(f::jsonb) AS elem WHERE elem->>'id' != 'x' UNION ALL SELECT '{}'::jsonb) sub) WHERE id = 1;",
+        "UPDATE t SET f = (SELECT COALESCE(jsonb_agg(e.v ORDER BY e.o), '[]') FROM jsonb_array_elements(t.f) WITH ORDINALITY AS e(v, o));",
+        "SELECT id, (SELECT count(*) FROM jsonb_array_elements(event.items)) FROM event WHERE id = $1;",
+        "SELECT id, (SELECT count(*) FROM unnest(event.ids)) FROM event WHERE id = $1;",
+        "SELECT id, (SELECT jsonb_object_agg(key, value) FROM jsonb_each(event.cfg) WHERE key <> 'x') FROM event;",
+        'SELECT id, (SELECT jsonb_object_agg("key", E.VALUE) FROM JSONB_EACH(event.cfg) AS e) FROM event;',
+        "SELECT id, (SELECT array_agg(a) FROM jsonb_each_text(event.d) AS t(k, a) CROSS JOIN LATERAL jsonb_array_elements(t.a) b) FROM event;",
+        "SELECT id, (SELECT array_agg(b) FROM jsonb_each(event.d) AS t(k, a), jsonb_array_elements(t.a) AS b) FROM event;",
+        "SELECT id, (SELECT count(*) FROM pg_catalog.jsonb_array_elements(event.x) e) FROM event;",
+        "SELECT id, (SELECT count(*) FILTER (WHERE e->>'a' = 'b') FROM jsonb_array_elements(event.x) e) FROM event;",
+        "SELECT id, (SELECT string_agg(x, ',') FROM unnest(event.tags) AS x) FROM event;",
+        "SELECT id, (SELECT jsonb_agg(k) FROM jsonb_object_keys(event.x) k) FROM event;",
+        "SELECT id, (SELECT max(n.v) FROM LATERAL (SELECT value AS v FROM jsonb_array_elements(event.x)) AS n) FROM event;",
+    ],
+)
+def test_aggregates_over_one_values_elements_are_allowed(query: str) -> None:
+    assert _check(query) == []
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT count(*) FROM event, jsonb_array_elements(event.items) AS e;",
+        "SELECT jsonb_agg(e) FROM event CROSS JOIN LATERAL jsonb_array_elements(event.items) AS e;",
+        "SELECT (SELECT jsonb_agg(event.id) FROM jsonb_array_elements('[1]'::jsonb) AS e) FROM event;",
+        "SELECT (SELECT sum(cost) FROM jsonb_array_elements('[1]'::jsonb) AS e) FROM event;",
+        "SELECT (SELECT max(value) FROM jsonb_each('{}'::jsonb) AS e(k, v)) FROM event;",
+        "SELECT (SELECT count(*) FILTER (WHERE event.active) FROM jsonb_array_elements('[1]'::jsonb) AS e) FROM event;",
+        "UPDATE t SET f = (SELECT jsonb_agg(e) FROM jsonb_array_elements(t.f) e WHERE e->>'id' IN (SELECT id FROM event));",
+        "UPDATE t SET f = (SELECT jsonb_agg(e) FROM (SELECT to_jsonb(event) AS e FROM event UNION ALL SELECT '{}'::jsonb) s);",
+        "SELECT count(*) FROM unnest(ARRAY(SELECT id FROM event)) AS u(id);",
+        "SELECT count(*) FROM app.jsonb_array_elements($1) AS e;",
+        "SELECT count(*) FROM generate_series(1, 10) AS e;",
+        "SELECT count(*) FROM report_rows() AS e;",
+        "WITH r AS (SELECT id FROM event) SELECT count(*) FROM r;",
+        "SELECT id, (SELECT count(*) FROM jsonb_array_elements(event.x)), count(*) OVER () FROM event;",
+        "SELECT id, (SELECT jsonb_agg(e) FROM (SELECT DISTINCT e FROM jsonb_array_elements(event.x) e) s) FROM event;",
+        "SELECT count(e) FROM jsonb_array_elements($1) e GROUP BY e;",
+        "SELECT id FROM event e WHERE (SELECT count(*) FROM jsonb_array_elements(e.x)) > 1 AND id = (SELECT max(id) FROM event);",
+        "SELECT (SELECT avg(score) FROM unnest(array_agg(score)) AS score) FROM event;",
+        "SELECT ARRAY(SELECT id FROM unnest(array_agg(id ORDER BY created_at DESC)) AS id LIMIT 5) FROM event;",
+        "SELECT (SELECT max(value) FROM jsonb_object_keys(event.x) AS k) FROM event;",
+        "SELECT (SELECT sum(value) FROM unnest(ARRAY[1]) AS x) FROM event;",
+    ],
+)
+def test_expanded_values_do_not_hide_table_aggregates(query: str) -> None:
+    assert len(_check(query)) == 1
+
+
+@pytest.mark.parametrize("dialect", ["mysql", "sqlite"])
+def test_value_expansion_is_only_proven_for_postgres(dialect: str) -> None:
+    assert len(_check(f"-- dialect: {dialect}\nSELECT COUNT(*) FROM jsonb_array_elements('[1]');")) == 1
+
+
 @pytest.mark.parametrize("dialect", ["postgres", "postgresql", "mysql", "mariadb", "sqlite"])
 def test_explicit_transactional_dialects(dialect: str) -> None:
     [finding] = _check(f"-- sql-dialect: {dialect}\nSELECT DISTINCT id FROM event;")

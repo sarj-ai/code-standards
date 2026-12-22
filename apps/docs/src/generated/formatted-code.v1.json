@@ -42549,7 +42549,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-analytical-queries-in-transactional-db": {
-      "sourceSha256": "a3a3173247e2a4c93b6b968129ad79a8468ca881f59aa3f3c5ebcaf3f7399eee",
+      "sourceSha256": "a9779c8db8952d8c3536e7c537ddc8caa978bd609df5010e22f3cf7b3b8f6440",
       "examples": [
         {
           "expectedCount": 0,
@@ -42625,6 +42625,36 @@
           "outcome": "accept",
           "scenarioId": "commented-grouping",
           "title": "Quoted grouping text remains an ordinary identifier"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "queries/events.sql",
+              "source": "UPDATE event\nSET\n  tags = (\n    SELECT\n      jsonb_agg(tag)\n    FROM\n      jsonb_array_elements(event.tags) AS tag\n    WHERE\n      tag ->> 'id' <> 'old'\n  )\nWHERE\n  id = $1;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "queries/events.sql",
+          "id": "row-json-rebuild",
+          "outcome": "accept",
+          "scenarioId": "row-json",
+          "title": "An update rebuilds the JSON array of its own row"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "queries/events.sql",
+              "source": "SELECT\n  jsonb_agg(tag)\nFROM\n  event,\n  jsonb_array_elements(event.tags) AS tag;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "queries/events.sql",
+          "id": "table-json-rollup",
+          "outcome": "reject",
+          "scenarioId": "row-json",
+          "title": "Expanding a JSON column of many rows is still a table aggregate"
         },
         {
           "expectedCount": 1,
