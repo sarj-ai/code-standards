@@ -104,7 +104,9 @@ async function project(): Promise<void> {
   for (const [id, label, path] of CONTEXTS) {
     for (const [ruleId, level] of effectiveLevels(config, path)) {
       if (ruleId.startsWith("@sarj/")) continue;
-      contextsByRule.set(ruleId, [...(contextsByRule.get(ruleId) ?? []), { id, label, level }]);
+      const contexts = contextsByRule.get(ruleId);
+      if (contexts === undefined) contextsByRule.set(ruleId, [{ id, label, level }]);
+      else contexts.push({ id, label, level });
     }
   }
   const unusedSummaries = Object.keys(summaries).filter((ruleId) => !contextsByRule.has(ruleId));
