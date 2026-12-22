@@ -94,3 +94,41 @@ def test_fix_skips_commented_arguments_and_suppressed_entries() -> None:
 
     assert fix_source(Path("main.tf"), commented, rule_ids=[_RULE]) == commented
     assert fix_source(Path("main.tf"), suppressed, rule_ids=[_RULE]) == suppressed
+
+
+_THROUGH_LOCALS = (
+    "locals {\n"
+    '  events = "${google_bigquery_table.events.table_id}"\n'
+    "  query  = local.events\n"
+    "}\n"
+    'resource "google_bigquery_table" "funnel" {\n'
+    "  view {\n"
+    "    query = <<-SQL\n"
+    "      SELECT * FROM `${local.query}`\n"
+    "    SQL\n"
+    "  }\n"
+    "  depends_on = [google_bigquery_table.events, google_project_service.bq]\n"
+    "}\n"
+)
+
+
+def test_reports_and_fixes_an_entry_implied_through_locals(tmp_path: Path) -> None:
+    assert [message.split()[2] for message in _findings(tmp_path, _THROUGH_LOCALS)] == ["google_bigquery_table.events"]
+    assert "  depends_on = [google_project_service.bq]\n" in fix_source(
+        Path("main.tf"), _THROUGH_LOCALS, rule_ids=[_RULE]
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _THROUGH_LOCALS.replace("  query  = local.events\n", '  query  = "events"\n'),
+        _THROUGH_LOCALS.replace("  query  = local.events\n", ""),
+        'locals {\n  name = local.name\n}\nresource "google_y" "b" {\n  name = local.name\n  depends_on = [google_x.a]\n}\n',
+        _THROUGH_LOCALS.replace("  view {", "  lifecycle {"),
+        _THROUGH_LOCALS.replace("${local.query}", "${var.sources[0].local.query}"),
+    ],
+    ids=["unused-local", "local-in-another-file", "cycle", "lifecycle-only", "attribute-named-local"],
+)
+def test_keeps_an_entry_locals_do_not_imply(tmp_path: Path, source: str) -> None:
+    assert _findings(tmp_path, source) == []

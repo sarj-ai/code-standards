@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "522f5c40c6a51d9c9d9a44ed429a2e42dade0c2e11237ab5db2444ff459f2a18",
+  "cliSha256": "558675037b0081cec62716cb80623a71bbef8f1b695824829320edaad3ade7e2",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -2785,7 +2785,7 @@
       "optionsSchemaSource": null
     },
     "iac:redundant-depends-on": {
-      "sourceSha256": "d4e94ca6a328a0d601350dc4a8d5945aa9443a8662da156f15ce53b5c56ccbf1",
+      "sourceSha256": "54e7349acbb7d7636245500abe0d196cd141e6243291caa70ffe4c89b5a3c491",
       "examples": [
         {
           "expectedCount": 1,
@@ -13313,7 +13313,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unsafe-omit": {
-      "sourceSha256": "993a7cb05a5704f3e552e7c0e43d5b50316bd8203a49f9ac00e8a676258bd696",
+      "sourceSha256": "be30106d1c12588cb4596f197730552ac3d13a61c337bffc26a9c44dc0ba0d8d",
       "examples": [
         {
           "expectedCount": 1,
@@ -17469,7 +17469,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-url-search-params-for-view-state": {
-      "sourceSha256": "a29aaab4ec68e915a9bea54632d31afe50d776d95fcb35ed1b7892a784408be7",
+      "sourceSha256": "3c40a030a2cd50c96c0f746ab5e10f85582e6d1377be719a2ba401a5930357a3",
       "examples": [
         {
           "expectedCount": 1,
@@ -18884,7 +18884,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-schema-for-server-action-input": {
-      "sourceSha256": "d69474f24a5868c9a06440f799c83c2a6830b2e3f96acafb3fd94519fdc420cd",
+      "sourceSha256": "9e6b1ffd0154537e8320e1d925c8dff9b358bc0f9724a390dd84793cf602d5a7",
       "examples": [
         {
           "expectedCount": 1,
@@ -37972,7 +37972,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-typed-settings-field": {
-      "sourceSha256": "a13ff468fe587d2d4bbde84ab1e5573de0a1eee5c56fbaa6335b927c8d754a8a",
+      "sourceSha256": "7af28384408476ed1f46e008b96ea94ba9575db1806e735d16c96414715b9b78",
       "examples": [
         {
           "expectedCount": 1,
@@ -45524,10 +45524,11 @@
       "observe": "code-standards observe [-h] [--rule SELECTED_RULES ...] [--test-value] [--pytest-coverage PYTEST_COVERAGE] [--coverage-source COVERAGE_SOURCE] [--coverage-source-text COVERAGE_SOURCE_TEXT] [--pytest-root PYTEST_ROOT] [--base BASE] [--format OUTPUT_FORMAT] [--output OUTPUT] [--trust-repository-code] [--max-annotations-per-level MAX_ANNOTATIONS_PER_LEVEL] [FILES ...]\n",
       "fix": "code-standards fix [-h] [--staged] [FILES ...]\n",
       "update": "code-standards update [-h] [--check] [--offline] [--to VERSION] [--no-install] [--preserve-baselines]\n",
-      "baseline": "code-standards baseline [-h] {init,update,fix}\n",
+      "baseline": "code-standards baseline [-h] {init,update,fix,show}\n",
       "baseline/init": "code-standards baseline init [-h] [--jobs JOBS] [--output OUTPUT] [--trust-repository-code] [FILES ...]\n",
       "baseline/update": "code-standards baseline update [-h] [--jobs JOBS] [--output OUTPUT] [--budget BUDGET] [--trust-repository-code] [--rule BASELINE_RULES ...] [FILES ...]\n",
       "baseline/fix": "code-standards baseline fix [-h] --rule RULE FILES ...\n",
+      "baseline/show": "code-standards baseline show [-h] [--rule RULES ...] [--format OUTPUT_FORMAT] [PATHS ...]\n",
       "ratchet": "code-standards ratchet [-h] {init,check,status,update}\n",
       "ratchet/init": "code-standards ratchet init [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...]\n",
       "ratchet/check": "code-standards ratchet check [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...]\n",

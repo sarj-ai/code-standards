@@ -35,8 +35,8 @@ export const REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION = {
   remediation: "Accept the argument whole, parse it with a module-level Zod schema in the function body, and destructure the parsed value.",
   category: "security",
   limitations: [
-    "The rule covers destructured parameters of exported async functions in modules with a leading \"use server\" directive, and whole parameters used as a computed object key, inside the name argument of `cookies().set` or `.delete`, or in `redirect` without passing through a schema `parse` or `safeParse` call.",
-    "Validation of whole arguments passed to other modules, and uses through an intermediate variable, are outside this syntactic check.",
+    "The rule covers parameters of exported async functions in modules with a leading \"use server\" directive: destructured in the signature or in a const declaration, or used as a computed object key, inside the name argument of `cookies().set` or `.delete`, or in `redirect` without passing through a schema `parse` or `safeParse` call.",
+    "A const that holds the argument, a property of it or a string built from it is followed. Parsing any part of the argument counts as validating it. Whole arguments passed to other modules, consts set through a conditional, `let` variables, assignment destructuring, function results and inline `\"use server\"` functions are not checked.",
   ],
   examples: [
     { id: "parsed-action-argument", title: "Validate the argument before destructuring it", outcome: "no-match", files: [{ path: PATH, source: ACCEPT }], focusPath: PATH, expectedCount: 0, public: true },

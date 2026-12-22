@@ -31,7 +31,7 @@ from sarj_python_lint.rules._declared_contracts import (
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._project_index import SourceUnit
 from sarj_python_lint.rules._scalar_aliases import ScalarMember, declares_bound, module_alias, scalar_members
-from sarj_python_lint.rules._scalar_rewrites import ConstraintRewrite, constraint_fix
+from sarj_python_lint.rules._scalar_rewrites import ConstraintRewrite, annotation_fix, constraint_fix, import_edit
 
 
 if TYPE_CHECKING:
@@ -237,6 +237,7 @@ class PreferTypedSettingsField(ProjectRule):
             "An unbounded int or float on a BaseSettings class is an error when its name has an interval, timeout, ttl, port, retry, retries or limit token; interval, timeout and ttl names are also offered timedelta.",
             "An unbounded float on a dataclass, NamedTuple or TypedDict receives a warning for an unambiguous magnitude suffix such as ms or seconds. Names identifying an instant, a duration role or a signed value keep their existing treatment.",
             "Safe rewrites require a reachable standard Pydantic type and a matching gt=0 or ge=0 bound. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
+            "On a module-level stdlib dataclass, NamedTuple or TypedDict the numeric advice carries a suggestion, never applied by a bulk fix, that names NonNegativeInt or NonNegativeFloat when the module imports Pydantic unconditionally above the record and has no wildcard import. The author confirms that the value is never negative and that no Pydantic model or adapter validates the record.",
             "Outside Pydantic a NonNegativeInt annotation is not enforced at run time: on a dataclass, NamedTuple or TypedDict it documents the domain and lets a later Pydantic boundary reuse it. Converting those records to Pydantic dataclasses is not suggested.",
             "Bare integer function parameters, returns and annotated attributes receive warning-only domain advice when name parts denote a duration, lifetime, expiry, timeout, retry count or size, or the name starts with n_ or num_. Duration names are offered timedelta; count and size names such as length are offered only an integer domain, not timedelta. Signed names such as delta, diff, change, adjustment or offset, and dunder methods, are excluded. Existing bounds (including native FastAPI parameter bounds), nominal types, protocol literals and negative parameter defaults are retained. Collected pytest test functions retain primitive annotations so invalid-value parametrizations remain expressible. Function annotations document the domain without adding runtime validation; no automatic fix selects a sign or unit.",
             "Source-proven BaseSettings and BaseModel fields are checked, including source-visible local inheritance and standard import aliases. Existing constrained types, explicit signed bounds, named aliases whose Annotated metadata declares a bound (Field gt/ge/lt/le or annotated_types bounds, resolved through local, imported, type-statement and plain-assignment aliases under Optional and unions), private attributes, model_config and ClassVar/Final metadata remain valid. Integer fields named as identifiers (an id token) receive no numeric-domain advice.",
@@ -641,7 +642,13 @@ def _record_fields(
         default = _record_default(options.default, facts)
         if (advice := _record_numeric_advice(scalar, name, default, options)) is not None:
             yield Diagnostic(
-                context.path, field.lineno, field.col_offset + 1, code, advice.domain, severity=advice.severity
+                context.path,
+                field.lineno,
+                field.col_offset + 1,
+                code,
+                advice.domain,
+                severity=advice.severity,
+                fixes=_record_fix(model, field, scalar, facts),
             )
             continue
         if name.lower().rsplit("_", 1)[-1] not in _RECORD_CHOICE_SUFFIXES:
@@ -656,6 +663,48 @@ def _record_fields(
                 f"Declare this record field with {preferred}; preserve optionality and the accepted value domain.",
                 severity=Severity.WARNING,
             )
+
+
+def _record_fix(
+    model: ast.ClassDef, field: ast.AnnAssign, scalar: ScalarMember, facts: AnnotationOrigins
+) -> tuple[Fix, ...]:
+    tree = facts.context.tree
+    if tree is None or model not in tree.body or facts.context.binding_inventory.wildcard:
+        return ()
+    decorators = (node.func if isinstance(node, ast.Call) else node for node in model.decorator_list)
+    if any(facts.qualified(node, node) == "pydantic.dataclasses.dataclass" for node in decorators) or all(
+        node is not scalar.node for node in ast.walk(field.annotation)
+    ):
+        return ()
+    preferred = "NonNegativeInt" if scalar.primitive == "int" else "NonNegativeFloat"
+    title = f"Use {preferred} once you have confirmed the value is never negative"
+    if (name := _importable_type(preferred, field, facts)) is not None:
+        available = _imported_before(name.partition(".")[0], field, facts.context)
+        return annotation_fix(scalar.node, name, (), facts.context, title) if available else ()
+    if (edit := _pydantic_import_edit(preferred, field, facts.context)) is None:
+        return ()
+    return annotation_fix(scalar.node, preferred, (edit,), facts.context, title)
+
+
+def _imported_before(name: str, owner: ast.stmt, context: PythonFileContext) -> bool:
+    return not name.startswith("__") and any(
+        isinstance(statement, ast.Import | ast.ImportFrom)
+        and statement.lineno < owner.lineno
+        and any((alias.asname or alias.name) == name for alias in statement.names)
+        for statement in (() if context.tree is None else context.tree.body)
+    )
+
+
+def _pydantic_import_edit(preferred: str, owner: ast.stmt, context: PythonFileContext) -> TextEdit | None:
+    if context.tree is None or preferred in context.symbol_source:
+        return None
+    for statement in context.tree.body:
+        match statement:
+            case ast.ImportFrom(module="pydantic", level=0) if statement.lineno < owner.lineno:
+                return import_edit(statement.names, preferred)
+            case _:
+                pass
+    return None
 
 
 def _record_default(value: ast.expr | None, facts: AnnotationOrigins) -> ast.expr | None:

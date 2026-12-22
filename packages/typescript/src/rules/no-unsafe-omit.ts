@@ -8,7 +8,8 @@
 
 import type { Type } from "tsrs/sync";
 
-import { defineRule, type ESTree } from "../types.js";
+import { defineRule, type ESTree, type Node } from "../types.js";
+import { forEachOwnAstChild } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
@@ -20,7 +21,7 @@ const MAX_DISPLAY = 3;
 
 interface TypeOpCandidate {
   readonly kind: "Omit" | "Exclude";
-  readonly node: ESTree.TSTypeReference;
+  readonly nameNode: ESTree.IdentifierReference;
   readonly targetNode: ESTree.TSType;
   readonly argNode: ESTree.TSType;
 }
@@ -50,6 +51,20 @@ export default defineRule({
     let tsrs: TsrsServices | null = null;
     let candidates: TypeOpCandidate[] = [];
 
+    function collect(
+      nameNode: ESTree.TSTypeName | ESTree.Expression,
+      typeArguments: ESTree.TSTypeParameterInstantiation | null | undefined,
+    ): void {
+      if (nameNode.type !== "Identifier") return;
+      const { name } = nameNode;
+      if (name !== "Omit" && name !== "Exclude") return;
+      const params = typeArguments?.params;
+      if (params === undefined || params.length !== 2) return;
+      const [targetNode, argNode] = params;
+      if (targetNode === undefined || argNode === undefined) return;
+      candidates.push({ kind: name, nameNode, targetNode, argNode });
+    }
+
     return {
       before() {
         candidates = [];
@@ -61,14 +76,13 @@ export default defineRule({
         return tsrs !== null;
       },
       TSTypeReference(node) {
-        if (node.typeName.type !== "Identifier") return;
-        const name = node.typeName.name;
-        if (name !== "Omit" && name !== "Exclude") return;
-        const params = node.typeArguments?.params;
-        if (params === undefined || params.length !== 2) return;
-        const [targetNode, argNode] = params;
-        if (targetNode === undefined || argNode === undefined) return;
-        candidates.push({ kind: name, node, targetNode, argNode });
+        collect(node.typeName, node.typeArguments);
+      },
+      TSInterfaceHeritage(node) {
+        collect(node.expression, node.typeArguments);
+      },
+      TSClassImplements(node) {
+        collect(node.expression, node.typeArguments);
       },
       "Program:exit"() {
         if (tsrs === null || candidates.length === 0) return;
@@ -87,7 +101,7 @@ export default defineRule({
 
 function evaluateCandidates(native: NativeTypes, candidates: readonly TypeOpCandidate[]): Finding[] {
   const { checker, file } = native;
-  const symbols = file.symbolsOf(candidates.map((item) => item.node.typeName));
+  const symbols = file.symbolsOf(candidates.map((item) => item.nameNode));
   const findings: Finding[] = [];
 
   for (let i = 0; i < candidates.length; i += 1) {
@@ -100,12 +114,12 @@ function evaluateCandidates(native: NativeTypes, candidates: readonly TypeOpCand
     if (targetType === undefined || argType === undefined) continue;
 
     if (candidate.kind === "Omit") {
-      const missing = checkOmit(targetType, argType, native);
+      const missing = checkOmit(candidate, targetType, argType, native);
       if (missing !== null) {
         findings.push({ node: candidate.argNode, messageId: "unknownOmitKey", items: formatItems(missing) });
       }
     } else {
-      const dead = checkExclude(targetType, argType, native);
+      const dead = checkExclude(candidate, targetType, argType, native);
       if (dead !== null) {
         findings.push({ node: candidate.argNode, messageId: "deadExcludeMember", items: formatItems(dead) });
       }
@@ -114,7 +128,30 @@ function evaluateCandidates(native: NativeTypes, candidates: readonly TypeOpCand
   return findings;
 }
 
-function checkOmit(target: Type, keys: Type, native: NativeTypes): readonly string[] | null {
+/** Assignability and mapped keys may stay undecided until the caller supplies the type argument. */
+function mentionsTypeParameter(operands: readonly ESTree.TSType[], native: NativeTypes): boolean {
+  const names: Node[] = [];
+  const visit = (node: Node): void => {
+    if (node.type === "Identifier") names.push(node);
+    forEachOwnAstChild(node, visit);
+  };
+  operands.forEach(visit);
+  const { TypeParameter } = native.sync.SymbolFlags;
+  return native.file.symbolsOf(names).some((symbol) => symbol !== undefined && (symbol.flags & TypeParameter) !== 0);
+}
+
+function hasMappedPart(type: Type): boolean {
+  return type.isUnionType() || type.isIntersectionType()
+    ? type.getTypes().some(hasMappedPart)
+    : type.isMappedType();
+}
+
+function checkOmit(
+  candidate: TypeOpCandidate,
+  target: Type,
+  keys: Type,
+  native: NativeTypes,
+): readonly string[] | null {
   if (hasUnresolvedOrDynamicFlags(target, native)) return null;
   const { checker, sync } = native;
   const flags = sync.TypeFlags;
@@ -133,7 +170,8 @@ function checkOmit(target: Type, keys: Type, native: NativeTypes): readonly stri
     const missingKey = missingOmitLiteralKey(part, target, indexes, native);
     if (missingKey !== null) missing.push(missingKey);
   }
-  return missing.length > 0 ? [...new Set(missing)] : null;
+  if (missing.length === 0 || (hasMappedPart(target) && mentionsTypeParameter([candidate.targetNode], native))) return null;
+  return [...new Set(missing)];
 }
 
 function missingOmitLiteralKey(
@@ -170,7 +208,12 @@ function isNumericKey(value: string): boolean {
   return Number.isFinite(parsed) && String(parsed) === value;
 }
 
-function checkExclude(domain: Type, excluded: Type, native: NativeTypes): readonly string[] | null {
+function checkExclude(
+  candidate: TypeOpCandidate,
+  domain: Type,
+  excluded: Type,
+  native: NativeTypes,
+): readonly string[] | null {
   if (hasOpenExcludeDomain(domain, native)) return null;
   const { checker, sync } = native;
   const flags = sync.TypeFlags;
@@ -187,7 +230,7 @@ function checkExclude(domain: Type, excluded: Type, native: NativeTypes): readon
       dead.push(checker.typeToString(part));
     }
   }
-  return dead.length > 0 ? [...new Set(dead)] : null;
+  return dead.length > 0 && !mentionsTypeParameter([candidate.targetNode, candidate.argNode], native) ? [...new Set(dead)] : null;
 }
 
 function hasOpenExcludeDomain(type: Type, native: NativeTypes): boolean {
