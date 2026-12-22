@@ -34,6 +34,7 @@ ruleTester().run("no-static-file-parser-import", rule, {
     { name: "static import of mammoth", code: "import mammoth from 'mammoth'; export const extract = mammoth.extractRawText;", errors: flagged },
     { name: "static import of pdf-lib", code: "import { PDFDocument } from 'pdf-lib'; export const create = PDFDocument.create;", errors: flagged },
     { name: "CommonJS require of papaparse", code: "const Papa = require('papaparse'); export const parse = Papa.parse;", errors: flagged },
+    { name: "type-asserted CommonJS require of papaparse", code: "const Papa = (require as NodeRequire)('papaparse'); export const parse = Papa.parse;", errors: flagged },
   ],
 });
 

@@ -93,7 +93,7 @@ export default defineRule({
     schema: [],
     messages: {
       staticInlineStyle:
-        "Avoid static inline `style` object; use Tailwind utilities or CSS classes instead. Inline styles are reserved for CSS custom properties and runtime-computed geometry.",
+        "Avoid static inline `style` object; use Tailwind utilities or CSS classes instead. Name an off-scale value such as `calc(85dvh - 180px)` as a theme token and use its utility. Inline styles are reserved for CSS custom properties and runtime-computed geometry.",
     },
   },
   createOnce(context) {

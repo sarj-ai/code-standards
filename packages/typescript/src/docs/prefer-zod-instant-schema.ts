@@ -10,7 +10,8 @@ export const PREFER_ZOD_INSTANT_SCHEMA_DOCUMENTATION = {
   category: "correctness",
   runtimeImports: ["zod"],
   limitations: [
-    "Checks direct object fields with an instant suffix. Date constructors, ISO formats, named schemas, custom formats and numeric field names with units are outside the check.",
+    "Checks direct object fields whose resolved names have an instant suffix, including statically known computed keys and escaped characters. A spread or unresolved key can override earlier fields, which are skipped.",
+    "Date constructors, ISO formats, named schemas, custom formats and numeric field names with units are outside the check.",
     "Changing a format or time representation requires reviewing the wire contract, including alternatives such as RFC 2822 and decimal provider timestamps.",
   ],
   examples: [

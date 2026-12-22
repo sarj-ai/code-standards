@@ -37,14 +37,13 @@ export default defineRule({
     return {
       before() {
         const text = context.sourceCode.text;
-        if (!text.includes("zod") || !/(?:At|Timestamp|_at|_timestamp|timestamp)/u.test(text) ||
-          isGeneratedFile(context, text)) return false;
+        if (!text.includes("zod") || isGeneratedFile(context, text)) return false;
         return undefined;
       },
       CallExpression(node) {
         const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
         if (shape === null) return;
-        for (const { name, property } of zodObjectFields(shape)) {
+        for (const { name, property } of zodObjectFields(shape, { staticComputedKeys: true })) {
           if (!INSTANT_FIELD.test(name)) continue;
           const chain = zodSchemaChain(unwrapZodFieldWrappers(property.value, context.sourceCode), context.sourceCode);
           if (chain === null) continue;

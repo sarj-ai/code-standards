@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "2db144a8786c30778a1eae35e9ad6adc7bad2790ec37da8c69fe0ea556837f3f",
-  "cliSha256": "004a9744c0d4556ef27046b697c932ddf4f1f38eb5a7d75be29f89653339e15f",
+  "catalogSha256": "7278f2ece8b60258387dca26bd54d9ecc5f911e7012e02796ae0f265ec26424e",
+  "cliSha256": "506d84af9c1575dcdba36527a49a8ffab45a3038f9c10749193106125afd162f",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -29129,6 +29129,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/connectors.py",
+              "source": "from collections.abc import Awaitable, Callable, Sequence\nfrom typing import NewType\n\nConnectorId = NewType(\"ConnectorId\", str)\n\ntype ConnectorLookup = Callable[[Sequence[ConnectorId]], Awaitable[Sequence[Connector]]]\n\n\nasync def input_rules(\n    connectors: ConnectorLookup, connector_ids: Sequence[ConnectorId]\n):\n    return await connectors(connector_ids)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/connectors.py",
+          "id": "bulk-callback-read",
+          "outcome": "accept",
+          "scenarioId": "callback-read",
+          "title": "Inject a lookup that takes every connector"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/profiles.py",
               "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n    return await store.get_many(profile_ids)\n"
             }
@@ -29169,6 +29184,21 @@
           "outcome": "reject",
           "scenarioId": "profile-read",
           "title": "Gather a singleton read for every profile"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/connectors.py",
+              "source": "from collections.abc import Awaitable, Callable, Sequence\nfrom typing import NewType\n\nConnectorId = NewType(\"ConnectorId\", str)\n\ntype ConnectorLookup = Callable[[ConnectorId], Awaitable[Connector]]\n\n\nasync def input_rules(\n    connectors: ConnectorLookup, connector_ids: Sequence[ConnectorId]\n):\n    found = []\n    for connector_id in connector_ids:\n        try:\n            found.append(await connectors(connector_id))\n        except NotFoundError:\n            continue\n    return found\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/connectors.py",
+          "id": "per-item-callback-read",
+          "outcome": "reject",
+          "scenarioId": "callback-read",
+          "title": "Await an injected lookup once per connector"
         },
         {
           "expectedCount": 1,
@@ -37801,6 +37831,21 @@
           "title": "A bounded table keeps the distinct case dimensions"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_refusals.py",
+              "source": "def test_refuses_bad_names(client):\n    for name in (\"\", \" \"):\n        assert client.post(name) == 422\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_refusals.py",
+          "id": "loop-hides-later-cases",
+          "outcome": "reject",
+          "scenarioId": "shared-setup-table",
+          "title": "The first failing row hides the others"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -37814,6 +37859,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One straight-line test per outcome"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_refusals.py",
+              "source": "def test_refuses_bad_names(client, subtests):\n    for name in (\"\", \" \"):\n        with subtests.test(name=name):\n            assert client.post(name) == 422\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_refusals.py",
+          "id": "subtest-per-row",
+          "outcome": "accept",
+          "scenarioId": "shared-setup-table",
+          "title": "Rows share one client and pytest reports each"
         },
         {
           "expectedCount": 1,

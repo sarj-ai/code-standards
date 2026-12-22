@@ -11,7 +11,7 @@ export const NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION = {
     "Type the parameter as non-nullish `T`, remove the leading early return, and check for absence at the call site before invoking the helper.",
   category: "maintainability",
   limitations: [
-    "Reports functions and methods whose first statement is an `if` without `else` returning `void`, `null`, or `undefined`, or whose body is a single conditional (ternary) expression returning `null` or `undefined`, when the guard covers all nullish types declared on the parameter and the remaining body or branch uses the parameter strictly as non-nullish.",
+    "Reports functions and methods whose first statement is an `if` without `else` returning `void`, `null`, or `undefined`, or whose body is a single `parameter && value` expression or a single conditional (ternary) expression returning `null` or `undefined`, when the guard covers all nullish types declared on the parameter and the remaining body or branch uses the parameter strictly as non-nullish.",
     "Skips absence-to-default mappings (including `\"\"`), React components (JSX bodies or PascalCase `.tsx`/`.jsx` functions), React hooks (`use*`), inline callbacks, functions passed as callback references (local or exported), `override`, inherited, and interface-implemented methods, and self-recursive functions and methods.",
     "Test files and generated files are excluded.",
   ],
