@@ -33,7 +33,6 @@ def test_documented_examples() -> None:
     "constant",
     [
         "_RUNTIME_ANNOTATION_TYPES = (Agent, rtc.Room)",
-        "_RUNTIME_ANNOTATION_TYPES: Final = (Agent, rtc.Room)",
         "_ANY_NAME = (Agent,)",
         "_TYPES = [Agent, Tool]",
         "_TYPES = {Agent, Tool}",
@@ -41,7 +40,7 @@ def test_documented_examples() -> None:
         "_TYPES = (Agent[Tool], Agent[Tool, rtc.Room])",
         "_TYPES = (\n    Agent,\n    Tool,\n    rtc.Room,\n)",
     ],
-    ids=["tuple", "final", "name-is-irrelevant", "list", "set", "union", "subscript", "multi-line"],
+    ids=["tuple", "name-is-irrelevant", "list", "set", "union", "subscript", "multi-line"],
 )
 def test_reports_and_deletes_unread_constant(tmp_path: Path, constant: str) -> None:
     source = f"{_IMPORTS}{constant}\n{_USES}"
@@ -195,10 +194,11 @@ def test_withholds_the_fix_when_only_the_annotation_uses_an_import(tmp_path: Pat
     assert [finding.fixes for finding in _analyze_source(tmp_path, source)] == [()]
 
 
-def test_fixes_two_constants_whose_import_is_read(tmp_path: Path) -> None:
-    source = f"{_IMPORTS}_FIRST = (Agent,)\n_LIMIT = 3\n_SECOND = (Agent, Tool)\n{_USES}"
+def test_fixes_two_constants_whose_imports_are_read(tmp_path: Path) -> None:
+    imports = f"from typing import Final\n{_IMPORTS}"
+    source = f"{imports}_FIRST = (Agent,)\n_LIMIT: Final = 3\n_SECOND: Final = (Agent, Tool)\n{_USES}"
     fixes = [fix for finding in _analyze_source(tmp_path, source) for fix in finding.fixes]
-    assert apply_fixes(source, fixes) == f"{_IMPORTS}_LIMIT = 3\n{_USES}"
+    assert apply_fixes(source, fixes) == f"{imports}_LIMIT: Final = 3\n{_USES}"
 
 
 def test_ignores_generated_files(tmp_path: Path) -> None:

@@ -553,3 +553,211 @@ def test_callback_that_looks_up_one_identifier_is_reported(annotation: str) -> N
 )
 def test_callbacks_that_are_not_single_row_lookups_are_skipped(annotation: str, body: str) -> None:
     assert _callback_findings(annotation, body) == []
+
+
+_HELPER_LOOP = "return [await view(store, item) for item in items]"
+
+
+def _check_helper(helper: str, body: str = _HELPER_LOOP) -> list[Diagnostic]:
+    contract = _LISTING_CONTRACT + "    async def list_runs(self, user_id: str, group_id: str) -> list[Run]: ...\n"
+    return _check(body, contract + "\n" + dedent(helper))
+
+
+@pytest.mark.parametrize(
+    ("helper", "body"),
+    [
+        (
+            "async def view(store: UserStore, item):\n    return View(item, await store.get_by_email(item.email))",
+            _HELPER_LOOP,
+        ),
+        (
+            """
+            async def view(store: UserStore, item, *, group_id):
+                logins = [login for login in await store.list_logins(item.id) if login.valid]
+                return View(logins, await store.list_runs(item.id, group_id))
+            """,
+            "for item in items:\n    views.append(await view(store, item, group_id=group))",
+        ),
+        (
+            """
+            async def view(store: UserStore, item):
+                if item.email is None:
+                    return None
+                return await store.get_by_email(item.email)
+            """,
+            "return await asyncio.gather(*(view(store, item) for item in items))",
+        ),
+        (
+            """
+            async def view(store: UserStore, item):
+                contact = item.contact
+                return await store.get_by_email(email) if (email := normalized(contact.email)) is not None else None
+            """,
+            _HELPER_LOOP,
+        ),
+    ],
+    ids=["comprehension", "loop-with-list-reads", "gather-with-guard", "derived-local"],
+)
+def test_read_behind_a_local_helper_is_reported_at_the_loop(helper: str, body: str) -> None:
+    [finding] = _check_helper(helper, body)
+
+    assert "`view` runs once per item" in finding.message
+    assert "`UserStore." in finding.message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    return await store.get_by_email(fixed)",
+        "    await store.record_login(item)\n    return await store.get_by_email(item)",
+        "    await notify(item)\n    return await store.get_by_email(item)",
+        "    user = await store.get_by_email(item)\n    if user is None:\n        raise Missing\n    return user",
+        "    try:\n        return await store.get_by_email(item)\n    except Exception:\n        return None",
+        "    cache[item] = await store.get_by_email(item)\n    return cache[item]",
+        "    return [await store.get_by_email(email) for email in item.emails]",
+        "    for email in item.emails:\n        await store.get_by_email(email)",
+        "    while item.pending:\n        await store.get_by_email(item)",
+        "    item = normalize(item)\n    return await store.get_by_email(item)",
+        "    return await store.list_page(item.id, 10)",
+        "    async with lock:\n        return await store.get_by_email(item)",
+        "    async def read():\n        return await store.get_by_email(item)\n    return read",
+    ],
+    ids=[
+        "no-item-read",
+        "write",
+        "other-await",
+        "raises",
+        "isolates-failure",
+        "memoizes",
+        "inner-comprehension",
+        "inner-loop",
+        "inner-while",
+        "rebound-parameter",
+        "paged-list",
+        "locked",
+        "nested-function",
+    ],
+)
+def test_helpers_that_do_more_than_read_the_item_are_skipped(body: str) -> None:
+    findings = _check_helper(f"async def view(store: UserStore, item):\n{body}")
+
+    assert [finding for finding in findings if "`view`" in finding.message] == []
+
+
+@pytest.mark.parametrize(
+    ("helper", "call"),
+    [
+        ("@cached\nasync def view(store: UserStore, item):", "view(store, item)"),
+        ("async def view(store: UserStore, *item):", "view(store, item)"),
+        ("async def view(store: UserStore, item):", "view(store, *item)"),
+        ("async def view(store: UserStore, item):", "view(store, **item)"),
+        ("async def view(store: UserStore, item):", "view(store, items)"),
+        ("async def view(store: UserStore, item):", "views[0](store, item)"),
+    ],
+    ids=["decorated", "variadic", "starred-argument", "unpacked-keywords", "same-argument", "unknown-callee"],
+)
+def test_unproven_helper_calls_are_skipped(helper: str, call: str) -> None:
+    source = f"{helper}\n    return await store.get_by_email(item)"
+
+    assert _check_helper(source, f"return [await {call} for item in items]") == []
+
+
+@pytest.mark.parametrize(("method", "expected"), [("_view", 1), ("view", 0)])
+def test_only_private_methods_of_the_same_class_are_followed(method: str, expected: int) -> None:
+    source = _CONTRACT + dedent(
+        f"""
+        class Service:
+            def __init__(self, store: UserStore) -> None:
+                self.store = store
+
+            async def views(self, items):
+                return [await self.{method}(item) for item in items]
+
+            async def {method}(self, item):
+                return View(item, await self.store.get_by_email(item.email))
+        """
+    )
+
+    assert len(NoSingletonStoreCallInLoop().check(Path("app/service.py"), source)) == expected
+
+
+def test_list_read_scoped_by_a_fixed_identifier_is_reported() -> None:
+    contract = _LISTING_CONTRACT + "    async def list_runs(self, user_id: str, group_id: str) -> list[Run]: ...\n"
+
+    assert len(_check("return [await store.list_runs(item.id, group) for item in items]", contract)) == 1
+    assert _check("return [await store.list_runs(item.id, item.group) for item in items]", contract) == []
+    assert _check("return [await store.list_runs(*item) for item in items]", contract) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "parameter"),
+    [
+        ("get_many", "keys: tuple[str, ...]"),
+        ("get_users_batch", "keys: UserKeys"),
+        ("get_by_ids", "keys: frozenset[str]"),
+        ("get_users", "keys: set[str]"),
+        ("fetch_users_by_id", "keys: AbstractSet[str]"),
+        ("find_by_keys", "keys: collections.abc.Set[str]"),
+        ("find_by_owner", "keys: Mapping[str, str]"),
+        ("load_users", "keys: list[str] | None"),
+        ("load_owners", "user_ids: UserIds"),
+        ("get_users", "keys: tuple"),
+    ],
+)
+def test_bulk_reads_behind_a_helper_are_skipped(name: str, parameter: str) -> None:
+    contract = _CONTRACT + f"    async def {name}(self, {parameter}) -> dict[str, User]: ...\n"
+    helper = f"\nasync def load_chunk(store: UserStore, chunk):\n    return await store.{name}(chunk)\n"
+    body = "for chunk in batched(items, 500):\n    users.update(await load_chunk(store, chunk))"
+
+    assert _check(body, contract + helper) == []
+
+
+def test_a_fixed_collection_scope_does_not_make_a_read_bulk() -> None:
+    contract = _CONTRACT + "    async def get_user(self, user_id: str, *, group_ids: set[str] | None) -> User: ...\n"
+    helper = "\nasync def view(store: UserStore, item):\n    return await store.get_user(item.id, group_ids=GROUPS)\n"
+
+    assert len(_check("return [await view(store, item) for item in items]", contract + helper)) == 1
+
+
+@pytest.mark.parametrize("annotation", ["set[str]", "tuple[str, ...]", "Collection[str] | None"])
+def test_list_read_with_a_collection_sibling_is_skipped(annotation: str) -> None:
+    contract = _LISTING_CONTRACT + (
+        "    async def list_runs(self, user_id: str, group_id: str) -> list[Run]: ...\n"
+        f"    async def list_runs_for_users(self, users: {annotation}, group_id: str) -> list[Run]: ...\n"
+    )
+
+    assert _check("return [await store.list_runs(item.id, group) for item in items]", contract) == []
+
+
+@pytest.mark.parametrize(
+    ("member", "call"),
+    [
+        (
+            "async def set_result(self, user_id: str, result: dict[str, str]) -> None: ...",
+            "set_result(item.id, item.result)",
+        ),
+        ("async def save(self, user_id: str, tags: tuple[str, ...]) -> None: ...", "save(item.id, item.tags)"),
+        ("async def save(self, user_id: str, data: Mapping[str, str] | None) -> None: ...", "save(item.id, item.data)"),
+        ("async def get_config(self, key: tuple[str, str]) -> User: ...", "get_config(item.key)"),
+    ],
+    ids=["mapping-payload", "tuple-payload", "optional-payload", "composite-key"],
+)
+def test_direct_calls_with_one_row_in_a_container_are_reported(member: str, call: str) -> None:
+    assert len(_check(f"for item in items:\n    await store.{call}", _CONTRACT + f"    {member}\n")) == 1
+
+
+def test_singular_list_read_with_a_set_sibling_is_still_reported() -> None:
+    contract = _LISTING_CONTRACT + (
+        "    async def list_runs_for_user(self, user_id: str, group_id: str) -> list[Run]: ...\n"
+        "    async def list_runs_for_user_by_state(self, states: set[str]) -> list[Run]: ...\n"
+    )
+
+    assert len(_check("return [await store.list_runs_for_user(item.id, group) for item in items]", contract)) == 1
+
+
+def test_bulk_read_with_a_keyword_only_collection_behind_a_helper_is_skipped() -> None:
+    contract = _CONTRACT + "    async def get_users(self, *, keys: set[str]) -> dict[str, User]: ...\n"
+    helper = "\nasync def load_chunk(store: UserStore, chunk):\n    return await store.get_users(keys=chunk)\n"
+    body = "for chunk in batched(items, 500):\n    users.update(await load_chunk(store, chunk))"
+
+    assert _check(body, contract + helper) == []

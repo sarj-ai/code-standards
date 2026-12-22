@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "22d2f47713a22db47c9d38c75fb8d22cf618fa4937ea6c372b1b80433771433d",
+  "catalogSha256": "05ca014e613428c54735b3c9aad0a54c643d1366d8a0bf8e00cf09e8d0f59d84",
   "cliSha256": "257acad4445b7a8505432a8dcbb9bcba93f43c40cc9f28da959e683582c2e5da",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -29239,6 +29239,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/languages.py",
+              "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\ndef view(setting: LanguageSetting, profile: AgentProfile | None) -> LanguageView:\n    return LanguageView(setting.language, profile)\n\n\nasync def views(\n    store: AgentProfileStore, settings: list[LanguageSetting]\n) -> list[LanguageView]:\n    profiles = await store.get_many([setting.profile_id for setting in settings])\n    return [\n        view(setting, profile)\n        for setting, profile in zip(settings, profiles, strict=True)\n    ]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/languages.py",
+          "id": "bulk-read-before-helper",
+          "outcome": "accept",
+          "scenarioId": "helper-read",
+          "title": "Read every profile first and pass each one to the helper"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/profiles.py",
               "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n    return await store.get_many(profile_ids)\n"
             }
@@ -29294,6 +29309,21 @@
           "outcome": "reject",
           "scenarioId": "callback-read",
           "title": "Await an injected lookup once per connector"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/languages.py",
+              "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n\n\nasync def view(store: AgentProfileStore, setting: LanguageSetting) -> LanguageView:\n    profile = await store.get(setting.profile_id)\n    return LanguageView(setting.language, profile)\n\n\nasync def views(\n    store: AgentProfileStore, settings: list[LanguageSetting]\n) -> list[LanguageView]:\n    return [await view(store, setting) for setting in settings]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/languages.py",
+          "id": "per-item-helper-read",
+          "outcome": "reject",
+          "scenarioId": "helper-read",
+          "title": "Await a helper that reads one profile per language"
         },
         {
           "expectedCount": 1,
