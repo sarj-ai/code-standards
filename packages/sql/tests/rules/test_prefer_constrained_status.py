@@ -37,6 +37,9 @@ def test_documented_examples(example: RuleExample) -> None:
         "NOT (confirmed AND requested)",
         "confirmed <> requested",
         "confirmed = requested",
+        "confirmed IS DISTINCT FROM requested",
+        "confirmed IS NOT DISTINCT FROM requested",
+        "confirmed IS DISTINCT FROM TRUE OR requested",
         "confirmed IS TRUE AND requested IS FALSE OR confirmed IS FALSE",
     ],
 )
@@ -58,6 +61,7 @@ def test_flags_proven_restrictions_between_required_flags(check: str) -> None:
         "confirmed OR (requested AND NOT requested)",
         "confirmed IS NULL OR requested",
         "custom(confirmed, requested)",
+        "custom(confirmed) IS DISTINCT FROM requested",
         "requested = 1 OR confirmed",
     ],
 )
@@ -65,11 +69,17 @@ def test_abstains_for_independent_tautological_impossible_or_unknown_checks(chec
     assert _check(f"CREATE TABLE job (requested BOOLEAN NOT NULL, confirmed BOOLEAN NOT NULL, CHECK ({check}));") == []
 
 
-@pytest.mark.parametrize("nullable", ["requested BOOLEAN", "requested BOOLEAN NULL", "requested INTEGER NOT NULL"])
-def test_unproven_boolean_domain_is_not_guessed(nullable: str) -> None:
-    assert (
-        _check(f"CREATE TABLE job ({nullable}, confirmed BOOLEAN NOT NULL, CHECK (NOT confirmed OR requested));") == []
-    )
+@pytest.mark.parametrize(
+    ("declaration", "check"),
+    list(
+        product(
+            ["requested BOOLEAN", "requested BOOLEAN NULL", "requested INTEGER NOT NULL"],
+            ["NOT confirmed OR requested", "confirmed IS DISTINCT FROM requested"],
+        )
+    ),
+)
+def test_unproven_boolean_domain_is_not_guessed(declaration: str, check: str) -> None:
+    assert _check(f"CREATE TABLE job ({declaration}, confirmed BOOLEAN NOT NULL, CHECK ({check}));") == []
 
 
 def test_explicitly_nullable_flags_are_not_treated_as_not_null() -> None:

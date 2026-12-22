@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "ae072a681bef8ef1aed00e79132b655f05f0e171458cb82519494e086d002a73",
-  "cliSha256": "0a0eefc720a12d66d7ad4042d760f48f6af2d611ac95d9ae62c9c7c82361972c",
+  "catalogSha256": "6e984dce0ad4e4399a2bf3fb1bbfce2db84f198a32b1d1d4bd4efb21a608585c",
+  "cliSha256": "506d84af9c1575dcdba36527a49a8ffab45a3038f9c10749193106125afd162f",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -37761,6 +37761,21 @@
           "title": "A bounded table keeps the distinct case dimensions"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_refusals.py",
+              "source": "def test_refuses_bad_names(client):\n    for name in (\"\", \" \"):\n        assert client.post(name) == 422\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_refusals.py",
+          "id": "loop-hides-later-cases",
+          "outcome": "reject",
+          "scenarioId": "shared-setup-table",
+          "title": "The first failing row hides the others"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -37774,6 +37789,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One straight-line test per outcome"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_refusals.py",
+              "source": "def test_refuses_bad_names(client, subtests):\n    for name in (\"\", \" \"):\n        with subtests.test(name=name):\n            assert client.post(name) == 422\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_refusals.py",
+          "id": "subtest-per-row",
+          "outcome": "accept",
+          "scenarioId": "shared-setup-table",
+          "title": "Rows share one client and pytest reports each"
         },
         {
           "expectedCount": 1,

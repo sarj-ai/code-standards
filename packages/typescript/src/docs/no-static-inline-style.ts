@@ -7,7 +7,7 @@ export const NO_STATIC_INLINE_STYLE_DOCUMENTATION = {
   requiresTypeInformation: false,
   summary: "Disallow static inline JSX style objects whose values can be expressed with CSS classes or tokens.",
   rationale: "Static inline `style` objects bypass the design system, break responsive variants, and cannot be overridden cleanly.",
-  remediation: "Move static dimensions, spacing, and typography into Tailwind classes; keep `style` only for CSS custom properties or runtime-computed geometry.",
+  remediation: "Move static dimensions, spacing, and typography into Tailwind classes. Give a value outside the scale a named `@theme` token (`--spacing-dialog-body: calc(85dvh - 180px)`) and use its utility (`max-h-dialog-body`). Keep `style` only for CSS custom properties or runtime-computed geometry.",
   category: "maintainability",
   limitations: [
     "Explicitly allows CSS custom properties (`--*`), spread objects, and objects containing at least one runtime-computed non-custom value. Tests, stories, and generated files are excluded.",

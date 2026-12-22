@@ -118,6 +118,8 @@ class PreferAsyncDependencyMethod(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if not any(marker in context.symbol_source for marker in _MARKERS):
+            return []
         tree = context.tree
         if tree is None or context.generated or is_test_path(context.path):
             return []

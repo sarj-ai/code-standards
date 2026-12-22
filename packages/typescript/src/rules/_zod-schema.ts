@@ -122,11 +122,14 @@ export interface ZodObjectField {
 }
 
 /** Inspect only properties whose effective value cannot be replaced by a later opaque key. */
-export function zodObjectFields(shape: ESTree.ObjectExpression): readonly ZodObjectField[] {
+export function zodObjectFields(
+  shape: ESTree.ObjectExpression,
+  { staticComputedKeys = false } = {},
+): readonly ZodObjectField[] {
   const seen = new Set<string>();
   const fields: ZodObjectField[] = [];
   for (const property of [...shape.properties].reverse()) {
-    if (property.type !== "Property" || property.computed) break;
+    if (property.type !== "Property" || (property.computed && !staticComputedKeys)) break;
     const name = getPropertyName(property);
     if (name === null) break;
     if (seen.has(name) || name === "__proto__") continue;
