@@ -684,3 +684,14 @@ def test_list_read_scoped_by_a_fixed_identifier_is_reported() -> None:
 
     assert len(_check("return [await store.list_runs(item.id, group) for item in items]", contract)) == 1
     assert _check("return [await store.list_runs(item.id, item.group) for item in items]", contract) == []
+    assert _check("return [await store.list_runs(*item) for item in items]", contract) == []
+
+
+@pytest.mark.parametrize("annotation", ["tuple[str, ...]", "set[str]", "AbstractSet[str]"])
+@pytest.mark.parametrize("name", ["get_many", "get_users_batch", "get_by_ids", "list_all"])
+def test_bulk_reads_behind_a_helper_are_skipped(name: str, annotation: str) -> None:
+    contract = _CONTRACT + f"    async def {name}(self, user_ids: {annotation}) -> dict[str, User]: ...\n"
+    helper = f"\nasync def load_chunk(store: UserStore, chunk):\n    return await store.{name}(chunk)\n"
+    body = "for chunk in batched(items, 500):\n    users.update(await load_chunk(store, chunk))"
+
+    assert _check(body, contract + helper) == []

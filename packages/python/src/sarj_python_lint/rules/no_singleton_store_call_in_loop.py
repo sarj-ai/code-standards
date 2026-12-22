@@ -373,14 +373,18 @@ def _store_message(function: ast.Attribute, candidate: _RepeatedCall, owners: St
 
 
 def _may_be_singleton(name: str, candidate: _RepeatedCall) -> bool:
-    if name.endswith(_COLLECTION_SUFFIXES):
+    if _names_a_bulk_operation(name):
         return False
     if name.startswith("list_"):
         return True
-    if name.startswith(_COLLECTION_PREFIXES):
-        return False
     is_write = name.partition("_")[0] not in _READ_VERBS
     return not is_write or (candidate.effect_only_or_collected and not candidate.reads_only)
+
+
+def _names_a_bulk_operation(name: str) -> bool:
+    return name.endswith(_COLLECTION_SUFFIXES) or (
+        name.startswith(_COLLECTION_PREFIXES) and not name.startswith("list_")
+    )
 
 
 def _callback_message(function: ast.Name, candidate: _RepeatedCall, owners: StoreOwners) -> str | None:
@@ -423,6 +427,8 @@ class _StoreRead:
     call: ast.Call
 
     def repeats(self, varying: ast.expr, owners: StoreOwners) -> bool:
+        if _names_a_bulk_operation(_method_name(self.call)):
+            return False
         arguments = [*self.call.args, *(keyword.value for keyword in self.call.keywords)]
         return any(depends_on_target(argument, varying) for argument in arguments) and _declares_singleton(
             owners, self.declaration, self.imports, self.call, varying
@@ -818,6 +824,8 @@ def _lists_several_owners(owner: ast.ClassDef, call: ast.Call, target: ast.expr)
     name = _method_name(call)
     if not name.startswith("list_") or _is_singular_list_read(name):
         return False
+    if any(isinstance(argument, ast.Starred) for argument in call.args):
+        return True
     arguments = methods(owner)[name].args
     positional = [parameter.arg for parameter in (*arguments.posonlyargs, *arguments.args)][1:]
     if not all(parameter.endswith("_id") for parameter in (*positional, *(item.arg for item in arguments.kwonlyargs))):
