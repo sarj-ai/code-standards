@@ -660,7 +660,11 @@ def _stylesheet_projection(root: Path) -> _ToolProjection:
                 else f"https://stylelint.io/user-guide/rules/{rule}/"
             ),
             family="correctness",
-            autofix="available" if rule == "function-calc-no-unspaced-operator" else "none",
+            autofix=(
+                "available"
+                if rule in {"function-calc-no-unspaced-operator", "media-feature-range-notation"}
+                else "none"
+            ),
             has_suggestions=False,
             profiles=tuple(
                 _Profile(
