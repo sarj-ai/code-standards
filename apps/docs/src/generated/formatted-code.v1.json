@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "f615ede559881fab70d5231785b18c62c466cd565da5d26be41a664962d57add",
+  "catalogSha256": "6702981728407a5bae40643af1bf74e523d5efc55958465c9465323140a68fc3",
   "cliSha256": "d3e0351e96a950f920d183b1f923c4df7026275747fcddf5006442dfb7a9426d",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -26840,6 +26840,21 @@
           "files": [
             {
               "path": "app/task_store.py",
+              "source": "async def export(cursor, max_page):\n    rows = []\n    for _ in range(max_page):\n        await cursor.execute(QUERY, (rows[-1].id if rows else None,))\n        rows.extend(await cursor.fetchall())\n    return rows\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "every-page-used",
+          "outcome": "accept",
+          "scenarioId": "page-walk",
+          "title": "A bounded export keeps every page it reads"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/task_store.py",
               "source": "QUERY = \"SELECT id FROM task WHERE (created_at, id) < (:cursor_created_at, :cursor_id) ORDER BY created_at DESC, id DESC LIMIT :limit\"\n"
             }
           ],
@@ -26864,6 +26879,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Page selected with an offset"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/task_store.py",
+              "source": "async def list_page(cursor, page):\n    last_id = None\n    for _ in range(page):\n        await cursor.execute(QUERY, (last_id,))\n        rows = await cursor.fetchall()\n        last_id = rows[-1].id\n    return rows\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/task_store.py",
+          "id": "page-walk",
+          "outcome": "reject",
+          "scenarioId": "page-walk",
+          "title": "Earlier pages replayed to reach the requested page"
         }
       ],
       "optionsSchemaSource": null

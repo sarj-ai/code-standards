@@ -2458,7 +2458,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_offset_pagination",
         class_name="NoOffsetPagination",
         code="SARJ025",
-        description="Potentially unbounded `OFFSET` pagination in store SQL.",
+        description="Potentially unbounded `OFFSET` pagination, or a loop that replays earlier pages, in store SQL.",
         aliases=(),
         enabled_by_default=True,
     ),
