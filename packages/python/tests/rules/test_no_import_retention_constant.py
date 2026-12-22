@@ -129,6 +129,10 @@ def test_reports_without_fix(tmp_path: Path, constant: str) -> None:
         "_UNION = Agent | Tool\n",
         "_FIRST, _SECOND = (Agent, Tool)\n",
         "class Registry:\n    _TYPES = (Agent, Tool)\n",
+        "_ = (Agent, Tool)\n",
+        "if DEBUG:\n    _TYPES = (Agent, Tool)\n",
+        "_FIRST = _SECOND = (Agent, Tool)\n",
+        "from livekit.plugins import *\n\n_TYPES = (Agent, StarImported)\n",
         "_TYPES = (Agent, Tool)  # sarj-noqa: SARJ765 -- Loaded by the plugin host.\n",
     ],
     ids=[
@@ -153,6 +157,10 @@ def test_reports_without_fix(tmp_path: Path, constant: str) -> None:
         "union-alias",
         "unpacking",
         "class-attribute",
+        "value-marker",
+        "inside-if-block",
+        "chained",
+        "star-imported-element",
         "suppressed",
     ],
 )
@@ -165,11 +173,27 @@ def test_allows_read_public_and_mixed_constants(tmp_path: Path, module: str) -> 
     [
         "from fixtures import client, clock\n\n_FIXTURES = (client, clock)\n\n\ndef test_open(client):\n    client.open()\n",
         "from app import invoices, payments\n\n_REGISTERED = (invoices, payments)\n",
+        "from fixtures import client, clock\n\n_FIRST = (client,)\n_SECOND = (client,)\n",
+        (
+            "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from livekit.agents import Agent\n\n"
+            "_TYPES = (Agent,)\n\n\ndef start(agent: Agent) -> None:\n    agent.start()\n"
+        ),
     ],
-    ids=["pytest-fixtures", "registration-imports"],
+    ids=["pytest-fixtures", "registration-imports", "two-constants-share-an-import", "type-checking-import"],
 )
-def test_allows_a_constant_that_is_the_only_use_of_its_imports(tmp_path: Path, module: str) -> None:
+def test_allows_a_constant_without_a_runtime_import_read_elsewhere(tmp_path: Path, module: str) -> None:
     assert _analyze_source(tmp_path, module, "test_module.py") == []
+
+
+def test_withholds_both_fixes_when_only_constants_share_an_import(tmp_path: Path) -> None:
+    source = f"from fixtures import client\n{_IMPORTS}_FIRST = (Agent, client)\n_SECOND = (Tool, client)\n{_USES}"
+    assert [(finding.line, finding.fixes) for finding in _analyze_source(tmp_path, source)] == [(7, ()), (8, ())]
+
+
+def test_fixes_two_constants_whose_import_is_read(tmp_path: Path) -> None:
+    source = f"{_IMPORTS}_FIRST = (Agent,)\n_LIMIT = 3\n_SECOND = (Agent, Tool)\n{_USES}"
+    fixes = [fix for finding in _analyze_source(tmp_path, source) for fix in finding.fixes]
+    assert apply_fixes(source, fixes) == f"{_IMPORTS}_LIMIT = 3\n{_USES}"
 
 
 def test_ignores_generated_files(tmp_path: Path) -> None:

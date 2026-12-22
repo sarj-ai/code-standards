@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_PRIVATE_NAME: Final = re.compile(r"_[^_]")
 _PATH: Final = "app/speech.py"
 _BAD: Final = """\
 from collections.abc import Sequence
@@ -89,10 +90,10 @@ class NoImportRetentionConstant(Rule):
                 "occurs nowhere else in the file, strings and comments included. The constant's name is not considered."
             ),
             (
-                "At least one of the imports must be read elsewhere in the module. A constant that is the only use "
+                "At least one of the imports must be read in the module outside such constants. A constant that is the only use "
                 "of all its imports may keep pytest fixtures or registration imports alive and is not reported."
             ),
-            "Public names, elements with calls, literals or local definitions, and generated files are excluded.",
+            "Public names, `_` (see no-unused-value-marker), assignments inside a block, elements with calls, literals or local definitions, and generated files are excluded.",
             "Imports of the private constant from another module are not seen.",
             (
                 "Safe autofix deletes the statement and leaves the imports alone. It is withheld when an import has "
@@ -127,9 +128,13 @@ class NoImportRetentionConstant(Rule):
         if "import" not in context.symbol_source or context.tree is None or context.generated:
             return []
         findings: list[Diagnostic] = []
-        for candidate in _candidates(context, context.tree):
+        candidates = tuple(_candidates(context, context.tree))
+        if not candidates:
+            return []
+        read = _read_imports(candidates, context)
+        for candidate in candidates:
             statement = candidate.statement
-            unread = _unread_imports(candidate, context)
+            unread = candidate.imports - read
             if unread == candidate.imports:
                 continue
             findings.append(
@@ -171,8 +176,7 @@ def _candidates(context: PythonFileContext, tree: ast.Module) -> Iterator[_Candi
             case _:
                 continue
         if (
-            name.startswith("_")
-            and not name.startswith("__")
+            _PRIVATE_NAME.match(name)
             and isinstance(value, ast.Tuple | ast.List | ast.Set)
             and (imports := _import_roots(value.elts, context.module_imports.bindings))
             and len(re.findall(rf"\b{name}\b", context.symbol_source)) == 1
@@ -200,13 +204,13 @@ def _import_roots(elements: Sequence[ast.expr], imported: Collection[str]) -> fr
     return frozenset(roots)
 
 
-def _unread_imports(candidate: _Candidate, context: PythonFileContext) -> frozenset[str]:
-    own_nodes = set(ast.walk(candidate.statement))
-    return candidate.imports - {
+def _read_imports(candidates: Sequence[_Candidate], context: PythonFileContext) -> frozenset[str]:
+    retained = {node for candidate in candidates for node in ast.walk(candidate.statement)}
+    return frozenset(
         node.id
         for node in context.nodes(ast.Name)
-        if node.id in context.imports.bindings and isinstance(node.ctx, ast.Load) and node not in own_nodes
-    }
+        if node.id in context.imports.bindings and isinstance(node.ctx, ast.Load) and node not in retained
+    )
 
 
 def _build_fix(statement: _Assignment, context: PythonFileContext) -> tuple[Fix, ...]:
