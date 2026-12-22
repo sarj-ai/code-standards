@@ -181,7 +181,6 @@ describe("managed CSS guidance", () => {
     ["color-function-notation", ".a { color: rgb(0, 0, 0); }"],
     ["alpha-value-notation", ".a { color: rgb(0 0 0 / 0.5); }"],
     ["hue-degree-notation", ".a { color: hsl(180 50% 50%); }"],
-    ["media-feature-range-notation", "@media (min-width: 48rem) { .a { color: red; } }"],
     ["no-duplicate-selectors", ".a { color: red; } .a { background: blue; }"],
     ["length-zero-no-unit", ".a { margin-block-start: 0px; }"],
     ["property-disallowed-list", ".a { margin-left: 1rem; }"],
@@ -204,6 +203,30 @@ describe("managed CSS guidance", () => {
     ["@sarj/require-reduced-motion-guard", ".loader { animation-iteration-count: 1, infinite; }"],
   ])("uses rule %s for %s", async (id, css) => {
     expect(await warnings(css)).toContain(id);
+  });
+
+  it("blocks prefixed media ranges and fixes them to inclusive comparisons", async () => {
+    const code = `@media (min-width: 48rem) and (max-width: 64rem) { .a { display: block; } }
+@media (max-width: 25rem), (max-height: 30rem) { .a { display: block; } }
+@media (width <= 48rem) and (prefers-reduced-motion: reduce) { .a { display: block; } }`;
+    const options = { code, configFile: CONFIG, configBasedir: PACKAGE };
+    const report = await stylelint.lint(options);
+    const expected = { rule: "media-feature-range-notation", severity: "error" };
+    expect(report.errored).toBe(true);
+    expect(report.results.flatMap((result) => result.warnings)).toMatchObject([
+      { ...expected, line: 1 },
+      { ...expected, line: 1 },
+      { ...expected, line: 2 },
+      { ...expected, line: 2 },
+    ]);
+
+    const fixed = await stylelint.lint({ ...options, fix: true });
+    expect(fixed).toMatchObject({
+      errored: false,
+      code: `@media (width >= 48rem) and (width <= 64rem) { .a { display: block; } }
+@media (width <= 25rem), (height <= 30rem) { .a { display: block; } }
+@media (width <= 48rem) and (prefers-reduced-motion: reduce) { .a { display: block; } }`,
+    });
   });
 
   it("blocks ID selectors and accepts class and data-attribute selectors", async () => {

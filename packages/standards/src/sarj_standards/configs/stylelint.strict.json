@@ -132,7 +132,7 @@
     "media-feature-range-notation": [
       "context",
       {
-        "severity": "warning"
+        "severity": "error"
       }
     ],
     "media-query-no-invalid": [

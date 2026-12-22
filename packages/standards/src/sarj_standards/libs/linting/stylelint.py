@@ -36,7 +36,7 @@ RULES = MappingProxyType(
         "keyframe-block-no-duplicate-selectors": "Avoid duplicate selectors within one keyframe definition.",
         "keyframe-declaration-no-important": "Avoid ignored important declarations in keyframes.",
         "length-zero-no-unit": "Omit length units on zero values.",
-        "media-feature-range-notation": "Use modern range context notation in media queries.",
+        "media-feature-range-notation": "Use range comparisons in media queries, such as (width >= 48rem) instead of (min-width: 48rem).",
         "media-query-no-invalid": "Use syntactically valid media queries.",
         "named-grid-areas-no-invalid": "Use rectangular and complete named grid areas.",
         "no-duplicate-selectors": "Avoid repeating the same selector across rules in a stylesheet.",
