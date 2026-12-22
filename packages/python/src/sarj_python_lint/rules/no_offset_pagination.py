@@ -15,7 +15,13 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk
-from sarj_python_lint.rules._sql import is_store_module, sql_string_value, strip_sql_noise
+from sarj_python_lint.rules._sql import (
+    SQL_LITERALS,
+    is_store_module,
+    literal_node_ids,
+    sql_string_value,
+    strip_sql_noise,
+)
 
 
 if TYPE_CHECKING:
@@ -163,13 +169,13 @@ class NoOffsetPagination(Rule):
         diags: list[Diagnostic] = []
         consumed: set[int] = set()
         docstrings = context.docstring_node_ids
-        for node in context.nodes(ast.Constant, ast.BinOp, ast.JoinedStr):
+        for node in context.nodes(*SQL_LITERALS):
             if id(node) in consumed or id(node) in docstrings:
                 continue
             text = _sql_value(node)
             if text is None:
                 continue
-            consumed.update(id(sub) for sub in walk(node))
+            consumed |= literal_node_ids(node)
 
             sql = _mask_dialect_noise(strip_sql_noise(text))
             if _QUERY_SHAPE.search(sql) is None or (

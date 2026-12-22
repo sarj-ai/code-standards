@@ -19,7 +19,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import statement_blocks
 from sarj_python_lint.rules._ast_names import dotted_parts, root_name
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
-from sarj_python_lint.rules._sql import strip_sql_noise
+from sarj_python_lint.rules._sql import sql_string_value, strip_sql_noise
 from sarj_python_lint.rules._store_sql import query_owner
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_cursor_calls
 
@@ -169,13 +169,12 @@ def _drains_query(body: list[ast.stmt], name: str) -> bool:
             execute = _execute(query_statement, name)
         case _:
             return False
-    if execute is None or not execute.args:
-        return False
-    query = execute.args[0]
     if (
-        not isinstance(query, ast.Constant)
-        or not isinstance(query.value, str)
-        or ";" in strip_sql_noise(query.value, mask_hash_comments=False).strip().removesuffix(";")
+        execute is None
+        or not execute.args
+        or not isinstance(execute.args[0], ast.Constant | ast.TemplateStr)
+        or (query := sql_string_value(execute.args[0], interpolation_placeholder=None)) is None
+        or ";" in strip_sql_noise(query, mask_hash_comments=False).strip().removesuffix(";")
     ):
         return False
     match fetch_statement:

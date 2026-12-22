@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, scope_bound_names
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
-from sarj_python_lint.rules._sql import is_store_module
+from sarj_python_lint.rules._sql import is_store_module, template_parameters
 from sarj_python_lint.rules._store_sql import StoreQuery, relation_key, sql_child, store_queries
 from sarj_python_lint.rules._store_writes import (
     StoreOwners,
@@ -356,8 +356,10 @@ def _bound_values(call: ast.Call) -> ast.expr | None:
     match call.args:
         case [_, parameters] if not any(keyword.arg == "params" for keyword in call.keywords):
             return parameters
-        case [_]:
-            return next((keyword.value for keyword in call.keywords if keyword.arg == "params"), None)
+        case [query]:
+            return next(
+                (keyword.value for keyword in call.keywords if keyword.arg == "params"), template_parameters(query)
+            )
         case _:
             return None
 

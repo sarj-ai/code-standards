@@ -16,6 +16,7 @@ from sarj_python_lint.rules._sql import (
     POSTGRES_IDENTIFIER_CONTINUATION,
     POSTGRES_UNQUOTED_IDENTIFIER,
     SQL_WHITESPACE,
+    sql_string_value,
     strip_sql_noise,
 )
 
@@ -102,11 +103,12 @@ class NoRandomUuidInSql(Rule):
                 code=self.code,
                 message=_MESSAGE,
             )
-            for node in context.nodes(ast.Constant)
+            for node in context.nodes(ast.Constant, ast.TemplateStr)
             if id(node) not in docstrings
-            and isinstance(node.value, str)
+            and not isinstance(context.parents.get(node), ast.TemplateStr)
+            and (value := sql_string_value(node)) is not None
             and _is_offending_sql(
-                node.value,
+                value,
                 sql_shaped=(
                     isinstance(call := context.parents.get(node), ast.Call)
                     and bool(call.args)
