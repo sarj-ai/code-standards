@@ -103,8 +103,10 @@ class NoBaseHttpMiddleware(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if "middleware" not in context.symbol_source or context.generated or is_test_path(context.path):
+            return []
         tree = context.tree
-        if tree is None or context.generated or is_test_path(context.path):
+        if tree is None:
             return []
         return [
             Diagnostic(

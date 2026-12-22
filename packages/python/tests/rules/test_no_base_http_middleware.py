@@ -38,6 +38,7 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
         "from starlette.middleware import Middleware\nfrom starlette.middleware.base import BaseHTTPMiddleware\nSTACK = [Middleware(cls=BaseHTTPMiddleware, dispatch=dispatch)]\n",
         'def register(app, fn):\n    app.middleware("http")(fn)\n',
         'def register(app, fn):\n    app.middleware(middleware_type="http")(fn)\n',
+        '@app.\uff4diddleware("http")\nasync def tag(request, call_next):\n    return await call_next(request)\n',
     ],
     ids=[
         "aliased",
@@ -52,6 +53,7 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
         "middleware-wrapper-keyword",
         "imperative-http-middleware-call",
         "imperative-keyword-http-middleware-call",
+        "nfkc-normalized-attribute",
     ],
 )
 def test_reports_base_http_middleware_shapes(source: str) -> None:
