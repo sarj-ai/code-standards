@@ -277,7 +277,7 @@ function typeofCheck(expression: Node): TypeofCheck | undefined {
     const kind = RUNTIME_KINDS.find((candidate) => candidate === expectedKind);
     if (operand.type !== "UnaryExpression" || operand.operator !== "typeof" ||
       operand.argument.type !== "Identifier" || kind === undefined) continue;
-    return { parameter: operand.argument as Identifier, kind };
+    return { parameter: operand.argument, kind };
   }
   return undefined;
 }
