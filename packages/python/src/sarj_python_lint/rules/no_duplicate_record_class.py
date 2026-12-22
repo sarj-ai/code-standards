@@ -108,7 +108,8 @@ class NoDuplicateRecordClass(ProjectRule):
                 "A name with one unconditional top-level definition in an analyzed module is followed to that "
                 "definition, so an imported alias matches a local copy of it and same-named types with different "
                 "definitions do not match. A named constant matches its value written inline, but not a constant with "
-                "another name, and one object imported through two different modules does not match. Quoted annotations and other module-level names are compared as written."
+                "another name. An object imported from two different modules outside the project usually does not "
+                "match. Quoted annotations and other module-level names are compared as written."
             ),
             (
                 "A Pydantic model whose module imports from the module that holds the other copy is left to "
