@@ -114,6 +114,227 @@ ruleTester().run("require-typed-mock-fn suggestions", rule, {
   ],
 });
 
+const SERVICE = 'Awaited<ReturnType<typeof import("./services").Services.forRequest>>';
+const UNRESOLVED = { messageId: "mockSignature", suggestions: [] };
+
+ruleTester().run("require-typed-mock-fn nested members", rule, {
+  valid: [],
+  invalid: [
+    {
+      name: "hoisted object wired into a factory",
+      filename: FILE,
+      code: VITEST + "const { settings } = vi.hoisted(() => ({ settings: { list: vi.fn() } })); vi.mock('./services', () => ({ Services: { forRequest: async () => ({ settings }) } }));",
+      errors: SUGGESTION(`const { settings } = vi.hoisted(() => ({ settings: { list: vi.fn<${SERVICE}["settings"]["list"]>() } })); vi.mock('./services', () => ({ Services: { forRequest: async () => ({ settings }) } }));`),
+    },
+    {
+      name: "hoisted object returned as the whole module",
+      filename: FILE,
+      code: VITEST + "const hooks = vi.hoisted(() => ({ analytics: { track: vi.fn() } })); vi.mock('./analytics', () => hooks.analytics);",
+      errors: SUGGESTION("const hooks = vi.hoisted(() => ({ analytics: { track: vi.fn<typeof import(\"./analytics\").track>() } })); vi.mock('./analytics', () => hooks.analytics);"),
+    },
+    {
+      name: "member assigned onto a callable mock",
+      filename: FILE,
+      code: VITEST + "const { toast } = vi.hoisted(() => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) })); vi.mock('sonner', () => ({ toast }));",
+      errors: SUGGESTION("const { toast } = vi.hoisted(() => ({ toast: Object.assign(vi.fn(), { error: vi.fn<typeof import(\"sonner\").toast.error>() }) })); vi.mock('sonner', () => ({ toast }));"),
+    },
+    {
+      name: "shadowed Object does not assign members",
+      filename: FILE,
+      code: VITEST + "import { Object } from './object'; const { toast } = vi.hoisted(() => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) })); vi.mock('sonner', () => ({ toast }));",
+      errors: [UNRESOLVED],
+    },
+    {
+      name: "member of a configured result",
+      filename: FILE,
+      code: VITEST + "const { forRequest, me } = vi.hoisted(() => ({ forRequest: vi.fn<Request>(), me: vi.fn() })); vi.mock('./services', () => ({ Services: { forRequest } })); beforeEach(() => { forRequest.mockResolvedValue({ user: { me } }); });",
+      errors: SUGGESTION(`const { forRequest, me } = vi.hoisted(() => ({ forRequest: vi.fn<Request>(), me: vi.fn<${SERVICE}["user"]["me"]>() })); vi.mock('./services', () => ({ Services: { forRequest } })); beforeEach(() => { forRequest.mockResolvedValue({ user: { me } }); });`),
+    },
+    {
+      name: "mock inside a configured result",
+      filename: FILE,
+      code: VITEST + "const mocks = vi.hoisted(() => ({ useRouter: vi.fn<Router>() })); vi.mock('next/navigation', () => ({ useRouter: mocks.useRouter })); it('x', () => { mocks.useRouter.mockReturnValueOnce({ push: vi.fn().mockReturnValue(1) }); });",
+      errors: SUGGESTION("const mocks = vi.hoisted(() => ({ useRouter: vi.fn<Router>() })); vi.mock('next/navigation', () => ({ useRouter: mocks.useRouter })); it('x', () => { mocks.useRouter.mockReturnValueOnce({ push: vi.fn<ReturnType<typeof import(\"next/navigation\").useRouter>[\"push\"]>().mockReturnValue(1) }); });"),
+    },
+    {
+      name: "result of a configured implementation through a local alias",
+      filename: FILE,
+      code: VITEST + "const mocks = vi.hoisted(() => ({ start: vi.fn<Start>() })); const { start } = mocks; vi.mock('./jobs', () => ({ start: mocks.start })); it('x', () => { const run = vi.fn(); start.mockImplementation(async () => ({ run })); });",
+      errors: SUGGESTION("const mocks = vi.hoisted(() => ({ start: vi.fn<Start>() })); const { start } = mocks; vi.mock('./jobs', () => ({ start: mocks.start })); it('x', () => { const run = vi.fn<Awaited<ReturnType<typeof import(\"./jobs\").start>>[\"run\"]>(); start.mockImplementation(async () => ({ run })); });"),
+    },
+    {
+      name: "rejected value is not a collaborator result",
+      filename: FILE,
+      code: VITEST + "const start = vi.fn<Start>(); const run = vi.fn(); vi.mock('./jobs', () => ({ start })); start.mockRejectedValue({ run });",
+      errors: [UNRESOLVED],
+    },
+    {
+      name: "shadowed configured mock has no module contract",
+      filename: FILE,
+      code: VITEST + "const start = vi.fn<Start>(); vi.mock('./jobs', () => ({ start })); function check(start: Local) { const run = vi.fn(); start.mockReturnValue({ run }); }",
+      errors: [UNRESOLVED],
+    },
+    {
+      name: "reassigned configured mock has no single contract",
+      filename: FILE,
+      code: VITEST + "let start = vi.fn<Start>(); vi.mock('./jobs', () => ({ start })); start = other; const run = vi.fn(); start.mockReturnValue({ run });",
+      errors: [UNRESOLVED],
+    },
+    {
+      name: "one mock used by two configured results",
+      filename: FILE,
+      code: VITEST + "const start = vi.fn<Start>(); const stop = vi.fn<Stop>(); const run = vi.fn(); vi.mock('./jobs', () => ({ start, stop })); start.mockReturnValue({ run }); stop.mockReturnValue({ run });",
+      errors: [UNRESOLVED],
+    },
+    ...["const a = b; const b = a;", "const a = a;", "const a = a.b;", "const { a } = a;"].map((cycle) => ({
+      name: `cyclic alias ${cycle}`,
+      filename: FILE,
+      code: `${VITEST}${cycle} const run = vi.fn(); vi.mock('./jobs', () => ({ a })); a.mockReturnValue({ run });`,
+      errors: SUGGESTION(`${cycle} const run = vi.fn<ReturnType<typeof import("./jobs").a>["run"]>(); vi.mock('./jobs', () => ({ a })); a.mockReturnValue({ run });`),
+    })),
+    {
+      name: "fluent mock keeps its module member",
+      filename: FILE,
+      code: VITEST + "const db = vi.hoisted(() => ({ select: vi.fn() })); vi.mock('./db', () => ({ select: db.select })); db.select.mockReturnValue(db);",
+      errors: SUGGESTION("const db = vi.hoisted(() => ({ select: vi.fn<typeof import(\"./db\").select>() })); vi.mock('./db', () => ({ select: db.select })); db.select.mockReturnValue(db);"),
+    },
+    ...["a.mockReturnValue({ b }); b.mockReturnValue({ c }); z.mockReturnValue({ b });", "a.mockReturnValue({ b }); z.mockReturnValue({ b }); b.mockReturnValue({ c });"].map((order) => ({
+      name: `result of an ambiguous mock: ${order}`,
+      filename: FILE,
+      code: `${VITEST}const a = vi.fn<A>(); const z = vi.fn<Z>(); const b = vi.fn<B>(); const c = vi.fn(); vi.mock('./x', () => ({ a, z })); ${order}`,
+      errors: [UNRESOLVED],
+    })),
+    ...["vi.mocked(stop).mockReturnValue({ run });", "stop.mockImplementation(() => { return { run }; });", "stop.mockReturnValue([run]);",
+      "local.mockReturnValue({ run });", "stop.mockReturnValue(run);", "const other = () => run;", "stop.mockReturnValue({ ...mocks });",
+      "stop.mockReturnValue(flag ? run : null);", "stop.mockReturnValue(flag && run);", "stop.mockReturnValue(Promise.resolve(run));", "stop.mockImplementation(async () => await run);",
+      "stop.mockReturnValue(run.mockReturnValue(2));", "stop.mockReturnValue(Object.assign(run, { x: 1 }));", "stop.client = run;", "class Client { run = run }",
+      "const q = flag ? run : other; stop.mockReturnValue(q);", "let q; q = run;", "const q = run.mockReturnValue(1); stop.mockReturnValue(q);", "const { ...rest } = mocks;", "stop.mockReturnValue(mocks[key]);", "stop(run);", "stop.mockReturnValue(run.bind(null));", "export { run };", "var q = run; var q = run; stop(q);", "stop(run.mock);", "export const alias = run;", "export const alias = vi.mocked(run);", "export const { run: shared } = mocks;", "const [x] = mocks.run; stop(x);", "stop(run.withImplementation(f, g));"].map((use) => ({
+      name: `another result makes the mock ambiguous: ${use}`,
+      filename: FILE,
+      code: `${VITEST}import { stop } from './b'; const local = vi.fn<Local>(); const mocks = vi.hoisted(() => ({ start: vi.fn<Start>(), run: vi.fn() })); const { run, start } = mocks; vi.mock('./a', () => ({ start })); start.mockReturnValue({ run }); ${use}`,
+      errors: [UNRESOLVED],
+    })),
+    ...["run.mockReset();", "run.mockReset().mockReturnValue(1);", "expect(run).toHaveBeenCalled();", "expect(run.mock.calls).toEqual([]);", "run('x');", "const typed = vi.mocked(run); expect(typed).toHaveBeenCalled();"].map((use) => ({
+      name: `an observed or reconfigured mock keeps its contract: ${use}`,
+      filename: FILE,
+      code: `${VITEST}const start = vi.fn<Start>(); const run = vi.fn(); vi.mock('./a', () => ({ start })); start.mockReturnValue({ run }); ${use}`,
+      errors: SUGGESTION(`const start = vi.fn<Start>(); const run = vi.fn<ReturnType<typeof import("./a").start>["run"]>(); vi.mock('./a', () => ({ start })); start.mockReturnValue({ run }); ${use}`),
+    })),
+    {
+      name: "nested destructuring hides later uses",
+      filename: FILE,
+      code: VITEST + "const { settings, settings: { list } } = vi.hoisted(() => ({ settings: { list: vi.fn() } })); vi.mock('./a', () => ({ settings })); register(list);",
+      errors: [UNRESOLVED],
+    },
+    ...["b.mockReturnValue(a.mockReturnValue({ go: vi.fn().mockReturnValue(1) })); c.mockReturnValue({ b });", "c.mockReturnValue({ b }); b.mockReturnValue(a.mockReturnValue({ go: vi.fn().mockReturnValue(1) }));"].map((calls) => ({
+      name: `a mock nested in two results is ambiguous: ${calls}`,
+      filename: FILE,
+      code: `${VITEST}const a = vi.fn<A>(); const b = vi.fn<B>(); const c = vi.fn<C>(); vi.mock('./x', () => ({ a, c })); ${calls}`,
+      errors: [UNRESOLVED],
+    })),
+    {
+      name: "a hoisted key named mock is not Vitest state",
+      filename: FILE,
+      code: VITEST + "const h = vi.hoisted(() => ({ mock: { run: vi.fn() } })); vi.mock('./a', () => ({ client: h })); stop(h.mock.run);",
+      errors: [UNRESOLVED],
+    },
+    {
+      name: "Object.assign onto a shared base",
+      filename: FILE,
+      code: VITEST + "const base = {}; const h = vi.hoisted(() => ({ toast: Object.assign(base, { error: vi.fn() }) })); vi.mock('./a', () => ({ toast: h.toast })); stop(base);",
+      errors: [UNRESOLVED],
+    },
+    {
+      name: "hoisted factory with a declaration after its return",
+      filename: FILE,
+      code: VITEST + "const { load } = vi.hoisted(() => { return { load: vi.fn() }; function unused() {} }); vi.mock('./a', () => ({ load }));",
+      errors: SUGGESTION("const { load } = vi.hoisted(() => { return { load: vi.fn<typeof import(\"./a\").load>() }; function unused() {} }); vi.mock('./a', () => ({ load }));"),
+    },
+    {
+      name: "exported mock may reach another collaborator",
+      filename: FILE,
+      code: VITEST + "const start = vi.fn<Start>(); export const run = vi.fn(); vi.mock('./a', () => ({ start })); start.mockReturnValue({ run });",
+      errors: [UNRESOLVED],
+    },
+    ...["type load = string;", "namespace load {}"].map((declaration) => ({
+      name: `a type sharing the mock's name: ${declaration}`,
+      filename: FILE,
+      code: `${VITEST}${declaration} const load = vi.fn(); vi.mock('./a', () => ({ load }));`,
+      errors: SUGGESTION(`${declaration} const load = vi.fn<typeof import("./a").load>(); vi.mock('./a', () => ({ load }));`),
+    })),
+    {
+      name: "one await for an async factory member",
+      filename: FILE,
+      code: VITEST + "const load = vi.fn(); vi.mock('./a', () => ({ start: async () => Promise.resolve({ load }) }));",
+      errors: SUGGESTION("const load = vi.fn<Awaited<ReturnType<typeof import(\"./a\").start>>[\"load\"]>(); vi.mock('./a', () => ({ start: async () => Promise.resolve({ load }) }));"),
+    },
+    ...[
+      ["let load = vi.fn();", "vi.mock('./a', () => ({ load })); beforeEach(() => { load = vi.fn<Load>(); });"],
+      ["const m = { load: other }; const load = vi.fn();", "vi.mock('./a', () => ({ load, make: () => load })); m.load = load;"],
+    ].map(([declared, rest]) => ({
+      name: `a directly wired mock keeps its member: ${rest}`,
+      filename: FILE,
+      code: `${VITEST}${declared} ${rest}`,
+      errors: SUGGESTION(`${declared.replace("vi.fn()", 'vi.fn<typeof import("./a").load>()')} ${rest}`),
+    })),
+    {
+      name: "a directly wired member keeps its contract when its object is exported too",
+      filename: FILE,
+      code: VITEST + "const m = vi.hoisted(() => ({ load: vi.fn() })); vi.mock('./a', () => ({ load: m.load, default: m })); m.load = other;",
+      errors: SUGGESTION("const m = vi.hoisted(() => ({ load: vi.fn<typeof import(\"./a\").load>() })); vi.mock('./a', () => ({ load: m.load, default: m })); m.load = other;"),
+    },
+    {
+      name: "vi.mocked is transparent",
+      filename: FILE,
+      code: VITEST + "const start = vi.fn<Start>(); const run = vi.fn(); vi.mock('./jobs', () => ({ start })); vi.mocked(start).mockReturnValue({ run }); expect(run).toHaveBeenCalled();",
+      errors: SUGGESTION("const start = vi.fn<Start>(); const run = vi.fn<ReturnType<typeof import(\"./jobs\").start>[\"run\"]>(); vi.mock('./jobs', () => ({ start })); vi.mocked(start).mockReturnValue({ run }); expect(run).toHaveBeenCalled();"),
+    },
+    {
+      name: "a write through vi.mocked replaces the member",
+      filename: FILE,
+      code: VITEST + "const jobs = { start: vi.fn<Start>() }; const run = vi.fn(); vi.mock('./jobs', () => ({ start: jobs.start })); const typed = vi.mocked(jobs); typed.start = other; jobs.start.mockReturnValue({ run });",
+      errors: [UNRESOLVED],
+    },
+    ...["a.mockReturnValue({ b });", "z.mockReturnValue({ b });", "b.mockReturnValue({ c });", "y.mockReturnValue({ c });"].map((_, start, calls) => ({
+      name: `an ambiguous source makes its result ambiguous from call ${start}`,
+      filename: FILE,
+      code: `${VITEST}const a = vi.fn<A>(); const b = vi.fn<B>(); const y = vi.fn<Y>(); const z = vi.fn<Z>(); const c = vi.fn(); vi.mock('./x', () => ({ a, y, z })); ${[...calls.slice(start), ...calls.slice(0, start)].join(" ")}`,
+      errors: [UNRESOLVED],
+    })),
+    ...["jobs.start = other;", "jobs['start'] = other;", "jobs[key] = other;", "Object.assign(jobs, { start: other });", "Object.assign(jobs, other);",
+      "({ a: jobs.start } = other);", "[jobs.start = 1] = other;", "(jobs.start as any) = other;", "for (jobs.start of others) {}"].map((write) => ({
+      name: `replaced object member has no single contract: ${write}`,
+      filename: FILE,
+      code: `${VITEST}const jobs = { start: vi.fn<Start>() }; const run = vi.fn(); vi.mock('./jobs', () => ({ start: jobs.start })); ${write} jobs.start.mockReturnValue({ run });`,
+      errors: [UNRESOLVED],
+    })),
+    {
+      name: "a write to a sibling member keeps the contract",
+      filename: FILE,
+      code: VITEST + "const jobs = vi.hoisted(() => ({ busy: false, start: vi.fn() })); vi.mock('./jobs', () => ({ start: jobs.start })); jobs.busy = true;",
+      errors: SUGGESTION("const jobs = vi.hoisted(() => ({ busy: false, start: vi.fn<typeof import(\"./jobs\").start>() })); vi.mock('./jobs', () => ({ start: jobs.start })); jobs.busy = true;"),
+    },
+    {
+      name: "Object.assign of a sibling member keeps the contract",
+      filename: FILE,
+      code: VITEST + "const jobs = vi.hoisted(() => ({ busy: false, start: vi.fn() })); vi.mock('./jobs', () => ({ start: jobs.start })); Object.assign(jobs, { busy: true });",
+      errors: SUGGESTION("const jobs = vi.hoisted(() => ({ busy: false, start: vi.fn<typeof import(\"./jobs\").start>() })); vi.mock('./jobs', () => ({ start: jobs.start })); Object.assign(jobs, { busy: true });"),
+    },
+    {
+      name: "Object.assign may overwrite a member of its target object",
+      filename: FILE,
+      code: VITEST + "const run = vi.fn(); vi.mock('./jobs', () => Object.assign({ go: run }, { go }));",
+      errors: [UNRESOLVED],
+    },
+    {
+      name: "quoted hoisted key",
+      filename: FILE,
+      code: VITEST + "const { 'x-y': load } = vi.hoisted(() => ({ 'x-y': vi.fn() })); vi.mock('./http', () => ({ load }));",
+      errors: SUGGESTION("const { 'x-y': load } = vi.hoisted(() => ({ 'x-y': vi.fn<typeof import(\"./http\").load>() })); vi.mock('./http', () => ({ load }));"),
+    },
+  ],
+});
+
 const CONTEXT = (output: string) => [{ messageId: "mockSignature", suggestions: [{ messageId: "typeFromContext", output: VITEST + output }] }];
 const NO_SUGGESTION = [{ messageId: "mockSignature", suggestions: [] }];
 

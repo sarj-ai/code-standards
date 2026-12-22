@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "6e984dce0ad4e4399a2bf3fb1bbfce2db84f198a32b1d1d4bd4efb21a608585c",
-  "cliSha256": "506d84af9c1575dcdba36527a49a8ffab45a3038f9c10749193106125afd162f",
+  "catalogSha256": "051e2f4401550a64a760766d54d9d1940b1e48a900c344dfaaa5a3d6917e325d",
+  "cliSha256": "4a11012b0ec1adfbf698e2b447c225c363c580be742d1fa0bce9241a4c9d1e1b",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -29089,6 +29089,21 @@
           "expectedCount": 0,
           "files": [
             {
+              "path": "app/connectors.py",
+              "source": "from collections.abc import Awaitable, Callable, Sequence\nfrom typing import NewType\n\nConnectorId = NewType(\"ConnectorId\", str)\n\ntype ConnectorLookup = Callable[[Sequence[ConnectorId]], Awaitable[Sequence[Connector]]]\n\n\nasync def input_rules(\n    connectors: ConnectorLookup, connector_ids: Sequence[ConnectorId]\n):\n    return await connectors(connector_ids)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/connectors.py",
+          "id": "bulk-callback-read",
+          "outcome": "accept",
+          "scenarioId": "callback-read",
+          "title": "Inject a lookup that takes every connector"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
               "path": "app/profiles.py",
               "source": "class AgentProfileStore:\n    async def get(self, profile_id: str) -> AgentProfile | None: ...\n    async def get_many(self, profile_ids: list[str]) -> list[AgentProfile | None]: ...\n\n\nasync def load(store: AgentProfileStore, profile_ids: list[str]):\n    return await store.get_many(profile_ids)\n"
             }
@@ -29129,6 +29144,21 @@
           "outcome": "reject",
           "scenarioId": "profile-read",
           "title": "Gather a singleton read for every profile"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/connectors.py",
+              "source": "from collections.abc import Awaitable, Callable, Sequence\nfrom typing import NewType\n\nConnectorId = NewType(\"ConnectorId\", str)\n\ntype ConnectorLookup = Callable[[ConnectorId], Awaitable[Connector]]\n\n\nasync def input_rules(\n    connectors: ConnectorLookup, connector_ids: Sequence[ConnectorId]\n):\n    found = []\n    for connector_id in connector_ids:\n        try:\n            found.append(await connectors(connector_id))\n        except NotFoundError:\n            continue\n    return found\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/connectors.py",
+          "id": "per-item-callback-read",
+          "outcome": "reject",
+          "scenarioId": "callback-read",
+          "title": "Await an injected lookup once per connector"
         },
         {
           "expectedCount": 1,

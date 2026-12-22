@@ -352,3 +352,204 @@ def test_singular_list_read_stays_silent_when_plural_bulk_peer_exists() -> None:
         "    return pending\n"
     )
     assert NoSingletonStoreCallInLoop().check(Path("app/service.py"), source) == []
+
+
+_LISTING_CONTRACT = _CONTRACT + (
+    "    @abc.abstractmethod\n"
+    "    async def list_logins(self, user_id: str) -> list[LoginEntry]: ...\n"
+    "    @abc.abstractmethod\n"
+    "    async def list_page(self, user_id: str, limit: int) -> list[LoginEntry]: ...\n"
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "[Profile(user=item, logins=await store.list_logins(item.id)) for item in items]",
+        "{item.id: Profile(await store.get_by_email(item.email)) for item in items}",
+        "[(await store.get_by_email(item)) or fallback for item in items]",
+        "{**await store.get_by_email(item) for item in items}",
+    ],
+    ids=["constructor-list", "dictionary-value", "boolean-fallback", "unpacked-dictionary"],
+)
+def test_reads_nested_in_a_comprehension_element_are_reported(body: str) -> None:
+    assert len(_check(body, _LISTING_CONTRACT)) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "[Outcome(await store.claim(item)) for item in items]",
+        "[[await store.get_by_email(email) for email in FIXED] for item in items]",
+        "[(lambda: item, await store.get_by_email(fixed)) for item in items]",
+        "[await store.list_page(item.id, 10) for item in items]",
+        "[await store.list_by_group(item) for item in items]",
+    ],
+    ids=["nested-write-result", "inner-bounded-comprehension", "no-item-input", "paged-list", "list-by-attribute"],
+)
+def test_nested_awaits_without_a_batchable_read_are_skipped(body: str) -> None:
+    assert _check(body, _LISTING_CONTRACT) == []
+
+
+_SKIP_MISSING = """
+for item in items:
+    try:
+        {call}
+    except {error}:
+        {handler}
+"""
+
+
+@pytest.mark.parametrize("error", ["UserNotFoundError", "errors.NotFoundError", "(KeyError, NotFoundError)"])
+def test_a_try_that_only_skips_missing_rows_does_not_isolate_the_read(error: str) -> None:
+    body = _SKIP_MISSING.format(call="found.append(await store.get_by_email(item))", error=error, handler="continue")
+
+    assert len(_check(body)) == 1
+
+
+@pytest.mark.parametrize(
+    ("call", "error", "handler"),
+    [
+        ("await store.record_login(item)", "NotFoundError", "continue"),
+        ("found.append(await store.get_by_email(item))", "Exception", "continue"),
+        ("found.append(await store.get_by_email(item))", "NotFoundError", "log(item)"),
+    ],
+    ids=["write", "any-failure", "handled-failure"],
+)
+def test_other_per_item_handlers_still_isolate_the_call(call: str, error: str, handler: str) -> None:
+    assert _check(_SKIP_MISSING.format(call=call, error=error, handler=handler)) == []
+
+
+@pytest.mark.parametrize("error", ["FileNotFoundError", "ModuleNotFoundError"])
+def test_missing_files_and_modules_are_not_missing_rows(error: str) -> None:
+    body = _SKIP_MISSING.format(call="found.append(await store.get_by_email(item))", error=error, handler="continue")
+
+    assert _check(body) == []
+
+
+@pytest.mark.parametrize("peer", ["list_logins_for_users", "list_logins_by_user_ids"])
+def test_list_read_with_a_bulk_peer_for_many_owners_is_skipped(peer: str) -> None:
+    contract = (
+        _LISTING_CONTRACT + f"    async def {peer}(self, user_ids: list[str]) -> dict[str, list[LoginEntry]]: ...\n"
+    )
+
+    assert _check("[Profile(await store.list_logins(item.id)) for item in items]", contract) == []
+
+
+@pytest.mark.parametrize(
+    ("parameter", "result", "expected"),
+    [
+        ("place_call", "CallId", 0),
+        ("delete_user", "int", 0),
+        ("dispatch", "Receipt", 0),
+        ("publish", "MessageId", 0),
+        ("budget", "Budget", 0),
+        ("get_or_create_user", "User", 0),
+        ("read_and_delete", "User", 0),
+        ("load_into_warehouse", "Receipt", 0),
+        ("start_job", "DocumentLoader", 0),
+        ("get_user", "User", 1),
+        ("user_loader", "User", 1),
+        ("find_user", "User | None", 1),
+        ("find_user", "bool | None", 0),
+        ("find_user", "'None'", 0),
+    ],
+)
+def test_only_callbacks_named_as_reads_are_reported(parameter: str, result: str, expected: int) -> None:
+    source = (
+        "from collections.abc import Awaitable, Callable\n\n"
+        f"async def run({parameter}: Callable[[UserId], Awaitable[{result}]], items):\n"
+        f"    return [await {parameter}(item) for item in items]\n"
+    )
+
+    assert len(NoSingletonStoreCallInLoop().check(Path("app/service.py"), source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("alias", "expected"),
+    [("UserLookup", 1), ("UserLoader", 1), ("RecordingUploader", 0), ("FileDownloader", 0), ("ButterSpreader", 0)],
+)
+def test_callback_alias_role_is_a_whole_word(alias: str, expected: int) -> None:
+    source = (
+        "from collections.abc import Awaitable, Callable\n\n"
+        f"type {alias} = Callable[[UserId], Awaitable[User]]\n\n"
+        f"async def run(act: {alias} | None, items):\n"
+        "    return [await act(item) for item in items]\n"
+    )
+
+    assert len(NoSingletonStoreCallInLoop().check(Path("app/service.py"), source)) == expected
+
+
+def _callback_findings(annotation: str, body: str) -> list[Diagnostic]:
+    source = (
+        "from collections.abc import Awaitable, Callable, Coroutine\n"
+        f"type Lookup = {annotation}\n\n"
+        "async def run(lookup: Lookup | None, organization_id: OrganizationId, items):\n"
+        f"    {body}\n"
+    )
+    return NoSingletonStoreCallInLoop().check(Path("app/service.py"), source)
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        "Callable[[OrganizationId, UserId], Awaitable[User]]",
+        "Callable[[OrganizationId, 'UserId'], Coroutine[None, None, User]]",
+    ],
+    ids=["awaitable", "coroutine"],
+)
+def test_callback_that_looks_up_one_identifier_is_reported(annotation: str) -> None:
+    [finding] = _callback_findings(annotation, "return [await lookup(organization_id, item) for item in items]")
+
+    assert finding.code == "SARJ710"
+    assert "`lookup`" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("annotation", "body"),
+    [
+        (
+            "Callable[[OrganizationId, Sequence[UserId]], Awaitable[list[User]]]",
+            "return [await lookup(organization_id, item) for item in items]",
+        ),
+        (
+            "Callable[[OrganizationId, UserId], Awaitable[None]]",
+            "for item in items: x = await lookup(organization_id, item)",
+        ),
+        (
+            "Callable[[OrganizationId, UserId], Awaitable[bool]]",
+            "return [await lookup(organization_id, item) for item in items]",
+        ),
+        ("Callable[[OrganizationId, UserId], User]", "return [await lookup(organization_id, item) for item in items]"),
+        (
+            "Callable[[OrganizationId, bytes], Awaitable[User]]",
+            "return [await lookup(organization_id, item) for item in items]",
+        ),
+        ("Callable[..., Awaitable[User]]", "return [await lookup(organization_id, item) for item in items]"),
+        (
+            "Callable[[OrganizationId, UserId], Awaitable[User]]",
+            "return [await lookup(item, fixed_user) for item in FIXED]",
+        ),
+        (
+            "Callable[[OrganizationId, UserId], Awaitable[User]]",
+            "return [await lookup(organization_id, fixed) for item in items]",
+        ),
+        (
+            "Callable[[OrganizationId, UserId], Awaitable[User]]",
+            "for item in items: await lookup(organization_id, item)",
+        ),
+    ],
+    ids=[
+        "collection",
+        "no-result",
+        "predicate",
+        "synchronous-result",
+        "payload",
+        "unknown-parameters",
+        "bounded",
+        "no-item-input",
+        "discarded-result",
+    ],
+)
+def test_callbacks_that_are_not_single_row_lookups_are_skipped(annotation: str, body: str) -> None:
+    assert _callback_findings(annotation, body) == []
