@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "e902a4855f926601dae3a37a8877b3bce774bd75ac8955c9991978f1612089e6",
+  "catalogSha256": "ba653a1fc46dd377e5648cd5e1cfa69429b888bc8b2a4613c119baa756fc40d6",
   "cliSha256": "cf80a45d9c598c10f8c5405f1fd54125cfe28c9f7f7a687803f0bf00db5c189a",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -34022,6 +34022,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Immutable membership table defined once"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "service.py",
+              "source": "import re\n\n\n_DIGEST_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "service.py",
+          "id": "pattern-compiled-once",
+          "outcome": "accept",
+          "scenarioId": "regex",
+          "title": "Pattern compiled once at module scope"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "service.py",
+              "source": "import re\n\n\ndef are_digests(digests):\n    return all(re.fullmatch(r\"[0-9a-f]{64}\", digest) for digest in digests)\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "service.py",
+              "source": "import re\n\n\n_DIGEST_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+            }
+          ],
+          "focusPath": "service.py",
+          "id": "pattern-looked-up-in-loop",
+          "outcome": "reject",
+          "scenarioId": "regex",
+          "title": "Literal pattern looked up on every iteration"
         },
         {
           "expectedCount": 1,

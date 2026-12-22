@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Literal, override
 
 from sarj_python_lint.rule_base import (
+    AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
     Rule,
@@ -18,6 +19,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import children, nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._regex_constant_fix import RegexConstantFixer
 
 
 if TYPE_CHECKING:
@@ -101,6 +103,17 @@ _COMPREHENSION_NODES = (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictCom
 _FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 _INNER_SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+_LOOP_REGEX = (
+    "import re\n\n\n"
+    "def are_digests(digests):\n"
+    '    return all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in digests)\n'
+)
+_HOISTED_REGEX = (
+    "import re\n\n\n"
+    '_DIGEST_PATTERN = re.compile(r"[0-9a-f]{64}")\n\n\n'
+    "def are_digests(digests):\n"
+    "    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+)
 
 
 class PreferModuleLevelConstant(Rule):
@@ -121,12 +134,23 @@ class PreferModuleLevelConstant(Rule):
             "and concrete-type behavior used by callers."
         ),
         category=RuleCategory.PERFORMANCE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Test, test-support, and generated files are excluded.",
             "Collections require at least eight deeply immutable elements, or three when allocated inside a loop; only representation-insensitive reads are accepted.",
             "Final dictionaries retain mutable contents at runtime; unknown calls, mutation, and escaping references are excluded from hoisting candidates.",
             "Visible frame or dynamic-namespace observation retains WARNING because moving a local binding can change observed caller state.",
             "Regex findings require a proven stdlib `re.compile` binding and exclude `re.DEBUG`; regex cache lookup findings remain warnings because invocation frequency and initialization timing are unproved. Immutable literal collection tables enforce the explicit static-lifetime policy at error severity; preserve any intentional per-call ownership with an exact-code exception.",
+            (
+                "The fix covers `re` functions called with a literal pattern in a loop. It adds a private module constant "
+                "after the leading imports, or reuses a constant that already compiles the same pattern, and passes the "
+                "other arguments unchanged. The pattern then compiles at import time, and code that replaces `re` in the module no longer affects the call."
+            ),
+            (
+                "The fix refuses a call inside an f-string or t-string or with a comment on its lines or directly above its statement, a comment attached to the leading imports, a pattern that does not compile cleanly, "
+                "locale-dependent matching, flags that are not `re` members or not the last argument, `re` imported "
+                "outside the leading imports, a call that yields no unused constant name, and a new constant after 64 compiled patterns already follow the imports."
+            ),
         ),
         examples={
             "static-membership-built-per-call": RuleExample(
@@ -171,6 +195,25 @@ class PreferModuleLevelConstant(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "pattern-looked-up-in-loop": RuleExample(
+                scenario="regex",
+                title="Literal pattern looked up on every iteration",
+                outcome=ExampleOutcome.MATCH,
+                files={"service.py": _LOOP_REGEX},
+                focus_path="service.py",
+                expected_count=1,
+                fixed_files={"service.py": _HOISTED_REGEX},
+                public=True,
+            ),
+            "pattern-compiled-once": RuleExample(
+                scenario="regex",
+                title="Pattern compiled once at module scope",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"service.py": _HOISTED_REGEX},
+                focus_path="service.py",
+                expected_count=0,
+                public=True,
+            ),
         },
     )
     description: str = documentation.summary
@@ -188,6 +231,7 @@ class PreferModuleLevelConstant(Rule):
         re_attribute_mutated = _has_re_attribute_mutation(tree, node_index=context.node_index)
         if "*" in unsafe_bindings:
             return []
+        fixer = RegexConstantFixer(context)
         diags: list[Diagnostic] = []
         for func in _iter_functions(tree, node_index=context.node_index):
             scope = _scope_of(func)
@@ -222,6 +266,7 @@ class PreferModuleLevelConstant(Rule):
                     code=self.code,
                     message=f"`{inline.op_name}(...)` repeats a regex-cache lookup on every loop iteration — precompile the pattern at module scope.",
                     severity=Severity.WARNING,
+                    fixes=fixer.fixes(inline.call, func),
                 )
                 for inline in _inline_loop_regex_calls(
                     scope,
