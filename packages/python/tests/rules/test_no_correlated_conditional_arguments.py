@@ -184,6 +184,11 @@ def test_reports_arguments_switched_on_one_condition(tmp_path: Path, body: str) 
             "    logger.info('saved', parcel_id=parcel.id if parcel else None, carrier=parcel.carrier if parcel else None)\n"
         ),
         (
+            "from app.logs import log\n\n"
+            "def note(parcel: Parcel | None) -> None:\n"
+            "    log('saved', parcel_id=parcel.id if parcel else None, carrier=parcel.carrier if parcel else None)\n"
+        ),
+        (
             "def note(parcel: Parcel | None) -> dict[str, object]:\n"
             "    return dict(parcel_id=parcel.id if parcel else None, carrier=parcel.carrier if parcel else None)\n"
         ),

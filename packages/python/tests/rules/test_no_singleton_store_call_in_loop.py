@@ -753,3 +753,11 @@ def test_singular_list_read_with_a_set_sibling_is_still_reported() -> None:
     )
 
     assert len(_check("return [await store.list_runs_for_user(item.id, group) for item in items]", contract)) == 1
+
+
+def test_bulk_read_with_a_keyword_only_collection_behind_a_helper_is_skipped() -> None:
+    contract = _CONTRACT + "    async def get_users(self, *, keys: set[str]) -> dict[str, User]: ...\n"
+    helper = "\nasync def load_chunk(store: UserStore, chunk):\n    return await store.get_users(keys=chunk)\n"
+    body = "for chunk in batched(items, 500):\n    users.update(await load_chunk(store, chunk))"
+
+    assert _check(body, contract + helper) == []

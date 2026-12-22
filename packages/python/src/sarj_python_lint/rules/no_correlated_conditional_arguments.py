@@ -454,7 +454,7 @@ def _positive(test: ast.expr) -> ast.expr:
 
 
 def _skipped_callee(call: ast.Call, switch: _Switch, context: PythonFileContext) -> bool:
-    if isinstance(call.func, ast.Attribute) and call.func.attr in _LOG_METHODS:
+    if terminal_name(call.func) in _LOG_METHODS:
         return True
     root = call.func
     while isinstance(root, ast.Attribute):
