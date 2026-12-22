@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "catalogSha256": "62e85532a2b167ac0c33f6f3476c4e313a8dfa9264a3711cb4cbdab10f6d03a2",
+  "catalogSha256": "4623b91f4a5659a4a6052edfe0f32fc1e211a79c8cd20793547195cc46bdbbc8",
   "cliSha256": "4e33ca6247b1a027796444c4991ec506653377575b66166c6b191ae08d075318",
   "formatterVersions": {
     "prettier": "3.10.2",
@@ -37761,6 +37761,21 @@
           "title": "A bounded table keeps the distinct case dimensions"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_refusals.py",
+              "source": "def test_refuses_bad_names(client):\n    for name in (\"\", \" \"):\n        assert client.post(name) == 422\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_refusals.py",
+          "id": "loop-hides-later-cases",
+          "outcome": "reject",
+          "scenarioId": "shared-setup-table",
+          "title": "The first failing row hides the others"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -37774,6 +37789,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One straight-line test per outcome"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_refusals.py",
+              "source": "def test_refuses_bad_names(client, subtests):\n    for name in (\"\", \" \"):\n        with subtests.test(name=name):\n            assert client.post(name) == 422\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_refusals.py",
+          "id": "subtest-per-row",
+          "outcome": "accept",
+          "scenarioId": "shared-setup-table",
+          "title": "Rows share one client and pytest reports each"
         },
         {
           "expectedCount": 1,
