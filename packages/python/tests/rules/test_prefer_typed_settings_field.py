@@ -1,3 +1,4 @@
+from dataclasses import replace
 import importlib.util
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import AutofixPolicy, Diagnostic, Severity
 from sarj_python_lint.rules.prefer_typed_settings_field import PreferTypedSettingsField
 
 
@@ -534,6 +535,108 @@ def test_record_float_magnitudes_warn_without_claiming_instants_or_durations(
     assert "NonNegativeFloat" in finding.message
     assert "Outside Pydantic" in finding.message
     assert source.splitlines()[finding.line - 1].strip().startswith("response_ms")
+
+
+def _suggested(source: str, finding: Diagnostic) -> str:
+    [fix] = finding.fixes
+    assert fix.safety is AutofixPolicy.SUGGESTION
+    return apply_fixes(source, (replace(fix, safety=AutofixPolicy.SAFE),))
+
+
+@pytest.mark.parametrize(("imports", "header"), _COUNT_RECORDS, ids=["namedtuple", "dataclass", "typeddict"])
+@pytest.mark.parametrize(
+    ("template", "fixed"),
+    [
+        (
+            "from pydantic import BaseModel, ValidationError\n{}\n    row_count: int\n",
+            "from pydantic import BaseModel, NonNegativeInt, ValidationError\n{}\n    row_count: NonNegativeInt\n",
+        ),
+        (
+            "from pydantic import (\n    BaseModel,  # base\n)\n{}\n    dial_ms: float | None\n",
+            "from pydantic import (\n    BaseModel, NonNegativeFloat,  # base\n)\n{}\n    dial_ms: NonNegativeFloat | None\n",
+        ),
+        (
+            "from pydantic import Field \\\n    as F\n{}\n    row_count: int\n",
+            "from pydantic import Field \\\n    as F, NonNegativeInt\n{}\n    row_count: NonNegativeInt\n",
+        ),
+        (
+            "from pydantic import NonNegativeInt\n{}\n    row_count: int\n",
+            "from pydantic import NonNegativeInt\n{}\n    row_count: NonNegativeInt\n",
+        ),
+        (
+            "import pydantic as p\n{}\n    row_count: int  # rows\n",
+            "import pydantic as p\n{}\n    row_count: p.NonNegativeInt  # rows\n",
+        ),
+    ],
+    ids=["sorted-import", "wrapped-import", "continued-alias", "existing-type", "module-import"],
+)
+def test_record_numbers_offer_a_reviewed_rewrite(
+    rule: PreferTypedSettingsField, imports: str, header: str, template: str, fixed: str
+) -> None:
+    source = f"{imports}\n{template.format(header)}"
+    path = Path("app/records.py")
+    [finding] = rule.check(path, source)
+    repaired = _suggested(source, finding)
+    assert repaired == f"{imports}\n{fixed.format(header)}"
+    assert rule.check(path, repaired) == []
+    assert fix_source(path, source, rule_ids=["prefer-typed-settings-field"]) == source
+
+
+_RECORD = "from dataclasses import dataclass\n{}@dataclass\nclass Batch:\n    row_count: {}\n{}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _RECORD.format("", "int", ""),
+        _RECORD.format("from pydantic import *\n", "int", ""),
+        _RECORD.format("from pydantic import NonNegativeInt\nfrom app.shapes import *\n", "int", ""),
+        _RECORD.format("import pydantic\nfrom app.shapes import *\n", "int", ""),
+        _RECORD.format("from .pydantic import Field\n", "int", ""),
+        _RECORD.format("import pydantic as __p\n", "int", ""),
+        "from dataclasses import dataclass\nimport pydantic\ndef build(load):\n    if load:\n        import pydantic\n    @dataclass\n    class Batch:\n        row_count: int\n    return Batch\n",
+        "from dataclasses import dataclass\nfrom fractions import Fraction as NonNegativeInt\nclass Outer:\n    from pydantic import NonNegativeInt\n    @dataclass\n    class Batch:\n        row_count: int\n",
+        _RECORD.format("", "int", "from pydantic import Field\n"),
+        _RECORD.format("from pydantic import Field\nNonNegativeInt = int\n", "int", ""),
+        _RECORD.format("from pydantic import Field\n", "'int'", ""),
+        _RECORD.format("from pydantic import Field\ntype Rows = int\n", "Rows", ""),
+        _RECORD.format(
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pydantic import Field\n", "int", ""
+        ),
+        _RECORD.format(
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pydantic import NonNegativeInt\n", "int", ""
+        ),
+        _RECORD.format("try:\n    from pydantic import NonNegativeInt\nexcept ImportError:\n    pass\n", "int", ""),
+        _RECORD.format("", "int", "from pydantic import NonNegativeInt\n"),
+        _RECORD.replace("dataclasses", "pydantic.dataclasses").format("from pydantic import Field\n", "int", ""),
+        _RECORD.replace("dataclasses", "pydantic.dataclasses")
+        .replace("@dataclass", "@dataclass(frozen=True)")
+        .format("from pydantic import Field\n", "int", ""),
+    ],
+    ids=[
+        "no-pydantic",
+        "wildcard",
+        "wildcard-after-type",
+        "wildcard-after-module",
+        "relative-import",
+        "mangled-alias",
+        "function-import",
+        "class-import",
+        "later-import",
+        "taken-name",
+        "quoted",
+        "alias",
+        "typing-only-import",
+        "typing-only-type",
+        "conditional-type",
+        "later-type",
+        "pydantic-dataclass",
+        "called-pydantic-dataclass",
+    ],
+)
+def test_record_numbers_without_a_plain_rewrite_stay_manual(rule: PreferTypedSettingsField, source: str) -> None:
+    [finding] = rule.check(Path("app/records.py"), source)
+    assert finding.fixes == ()
 
 
 @pytest.mark.parametrize(
