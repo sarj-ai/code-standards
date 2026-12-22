@@ -1,6 +1,6 @@
 import ast
 from collections.abc import Sequence
-from itertools import combinations
+from itertools import combinations, product
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -13,7 +13,9 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_names import is_none, self_field
+from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._state_machine_ast import (
     dataclass_field_defaults,
@@ -277,7 +279,9 @@ class PreferOptionalSlotComposite(Rule):
                 "outside `__init__`, every block that assigns either assigns both, `True` beside a non-placeholder "
                 "value and `False` beside the placeholder, and at least one block sets them. Augmented updates of the "
                 "slot are allowed. It is reported on the first `if`, conditional expression or boolean chain that "
-                "tests the flag and reads the slot."
+                "tests the flag and reads the slot. A flag is kept when "
+                "the value may itself be `None`: a conditional expression with a `None` branch, or a call to a method "
+                "of the same class whose return annotation includes `None`."
             ),
             (
                 "Two local variables also pair when a function's top-level statements initialize both to `None`, "
@@ -371,7 +375,7 @@ class PreferOptionalSlotComposite(Rule):
             return []
         diagnostics: list[Diagnostic] = []
         for cls in context.nodes(ast.ClassDef):
-            finding = _class_finding(cls)
+            finding = _class_finding(cls, context)
             if (
                 finding is None
                 or context.suppressions.is_suppressed(finding.node.lineno, self.code)
@@ -523,14 +527,14 @@ def _none_compared_name(value: ast.expr, op: type[ast.Is | ast.IsNot]) -> str | 
             return None
 
 
-def _class_finding(cls: ast.ClassDef) -> _Finding | None:
+def _class_finding(cls: ast.ClassDef, context: PythonFileContext) -> _Finding | None:
     if is_skipped_stateful_class(cls):
         return None
     methods = [item for item in cls.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
     others = [method for method in methods if method.name != "__init__"]
     if not others:
         return None
-    findings = [*_slot_pair_findings(cls, methods, others), *_flag_findings(cls, methods, others)]
+    findings = [*_slot_pair_findings(cls, methods, others), *_flag_findings(cls, methods, others, context)]
     return min(findings, key=lambda item: (item.node.lineno, item.node.col_offset), default=None)
 
 
@@ -568,22 +572,25 @@ def _first_population(methods: Sequence[_Method], pair: frozenset[str]) -> ast.e
     return min(values, key=lambda value: (value.lineno, value.col_offset), default=None)
 
 
-def _flag_findings(cls: ast.ClassDef, methods: Sequence[_Method], others: Sequence[_Method]) -> Iterator[_Finding]:
+def _flag_findings(
+    cls: ast.ClassDef, methods: Sequence[_Method], others: Sequence[_Method], context: PythonFileContext
+) -> Iterator[_Finding]:
     initial = _initial_values(cls, methods)
     flags = sorted(attr for attr, value in initial.items() if _is_bool(value))
     payloads = sorted(attr for attr, value in initial.items() if _is_placeholder(value))
     if not flags or not payloads:
         return
     blocks = _block_assignments(others, frozenset((*flags, *payloads)))
-    for flag in flags:
-        for payload in payloads:
-            if _moves_with_flag(blocks, flag, payload) and (node := _guarded_read(others, flag, payload)) is not None:
-                yield _Finding(
-                    node,
-                    f"sets `self.{flag}` exactly when it fills `self.{payload}` and clears both together, so the flag "
-                    f"only repeats whether `self.{payload}` holds a value. Drop the flag and keep the value in one "
-                    "optional slot whose presence is the state.",
-                )
+    for flag, payload in product(flags, payloads):
+        if not _moves_with_flag(blocks, flag, payload) or _may_hold_none(others, payload, context):
+            continue
+        if (node := _guarded_read(others, flag, payload)) is not None:
+            yield _Finding(
+                node,
+                f"sets `self.{flag}` exactly when it fills `self.{payload}` and clears both together, so the flag "
+                f"only repeats whether `self.{payload}` holds a value. Drop the flag and keep the value in one "
+                "optional slot whose presence is the state.",
+            )
 
 
 def _initial_values(cls: ast.ClassDef, methods: Sequence[_Method]) -> dict[str, ast.expr]:
@@ -633,6 +640,27 @@ def _moves_with_flag(blocks: Sequence[dict[str, ast.expr | None]], flag: str, pa
             case _:
                 return False
     return sets > 0
+
+
+def _may_hold_none(methods: Sequence[_Method], payload: str, context: PythonFileContext) -> bool:
+    return any(_may_be_none(write.value, methods, context) for write in _block_writes(methods, frozenset({payload})))
+
+
+def _may_be_none(value: ast.expr | None, methods: Sequence[_Method], context: PythonFileContext) -> bool:
+    match value:
+        case ast.Await(value=inner):
+            return _may_be_none(inner, methods, context)
+        case ast.IfExp(body=body, orelse=orelse):
+            return any(is_none(branch) or _may_be_none(branch, methods, context) for branch in (body, orelse))
+        case ast.Call(func=ast.Attribute(value=ast.Name(id="self"), attr=name)):
+            return any(
+                method.name == name
+                and method.returns is not None
+                and nullable_annotation(method.returns, AnnotationOrigins(context))
+                for method in methods
+            )
+        case _:
+            return False
 
 
 def _guarded_read(methods: Sequence[_Method], flag: str, payload: str) -> ast.expr | ast.stmt | None:
