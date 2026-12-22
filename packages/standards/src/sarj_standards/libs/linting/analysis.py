@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from hashlib import sha256
+from itertools import chain, combinations, islice
 import os
 from pathlib import Path
 import re
@@ -109,6 +110,8 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "the layout/semantic attributes it requires."
     ),
 }
+_FACTORY_PEERS = re.compile(r", like \d+ other test modules \((`[^)]+`)\); ")
+_MINIMUM_FACTORY_PEERS = 2
 _RATCHET_SEARCH_SPAN = 10_000
 _IAC_PROJECT_RULES = frozenset({"no-unused-module-outputs", "no-unused-module-inputs", "no-dead-environment-input"})
 
@@ -417,6 +420,8 @@ def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     rule = f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}"
     if (former := _FORMER_MESSAGES.get(rule)) is not None:
         yield diagnostic_fingerprint(diagnostic, anchor=former)
+    if rule == "sarj-python-lint:no-duplicate-test-record-factory":
+        yield from _smaller_factory_group_fingerprints(diagnostic)
     pattern = _RULE_MEASURES.get(rule)
     found = None if pattern is None else pattern.search(diagnostic.message)
     if found is None:
@@ -425,6 +430,19 @@ def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     measured = int(found[1])
     for value in range(measured + 1, measured + _RATCHET_SEARCH_SPAN):
         anchor = f"{diagnostic.message[:start]}{value}{diagnostic.message[end:]}"
+        yield diagnostic_fingerprint(diagnostic, anchor=anchor)
+
+
+def _smaller_factory_group_fingerprints(diagnostic: Diagnostic) -> Iterator[str]:
+    if (found := _FACTORY_PEERS.search(diagnostic.message)) is None:
+        return
+    head, tail = diagnostic.message[: found.start()], diagnostic.message[found.end() :]
+    peers = found[1].split(", ")
+    sizes = range(_MINIMUM_FACTORY_PEERS, len(peers))
+    extremes_first = sorted(sizes, key=lambda size: min(len(peers) - size, size - _MINIMUM_FACTORY_PEERS + 1))
+    former = chain.from_iterable(combinations(peers, size) for size in extremes_first)
+    for group in islice(former, _RATCHET_SEARCH_SPAN):
+        anchor = f"{head}, like {len(group)} other test modules ({', '.join(group)}); {tail}"
         yield diagnostic_fingerprint(diagnostic, anchor=anchor)
 
 

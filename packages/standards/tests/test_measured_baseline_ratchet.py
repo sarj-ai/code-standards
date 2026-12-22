@@ -163,3 +163,41 @@ def test_reworded_rule_keeps_rows_written_with_its_former_message() -> None:
     visible = api._without_baselined_diagnostics(_report(accepted, added, elsewhere), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 
     assert visible == (added, elsewhere)
+
+
+def _factory(function: str, *peers: str, path: str = "tests/test_calls.py") -> Diagnostic:
+    names = ", ".join(f"`tests.test_{peer}`" for peer in peers)
+    message = (
+        f"`{function}` privately builds `Call`, like {len(peers)} other test modules ({names}); "
+        "keep one shared factory with defaults in test support and import it."
+    )
+    (finding,) = _report(
+        Diagnostic(
+            "SARJ755",
+            message,
+            Severity.ERROR,
+            "sarj-python-lint",
+            Location(path),
+            rule_id="no-duplicate-test-record-factory",
+        )
+    ).diagnostics
+    return finding
+
+
+@pytest.mark.parametrize(
+    "former",
+    [
+        pytest.param(("a", "p"), id="smallest-reported-group"),
+        pytest.param(("b", "c", "h", "o"), id="many-modules-added"),
+        pytest.param(tuple("abcdefghijklmno"), id="one-module-added"),
+    ],
+)
+def test_duplicate_factory_row_survives_more_modules_copying_the_factory(former: tuple[str, ...]) -> None:
+    accepted = _factory("_call", *former)
+    current = _factory("_call", *"abcdefghijklmnop")
+    other_function = _factory("_other_call", *"abcdefghijklmnop")
+    other_module = _factory("_call", *"abcdefghijklmnop", path="tests/test_new.py")
+
+    visible = api._without_baselined_diagnostics(_report(current, other_function, other_module), _budget(accepted))  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert set(visible.diagnostics) == {other_function, other_module}
