@@ -6432,6 +6432,14 @@
       "outcome": "Promoted to ERROR after scoping SSR-capable renderers (react-markdown, uqr) to client modules."
     },
     {
+      "task": "rule-audit/typescript/no-ambient-locale-format",
+      "family": "typescript",
+      "ruleId": "no-ambient-locale-format",
+      "state": "pending",
+      "evidence": "Under an Arabic runtime locale, toLocaleDateString(), toLocaleTimeString([]) and toLocaleString(\"default\") all print Arabic digits, so a missing locale, an empty list and \"default\" are the same defect. Linting 4,215 files from three isolated consumer checkouts yields 79 findings, each read in context: 77 put a date, number or download in the viewer's locale inside an English interface, 2 write the same text to a data attribute that no user sees, and none formats with a named locale. A separate syntax scan listed 73 sites; the rule finds all of them and 6 more. Time zone reads through resolvedOptions(), tests and calls with a named locale stay silent.",
+      "outcome": "Introduce at WARNING without autofix, because naming a locale changes the text some viewers see. Promotion waits for the remaining sites to be fixed and a warning release."
+    },
+    {
       "task": "rule-audit/typescript/no-overlapping-state-reset-timer",
       "family": "typescript",
       "ruleId": "no-overlapping-state-reset-timer",
