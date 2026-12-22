@@ -17,6 +17,14 @@ type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 export function localDeferredSetters(rule: CreateRule): CreateRule {
   return {
     ...rule,
+    meta: {
+      ...rule.meta,
+      messages: {
+        ...rule.meta?.messages,
+        avoidAdjustingStateWhenAValueChanges:
+          'This effect updates "{{state}}" in response to {{values}}. Derive it during render or guard a render-time adjustment by comparing the dependencies with their previous values. Keep external synchronization in the effect.',
+      },
+    },
     create(context) {
       const source = context.sourceCode;
       // `context.report` is frozen, so forward reads from an empty target instead of proxying the context itself.

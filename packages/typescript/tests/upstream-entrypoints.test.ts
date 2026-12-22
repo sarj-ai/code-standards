@@ -234,7 +234,7 @@ export function DeferredQueue({ items }) {
   expect(await readFile(join(ROOT, file), "utf8")).toBe(source);
 });
 
-it("skips adjust-state reports on local helpers that only set state later", async () => {
+it("explains how to adjust state outside the effect and skips deferred setters", async () => {
   await writeFile(
     join(ROOT, "adjust.config.mjs"),
     `export default {plugins:[], categories:{correctness:"off"},
@@ -248,9 +248,11 @@ export function Player({ url }) {
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     const listen = () => bus.on(url, () => setLoading(false));
+    const listenAndDiscard = () => { void bus.on(url, () => setLoading(false)); };
     const reset = () => setLoading(true);
     const resetLater = (value = setLoading(true)) => value;
     listen();
+    listenAndDiscard();
     reset(); // Synchronous helper.
     resetLater(); // Synchronous default value.
   }, [url]);
@@ -265,11 +267,16 @@ export function Player({ url }) {
     { cwd: ROOT, encoding: "utf8", timeout: 30_000 },
   );
   expect(result.error).toBeUndefined();
-  const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: { labels: { span: { line: number } }[] }[] };
+  const { diagnostics } = JSON.parse(result.stdout) as {
+    diagnostics: { message: string; labels: { span: { line: number } }[] }[];
+  };
   expect(diagnostics.map(({ labels }) => source.split("\n")[labels[0]!.span.line - 1]?.trim())).toEqual([
     "reset(); // Synchronous helper.",
     "resetLater(); // Synchronous default value.",
   ]);
+  expect(diagnostics[0]?.message).toBe(
+    'This effect updates "loading" in response to "url". Derive it during render or guard a render-time adjustment by comparing the dependencies with their previous values. Keep external synchronization in the effect.',
+  );
 });
 
 it("executes the opt-in Next rule from the fresh package under the ESLint import guard", async () => {
