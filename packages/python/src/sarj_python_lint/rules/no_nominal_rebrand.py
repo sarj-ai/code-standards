@@ -461,14 +461,17 @@ def _declared_brand(origins: AnnotationOrigins, binding: ast.Name, declaration_p
     return _Brand(binding, resolved, declaration_path) if resolved is not None else None
 
 
-def _carrier_identity(carrier: ast.expr, origins: AnnotationOrigins) -> str | ast.ClassDef | None:
-    qualified = origins.qualified(carrier, carrier)
+def _carrier_identity(
+    carrier: ast.expr, origins: AnnotationOrigins, at: ast.expr | None = None
+) -> str | ast.ClassDef | None:
+    at = at or carrier
+    qualified = origins.qualified(carrier, at)
     if qualified is not None and qualified in _QUALIFIED_CARRIERS:
         return qualified
     match carrier:
-        case ast.Name(id=name) if name in _CARRIERS and origins.builtin(carrier, name, carrier):
+        case ast.Name(id=name) if name in _CARRIERS and origins.builtin(carrier, name, at):
             return f"builtins.{name}"
-        case ast.Name(id=name) if isinstance(owner := origins.binding(name, carrier), ast.ClassDef):
+        case ast.Name(id=name) if isinstance(owner := origins.binding(name, at), ast.ClassDef):
             return owner if origins.context.parents.get(owner) is origins.context.tree else None
         case _:
             return None
