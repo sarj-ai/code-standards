@@ -1,5 +1,5 @@
 /**
- * @fileoverview no-nested-next-dynamic — require `next/dynamic(...)` and `React.lazy(...)` calls at module scope rather than inside functions or components.
+ * @fileoverview no-nested-next-dynamic — detect direct lazy calls in functions and instance field initializers.
  */
 
 import {
@@ -9,7 +9,7 @@ import {
   type Node,
   type SourceCode,
 } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
@@ -64,12 +64,10 @@ function collectReactLazySpecifiers(
   for (const specifier of specifiers) {
     if (specifier.type === "ImportDefaultSpecifier" || specifier.type === "ImportNamespaceSpecifier") {
       bindings.reactNamespace.add(specifier.local.name);
-    } else if (
-      specifier.type === "ImportSpecifier" &&
-      specifier.importKind !== "type" &&
-      importedName(specifier.imported) === "lazy"
-    ) {
-      bindings.reactLazy.add(specifier.local.name);
+    } else if (specifier.type === "ImportSpecifier" && specifier.importKind !== "type") {
+      const name = importedName(specifier.imported);
+      if (name === "lazy") bindings.reactLazy.add(specifier.local.name);
+      if (name === "default") bindings.reactNamespace.add(specifier.local.name);
     }
   }
 }
@@ -78,7 +76,7 @@ function importedName(node: ESTree.ImportSpecifier["imported"]): string {
   return node.type === "Identifier" ? node.name : node.value;
 }
 
-function isNestedLazyCallee(
+function isLazyCallee(
   calleeNode: Node,
   sourceCode: SourceCode,
   bindings: LazyBindings,
@@ -91,13 +89,13 @@ function isNestedLazyCallee(
     return false;
   }
   if (callee.type === "MemberExpression") {
-    const property = getPropertyName(callee);
     const object = unwrapExpression(callee.object);
-    if (object.type !== "Identifier" || property === null) return false;
-    if (
-      (property === "default" && bindings.dynamicNamespace.has(object.name)) ||
-      (property === "lazy" && bindings.reactNamespace.has(object.name))
-    ) {
+    if (object.type !== "Identifier") return false;
+    const fromNext = bindings.dynamicNamespace.has(object.name);
+    const fromReact = bindings.reactNamespace.has(object.name);
+    if (!fromNext && !fromReact) return false;
+    const property = getPropertyName(callee);
+    if ((fromNext && property === "default") || (fromReact && property === "lazy")) {
       return resolvesToImportBinding(sourceCode, object);
     }
   }
@@ -108,6 +106,18 @@ function resolvesToImportBinding(sourceCode: SourceCode, identifier: Identifier)
   const variable = findVariable(sourceCode.getScope(identifier), identifier.name);
   if (variable === null || variable.defs.length === 0) return false;
   return variable.defs.every((def) => def.type === "ImportBinding");
+}
+
+/** Computed keys run at class definition time. Instance field values run for each instance. */
+function inInstanceFieldInitializer(node: Node): boolean {
+  let child = node;
+  let parent = parentOf(child);
+  while (parent !== null) {
+    if (parent.type === "PropertyDefinition" && !parent.static && parent.value === child) return true;
+    child = parent;
+    parent = parentOf(child);
+  }
+  return false;
 }
 
 function emptyBindings(): LazyBindings {
@@ -133,7 +143,7 @@ export default defineRule({
     type: "problem",
     docs: {
       description:
-        "Declare `next/dynamic(...)` lazy components at module top-level instead of inside functions or components.",
+        "Move direct calls to imported `next/dynamic(...)` and `React.lazy(...)` from functions or instance field initializers to module scope.",
       url: docsUrl(NAME),
     },
     schema: [],
@@ -145,6 +155,7 @@ export default defineRule({
   createOnce(context) {
     let bindings = emptyBindings();
     let functionDepth = 0;
+    let instanceFieldDepth = 0;
 
     const enterFunction = () => {
       functionDepth += 1;
@@ -155,19 +166,20 @@ export default defineRule({
 
     return {
       before() {
-        const file = { filename: context.filename, cwd: context.cwd };
         const text = context.sourceCode.text;
+        // An escape can hide an import or property name from the literal checks.
         if (
+          (!text.includes(NEXT_DYNAMIC_MODULE) && !text.includes("lazy") && !/\\[ux]/u.test(text)) ||
           context.filename.endsWith(".d.ts") ||
-          isTestFile(file) ||
-          isScriptFile(file) ||
-          isGeneratedFile(file, text) ||
-          (!text.includes(NEXT_DYNAMIC_MODULE) && !text.includes("lazy"))
+          isTestFile(context) ||
+          isScriptFile(context) ||
+          isGeneratedFile(context, text)
         ) {
           return false;
         }
         bindings = emptyBindings();
         functionDepth = 0;
+        instanceFieldDepth = 0;
         collectLazyBindings(context.sourceCode.ast, bindings);
         return hasAnyBindings(bindings);
       },
@@ -178,19 +190,23 @@ export default defineRule({
       ArrowFunctionExpression: enterFunction,
       "ArrowFunctionExpression:exit": exitFunction,
       PropertyDefinition(node: ESTree.PropertyDefinition) {
-        if (!node.static) functionDepth += 1;
+        if (!node.static) instanceFieldDepth += 1;
       },
       "PropertyDefinition:exit"(node: ESTree.PropertyDefinition) {
-        if (!node.static) functionDepth -= 1;
+        if (!node.static) instanceFieldDepth -= 1;
       },
       CallExpression(node: ESTree.CallExpression) {
-        if (functionDepth === 0) return;
-        if (isNestedLazyCallee(node.callee, context.sourceCode, bindings)) {
-          context.report({
-            node,
-            messageId: "noNestedNextDynamic",
-          });
+        if (
+          (functionDepth === 0 && instanceFieldDepth === 0) ||
+          !isLazyCallee(node.callee, context.sourceCode, bindings) ||
+          (functionDepth === 0 && !inInstanceFieldInitializer(node))
+        ) {
+          return;
         }
+        context.report({
+          node,
+          messageId: "noNestedNextDynamic",
+        });
       },
     };
   },
