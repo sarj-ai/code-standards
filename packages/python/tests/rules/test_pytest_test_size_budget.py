@@ -48,6 +48,20 @@ def test_documented_examples() -> None:
             ),
             (2, "`test_x` uses `for`"),
         ),
+        (
+            (
+                "def test_x(subtests):\n    for value in (1, 2):\n        with subtests.test(ok=verify(value)):\n"
+                "            run(value)\n"
+            ),
+            (2, "`test_x` uses `for`"),
+        ),
+        (
+            (
+                "def test_x(subtests):\n    for value in (1, 2):\n        with subtests.test(value=value):\n"
+                "            assert run(value)\n    else:\n        assert done()\n"
+            ),
+            (2, "`test_x` uses `for`"),
+        ),
         ("def test_x():\n    while pending():\n        assert poll()\n", (2, "`test_x` uses `while`")),
         (
             "def test_x():\n    for value in (1, 2):\n        with pytest.raises(ValueError):\n            run(value)\n",

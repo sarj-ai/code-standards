@@ -261,9 +261,8 @@ class PytestTestSizeBudget(Rule):
                     self._diagnostic(
                         context,
                         branch,
-                        f"`{test.name}` uses `{_keyword(branch)}`; parametrize the cases, or wrap each row in "
-                        "`with subtests.test(...)` when the rows share expensive setup; otherwise use pytest.raises, "
-                        "a comprehension or one test per outcome.",
+                        f"`{test.name}` uses `{_keyword(branch)}`; split each branch into its own test, parametrize "
+                        "the cases, or use pytest.raises or a comprehension.",
                     )
                 )
         return diagnostics
@@ -477,9 +476,13 @@ def _outside_subtests(node: ast.AST) -> Iterator[ast.AST]:
     yield node
     match node:
         case ast.With(
-            items=[ast.withitem(context_expr=ast.Call(func=ast.Attribute(value=ast.Name(id="subtests"), attr="test")))]
+            items=[
+                ast.withitem(
+                    context_expr=ast.Call(func=ast.Attribute(value=ast.Name(id="subtests"), attr="test")) as row
+                )
+            ]
         ):
-            return
+            yield from ast.walk(row)
         case _:
             for child in ast.iter_child_nodes(node):
                 yield from _outside_subtests(child)
