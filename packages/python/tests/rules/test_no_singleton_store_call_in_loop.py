@@ -761,3 +761,97 @@ def test_bulk_read_with_a_keyword_only_collection_behind_a_helper_is_skipped() -
     body = "for chunk in batched(items, 500):\n    users.update(await load_chunk(store, chunk))"
 
     assert _check(body, contract + helper) == []
+
+
+_DEPENDENCIES = """
+from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Dependencies:
+    users: UserStore
+
+@dataclass(frozen=True)
+class Loading:
+    dependencies: Dependencies
+"""
+
+
+@pytest.mark.parametrize(
+    ("parameter", "body"),
+    [
+        ("deps: Dependencies", "[await deps.users.get_by_email(item) for item in items]"),
+        ("loading: Loading", "[await loading.dependencies.users.get_by_email(item) for item in items]"),
+        (
+            "loading: Loading",
+            "deps = loading.dependencies\nawait asyncio.gather(*(deps.users.get_by_email(item) for item in items))",
+        ),
+        ("deps: Dependencies", "users = deps.users\nfor item in items:\n    await users.record_login(item)"),
+        ("store: UserStore", "users = store\nfor item in items:\n    await users.record_login(item)"),
+    ],
+    ids=["field", "nested-field", "aliased-holder", "aliased-field", "aliased-parameter"],
+)
+def test_stores_behind_frozen_dataclass_fields_and_aliases_are_reported(parameter: str, body: str) -> None:
+    source = _source(body, _CONTRACT + _DEPENDENCIES).replace("store: UserStore, items", f"{parameter}, items")
+
+    [finding] = NoSingletonStoreCallInLoop().check(Path("app/service.py"), source)
+
+    assert "`UserStore." in finding.message
+
+
+def test_a_method_of_a_frozen_dataclass_reaches_its_own_store_field() -> None:
+    method = (
+        "    async def run(self, items):\n"
+        "        return [await self.dependencies.users.get_by_email(item) for item in items]\n"
+    )
+
+    assert len(NoSingletonStoreCallInLoop().check(Path("app/service.py"), _CONTRACT + _DEPENDENCIES + method)) == 1
+
+
+@pytest.mark.parametrize(
+    ("contract", "body"),
+    [
+        (_DEPENDENCIES.replace("(frozen=True, slots=True, kw_only=True)", ""), ""),
+        (_DEPENDENCIES.replace("frozen=True, slots", "frozen=False, slots"), ""),
+        (_DEPENDENCIES.replace("from dataclasses", "from other"), ""),
+        (_DEPENDENCIES.replace("users: UserStore", "users: object"), ""),
+        (_DEPENDENCIES.replace("users: UserStore", "accounts: UserStore"), ""),
+        (_DEPENDENCIES, "deps = other(deps)\n"),
+        (_DEPENDENCIES, "deps = Dependencies(users=other)\ndeps = replace(deps)\n"),
+    ],
+    ids=["mutable", "explicitly-mutable", "foreign-decorator", "untyped", "missing-field", "rebound", "reassigned"],
+)
+def test_unproven_dataclass_receivers_are_skipped(contract: str, body: str) -> None:
+    source = _source(
+        f"{body}for item in items:\n    await deps.users.record_login(item)", _CONTRACT + contract
+    ).replace("store: UserStore, items", "deps: Dependencies, items")
+
+    assert NoSingletonStoreCallInLoop().check(Path("app/service.py"), source) == []
+
+
+def test_a_bulk_peer_on_a_store_behind_a_dataclass_is_respected() -> None:
+    contract = _CONTRACT + "    async def get_by_emails(self, emails: list[str]) -> list[User]: ...\n" + _DEPENDENCIES
+    source = _source("[await deps.users.get_by_email(item) for item in items]", contract).replace(
+        "store: UserStore, items", "deps: Dependencies, items"
+    )
+
+    assert NoSingletonStoreCallInLoop().check(Path("app/service.py"), source) == []
+
+
+def test_a_store_reached_through_imported_dataclasses_is_reported(tmp_path: Path) -> None:
+    package = tmp_path / "app"
+    package.mkdir()
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="example"\nversion="0.0.0"\n', encoding="utf-8")
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "store.py").write_text(_CONTRACT, encoding="utf-8")
+    (package / "deps.py").write_text("from app.store import UserStore\n" + _DEPENDENCIES, encoding="utf-8")
+    consumer = package / "service.py"
+    consumer.write_text(
+        "from app.deps import Loading\n\nasync def run(loading: Loading, items):\n"
+        "    deps = loading.dependencies\n"
+        "    return [await deps.users.get_by_email(item) for item in items]\n",
+        encoding="utf-8",
+    )
+
+    [finding] = analyze([NoSingletonStoreCallInLoop.id], [consumer])
+
+    assert (finding.code, finding.line) == ("SARJ710", 5)

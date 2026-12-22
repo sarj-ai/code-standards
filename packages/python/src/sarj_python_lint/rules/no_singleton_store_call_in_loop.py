@@ -233,7 +233,7 @@ class NoSingletonStoreCallInLoop(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks directly awaited calls in for and async for bodies, awaited calls inside a list, set or generator element or a dictionary value, including conditional ones, raw comprehension elements unpacked into import-proven asyncio.gather, and calls scheduled inside loops or comprehensions via import-proven asyncio.create_task or an enclosing asyncio.TaskGroup's create_task. Comprehensions require a single generator without filters.",
-            "Receivers resolve to typed parameters or constructor-injected attributes on first-party Store or Repository contracts. The method and any bases that can declare a bulk peer must be visible in the declaring module. A bulk-style name or collection parameter can already indicate a bulk operation.",
+            "Receivers resolve to typed parameters or constructor-injected attributes, directly, through a local assigned once, or through the fields of frozen dataclasses, on first-party Store or Repository contracts. The method and any bases that can declare a bulk peer must be visible in the declaring module. A bulk-style name or collection parameter can already indicate a bulk operation.",
             "A list-prefixed read counts as a singleton when its name selects one owner or it takes only identifiers and one of them changes per item. An awaited callback counts when its parameter starts with a read verb and contains no and, or, or into, or its parameter or type alias ends in a role such as lookup or loader, and its parameter is typed as a Callable, directly or through a type statement in the same module, that returns an awaitable value other than None or bool and receives the item as an Id-suffixed type.",
             "Known bulk member names include a plural, a many or batch suffix, a bulk prefix, a by_ids suffix, and many after the leading verb. For list reads, a sibling extending the name with by or for and taking a collection also counts. Loops with a per-item try other than one that only skips a missing row, an early exit, an else clause, or a visible loop-carried call argument are excluded.",
             "A call to a module function or an underscore-prefixed method of the same class counts when that helper takes the item, awaits only store reads, and awaits at least one singleton read of the item. Helpers that raise, handle errors, repeat an await in their own loop, assign attributes or subscripts, or await anything else are excluded, and only one helper level is followed.",
@@ -394,7 +394,7 @@ def _store_message(function: ast.Attribute, candidate: _RepeatedCall, owners: St
     name = function.attr
     if not _may_be_singleton(name, candidate):
         return None
-    owner = owners.receiver(function.value, candidate.call)
+    owner = owners.reached_receiver(function.value)
     if owner is None or not _declares_singleton(owners, owner[0], owner[1], candidate.call, candidate.target):
         return None
     declaration, _ = owner
@@ -592,7 +592,7 @@ def _store_read(expression: ast.expr, owners: StoreOwners) -> _StoreRead | None:
         case ast.Call(func=ast.Attribute(value=receiver, attr=name)) if (
             name.startswith("list_") or name.partition("_")[0] in _READ_VERBS
         ):
-            owner = owners.receiver(receiver, expression)
+            owner = owners.reached_receiver(receiver)
             return None if owner is None else _StoreRead(owner[0], owner[1], expression)
         case _:
             return None
