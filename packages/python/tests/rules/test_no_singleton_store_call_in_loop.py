@@ -687,11 +687,41 @@ def test_list_read_scoped_by_a_fixed_identifier_is_reported() -> None:
     assert _check("return [await store.list_runs(*item) for item in items]", contract) == []
 
 
-@pytest.mark.parametrize("annotation", ["tuple[str, ...]", "set[str]", "AbstractSet[str]"])
-@pytest.mark.parametrize("name", ["get_many", "get_users_batch", "get_by_ids", "list_all"])
-def test_bulk_reads_behind_a_helper_are_skipped(name: str, annotation: str) -> None:
-    contract = _CONTRACT + f"    async def {name}(self, user_ids: {annotation}) -> dict[str, User]: ...\n"
+@pytest.mark.parametrize(
+    ("name", "parameter"),
+    [
+        ("get_many", "keys: tuple[str, ...]"),
+        ("get_users_batch", "keys: UserKeys"),
+        ("get_by_ids", "keys: frozenset[str]"),
+        ("get_users", "keys: set[str]"),
+        ("fetch_users_by_id", "keys: AbstractSet[str]"),
+        ("find_by_keys", "keys: collections.abc.Set[str]"),
+        ("find_by_owner", "keys: Mapping[str, str]"),
+        ("load_users", "keys: list[str] | None"),
+        ("load_owners", "user_ids: UserIds"),
+        ("get_users", "keys: tuple"),
+    ],
+)
+def test_bulk_reads_behind_a_helper_are_skipped(name: str, parameter: str) -> None:
+    contract = _CONTRACT + f"    async def {name}(self, {parameter}) -> dict[str, User]: ...\n"
     helper = f"\nasync def load_chunk(store: UserStore, chunk):\n    return await store.{name}(chunk)\n"
     body = "for chunk in batched(items, 500):\n    users.update(await load_chunk(store, chunk))"
 
     assert _check(body, contract + helper) == []
+
+
+def test_a_fixed_collection_scope_does_not_make_a_read_bulk() -> None:
+    contract = _CONTRACT + "    async def get_user(self, user_id: str, *, group_ids: set[str] | None) -> User: ...\n"
+    helper = "\nasync def view(store: UserStore, item):\n    return await store.get_user(item.id, group_ids=GROUPS)\n"
+
+    assert len(_check("return [await view(store, item) for item in items]", contract + helper)) == 1
+
+
+@pytest.mark.parametrize("annotation", ["set[str]", "tuple[str, ...]", "Collection[str] | None"])
+def test_list_read_with_a_collection_sibling_is_skipped(annotation: str) -> None:
+    contract = _LISTING_CONTRACT + (
+        "    async def list_runs(self, user_id: str, group_id: str) -> list[Run]: ...\n"
+        f"    async def list_runs_for_users(self, users: {annotation}, group_id: str) -> list[Run]: ...\n"
+    )
+
+    assert _check("return [await store.list_runs(item.id, group) for item in items]", contract) == []

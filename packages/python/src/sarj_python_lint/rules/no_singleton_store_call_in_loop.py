@@ -51,6 +51,29 @@ _READ_VERBS = frozenset({"get", "find", "fetch", "load", "read", "exists", "coun
 _COLLECTION_PREFIXES = ("_", "list", "search", "find_all", "iter", "stream", "scan", "bulk_", "batch_")
 _COLLECTION_SUFFIXES = ("_many", "_batch", "_by_ids", "_all")
 _SINGULAR_LIST_SUFFIXES = ("_for_user", "_for_email", "_for_call", "_by_call", "_by_email", "_by_user", "_by_id")
+_COLLECTION_TYPES = frozenset(
+    {
+        "list",
+        "set",
+        "frozenset",
+        "tuple",
+        "dict",
+        "List",
+        "Set",
+        "FrozenSet",
+        "Tuple",
+        "Dict",
+        "AbstractSet",
+        "MutableSet",
+        "Mapping",
+        "MutableMapping",
+        "Sequence",
+        "MutableSequence",
+        "Collection",
+        "Iterable",
+        "KeysView",
+    }
+)
 _ITERABLE_WRAPPERS = frozenset({"enumerate", "sorted", "list", "tuple", "reversed", "set", "frozenset"})
 _CALLABLES = frozenset({"collections.abc.Callable", "typing.Callable"})
 _AWAITABLES = frozenset({"collections.abc.Awaitable", "typing.Awaitable"})
@@ -801,7 +824,12 @@ def _declares_singleton(
         if not peer_names.isdisjoint(members) or _lists_for_many_owners(owner, name, imports):
             return False
         if name in members and not member_found:
-            if not _is_async_singleton(owner, name, imports) or _lists_several_owners(owner, call, target):
+            if not _is_async_singleton(owner, name, imports):
+                return False
+            varying = _varying_store_parameters(methods(owner)[name], call, target)
+            if any(_takes_a_collection(parameter, imports) for parameter in varying) or _lists_several_owners(
+                methods(owner)[name], call, varying
+            ):
                 return False
             member_found = True
     return member_found
@@ -813,32 +841,58 @@ def _lists_for_many_owners(owner: ast.ClassDef, name: str, imports: ImportIndex)
     return any(
         member.startswith((f"{name}_by_", f"{name}_for_"))
         and any(
-            collection_item(parameter.annotation, imports) is not None
+            _takes_a_collection(parameter, imports)
             for parameter in (*method.args.posonlyargs, *method.args.args, *method.args.kwonlyargs)
         )
         for member, method in methods(owner).items()
     )
 
 
-def _lists_several_owners(owner: ast.ClassDef, call: ast.Call, target: ast.expr) -> bool:
-    name = _method_name(call)
-    if not name.startswith("list_") or _is_singular_list_read(name):
-        return False
-    if any(isinstance(argument, ast.Starred) for argument in call.args):
-        return True
-    arguments = methods(owner)[name].args
-    positional = [parameter.arg for parameter in (*arguments.posonlyargs, *arguments.args)][1:]
-    if not all(parameter.endswith("_id") for parameter in (*positional, *(item.arg for item in arguments.kwonlyargs))):
-        return True
-    varying = [
-        parameter
-        for parameter, argument in (
-            *zip(positional, call.args, strict=False),
-            *((keyword.arg or "", keyword.value) for keyword in call.keywords),
-        )
-        if depends_on_target(argument, target)
+def _varying_store_parameters(
+    method: ast.FunctionDef | ast.AsyncFunctionDef, call: ast.Call, target: ast.expr
+) -> list[ast.arg]:
+    positional = [*method.args.posonlyargs, *method.args.args][1:]
+    keywords = {keyword.arg: keyword.value for keyword in call.keywords}
+    return [
+        *(
+            parameter
+            for parameter, argument in zip(positional, call.args, strict=False)
+            if depends_on_target(argument, target)
+        ),
+        *(
+            parameter
+            for parameter in (*positional, *method.args.kwonlyargs)
+            if parameter.arg in keywords and depends_on_target(keywords[parameter.arg], target)
+        ),
     ]
-    return len(varying) != 1
+
+
+def _takes_a_collection(parameter: ast.arg, imports: ImportIndex) -> bool:
+    if parameter.arg.endswith("_ids"):
+        return True
+    if (annotation := AnnotationSemantics.parse(parameter.annotation)) is None:
+        return False
+    for member in union_members(annotation, imports) or [annotation]:
+        container = member.value if isinstance(member, ast.Subscript) else member
+        match container:
+            case ast.Name(id=name) | ast.Attribute(attr=name) if name in _COLLECTION_TYPES:
+                return True
+            case _:
+                pass
+    return False
+
+
+def _lists_several_owners(
+    method: ast.FunctionDef | ast.AsyncFunctionDef, call: ast.Call, varying: Sequence[ast.arg]
+) -> bool:
+    if not method.name.startswith("list_") or _is_singular_list_read(method.name):
+        return False
+    parameters = [*method.args.posonlyargs, *method.args.args, *method.args.kwonlyargs][1:]
+    return (
+        len(varying) != 1
+        or any(isinstance(argument, ast.Starred) for argument in call.args)
+        or not all(parameter.arg.endswith("_id") for parameter in parameters)
+    )
 
 
 def _bulk_names(name: str) -> frozenset[str]:
