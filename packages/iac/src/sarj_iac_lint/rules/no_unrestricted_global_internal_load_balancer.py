@@ -22,7 +22,10 @@ if TYPE_CHECKING:
 
 _SERVICES = frozenset({"kubernetes_service", "kubernetes_service_v1"})
 _GLOBAL_ACCESS = "networking.gke.io/internal-load-balancer-allow-global-access"
-_GLOBAL_INTERNAL = (("networking.gke.io/load-balancer-type", "Internal"), (_GLOBAL_ACCESS, "true"))
+_GLOBAL_INTERNAL = (
+    ("networking.gke.io/load-balancer-type", "cloud.google.com/load-balancer-type", "Internal"),
+    (_GLOBAL_ACCESS, _GLOBAL_ACCESS, "true"),
+)
 _LEGACY_RANGES = "service.beta.kubernetes.io/load-balancer-source-ranges"
 
 
@@ -124,7 +127,10 @@ def _unrestricted(block: Block) -> tuple[Block | Attribute, ...]:
         or kind is None
         or members is None
         or literal_string(kind.value) != "LoadBalancer"
-        or any(literal_string(" ".join(members.get(key, ()))) != value for key, value in _GLOBAL_INTERNAL)
+        or any(
+            literal_string(" ".join(members.get(key, members.get(deprecated, ())))) != value
+            for key, deprecated, value in _GLOBAL_INTERNAL
+        )
     ):
         return ()
     ranges = spec.attribute("load_balancer_source_ranges")
