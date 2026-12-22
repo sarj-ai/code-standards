@@ -854,12 +854,14 @@ class FastapiIndex:
         return self.canonical(node) == "HTTPException"
 
 
+def route_path_expression(decorator: ast.Call) -> ast.expr | None:
+    if decorator.args:
+        return decorator.args[0]
+    return next((keyword.value for keyword in decorator.keywords if keyword.arg == "path"), None)
+
+
 def route_path(decorator: ast.Call) -> str | None:
-    path_node = (
-        decorator.args[0]
-        if decorator.args
-        else next((keyword.value for keyword in decorator.keywords if keyword.arg == "path"), None)
-    )
+    path_node = route_path_expression(decorator)
     return path_node.value if isinstance(path_node, ast.Constant) and isinstance(path_node.value, str) else None
 
 

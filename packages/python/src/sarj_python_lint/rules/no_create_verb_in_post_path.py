@@ -42,8 +42,8 @@ class NoCreateVerbInPostPath(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only literal route paths (including a router's literal `prefix` when the route path is empty or `/`) on a FastAPI or APIRouter receiver created in the same file are checked.",
-            "The final path segment is read; its first word (split on '-', '_' or '.') must be create, add or new.",
+            "Only literal route paths (including a router's literal `prefix` when the route path is empty or `/`) and the literal end of an f-string or `+` path (from its last `/`) are checked, on a FastAPI or APIRouter receiver created in the same file.",
+            "The final path segment is read; its first word (split on '-', '_', '.' or a camelCase boundary) must be create, add or new.",
             "A final path parameter is accepted, and tests and generated files are excluded.",
             "Deliberate RPC-style integration endpoints exist; keep them with an exact suppression and its reason.",
         ),
@@ -97,4 +97,4 @@ def _is_create_segment(words: list[str]) -> bool:
         return False
     if words[0] == "new":
         return len(words) == 1
-    return words[:2] != ["add", "ons"]
+    return words[:2] not in (["add", "on"], ["add", "ons"])

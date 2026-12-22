@@ -31,6 +31,8 @@ def test_reports_each_work_verb(verb: str) -> None:
         pytest.param("@router.api_route('/run', methods=['GET', 'POST'])", id="api-route-with-get"),
         pytest.param("@router.api_route('/run')", id="api-route-default-get"),
         pytest.param("@router.get(\n    '/retry/',\n    status_code=200,\n)", id="multiline-trailing-slash"),
+        pytest.param("@router.get('/codes/sendCode')", id="camel-case"),
+        pytest.param("@router.get(f'{BATCH_PATH}/retry')", id="f-string-tail"),
     ],
 )
 def test_reports_other_shapes(decorator: str) -> None:
@@ -45,6 +47,8 @@ def test_reports_other_shapes(decorator: str) -> None:
         pytest.param("@router.get('/runner')", id="longer-word"),
         pytest.param("@router.post('/run')", id="post"),
         pytest.param("@router.get(PATH)", id="dynamic-path"),
+        pytest.param("@router.get(f'{PATH}run')", id="f-string-partial-segment"),
+        pytest.param("@router.get(BATCH_PATH + '/sendStatus')", id="concatenated-camel-case-read-noun"),
         pytest.param("@router.get('/send-history/items')", id="earlier-segment"),
         pytest.param("@router.get('/{id}/send-status')", id="verb-then-read-noun"),
         pytest.param("@router.get('/run-history')", id="run-history"),
