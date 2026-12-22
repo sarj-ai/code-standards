@@ -5,15 +5,16 @@
  * combination at runtime, but `z.infer` still yields `{ emotion?: E; delivery?: D }`, so every producer may build the
  * rejected value and every reader re-checks which fields are set. The rule reports a refinement whose predicate (or a
  * `superRefine` branch that adds an issue) only tests which of two or more optional or nullable fields of that object
- * are present. A union of the allowed field combinations states the same contract in the type.
+ * are present. A union of the allowed field combinations states the same contract in the type. An option of a same-file
+ * `z.discriminatedUnion` is silent: Zod accepts neither a plain union there nor two options with the same tag.
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
-import { getPropertyName, staticString } from "../utils/static-string.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
 
 const NAME = "no-zod-presence-refinement";
@@ -266,6 +267,28 @@ function onlyAddsIssues(statement: Node, context: string): boolean {
   return reports;
 }
 
+/** Whether the chain around `refinement`, or the `const` it initializes, is an option of a `z.discriminatedUnion`. */
+function isDiscriminatedOption(refinement: Node, source: SourceCode): boolean {
+  let schema = outerExpression(refinement);
+  let parent = parentOf(schema);
+  while ((parent?.type === "MemberExpression" && parent.object === schema) || (parent?.type === "CallExpression" && parent.callee === schema)) {
+    schema = outerExpression(parent);
+    parent = parentOf(schema);
+  }
+  if (isOptionSlot(schema, source)) return true;
+  if (parent?.type !== "VariableDeclarator" || parent.id.type !== "Identifier") return false;
+  const variable = findVariable(source.getScope(parent), parent.id.name);
+  return variable?.references.some(({ identifier }) => isOptionSlot(outerExpression(identifier), source)) ?? false;
+}
+
+function isOptionSlot(node: Node, source: SourceCode): boolean {
+  const options = parentOf(node);
+  if (options?.type !== "ArrayExpression") return false;
+  const list = outerExpression(options);
+  const call = parentOf(list);
+  return call?.type === "CallExpression" && call.arguments[1] === list && zodFactory(call.callee, source) === "discriminatedUnion";
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -301,9 +324,13 @@ export default defineRule({
         if (fieldOf === null) return;
         if (method === "refine") {
           const allowed = predicate(fn.body, fieldOf);
-          if (allowed !== null && rejectsVariant(combine([allowed], (p) => !allowed.holds(p)))) report(callee.property, allowed.fields);
+          if (allowed !== null && rejectsVariant(combine([allowed], (p) => !allowed.holds(p))) && !isDiscriminatedOption(node, context.sourceCode)) {
+            report(callee.property, allowed.fields);
+          }
         } else if (issues?.type === "Identifier") {
-          for (const [test, rejects] of issueBranches(fn.body, issues.name, fieldOf)) report(test, rejects.fields);
+          const branches = issueBranches(fn.body, issues.name, fieldOf);
+          if (branches.length === 0 || isDiscriminatedOption(node, context.sourceCode)) return;
+          for (const [test, rejects] of branches) report(test, rejects.fields);
         }
       },
     };
