@@ -10,7 +10,9 @@ export const PREFER_URL_SEARCH_PARAMS_FOR_VIEW_STATE_DOCUMENTATION = {
   category: "architecture",
   limitations: [
     "Applies only to route, page, table, tab, filter, and list view files outside UI primitive libraries (`components/ui/`, `components/design-system/`).",
-    "Checks a tight set of shareable view-state names (`activeTab`, `selectedTab`, `sortBy`, `sortOrder`, `sortDirection`, `page`, `pageSize`, `statusFilter`, `typeFilter`, `period`) initialized to static literals or undefined.",
+    "Checks a tight set of shareable view-state names (`activeTab`, `currentTab`, `selectedTab`, `tab`, `sortBy`, `sortOrder`, `sortDirection`, `page`, `currentPage`, `pageIndex`, `pageSize`, `statusFilter`, `typeFilter`, `period`) initialized to static literals or undefined.",
+    "Skips a component that the same file renders inside a `.map()`, `.flatMap()`, or `Array.from()` callback, directly or through a parent component or hook: its instances would overwrite one shared URL parameter. A list rendered in another file is not seen.",
+    "Skips tab state read inside a `<form>` whose component calls `useForm` from `react-hook-form`: a reload loses the unsaved draft with the tab. This also skips tabbed edit forms, where a link to one tab could still help.",
   ],
   examples: [
     {
