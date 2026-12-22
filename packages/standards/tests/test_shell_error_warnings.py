@@ -216,3 +216,39 @@ def test_one_suppressed_errexit_finding_per_call_site(tmp_path: Path, condition:
     findings = [item for item in report.diagnostics if item.rule_id == "SC2310"]
     assert len(findings) == calls
     assert len({item.location for item in findings}) == calls
+
+
+@pytest.mark.parametrize("relative", ["job.bash", "Makefile"])
+@pytest.mark.parametrize(
+    ("command", "reported"),
+    [
+        pytest.param("gcloud compute ssh vm --command='echo $HOME'", False, id="remote-shell"),
+        pytest.param("gcloud compute ssh vm --command 'echo $HOME'", False, id="remote-shell-separate-word"),
+        pytest.param("gh api user --jq '.id as $id | $id'", False, id="jq-program"),
+        pytest.param("curl --data='$HOME' localhost", True, id="data-option"),
+        pytest.param("tool --no-command='$HOME'", True, id="longer-option"),
+        pytest.param("echo --command=x '$HOME'", True, id="later-argument"),
+    ],
+)
+def test_single_quoted_programs_for_another_interpreter_are_not_missing_expansions(
+    tmp_path: Path, relative: str, command: str, reported: bool
+) -> None:
+    path = tmp_path / relative
+    path.write_text(
+        f"#!/bin/bash\n{command}\n" if relative == "job.bash" else f"run:\n\t{command.replace('$', '$$')}\n"
+    )
+    [report] = analyze_external(
+        (str(path),), root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"shellcheck"})
+    )
+    assert report.completion is Completion.COMPLETE
+    assert ("SC2016" in {item.rule_id for item in report.diagnostics}) is reported
+
+
+def test_single_quoted_command_on_the_line_after_an_option_is_reported(tmp_path: Path) -> None:
+    path = tmp_path / "job.bash"
+    path.write_text("#!/bin/bash\ntool --command=\n'echo $HOME'\n")
+    [report] = analyze_external(
+        (str(path),), root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"shellcheck"})
+    )
+    assert report.completion is Completion.COMPLETE
+    assert "SC2016" in {item.rule_id for item in report.diagnostics}

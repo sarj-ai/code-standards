@@ -1,4 +1,9 @@
-from typing import Final
+import re
+from typing import TYPE_CHECKING, Final
+
+
+if TYPE_CHECKING:
+    from sarj_standards.libs.diagnostics import Location, SourceDocument
 
 
 SHELLCHECK_ARGS: Final = (
@@ -30,3 +35,11 @@ ERROR_RULES: Final = frozenset(
         "SC1132",
     }
 )
+_FOREIGN_PROGRAM_OPTION_RE: Final = re.compile(rb"(?<=[ \t])--(?:command|jq)[= ]\Z")
+
+
+def quotes_foreign_program(quote: Location, document: SourceDocument) -> bool:
+    if quote.region is None:
+        return False
+    source = document.text.encode("utf-8", errors="surrogateescape")
+    return _FOREIGN_PROGRAM_OPTION_RE.search(source[: quote.region.start.byte_offset]) is not None

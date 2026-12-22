@@ -78,7 +78,7 @@ from .result_cache import (
     file_identity,
 )
 from .runner import GroupedPaths, accepts_hook_path, group_paths
-from .shell_policy import ERROR_RULES as SHELLCHECK_ERROR_RULES, SHELLCHECK_ARGS
+from .shell_policy import ERROR_RULES as SHELLCHECK_ERROR_RULES, SHELLCHECK_ARGS, quotes_foreign_program
 
 
 _MILLISECONDS_PER_SECOND = 1_000
@@ -2053,10 +2053,16 @@ def _invoke_shellcheck(
         invocation_id=invocation_id,
         file_count=len(files),
     )
+    documents: dict[Path, SourceDocument | None] = {}
     return ToolReport(
         report.name,
         report.completion,
-        diagnostics=report.diagnostics,
+        diagnostics=tuple(
+            item
+            for item in report.diagnostics
+            if item.rule_id != "SC2016"
+            or not quotes_foreign_program(item.location, _document(root / item.location.path, documents))
+        ),
         issues=report.issues,
         analyzer_id=report.analyzer_id,
         invocation_id=report.invocation_id,
