@@ -21,6 +21,7 @@ def test_documented_examples() -> None:
     ("comparison", "branch", "message"),
     [
         ("len(set(xs)) != len(xs)", "if", "frozenset[T]"),
+        ("len(frozenset(xs)) != len(xs)", "if", "frozenset[T]"),
         ("len({*xs}) < len(xs)", "if", "frozenset[T]"),
         ("len(xs) > len({x.name for x in xs})", "if", "by `name`"),
         ("len(xs) != len({x for x in xs}) or unavailable()", "if", "frozenset[T]"),
@@ -87,6 +88,7 @@ def test_parameter_field_and_alias() -> None:
         "rows = list(csv.DictReader(xs))\nif len(set(rows)) != len(rows):\n    " + _RAISE,
         "xs = read_rows()\nif len(set(xs)) != len(xs):\n    " + _RAISE,
         "set = build_lookup\nif len(set(xs)) != len(xs):\n    " + _RAISE,
+        "frozenset = build_lookup\nif len(frozenset(xs)) != len(xs):\n    " + _RAISE,
         "if len(set(xs)) != len(xs):  # sarj-noqa: SARJ781\n    " + _RAISE,
         "keys = []\nfor key in keys:\n    keys.append(key)\nif len(set(keys)) != len(keys):\n    " + _RAISE,
     ],
