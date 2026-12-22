@@ -1,11 +1,17 @@
 from dataclasses import dataclass
 import re
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from sarj_python_lint.rules._sql import strip_sql_noise
 
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+
 SELECT_SHAPE: Final = re.compile(r"\bSELECT\b[\s\S]*?\bFROM\b", re.IGNORECASE)
+UNIQUE_COLUMNS: Final = frozenset({"id", "uuid"})
+_QUOTED_IDENTIFIER: Final = re.compile(r'"(?:[^"]|"")*(?:"|\Z)')
 _KEYWORD: Final = re.compile(
     r"\b(?:SELECT|FROM|WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|LIMIT|OFFSET|FETCH\s+(?:FIRST|NEXT)|FOR|UNION|INTERSECT|"
     r"EXCEPT|RETURNING|WINDOW|QUALIFY|INSERT|UPDATE|DELETE|OR)\b",
@@ -18,6 +24,8 @@ _WHERE_END: Final = re.compile(
 _AGGREGATE: Final = re.compile(
     r"\b(?:COUNT|SUM|AVG|MIN|MAX|BOOL_AND|BOOL_OR|EVERY|ARRAY_AGG|JSON_AGG|JSONB_AGG|STRING_AGG)\s*\(", re.IGNORECASE
 )
+_PROBE_PROJECTION: Final = re.compile(r"SELECT\s+(?:1|TRUE|NULL|\?)(?:\s+AS\s+\w+)?\s+FROM\b", re.IGNORECASE)
+_JOIN: Final = re.compile(r"\bJOIN\b", re.IGNORECASE)
 _WINDOW: Final = re.compile(r"\bOVER\s*[(\w]", re.IGNORECASE)
 _PARAMETER: Final = r"(?:%s|%\([A-Za-z_]\w*\)s|\$\d+|:[A-Za-z_]\w*|\?|@[A-Za-z_]\w*)"
 _COLUMN_PREFIX: Final = r"(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)*"
@@ -40,6 +48,18 @@ _EQUALITY: Final = re.compile(
 
 def clean_sql(text: str) -> str:
     return strip_sql_noise(text, preserve_quoted_tokens=True, mask_hash_comments=False)
+
+
+def clean_sql_with_key_names(text: str) -> str:
+    sql = strip_sql_noise(text, preserve_quoted_tokens=True, mask_double_quotes=False, mask_hash_comments=False)
+    return _QUOTED_IDENTIFIER.sub(_normalize_quoted_identifier, sql)
+
+
+def _normalize_quoted_identifier(match: re.Match[str]) -> str:
+    token = match.group(0)
+    identifier = token[1:-1]
+    normalized = identifier if token.endswith('"') and identifier in UNIQUE_COLUMNS else "_"
+    return normalized.ljust(len(token))
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,13 +124,49 @@ class QueryShape:
                 break
         return where.end(), end
 
+    def is_existence_probe(self) -> bool:
+        return _PROBE_PROJECTION.match(self.sql.lstrip(" \t\r\n(")) is not None
+
+    def pins_unique_key(self) -> bool:
+        if any(self.depths[m.start()] == 0 for m in _JOIN.finditer(self.sql)):
+            return False
+        return self._pins(lambda column: column.lower() in UNIQUE_COLUMNS)
+
     def pins_key_like(self) -> bool:
+        return self._pins(lambda column: _KEY_LIKE.fullmatch(column) is not None)
+
+    def _pins(self, accepts: Callable[[str], bool]) -> bool:
         if (clause := self.where_clause()) is None:
             return False
         start, end = clause
         if any(m.group(0).upper() == "OR" for m in self.top_level(start, end)):
             return False
         return any(
-            self.depths[m.start()] == 0 and _KEY_LIKE.fullmatch(m.group("column")) is not None
-            for m in _EQUALITY.finditer(self.sql, start, end)
+            self.depths[m.start()] == 0 and accepts(m.group("column")) for m in _EQUALITY.finditer(self.sql, start, end)
         )
+
+
+@dataclass(frozen=True, slots=True)
+class Block:
+    start: int
+    end: int
+
+
+def block_bounds(depths: Sequence[int], position: int) -> Block:
+    depth = depths[position]
+    start = position
+    while start > 0 and depths[start - 1] >= depth:
+        start -= 1
+    end = position
+    while end < len(depths) and depths[end] >= depth:
+        end += 1
+    return Block(start, end)
+
+
+def has_order_by_in_block(sql: str, depths: Sequence[int], limit_start: int) -> bool:
+    start = block_bounds(depths, limit_start).start
+    depth = depths[limit_start]
+    return any(
+        depths[m.start()] == depth and re.fullmatch(r"ORDER\s+BY", m.group(0), re.IGNORECASE)
+        for m in _KEYWORD.finditer(sql, start, limit_start)
+    )
