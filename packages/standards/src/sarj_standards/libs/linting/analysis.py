@@ -103,6 +103,12 @@ _RULE_MEASURES: Final[Mapping[str, re.Pattern[str]]] = {
     "sarj-iac-lint:expression-complexity": re.compile(r" complexity (\d+) exceeds "),
     "sarj-python-lint:pytest-test-size-budget": re.compile(r"` has (\d+) statements;"),
 }
+_FORMER_MESSAGES: Final[Mapping[str, str]] = {
+    "oxlint:@sarj/no-unnecessary-div-wrapper": (
+        "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
+        "the layout/semantic attributes it requires."
+    ),
+}
 _RATCHET_SEARCH_SPAN = 10_000
 _IAC_PROJECT_RULES = frozenset({"no-unused-module-outputs", "no-unused-module-inputs", "no-dead-environment-input"})
 
@@ -408,7 +414,10 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
 def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
         yield from _legacy_line_reference_fingerprints(diagnostic)
-    pattern = _RULE_MEASURES.get(f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}")
+    rule = f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}"
+    if (former := _FORMER_MESSAGES.get(rule)) is not None:
+        yield diagnostic_fingerprint(diagnostic, anchor=former)
+    pattern = _RULE_MEASURES.get(rule)
     found = None if pattern is None else pattern.search(diagnostic.message)
     if found is None:
         return
