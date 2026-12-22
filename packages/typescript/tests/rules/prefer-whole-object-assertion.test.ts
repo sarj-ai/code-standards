@@ -10,6 +10,7 @@ const FILENAME = "src/user.test.ts";
 
 RULE_TESTER.run("prefer-whole-object-assertion", rule, {
   valid: [
+    { name: "whole array after an awaited length", filename: FILENAME, code: "import {expect, vi} from 'vitest'; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows).toEqual(['a', 'b']);" },
     ...([
       ["leading exact length", "expect(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["trailing exact length", "expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b'); expect(rows).toHaveLength(2);"],
@@ -349,6 +350,7 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
       ["a later mutation separates length observation", "expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b'); rows.pop(); expect(rows).toHaveLength(2);"],
       ["custom length helper is not runner proof", "const verify = custom; verify(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["foreign length helper is not runner proof", "import {verify} from './helpers'; verify(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
+      ["awaited length only synchronizes the item checks", "import {expect, vi} from 'vitest'; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["conditional length check is not adjacent proof", "if (ready) expect(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
     ] as const).map(([name, code]) => ({name, code, filename: FILENAME, output: null, errors: [{messageId: "assertArrayOnce" as const}]})),
     { name: "retains literal expected values through const assertions", filename: FILENAME, code: 'expect(user.id).toBe((1 as const)); expect(user.name).toBe(("Ada" as const));', errors: [{ messageId: "combineAssertions" }] },
