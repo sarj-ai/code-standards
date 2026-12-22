@@ -13,6 +13,11 @@ ruleTester({ lang: "tsx" }).run("no-space-between-utilities", rule, {
     { name: "accepts flex column gap", code: '<div className="flex flex-col gap-4" />', filename: COMPONENT },
     { name: "accepts grid gap", code: '<div className="grid gap-y-3 gap-x-4" />', filename: COMPONENT },
     { name: "accepts whitespace utilities", code: '<span className="whitespace-nowrap" />', filename: COMPONENT },
+    {
+      name: "accepts negative overlap, which gap cannot express",
+      code: '<div className="flex -space-x-2 rtl:space-x-reverse" />',
+      filename: COMPONENT,
+    },
     { name: "ignores test files", code: '<div className="space-y-4" />', filename: "/repo/src/components/callback-form.test.tsx" },
   ],
   invalid: [
@@ -51,12 +56,20 @@ ruleTester({ lang: "tsx" }).run("no-space-between-utilities", rule, {
       ],
     },
     {
-      name: "flags negative and reverse space utilities without unsafe suggestion",
-      code: '<div className="-space-x-2 space-y-reverse" />',
+      name: "flags positive spacing beside a reverse modifier",
+      code: '<div className="flex flex-row-reverse space-x-2 space-x-reverse" />',
       filename: COMPONENT,
       errors: [
-        { messageId: "spaceBetween", data: { utility: "-space-x-2" }, suggestions: [] },
-        { messageId: "spaceBetween", data: { utility: "space-y-reverse" }, suggestions: [] },
+        {
+          messageId: "spaceBetween",
+          data: { utility: "space-x-2" },
+          suggestions: [
+            {
+              messageId: "replaceWithGap",
+              output: '<div className="flex flex-row-reverse gap-x-2 space-x-reverse" />',
+            },
+          ],
+        },
       ],
     },
     {
