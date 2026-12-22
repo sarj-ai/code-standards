@@ -544,6 +544,7 @@
       "merge-identical-adjacent-cases",
       "named-child-schema-type",
       "no-adjacent-boolean-parameters",
+      "no-ambient-locale-format",
       "no-arbitrary-tailwind-values",
       "no-bare-return-from-test-catch",
       "no-barrel-icon-import",
