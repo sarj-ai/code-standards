@@ -12,6 +12,7 @@ export const NO_UNSAFE_OMIT_DOCUMENTATION = {
   limitations: [
     "Requires type information and only inspects references to TypeScript's built-in `Omit<T, K>` and `Exclude<U, V>` utility types.",
     "Skips generic type parameters, conditional/indexed types, `any`/`unknown`, and target types with matching index signatures.",
+    "Skips `Exclude` operands and mapped `Omit` targets that mention a type parameter, because the match may depend on the type argument.",
     "Skips `null` and `undefined` constituents in `Exclude<U, V>` so defensive null-stripping wrappers remain valid.",
   ],
   examples: [

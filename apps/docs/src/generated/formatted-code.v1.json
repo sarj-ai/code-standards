@@ -13313,7 +13313,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unsafe-omit": {
-      "sourceSha256": "993a7cb05a5704f3e552e7c0e43d5b50316bd8203a49f9ac00e8a676258bd696",
+      "sourceSha256": "be30106d1c12588cb4596f197730552ac3d13a61c337bffc26a9c44dc0ba0d8d",
       "examples": [
         {
           "expectedCount": 1,
