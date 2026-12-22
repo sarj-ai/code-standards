@@ -1,5 +1,5 @@
 import ast
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, final, override
 
 from sarj_python_lint._fixes import python_source_hash
@@ -158,7 +158,6 @@ class _Resolvers:
     def brand(self, value: ast.expr, carrier: _Carrier) -> _Brand | None:
         if not isinstance(value, ast.IfExp):
             return self._direct_brand(value, carrier)
-        required = replace(carrier, optional=False)
         pending: list[ast.expr] = [value]
         first: _Brand | None = None
         while pending:
@@ -166,7 +165,9 @@ class _Resolvers:
             if isinstance(branch, ast.IfExp):
                 pending.extend((branch.orelse, branch.body))
                 continue
-            if (brand := self._direct_brand(branch, required)) is None:
+            if carrier.optional and isinstance(branch, ast.Constant) and branch.value is None:
+                continue
+            if (brand := self._direct_brand(branch, carrier)) is None:
                 return None
             if first is None:
                 first = brand
@@ -252,10 +253,14 @@ class NoErasedNominalReturn(ProjectRule):
                 "locals and first-party fields, to the same NewType (a bare `return None` is allowed with an "
                 "optional annotation); one raw, unresolved or different-ID return keeps the function silent."
             ),
-            "A conditional return expression qualifies when both alternatives prove the same present NewType.",
             (
-                "An optional value returned under a non-optional annotation must sit in the body of an `if x` / "
-                "`if x is not None` test. `str(x)` and `int(x)` returns are conversions and are not reported. "
+                "A conditional return expression qualifies when every alternative proves the same NewType. Under an "
+                "optional annotation an alternative may also be `None` or an optional value of that NewType."
+            ),
+            (
+                "An optional value returned under a non-optional annotation needs a presence guard: an enclosing "
+                "`if x` / `if x is not None` test, an `assert`, or an earlier `if x is None` exit. `str(x)` and "
+                "`int(x)` returns are conversions and are not reported. "
                 "Overrides of a method a base class declares, generators, tests and generated files are skipped."
             ),
             (
