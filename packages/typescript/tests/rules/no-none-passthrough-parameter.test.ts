@@ -157,6 +157,29 @@ ruleTester({ lang: "tsx" }).run("no-none-passthrough-parameter", rule, {
       `,
     },
     {
+      filename: "src/logical-and-boolean-predicate.ts",
+      code: `
+        export const hasItems = (items: readonly string[] | null): boolean =>
+          items !== null && items.length > 0;
+      `,
+    },
+    {
+      filename: "src/logical-and-number.ts",
+      code: `
+        export const double = (value: number | null): number | null => value && value * 2;
+      `,
+    },
+    {
+      filename: "src/logical-and-callback-ref.ts",
+      code: `
+        interface Capture { readonly path: string; }
+        export const options = { beforeSend: [redact] };
+        export function redact(capture: Capture | null): Capture | null {
+          return capture && { ...capture, path: "" };
+        }
+      `,
+    },
+    {
       filename: "src/recursive.ts",
       code: `
         interface ListNode { readonly next: ListNode | null; readonly name: string; }
@@ -265,6 +288,25 @@ ruleTester({ lang: "tsx" }).run("no-none-passthrough-parameter", rule, {
         const LABELS: Record<Reason, string> = { expired: "Expired", revoked: "Revoked" };
         export function staleLabel(reason: Reason | undefined): string | null {
           return reason === undefined ? null : LABELS[reason];
+        }
+      `,
+      errors: [{ messageId: "noNonePassthroughParameter" }],
+    },
+    {
+      filename: "src/passthrough-logical-and.ts",
+      code: `
+        interface Field { readonly name: string; }
+        export const renamed = (field: Field | undefined, name: string): Field | undefined =>
+          field && { ...field, name };
+      `,
+      errors: [{ messageId: "noNonePassthroughParameter" }],
+    },
+    {
+      filename: "src/passthrough-block-logical-and.ts",
+      code: `
+        interface Item { readonly title: string; }
+        export function titleOf(item: Item | null): string | null {
+          return item && item.title.trim();
         }
       `,
       errors: [{ messageId: "noNonePassthroughParameter" }],
