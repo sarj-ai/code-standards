@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_UNBOUNDED_PROMISE_ALL_FANOUT_DOCUMENTATION = {
-  defaultLevel: "error",
+  defaultLevel: "warning",
   summary: "Bound concurrency on Promise.all(items.map(...)) fanout instead of launching unbounded parallel work.",
   rationale:
     "Calling `Promise.all(items.map(...))` over a dynamic collection launches one concurrent task per item without a ceiling, risking rate-limit exhaustion, connection pool starvation, and memory spikes under large inputs.",

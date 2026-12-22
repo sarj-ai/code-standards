@@ -5850,8 +5850,8 @@
       "family": "typescript",
       "ruleId": "no-unbounded-promise-all-fanout",
       "state": "complete",
-      "evidence": "Consumer snapshot calibration (inspected slice drained cleanly with bounded concurrency, 0 false positives across inspected findings) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
-      "outcome": "Promoted no-unbounded-promise-all-fanout from warning to error."
+      "evidence": "Frozen TypeScript corpora: 606 findings. 94 distinct findings labelled by hand (all 54 from the smaller corpora and a random 40 of the rest): at most 15 launch network, database or file work over a list that grows with data; the other 79 do not. The common false shapes are fixed key lists, configuration lists, bounded queries and pages, hashing, and build scripts.",
+      "outcome": "Returned no-unbounded-promise-all-fanout from error to warning."
     },
     {
       "task": "rule-audit/typescript/no-quadratic-lookup-in-loop",

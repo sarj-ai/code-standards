@@ -323,7 +323,7 @@ const RULES = {
   "@sarj/no-zod-any-unknown-field": "error",
   "@sarj/no-zod-empty-string-default": "error",
   "@sarj/no-quadratic-lookup-in-loop": "error",
-  "@sarj/no-unbounded-promise-all-fanout": "error",
+  "@sarj/no-unbounded-promise-all-fanout": "warn",
   "@sarj/prefer-zod-email-field": "error",
   "@sarj/require-request-schema-length-bounds": "warn",
   "@sarj/no-test-method-grafting": "error",

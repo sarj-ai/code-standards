@@ -939,7 +939,7 @@
       "level": "warn"
     },
     "@sarj/no-unbounded-promise-all-fanout": {
-      "level": "error"
+      "level": "warn"
     },
     "@sarj/no-quadratic-lookup-in-loop": {
       "level": "error"
