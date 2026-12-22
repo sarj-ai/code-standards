@@ -230,3 +230,8 @@ def test_allows_loops_that_do_not_replay_pages(source: str) -> None:
 
 def test_page_loops_outside_stores_are_not_reported() -> None:
     assert _check(_page_loop("for _ in range(page):", *_READ_PAGE), "tests/helpers.py") == []
+
+
+def test_flags_a_page_walk_that_stops_on_a_short_page() -> None:
+    source = _page_loop("for _ in range(page):", *_READ_PAGE, "if len(rows) < page_size: break")
+    assert len(_check(source)) == 1

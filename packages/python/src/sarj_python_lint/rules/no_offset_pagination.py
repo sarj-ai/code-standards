@@ -64,8 +64,8 @@ class NoOffsetPagination(Rule):
             "Only dynamic OFFSET values in credible SELECT queries are reported; fixed ordinal offsets are excluded.",
             "Parenthesized arithmetic and common numeric wrappers such as GREATEST, LEAST, and COALESCE preserve the dynamic driver marker. Arbitrary SQL functions and procedural values remain opaque.",
             "Generated files, migrations, docstrings, comments, quoted identifiers, and BigQuery `WITH OFFSET AS` array indexing are excluded.",
-            "Page walking is reported only for `for _ in range(page)` loops that assign `fetchall()` to a name and use it only to test for rows or index a row; loops that use the page number or pass, collect or yield the rows are excluded.",
-            "Page walks written with `while`, a computed page count or a query helper are not reported.",
+            "Page walking is reported only for `for _ in range(page)` loops that assign `fetchall()` to a name and use it only to test for rows, count them or index a row; loops that use the page number or pass, collect or yield the rows are excluded.",
+            "Page walks written with `while`, a synchronous cursor, a computed page count or a query helper are not reported.",
             "ORM pagination APIs are outside this embedded-SQL rule.",
         ),
         examples={
@@ -246,6 +246,8 @@ def _tested_or_indexed(node: ast.AST) -> ast.expr | None:
         case ast.Subscript(value=value, slice=ast.Constant() | ast.UnaryOp(operand=ast.Constant())):
             return value
         case ast.If(test=value) | ast.UnaryOp(op=ast.Not(), operand=value):
+            return value
+        case ast.Call(func=ast.Name(id="len"), args=[value]):
             return value
         case _:
             return None
