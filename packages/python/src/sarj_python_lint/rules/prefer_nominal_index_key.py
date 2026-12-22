@@ -12,7 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_names import enclosing_scope
+from sarj_python_lint.rules._ast_names import enclosing_scope, root_name
 from sarj_python_lint.rules.no_nominal_rebrand import (
     _carrier_identity,  # pyright: ignore[reportPrivateUsage] -- share the NewType carrier identity.
     _NominalBindings,  # pyright: ignore[reportPrivateUsage] -- reuse the scoped NewType resolver.
@@ -60,7 +60,6 @@ _GROUPS: Final = frozenset(
 )
 _GROUP_ADDS: Final = frozenset({"add", "append", "appendleft"})
 _GROUP_MERGES: Final = frozenset({"extend", "extendleft", "insert", "update"})
-_EMPTY_FACTORIES: Final = frozenset({"collections.defaultdict", "dataclasses.field", "pydantic.Field"})
 _MAPPING_WORDS: Final = ("dict", "Dict", "Mapping")
 _MAX_PATH: Final = 4
 _PATH = "app/jobs.py"
@@ -118,7 +117,7 @@ class PreferNominalIndexKey(ProjectRule):
             (
                 "A function return annotation is checked only when the function returns the comprehension itself, and "
                 "never for groups. Writes through another name for the mapping or group, and writes to an attribute from "
-                "outside the class that declares it, are not seen."
+                "outside the class that declares it, are not seen. Names declared `global` or `nonlocal` are skipped."
             ),
             "Keys derived by a call, such as `str(job.id)`, and collections other than mappings are not checked.",
         ),
@@ -247,6 +246,7 @@ class _Write:
     scope: ast.AST | None
     text: str
     path: tuple[str, ...]
+    stable: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,7 +263,9 @@ def _proven_key(
         if write.path and (brand := sources.field_brand(stored, write.path, annotation)) is not None:
             proofs[write.scope, write.text] = _Proof(write.path, brand)
     nominals = {(proof.brand.declaration_path, proof.brand.declaration.id) for proof in proofs.values()}
-    if len(nominals) != 1 or any((write.scope, write.text) not in proofs for write in writes):
+    if len(nominals) != 1 or any(
+        (write.scope, write.text) not in proofs or not (write.path or write.stable) for write in writes
+    ):
         return None
     return next(iter(proofs.values()), None)
 
@@ -313,9 +315,9 @@ class _Writes:
                 yield from self._assigned(target, None)
             case ast.AugAssign(target=mapping, value=value) if self._is_target(mapping):
                 yield from self._expression(value)
-            case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=values):
+            case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=values, keywords=keywords):
                 if self._is_target(receiver):
-                    yield from self._mapping_call(method, values)
+                    yield from self._mapping_call(method, [*values, *(keyword.value for keyword in keywords)])
                 elif self.grouped and method in _GROUP_ADDS | _GROUP_MERGES:
                     single = len(values) == 1 and method in _GROUP_ADDS
                     yield from self._group_write(receiver, values[0] if single else None)
@@ -372,10 +374,13 @@ class _Writes:
             case ast.Dict(keys=keys, values=values):
                 for key, value in zip(keys, values, strict=True):
                     yield self._write(key if key is not None else expression, None if self.grouped else value)
-            case ast.Call(args=[], keywords=[]):
+            case ast.Call(func=constructor, args=[], keywords=[]) if (
+                self.origins.builtin(constructor, "dict", expression)
+                or self.origins.qualified(constructor, expression) in _MAPPINGS
+            ):
                 pass
-            case ast.Call(func=constructor, args=values) if len(values) <= 1 and (
-                self.origins.qualified(constructor, expression) in _EMPTY_FACTORIES
+            case ast.Call(func=constructor, args=[_], keywords=[]) if (
+                self.origins.qualified(constructor, expression) == "collections.defaultdict"
             ):
                 pass
             case _:
@@ -387,7 +392,10 @@ class _Writes:
 
     def _write(self, key: ast.expr, stored: ast.expr | None) -> _Write:
         path = _own_path(key, stored.id) if isinstance(stored, ast.Name) else ()
-        return _Write(self.context.static_resource_provenance.scope(key), ast.unparse(key), path)
+        provenance = self.context.static_resource_provenance
+        root = root_name(key)
+        stable = root is not None and provenance.binding(root, key) is not None
+        return _Write(provenance.scope(key), ast.unparse(key), path, stable)
 
     def _is_target(self, expression: ast.expr) -> bool:
         declaration = self.declaration

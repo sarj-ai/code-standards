@@ -153,6 +153,14 @@ def test_documented_examples() -> None:
             id="attribute-written-in-another-method",
         ),
         pytest.param(
+            "def index(rows: list[Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = dict()\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "    return len(by_id)\n",
+            id="index-started-with-dict-call",
+        ),
+        pytest.param(
             "class Reader:\n"
             "    def __init__(self, first: Order) -> None:\n"
             "        self.orders: dict[UUID, Order] = {first.id: first}\n"
@@ -330,6 +338,96 @@ def test_finding_is_an_error_at_the_annotation() -> None:
             "    def alias(self, key: UUID, order: Order) -> None:\n"
             "        self.orders[key] = order\n",
             id="attribute-with-a-raw-key-in-another-method",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, Order]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def reload(self, seed: dict[UUID, Order]) -> None:\n"
+            "        self.orders = load()\n",
+            id="attribute-reloaded-by-a-call",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, Order]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def reload(self, seed: dict[UUID, Order]) -> None:\n"
+            "        self.orders = seed.copy()\n",
+            id="attribute-copied-from-a-mapping",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, Order]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def reload(self, seed: dict[UUID, Order]) -> None:\n"
+            "        self.orders.update(load())\n",
+            id="attribute-updated-from-a-call",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, Order]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def reload(self, seed: dict[UUID, Order]) -> None:\n"
+            "        self.orders.update(**seed)\n",
+            id="attribute-updated-by-keywords",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, list[Order]]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "def group(rows: list[Order]) -> int:\n"
+            "    groups: dict[UUID, list[Order]] = load()\n"
+            "    for order in rows:\n"
+            "        groups[order.id].append(order)\n"
+            "    return len(groups)\n",
+            id="group-loaded-by-a-call",
+        ),
+        pytest.param(
+            "class Raw(BaseModel):\n"
+            "    id: UUID\n"
+            "\n"
+            "\n"
+            "def group(raws: list[Raw], rows: list[Order]) -> int:\n"
+            "    groups: dict[UUID, list[Order]] = {}\n"
+            "    for item in raws:\n"
+            "        groups[item.id] = []\n"
+            "    for item in rows:\n"
+            "        groups[item.id].append(item)\n"
+            "    return len(groups)\n",
+            id="same-key-text-for-another-record",
         ),
         pytest.param(
             "class Reader:\n"
