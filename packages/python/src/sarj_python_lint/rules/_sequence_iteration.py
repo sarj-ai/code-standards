@@ -51,4 +51,20 @@ def only_index_reads(nodes: Sequence[ast.AST], index: str, allowed: Collection[a
 def _captures_index(node: ast.AST, index: str) -> bool:
     if not isinstance(node, _NESTED_SCOPES):
         return False
-    return any(isinstance(child, ast.Name) and child.id == index for child in ast.walk(node))
+    eagerly_read = _enclosing_scope_nodes(node)
+    return any(
+        isinstance(child, ast.Name) and child.id == index and child not in eagerly_read for child in ast.walk(node)
+    )
+
+
+def _enclosing_scope_nodes(node: ast.AST) -> frozenset[ast.AST]:
+    match node:
+        case (
+            ast.ListComp(generators=[first, *_])
+            | ast.SetComp(generators=[first, *_])
+            | ast.DictComp(generators=[first, *_])
+            | ast.GeneratorExp(generators=[first, *_])
+        ):
+            return frozenset(ast.walk(first.iter))
+        case _:
+            return frozenset()

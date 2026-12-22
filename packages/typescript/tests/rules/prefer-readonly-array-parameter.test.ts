@@ -24,11 +24,22 @@ ruleTester().run("prefer-readonly-array-parameter", rule, {
     "export function grow(rows: number[]): number { return add(rows); } function add(values: number[]): number { values.push(1); return values.length; }",
     "export function first(rows: number[]): number { return pick(...[0], rows); } function pick(index: number, values: readonly number[]): number { return values[index] ?? 0; }",
     "export function loop(rows: number[]): number { return rows.length > 1 ? loop(rows.slice(1)) : count(rows); } function count(values: number[]): number { values.pop(); return 0; }",
+    "export function twice(rows: number[]): number { return take(rows, 0) + take(rows, 1); } function take(values: number[], index: number): number { values.sort(); return values[index] ?? 0; }",
     "export type Handler = (rows: number[]) => void;",
     "export declare function external(rows: number[]): number;",
     { code: "export function size(rows: number[]): number { return rows.length; }", filename: "src/size.test.ts" },
   ],
   invalid: [
+    {
+      code: "export function stage(rows: string[]): string | null { return match(rows, 'a') ?? match(rows, 'b'); } function match(values: string[], name: string): string | null { return values.find(value => value === name) ?? null; }",
+      output: "export function stage(rows: readonly string[]): string | null { return match(rows, 'a') ?? match(rows, 'b'); } function match(values: readonly string[], name: string): string | null { return values.find(value => value === name) ?? null; }",
+      errors: [error, error],
+    },
+    {
+      code: "export function sum(rows: number[], index = 0): number { return index < rows.length ? (rows[index] ?? 0) + sum(rows, index + 1) : 0; }",
+      output: "export function sum(rows: readonly number[], index = 0): number { return index < rows.length ? (rows[index] ?? 0) + sum(rows, index + 1) : 0; }",
+      errors: [error],
+    },
     {
       code: "export function summary(rows: number[]): number { return total(rows) / count(rows); } function total(values: readonly number[]): number { return values.reduce((a, b) => a + b, 0); } const count = (values: number[]): number => values.length;",
       output: "export function summary(rows: readonly number[]): number { return total(rows) / count(rows); } function total(values: readonly number[]): number { return values.reduce((a, b) => a + b, 0); } const count = (values: readonly number[]): number => values.length;",

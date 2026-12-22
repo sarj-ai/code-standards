@@ -32,8 +32,13 @@ def test_error_without_autofix_is_enabled_by_default() -> None:
 
 @pytest.mark.parametrize(
     "body",
-    ["consume(files[i])", "consume(files[i], files[i])", "consume(transform(files[i]).name)"],
-    ids=["one-read", "multiple-reads", "nested-expression"],
+    [
+        "consume(files[i])",
+        "consume(files[i], files[i])",
+        "consume(transform(files[i]).name)",
+        "consume(row.id for row in files[i])",
+    ],
+    ids=["one-read", "multiple-reads", "nested-expression", "nested-generator-source"],
 )
 def test_reports_index_only_reads(body: str) -> None:
     [finding] = _check(f"def run(files):\n    for i in range(len(files)):\n        {body}\n")
