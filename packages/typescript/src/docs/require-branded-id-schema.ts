@@ -13,7 +13,7 @@ export const REQUIRE_BRANDED_ID_SCHEMA_DOCUMENTATION = {
   autofix: "none",
   limitations: [
     "Scalar chains and object factories must resolve to direct value imports from zod or zod/v4. Generated files and opaque chains are skipped.",
-    "Object checks use direct ID fields whose values are visible in the literal. A schema reference named *IdSchema counts as a brand signal by convention.",
+    "Object checks inspect direct ID fields and follow one earlier inferred local alias for an optional, nullable, or nullish schema. An opaque schema reference named *IdSchema counts as a brand signal by convention.",
     "Role names can describe the same domain, such as sourceId and targetId. Wire contracts may need to keep primitive types until they are parsed into application types.",
   ],
   examples: [

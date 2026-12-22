@@ -31,6 +31,9 @@ ruleTester().run("require-branded-id-schema", rule, {
     { code: zod("z.strictObject({ accountId: z.optional(z.uuid().brand<'AccountId'>()), teamId: z.nullable(z.uuid()).brand<'TeamId'>() });") },
     { code: zod("const Base = z.object({ name: z.string() }); Base.extend({ accountId: z.uuid().brand<'AccountId'>() });") },
     { code: zod("const OptionalUserIdSchema = UserIdSchema.nullable(); z.object({ userId: UserIdSchema.nullable(), user_id: z.string() });") },
+    { code: zod("const optionalText = z.string().optional(); z.object({ runId: optionalText.brand<'RunId'>(), datasetId: z.uuid().brand<'DatasetId'>() });") },
+    { code: zod("const optionalText = z.string().optional(); function parse(optionalText: Other) { return z.object({ runId: optionalText, datasetId: DatasetIdSchema }); }") },
+    { code: zod("const input: z.ZodOptional<z.ZodString> = z.string().optional(); z.object({ runId: input, datasetId: DatasetIdSchema });") },
   ],
   invalid: [
     {
@@ -115,6 +118,16 @@ ruleTester().run("require-branded-id-schema", rule, {
       name: "recognizes wrapped named ID schema references as branded when detecting mixed IDs",
       code: zod("z.strictObject({ userId: UserIdSchema.nullable(), organizationId: z.string() }); z.object({ taskId: z.optional(TaskIdSchema), videoId: z.uuid() });"),
       errors: [mixedBrandedIds, mixedBrandedIds],
+    },
+    {
+      name: "reports an unbranded ID supplied through a local scalar const",
+      code: zod("const optionalText = z.string().optional(); z.object({ audioArtifactId: AudioArtifactIdSchema.optional(), runId: optionalText });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "reports interchangeable fields when a local alias is wrapped",
+      code: zod("const text = z.string().nullable(); z.object({ runId: z.optional(text), datasetId: z.uuid() });"),
+      errors: [interchangeableIdSchemas],
     },
   ],
 });
