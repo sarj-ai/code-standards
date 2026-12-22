@@ -183,9 +183,10 @@ def test_rejects_conditions_in_terraform_json(condition: str) -> None:
     [
         ({"local-exec": {"command": "echo ready"}}, 0),
         ([{"local-exec": {"command": "echo ready"}}], 0),
+        ({"local-exec": {"command": "echo ready"}, "file": {"content": "ready", "destination": "/opt/ready"}}, 0),
         ([{"unknown": {"command": "echo ready"}}], 1),
     ],
-    ids=("object", "array", "unsupported-label"),
+    ids=("object", "array", "two-kinds", "unsupported-label"),
 )
 def test_terraform_json_provisioner_exempts_the_resource(provisioner: object, expected: int) -> None:
     operation = {

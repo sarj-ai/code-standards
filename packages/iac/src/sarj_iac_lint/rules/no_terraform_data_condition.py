@@ -183,7 +183,5 @@ def _is_guard(block: Block) -> bool:
 
 
 def _provisions(block: Block) -> bool:
-    if block.type != "provisioner":
-        return False
     names = block.labels or tuple(child.type for child in block.blocks)
-    return len(names) == 1 and names[0] in _PROVISIONERS
+    return block.type == "provisioner" and not _PROVISIONERS.isdisjoint(names)
