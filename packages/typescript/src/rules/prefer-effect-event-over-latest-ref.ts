@@ -17,12 +17,15 @@ import { isImportedCall } from "./_import-binding.js";
 
 const NAME = "prefer-effect-event-over-latest-ref";
 const EFFECT_HOOKS: ReadonlySet<string> = new Set(["useEffect", "useLayoutEffect", "useInsertionEffect"]);
+/** Effect hooks in the order React runs them within one commit. */
+const EFFECT_PHASES: readonly ReadonlySet<string>[] = [new Set(["useInsertionEffect"]), new Set(["useLayoutEffect"]), new Set(["useEffect"])];
 const REF_HOOKS: ReadonlySet<string> = new Set(["useRef"]);
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 
 type Callback = ESTree.ArrowFunctionExpression | ESTree.Function;
 
 interface MirrorEffect {
+  readonly call: ESTree.CallExpression;
   readonly callback: Callback;
   readonly owner: Scope;
   readonly writes: ReadonlySet<Node>;
@@ -69,7 +72,8 @@ function assignedCurrentTarget(node: Node, sourceCode: SourceCode): ESTree.Ident
   }
   if (expression.type !== "AssignmentExpression" || expression.operator !== "=") return null;
   const ref = currentMember(expression.left);
-  return ref === null || hasSideEffect(expression.right, sourceCode) ? null : ref;
+  // A literal marks progress such as "mounted"; it is not a render value.
+  return ref === null || unwrapExpression(expression.right).type === "Literal" || hasSideEffect(expression.right, sourceCode) ? null : ref;
 }
 
 function currentMember(node: Node): ESTree.IdentifierReference | null {
@@ -95,7 +99,7 @@ export default defineRule({
       return isImportedCall(context.sourceCode, node, EFFECT_HOOKS, REACT_MODULES);
     }
 
-    /** Every access outside the recognized mirror assignments must be a read in another effect. */
+    /** Every access outside the recognized mirror assignments must be a latest-value read in another effect. */
     function onlyReadByEffects(ref: ESTree.IdentifierReference, mirror: MirrorEffect): boolean {
       const { sourceCode } = context;
       const variable = findVariable(sourceCode.getScope(ref), ref.name);
@@ -116,15 +120,26 @@ export default defineRule({
 
     function insideEffect(node: Node, mirror: MirrorEffect): boolean {
       const { sourceCode } = context;
+      let direct = true;
       for (let current = parentOf(node); current !== null; current = parentOf(current)) {
         if (current === mirror.callback) return false;
+        if (current.type === "FunctionDeclaration") direct = false;
         if (current.type !== "ArrowFunctionExpression" && current.type !== "FunctionExpression") continue;
         const call = parentOf(current);
         if (call?.type === "CallExpression" && call.arguments[0] === current && isEffectCall(call)) {
-          return sourceCode.getScope(call).variableScope === mirror.owner;
+          return sourceCode.getScope(call).variableScope === mirror.owner && !(direct && runsBefore(call, mirror.call));
         }
+        direct = false;
       }
       return false;
+    }
+
+    /** Whether `call` runs before `mirror` in a commit, so a direct read there sees the previous render's value. */
+    function runsBefore(call: ESTree.CallExpression, mirror: ESTree.CallExpression): boolean {
+      const phase = (effect: ESTree.CallExpression): number =>
+        EFFECT_PHASES.findIndex((names) => isImportedCall(context.sourceCode, effect, names, REACT_MODULES));
+      const order = phase(call) - phase(mirror);
+      return order < 0 || order === 0 && call.range[0] < mirror.range[0];
     }
 
     return {
@@ -144,6 +159,7 @@ export default defineRule({
         const refs = mirroredRefs(callback, sourceCode);
         if (refs === null) return;
         const mirror = {
+          call: node,
           callback,
           owner: sourceCode.getScope(node).variableScope,
           writes: new Set<Node>(refs),
