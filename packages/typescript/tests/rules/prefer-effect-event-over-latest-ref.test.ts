@@ -5,7 +5,7 @@ import rule from "../../src/rules/prefer-effect-event-over-latest-ref.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
-const HEAD = "import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';\n";
+const HEAD = "import { useCallback, useEffect, useInsertionEffect, useLayoutEffect, useRef } from 'react';\n";
 const preferred = [{ messageId: "preferEffectEvent" }];
 
 ruleTester({ lang: "tsx" }).run("prefer-effect-event-over-latest-ref", rule, {
@@ -29,6 +29,9 @@ ruleTester({ lang: "tsx" }).run("prefer-effect-event-over-latest-ref", rule, {
     { name: "never read", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => { r.current = v; }); }` },
     { name: "not a useRef", code: `${HEAD}function F({ v }) { const r = makeBox(v); useEffect(() => { r.current = v; }); useEffect(() => tick(() => r.current), []); }` },
     { name: "read during render", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => { r.current = v; }); useEffect(() => tick(() => r.current), []); return r.current; }` },
+    { name: "an earlier effect compares with the previous value", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => { if (r.current !== v) send(v); }, [v]); useEffect(() => { r.current = v; }, [v]); }` },
+    { name: "a layout effect compares with the value a passive mirror stored last", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => { r.current = v; }, [v]); useLayoutEffect(() => { if (r.current !== v) send(v); }, [v]); }` },
+    { name: "a flag marks the first run", code: `${HEAD}function F({ v }) { const r = useRef(false); useEffect(() => { r.current = true; }, []); useEffect(() => load(v).then(() => { if (r.current) send(v); }), [v]); }` },
     { name: "test file", filename: "f.test.tsx", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => { r.current = v; }); useEffect(() => tick(() => r.current), []); }` },
   ],
   invalid: [
@@ -44,6 +47,9 @@ ruleTester({ lang: "tsx" }).run("prefer-effect-event-over-latest-ref", rule, {
     { name: "a local callback alias reads the ref", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => { r.current = v; }, [v]); useEffect(() => { const read = () => r.current; const alias = read; send(alias()); }, []); }`, errors: preferred },
     { name: "a callback factory creates the subscribed reader", code: `${HEAD}function F({ v, room }) { const r = useRef(v); useEffect(() => { r.current = v; }, [v]); useEffect(() => { function makeHandler(topic) { return () => send(topic, r.current); } const handler = makeHandler("ended"); room.on("ended", handler); return () => room.off("ended", handler); }, [room]); }`, errors: preferred },
     { name: "an unused literal default has no effect-time work", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect((_unused = 0) => { r.current = v; }, [v]); useEffect(() => tick(() => r.current), []); }`, errors: preferred },
+    { name: "a direct read after the mirror sees the latest value", code: `${HEAD}function F({ v, k }) { const r = useRef(v); useEffect(() => { r.current = v; }, [v]); useEffect(() => { send(r.current); }, [k]); }`, errors: preferred },
+    { name: "a direct read in a later phase sees the latest value", code: `${HEAD}function F({ v, k }) { const r = useRef(v); useLayoutEffect(() => { send(r.current); }, [k]); useInsertionEffect(() => { r.current = v; }, [v]); }`, errors: preferred },
+    { name: "an earlier effect subscribes a declared callback", code: `${HEAD}function F({ v }) { const r = useRef(v); useEffect(() => { function read() { send(r.current); } return tick(read); }, []); useEffect(() => { r.current = v; }, [v]); }`, errors: preferred },
   ],
 });
 
