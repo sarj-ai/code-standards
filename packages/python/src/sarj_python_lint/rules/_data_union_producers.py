@@ -384,13 +384,18 @@ def _potential_record(node: ast.stmt, *, typed_dict_hint: bool) -> TypeGuard[ast
         and (len(node.bases) == 1 or (not node.bases and bool(node.decorator_list)))
         and (
             typed_dict_hint
-            or any(isinstance(field, ast.AnnAssign) and _none_default(field.value) for field in node.body)
+            or any(isinstance(field, ast.AnnAssign) and _admits_none(field.value) for field in node.body)
         )
     )
 
 
 def _nullable_payload(field: ast.AnnAssign, facts: AnnotationOrigins, *, required: bool, typed_dict: bool) -> bool:
-    omitted = _omittable_key(field, facts, required=required) if typed_dict else _none_default(field.value)
+    if typed_dict:
+        omitted = _omittable_key(field, facts, required=required)
+    elif field.value is None:
+        omitted = not _has_annotation_metadata({"": field}, facts)
+    else:
+        omitted = _admits_none(field.value)
     return omitted and not _is_none(field.annotation) and nullable_annotation(field.annotation, facts)
 
 
@@ -539,14 +544,10 @@ def _omittable_key(field: ast.AnnAssign, facts: AnnotationOrigins, *, required: 
     return not required
 
 
-def _none_default(value: ast.expr | None) -> bool:
-    return _is_none(value) or (
-        isinstance(value, ast.Call)
-        and (
-            any(_is_none(arg) for arg in value.args)
-            or any(k.arg == "default" and _is_none(k.value) for k in value.keywords)
-        )
-    )
+def _admits_none(default: ast.expr | None) -> bool:
+    if isinstance(default, ast.Call):
+        default = next((k.value for k in default.keywords if k.arg == "default"), next(iter(default.args), None))
+    return default is None or (isinstance(default, ast.Constant) and default.value in {None, ...})
 
 
 def _isinstance_reference(reference: ast.expr, parent: ast.AST | None, facts: AnnotationOrigins) -> bool:
@@ -877,6 +878,8 @@ def _tag_value(producer: _Producer, field: str, domain: _Domain) -> str | None:
 def _present(value: ast.expr | None, facts: AnnotationOrigins, *, allow_opaque: bool) -> bool | None:
     if value is None or _is_none(value):
         return False
+    if isinstance(value, ast.IfExp) and (_is_none(value.body) or _is_none(value.orelse)):
+        return None
     if (
         allow_opaque
         or isinstance(value, ast.Constant | ast.JoinedStr | ast.List | ast.Dict | ast.Tuple | ast.Set)
