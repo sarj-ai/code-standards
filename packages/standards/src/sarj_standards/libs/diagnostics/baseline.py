@@ -209,7 +209,7 @@ def _changed_lines_from_patch(
     patch: str, paths: frozenset[str], identical_renames: frozenset[str]
 ) -> KnownChangedLines:
     parsed: dict[str, set[int]] = {}
-    cuts: dict[str, set[int]] = {}
+    cuts: dict[str, set[int]] = defaultdict(set)
     bodies: defaultdict[str, list[str]] = defaultdict(list)
     current = ""
     expect_header = False
@@ -233,7 +233,7 @@ def _changed_lines_from_patch(
         if count:
             parsed[current].update(range(start, start + count))
         else:
-            cuts.setdefault(current, set()).add(start)
+            cuts[current].add(start)
     return KnownChangedLines(
         paths,
         {path: _unmoved(lines, bodies[path], cut=path in cuts) for path, lines in parsed.items()},

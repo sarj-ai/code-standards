@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -148,18 +149,18 @@ def _own_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast
 def _raw_checks(function: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, str]:
     parsed = _parsed_names(function)
     checks: dict[str, str] = {}
-    hardening: dict[str, set[str]] = {}
+    hardening: dict[str, set[str]] = defaultdict(set)
     for node in _own_nodes(function):
         match node:
             case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="startswith"), args=[prefix, *_]):
                 literals = _string_literals(prefix)
-                hardening.setdefault(name, set()).update(_hardening(literals))
+                hardening[name].update(_hardening(literals))
                 if "/" in literals:
                     checks.setdefault(name, "`startswith('/')`")
             case ast.Compare(
                 left=ast.Constant(value=str() as text), ops=[ast.In() | ast.NotIn()], comparators=[ast.Name(id=name)]
             ):
-                hardening.setdefault(name, set()).update(_hardening((text,)))
+                hardening[name].update(_hardening((text,)))
             case ast.Compare():
                 _record_netloc(checks, (node.left, *node.comparators), parsed)
             case _ if isinstance(node, _TEST_OWNERS):

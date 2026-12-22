@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
@@ -430,7 +431,7 @@ def _mapping_provider_names(nodes: tuple[ast.AST, ...]) -> set[str]:
 
 
 def _mapping_provider_aliases(nodes: tuple[ast.AST, ...], providers: set[str], namespaces: set[str]) -> set[str]:
-    dependencies: dict[str, set[str]] = {}
+    dependencies: dict[str, set[str]] = defaultdict(set)
     known = set(providers)
     for statement in nodes:
         alias = _mapping_alias_assignment(statement)
@@ -439,7 +440,7 @@ def _mapping_provider_aliases(nodes: tuple[ast.AST, ...], providers: set[str], n
         name, value = alias
         for node in walk_ast(value):
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                dependencies.setdefault(node.id, set()).add(name)
+                dependencies[node.id].add(name)
             elif _mapping_provider_reference(node, providers, namespaces):
                 known.add(name)
     pending = list(known)

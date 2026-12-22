@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 import contextlib
 from dataclasses import dataclass, replace
 from datetime import timedelta
@@ -2120,11 +2121,11 @@ def _group_python_projects(files: Sequence[str], root: Path) -> tuple[tuple[Path
     nearest = cache(
         partial(_nearest_analyzer_project, root=root, fallback=fallback, has_tool=cache(_pyproject_has_tool))
     )
-    grouped: dict[Path, list[str]] = {}
+    grouped: dict[Path, list[str]] = defaultdict(list)
     for raw_file in files:
         path = Path(raw_file).resolve()
         project = nearest(path.parent)
-        grouped.setdefault(project, []).append(str(path))
+        grouped[project].append(str(path))
     return tuple(
         (project, tuple(sorted(scoped_files)))
         for project, scoped_files in sorted(grouped.items(), key=lambda item: str(item[0]))
@@ -2169,13 +2170,13 @@ def _nearest_analyzer_project(
 def ruff_project_groups(files: Sequence[str], root: Path) -> tuple[tuple[Path, Path | None, tuple[str, ...]], ...]:
     fallback = _adopted_python_config(root)
     nearest = cache(partial(_nearest_ruff_config, root=root, has_tool=cache(_pyproject_has_tool)))
-    grouped: dict[tuple[Path, Path | None], list[str]] = {}
+    grouped: dict[tuple[Path, Path | None], list[str]] = defaultdict(list)
     for raw_file in files:
         path = Path(raw_file).resolve()
         nearest_config = nearest(path.parent)
         config = nearest_config or fallback
         project = root if nearest_config is None else nearest_config.parent
-        grouped.setdefault((project, config), []).append(str(path))
+        grouped[project, config].append(str(path))
     return tuple(
         (project, config, tuple(sorted(scoped_files)))
         for (project, config), scoped_files in sorted(grouped.items(), key=lambda item: str(item[0][0]))
@@ -2186,13 +2187,13 @@ def _group_deptry_projects(files: Sequence[str], root: Path) -> tuple[tuple[Path
     nearest = cache(
         partial(_nearest_deptry_project, root=root, has_specification=cache(_has_deptry_dependency_specification))
     )
-    grouped: dict[Path, list[str]] = {}
+    grouped: dict[Path, list[str]] = defaultdict(list)
     for raw_file in files:
         path = Path(raw_file).resolve()
         project = nearest(path.parent)
         if project is None:
             continue
-        grouped.setdefault(project, []).append(str(path))
+        grouped[project].append(str(path))
     return tuple(
         (project, tuple(sorted(scoped_files)))
         for project, scoped_files in sorted(grouped.items(), key=lambda item: str(item[0]))

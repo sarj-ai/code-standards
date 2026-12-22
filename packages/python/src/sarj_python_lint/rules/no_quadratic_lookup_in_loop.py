@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from collections.abc import Iterator
 import re
 from typing import TYPE_CHECKING, Final, final, override
@@ -554,17 +555,17 @@ def _unbounded_sequence(value: ast.expr, names: RuntimeNames) -> bool:
 
 
 def _small_module_constants(tree: ast.Module) -> frozenset[str]:
-    bindings: dict[str, list[bool]] = {}
+    bindings: dict[str, list[bool]] = defaultdict(list)
     for statement in tree.body:
         match statement:
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=value)
                 | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
             ):
-                bindings.setdefault(name, []).append(_small_display(value))
+                bindings[name].append(_small_display(value))
             case _:
                 for name in _other_bindings(statement):
-                    bindings.setdefault(name, []).append(False)
+                    bindings[name].append(False)
     return frozenset(name for name, proofs in bindings.items() if proofs == [True])
 
 

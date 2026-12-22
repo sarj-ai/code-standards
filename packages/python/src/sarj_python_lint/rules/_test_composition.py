@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
@@ -179,13 +179,13 @@ def _method_fields(method: Function) -> Iterator[str]:
 
 
 def bindings(function: Function) -> dict[str, ast.expr]:
-    candidates: dict[str, list[ast.expr]] = {}
+    candidates: dict[str, list[ast.expr]] = defaultdict(list)
     for statement in function.body:
         match statement:
             case ast.Assign() if len(statement.targets) == 1 and isinstance(statement.targets[0], ast.Name):
-                candidates.setdefault(statement.targets[0].id, []).append(statement.value)
+                candidates[statement.targets[0].id].append(statement.value)
             case ast.AnnAssign() if isinstance(statement.target, ast.Name) and statement.value is not None:
-                candidates.setdefault(statement.target.id, []).append(statement.value)
+                candidates[statement.target.id].append(statement.value)
             case _:
                 pass
     write_counts = Counter(

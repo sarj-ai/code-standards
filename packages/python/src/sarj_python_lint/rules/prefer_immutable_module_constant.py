@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
@@ -367,12 +368,12 @@ def _empty_literal(value: ast.expr) -> bool:
 
 def _mutated_names(tree: ast.Module) -> frozenset[str]:
     mutated: set[str] = set()
-    module_bindings: dict[str, int] = {}
+    module_bindings: dict[str, int] = defaultdict(int)
     for statement in _module_statements(tree.body):
         if isinstance(statement, ast.Assign) and len(statement.targets) > 1:
             mutated.update(target.id for target in statement.targets if isinstance(target, ast.Name))
         for name, _ in _bindings(statement):
-            module_bindings[name] = module_bindings.get(name, 0) + 1
+            module_bindings[name] += 1
     mutated.update(name for name, count in module_bindings.items() if count > 1)
     _MutationVisitor(mutated, _module_bound_names(tree) & _NON_ESCAPING_CALLS).visit(tree)
     return frozenset(mutated)

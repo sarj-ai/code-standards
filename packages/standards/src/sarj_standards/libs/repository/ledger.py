@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -311,7 +312,7 @@ def _count_named_matches(text: str, needle: str, kind: str) -> int:
 def retired_matcher(entries: tuple[Retired, ...]) -> RetiredMatcher:
     code_by_id: dict[str, Retired] = {}
     oxlint_by_id: dict[str, Retired] = {}
-    named_by_id: dict[str, list[Retired]] = {}
+    named_by_id: dict[str, list[Retired]] = defaultdict(list)
     named_by_kind: dict[str, dict[str, Retired]] = {}
     all_by_id: dict[str, Retired] = {}
     fallback: list[Retired] = []
@@ -322,7 +323,7 @@ def retired_matcher(entries: tuple[Retired, ...]) -> RetiredMatcher:
         elif entry.kind == OXLINT and _OXLINT_ID_RE.fullmatch(entry.id):
             oxlint_by_id[entry.id] = entry
         elif entry.kind not in {CODE, OXLINT} and _NAMED_ID_RE.fullmatch(entry.id):
-            named_by_id.setdefault(entry.id, []).append(entry)
+            named_by_id[entry.id].append(entry)
             named_by_kind.setdefault(entry.kind, {})[entry.id] = entry
         else:
             fallback.append(entry)

@@ -314,14 +314,14 @@ def _duplicate_groups(tree: ast.Module, source: str) -> list[list[_Shape]]:
         id(node): position
         for position, (_, _, node) in enumerate(sorted(test_functions, key=lambda item: item[2].lineno))
     }
-    outlines: dict[tuple[str, bool, tuple[str, ...], str, str], list[_Outline]] = {}
+    outlines: dict[tuple[str, bool, tuple[str, ...], str, str], list[_Outline]] = defaultdict(list)
     for container, in_test_case, node in test_functions:
         if in_test_case or _uses_unittest_api(node):
             continue
         outline = _Outline(node, container)
         if outline.statements < _MIN_STATEMENTS and not (outline.embedded_source_checker or _is_short_case(node)):
             continue
-        outlines.setdefault(outline.key, []).append(outline)
+        outlines[outline.key].append(outline)
 
     buckets = [bucket for bucket in outlines.values() if len(bucket) >= _MIN_GROUP]
     if not buckets:

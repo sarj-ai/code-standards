@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -163,10 +164,10 @@ class AnnotationSemantics:
 
 
 def module_rebindings(tree: ast.Module) -> set[str]:
-    counts: dict[str, int] = {}
+    counts: dict[str, int] = defaultdict(int)
     for statement in tree.body:
         for name in _bound_names(statement):
-            counts[name] = counts.get(name, 0) + 1
+            counts[name] += 1
     return {name for name, count in counts.items() if count > 1}
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self, override
 
@@ -243,7 +244,7 @@ class _MockNames:
         imported = found.modules | set(found.factories) | found.defaults
         found.shadowed = _module_shadowed_bindings(tree, imported)
         found.scopes = _top_function_scopes(tree)
-        local_shadowed: dict[int, set[str]] = {}
+        local_shadowed: dict[int, set[str]] = defaultdict(set)
         for node in nodes(tree, ast.Name, ast.arg):
             if isinstance(node, ast.arg):
                 name = node.arg
@@ -253,7 +254,7 @@ class _MockNames:
                 continue
             scope = found.scopes[id(node)]
             if scope != id(tree) and name in imported:
-                local_shadowed.setdefault(scope, set()).add(name)
+                local_shadowed[scope].add(name)
         found.local_shadowed = {scope: frozenset(names) for scope, names in local_shadowed.items()}
         return found
 

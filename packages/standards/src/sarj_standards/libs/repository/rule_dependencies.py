@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from collections.abc import Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from importlib.resources import as_file, files
@@ -366,7 +367,7 @@ def _bindings(tree: ast.Module) -> _ImportFacts:
     bindings: dict[str, str] = {}
     counts: dict[str, int] = {}
     overwritten: set[str] = set()
-    mutated_attributes: dict[str, set[str]] = {}
+    mutated_attributes: dict[str, set[str]] = defaultdict(set)
     for node in ast.walk(tree):
         match node:
             case (
@@ -378,7 +379,7 @@ def _bindings(tree: ast.Module) -> _ImportFacts:
             ):
                 overwritten.add(name)
             case ast.Attribute(value=ast.Name(id=owner), attr=attribute, ctx=ast.Store() | ast.Del()):
-                mutated_attributes.setdefault(owner, set()).add(attribute)
+                mutated_attributes[owner].add(attribute)
             case ast.Import() | ast.ImportFrom():
                 targets = _import_bindings(node)
                 for name in targets:

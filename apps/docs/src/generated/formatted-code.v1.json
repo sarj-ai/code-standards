@@ -32826,7 +32826,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-defaultdict": {
-      "sourceSha256": "ee72789b1ee585407ccc4625ccdb9e33fb40b8873d90a864366a143fff40dce2",
+      "sourceSha256": "07316310494ae618eb733a6c01649990385dbf9c7f156f35ec3bdd95e3ab4336",
       "examples": [
         {
           "expectedCount": 0,

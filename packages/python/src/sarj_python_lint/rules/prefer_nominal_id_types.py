@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from itertools import chain
@@ -1644,9 +1644,9 @@ def _role(
 
 
 def _qualifying_roles(roles: Sequence[_IdRole], *, established: Mapping[str, str] | None = None) -> list[_IdRole]:
-    by_shape: dict[str, list[_IdRole]] = {}
+    by_shape: dict[str, list[_IdRole]] = defaultdict(list)
     for role in roles:
-        by_shape.setdefault(role.carrier.shape, []).append(role)
+        by_shape[role.carrier.shape].append(role)
     qualifying_shapes = {
         shape
         for shape, same_shape in by_shape.items()
@@ -2188,10 +2188,10 @@ def _module_facts(
 def _unambiguous_exports(
     tree: ast.Module, imports: ImportIndex, facts: _TypeFacts, *, node_index: NodeIndex | None = None
 ) -> _TypeFacts:
-    assignments: dict[str, list[_AliasAssignment]] = {}
+    assignments: dict[str, list[_AliasAssignment]] = defaultdict(list)
     for statement in tree.body:
         if (assignment := _alias_assignment(statement)) is not None:
-            assignments.setdefault(assignment.target, []).append(assignment)
+            assignments[assignment.target].append(assignment)
     bindings: Counter[str] = _binding_counts(tree, node_index=node_index) if assignments else Counter()
     unique = {name for name, values in assignments.items() if len(values) == 1 and bindings.get(name, 0) == 1}
     allowed = unique | set(imports.bindings)
@@ -2474,7 +2474,7 @@ def _canonical_source(source: NominalSource, *, symbol: str = "NewType") -> bool
 def _canonical_roles(
     sources: Mapping[str, NominalSource], resolved: Mapping[tuple[str, str | None], _TypeFacts]
 ) -> dict[str, str]:
-    candidates: dict[str, list[str]] = {}
+    candidates: dict[str, list[str]] = defaultdict(list)
     for module, source in sources.items():
         if not _canonical_source(source) or source.tree is None:
             continue
@@ -2494,7 +2494,7 @@ def _canonical_roles(
                 continue
             if name not in facts.nominal_aliases:
                 continue
-            candidates.setdefault(_canonical_role_name(name), []).append(facts.nominal_aliases[name])
+            candidates[_canonical_role_name(name)].append(facts.nominal_aliases[name])
     return {name: shapes[0] for name, shapes in candidates.items() if len(shapes) == 1}
 
 
@@ -2504,24 +2504,24 @@ def _canonical_role_name(name: str) -> str:
 
 
 def _canonical_string_roles(sources: Iterable[NominalSource]) -> dict[str, tuple[StringDomain, ...]]:
-    candidates: dict[str, list[StringDomain]] = {}
+    candidates: dict[str, list[StringDomain]] = defaultdict(list)
     for source in sources:
         if _is_excluded_path(source.path) or is_test_path(source.path) or is_test_support_path(source.path):
             continue
         for domain in source.closed_string_domains:
             role = _canonical_role_name(domain.name.lstrip("_"))
             if "_" in role.strip("_"):
-                candidates.setdefault(role, []).append(domain)
+                candidates[role].append(domain)
     return {role: tuple(domains) for role, domains in candidates.items()}
 
 
 def _canonical_validated_roles_from_sources(
     sources: Iterable[NominalSource], nominal_roles: Mapping[str, str]
 ) -> dict[str, _ValidatedDomain]:
-    candidates: dict[str, list[_ValidatedDomain | None]] = {}
+    candidates: dict[str, list[_ValidatedDomain | None]] = defaultdict(list)
     for source in sources:
         for role, domain in _validated_declarations(source, nominal_roles):
-            candidates.setdefault(role, []).append(domain)
+            candidates[role].append(domain)
     return {
         role: domain for role, options in candidates.items() if len(options) == 1 and (domain := options[0]) is not None
     }

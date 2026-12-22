@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, final, override
@@ -426,9 +426,9 @@ def _record_ref_line(ref_lines: dict[tuple[str, str], int], caller: str, callee:
 
 
 def _family_external_refs(classes: Sequence[ast.ClassDef]) -> dict[int, frozenset[str]]:
-    name_to_ids: dict[str, list[int]] = {}
+    name_to_ids: dict[str, list[int]] = defaultdict(list)
     for c in classes:
-        name_to_ids.setdefault(c.name, []).append(id(c))
+        name_to_ids[c.name].append(id(c))
 
     parents: dict[int, set[int]] = {id(c): set() for c in classes}
     children: dict[int, set[int]] = {id(c): set() for c in classes}

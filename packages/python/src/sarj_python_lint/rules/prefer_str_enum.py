@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 import re
 from types import MappingProxyType
@@ -897,7 +898,7 @@ def _unit_has_non_string_field(
 def _compared_field_domains(
     context: PythonFileContext, fields: Mapping[str, ast.AnnAssign], prior: AbstractSet[tuple[int, int]]
 ) -> dict[str, set[str]]:
-    domains: dict[str, set[str]] = {}
+    domains: dict[str, set[str]] = defaultdict(set)
     covered: set[str] = set()
     for node in context.nodes(ast.Compare):
         comparison = _literal_comparison(node)
@@ -907,7 +908,7 @@ def _compared_field_domains(
         field = fields.get(subject.attr)
         if field is None or not isinstance(subject.ctx, ast.Load) or _foreign_field_receiver(subject, field, context):
             continue
-        domains.setdefault(subject.attr, set()).update(comparison.literals)
+        domains[subject.attr].update(comparison.literals)
         if (node.lineno, node.col_offset + 1) in prior:
             covered.add(subject.attr)
     return {name: values for name, values in domains.items() if name not in covered}
@@ -1400,7 +1401,7 @@ def _module_raw_string_aliases(tree: ast.Module) -> frozenset[str]:
 def _module_proven_raw_string_aliases(
     tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
 ) -> frozenset[str]:
-    assignments: dict[str, list[ast.expr]] = {}
+    assignments: dict[str, list[ast.expr]] = defaultdict(list)
     for statement in tree.body:
         match statement:
             case (
@@ -1408,7 +1409,7 @@ def _module_proven_raw_string_aliases(
                 | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
                 | ast.TypeAlias(name=ast.Name(id=name), value=value)
             ):
-                assignments.setdefault(name, []).append(value)
+                assignments[name].append(value)
             case _:
                 pass
     binding_counts = _alias_binding_counts(tree, node_index=node_index)

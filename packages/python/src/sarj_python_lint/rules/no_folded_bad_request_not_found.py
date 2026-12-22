@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from itertools import chain
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -205,10 +206,10 @@ def _folded_membership(node: ast.expr) -> str | None:
 def _folded_equality_chain(node: ast.expr) -> str | None:
     if not isinstance(node, ast.BoolOp) or not isinstance(node.op, ast.Or):
         return None
-    statuses_by_subject: dict[str, set[int | None]] = {}
+    statuses_by_subject: dict[str, set[int | None]] = defaultdict(set)
     for value in node.values:
         if isinstance(value, ast.Compare) and len(value.ops) == 1 and isinstance(value.ops[0], ast.Eq):
-            statuses_by_subject.setdefault(_subject(value.left), set()).add(_status(value.comparators[0]))
+            statuses_by_subject[_subject(value.left)].add(_status(value.comparators[0]))
     return next((subject for subject, statuses in statuses_by_subject.items() if statuses >= _FOLDED), None)
 
 

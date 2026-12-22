@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -338,7 +339,7 @@ def _derived_witnesses(
 
 
 def _mutated_or_multi_assigned_names(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
-    counts: dict[str, int] = {}
+    counts: dict[str, int] = defaultdict(int)
     mutated: set[str] = set()
     stack: list[ast.AST] = list(fn.body)
     while stack:
@@ -347,7 +348,7 @@ def _mutated_or_multi_assigned_names(fn: ast.FunctionDef | ast.AsyncFunctionDef)
             continue
         match current:
             case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
-                counts[name] = counts.get(name, 0) + 1
+                counts[name] += 1
             case ast.AugAssign(target=ast.Name(id=name)):
                 mutated.add(name)
             case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=attr)) if attr in _MUTATING_METHODS:

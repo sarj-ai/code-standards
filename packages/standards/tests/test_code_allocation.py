@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from importlib.metadata import version
 from pathlib import Path
 import re
@@ -61,10 +62,10 @@ def test_every_code_sits_in_its_packages_band(distribution: str) -> None:
 
 
 def test_no_two_packages_allocate_the_same_code() -> None:
-    owners: dict[str, list[str]] = {}
+    owners: dict[str, list[str]] = defaultdict(list)
     for distribution, (registry, _band) in sorted(_BANDS.items()):
         for rule_id, cls in sorted(registry.items()):
-            owners.setdefault(cls.code, []).append(f"{distribution}:{rule_id}")
+            owners[cls.code].append(f"{distribution}:{rule_id}")
     collisions = sorted(f"{code} -> {names}" for code, names in owners.items() if len(names) > 1)
     assert not collisions, (
         f"one SARJ code allocated by two packages: {collisions}. A consumer's "

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter
+from collections import Counter, defaultdict
 from io import StringIO
 import re
 import tokenize
@@ -281,7 +281,7 @@ def _disabled_test_object_ids(body: Sequence[ast.stmt]) -> frozenset[tuple[str, 
 
 
 def _object_aliases(body: Sequence[ast.stmt]) -> dict[tuple[str, ...], frozenset[tuple[str, ...]]]:
-    mutable_aliases: dict[tuple[str, ...], set[tuple[str, ...]]] = {}
+    mutable_aliases: dict[tuple[str, ...], set[tuple[str, ...]]] = defaultdict(set)
     for statement in body:
         if not isinstance(statement, (ast.Assign, ast.AnnAssign)) or statement.value is None:
             continue
@@ -291,7 +291,7 @@ def _object_aliases(body: Sequence[ast.stmt]) -> dict[tuple[str, ...], frozenset
         targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
         for target in targets:
             if isinstance(target, ast.Name) and (target.id,) != source:
-                mutable_aliases.setdefault((target.id,), set()).add(source)
+                mutable_aliases[target.id,].add(source)
     return {name: frozenset(sources) for name, sources in mutable_aliases.items()}
 
 

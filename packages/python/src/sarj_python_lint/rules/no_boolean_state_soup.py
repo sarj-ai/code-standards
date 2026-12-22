@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple, final, override
@@ -459,10 +460,10 @@ def _event_latches(
         return None
     writes = [write for method in later for write in _flag_writes(method.body, _Trigger(method.lineno), unset)]
     reset = {write.attr for write in writes if not _is_true(write.value)}
-    triggers: dict[str, set[_Trigger]] = {}
+    triggers: dict[str, set[_Trigger]] = defaultdict(set)
     for write in writes:
         if write.attr not in reset:
-            triggers.setdefault(write.attr, set()).add(write.trigger)
+            triggers[write.attr].add(write.trigger)
     if len({frozenset(found) for found in triggers.values()}) < _MIN_LATCHES:
         return None
     return frozenset(triggers)
