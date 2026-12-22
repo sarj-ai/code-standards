@@ -251,10 +251,13 @@ class _FunctionScan:
                 return ((child, loops) for child in children(node))
 
     def _loop_children(self, node: _Loop, loops: tuple[ast.AST, ...]) -> Iterator[tuple[ast.AST, tuple[ast.AST, ...]]]:
-        header = (node.target, node.iter) if isinstance(node, (ast.For, ast.AsyncFor)) else (node.test,)
         repeats = not _small_iteration(node, self._constants)
         inner = (*loops, node) if repeats else loops
-        yield from ((expression, loops) for expression in header)
+        if isinstance(node, (ast.For, ast.AsyncFor)):
+            yield node.target, loops
+            yield node.iter, loops
+        else:
+            yield node.test, inner
         yield from ((statement, inner) for statement in node.body if not (repeats and isinstance(statement, _EXITS)))
         yield from ((statement, loops) for statement in node.orelse)
 
@@ -516,10 +519,26 @@ def _small_iterable(iterable: ast.expr, constants: frozenset[str]) -> bool:
             return _small_display(iterable)
         case ast.Name(id=name):
             return name in constants
-        case ast.Call(func=ast.Name(id="range"), args=[ast.Constant(value=int() as stop)]):
-            return stop <= _SMALL_ITERATION
+        case ast.Call(func=ast.Name(id="range"), args=bounds, keywords=[]):
+            return _small_range(bounds)
         case _:
             return False
+
+
+def _small_range(bounds: Sequence[ast.expr]) -> bool:
+    values: list[int] = []
+    for bound in bounds:
+        match bound:
+            case ast.Constant(value=int() as value):
+                values.append(value)
+            case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=int() as value)):
+                values.append(-value)
+            case _:
+                return False
+    try:
+        return not range(*values)[_SMALL_ITERATION:]
+    except TypeError, ValueError:
+        return False
 
 
 def _small_iteration(loop: _Loop, constants: frozenset[str]) -> bool:

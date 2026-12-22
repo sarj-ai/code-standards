@@ -36,7 +36,7 @@ class RequireExplicitNullsInUnique(Rule):
     id = "require-explicit-nulls-in-unique"
     code = "SARJ145"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Make NULL handling explicit on multi-column UNIQUE constraints with nullable columns.",
         rationale=(
             "In PostgreSQL, standard UNIQUE constraints treat NULL values as distinct, so UNIQUE (tenant_id, external_id) "
@@ -45,14 +45,14 @@ class RequireExplicitNullsInUnique(Rule):
         ),
         remediation=(
             "Declare UNIQUE NULLS NOT DISTINCT (...) (PostgreSQL 15+) when at most one NULL row is allowed per key, "
-            "or replace the constraint with a partial unique index CREATE UNIQUE INDEX ... WHERE nullable_col IS NOT NULL "
-            "when NULLs should be excluded from uniqueness."
+            "UNIQUE NULLS DISTINCT (...) when rows with a NULL may repeat, or replace the constraint with a partial "
+            "unique index CREATE UNIQUE INDEX ... WHERE nullable_col IS NOT NULL."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks multi-column UNIQUE constraints in CREATE TABLE and same-migration ALTER TABLE ADD CONSTRAINT statements in authored PostgreSQL migrations; dumps, generated migrations, down migrations, ClickHouse/MySQL/SQLite files, and COPY input are excluded.",
-            "Constraints that specify NULLS NOT DISTINCT, single-column UNIQUE constraints, constraints whose columns are all NOT NULL or PRIMARY KEY, and superkeys that contain the table's PRIMARY KEY (such as composite foreign-key targets) are excluded.",
+            "Constraints that specify NULLS NOT DISTINCT or NULLS DISTINCT, single-column UNIQUE constraints, constraints whose columns are all NOT NULL or PRIMARY KEY, and superkeys that contain the table's PRIMARY KEY (such as composite foreign-key targets) are excluded.",
             "ALTER TABLE ADD CONSTRAINT UNIQUE targeting a table defined in an earlier migration is not checked because column nullability is not resolved across files.",
         ),
         examples={
@@ -114,11 +114,11 @@ class RequireExplicitNullsInUnique(Rule):
                         code=self.code,
                         message=(
                             f"Multi-column UNIQUE ({', '.join(spec.columns)}) includes nullable column(s) "
-                            f"{', '.join(nullable_cols)} without NULLS NOT DISTINCT, so PostgreSQL allows "
-                            "duplicate NULL combinations. Use UNIQUE NULLS NOT DISTINCT (...) or a partial "
-                            "unique index WHERE <col> IS NOT NULL."
+                            f"{', '.join(nullable_cols)} without explicit NULL handling, so PostgreSQL allows "
+                            "duplicate NULL combinations. Use UNIQUE NULLS NOT DISTINCT (...) to reject them, or "
+                            "UNIQUE NULLS DISTINCT (...) if they are intended."
                         ),
-                        severity=DefaultLevel.WARNING,
+                        severity=DefaultLevel.ERROR,
                     )
                 )
         return findings
@@ -131,7 +131,7 @@ def _nullable_unique_columns(
 ) -> list[str]:
     if (
         len(spec.columns) < _MIN_COMPOSITE_COLUMNS
-        or spec.nulls_not_distinct
+        or spec.has_explicit_nulls
         or (table.pk_columns and table.pk_columns.issubset(spec.columns))
     ):
         return []

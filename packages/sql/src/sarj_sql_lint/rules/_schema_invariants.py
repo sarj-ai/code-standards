@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
-from sarj_sql_lint._postgres import parse_postgres
+from sarj_sql_lint._postgres import NULLS_DISTINCT_META, parse_postgres
 from sarj_sql_lint.rule_base import (
     dbmate_section_boundaries,
     dollar_quoted_spans,
@@ -71,7 +71,7 @@ _NUMERIC_TYPES = frozenset(
 @dataclass(frozen=True, slots=True)
 class UniqueSpec:
     columns: tuple[str, ...]
-    nulls_not_distinct: bool
+    has_explicit_nulls: bool
     offset: int
 
 
@@ -346,7 +346,7 @@ def _unique_spec(unique: exp.UniqueColumnConstraint, anchor: exp.Expr, statement
     node_offset = _first_meta_offset(anchor)
     return UniqueSpec(
         columns=tuple(cols),
-        nulls_not_distinct=unique.args.get("nulls") is True,
+        has_explicit_nulls=unique.args.get("nulls") is True or NULLS_DISTINCT_META in unique.meta,
         offset=statement_offset + node_offset,
     )
 

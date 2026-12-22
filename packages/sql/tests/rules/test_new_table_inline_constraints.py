@@ -414,6 +414,7 @@ def test_error_exit_and_exact_code_suppression(tmp_path: Path) -> None:
         ("ADD UNIQUE (email)", "UNIQUE (email)"),
         ("ADD CONSTRAINT child_unique UNIQUE (parent_id, email)", "CONSTRAINT child_unique UNIQUE (parent_id, email)"),
         ("ADD UNIQUE NULLS NOT DISTINCT (email)", "UNIQUE NULLS NOT DISTINCT (email)"),
+        ("ADD UNIQUE NULLS DISTINCT (email)", "UNIQUE NULLS DISTINCT (email)"),
         ("ADD CONSTRAINT positive CHECK (id > 0)", "CONSTRAINT positive CHECK (id > 0)"),
         ("ADD CHECK (id > 0)", "CHECK (id > 0)"),
         (
@@ -615,7 +616,7 @@ def test_autofix_preserves_line_endings_and_unicode_physical_separators(ending: 
             id="missing-alter-semicolon",
         ),
         pytest.param(
-            _CREATE + "ALTER TABLE child ADD CONSTRAINT child_unique UNIQUE NULLS DISTINCT (email);\n",
+            _CREATE + "ALTER TABLE child ADD CONSTRAINT child_positive CHECK (id > 0) NO INHERIT;\n",
             id="unparseable-after-inline",
         ),
         pytest.param(

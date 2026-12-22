@@ -43,6 +43,13 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
         ("ids = [*rows, *more]\nwhile items:\n    if items.pop() in ids:\n        return True\nreturn False", 4),
         ("ids: list[str] = [r.id for r in rows]\nasync for item in items:\n    keep(item in ids)", 4),
         ("ids = list(rows)\nreturn [b for a in items for b in a if b in ids]", 3),
+        ("ids = list(rows)\nwhile items and items[-1] in ids:\n    items.pop()", 3),
+        ("ids = list(rows)\nwhile ids.count(items[-1]) > 1:\n    items.pop()", 3),
+        ("ids = list(rows)\nreturn [i for i in range(1, 10) if i in ids]", 3),
+        ("ids = list(rows)\nreturn [i for i in range(2, 20, 2) if i in ids]", 3),
+        ("ids = list(rows)\nreturn [i for i in range(9, 0, -1) if i in ids]", 3),
+        ("ids = list(rows)\nreturn [i for i in range(1, more) if i in ids]", 3),
+        ("ids = list(rows)\nreturn [i for i in range(1, 5, 0) if i in ids]", 3),
     ],
     ids=[
         "listcomp-not-in",
@@ -54,6 +61,13 @@ def test_warning_without_autofix_is_enabled_by_default() -> None:
         "starred-while",
         "annotated-async-for",
         "nested-generators",
+        "while-condition-membership",
+        "while-condition-count",
+        "nine-item-range-start",
+        "nine-item-range-step",
+        "nine-item-range-negative-step",
+        "dynamic-range-stop",
+        "zero-range-step",
     ],
 )
 def test_reports_linear_scans_repeated_by_a_loop(body: str, line: int) -> None:
@@ -84,6 +98,14 @@ def test_reports_linear_scans_repeated_by_a_loop(body: str, line: int) -> None:
         "list = make\nids = list(rows)\nreturn [i for i in items if i in ids]",
         "ids = list(rows)\nreturn [i in ids for ids in groups for i in items]",
         "ids = list(rows)\nuse([(ids := 3) for _ in items])\nreturn [i for i in items if i in ids]",
+        "ids = list(rows)\nwhile items[-1] in ids:\n    return items",
+        "ids = list(rows)\nwhile items[-1] in ids:\n    ids = list(more)",
+        "ids = set(rows)\nwhile items[-1] in ids:\n    items.pop()",
+        "ids = list(rows)\nwhile items:\n    items.pop()\nelse:\n    use(1 in ids)",
+        "ids = list(rows)\nreturn [i for i in range(2, 10) if i in ids]",
+        "ids = list(rows)\nreturn [i for i in range(2, 18, 2) if i in ids]",
+        "ids = list(rows)\nreturn [i for i in range(8, 0, -1) if i in ids]",
+        "ids = list(range(2, 6))\nreturn [item for item in items if item in ids]",
     ],
     ids=[
         "parameter",
@@ -105,6 +127,14 @@ def test_reports_linear_scans_repeated_by_a_loop(body: str, line: int) -> None:
         "shadowed-builtin",
         "comprehension-target-shadows",
         "comprehension-walrus-rebinds",
+        "while-condition-checked-once",
+        "while-condition-rebound",
+        "while-condition-set",
+        "while-else",
+        "eight-item-range-start",
+        "eight-item-range-step",
+        "eight-item-range-negative-step",
+        "small-range-container",
     ],
 )
 def test_ignores_bounded_or_unproven_lookups(body: str) -> None:
@@ -133,12 +163,14 @@ def test_ignores_tests() -> None:
         ("queue = [rows]\nwhile queue:\n    node = queue.pop(0)\n    queue.extend(node)", 4, "popleft()"),
         ("remaining = list(rows)\nfor item in items:\n    remaining.remove(item)", 4, "remove()"),
         ("remaining = []\nremaining.extend(rows)\nfor item in items:\n    remaining.remove(item)", 5, "remove()"),
+        ("queue = list(rows)\nwhile queue.pop(0):\n    use(items)", 3, "popleft()"),
     ],
     ids=[
         "pop-zero-from-list-call",
         "pop-zero-from-grown-literal-bfs",
         "remove-from-list-call",
         "remove-from-grown-list",
+        "pop-zero-in-while-condition",
     ],
 )
 def test_reports_pop_zero_and_remove_in_loop(body: str, line: int, needle: str) -> None:
