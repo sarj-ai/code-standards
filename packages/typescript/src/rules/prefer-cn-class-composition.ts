@@ -165,6 +165,42 @@ export default defineRule({
       }
     }
 
+    /** Reports string-built class names in the value or in any branch that yields it. */
+    function inspectClassValue(node: Node, attribute: string): void {
+      const expression = unwrapExpression(node);
+      if (expression.type === "ConditionalExpression" && !isIdenticalClassTernary(expression)) {
+        inspectClassValue(expression.consequent, attribute);
+        inspectClassValue(expression.alternate, attribute);
+        return;
+      }
+      if (expression.type === "LogicalExpression") {
+        inspectClassValue(expression.left, attribute);
+        inspectClassValue(expression.right, attribute);
+        return;
+      }
+      const data = { attribute };
+      if (expression.type === "TemplateLiteral") {
+        if (expression.expressions.length > 0 && joinsWholeTokens(expression)) {
+          context.report({ node: expression, messageId: "templateClassName", data });
+        }
+        reportDeadTernaries(expression.expressions);
+        return;
+      }
+      if (expression.type === "BinaryExpression" && isWholeTokenConcat(expression)) {
+        context.report({ node: expression, messageId: "concatClassName", data });
+        return;
+      }
+      if (expression.type === "CallExpression") {
+        const joinedElements = arrayJoinElements(expression);
+        if (joinedElements !== null) {
+          context.report({ node: expression, messageId: "concatClassName", data });
+          reportDeadTernaries(joinedElements);
+          return;
+        }
+      }
+      reportDeadTernaries([expression]);
+    }
+
     return {
       before() {
         const file = { filename: context.filename, cwd: context.cwd };
@@ -175,28 +211,7 @@ export default defineRule({
         if (node.name.type !== "JSXIdentifier" || !isClassAttributeName(node.name.name)) return;
         const value = node.value;
         if (value?.type !== "JSXExpressionContainer" || value.expression.type === "JSXEmptyExpression") return;
-        const expression = unwrapExpression(value.expression);
-        const data = { attribute: node.name.name };
-        if (expression.type === "TemplateLiteral") {
-          if (expression.expressions.length > 0 && joinsWholeTokens(expression)) {
-            context.report({ node: expression, messageId: "templateClassName", data });
-          }
-          reportDeadTernaries(expression.expressions);
-          return;
-        }
-        if (expression.type === "BinaryExpression" && isWholeTokenConcat(expression)) {
-          context.report({ node: expression, messageId: "concatClassName", data });
-          return;
-        }
-        if (expression.type === "CallExpression") {
-          const joinedElements = arrayJoinElements(expression);
-          if (joinedElements !== null) {
-            context.report({ node: expression, messageId: "concatClassName", data });
-            reportDeadTernaries(joinedElements);
-            return;
-          }
-        }
-        reportDeadTernaries([expression]);
+        inspectClassValue(value.expression, node.name.name);
       },
       CallExpression(node: ESTree.CallExpression) {
         const callee = unwrapExpression(node.callee);
