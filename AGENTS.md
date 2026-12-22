@@ -21,6 +21,10 @@ adds the cross-cutting contracts), and `make calibrate-rule RULE=SARJ789 PLATFOR
 compares findings with cached results from `BASE`. `make verify`
 and `Native make verify` are optional diagnostics, not merge gates.
 
+Baseline fingerprints hash the finding message. When you reword a released message, add the
+old text to `_FORMER_MESSAGES` in `libs/linting/analysis.py`, or consumers' baselined rows stop
+matching and their upgrade fails.
+
 Do not edit release versions, sibling pins, the bundle, the baseline's `bundleVersion`
 or other version-derived files in a feature PR; `release-ready` fails one that does.
 The `release-stamp` workflow assigns
