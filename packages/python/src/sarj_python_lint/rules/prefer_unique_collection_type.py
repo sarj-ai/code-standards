@@ -68,8 +68,8 @@ class PreferUniqueCollectionType(Rule):
         limitations=(
             (
                 "Checks a single length comparison or an OR alternative that independently triggers a raise, including "
-                "the else branch of a single equality comparison. It uses bare builtin len and set and an unfiltered "
-                "set comprehension or one starred collection in a set display."
+                "the else branch of a single equality comparison. It recognizes builtin len with builtin set or "
+                "frozenset, an unfiltered set comprehension, or one starred collection in a set display."
             ),
             (
                 "Traces simple parameter fields, aliases, projections and an adjacent loop that appends one key per item. "
@@ -181,7 +181,9 @@ def _checked_key(node: ast.If, test: ast.Compare, context: PythonFileContext) ->
     if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) or _inside_validator(function, context):
         return None
     if _shadows_builtin("len", function, context) or (
-        isinstance(left, ast.Call) and _shadows_builtin("set", function, context)
+        isinstance(left, ast.Call)
+        and isinstance(left.func, ast.Name)
+        and _shadows_builtin(left.func.id, function, context)
     ):
         return None
     origin_key = _collection_key(right, node, function, context)
@@ -230,7 +232,9 @@ def _shadows_builtin(name: str, function: _Function, context: PythonFileContext)
 
 def _set_projection(node: ast.expr) -> tuple[ast.expr, _Key] | None:
     match node:
-        case ast.Call(func=ast.Name(id="set"), args=[source], keywords=[]) | ast.Set(elts=[ast.Starred(value=source)]):
+        case ast.Call(func=ast.Name(id="set" | "frozenset"), args=[source], keywords=[]) | ast.Set(
+            elts=[ast.Starred(value=source)]
+        ):
             return source, ()
         case ast.SetComp(elt=element, generators=[generator]):
             return _projection(element, generator)
