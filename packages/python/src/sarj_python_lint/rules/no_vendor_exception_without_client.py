@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import import_statements
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -58,6 +59,8 @@ _EXACT_MODULE_FAMILIES: Final[Mapping[str, _VendorFamily]] = MappingProxyType(
         "openai._exceptions": _VendorFamily.OPENAI,
     }
 )
+
+_EXCEPTION_MODULE_PARENTS: Final = frozenset(name.rpartition(".")[0] for name in _EXACT_MODULE_FAMILIES)
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,7 +263,6 @@ class _ExceptionImport:
 
 @dataclass(frozen=True, slots=True)
 class _ModuleImports:
-    modules: frozenset[str]
     symbols: frozenset[str]
     exception_imports: tuple[_ExceptionImport, ...]
 
@@ -272,52 +274,61 @@ def _findings(tree: ast.Module) -> Iterator[_ExceptionImport]:
     runtime_name_refs = _runtime_name_references(tree)
     handler_arg_ids = _exception_handler_argument_ids(tree)
     for item in collected.exception_imports:
-        if _has_matching_client(
-            item.family, collected.modules, collected.symbols
-        ) or _only_exception_handler_registration(item.local_names, runtime_name_refs, handler_arg_ids):
+        if _has_matching_client(item.family, collected.symbols) or _only_exception_handler_registration(
+            item.local_names, runtime_name_refs, handler_arg_ids
+        ):
             continue
         yield item
 
 
 def _collect_imports(tree: ast.Module) -> _ModuleImports:
-    modules: set[str] = set()
     symbols: set[str] = set()
     candidates: list[_ExceptionImport] = []
-    for node in ast.walk(tree):
+    for node in import_statements(tree):
         match node:
             case ast.Import():
                 for alias in node.names:
-                    modules.add(alias.name)
                     symbols.add(alias.name)
                     if (family := _module_exception_family(alias.name)) is not None:
                         bound = alias.asname or alias.name.split(".", 1)[0]
                         candidates.append(_ExceptionImport(node, family, alias.name, frozenset({bound})))
             case ast.ImportFrom(module=str(module), level=0):
-                modules.add(module)
                 symbols.update(f"{module}.{alias.name}" for alias in node.names)
                 if (candidate := _from_import_candidate(node, module)) is not None:
                     candidates.append(candidate)
             case _:
                 pass
-    return _ModuleImports(frozenset(modules), frozenset(symbols), tuple(candidates))
+    return _ModuleImports(frozenset(symbols), tuple(candidates))
 
 
 def _from_import_candidate(node: ast.ImportFrom, module: str) -> _ExceptionImport | None:
     if (family := _module_exception_family(module)) is not None:
         names = frozenset(alias.asname or alias.name for alias in node.names if alias.name != "*")
         return _ExceptionImport(node, family, module, names)
-    if module == "google.genai":
-        return _genai_errors_candidate(node)
+    if module in _EXCEPTION_MODULE_PARENTS and (candidate := _exception_child_candidate(node, module)) is not None:
+        return candidate
     if module == "openai":
         return _openai_errors_candidate(node)
     return None
 
 
-def _genai_errors_candidate(node: ast.ImportFrom) -> _ExceptionImport | None:
-    names = frozenset(alias.asname or alias.name for alias in node.names if alias.name == "errors")
-    if not names:
+def _exception_child_candidate(node: ast.ImportFrom, module: str) -> _ExceptionImport | None:
+    source = ""
+    family: _VendorFamily | None = None
+    names: set[str] = set()
+    for alias in node.names:
+        target = f"{module}.{alias.name}"
+        if (child_family := _EXACT_MODULE_FAMILIES.get(target)) is None:
+            continue
+        if family is None:
+            source = target
+            family = child_family
+        names.add(alias.asname or alias.name)
+    if family is None:
         return None
-    return _ExceptionImport(node, _VendorFamily.GOOGLE_GENAI, "google.genai.errors", names)
+    if family is _VendorFamily.OPENAI:
+        names.update(alias.asname or alias.name for alias in node.names if alias.name in _OPENAI_ERROR_NAMES)
+    return _ExceptionImport(node, family, source, frozenset(names))
 
 
 def _openai_errors_candidate(node: ast.ImportFrom) -> _ExceptionImport | None:
@@ -336,11 +347,10 @@ def _module_exception_family(module: str) -> _VendorFamily | None:
 
 def _has_matching_client(
     family: _VendorFamily,
-    modules: AbstractSet[str],
     symbols: AbstractSet[str],
 ) -> bool:
     if (rule := _SUBMODULE_CLIENT_RULES[family]) is not None:
-        return _has_submodule_client(modules, rule.root, rule.excluded)
+        return _has_submodule_client(symbols, rule.root, rule.excluded)
     match family:
         case _VendorFamily.GOOGLE:
             return any(_is_google_client(sym) for sym in symbols)
@@ -354,8 +364,8 @@ def _has_matching_client(
             return False
 
 
-def _has_submodule_client(modules: AbstractSet[str], root: str, excluded: tuple[str, ...]) -> bool:
-    return any(not _matches_any_prefix(mod, excluded) and _matches_any_prefix(mod, (root,)) for mod in modules)
+def _has_submodule_client(symbols: AbstractSet[str], root: str, excluded: tuple[str, ...]) -> bool:
+    return any(not _matches_any_prefix(symbol, excluded) and _matches_any_prefix(symbol, (root,)) for symbol in symbols)
 
 
 def _is_google_client(sym: str) -> bool:
