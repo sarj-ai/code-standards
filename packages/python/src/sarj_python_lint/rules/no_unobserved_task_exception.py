@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._async_lifecycle import AsyncApiProof
+from sarj_python_lint.rules._async_lifecycle import AsyncApiProof, reflected_attributes
 from sarj_python_lint.rules._docstrings import without_docstring as _without_docstring
 from sarj_python_lint.rules.cancel_owned_task_without_join import unjoined_lifespan_child
 
@@ -48,7 +48,6 @@ _CONTAINER_MEMBERSHIP = _CONTAINER_INSERTS | _CONTAINER_REMOVALS
 _CONTAINER_ELEMENTS = frozenset({"get", "pop"})
 _CONTAINER_COPIES = frozenset({"list", "tuple", "set", "frozenset", "sorted"})
 _CONTAINER_BUILDERS = frozenset({"set", "list", "dict"})
-_ATTRIBUTE_REFLECTION = frozenset({"getattr", "setattr", "delattr"})
 _MESSAGE = (
     "nothing observes this stored task's outcome, so its failure surfaces only as "
     '"Task exception was never retrieved" at garbage collection, or never once the finished task is cancelled; '
@@ -188,7 +187,7 @@ class _TaskObservation:
         self._attributes: defaultdict[str, list[ast.Attribute]] = defaultdict(list)
         for node in context.nodes(ast.Attribute):
             self._attributes[node.attr].append(node)
-        self._reflected = _reflected_attributes(context)
+        self._reflected = reflected_attributes(context)
 
     def diagnostic_message(self, call: ast.Call) -> str | None:
         if isinstance(self._parents.get(call), ast.Expr):
@@ -260,7 +259,7 @@ class _TaskObservation:
             case ast.Call(func=ast.Name(id=name)):
                 function = self._proof.provenance.binding(name, at)
             case ast.Call(func=ast.Attribute(value=ast.Name() as receiver, attr=attribute)):
-                owner = self._method_class(receiver)
+                owner = self._proof.method_class(receiver)
                 function = _class_method(owner, attribute) if owner is not None else None
             case _:
                 return False
@@ -422,7 +421,7 @@ class _TaskObservation:
                     return _parameter_slot(binding, 0)
                 return None
             case ast.Attribute(value=ast.Name() as receiver, attr=attribute):
-                owner = self._method_class(receiver)
+                owner = self._proof.method_class(receiver)
                 method = _class_method(owner, attribute) if owner is not None else None
                 return None if method is None else _parameter_slot(method, 1)
             case _:
@@ -443,7 +442,7 @@ class _TaskObservation:
             case ast.Attribute(value=ast.Name() as receiver, attr=attribute) if (
                 _private(attribute) and self._reflected is not None and attribute not in self._reflected
             ):
-                owner = self._method_class(receiver)
+                owner = self._proof.method_class(receiver)
                 return None if owner is None else _Slot(kind, owner, attribute)
             case _:
                 return None
@@ -517,7 +516,7 @@ class _TaskObservation:
     def _owned_attributes(self, slot: _Slot) -> list[ast.Attribute] | None:
         attributes = self._attributes.get(slot.name, [])
         if any(
-            not isinstance(node.value, ast.Name) or self._method_class(node.value) is not slot.owner
+            not isinstance(node.value, ast.Name) or self._proof.method_class(node.value) is not slot.owner
             for node in attributes
         ):
             return None
@@ -532,21 +531,6 @@ class _TaskObservation:
             enclosing = True
             scope = self._inventory.scope(scope)
         return None
-
-    def _method_class(self, receiver: ast.Name) -> ast.ClassDef | None:
-        binding = self._proof.provenance.binding(receiver.id, receiver)
-        arguments = self._parents.get(binding) if isinstance(binding, ast.arg) else None
-        method = self._parents.get(arguments) if isinstance(arguments, ast.arguments) else None
-        if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef) or not isinstance(arguments, ast.arguments):
-            return None
-        positional = [*arguments.posonlyargs, *arguments.args]
-        owner = self._parents.get(method)
-        if not positional or positional[0] is not binding or not isinstance(owner, ast.ClassDef):
-            return None
-        static = any(
-            isinstance(decorator, ast.Name) and decorator.id == "staticmethod" for decorator in method.decorator_list
-        )
-        return None if static else owner
 
     def _builtin(self, name: str, at: ast.AST) -> bool:
         return self._context.imports.builtin_is_unshadowed(name) and self._proof.provenance.binding(name, at) is None
@@ -591,19 +575,6 @@ def _class_method(owner: ast.ClassDef, name: str) -> ast.FunctionDef | ast.Async
         if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef) and statement.name == name
     ]
     return methods[0] if len(methods) == 1 and not methods[0].decorator_list else None
-
-
-def _reflected_attributes(context: PythonFileContext) -> frozenset[str] | None:
-    names: set[str] = set()
-    for call in context.nodes(ast.Call):
-        if not isinstance(call.func, ast.Name) or call.func.id not in _ATTRIBUTE_REFLECTION:
-            continue
-        match call.args:
-            case [_, ast.Constant(value=str() as name), *_]:
-                names.add(name)
-            case _:
-                return None
-    return frozenset(names)
 
 
 def _private(name: str) -> bool:

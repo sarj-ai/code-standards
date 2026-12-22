@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 _GLOBAL_REAPERS = frozenset({"wait", "waitpid", "waitid", "wait3", "wait4"})
 
 
+_ATTRIBUTE_REFLECTION = frozenset({"getattr", "setattr", "delattr"})
 _INTROSPECTION = frozenset({"__dict__", "__setattr__", "__delattr__", "__getattribute__"})
 
 
@@ -123,12 +124,40 @@ class AsyncApiProof:
         value = self.provenance.assignment_value(binding, at)
         return _LocalAssignment(binding=binding, value=value) if value is not None else None
 
+    def method_class(self, receiver: ast.Name) -> ast.ClassDef | None:
+        binding = self.provenance.binding(receiver.id, receiver)
+        arguments = self.context.parents.get(binding) if isinstance(binding, ast.arg) else None
+        method = self.context.parents.get(arguments) if isinstance(arguments, ast.arguments) else None
+        if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef) or not isinstance(arguments, ast.arguments):
+            return None
+        positional = [*arguments.posonlyargs, *arguments.args]
+        owner = self.context.parents.get(method)
+        if not positional or positional[0] is not binding or not isinstance(owner, ast.ClassDef):
+            return None
+        static = any(
+            isinstance(decorator, ast.Name) and decorator.id == "staticmethod" for decorator in method.decorator_list
+        )
+        return None if static else owner
+
 
 def method_receiver(call: ast.Call, methods: frozenset[str]) -> ast.Name | None:
     callee = call.func
     if isinstance(callee, ast.Attribute) and callee.attr in methods and isinstance(callee.value, ast.Name):
         return callee.value
     return None
+
+
+def reflected_attributes(context: PythonFileContext) -> frozenset[str] | None:
+    names: set[str] = set()
+    for call in context.nodes(ast.Call):
+        if not isinstance(call.func, ast.Name) or call.func.id not in _ATTRIBUTE_REFLECTION:
+            continue
+        match call.args:
+            case [_, ast.Constant(value=str() as name), *_]:
+                names.add(name)
+            case _:
+                return None
+    return frozenset(names)
 
 
 def child_owner_namespaces(context: PythonFileContext) -> dict[str, set[str]]:
