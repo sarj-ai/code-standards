@@ -30,6 +30,7 @@ from sarj_iac_lint.rules.no_project_basic_privilege import NoProjectBasicPrivile
 from sarj_iac_lint.rules.no_project_privileged_role_for_service_account import NoProjectPrivilegedRoleForServiceAccount
 from sarj_iac_lint.rules.no_project_secret_access_for_service_account import NoProjectSecretAccessForServiceAccount
 from sarj_iac_lint.rules.no_redundant_variable_validation import NoRedundantVariableValidation
+from sarj_iac_lint.rules.no_replace_on_file import NoReplaceOnFile
 from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
 from sarj_iac_lint.rules.no_restated_comment import NoRestatedComment
 from sarj_iac_lint.rules.no_retest_on_long_promql_lookback import NoRetestOnLongPromqlLookback
@@ -67,6 +68,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoReplaceOnFile.id: NoReplaceOnFile,
         RequireKubernetesImageDigest.id: RequireKubernetesImageDigest,
         NoUnrestrictedGlobalInternalLoadBalancer.id: NoUnrestrictedGlobalInternalLoadBalancer,
         RequireNamespaceReference.id: RequireNamespaceReference,

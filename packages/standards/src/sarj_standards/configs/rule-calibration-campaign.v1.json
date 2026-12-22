@@ -27,6 +27,14 @@
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
+      "task": "rule-audit/iac/no-replace-on-file",
+      "family": "iac",
+      "ruleId": "no-replace-on-file",
+      "state": "pending",
+      "evidence": "Seeded from one consumer module that rendered five observability configs with up to seven nested replace() calls; one of them searched for a path that is not in the file and had done nothing, unnoticed. On three consumer heads (about 780 Terraform files) SARJ260 reports 10 calls in one repository, every one a content substitution on reading, and nothing in the other two. Labeled near misses: line-ending and whitespace removal, replace() on hashes and variables, file() as the replacement text, templatefile() and comments. Known misses are files read into a local first.",
+      "outcome": "Introduce at WARNING without autofix; the template needs variable names that a fixer cannot choose. Error promotion after the remaining consumer findings are fixed."
+    },
+    {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
       "family": "iac",
       "ruleId": "no-ignored-declared-attribute",
