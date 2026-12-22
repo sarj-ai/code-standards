@@ -15,8 +15,9 @@
  * reports.
  *
  * The `bucket` branch reports `M.set(k, [...(M.get(k) ?? []), x])` copies of a
- * fresh local `new Map()` bucket. Owning that Map proves it is native, so it needs
- * no type batch, but it keeps the same gates and `eval` skip.
+ * fresh local `new Map()` bucket, also through `new Set([...])` and through a
+ * local helper that is only ever called directly. Owning that Map proves it is
+ * native, so it needs no type batch, but it keeps the same gates and `eval` skip.
  */
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
@@ -37,6 +38,17 @@ function nearestLoop(node: Node): Node | null {
       current.type === "WhileStatement" || current.type === "DoWhileStatement") return current;
   }
   return null;
+}
+
+/** The outermost loop around `node` that starts after `definition`: no later pass can change what is read after it. */
+function settledLoop(node: Node, definition: Node): Node | null {
+  let settled: Node | null = null;
+  for (let loop = nearestLoop(node); loop !== null && definition.range[1] < loop.range[0]; loop = nearestLoop(loop)) settled = loop;
+  return settled;
+}
+
+function isLiteralLoop(loop: Node): boolean {
+  return loop.type === "ForOfStatement" && unwrapExpression(loop.right).type === "ArrayExpression";
 }
 
 interface PrefixCopy {
@@ -106,25 +118,28 @@ function localAppendDeclaration(sourceCode: SourceCode, argument: Node): ESTree.
   ) ? local.declaration : null;
 }
 
-/** Only the loop writes the array, and it is read only after the loop in the same function. */
+/** Only the loop writes the array, and it is read only after every enclosing loop in the same function. */
 function onlyGrownHere(variable: TsVariable, { left, copied }: PrefixCopy, definition: Node, loop: Node): boolean {
   const owner = enclosingFunction(definition);
+  const settled = settledLoop(left, definition) ?? loop;
   return variable.references.every((reference) => {
     if (reference.init === true || typeOnlyReference(reference)) return true;
     if (reference.isWrite()) return reference.identifier === left;
     if (reference.identifier === copied) return true;
     const parent = parentOf(reference.identifier);
     return parent?.type !== "ExportSpecifier" && parent?.type !== "ExportDefaultDeclaration" &&
-      reference.identifier.range[0] >= loop.range[1] && enclosingFunction(reference.identifier) === owner;
+      reference.identifier.range[0] >= settled.range[1] && enclosingFunction(reference.identifier) === owner;
   });
 }
 
-/** `M.set(K, [...(M.get(K') ?? []), plain...])`: the receivers, keys and copied bucket spread. */
-function bucketCopy(statement: ESTree.ExpressionStatement) {
+/** `M.set(K, [...(M.get(K') ?? []), plain...])`, or the same array in `new Set(...)`: the receivers, keys and copied bucket spread. */
+function bucketCopy(sourceCode: SourceCode, statement: ESTree.ExpressionStatement) {
   const store = methodCall(statement.expression, "set");
   const [key, stored] = store?.call.arguments ?? [];
   if (store === null || store.call.arguments.length !== 2 || key === undefined || stored === undefined) return null;
-  const value = unwrapExpression(stored);
+  const direct = unwrapExpression(stored);
+  const [items, extra] = globalNew(sourceCode, direct, "Set")?.arguments ?? [];
+  const value = items === undefined || extra !== undefined ? direct : unwrapExpression(items);
   if (value.type !== "ArrayExpression" || value.elements.length < 2) return null;
   const [prefix, ...appended] = value.elements;
   if (prefix?.type !== "SpreadElement" || appended.some((element) => element === null || element.type === "SpreadElement")) return null;
@@ -146,14 +161,52 @@ function methodCall(node: Node, name: string): { readonly receiver: Identifier; 
     : null;
 }
 
+/** `new name(...)` of the unshadowed global. */
+function globalNew(sourceCode: SourceCode, node: Node, name: string): ESTree.NewExpression | null {
+  return node.type === "NewExpression" && node.callee.type === "Identifier" && node.callee.name === name &&
+    !hasLocalValueBinding(sourceCode, node.callee) ? node : null;
+}
+
+/** The last loop or helper call that grows buckets, when a loop of unknown extent repeats the copy. */
+function bucketGrowth(sourceCode: SourceCode, statement: Node, definition: Node, owner: Node): Node | null {
+  const scope = enclosingFunction(statement);
+  if (scope === null) return null;
+  const calls = scope === owner ? [statement] : helperCalls(sourceCode, scope, owner);
+  if (calls === null) return null;
+  const inner = scope === owner ? null : nearestLoop(statement);
+  const loops = [inner, ...calls.map((call) => (settledLoop(call, definition) === null ? null : nearestLoop(call)))];
+  if (!loops.some((loop) => loop !== null && !isLiteralLoop(loop))) return null;
+  return calls.map((call) => settledLoop(call, definition) ?? call)
+    .reduce<Node | null>((last, node) => (last === null || node.range[1] > last.range[1] ? node : last), null);
+}
+
+/** The direct calls of a synchronous helper declared in `owner`, or null when the helper can also run another way. */
+function helperCalls(sourceCode: SourceCode, helper: Node, owner: Node): Node[] | null {
+  const parent = parentOf(helper);
+  if ((helper.type !== "FunctionDeclaration" && helper.type !== "ArrowFunctionExpression" && helper.type !== "FunctionExpression") ||
+    helper.async || helper.generator || parent === null || enclosingFunction(helper) !== owner) return null;
+  const id = helper.type === "FunctionDeclaration" ? helper.id
+    : parent.type === "VariableDeclarator" && isConstDeclaration(parentOf(parent)) ? parent.id : null;
+  if (id?.type !== "Identifier") return null;
+  const variable = findVariable(sourceCode.getScope(parent), id.name);
+  if (variable?.defs.length !== 1) return null;
+  const calls: Node[] = [];
+  for (const reference of variable.references) {
+    if (reference.init === true || typeOnlyReference(reference)) continue;
+    const call = parentOf(reference.identifier);
+    if (call?.type !== "CallExpression" || call.callee !== reference.identifier || enclosingFunction(call) !== owner) return null;
+    calls.push(call);
+  }
+  return calls;
+}
+
 /** The local `const M = new Map()` declarator of the unshadowed global Map. */
 function freshMapDeclarator(sourceCode: SourceCode, variable: TsVariable): ESTree.VariableDeclarator | null {
   const definition = variable.defs[0]?.node;
   if (variable.defs.length !== 1 || definition?.type !== "VariableDeclarator" || definition.id.type !== "Identifier" ||
     !isConstDeclaration(parentOf(definition)) || definition.init === null) return null;
   const init = unwrapExpression(definition.init);
-  return init.type === "NewExpression" && init.arguments.length === 0 && init.callee.type === "Identifier" &&
-    init.callee.name === "Map" && !hasLocalValueBinding(sourceCode, init.callee) ? definition : null;
+  return globalNew(sourceCode, init, "Map")?.arguments.length === 0 ? definition : null;
 }
 
 export default defineRule({
@@ -201,32 +254,32 @@ export default defineRule({
       }
     }
 
-    /** A loop copying a fresh local Map's bucket that nothing else reads until the loop ends. */
+    /** A repeated copy of a fresh local Map's bucket that nothing else reads until the buckets stop growing. */
     function checkBucket(statement: ESTree.ExpressionStatement): void {
-      const copy = bucketCopy(statement);
+      const copy = bucketCopy(sourceCode, statement);
       if (copy === null || copy.lookupKey === undefined || !sameKey(copy.key, copy.lookupKey)) return;
       const variable = findVariable(sourceCode.getScope(copy.store), copy.store.name);
       if (variable === null || findVariable(sourceCode.getScope(copy.lookup), copy.lookup.name) !== variable) return;
       const definition = freshMapDeclarator(sourceCode, variable);
-      const loop = nearestLoop(statement);
       const owner = definition === null ? null : enclosingFunction(definition);
-      if (definition === null || owner === null || loop === null || definition.range[1] >= loop.range[0] ||
-        enclosingFunction(loop) !== owner || (loop.type === "ForOfStatement" && unwrapExpression(loop.right).type === "ArrayExpression")) return;
+      if (definition === null || owner === null) return;
+      const growth = bucketGrowth(sourceCode, statement, definition, owner);
+      if (growth === null) return;
       const onlyCopiedHere = variable.references.every((reference) =>
         reference.init === true || typeOnlyReference(reference) ||
         reference.identifier === copy.store || reference.identifier === copy.lookup ||
-        (reference.identifier.range[0] >= loop.range[1] && readsAfterLoop(reference.identifier, owner, loop)));
+        (reference.identifier.range[0] >= growth.range[1] && readsAfterGrowth(reference.identifier, owner, growth)));
       if (onlyCopiedHere) buckets.push(copy.prefix);
     }
 
-    /** A later read in the owner, or in a later closure that cannot exist before the only pass of the loop ends. */
-    function readsAfterLoop(identifier: Node, owner: Node, loop: Node): boolean {
+    /** A later read in the owner, or in a later closure that cannot exist before the only pass of the growth ends. */
+    function readsAfterGrowth(identifier: Node, owner: Node, growth: Node): boolean {
       let outermost: Node | null = null;
       for (let current = enclosingFunction(identifier); current !== null && current !== owner; current = enclosingFunction(current)) {
         outermost = current;
       }
       return outermost === null ||
-        (outermost.type !== "FunctionDeclaration" && outermost.range[0] >= loop.range[1] && nearestLoop(loop) === null);
+        (outermost.type !== "FunctionDeclaration" && outermost.range[0] >= growth.range[1] && nearestLoop(growth) === null);
     }
 
     /** Whether two keys name the same variable, through the same plain property chain. */

@@ -49,6 +49,7 @@ TYPED_TESTER.run("no-growing-array-spread-in-loop", rule, typed({
     "function collect(input: string[]) { for (const row of input) { let rows: string[] = []; rows = [...rows, row]; } }",
     "function collect(input: string[]) { let rows: string[] = []; for (const row of input) { rows = []; rows = [...rows, row]; } return rows; }",
     "function collect(input: string[]) { let rows: string[] = []; const snapshots: string[][] = []; for (const row of input) { snapshots.push(rows); rows = [...rows, row]; } return rows; }",
+    "function collect(input: string[], passes: string[]) { let rows: string[] = []; const snapshots: string[][] = []; for (const pass of passes) { for (const row of input) { rows = [...rows, row]; } snapshots.push(rows); } return snapshots; }",
     "function collect(input: string[]) { let rows: string[] = []; observe(rows); for (const row of input) { rows = [...rows, row]; } return rows; }",
     "function collect(input: string[]) { let rows: string[] = []; for (const row of input) { rows = rows.concat(row); } return rows; }",
     "function collect(input: string[]) { let rows: string[] = []; for (const row of input) { rows = [...rows, row]; break; } return rows; }",
@@ -160,6 +161,10 @@ TYPED_TESTER.run("no-growing-array-spread-in-loop bounded sources", rule, typed(
 
 const BUCKET = (body: string, setup = "const groups = new Map<string, string[]>();", after = "return groups;") =>
   `function collect(input: string[]) { ${setup} ${body} ${after} }`;
+const ADD =
+  "const groups = new Map<string, string[]>(); const add = (row: string) => { groups.set(row, [...(groups.get(row) ?? []), row]); };";
+const NESTED = (copy: string, after: string) =>
+  `function collect(input: string[][]) { const groups = new Map<string, string[]>(); const snapshots: unknown[] = []; for (const rows of input) { for (const row of rows) { ${copy} } ${after} } return snapshots; }`;
 const COPY_BUCKET = "for (const row of input) { groups.set(row, [...(groups.get(row) ?? []), row]); }";
 
 TYPED_TESTER.run("no-growing-array-spread-in-loop map buckets", rule, typed({
@@ -190,10 +195,16 @@ TYPED_TESTER.run("no-growing-array-spread-in-loop map buckets", rule, typed({
     { name: "skips shadowed Map", code: `class Map<K, V> { get(key: K): V | undefined { return undefined; } set(key: K, value: V): void {} } ${BUCKET(COPY_BUCKET, "const groups = new Map<string, string[]>();", "")}` },
     { name: "skips weak maps", code: "function collect(input: object[]) { const groups = new WeakMap<object, object[]>(); for (const row of input) { groups.set(row, [...(groups.get(row) ?? []), row]); } return groups; }" },
     { name: "skips custom collections", code: "class Buckets { get(key: string): string[] | undefined { return undefined; } set(key: string, value: string[]): void {} } function collect(input: string[]) { const groups = new Buckets(); for (const row of input) { groups.set(row, [...(groups.get(row) ?? []), row]); } return groups; }" },
-    {
-      name: "skips loops in a nested closure",
-      code: "function collect(input: string[], more: string[]) { const groups = new Map<string, string[]>(); const add = (rows: string[]) => { for (const row of rows) { groups.set(row, [...(groups.get(row) ?? []), row]); } }; add(input); add(more); return groups; }",
-    },
+    { name: "skips snapshots taken between outer loop passes", code: NESTED("groups.set(row, [...(groups.get(row) ?? []), row]);", "snapshots.push(groups.get('a'));") },
+    { name: "skips helpers passed as callbacks", code: BUCKET("input.forEach(add);", ADD) },
+    { name: "skips helpers called from another closure", code: BUCKET("const run = () => { for (const row of input) add(row); }; run();", ADD) },
+    { name: "skips helpers called once without a loop", code: BUCKET("add('a');", ADD) },
+    { name: "skips helpers called for literal inputs", code: BUCKET("for (const row of ['a', 'b']) add(row);", ADD) },
+    { name: "skips async helpers", code: BUCKET("for (const row of input) add(row);", ADD.replace("(row: string)", "async (row: string)")) },
+    { name: "skips Maps read between helper calls", code: BUCKET("for (const row of input) add(row); const before = groups.get('a'); add('a');", ADD, "return before;") },
+    { name: "skips Maps read in the loop that calls the helper", code: BUCKET("for (const row of input) { add(row); observe(groups.get(row)); }", ADD) },
+    { name: "skips Maps owned by the loop that calls the helper", code: `function collect(input: string[]) { for (const row of input) { ${ADD} add(row); observe(groups); } }` },
+    { name: "skips shadowed Set", code: `class Set { constructor(values: string[]) {} } ${BUCKET("for (const row of input) { groups.set(row, new Set([...(groups.get(row) ?? []), row])); }")}` },
   ],
   invalid: [
     { name: "reports an identifier key", code: BUCKET(COPY_BUCKET), output: null, errors: [{ messageId: "bucket" }] },
@@ -218,6 +229,16 @@ TYPED_TESTER.run("no-growing-array-spread-in-loop map buckets", rule, typed({
     { name: "reports reads from later closures", code: BUCKET(COPY_BUCKET, undefined, "return input.map((row) => groups.get(row)?.length);"), output: null, errors: [{ messageId: "bucket" }] },
     { name: "reports while loops", code: BUCKET("let i = 0; while (i < input.length) { const row = input[i++]; groups.set(row, [...(groups.get(row) ?? []), row]); }"), output: null, errors: [{ messageId: "bucket" }] },
     { name: "reports classic for loops", code: BUCKET("for (let i = 0; i < input.length; i++) { const row = input[i]; groups.set(row, [...(groups.get(row) ?? []), row]); }"), output: null, errors: [{ messageId: "bucket" }] },
+    { name: "reports nested loops read after the outer loop", code: NESTED("groups.set(row, [...(groups.get(row) ?? []), row]);", "").replace("return snapshots", "return groups"), output: null, errors: [{ messageId: "bucket" }] },
+    { name: "reports helpers called in a loop", code: BUCKET("for (const row of input) add(row); add('a');", ADD), output: null, errors: [{ messageId: "bucket" }] },
+    {
+      name: "reports loops inside a helper",
+      code: "function collect(input: string[], more: string[]) { const groups = new Map<string, string[]>(); const add = (rows: string[]) => { for (const row of rows) { groups.set(row, [...(groups.get(row) ?? []), row]); } }; add(input); add(more); return groups; }",
+      output: null,
+      errors: [{ messageId: "bucket" }],
+    },
+    { name: "reports function declaration helpers", code: BUCKET("for (const row of input) add(row); function add(row: string) { groups.set(row, [...(groups.get(row) ?? []), row]); }"), output: null, errors: [{ messageId: "bucket" }] },
+    { name: "reports copied Set buckets", code: BUCKET("for (const row of input) { groups.set(row, new Set([...(groups.get(row) ?? []), row])); }", "const groups = new Map<string, Set<string>>();"), output: null, errors: [{ messageId: "bucket" }] },
     { name: "reports after a continue prelude", code: BUCKET("for (const row of input) { if (row === '') continue; const key = row.trim(); groups.set(key, [...(groups.get(key) ?? []), row]); }"), output: null, errors: [{ messageId: "bucket" }] },
   ],
 }));
