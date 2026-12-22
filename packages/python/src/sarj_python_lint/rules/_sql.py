@@ -19,6 +19,7 @@ SQL_LITERALS = (ast.Constant, ast.BinOp, ast.JoinedStr, ast.TemplateStr)
 SQL_WHITESPACE = " \t\r\n\f\v"
 _IDENTIFIER_CONTINUATION = re.compile(POSTGRES_IDENTIFIER_CONTINUATION)
 _BOUND_VALUE = "%s"
+_SPLICED_SQL = "{spliced}"
 _DOLLAR_DELIMITER = re.compile(r"\$(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z0-9_\u0080-\U0010ffff]*)?\$")
 
 
@@ -59,9 +60,12 @@ def _joined_sql_value(node: ast.JoinedStr | ast.TemplateStr, *, interpolation_pl
         elif isinstance(value, ast.Interpolation) and not _splices_sql(value):
             pieces.append(_BOUND_VALUE)
         elif isinstance(value, ast.FormattedValue | ast.Interpolation):
-            if interpolation_placeholder is None:
+            if interpolation_placeholder is not None:
+                pieces.append(interpolation_placeholder)
+            elif isinstance(value, ast.Interpolation):
+                pieces.append(_SPLICED_SQL)
+            else:
                 return None
-            pieces.append(interpolation_placeholder)
         else:  # pragma: no cover - the parser emits only these forms
             return None
     return "".join(pieces)

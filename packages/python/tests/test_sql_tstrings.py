@@ -6,7 +6,7 @@ import pytest
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import ExampleOutcome, RuleExample
 from sarj_python_lint.rules import REGISTRY
-from tests.tstring_sql import as_tstrings
+from tests.tstring_sql import as_tstrings, with_spliced_sql
 
 
 if TYPE_CHECKING:
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 
 _NO_TSTRING_FORM = {"prefer-named-sql-parameters", "psycopg-sql-format-field-mismatch"}
+_COMPARES_WHOLE_LITERALS = {"no-repeated-structured-string-literal"}
 
 
 def _cases(outcome: ExampleOutcome) -> list[ParameterSet]:
@@ -39,6 +40,26 @@ def test_a_t_string_is_found_like_the_query_it_replaces(rule_id: RuleId, example
 @pytest.mark.parametrize(("rule_id", "example", "source"), _cases(ExampleOutcome.NO_MATCH))
 def test_a_t_string_is_accepted_like_the_query_it_replaces(rule_id: RuleId, example: RuleExample, source: str) -> None:
     assert _findings(rule_id, example, source) <= _findings(rule_id, example, example.files[example.focus_path])
+
+
+def _spliced_cases() -> list[ParameterSet]:
+    return [
+        pytest.param(rule_id, example, composed, source, id=f"{rule_id}-{name}")
+        for rule_id, rule in sorted(REGISTRY.items())
+        for name, example in (rule.documentation.examples.items() if rule.documentation is not None else ())
+        if rule_id not in _NO_TSTRING_FORM | _COMPARES_WHOLE_LITERALS and example.focus_path.endswith(".py")
+        if (composed := with_spliced_sql(example.files[example.focus_path])) is not None
+        if (source := as_tstrings(composed)) is not None
+    ]
+
+
+@pytest.mark.parametrize(("rule_id", "example", "composed", "source"), _spliced_cases())
+def test_a_t_string_with_spliced_sql_is_judged_at_least_like_the_composed_query(
+    rule_id: RuleId, example: RuleExample, composed: str, source: str
+) -> None:
+    before = _findings(rule_id, example, composed)
+    plain = _findings(rule_id, example, example.files[example.focus_path])
+    assert before <= _findings(rule_id, example, source) <= max(before, plain)
 
 
 def test_a_query_spliced_into_a_t_string_is_still_judged() -> None:

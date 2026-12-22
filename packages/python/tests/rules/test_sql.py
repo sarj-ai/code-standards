@@ -58,9 +58,10 @@ def test_a_t_string_binds_values_and_splices_sql(source: str, expected: str) -> 
     assert sql_string_value(_expr(source), interpolation_placeholder="<spliced>") == expected
 
 
-def test_a_t_string_is_static_until_it_splices_sql() -> None:
+def test_a_t_string_reads_like_a_composed_query_where_an_f_string_is_unknown() -> None:
     assert sql_string_value(_expr('t"id = {item_id}"'), interpolation_placeholder=None) == "id = %s"
-    assert sql_string_value(_expr('t"id = {condition:q}"'), interpolation_placeholder=None) is None
+    assert sql_string_value(_expr('t"id = {condition:q}"'), interpolation_placeholder=None) == "id = {spliced}"
+    assert sql_string_value(_expr('f"id = {condition}"'), interpolation_placeholder=None) is None
 
 
 def test_a_concatenated_literal_is_reassembled() -> None:
