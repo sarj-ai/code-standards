@@ -37,10 +37,10 @@
     "prettier-plugin-sh": "0.20.2",
     "prettier-plugin-toml": "4.1.0",
     "oxlint-plugin-react-doctor": "0.9.23",
-    "oxlint-tsgolint": "7.0.2009",
+    "oxlint-tsgolint": "7.1.2000",
     "sql-formatter": "15.10.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "tsrs": "7.1.0-beta.tsrs7",
+    "tsrs": "7.1.0",
     "wrangler": "4.173.1",
     "@types/node": "26.6.12"
   },

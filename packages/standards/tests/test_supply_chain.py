@@ -686,7 +686,7 @@ def test_release_ready_is_one_stable_required_gate(tmp_path: Path) -> None:
     result = _run_ci_step(smoke, root=workdir, environment=environment)
     assert result.returncode == 0, result.stderr
     assert _recorded_commands(tmp_path) == [
-        ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-dev", "typescript@7.0.2"],
+        ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund", "--save-dev", "typescript@7.1.2"],
         ["tsc", "--noEmit", "-p", "tsconfig.json"],
     ]
 
