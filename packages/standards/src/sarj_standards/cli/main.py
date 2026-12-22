@@ -2719,10 +2719,6 @@ def staged_fix_paths(root: Path, files: Sequence[str]) -> list[str]:
     return _safe_staged_paths(root, staged_names)
 
 
-def _staged_files(root: Path) -> list[str]:
-    return _safe_staged_paths(root, staged_file_names(root, include_deleted=False))
-
-
 def cmd_inspect(args: _Args) -> int:
     from sarj_standards.libs.adoption import lifecycle  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 

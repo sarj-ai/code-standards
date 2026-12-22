@@ -289,10 +289,6 @@ def _has_managed_uvx_environment_lines(lines: Sequence[str]) -> bool:
     return any((directory / name).is_file() and os.access(directory / name, os.X_OK) for name in uvx_names)
 
 
-def _sha256(path: Path) -> bytes:
-    return _sha256_with_stat(path, path.stat(follow_symlinks=False))
-
-
 def _sha256_with_stat(path: Path, file_stat: os.stat_result) -> bytes:
     key = (
         str(path),

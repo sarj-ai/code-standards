@@ -494,9 +494,6 @@ def test_sarj_noqa_only_affects_its_own_line():
     assert kept[0].line == 2
 
 
-# Family 13: additional shared secret words (signature / hmac / digest)        # `_SECRET_WORDS` carries more than the human-facing set in Family 1 — it also holds the crypto-material words shared with SARJ011.
-
-
 @pytest.mark.parametrize("kw", ["signature", "hmac", "digest", "api_secret"])
 def test_flags_additional_secret_words(kw: str):
     assert _codes(f'logger.info("m", {kw}={kw})\n') == ["SARJ012"]

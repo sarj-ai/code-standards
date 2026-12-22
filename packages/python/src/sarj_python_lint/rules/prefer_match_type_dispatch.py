@@ -1755,21 +1755,6 @@ def _returns_none(statement: ast.stmt) -> bool:
     )
 
 
-def _is_class_pattern_type(
-    node: ast.expr,
-    imports: ImportIndex,
-    local_classes: frozenset[str],
-) -> bool:
-    if isinstance(node, ast.Name):
-        return node.id[:1].isupper() and (node.id in local_classes or node.id in imports.bindings)
-    if not isinstance(node, ast.Attribute) or not node.attr[:1].isupper():
-        return False
-    root: ast.expr = node
-    while isinstance(root, ast.Attribute):
-        root = root.value
-    return isinstance(root, ast.Name) and root.id in imports.bindings
-
-
 def _type_branch(
     test: ast.expr,
     imports: ImportIndex,

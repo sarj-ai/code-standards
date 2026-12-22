@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._imports import ImportIndex
 
 
-_RETURN_SECTIONS = ("Returns", "Return", "Yields", "Yield")
 _MIN_FIXED_TUPLE_ARITY = 2
 _GENERATOR_ARITY = 3
 _GENERATOR_RETURN_INDEX = 2

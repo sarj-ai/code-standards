@@ -1,4 +1,6 @@
 {
   "extends": "../../.basedpyright-strict.json",
-  "include": ["src", "tests"]
+  "include": ["src", "tests"],
+  // These packages register rules and commands by decorator or class; an unread private function here is dead.
+  "reportUnusedFunction": "error"
 }

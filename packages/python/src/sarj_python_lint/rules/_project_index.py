@@ -4136,23 +4136,6 @@ def _remember_candidate_capture(captures: dict[Path, CapturedSource] | None, loa
         captures.setdefault(loaded_source.path, loaded_source.captured)
 
 
-def _read_bounded_source(
-    root: Path,
-    path: Path,
-    *,
-    source_inputs: PreparedSourceInputs | None = None,
-) -> LoadedSource | None:
-    try:
-        st = path.lstat()
-        if not stat.S_ISREG(st.st_mode) or st.st_size > _MAX_FILE_BYTES:
-            return None
-        resolved = path.resolve()
-        resolved.relative_to(root.resolve())
-        return _load_project_source(resolved, source_inputs=source_inputs)
-    except OSError, ValueError, SyntaxError:
-        return None
-
-
 def _load_project_source(path: Path, *, source_inputs: PreparedSourceInputs | None) -> LoadedSource | None:
     if source_inputs is None:
         return LoadedSource(path, read_python_source(path))
