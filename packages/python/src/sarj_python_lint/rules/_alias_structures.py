@@ -146,8 +146,11 @@ def _render(node: ast.expr, imports: ImportIndex) -> str:
 
 
 def _qualified(node: ast.expr, imports: ImportIndex) -> str | None:
-    if (qualified := imports.resolved_qualified_name(node)) is None:
-        return None
+    qualified = imports.resolved_qualified_name(node)
+    return None if qualified is None else canonical_name(qualified)
+
+
+def canonical_name(qualified: str) -> str:
     for prefix, replacement in _CANONICAL_PREFIXES:
         if qualified.startswith(prefix):
             return replacement + qualified.removeprefix(prefix)

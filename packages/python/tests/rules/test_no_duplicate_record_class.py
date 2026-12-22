@@ -101,6 +101,183 @@ def test_keeps_classes_that_are_not_copies(tmp_path: Path, copy: str) -> None:
     assert _project(tmp_path, copy) == []
 
 
+_TERMS = """\
+from dataclasses import dataclass
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+LIMIT = 100
+type Tenor = Literal[30, 60]
+Label = Annotated[str, Field(max_length=LIMIT)]
+
+
+class _Wire:
+    strict = True
+
+
+@dataclass(frozen=True, slots=True)
+class Terms(_Wire):
+    tenor: Tenor
+    label: Label
+
+    def text(self) -> str:
+        \"\"\"Render the terms.\"\"\"
+        return f"{self.label} {self.tenor}"
+"""
+_KEYWORD = _ORIGINAL.replace("pydantic.BaseModel", "pydantic.BaseModel, frozen=True, strict=True")
+_GENERIC = "from typing import NamedTuple\n\n\nclass Page[T](NamedTuple):\n    items: list[T]\n    total: int\n"
+
+
+@pytest.mark.parametrize(
+    ("original", "copy"),
+    [
+        (_KEYWORD, _KEYWORD.replace("frozen=True, strict=True", "strict=True, frozen=True")),
+        (_GENERIC, _GENERIC),
+        (_GENERIC, _GENERIC + "\n\ndef total() -> int:\n    return 0\n"),
+        (_TERMS, _TERMS.replace("Render the terms.", "Show them.")),
+        (_TERMS, _TERMS.replace("max_length=LIMIT", "max_length=100").replace("type Tenor =", "Tenor =")),
+        (
+            _TERMS,
+            _TERMS.replace("type Tenor = Literal[30, 60]\n", "").replace(
+                "LIMIT = 100\n", "from app.auth_routes import Tenor\nLIMIT = 100\n"
+            ),
+        ),
+    ],
+    ids=[
+        "class-keywords",
+        "type-parameters",
+        "field-name-is-a-function",
+        "method-docstring",
+        "inlined-constant",
+        "imported-alias",
+    ],
+)
+def test_follows_names_to_their_definitions(tmp_path: Path, original: str, copy: str) -> None:
+    assert _project(tmp_path, copy, original) == ["app/connector_routes.py"]
+
+
+@pytest.mark.parametrize(
+    ("original", "copy"),
+    [
+        (_KEYWORD, _KEYWORD.replace("strict=True", "strict=False")),
+        (_GENERIC, _GENERIC.replace("Page[T]", "Page[T: str]")),
+        (_TERMS, _TERMS.replace("Literal[30, 60]", "Literal[30, 90]")),
+        (_TERMS, _TERMS.replace("LIMIT = 100", "LIMIT = 200")),
+        (_TERMS, _TERMS.replace("strict = True", "strict = False")),
+        (_TERMS, _TERMS.replace("{self.label} ", "{self.label}: ")),
+        (_TERMS, _TERMS.replace("LIMIT = 100", "LIMIT = 100.0")),
+        (
+            _TERMS,
+            _TERMS.replace("type Tenor = Literal[30, 60]", "type Tenor = Other\ntype Other = Tenor"),
+        ),
+        (
+            _TERMS.replace("type Tenor = Literal[30, 60]", "from decimal import Decimal as Tenor"),
+            _TERMS.replace("type Tenor = Literal[30, 60]", "type Tenor = Other\ntype Other = Tenor"),
+        ),
+    ],
+    ids=[
+        "class-keyword",
+        "type-bound",
+        "alias",
+        "constant",
+        "base",
+        "method",
+        "constant-type",
+        "cyclic-alias",
+        "cyclic-alias-of-import",
+    ],
+)
+def test_keeps_same_named_classes_whose_names_mean_different_things(tmp_path: Path, original: str, copy: str) -> None:
+    assert _project(tmp_path, copy, original) == []
+
+
+def test_compares_mutually_recursive_records(tmp_path: Path) -> None:
+    source = (
+        "from __future__ import annotations\nfrom typing import NamedTuple\n\n\n"
+        "class Tree(NamedTuple):\n    leaf: Leaf | None\n    size: int\n\n\n"
+        "class Leaf(NamedTuple):\n    parent: Tree\n    size: int\n"
+    )
+    assert _project(tmp_path, source, source) == ["app/connector_routes.py"] * 2
+    assert _project(tmp_path, source.replace("parent: Tree", "owner: Tree"), source) == []
+
+
+_CLIENT = "from typing import NamedTuple\n{}\n\n\nclass Record(NamedTuple):\n    client: {}\n    size: int\n"
+
+
+@pytest.mark.parametrize(
+    ("original", "copy"),
+    [
+        (_CLIENT.format("from httpx import Client", "Client"), _CLIENT.format("from redis import Client", "Client")),
+        (_CLIENT.format("import httpx as api", "api"), _CLIENT.format("import redis as api", "api")),
+        (_CLIENT.format("", "int"), _CLIENT.format("from numpy import int", "int")),
+        (_ORIGINAL, _ORIGINAL.replace("import pydantic\n", "from pydantic import v1 as pydantic\n")),
+        (
+            _CLIENT.format("", "int") + "\n    def text(self, limit: int) -> int:\n        return limit\n",
+            _CLIENT.format("limit = 3", "int") + "\n    def text(self, limit: int) -> int:\n        return 3\n",
+        ),
+    ],
+    ids=["imported-type", "imported-module", "builtin", "base", "parameter"],
+)
+def test_keeps_classes_that_use_different_imports(tmp_path: Path, original: str, copy: str) -> None:
+    assert _project(tmp_path, copy, original) == []
+
+
+_TIMED = "from typing import NamedTuple\n{}\n\n\nclass Record(NamedTuple):\n    lead: {}\n    limit: object = {}\n"
+
+
+@pytest.mark.parametrize(
+    ("original", "copy"),
+    [
+        (
+            _TIMED.format("from datetime import timezone", "int", "timezone.utc"),
+            _TIMED.format("import datetime as dt", "int", "dt.timezone.utc"),
+        ),
+        (
+            _TIMED.format("from app.ids import LeadId", "LeadId", "1"),
+            _TIMED.format("from app import ids", "ids.LeadId", "1"),
+        ),
+        (
+            _TIMED.format("import app.ids", "app.ids.LeadId", "1"),
+            _TIMED.format("from app import ids", "ids.LeadId", "1"),
+        ),
+        (
+            _TIMED.format("class Status:\n    ACTIVE = 1", "Status", "Status.ACTIVE"),
+            _TIMED.format("from app.auth_routes import Status", "Status", "Status.ACTIVE"),
+        ),
+    ],
+    ids=["external-attribute", "first-party-module", "dotted-module", "imported-class-attribute"],
+)
+def test_matches_one_definition_imported_in_different_ways(tmp_path: Path, original: str, copy: str) -> None:
+    assert _project(tmp_path, copy, original) == ["app/connector_routes.py"]
+
+
+def test_keeps_records_that_use_differently_named_constants(tmp_path: Path) -> None:
+    original = _TIMED.format("SLOW = 30.0", "int", "SLOW")
+    assert _project(tmp_path, original.replace("SLOW", "FAST"), original) == []
+
+
+def test_ignores_module_names_shadowed_in_a_method(tmp_path: Path) -> None:
+    source = _CLIENT.format("", "int") + (
+        "\n    def text(self, label: str) -> list[str]:\n        row = label\n        return [row for item in row]\n"
+    )
+    copy = source.replace("\n\n\nclass", "\nlabel = 1\nrow = 2\nitem = 3\n\n\nclass")
+    assert _project(tmp_path, copy, source) == ["app/connector_routes.py"]
+
+
+def test_compares_long_chains_and_repeated_aliases(tmp_path: Path) -> None:
+    chain = "from __future__ import annotations\nfrom typing import NamedTuple\n" + "".join(
+        f"\n\nclass Link{index}(NamedTuple):\n    after: Link{index + 1}\n    size: int\n" for index in range(400)
+    )
+    assert len(_project(tmp_path, chain, chain)) == 400
+    terms = _CLIENT.format("total = " + " + ".join(["1"] * 900), "int") + "    count: int = total\n"
+    assert _project(tmp_path, terms, terms) == ["app/connector_routes.py"]
+    aliases = "Text = str\nFirst = list[Text]\nSecond = list[Text]"
+    record = _CLIENT.format(aliases, "First") + "    other: Second\n"
+    shared = record.replace(aliases, "Both = list[str]\nFirst = Both\nSecond = Both")
+    assert _project(tmp_path, shared, record) == ["app/connector_routes.py"]
+
+
 def test_ignores_single_field_classes(tmp_path: Path) -> None:
     single = "import pydantic\n\n\nclass _Reply(pydantic.BaseModel):\n    text: str\n"
     assert _project(tmp_path, single, single) == []
@@ -155,6 +332,16 @@ _ENTRY = "\n\nif __name__ == '__main__':\n    print(_RedactedIssue)\n"
             {"app/__init__.py": "", "app/admin_tool.py": _ORIGINAL + _ENTRY, "app/issues.py": _ORIGINAL},
             ["app/issues.py"],
         ),
+        (
+            {
+                "app/__init__.py": "",
+                "app/issues.py": _ORIGINAL,
+                "app/routes/__init__.py": "",
+                "app/routes/issues.py": _ORIGINAL,
+                "aaa/run.py": _ORIGINAL + _ENTRY,
+            },
+            ["app/routes/issues.py"],
+        ),
     ],
     ids=[
         "script-entries",
@@ -164,6 +351,7 @@ _ENTRY = "\n\nif __name__ == '__main__':\n    print(_RedactedIssue)\n"
         "standalone-shebang-source",
         "package-source",
         "package-entry-source",
+        "importable-source-after-script",
     ],
 )
 def test_skips_sources_a_copy_cannot_import(tmp_path: Path, files: dict[str, str], expected: list[str]) -> None:
