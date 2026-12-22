@@ -152,6 +152,43 @@ def find_tokens(settings: Settings):
     assert "app/settings.py:18" in findings[0].message
 
 
+@pytest.mark.parametrize(
+    ("annotation", "body", "expected"),
+    [
+        ("list[Credentials]", "return [item.token for item in rows if item.token]", [6]),
+        ("list[Credentials]", "for item in rows:\n        yield item.token or 'local'", [6]),
+        ("list[Credentials]", "return [item.token for item in rows[1:] if item.token]", [6]),
+        ("list[Credentials]", "return [1 for item in rows for item, _ in others.items() if item.token]", []),
+        ("list[Credentials]", "for item in rows:\n        item = other\n        yield item.token or 'local'", []),
+        ("list[Credentials]", "return [[1 for item in others if item.token] for item in rows]", []),
+        ("list[Credentials]", "return [other for other in rows[1 if other.token else 0:]]", []),
+        ("Credentials", "return rows[1:].token or 'local'", []),
+        ("list[Other]", "return [item.token for item in rows if item.token]", []),
+        ("list[Credentials | None]", "return [item.token for item in rows if item.token]", []),
+        ("list", "return [item.token for item in rows if item.token]", []),
+        ("list[Credentials]", "return [item.token for item in rows]", []),
+    ],
+    ids=[
+        "comprehension",
+        "loop",
+        "slice",
+        "tuple-rebind",
+        "loop-rebind",
+        "inner-shadow",
+        "first-iterable",
+        "sliced-model",
+        "other-model",
+        "optional-element",
+        "untyped",
+        "no-absence-check",
+    ],
+)
+def test_list_elements_resolve_the_declared_element_type(annotation: str, body: str, expected: list[int]) -> None:
+    source = f"{_SETTINGS}\n\nclass Other:\n    token: str\n\n\ndef use(rows: {annotation}, others: dict[Other, int], other: Other):\n    {body}\n"
+    findings = NoEmptyStringAbsenceDefault().check(Path("app/settings.py"), source)
+    assert [item.line for item in findings] == expected
+
+
 @pytest.mark.parametrize(("filter_expression", "expected"), [("value", [(6, "app/settings.py:17")]), ("alias", [])])
 def test_local_tuple_forwarding_through_zip(filter_expression: str, expected: list[tuple[int, str]]) -> None:
     source = (
