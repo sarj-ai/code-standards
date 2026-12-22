@@ -129,7 +129,7 @@ class NoImperativeEnumSubsetRejection(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only inspects entry-guard `if` statements (before subsequent handler logic) on annotated parameters other than `self` and `cls` whose body ends in `raise ValueError(...)` or `raise HTTPException(status_code=400|422, ...)`.",
-            "Compares `<param>` or `<param>.<field>` against resolved first-party `Enum`/`StrEnum`/`IntEnum` members forming a proper subset of the enum.",
+            "Compares `<param>` or `<param>.<field>` against resolved first-party `Enum`/`StrEnum`/`IntEnum` members forming a proper subset of the enum, spelled inline or as a tuple or `frozenset` assigned once earlier in the same file.",
             "Dedicated single-guard validation helpers without subsequent logic, `409 Conflict` runtime state rejections, Pydantic validator methods, tests, and generated files are skipped.",
         ),
         examples={
@@ -330,7 +330,7 @@ def _atomic_subset_comparison(
             pass
         case _:
             return None
-    if (extracted := _extract_target_and_members(left, operator, right, typed_params)) is None:
+    if (extracted := _extract_target_and_members(left, operator, right, typed_params, contracts)) is None:
         return None
     resolved = [_resolve_enum_member(member, contracts) for member in extracted.members]
     if any(item is None for item in resolved):
@@ -351,10 +351,14 @@ def _atomic_subset_comparison(
 
 
 def _extract_target_and_members(
-    left: ast.expr, operator: ast.cmpop, right: ast.expr, typed_params: frozenset[str]
+    left: ast.expr,
+    operator: ast.cmpop,
+    right: ast.expr,
+    typed_params: frozenset[str],
+    contracts: DeclaredContracts,
 ) -> _TargetMembers | None:
     if _is_boundary_target(left, typed_params):
-        members = _compared_member_nodes(operator, right)
+        members = _compared_member_nodes(operator, _constant_value(right, contracts))
         if members:
             return _TargetMembers(left, tuple(members), isinstance(operator, ast.Is | ast.Eq | ast.In))
     if _is_boundary_target(right, typed_params) and isinstance(operator, ast.Is | ast.Eq | ast.IsNot | ast.NotEq):
@@ -370,6 +374,20 @@ def _is_boundary_target(node: ast.expr, typed_params: frozenset[str]) -> bool:
             return name in typed_params
         case _:
             return False
+
+
+def _constant_value(node: ast.expr, contracts: DeclaredContracts) -> ast.expr:
+    if not isinstance(node, ast.Name):
+        return node
+    provenance = contracts.context.static_resource_provenance
+    binding = provenance.binding(node.id, node)
+    if node.id in provenance.mutated or not isinstance(binding, ast.Name):
+        return node
+    match provenance.assignment_value(binding, node):
+        case (ast.Tuple() | ast.Call(func=ast.Name(id="frozenset"))) as value:
+            return value
+        case _:
+            return node
 
 
 def _compared_member_nodes(operator: ast.cmpop, right: ast.expr) -> list[ast.expr]:

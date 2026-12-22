@@ -25733,7 +25733,7 @@
       "optionsSchemaSource": null
     },
     "python:no-imperative-enum-subset-rejection": {
-      "sourceSha256": "a1df69231c3ac4e76305a890a73d91ba74c644e8a5b3aee8593a9c713792b1cf",
+      "sourceSha256": "991717db1e3338dbad20b42f39d647b117bb5a29e87dbde1e8c3ca6c29b43a02",
       "examples": [
         {
           "expectedCount": 1,
