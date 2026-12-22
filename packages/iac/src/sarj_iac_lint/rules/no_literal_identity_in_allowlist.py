@@ -72,8 +72,13 @@ class NoLiteralIdentityInAllowlist(Rule):
                 "reported. An audience is reported when it is a plain http(s) URL string without interpolation."
             ),
             (
-                "An audience that names a literal `endpoint`, `push_endpoint`, `uri` or `url` of its own or an enclosing "
-                "block is not reported, since the target is written beside it; generated `run.app` and `cloudfunctions.net` URLs are still reported."
+                "An audience that equals, or is a parent URL of, a literal `endpoint`, `push_endpoint`, `uri` or `url` "
+                "in its own or an enclosing block is not reported, since the target is written beside it; generated "
+                "`run.app` and `cloudfunctions.net` URLs are still reported."
+            ),
+            (
+                "An audience of an external service, such as a third-party API, is reported although no resource owns it; "
+                "suppress that line with a reason."
             ),
             "Values reached through locals, module outputs or functions are not followed, and `.tfvars` files are not read.",
             (
