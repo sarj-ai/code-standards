@@ -8,11 +8,12 @@ export const NO_ZOD_ANY_UNKNOWN_FIELD_DOCUMENTATION = {
   rationale:
     "Declaring an object field as `z.any()` or unrefined `z.unknown()` punches a hole in the boundary contract, allowing arbitrary unvalidated payloads to pass into application logic.",
   remediation:
-    "Model the field with a concrete Zod schema, a discriminated union, or a bounded JSON-value schema instead of `z.any()` or bare `z.unknown()`. Model recoverable fields with a concrete nullable schema and `.catch(null)` to keep malformed optional details from rejecting the rest of the object.",
+    "Model the field with a concrete Zod schema, a discriminated union, or `z.json()` for arbitrary JSON instead of `z.any()` or bare `z.unknown()`. Model recoverable fields with a concrete nullable schema and `.catch(null)` to keep malformed optional details from rejecting the rest of the object.",
   category: "correctness",
   limitations: [
     "Inspects direct property schemas inside Zod object factories and literal extension shapes, including `z.any()` in direct array, set, map, record and tuple element schemas.",
     "Allows `z.unknown()` in collection elements and open meta-schemas, and `z.unknown()` fields narrowed with `.transform(...)`, `.refine(...)`, `.superRefine(...)`, or `.pipe(...)`.",
+    "Fields declared before a spread or a computed key that is not a local string constant are skipped because the later entry could replace them.",
     "Test files and generated files are excluded.",
   ],
   examples: [
