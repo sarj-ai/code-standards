@@ -19,7 +19,7 @@ from sarj_python_lint.rules._query_shape import (
     clean_sql_with_key_names,
     has_order_by_in_block,
 )
-from sarj_python_lint.rules._sql import SQL_LITERALS, literal_node_ids, sql_string_value
+from sarj_python_lint.rules._sql import SQL_LITERALS, composed_sql_text, literal_node_ids
 
 
 if TYPE_CHECKING:
@@ -117,7 +117,7 @@ class LimitRequiresOrderBy(Rule):
             if id(node) in consumed or id(node) in docstrings:
                 continue
             consumed |= literal_node_ids(node)
-            text = sql_string_value(node, interpolation_placeholder=None)
+            text = composed_sql_text(node)
             if text is None or len(text) > _MAX_SQL_CHARS or not _limit_without_order(text):
                 continue
             diagnostics.append(

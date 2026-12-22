@@ -19,6 +19,7 @@ SQL_LITERALS = (ast.Constant, ast.BinOp, ast.JoinedStr, ast.TemplateStr)
 SQL_WHITESPACE = " \t\r\n\f\v"
 _IDENTIFIER_CONTINUATION = re.compile(POSTGRES_IDENTIFIER_CONTINUATION)
 _BOUND_VALUE = "%s"
+_SPLICED_SQL = "{spliced}"
 _DOLLAR_DELIMITER = re.compile(r"\$(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z0-9_\u0080-\U0010ffff]*)?\$")
 
 
@@ -33,6 +34,10 @@ def sql_string_value(node: ast.expr, *, interpolation_placeholder: str | None = 
         return _sql_string_value(node, interpolation_placeholder=interpolation_placeholder)
     except RecursionError:
         return None
+
+
+def composed_sql_text(node: ast.expr) -> str | None:
+    return sql_string_value(node, interpolation_placeholder=_SPLICED_SQL if _templates(node) else None)
 
 
 def _sql_string_value(node: ast.expr, *, interpolation_placeholder: str | None) -> str | None:

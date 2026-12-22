@@ -13,6 +13,10 @@ _SQL = re.compile(
     r"\b(SELECT\s|INSERT\s+INTO\s|UPDATE\s+\S+\s+SET\s|DELETE\s+FROM\s|WITH\s+\w+\s+AS\s"
     r"|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|TRIGGER|FUNCTION)\s)",
 )
+_SPLICES = (
+    (re.compile(r"\bSELECT\s", re.IGNORECASE), "{spliced}, "),
+    (re.compile(r"\bWHERE\s", re.IGNORECASE), "{spliced} AND "),
+)
 _HOLE = re.compile(r"%s|%\((?P<named>\w+)\)s|(?<!\{)\{(?P<spliced>\w+)\}(?!\})")
 
 
@@ -21,6 +25,48 @@ def as_tstrings(source: str) -> str | None:
     tree = ast.parse(source)
     rewriter.visit(tree)
     return ast.unparse(ast.fix_missing_locations(tree)) if rewriter.changed else None
+
+
+def with_spliced_sql(source: str) -> str | None:
+    rewriter = _SplicedSql()
+    tree = ast.parse(source)
+    rewriter.visit(tree)
+    return ast.unparse(ast.fix_missing_locations(tree)) if rewriter.changed else None
+
+
+class _SplicedSql(ast.NodeTransformer):
+    def __init__(self) -> None:
+        self.changed = False
+
+    @override
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        match node:
+            case ast.Call(func=ast.Attribute(value=constructor, attr="format")) if (
+                _constructed(constructor) is not None
+            ):
+                return node
+            case _ if (text := _constructed(node)) is not None:
+                return self._composed(text) or node
+            case _:
+                return self.generic_visit(node)
+
+    @override
+    def visit_Constant(self, node: ast.Constant) -> ast.AST:
+        return node if (text := _query(node)) is None else self._composed(text) or node
+
+    @override
+    def visit_JoinedStr(self, node: ast.JoinedStr) -> ast.AST:
+        return node
+
+    def _composed(self, text: str) -> ast.Call | None:
+        spliced = text
+        for keyword, splice in _SPLICES:
+            spliced = keyword.sub(lambda match, splice=splice: match[0] + splice, spliced, count=1)
+        if spliced == text or "{" in text:
+            return None
+        self.changed = True
+        constructed = ast.Call(ast.Name("SQL"), [ast.Constant(spliced)], [])
+        return ast.Call(ast.Attribute(constructed, "format"), [], [ast.keyword("spliced", ast.Name("spliced"))])
 
 
 class _TStrings(ast.NodeTransformer):

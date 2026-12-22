@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from sarj_python_lint._file_context import PythonFileContext
-from sarj_python_lint.rules._sql import is_store_module, sql_string_value, strip_sql_noise
+from sarj_python_lint.rules._sql import composed_sql_text, is_store_module, sql_string_value, strip_sql_noise
 from sarj_python_lint.rules._store_sql import store_queries
 
 
@@ -61,6 +61,11 @@ def test_a_t_string_binds_values_and_splices_sql(source: str, expected: str) -> 
 def test_a_t_string_is_static_until_it_splices_sql() -> None:
     assert sql_string_value(_expr('t"id = {item_id}"'), interpolation_placeholder=None) == "id = %s"
     assert sql_string_value(_expr('t"id = {condition:q}"'), interpolation_placeholder=None) is None
+
+
+def test_composed_text_keeps_a_t_string_splice_and_rejects_an_f_string() -> None:
+    assert composed_sql_text(_expr('t"id = {condition:q}"')) == "id = {spliced}"
+    assert composed_sql_text(_expr('f"id = {condition}"')) is None
 
 
 def test_a_concatenated_literal_is_reassembled() -> None:
