@@ -102,6 +102,10 @@ class _Fresh:
     model: str
     value: ast.Call
 
+    @property
+    def copied(self) -> bool:
+        return isinstance(self.value.func, ast.Attribute) and self.value.func.attr == "model_copy"
+
 
 @dataclass(frozen=True, slots=True)
 class _Patch:
@@ -142,8 +146,10 @@ class NoFieldWriteAfterConstruction(ProjectRule):
                 "Skipped: models whose configuration (own or inherited) declares `frozen` or `validate_assignment`, "
                 "or spreads a shared config; models whose own methods assign `self` attributes; locals whose "
                 "fields the function also mutates in place (`x.items.append(...)`, `x.items[k] = ...`), which are "
-                "accumulators; and writes in the body of an `if` without `else`, the set-only-when idiom of patch "
-                "models where passing the default would mark the field as set for `exclude_unset`."
+                "accumulators; and writes in the branches of an `if`/`elif` chain without a final `else`, the "
+                "set-only-when idiom of patch models where passing the default would mark the field as set for "
+                "`exclude_unset`. That last case is still reported on a `model_copy(...)`: the changed fields can "
+                "go in `update=`, which marks only those fields as set."
             ),
             "Tests, test support and generated files are skipped. One diagnostic per patched local name.",
         ),
@@ -221,7 +227,11 @@ def _patched_locals(function: _Function, project: ProjectIndexSet, unit: SourceU
     for node in scope:
         for target in _written_attributes(node):
             fresh = fresh_locals.get(_root(target) or "")
-            if fresh is not None and target.lineno > fresh.value.lineno and id(target) not in optional:
+            if (
+                fresh is not None
+                and target.lineno > fresh.value.lineno
+                and (fresh.copied or id(target) not in optional)
+            ):
                 writes[fresh.name].append(target)
     for name, targets in writes.items():
         yield _Patch(fresh_locals[name], tuple(sorted(targets, key=lambda target: (target.lineno, target.col_offset))))
@@ -345,10 +355,18 @@ def _optional_writes(scope: Sequence[ast.AST]) -> set[int]:
     return {
         id(target)
         for node in scope
-        if isinstance(node, ast.If) and not node.orelse
+        if isinstance(node, ast.If) and not _ends_in_else(node)
         for statement in node.body
         for target in _written_attributes(statement)
     }
+
+
+def _ends_in_else(node: ast.If) -> bool:
+    match node.orelse:
+        case [ast.If() as branch]:
+            return _ends_in_else(branch)
+        case orelse:
+            return bool(orelse)
 
 
 def _written_attributes(node: ast.AST) -> Iterator[ast.Attribute]:

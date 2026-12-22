@@ -11,6 +11,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._frozen_config_fix import FrozenConfigFixer
 from sarj_python_lint.rules._model_scope import (
     SPREAD,
     config_entries,
@@ -39,6 +40,13 @@ _GOOD = (
     "    model_config = ConfigDict(frozen=True)\n"
     "    attempts: int\n"
 )
+_BAD_PRIVATE = (
+    "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+    "class _Settings(BaseSettings):\n"
+    "    model_config = SettingsConfigDict(extra='ignore')\n"
+    "    host: str\n"
+)
+_FIXED_PRIVATE = _BAD_PRIVATE.replace("(extra", "(frozen=True, extra")
 
 
 @final
@@ -57,7 +65,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
             "where mutation is part of the design."
         ),
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "Classes are same-file Pydantic models or settings, directly or through same-file bases, whose name "
@@ -76,6 +84,21 @@ class RequireExplicitFrozenSettingsModel(Rule):
             ),
             "Classes named Base... or ...Base are skipped as shared bases; their subclasses are inspected.",
             "Tests and generated files are excluded.",
+            (
+                "The fix sets `frozen=True` on a private model whose file never writes or deletes an "
+                "attribute (except `self.name` in a method of a class that is not a model), subclasses the model, names it through an import or attribute, assigns it to another name, reads a `model_config` or builds the "
+                "model at import time, when that adds no `SARJ728` mutable field finding."
+            ),
+            (
+                "The fix also refuses a model whose body holds anything but public fields, methods and `model_config`. It "
+                "reads direct uses of the class name: it does not see reflection, a model passed as `self` to another "
+                "class's method, a write made outside the file, including by a library that calls `setattr`, or a model "
+                "built or subclassed through a helper or a type alias."
+            ),
+            (
+                "Freezing makes instances hashable by their fields: they become valid set items and dictionary keys, and "
+                "Pydantic shares a hashable one used as a default instead of copying it, along with any mutable object it holds."
+            ),
         ),
         examples={
             "config-without-frozen": RuleExample(
@@ -85,6 +108,14 @@ class RequireExplicitFrozenSettingsModel(Rule):
                 focus_path="app/config.py",
                 expected_count=1,
                 public=True,
+            ),
+            "private-settings-without-frozen": RuleExample(
+                title="Private settings that nothing writes to leave frozen unset",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/config.py": _BAD_PRIVATE},
+                focus_path="app/config.py",
+                expected_count=1,
+                fixed_files={"app/config.py": _FIXED_PRIVATE},
             ),
             "config-with-frozen": RuleExample(
                 title="The configuration model is frozen explicitly",
@@ -104,6 +135,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
             return []
         models = pydantic_models(context)
         module_configs = module_config_constants(context.tree)
+        fixer = FrozenConfigFixer(models, context)
         findings: list[Diagnostic] = []
         for model in models.values():
             node = model.node
@@ -124,6 +156,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
                     self.code,
                     _MESSAGE.format(name=node.name),
                     severity=Severity.ERROR,
+                    fixes=fixer.fixes(model),
                 )
             )
         return findings

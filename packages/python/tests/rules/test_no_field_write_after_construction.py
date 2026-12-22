@@ -133,6 +133,28 @@ _HEADER = "from datetime import UTC\n\nimport app.models as models\nfrom app.mod
         ),
         (
             (
+                "def make(at, done, failed):\n    row = ExportRow(created_at=at)\n    if done:\n"
+                "        row.started_at = at\n    elif failed:\n        row.started_at = None\n    return row\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "def make(at, done, failed):\n    row = ExportRow(created_at=at)\n    if done:\n"
+                "        row.started_at = at\n    elif failed:\n        row.started_at = None\n"
+                "    else:\n        print(at)\n    return row\n"
+            ),
+            1,
+        ),
+        (
+            (
+                "def redact(source: ExportRow, secret):\n    row = source.model_copy(deep=True)\n"
+                "    if secret:\n        row.started_at = None\n    return row\n"
+            ),
+            1,
+        ),
+        (
+            (
                 "def make(at, rows):\n    report = Settings.model_validate({})\n    report.models.stt = 'a'\n"
                 "    report.failure_message.join(rows)\n    return report\n"
             ),

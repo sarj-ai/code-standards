@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from itertools import chain
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint._fixes import python_source_hash
@@ -19,21 +18,19 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings, scope_bound_names
-from sarj_python_lint.rules._ast_index import NodeIndex, walk as walk_ast
+from sarj_python_lint.rules._attribute_writes import attribute_writes
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import SourceUnit
 
 
-_MUTATION_BUILTINS = frozenset({"delattr", "setattr", "vars"})
-_MUTATION_ATTRIBUTES = _MUTATION_BUILTINS | {"__delattr__", "__dict__", "__setattr__"}
 _MUTABLE_TYPES = frozenset(
     {
         "builtins.bytearray",
@@ -156,7 +153,7 @@ class PreferFrozenDataclass(ProjectRule):
         unit: SourceUnit,
         candidates: Sequence[ast.ClassDef],
     ) -> list[Diagnostic]:
-        if unit.tree is None or (writes := _attribute_writes(unit.tree)) is None:
+        if unit.tree is None or (writes := attribute_writes(unit.tree)) is None:
             return []
         origins = AnnotationOrigins(context)
         rebound = module_rebindings(unit.tree)
@@ -239,47 +236,19 @@ def _has_only_neutral_bases(node: ast.ClassDef, origins: AnnotationOrigins) -> b
     return True
 
 
-def _attribute_writes(tree: ast.AST) -> set[str] | None:
-    writes: set[str] = set()
-    for node in _mutation_nodes(tree):
-        match node:
-            case ast.Attribute(attr=name) if name in _MUTATION_ATTRIBUTES:
-                return None
-            case ast.Attribute(attr=name, ctx=(ast.Store() | ast.Del())):
-                writes.add(name)
-            case ast.Name(id=name, ctx=ast.Load()) if name in _MUTATION_BUILTINS:
-                return None
-            case ast.ImportFrom(module="builtins", level=0, names=aliases) if any(
-                alias.name in _MUTATION_BUILTINS or alias.name == "*" for alias in aliases
-            ):
-                return None
-            case ast.Constant(value=str() as name) if name in {"__dict__", "__setattr__", "__delattr__"}:
-                return None
-            case _:
-                pass
-    return writes
-
-
-def _mutation_nodes(tree: ast.AST) -> Iterable[ast.AST]:
-    index = NodeIndex.shared(tree)
-    if index is None:
-        return walk_ast(tree)
-    return chain.from_iterable(index.query((kind,)) for kind in (ast.Attribute, ast.Name, ast.ImportFrom, ast.Constant))
-
-
 def _project_writes(project: ProjectIndexSet, root: Path) -> set[str] | None:
     writes: set[str] = set()
     for unit in project.source_units:
         if root not in unit.path.parents or is_generated(unit.path, unit.source):
             continue
-        if unit.tree is None or (names := _attribute_writes(unit.tree)) is None:
+        if unit.tree is None or (names := attribute_writes(unit.tree)) is None:
             return None
         writes.update(names)
     return writes
 
 
 def _fields(node: ast.ClassDef, context: PythonFileContext) -> set[str] | None:
-    if not _CUSTOM_INIT.isdisjoint(scope_bound_names(node.body)) or _attribute_writes(node):
+    if not _CUSTOM_INIT.isdisjoint(scope_bound_names(node.body)) or attribute_writes(node):
         return None
     names: set[str] = set()
     for statement in node.body:
