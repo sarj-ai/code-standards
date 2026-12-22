@@ -31,6 +31,9 @@ def test_documented_examples() -> None:
         pytest.param("@router.post(\n    '/tickets/create',\n    status_code=201,\n)", id="multiline"),
         pytest.param("@router.api_route('/create', methods=['POST'])", id="api-route"),
         pytest.param("@router.post(path='/create')", id="path-keyword"),
+        pytest.param("@router.post('/desk/createTicket')", id="camel-case"),
+        pytest.param("@router.post(f'{TICKETS_PATH}/create')", id="f-string-tail"),
+        pytest.param("@router.post(path=TICKETS_PATH + '/add-note/')", id="concatenated-tail"),
     ],
 )
 def test_reports_create_segment_on_post(decorator: str) -> None:
@@ -42,6 +45,9 @@ def test_reports_create_segment_on_post(decorator: str) -> None:
     [
         pytest.param("@router.post('/webhooks/new-relic')", id="vendor-name"),
         pytest.param("@router.post('/billing/add-ons')", id="add-ons-noun"),
+        pytest.param("@router.post('/webhooks/newRelic')", id="camel-case-vendor-name"),
+        pytest.param("@router.post('/billing/addOns')", id="camel-case-add-ons-noun"),
+        pytest.param("@router.post('/{item_id}/add-on')", id="add-on-noun"),
     ],
 )
 def test_allows_nouns_that_start_with_a_create_word(decorator: str) -> None:
@@ -57,6 +63,11 @@ def test_allows_nouns_that_start_with_a_create_word(decorator: str) -> None:
         pytest.param("@router.get('/new')", id="get-route"),
         pytest.param("@router.put('/create')", id="put-route"),
         pytest.param("@router.post(PATH)", id="dynamic-path"),
+        pytest.param("@router.post(f'{PATH}create')", id="f-string-partial-segment"),
+        pytest.param("@router.post(f'{PATH}create/')", id="f-string-partial-segment-trailing-slash"),
+        pytest.param("@router.post(f'/create/{SUFFIX}')", id="f-string-dynamic-end"),
+        pytest.param("@router.post(PATH + '/create/{draft_id}')", id="concatenated-final-parameter"),
+        pytest.param("@router.post('/create' + SUFFIX)", id="concatenated-dynamic-end"),
         pytest.param("@other.post('/create')", id="unknown-receiver"),
     ],
 )
