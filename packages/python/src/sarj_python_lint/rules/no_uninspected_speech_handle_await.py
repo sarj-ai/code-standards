@@ -46,9 +46,10 @@ _ACTION_VERBS: Final = frozenset(
     }
 )
 _MESSAGE = (
-    "This waits for speech and never checks whether it was heard, then {action} acts as if it was. "
-    "A failed or interrupted utterance completes the wait normally. "
-    "Before {action}, check handle.exception() is None and that the speech was not interrupted."
+    "This waits for speech and never checks whether it was heard, then `{action}` acts as if it was. "
+    "A failed or interrupted utterance completes the wait normally, and a failed say() leaves handle.exception() None. "
+    "Before `{action}`, check that handle.exception() is None, handle.interrupted is False and handle.chat_items "
+    "is not empty."
 )
 _BAD = """\
 async def confirm(session) -> None:
@@ -60,7 +61,15 @@ _GOOD = """\
 async def confirm(session) -> None:
     handle = session.say("Your transfer is ready")
     await handle
-    if handle.exception() is not None or handle.interrupted:
+    if handle.exception() is not None or handle.interrupted or not handle.chat_items:
+        return
+    mark_confirmed()
+"""
+_EXCEPTION_ONLY = """\
+async def confirm(session) -> None:
+    handle = session.say("Your transfer is ready")
+    await handle
+    if handle.exception() is not None:
         return
     mark_confirmed()
 """
@@ -86,7 +95,11 @@ class NoUninspectedSpeechHandleAwait(Rule):
         ),
         remediation=(
             "Keep the handle, and after the await take the consequential step only when handle.exception() is "
-            "None and the speech was not interrupted; otherwise take the failure path."
+            "None, handle.interrupted is False and handle.chat_items is not empty; otherwise take the failure path. A "
+            "generate_reply handle carries a model failure in exception(), and a failed synthesis marks its last "
+            "message in chat_items interrupted. LiveKit records a say() line in "
+            "chat_items only once it played, and leaves exception() None when its synthesis failed. With "
+            "add_to_chat_ctx=False chat_items is always empty, so keep the line in the chat context."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -97,7 +110,8 @@ class NoUninspectedSpeechHandleAwait(Rule):
                 "name assigned from one (plain, annotated or walrus) and then awaited, directly or through "
                 "wait_for_playout, when the name is not read again later in the function or elsewhere in an "
                 "enclosing loop. Any later read, such as an attribute, a call argument, a return or a read in a "
-                "nested function, counts as inspection, including a helper that performs the checks."
+                "nested function, counts as inspection, including a helper that performs the checks. The exception() "
+                "of a say handle is the one read that does not count, because it is None after a failed synthesis."
             ),
             (
                 "Reports only when a statement that can run after the wait, before the function returns, raises, "
@@ -124,12 +138,19 @@ class NoUninspectedSpeechHandleAwait(Rule):
                 public=True,
             ),
             "speech-awaited-checked": RuleExample(
-                title="The function checks the exception first",
+                title="The function checks that the line played in full first",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"jobs/speech.py": "import livekit\n\n" + _GOOD},
                 focus_path="jobs/speech.py",
                 expected_count=0,
                 public=True,
+            ),
+            "speech-awaited-exception-only": RuleExample(
+                title="The exception of a say handle stays None when the speech failed",
+                outcome=ExampleOutcome.MATCH,
+                files={"jobs/speech.py": "import livekit\n\n" + _EXCEPTION_ONLY},
+                focus_path="jobs/speech.py",
+                expected_count=1,
             ),
             "speech-ends-turn": RuleExample(
                 title="Only a hint is recorded after the last line of the turn",
@@ -359,8 +380,13 @@ def _is_action(name: str) -> bool:
 
 def _uninspected_waits(function: ast.AsyncFunctionDef) -> list[ast.Await]:
     nodes = _own_nodes(function)
-    handles = _speech_handles(nodes)
-    reads = [node for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)]
+    handles = _speech_handles(nodes, _SPEECH_METHODS)
+    uninformative = _exception_reads(function, handles - _speech_handles(nodes, _SPEECH_METHODS - {"say"}))
+    reads = [
+        node
+        for node in ast.walk(function)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and id(node) not in uninformative
+    ]
     loops = [_Region.of(node) for node in nodes if isinstance(node, ast.For | ast.AsyncFor | ast.While)]
     discarded = {id(node.value) for node in nodes if isinstance(node, ast.Expr)}
     return [
@@ -380,15 +406,26 @@ def _unread_handle(
     return name in handles and not _read_after(reads, loops, name, wait)
 
 
-def _speech_handles(nodes: Sequence[ast.AST]) -> set[str]:
+def _exception_reads(function: ast.AsyncFunctionDef, said: AbstractSet[str]) -> set[int]:
+    return {
+        id(node.value)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Attribute)
+        and node.attr == "exception"
+        and isinstance(node.value, ast.Name)
+        and node.value.id in said
+    }
+
+
+def _speech_handles(nodes: Sequence[ast.AST], methods: AbstractSet[str]) -> set[str]:
     handles: set[str] = set()
     for node in nodes:
         match node:
-            case ast.Assign(targets=targets, value=value) if _is_speech_call(value):
+            case ast.Assign(targets=targets, value=value) if _is_speech_call(value, methods):
                 handles.update(target.id for target in targets if isinstance(target, ast.Name))
-            case ast.AnnAssign(target=ast.Name(id=name), value=ast.Call() as value) if _is_speech_call(value):
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.Call() as value) if _is_speech_call(value, methods):
                 handles.add(name)
-            case ast.NamedExpr(target=ast.Name(id=name), value=value) if _is_speech_call(value):
+            case ast.NamedExpr(target=ast.Name(id=name), value=value) if _is_speech_call(value, methods):
                 handles.add(name)
             case _:
                 pass
@@ -427,10 +464,8 @@ def _own_nodes_of(statement: ast.stmt) -> list[ast.AST]:
     return found
 
 
-def _is_speech_call(value: ast.expr) -> bool:
-    if not (
-        isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in _SPEECH_METHODS
-    ):
+def _is_speech_call(value: ast.expr, methods: AbstractSet[str] = _SPEECH_METHODS) -> bool:
+    if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in methods):
         return False
     match value.func.value:
         case ast.Name(id=name) | ast.Attribute(attr=name):
