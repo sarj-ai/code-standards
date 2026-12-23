@@ -166,21 +166,26 @@ class _LazyScopeSources(Mapping[str, NominalSource]):
         return len(self._scope.sources)
 
 
-def _role_identifier_patterns(role: str) -> tuple[re.Pattern[bytes] | None, re.Pattern[str]] | None:
+@dataclass(frozen=True, slots=True)
+class _RoleIdentifier:
+    letters: str
+    raw: re.Pattern[bytes] | None
+    text: re.Pattern[str]
+
+
+def _role_identifier(role: str) -> _RoleIdentifier | None:
     parts = [token for token in role.lower().split("_") if token]
     if not parts:
         return None
     pattern = "_*".join(re.escape(part) for part in parts)
     text_re = re.compile(rf"\b_*{pattern}_*\b", re.IGNORECASE)
-    bytes_re = re.compile(pattern.encode("ascii"), re.IGNORECASE) if all(part.isascii() for part in parts) else None
-    return bytes_re, text_re
+    if not role.isascii():
+        return _RoleIdentifier("", None, text_re)
+    return _RoleIdentifier("".join(parts), re.compile(pattern.encode("ascii"), re.IGNORECASE), text_re)
 
 
-def _source_matches_role_identifier(
-    source: NominalSource, patterns: tuple[re.Pattern[bytes] | None, re.Pattern[str]]
-) -> bool:
-    bytes_re, text_re = patterns
-    return source.raw_matches_regex(bytes_re, text_re)
+def _source_matches_role_identifier(source: NominalSource, role: _RoleIdentifier) -> bool:
+    return source.may_contain_letters(role.letters) and source.raw_matches_regex(role.raw, role.text)
 
 
 _LAZY_ROLE_FULL_THRESHOLD = 64
@@ -224,7 +229,7 @@ class _LazyStringRoles(Mapping[str, "tuple[StringDomain, ...]"]):
         if len(self._cache) >= _LAZY_ROLE_FULL_THRESHOLD:
             self._full = _canonical_string_roles(self._valid_sources())
             return self._full.get(role, ())
-        if (patterns := _role_identifier_patterns(role)) is None:
+        if (identifier := _role_identifier(role)) is None:
             self._cache[role] = ()
             return ()
         found: list[StringDomain] = []
@@ -232,7 +237,7 @@ class _LazyStringRoles(Mapping[str, "tuple[StringDomain, ...]"]):
             source = candidate.effective
             if (
                 not (source.raw_contains_any(("Literal",)) or source.raw_contains_all(("enum", "Enum")))
-                or not _source_matches_role_identifier(source, patterns)
+                or not _source_matches_role_identifier(source, identifier)
                 or (candidate.is_valid is not None and not candidate.is_valid(candidate.original))
             ):
                 continue
@@ -295,14 +300,14 @@ class _LazyValidatedRoles(Mapping[str, "_ValidatedDomain"]):
         if len(self._cache) >= _LAZY_ROLE_FULL_THRESHOLD:
             self._full = _canonical_validated_roles_from_sources(self._valid_sources(), self._nominal_roles)
             return self._full.get(role)
-        if (patterns := _role_identifier_patterns(role)) is None:
+        if (identifier := _role_identifier(role)) is None:
             self._cache[role] = None
             return None
         options: list[_ValidatedDomain | None] = []
         for candidate in self._candidates:
             source = candidate.effective
             if (
-                not _source_matches_role_identifier(source, patterns)
+                not _source_matches_role_identifier(source, identifier)
                 or self._scope.get(candidate.module) is not candidate.original
             ):
                 continue

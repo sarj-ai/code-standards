@@ -18,6 +18,7 @@ from weakref import WeakKeyDictionary, WeakMethod
 
 from sarj_rule_contracts import SourceSnapshot
 
+from sarj_python_lint._collector import retained_allocations
 from sarj_python_lint._prepared_sources import CapturedSource, NeedsSerialSourceError
 from sarj_python_lint._source import decode_python_source, read_python_source, symbol_prefilter_source
 from sarj_python_lint.json_boundary import is_object_mapping
@@ -667,15 +668,16 @@ class ProjectIndexSet:
 
     @cached_property
     def _classes(self) -> Mapping[SymbolRef, ClassSummary]:
-        for key, unit in self._units.items():
-            if (
-                unit.module is None
-                or unit.module in self._module_classes_loaded
-                or not _unit_may_contain_all_tokens(unit, ("class",))
-            ):
-                continue
-            if (collected := self._symbols_for(key, unit)) is not None:
-                self._classes_cache.update(collected.classes)
+        with retained_allocations():
+            for key, unit in self._units.items():
+                if (
+                    unit.module is None
+                    or unit.module in self._module_classes_loaded
+                    or not _unit_may_contain_all_tokens(unit, ("class",))
+                ):
+                    continue
+                if (collected := self._symbols_for(key, unit)) is not None:
+                    self._classes_cache.update(collected.classes)
         self._all_classes_loaded = True
         return MappingProxyType(self._classes_cache)
 

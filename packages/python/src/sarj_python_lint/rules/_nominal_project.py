@@ -139,6 +139,13 @@ class NominalSource:
             return False
         return all(token.encode("utf-8") in raw for token in tokens)
 
+    def may_contain_letters(self, letters: str) -> bool:
+        return self.raw_bytes_if_unloaded() is not None or not self.text.isascii() or letters in self._letters
+
+    @cached_property
+    def _letters(self) -> str:
+        return self.text.lower().replace("_", "")
+
     def raw_matches_regex(self, bytes_pattern: re.Pattern[bytes] | None, text_pattern: re.Pattern[str]) -> bool:
         if (raw := self.raw_bytes_if_unloaded()) is None:
             text = self.text if self.text.isascii() else symbol_prefilter_source(self.text)
