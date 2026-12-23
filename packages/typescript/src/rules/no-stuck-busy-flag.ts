@@ -47,11 +47,26 @@ function rejectingAwait(statement: Node, setter: string, context: Context): bool
 
 function settles(argument: Node, context: Context): boolean {
   const awaited = unwrapExpression(argument);
+  if (awaited.type === "NewExpression") return isTimerDelay(awaited);
   if (awaited.type !== "CallExpression") return false;
   const callee = unwrapExpression(awaited.callee);
   if (callee.type === "MemberExpression" && callee.property.type === "Identifier" &&
     (callee.property.name === "catch" || callee.property.name === "allSettled" || (callee.property.name === "then" && awaited.arguments.length === 2))) return true;
   return awaited.arguments.some((value) => isFunction(value)) || settlingFunction(awaited, context);
+}
+
+/** `new Promise((resolve) => setTimeout(resolve, ms))` has no path to a rejection. */
+function isTimerDelay(node: ESTree.NewExpression): boolean {
+  const [executor] = node.arguments;
+  if (node.callee.type !== "Identifier" || node.callee.name !== "Promise" ||
+    (executor?.type !== "ArrowFunctionExpression" && executor?.type !== "FunctionExpression")) return false;
+  const [resolve, reject] = executor.params;
+  const statement = executor.body?.type === "BlockStatement" && executor.body.body.length === 1 ? executor.body.body[0] : executor.body;
+  const timer = statement?.type === "ExpressionStatement" ? statement.expression : statement;
+  if (resolve?.type !== "Identifier" || reject !== undefined || timer?.type !== "CallExpression") return false;
+  const [callback] = timer.arguments;
+  return timer.callee.type === "Identifier" && timer.callee.name === "setTimeout" &&
+    callback?.type === "Identifier" && callback.name === resolve.name;
 }
 
 /** A same-module function that catches without rethrowing somewhere in its body may settle instead of rejecting. */
