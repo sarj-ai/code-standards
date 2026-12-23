@@ -530,6 +530,7 @@
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
       "service-account-member",
+      "shared-pod-labels",
       "single-promql-condition",
       "unstable-sorted-instance-identity",
       "workload-identity-display-name-length"
@@ -1381,7 +1382,8 @@
       "SARJ262",
       "SARJ263",
       "SARJ264",
-      "SARJ265"
+      "SARJ265",
+      "SARJ266"
     ],
     "text": [
       "SARJ300",
