@@ -3691,7 +3691,7 @@
       "optionsSchemaSource": null
     },
     "iac:shared-pod-labels": {
-      "sourceSha256": "9f9b68e272a15007d5c45afaae3aed24471922380bfc9e723c540ef380722951",
+      "sourceSha256": "b85b8dc383daa207f7d3de720d59b824a6477fc8aecf10ad8edecd9bbf7b262c",
       "examples": [
         {
           "expectedCount": 1,

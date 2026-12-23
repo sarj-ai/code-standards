@@ -111,14 +111,15 @@ class SharedPodLabels(Rule):
             "Only maps of plain strings are compared, and only when two or more resources of one module directory use the same map.",
             (
                 "Resources count together when their namespace expression and provider alias are written the same way. A namespace "
-                "that reads each or count is skipped, and so is a selector with match expressions."
+                "that reads each or count is skipped, and so are selectors with match expressions and monitors with a "
+                "namespaceSelector."
             ),
             (
                 "Selectors in Deployments, stateful, daemon and replica sets, replication controllers, Services, disruption "
                 "budgets, network policies and pod monitors are read, also inside kubernetes_manifest. Jobs, YAML text, Helm "
                 "values, affinity terms and the peers of a network policy are not."
             ),
-            "Each file reports a map once per namespace and provider alias, at its first selector. .tf.json files are not reported.",
+            "Each file reports a map once per namespace and provider alias, at its first selector or, for a manifest, at the manifest argument. .tf.json files are not reported.",
             "Modules with an override file are skipped.",
         ),
         examples={
@@ -211,6 +212,8 @@ def _manifest_selector(block: Block, cluster: str) -> _Selector | None:
     if at is None or manifest is None or literal_string("".join(manifest.get("kind", ()))) not in _KINDS:
         return None
     spec = object_members(manifest.get("spec", ())) or {}
+    if "namespaceSelector" in spec:
+        return None
     selector = spec.get("selector") or spec.get("podSelector") or ()
     match object_members(selector):
         case {"matchExpressions": _}:

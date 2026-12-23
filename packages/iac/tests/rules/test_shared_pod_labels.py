@@ -90,6 +90,11 @@ def test_other_selectors_are_not_reported(subtests: pytest.Subtests) -> None:
             _workload()
             + _MONITOR.replace("KIND", "PodMonitoring").replace('"api" } }', '"api" }, matchExpressions = var.x }'),
         ),
+        (
+            "monitored-namespace",
+            _workload() + _MONITOR.replace("KIND", "PodMonitor").replace("endpoints =", "namespaceSelector ="),
+        ),
+        ("namespace-per-count", _workload(namespace="var.n[count.index]") + _workload(namespace="var.n[count.index]")),
         ("manifest-namespace", _workload() + _MONITOR.replace("KIND", "PodMonitoring").replace('"voice"', '"staging"')),
         ("data-source", _workload() + _service().replace("resource", "data", 1)),
         ("volume-manifest", _workload() + _MONITOR.replace("KIND", "PersistentVolumeClaim")),
@@ -115,13 +120,32 @@ def test_other_selectors_are_not_reported(subtests: pytest.Subtests) -> None:
 
 @pytest.mark.parametrize(
     "kind",
-    ["daemonset", "daemon_set_v1", "deployment", "replication_controller_v1", "stateful_set", "stateful_set_v1"],
+    [
+        "daemonset",
+        "daemon_set_v1",
+        "deployment",
+        "replication_controller",
+        "replication_controller_v1",
+        "stateful_set",
+        "stateful_set_v1",
+    ],
 )
 def test_every_workload_is_read(kind: str) -> None:
     assert _lines(_service() + _workload().replace("deployment_v1", kind)) == [7]
 
 
-@pytest.mark.parametrize("kind", ["DaemonSet", "Deployment", "PodDisruptionBudget", "PodMonitor", "StatefulSet"])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "DaemonSet",
+        "Deployment",
+        "PodDisruptionBudget",
+        "PodMonitor",
+        "ReplicaSet",
+        "ReplicationController",
+        "StatefulSet",
+    ],
+)
 def test_every_manifest_kind_is_read(kind: str) -> None:
     assert _lines(_service() + _MONITOR.replace("KIND", kind)) == [7]
 
