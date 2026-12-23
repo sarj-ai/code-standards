@@ -1512,6 +1512,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-missing-data-without-duration": {
+      "sourceSha256": "728a8da3521eb34d8a3c035e3b478f04b733d80dc1b072b22d6d30f0975f5890",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"job_failed\" {\n  conditions {\n    condition_threshold {\n      filter   = \"metric.type = 1\"\n      duration = \"600s\"\n\n      evaluation_missing_data = \"EVALUATION_MISSING_DATA_INACTIVE\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ten-minutes",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Missing data handling on a condition that must hold for ten minutes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"job_failed\" {\n  conditions {\n    condition_threshold {\n      filter   = \"metric.type = 1\"\n      duration = \"0s\"\n\n      evaluation_missing_data = \"EVALUATION_MISSING_DATA_INACTIVE\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "zero-duration",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Missing data handling on a zero duration fails at apply"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-mocked-terraform-test-oracle": {
       "sourceSha256": "4018f9ac7d3cde04b42d231a08091be4fcc144e872f6fca5d4376451123f4b6e",
       "examples": [

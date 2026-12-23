@@ -23,6 +23,7 @@ from sarj_iac_lint.rules.no_literal_identity_in_allowlist import NoLiteralIdenti
 from sarj_iac_lint.rules.no_literal_key_option_bag import NoLiteralKeyOptionBag
 from sarj_iac_lint.rules.no_literal_secret_version import NoLiteralSecretVersion
 from sarj_iac_lint.rules.no_managed_service_account_key import NoManagedServiceAccountKey
+from sarj_iac_lint.rules.no_missing_data_without_duration import NoMissingDataWithoutDuration
 from sarj_iac_lint.rules.no_mocked_terraform_test_oracle import NoMockedTerraformTestOracle
 from sarj_iac_lint.rules.no_nested_conditional import NoNestedConditional
 from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVariable
@@ -128,6 +129,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoManagedServiceAccountKey.id: NoManagedServiceAccountKey,
         NoProjectBasicPrivilege.id: NoProjectBasicPrivilege,
         SinglePromqlCondition.id: SinglePromqlCondition,
+        NoMissingDataWithoutDuration.id: NoMissingDataWithoutDuration,
         OptionalResourceReference.id: OptionalResourceReference,
         ServiceAccountMember.id: ServiceAccountMember,
         EnvValuesAsMap.id: EnvValuesAsMap,
