@@ -14212,7 +14212,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-coded-error-result": {
-      "sourceSha256": "74e38e1f8bbb294c9726d6b2a407aca08230e2c12df56e7d53870a98a981cc7b",
+      "sourceSha256": "8ec19e55fd1b72ece59e687fbcee8201b464265b70cc22581dec4dbe207e3554",
       "examples": [
         {
           "expectedCount": 0,
@@ -14575,7 +14575,7 @@
           "title": "Preserve the existing field name with the required context"
         }
       ],
-      "optionsSchemaSource": null
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"presentationContracts\": {\n      \"description\": \"Exact type alias names whose failure text is already formatted for display.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-collection-projection": {
       "sourceSha256": "c49f7383d33640d7f9a14a899b80d74ae6496b6f9b37867232c19422ffa85120",
