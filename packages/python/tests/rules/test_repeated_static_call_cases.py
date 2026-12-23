@@ -552,3 +552,27 @@ def test_flags_cases_with_different_literals_or_outcomes(body: str) -> None:
 )
 def test_excludes_calls_or_comparisons_that_do_not_share_one_case_table(body: str) -> None:
     assert _check(f"def test_parse():\n{textwrap.indent(body, '    ')}\n") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("assert claim('k')\nassert not claim('k')\nassert claim('j')", id="first-claim-wins"),
+        pytest.param("assert allow('a')\nassert allow('a')\nassert not allow('a')\nassert allow('b')", id="rate-limit"),
+        pytest.param("assert lookup('k') is None\nassert lookup('k') == 'v'\nassert lookup('j') is None", id="cache"),
+        pytest.param("assert visit('k') == 1\nassert visit('k') == 2\nassert visit('j') == 1", id="counter"),
+    ],
+)
+def test_excludes_same_input_with_different_outcomes(body: str) -> None:
+    assert _check(f"def test_sequence():\n{textwrap.indent(body, '    ')}\n") == []
+
+
+def test_flags_long_inputs_that_differ_only_at_the_end() -> None:
+    prefix = "a" * 600
+    source = f"""
+    def test_parse():
+        assert parse("{prefix}1") == 1
+        assert parse("{prefix}2") == 2
+        assert parse("{prefix}3") == 3
+    """
+    assert len(_check(source)) == 1

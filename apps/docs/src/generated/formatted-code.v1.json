@@ -39255,7 +39255,7 @@
       "optionsSchemaSource": null
     },
     "python:repeated-static-call-cases": {
-      "sourceSha256": "6b1a3beb8a1f211c74d5637e3c7ff70243cf4997084428e568e95cb2f16b1259",
+      "sourceSha256": "f034dd8de14afb2c22ead251bcd41f357c21d5642a56a85126324339a8ffe017",
       "examples": [
         {
           "expectedCount": 0,

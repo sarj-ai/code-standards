@@ -23,9 +23,6 @@ from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_repeated_test_body import duplicate_test_owner_ids
 
 
-_EVIDENCE_PREVIEW_CHARS = 512
-
-
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
@@ -72,7 +69,8 @@ type _AssertionSkeleton = tuple[tuple[str, ...], bool, str, int, tuple[str | Non
 
 class _AssertionShape(NamedTuple):
     skeleton: _AssertionSkeleton
-    values: str
+    inputs: str
+    expected: str
 
 
 class _ParsedCall(NamedTuple):
@@ -102,6 +100,7 @@ class RepeatedStaticCallCases(Rule):
             "Only undecorated, zero-parameter pytest functions and methods on undecorated, base-free Test* classes are checked.",
             "The entire executable test body must be at least three top-level assertions of the same direct-name call with literal inputs and expectations, optionally preceded by one binding of the asserted callee from a module-level zero-argument loader that returns a named module attribute.",
             "Every call must pass the same number of positional arguments and the same keywords in the same order. Truthy and `not` assertions may mix, as may equality and `is` comparisons with None or a boolean; other operators may not.",
+            "A test that expects two different outcomes for the same input is excluded because its calls depend on order.",
             "Assertion messages, zero-argument calls, likely mutators, mocks, snapshots, spies, comments, and intervening setup are excluded.",
             "Exception and pytest.raises case tables are intentionally outside this assertion-only signal.",
             "Common mapping accessors are excluded because repeated field assertions usually describe one cohesive object contract, not independent input cases.",
@@ -346,27 +345,27 @@ def _runs(
 ) -> Iterator[list[ast.Assert]]:
     current: list[ast.Assert] = []
     current_shape: _AssertionSkeleton | None = None
-    current_values: set[str] = set()
+    cases: set[_AssertionShape] = set()
     for statement in test.body:
         if not isinstance(statement, ast.Assert) or _has_attached_comment(statement, comments):
-            if _is_repeated_case_run(current, current_values):
+            if _is_repeated_case_run(current, cases):
                 yield current
-            current, current_shape, current_values = [], None, set()
+            current, current_shape, cases = [], None, set()
             continue
         parsed = _assertion_shape(statement, unsafe_callees)
         if parsed is None:
-            if _is_repeated_case_run(current, current_values):
+            if _is_repeated_case_run(current, cases):
                 yield current
-            current, current_shape, current_values = [], None, set()
+            current, current_shape, cases = [], None, set()
             continue
         if current and (parsed.skeleton != current_shape or _has_intervening_comment(current[-1], statement, comments)):
-            if _is_repeated_case_run(current, current_values):
+            if _is_repeated_case_run(current, cases):
                 yield current
-            current, current_values = [], set()
+            current, cases = [], set()
         current.append(statement)
         current_shape = parsed.skeleton
-        current_values.add(parsed.values)
-    if _is_repeated_case_run(current, current_values):
+        cases.add(parsed)
+    if _is_repeated_case_run(current, cases):
         yield current
 
 
@@ -457,13 +456,11 @@ def _assertion_shape(node: ast.Assert, unsafe_callees: frozenset[str]) -> _Asser
         len(parsed.call.args),
         tuple(keyword.arg for keyword in parsed.call.keywords),
     )
-    values = _static_value(
-        ast.Tuple(
-            elts=[*parsed.call.args, *(keyword.value for keyword in parsed.call.keywords)],
-            ctx=ast.Load(),
-        )
+    return _AssertionShape(
+        skeleton,
+        inputs := ast.dump(parsed.call),
+        ast.dump(expression).replace(inputs, "", 1),
     )
-    return _AssertionShape(skeleton, values)
 
 
 def _comparison_outcome(operator: ast.cmpop, expectation: ast.expr) -> str:
@@ -520,10 +517,6 @@ def _static(node: ast.expr) -> bool:
             return False
 
 
-def _static_value(node: ast.expr) -> str:
-    return ast.dump(node, annotate_fields=False, include_attributes=False)[:_EVIDENCE_PREVIEW_CHARS]
-
-
 def _propagate_mutating_aliases(tree: ast.Module, aliases: set[str]) -> bool:
     changed = False
     for statement in tree.body:
@@ -542,5 +535,7 @@ def _propagate_mutating_aliases(tree: ast.Module, aliases: set[str]) -> bool:
     return changed
 
 
-def _is_repeated_case_run(current: Sequence[ast.Assert], values: AbstractSet[str]) -> bool:
-    return len(current) >= _MIN_CASES and len(values) >= _MIN_DISTINCT_CASES
+def _is_repeated_case_run(current: Sequence[ast.Assert], cases: AbstractSet[_AssertionShape]) -> bool:
+    distinct_inputs = {case.inputs for case in cases}
+    depends_on_order = len(distinct_inputs) < len(cases)
+    return len(current) >= _MIN_CASES and len(distinct_inputs) >= _MIN_DISTINCT_CASES and not depends_on_order
