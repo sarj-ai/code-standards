@@ -34216,7 +34216,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-match-none-check": {
-      "sourceSha256": "e15b25c51dcf2b5107f843e80d24d509d385642f9e01da55b4a9ceb437f65da9",
+      "sourceSha256": "a6765cd6a29c56002cc3145831a59df534f357e7f1dd89af2d9f2cd92034d8b8",
       "examples": [
         {
           "expectedCount": 1,

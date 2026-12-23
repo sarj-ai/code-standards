@@ -225,11 +225,13 @@ def test_awaited_split_guard_is_left_to_sarj432() -> None:
         ("find()", "return entry", Severity.ERROR),
         ("cache.get(key)", "return entry", Severity.ERROR),
         ("find(cache, key)", "return entry", Severity.ERROR),
-        ("find(cache, key, options)", "return entry", Severity.WARNING),
+        ("find(cache, key, options)", "return entry", Severity.ERROR),
         ("cache.get(transform(key))", "return entry", Severity.WARNING),
-        ("next((item for item in cache if item.key == key), None)", "return entry", Severity.WARNING),
-        ("cache.get(key)", "return entry.value", Severity.WARNING),
-        ("cache.get(key)", "raise LookupError(entry)", Severity.WARNING),
+        ("next((item for item in cache if item.key == key), None)", "return entry", Severity.ERROR),
+        (f"cache.get({'k' * 58})", "return entry", Severity.ERROR),
+        (f"cache.get({'k' * 59})", "return entry", Severity.WARNING),
+        ("cache.get(key)", "return entry.value", Severity.ERROR),
+        ("cache.get(key)", "raise LookupError(entry)", Severity.ERROR),
     ],
 )
 def test_classifies_lookup_guard_and_preserves_fix(lookup: str, terminal: str, severity: Severity) -> None:
@@ -251,6 +253,45 @@ def test_classifies_lookup_guard_and_preserves_fix(lookup: str, terminal: str, s
     assert fix_source(path, source, rule_ids=["prefer-match-none-check"]) == fixed
     assert _check(fixed) == []
     assert fix_source(path, fixed, rule_ids=["prefer-match-none-check"]) == fixed
+
+
+def test_binds_present_lookup_that_continues_the_loop() -> None:
+    source = (
+        "def collect(rows, errors):\n"
+        "    for row in rows:\n"
+        "        error = validate(row)\n"
+        "        if error is not None:\n"
+        "            errors.append(error)\n"
+        "            continue\n"
+        "        save(row)\n"
+    )
+    [finding] = _check(source)
+    assert (finding.line, finding.severity) == (3, Severity.WARNING)
+    fixed = fix_source(Path("app/service.py"), source, rule_ids=["prefer-match-none-check"])
+    assert fixed == source.replace(
+        "        error = validate(row)\n        if error is not None:\n",
+        "        if (error := validate(row)) is not None:\n",
+    )
+    assert _check(fixed) == []
+    assert _check(source.replace("save(row)", "save(row, error)")) == []
+
+
+@pytest.mark.parametrize(
+    ("lookup", "operator"), [("validate(row)", "is"), ("await validate(row)", "is"), ("await validate(row)", "is not")]
+)
+def test_absent_or_awaited_continue_guards_stay_separate(lookup: str, operator: str) -> None:
+    present = operator == "is not"
+    source = (
+        "async def collect(rows):\n"
+        "    for row in rows:\n"
+        f"        entry = {lookup}\n"
+        f"        if entry {operator} None:\n"
+        f"            record({'entry' if present else 'row'})\n"
+        "            continue\n"
+        f"        save({'row' if present else 'entry'})\n"
+    )
+    assert _check(source) == []
+    assert PreferWalrusAwaitedNoneGuard().check(Path("service.py"), source) == []
 
 
 def test_lookup_fix_keeps_assignment_when_outer_if_would_have_only_a_nested_if() -> None:

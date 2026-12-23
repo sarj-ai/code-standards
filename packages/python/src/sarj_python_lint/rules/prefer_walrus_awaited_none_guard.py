@@ -324,13 +324,17 @@ def _candidate(
         and not guard.orelse
         and guard.body
         and all(isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)) for statement in guard.body[:-1])
-        and isinstance(guard.body[-1], (ast.Return, ast.Raise))
+        and isinstance(guard.body[-1], (ast.Return, ast.Raise, ast.Continue))
         and not (compact and sum(isinstance(node, ast.Call) for node in walk_ast(assignment.value)) != 1)
     ):
         return None
     name = assignment.targets[0].id
     is_not_none = _none_guard_kind(guard.test, name)
-    if is_not_none is None or _loads_name(assignment.value, name):
+    if (
+        is_not_none is None
+        or _loads_name(assignment.value, name)
+        or (isinstance(guard.body[-1], ast.Continue) and (awaited or not is_not_none))
+    ):
         return None
     usage = _NameUsage(name)
     for statement in guard.body:
