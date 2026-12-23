@@ -1936,8 +1936,7 @@ def _plan_precommit(root: Path, plan: Plan, *, force: bool) -> None:
 
 def _plan_existing_precommit(root: Path, path: Path, block: str, plan: Plan) -> None:
     try:
-        text = path.read_bytes().decode("utf-8")
-        hooks.validate_precommit_configuration(text)
+        text = hooks.validate_precommit_configuration(path.read_bytes().decode("utf-8"))
     except (OSError, UnicodeError, ValueError) as exc:
         plan.errors.append(f"cannot safely read {path}: {exc}")
         return
@@ -2002,8 +2001,7 @@ def _plan_precommit_commit_message(root: Path, plan: Plan, *, force: bool) -> No
     path = existing[0] if existing else root / _PRECOMMIT_CONFIG_NAMES[0]
     if path.is_file():
         try:
-            text = path.read_bytes().decode("utf-8")
-            hooks.validate_precommit_configuration(text)
+            text = hooks.validate_precommit_configuration(path.read_bytes().decode("utf-8"))
         except (OSError, UnicodeError, ValueError) as exc:
             plan.errors.append(f"cannot safely read {path}: {exc}")
             return

@@ -42004,7 +42004,7 @@
       "optionsSchemaSource": null
     },
     "python:validator-returns-witness": {
-      "sourceSha256": "d579f667c0e79dc9b4f7dccdaa0f68f412916a22c9dfd8cccc528eafb8428c99",
+      "sourceSha256": "8b52ec85e2ac9ef0ac7e5f491e6a866f394a38fb71de133552f75057a1e3957f",
       "examples": [
         {
           "expectedCount": 1,
