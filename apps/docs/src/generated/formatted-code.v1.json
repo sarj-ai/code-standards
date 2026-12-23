@@ -31236,7 +31236,7 @@
       "optionsSchemaSource": null
     },
     "python:no-uninspected-speech-handle-await": {
-      "sourceSha256": "d691f4d928ab516de5992480b2def8f02f7aad42ccec5e95b8d59d36b3589dd5",
+      "sourceSha256": "0e251755b877db90938677dcf711b02bc3018cfbfe7f8a10dac2c2738f2156c6",
       "examples": [
         {
           "expectedCount": 0,
