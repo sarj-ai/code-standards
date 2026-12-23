@@ -425,7 +425,7 @@ class Standards:
                     self.root, native, active_selected, selection_policy, python_paths=selected_groups.python
                 )
             if rule_selection is None and normalized_mode is AnalysisMode.POLICY:
-                native = _with_repository_analysis(self.root, native, staged=staged)
+                native = _with_repository_analysis(self.root, native, staged=staged, parallel=external and jobs > 1)
             prepared = _prepared_reports(self.root, adopted, prepared_devops, prepared_targets, trust=normalized_trust)
             return (*native.tools, *prepared)
 
@@ -513,6 +513,9 @@ class Standards:
                 enabled=rule_selection is None and not upstream_rules.ids,
             ),
             policy=selection_policy,
+            repository=_staged_repository_group(
+                self.root, staged=staged, jobs=jobs, mode=normalized_mode, rule_selection=rule_selection
+            ),
         )
         changed_scope = _analysis_changed_scope(
             self.root,
@@ -933,9 +936,7 @@ def _with_shell_format_severity(
     return report_from_tools(report.root, tools, coverage=report.coverage)
 
 
-def _revision_report(
-    analysis: Callable[..., AnalysisReport], root: Path, blobs: Mapping[str, bytes]
-) -> AnalysisReport:
+def _revision_report(analysis: Callable[..., AnalysisReport], root: Path, blobs: Mapping[str, bytes]) -> AnalysisReport:
     return analysis(sorted(blobs), revision={(root / path).resolve(): raw for path, raw in blobs.items()})
 
 
@@ -962,9 +963,7 @@ class _Speculation:
     receive: Callable[[], object]
 
     @classmethod
-    def start(
-        cls, root: Path, analysis: Callable[..., AnalysisReport], blobs: Mapping[str, bytes]
-    ) -> Self:
+    def start(cls, root: Path, analysis: Callable[..., AnalysisReport], blobs: Mapping[str, bytes]) -> Self:
         context = multiprocessing.get_context("spawn")
         receiver, sender = context.Pipe(duplex=False)
         process = context.Process(target=_send_revision_report, args=(sender, analysis, root, blobs), daemon=True)
@@ -1168,15 +1167,15 @@ def _grouped_analysis(
     jobs: int,
     sql_pass: EmbeddedSQLPass,
     policy: Policy,
+    repository: Callable[[], tuple[ToolReport, ...]] | None = None,
 ) -> AnalysisReport:
     def external_then_sql() -> tuple[ToolReport, ...]:
         reports = external()
         sql_pass.run()
         return reports
 
-    return sql_pass.merge(
-        report_from_tools(root, analyze_groups(root, native, external_then_sql, jobs=jobs)), policy=policy
-    )
+    tools = analyze_groups(root, native, external_then_sql, jobs=jobs, repository=repository)
+    return sql_pass.merge(report_from_tools(root, tools), policy=policy)
 
 
 def _embedded_sql_pass(root: Path, *, files: Sequence[str], adopted: Manifest | None, enabled: bool) -> EmbeddedSQLPass:
@@ -1288,7 +1287,24 @@ def _with_library_policy(
     return report_from_tools(root, (*native.tools, policy), coverage=native.coverage)
 
 
-def _with_repository_analysis(root: Path, native: AnalysisReport, *, staged: bool) -> AnalysisReport:
+def _staged_repository_group(
+    root: Path, *, staged: bool, jobs: int, mode: AnalysisMode, rule_selection: RuleSelection | None
+) -> Callable[[], tuple[ToolReport, ...]] | None:
+    if staged and jobs > 1 and mode is AnalysisMode.POLICY and rule_selection is None:
+        return partial(_repository_reports, root, staged=True)
+    return None
+
+
+def _with_repository_analysis(
+    root: Path, native: AnalysisReport, *, staged: bool, parallel: bool = False
+) -> AnalysisReport:
+    if staged and parallel:
+        return native
+    repository = _repository_reports(root, staged=staged)
+    return report_from_tools(root, (*native.tools, *repository), coverage=native.coverage) if repository else native
+
+
+def _repository_reports(root: Path, *, staged: bool) -> tuple[ToolReport, ...]:
     from .libs.linting.repo_standards import (  # ruff: ignore[import-outside-top-level] -- load libs.linting.repo_standards only when this selected operation executes.
         analyze as analyze_repository,
     )
@@ -1302,9 +1318,7 @@ def _with_repository_analysis(root: Path, native: AnalysisReport, *, staged: boo
             f"{type(exc).__name__}: {exc}",
         )
         repository = ToolReport("repo-standards", Completion.FAILED, issues=(issue,))
-    if repository is not None:
-        native = report_from_tools(root, (*native.tools, repository), coverage=native.coverage)
-    return native
+    return () if repository is None else (repository,)
 
 
 def _react_doctor_full_scan(adopted: Manifest | None, paths: Sequence[str] | None, *, staged: bool) -> bool:
