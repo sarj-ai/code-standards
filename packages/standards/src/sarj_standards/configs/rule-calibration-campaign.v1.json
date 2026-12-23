@@ -5788,8 +5788,8 @@
       "family": "typescript",
       "ruleId": "no-bloated-classname",
       "state": "complete",
-      "evidence": "Internal consumer repository calibration (2026-12-19): 1/1 true positive (oversized inline className outside design-system primitives) and 0 findings in code-standards dogfood. Unit tests and executable documentation examples pass with zero inspected false positives.",
-      "outcome": "Promoted no-bloated-classname from warning to error."
+      "evidence": "Frozen TypeScript corpora: 944 findings. 71 labelled by hand (all 51 outside the largest corpus and a random 20 from it): 25 mark repeated styling worth extracting; the rest are one-off layouts, existing small components, or strings that are long only because of state variants or arbitrary values. Outside the largest corpus, 6 of 51 over-limit strings have a near copy in the same corpus, a lower share than shorter strings. Of 17 reviewed fixes, 16 moved the string into a constant, several arguments or a stylesheet and 1 reused a component.",
+      "outcome": "Returned no-bloated-classname from error to warning."
     },
     {
       "task": "rule-audit/typescript/no-magic-z-index",
