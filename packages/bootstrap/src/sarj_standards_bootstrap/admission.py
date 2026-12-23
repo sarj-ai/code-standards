@@ -31,6 +31,8 @@ _REUSABLE_PREFIXES: Final = (HEAVY_SLOT_PREFIX, FAST_SLOT_PREFIX, BURST_SLOT_PRE
 _GIT_OPTIONS_WITH_VALUE: Final = frozenset(
     {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"}
 )
+FIRST_REPORT_SECONDS: Final = 15
+MAX_REPORT_SECONDS: Final = 300
 BURST_SETTLE_SECONDS: Final = 20.0
 BURST_MIN_AVAILABLE_MIB: Final = 4096
 PRESSURE_DIRECTORY: Final = Path("/proc/pressure")
@@ -192,12 +194,16 @@ def _pause(wait: Wait, description: str) -> None:
     if now >= wait.next_report:
         sys.stderr.write(f"Local checks: waiting for {description} ({now - wait.started:.2f}s elapsed).\n")
         sys.stderr.flush()
-        wait.next_report = now + 15
+        wait.next_report = now + _doubling_report_delay(now - wait.started)
     remaining = wait.timeout - (now - wait.started)
     if remaining <= 0:
         message = f"local checks: no shared slot became free within {wait.timeout:g}s (waiting for {description})"
         raise TimeoutError(message)
     time.sleep(min(0.25, remaining))
+
+
+def _doubling_report_delay(elapsed: float) -> float:
+    return min(MAX_REPORT_SECONDS, max(FIRST_REPORT_SECONDS, elapsed))
 
 
 def _lock_queue(registration: TextIO, wait: Wait) -> None:

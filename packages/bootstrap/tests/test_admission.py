@@ -4,6 +4,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import json
 import os
+import re
 import select
 import signal
 import subprocess
@@ -487,6 +488,34 @@ def test_short_metadata_contentions_share_the_report_cadence(
         ):
             assert clock[0] >= 1
     assert capsys.readouterr().err.count("waiting for admission metadata lock") == 1
+
+
+def test_a_long_wait_reports_less_often_but_at_least_every_five_minutes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = [0.0]
+
+    def advance(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- A fake clock turns a quarter hour of real polling into milliseconds.
+        admission, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=advance, time_ns=time.time_ns)
+    )
+    with (tmp_path / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
+        fcntl.flock(occupied, fcntl.LOCK_EX)
+        with (
+            pytest.raises(TimeoutError),
+            check_slot(
+                {
+                    "SARJ_LOCAL_CHECK_JOBS": "1",
+                    "SARJ_LOCAL_CHECK_STATE_DIR": str(tmp_path),
+                    "SARJ_LOCAL_CHECK_WAIT_SECONDS": "1000",
+                }
+            ),
+        ):
+            pytest.fail("An occupied slot must not admit a check")
+    reported = re.findall(r"queue position 1 \((\d+)\.\d+s elapsed\)", capsys.readouterr().err)
+    assert reported == ["0", "15", "30", "60", "120", "240", "480", "780"]
 
 
 def test_zero_budget_still_admits_a_free_slot_and_removes_its_ticket(
