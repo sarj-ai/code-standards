@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "577c4ce515dd058b668ac71909dc3b1ac044d83fd1e1fa95b0e3871d0e36c340",
+  "cliSha256": "fb164bc91ca149491398d92aad9686184d7ea9aa4e4f5805ce6ab0d7d1a8b613",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -13273,6 +13273,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Store a late stream after unmount cleanup has run"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-unguarded-async-transition": {
+      "sourceSha256": "1c57db57ccc58905bc9b962872189321ca4dfddcb700cc26d16da1dbcf313426",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "invite-button.tsx",
+              "source": "import { useState, useTransition } from \"react\";\n\nexport function InviteButton({ invite }: { invite: () => Promise<void> }) {\n  const [error, setError] = useState<string | null>(null);\n  const [isPending, startTransition] = useTransition();\n  const submit = () => {\n    startTransition(async () => {\n      try {\n        await invite();\n      } catch {\n        setError(\"Could not confirm that the invite was sent.\");\n      }\n    });\n  };\n  return (\n    <button disabled={isPending} onClick={submit}>\n      {error ?? \"Invite\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "invite-button.tsx",
+          "id": "accepts-failure-shown-in-place",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The failure is shown in place"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "invite-button.tsx",
+              "source": "import { useTransition } from \"react\";\n\nexport function InviteButton({ invite }: { invite: () => Promise<void> }) {\n  const [isPending, startTransition] = useTransition();\n  const submit = () => {\n    startTransition(async () => {\n      await invite();\n    });\n  };\n  return (\n    <button disabled={isPending} onClick={submit}>\n      Invite\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "invite-button.tsx",
+          "id": "rejects-lost-rejection",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A dropped connection replaces the page"
         }
       ],
       "optionsSchemaSource": null
@@ -43843,7 +43879,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-transaction-clock-after-lock": {
-      "sourceSha256": "ebf118ab8368d59fdd93157fe8dfd7e496585d5324aaa97ffe98addab3605585",
+      "sourceSha256": "01268aba774e3f6f18ff5489591a5318d10e0f0e4d09cf4f42966f6c2b62d516",
       "examples": [
         {
           "expectedCount": 0,

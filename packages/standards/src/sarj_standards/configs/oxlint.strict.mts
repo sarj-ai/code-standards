@@ -1194,6 +1194,7 @@ const RULES = {
   "@sarj/no-boolean-state-soup": "error",
   "@sarj/no-manual-async-state-triplet": "error",
   "@sarj/no-state-update-before-transition-await": "error",
+  "@sarj/no-unguarded-async-transition": "warn",
   "@sarj/no-unreleased-object-url-state": "error",
   "@sarj/no-mirroring-query-data-in-state": "error",
   "@sarj/no-raw-history-search-manipulation": "warn",

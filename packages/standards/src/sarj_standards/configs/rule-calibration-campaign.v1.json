@@ -145,6 +145,14 @@
       "outcome": "Promoted no-raw-sql-in-tests from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-unguarded-async-transition",
+      "family": "typescript",
+      "ruleId": "no-unguarded-async-transition",
+      "state": "pending",
+      "evidence": "React 19.3.1 source: a rejected useTransition() Action is rethrown while rendering and reaches the error boundary, and the standalone startTransition passes it to reportGlobalError. A first version found 66 sites in one consumer web app; all were read, and 10 were wrong: awaited error reporting inside a catch, and cache refreshes after a caught write. Trusting Actions that already handle a rejection removes those 10. The remaining 56 are true positives (53 replace the page, 3 fail silently). A second consumer dashboard has none. The rule misses an unguarded await beside a catch, and a returned promise that is not awaited.",
+      "outcome": "Introduce at WARNING without autofix, because the message shown to the user belongs to the feature. Promotion waits for the remaining sites to be fixed and a warning release."
+    },
+    {
       "task": "rule-audit/typescript/no-state-update-before-transition-await",
       "family": "typescript",
       "ruleId": "no-state-update-before-transition-await",
@@ -4748,9 +4756,9 @@
       "task": "rule-audit/sql/no-transaction-clock-after-lock",
       "family": "sql",
       "ruleId": "no-transaction-clock-after-lock",
-      "state": "pending",
-      "evidence": "Reject and accept fixtures cover row locks in subqueries and CTEs, advisory and table locks, non-waiting locks (SKIP LOCKED, NOWAIT, try-advisory), policies, function bodies, INSERT SELECT, trigger assignments, transaction:false migrations, migration files, upsert SET lists, INSERT VALUES, clock_timestamp, column defaults, share locks, comments, down sections and down files. Consumer corpus: 0 hits over 454 SQL files; a 233-statement cross-check gave 6 hits, 0 false positives. A variant that also flagged WHERE-clause comparisons produced 7 more hits and was not shipped.",
-      "outcome": "Introduce SARJ140 at WARNING without autofix. Report NOW, CURRENT_TIMESTAMP, LOCALTIMESTAMP and transaction_timestamp written by an UPDATE or upsert SET list or INSERT VALUES after a row, table or advisory lock in the same statement, function body or migration. Keep broader calibration pending."
+      "state": "complete",
+      "evidence": "Reject and accept fixtures cover row locks in subqueries and CTEs, advisory and table locks, non-waiting locks (SKIP LOCKED, NOWAIT, try-advisory), policies, function bodies, INSERT SELECT, trigger assignments, transaction:false migrations, migration files, upsert SET lists, INSERT VALUES, clock_timestamp, column defaults, share locks, comments, down sections and down files. Consumer corpus: 0 hits over 454 SQL files; a 233-statement cross-check gave 6 hits, 0 false positives. A variant that also flagged WHERE-clause comparisons produced 7 more hits and was not shipped. A review of the promotion constructed 21 further statements; policies in DO blocks, direct comparisons inside a SET list, columns named lock, ON DELETE SET NULL and locks ended by COMMIT are no longer reported. A rescan with suppressions disabled covered 686 SQL files from three repositories, 14 of them with a waiting lock, and reported nothing.",
+      "outcome": "Promoted SARJ140 to ERROR without autofix: a row stamped with the transaction start after a wait looks older than rows committed meanwhile. The sampled files are clean, so precision on live defects is not measured. NOW used on purpose as one stamp for a whole batch needs a suppression."
     },
     {
       "task": "rule-audit/sql/no-file-metadata-outside-files-table",
