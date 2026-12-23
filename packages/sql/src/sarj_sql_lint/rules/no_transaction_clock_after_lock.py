@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from itertools import pairwise
 import re
@@ -45,13 +45,24 @@ _NO_WAIT = re.compile(
     re.IGNORECASE,
 )
 _LOCK_TABLE_NOWAIT = re.compile(r"[^;]*?\bNOWAIT\b", re.IGNORECASE)
-_POLICY_STATEMENT = re.compile(r"\s*(?:CREATE|ALTER)\s+POLICY\b", re.IGNORECASE)
+_POLICY_STATEMENT = re.compile(r"\b(?:CREATE|ALTER)\s+POLICY\b", re.IGNORECASE)
+_STATEMENT_START = re.compile(r"(?:\A|;|\b(?:AS|BEGIN|THEN|ELSE|LOOP))\s*\Z", re.IGNORECASE)
+_TRANSACTION_END = re.compile(
+    r"\b(?:COMMIT|ROLLBACK)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?\s*(?=;|\Z)", re.IGNORECASE
+)
+_COMPARED_BEFORE = re.compile(r"(?:(?<![=\-<>|&@])(?:<>|[<>]=?|!=)|\bBETWEEN)\s*\Z", re.IGNORECASE)
+_COMPARED_AFTER = re.compile(
+    r"\s*(?:[-+]\s*(?:(?!\b(?:THEN|ELSE|END|WHEN|AND|OR|WHERE|FROM|RETURNING)\b)[^,;()<>=!])*)?(?:<>|(?<!-)[<>]=?(?![<>])|!=|\bBETWEEN\b)",
+    re.IGNORECASE,
+)
 _CLOCK = re.compile(
     r"\bNOW\s*\(\s*\)|\bCURRENT_TIMESTAMP\b(?:\s*\(\s*\d*\s*\))?|\bLOCALTIMESTAMP\b"
     r"|\b(?:transaction|statement)_timestamp\s*\(\s*\)",
     re.IGNORECASE,
 )
-_SET = re.compile(r"\bSET\b(?!\s+(?:LOCAL|SESSION|CONSTRAINTS|ROLE|TRANSACTION|SCHEMA|SEARCH_PATH)\b)", re.IGNORECASE)
+_SET = re.compile(
+    r"\bSET\b(?!\s+(?:LOCAL|SESSION|CONSTRAINTS|ROLE|TRANSACTION|SCHEMA|SEARCH_PATH|NULL|NOT|DEFAULT)\b)", re.IGNORECASE
+)
 _VALUES = re.compile(r"\bVALUES\b", re.IGNORECASE)
 _SET_END = re.compile(r"\bWHERE\b|\bFROM\b|\bRETURNING\b", re.IGNORECASE)
 _VALUES_END = re.compile(r"\bWHERE\b|\bRETURNING\b|\bON\s+CONFLICT\b", re.IGNORECASE)
@@ -87,17 +98,22 @@ def _clock_after_lock(masked: str, start: int, end: int, *, across_statements: b
     if not locks:
         return []
     locks = [start + offset for offset in locks]
+    released = [match.start() for match in _TRANSACTION_END.finditer(masked, locks[0], end)]
     ends = [(left, right) for left, right in statement_spans(masked) if right > start and left < end]
     hits: list[int] = []
     stamped = _stamped_spans(masked, start, end)
     for clock in sql_code_matches(_CLOCK, masked[start:end]):
         position = start + clock.start()
         in_write = any(left <= position < right for left, right in stamped)
-        if not in_write or _in_default(masked, position):
+        if not in_write or _in_default(masked, position) or _is_compared(masked, position, start + clock.end()):
             continue
-        if _locked_before(position, locks, ends, across_statements=across_statements):
+        if _locked_before(position, locks, released, ends, across_statements=across_statements):
             hits.append(position)
     return hits
+
+
+def _is_compared(masked: str, start: int, end: int) -> bool:
+    return bool(_COMPARED_BEFORE.search(masked, max(0, start - 64), start) or _COMPARED_AFTER.match(masked, end))
 
 
 def _waits(masked: str, start: int, match: re.Match[str]) -> bool:
@@ -105,9 +121,13 @@ def _waits(masked: str, start: int, match: re.Match[str]) -> bool:
     begin = start + match.start()
     if text.startswith("FOR"):
         statement = masked.rfind(";", 0, begin) + 1
-        return not (_NO_WAIT.match(masked, start + match.end()) or _POLICY_STATEMENT.match(masked, statement, begin))
+        return not (_NO_WAIT.match(masked, start + match.end()) or _POLICY_STATEMENT.search(masked, statement, begin))
     if text.startswith("LOCK"):
-        return _LOCK_TABLE_NOWAIT.match(masked, start + match.end()) is None
+        gap = begin
+        while gap and masked[gap - 1].isspace():
+            gap -= 1
+        starts_statement = _STATEMENT_START.search(masked, max(0, gap - 8), begin)
+        return starts_statement is not None and _LOCK_TABLE_NOWAIT.match(masked, start + match.end()) is None
     return True
 
 
@@ -155,10 +175,21 @@ def _stamped_spans(masked: str, start: int, end: int) -> list[tuple[int, int]]:
 
 
 def _locked_before(
-    position: int, locks: Sequence[int], spans: Sequence[tuple[int, int]], *, across_statements: bool
+    position: int,
+    locks: Sequence[int],
+    released: Sequence[int],
+    spans: Sequence[tuple[int, int]],
+    *,
+    across_statements: bool,
 ) -> bool:
-    if across_statements and locks[0] < position:
-        return True
+    if across_statements and (taken := bisect_left(locks, position)):
+        ended = bisect_left(released, position)
+        if not ended or released[ended - 1] < locks[taken - 1]:
+            return True
+    return _locked_in_statement(position, locks, spans)
+
+
+def _locked_in_statement(position: int, locks: Sequence[int], spans: Sequence[tuple[int, int]]) -> bool:
     index = bisect_right([left for left, _ in spans], position) - 1
     left, right = spans[max(index, 0)]
     return any(left <= lock < right for lock in locks)
@@ -169,11 +200,11 @@ class NoTransactionClockAfterLock(Rule):
     id = "no-transaction-clock-after-lock"
     code = "SARJ140"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="After a row, table or advisory lock, read time with clock_timestamp() instead of NOW().",
         rationale=(
-            "NOW(), CURRENT_TIMESTAMP, transaction_timestamp() and statement_timestamp() return the time the transaction started, not the "
-            "time the lock was granted. A statement that waited for a lock and then stamps a row with NOW() writes "
+            "NOW(), CURRENT_TIMESTAMP and transaction_timestamp() return the time the transaction started, and "
+            "statement_timestamp() the time the client's command started, not the time the lock was granted. A statement that waited for a lock and then stamps a row with NOW() writes "
             "a time earlier than events that committed while it waited, which breaks ordering, expiry and "
             "lease comparisons made against that column."
         ),
@@ -190,13 +221,14 @@ class NoTransactionClockAfterLock(Rule):
             ),
             (
                 "Only time written by an UPDATE or upsert SET list, INSERT VALUES, an INSERT ... SELECT list or a "
-                "trigger assignment to NEW.<column> is reported; comparisons in WHERE clauses and column DEFAULT "
-                "clauses are not, and locks taken by a called function are not seen."
+                "trigger assignment to NEW.<column> is reported; direct comparisons with <, >, <> or BETWEEN and column "
+                "DEFAULT clauses are not, and locks taken by a called function are not seen."
             ),
             (
                 "FOR UPDATE with SKIP LOCKED or NOWAIT, LOCK ... NOWAIT, pg_try_advisory_* and policy definitions do "
                 "not wait and are not treated as locks. FOR SHARE is not a lock here; shared advisory locks are. "
-                "Migrations marked transaction:false are checked per statement."
+                "Migrations marked transaction:false are checked per statement. COMMIT and ROLLBACK end a lock, "
+                "but a lock in one branch still covers the other."
             ),
             (
                 "A time held in a variable (v := now(), then SET at = v) is not followed, and a lock taken before a "
@@ -256,10 +288,10 @@ class NoTransactionClockAfterLock(Rule):
                     code=self.code,
                     message=(
                         "Time read with NOW(), CURRENT_TIMESTAMP, transaction_timestamp() or statement_timestamp() after a lock in the same "
-                        "transaction is the transaction start time, not the lock time; use clock_timestamp(), or an "
+                        "transaction can be earlier than the moment the lock was granted; use clock_timestamp(), or an "
                         "exact SARJ140 suppression when the start time is intended."
                     ),
-                    severity=DefaultLevel.WARNING,
+                    severity=DefaultLevel.ERROR,
                 )
             )
         return diags
