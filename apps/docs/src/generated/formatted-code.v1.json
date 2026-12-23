@@ -15622,7 +15622,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"checkRegex\": {\n      \"description\": \"Include reusable regular expression literals in hoisting checks.\",\n      \"type\": \"boolean\"\n    },\n    \"ignoreTestFiles\": {\n      \"description\": \"Skip test files when recommending module-level constants.\",\n      \"type\": \"boolean\"\n    },\n    \"minElements\": {\n      \"description\": \"Minimum collection size before recommending a module-level constant.\",\n      \"minimum\": 1,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-module-level-refined-schema": {
-      "sourceSha256": "969076ca194d12f7cc745920dbbbe7aeb9cfe36699c6abbebbcd0a945345521a",
+      "sourceSha256": "e61f96172574c332da8a3696265b4905564f926dc870a138d0dbcc3856285f6f",
       "examples": [
         {
           "expectedCount": 1,

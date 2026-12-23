@@ -147,3 +147,26 @@ RULE_TESTER.run("preserves outcomes for static member access and unknown member 
     {"name": "local-refinement-static-member", "filename": "src/options.ts", "code": "import { z } from 'zod'; export function parse(value: unknown) { return z[\"string\"]()[\"trim\"]()[\"min\"](1)[\"max\"](128)[\"parse\"](value); }", "errors": [{"messageId": "hoistRefinedSchema"}] },
   ],
 });
+
+RULE_TESTER.run("prefer-module-level-refined-schema derived schemas", rule, {
+  valid: [
+    { name: "ignores a module-level derived schema", code: `import { UserSchema } from "./user.js"; const UsersSchema = UserSchema.array(); export function parse(v: unknown) { return UsersSchema.parse(v); }` },
+    { name: "ignores a derived schema that reads a parameter", code: `import { UserSchema } from "./user.js"; export function build(limit: number) { return UserSchema.array().max(limit); }` },
+    { name: "ignores a schema parameter", code: `import type { ZodType } from "zod"; export function parse(UserSchema: ZodType, v: unknown) { return UserSchema.optional().parse(v); }` },
+    { name: "ignores a function-local base schema", code: `import { build } from "./user.js"; export function parse(v: unknown) { const UserSchema = build(); return UserSchema.optional().parse(v); }` },
+    { name: "ignores schema accessors", code: `import { UserSchema } from "./user.js"; export function parse(v: unknown) { UserSchema.shape.id.parse(v); UserSchema.unwrap(); return UserSchema.options.map(String); }` },
+    { name: "ignores the Effect Schema namespace", code: `import { Schema } from "effect"; export function build() { return Schema.optional(Schema.String); }` },
+    { name: "ignores a promise with a camelCase name", code: `import { loadSchema } from "./load.js"; const userSchema = loadSchema(); export function get() { return userSchema.catch(() => null); }` },
+    { name: "ignores a class static method", code: `class UserSchema { static pick(): number { return 1; } } export function get() { return UserSchema.pick(); }` },
+    { name: "ignores an eager argument", code: `import { DaySchema } from "./day.js"; export function build() { return DaySchema.default(new Date()); }` },
+    { name: "ignores a memoized derived schema", code: `import { useMemo } from "react"; import { UserSchema } from "./user.js"; export function useUsers() { return useMemo(() => UserSchema.array(), []); }` },
+    { name: "leaves a derived field to the composite rule", code: `${ZOD_IMPORT} import { UserSchema } from "./user.js"; export function parse(v: unknown) { return z.object({ user: UserSchema.optional() }).parse(v); }` },
+  ],
+  invalid: [
+    { name: "reports an imported schema derived per call", code: `import { UserSchema } from "./user.js"; export function parse(v: unknown) { return UserSchema.optional().parse(v); }`, errors: [ERROR] },
+    { name: "reports a derived chain once", code: `import { UserSchema } from "./user.js"; export function parse(v: unknown) { return UserSchema.array().nullable().parse(v); }`, errors: [ERROR] },
+    { name: "reports a schema derived from a module constant", code: `${ZOD_IMPORT} const UserSchema = z.object({ id: z.string(), name: z.string() }); export function keys() { return UserSchema.keyof().options; }`, errors: [ERROR] },
+    { name: "reports an extension once, not its field schemas", code: `${ZOD_IMPORT} import { UserSchema } from "./user.js"; export function parse(v: unknown) { return UserSchema.extend({ removed: z.boolean() }).parse(v); }`, errors: [{ ...ERROR, column: 109 }] },
+    { name: "reports a factory that wraps a derived schema once", code: `${ZOD_IMPORT} import { UserSchema } from "./user.js"; export function parse(v: unknown) { return z.array(UserSchema.partial()).parse(v); }`, errors: [ERROR] },
+  ],
+});

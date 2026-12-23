@@ -1,5 +1,5 @@
 /**
- * @fileoverview prefer-module-level-refined-schema — hoist closed Zod scalar, format, and wrapper schemas.
+ * @fileoverview prefer-module-level-refined-schema — hoist closed Zod scalar, format, wrapper, and derived schemas.
  *
  * Port of the 18.x `prefer-module-level-refined-schema` rule. Same
  * algorithm; test, benchmark and generated files are skipped in `before()`,
@@ -59,6 +59,16 @@ const NON_SCHEMA_TERMINALS: ReadonlySet<string> = new Set([
   "safeDecodeAsync", "safeEncode", "safeEncodeAsync", "safeParse",
   "safeParseAsync", "spa", "toJSONSchema", "treeifyError",
 ]);
+/** Methods that build a new schema from the one they are called on. */
+const DERIVING_METHODS: ReadonlySet<string> = new Set([
+  "and", "array", "brand", "catch", "catchall", "default", "extend", "keyof",
+  "loose", "merge", "nonoptional", "nullable", "nullish", "omit", "optional",
+  "or", "overwrite", "partial", "passthrough", "pick", "pipe", "prefault",
+  "readonly", "refine", "required", "safeExtend", "strict", "strip",
+  "superRefine", "transform",
+]);
+/** A named schema such as `UserSchema`; Effect's bare `Schema` namespace is not one. */
+const NAMED_SCHEMA_RE = /^[A-Z]\w*Schema$/;
 const MEMO_CALLEES: ReadonlySet<string> = new Set([
   "lazy", "memo", "once", "useMemo",
 ]);
@@ -123,7 +133,7 @@ export default defineRule({
     type: "suggestion",
     docs: {
       description:
-        "Declare closed Zod scalar, format, and wrapper schemas at module scope.",
+        "Declare closed Zod scalar, format, wrapper, and derived schemas at module scope.",
       url: docsUrl(NAME),
     },
     schema: [],
@@ -167,6 +177,17 @@ export default defineRule({
       return binding !== null && zodBindings.has(binding) ? factory : null;
     }
 
+    /** `UserSchema.optional()`: a schema derived from an imported or `const` named schema. */
+    function isDerivedSchema(node: ESTree.CallExpression): boolean {
+      const callee = unwrapExpression(node.callee);
+      if (callee.type !== "MemberExpression" || !DERIVING_METHODS.has(getPropertyName(callee) ?? "")) return false;
+      const receiver = unwrapExpression(callee.object);
+      if (receiver.type !== "Identifier" || !NAMED_SCHEMA_RE.test(receiver.name)) return false;
+      const [definition] = resolvedBinding(receiver)?.defs ?? [];
+      return definition?.type === "ImportBinding" ||
+        (definition?.node.type === "VariableDeclarator" && definition.node.init?.type === "CallExpression");
+    }
+
     function isSchemaConstruction(node: ESTree.CallExpression): boolean {
       const callee = unwrapExpression(node.callee);
       if (callee.type !== "MemberExpression") return false;
@@ -174,7 +195,7 @@ export default defineRule({
       if (name === null || NON_SCHEMA_TERMINALS.has(name)) return false;
       const calleeReceiver = unwrapExpression(callee.object);
       if (calleeReceiver.type === "CallExpression") return isSchemaConstruction(calleeReceiver);
-      return factoryName(node, SCHEMA_FACTORIES) !== null;
+      return factoryName(node, SCHEMA_FACTORIES) !== null || isDerivedSchema(node);
     }
 
     function hasEagerComputation(node: Node): boolean {
@@ -204,7 +225,7 @@ export default defineRule({
     function isNestedInOwnedFactory(node: ESTree.CallExpression): boolean {
       for (let current = parentOf(node); current !== null; current = parentOf(current)) {
         if (FUNCTION_TYPES.has(current.type)) return false;
-        if (current.type === "CallExpression" && factoryName(current, SCHEMA_FACTORIES) !== null) return true;
+        if (current.type === "CallExpression" && (factoryName(current, SCHEMA_FACTORIES) !== null || isDerivedSchema(current))) return true;
       }
       return false;
     }
@@ -246,8 +267,7 @@ export default defineRule({
       CallExpression(node): void {
         const factory = factoryName(node, FACTORIES);
         if (
-          factory === null ||
-          isSharedEnumDomain(node, factory) ||
+          (factory === null ? !isDerivedSchema(node) : isSharedEnumDomain(node, factory)) ||
           isNestedInOwnedFactory(node) ||
           isMemoized(node)
         )
