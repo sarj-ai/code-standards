@@ -58,21 +58,70 @@ def test_reports_a_module_function_that_fills_a_same_file_class() -> None:
     assert _lines(source) == [5]
 
 
+def test_ignores_fills_that_are_not_placeholders(subtests: pytest.Subtests) -> None:
+    for case, fields, fills in [
+        ("optional-parameter", "    second: Track | None = None\n", "        mixer.second = second\n"),
+        ("parameter-with-placeholder-default", "    rate: int = 0\n", "        mixer.rate = rate\n"),
+        ("same-as-default", "    index: int = 0\n", "        mixer.index = 0\n"),
+        ("none-fill", "    second: Track | None = None\n", "        mixer.second = None\n"),
+        ("bool-state", "    failed: bool = False\n", "        mixer.failed = True\n"),
+        ("real-default", "    wait: float = 2.0\n", "        mixer.wait = 3.0\n"),
+        ("class-var", "    limit: ClassVar[int] = 0\n", "        mixer.limit = 3\n"),
+        ("other-object", "    label: str = ''\n", "        other.label = first.label\n"),
+    ]:
+        with subtests.test(case):
+            assert _lines(_FACTORY.format(fields=fields, fills=fills)) == []
+
+
+_CONSTRUCTOR = (
+    "class Mixer:\n"
+    "    def __init__(self, track: Track, loud: bool) -> None:\n"
+    "{init}"
+    "\n"
+    "    @classmethod\n"
+    "    def create(cls, track: Track, gain: float | None) -> Mixer:\n"
+    "        mixer = cls(track, True)\n"
+    "        mixer.gain = {fill}\n"
+    "        return mixer\n"
+)
+
+
 @pytest.mark.parametrize(
-    ("fields", "fills"),
+    "init",
     [
-        pytest.param("    second: Track | None = None\n", "        mixer.second = second\n", id="optional-parameter"),
-        pytest.param("    rate: int = 0\n", "        mixer.rate = rate\n", id="parameter-with-placeholder-default"),
-        pytest.param("    index: int = 0\n", "        mixer.index = 0\n", id="same-as-default"),
-        pytest.param("    second: Track | None = None\n", "        mixer.second = None\n", id="none-fill"),
-        pytest.param("    failed: bool = False\n", "        mixer.failed = True\n", id="bool-state"),
-        pytest.param("    wait: float = 2.0\n", "        mixer.wait = 3.0\n", id="real-default"),
-        pytest.param("    limit: ClassVar[int] = 0\n", "        mixer.limit = 3\n", id="class-var"),
-        pytest.param("    label: str = ''\n", "        other.label = first.label\n", id="other-object"),
+        pytest.param("        self.gain: float | None = None\n", id="annotated"),
+        pytest.param("        self.gain = 0.0\n", id="plain"),
+        pytest.param("        self.gain = {}\n", id="empty-collection"),
     ],
 )
-def test_ignores_fills_that_are_not_placeholders(fields: str, fills: str) -> None:
-    assert _lines(_FACTORY.format(fields=fields, fills=fills)) == []
+def test_reports_a_factory_that_fills_a_constructor_placeholder(init: str) -> None:
+    assert _lines(_CONSTRUCTOR.format(init=init, fill="track.gain")) == [7]
+
+
+@pytest.mark.parametrize(
+    ("init", "fill"),
+    [
+        pytest.param("        self.gain = track.gain\n", "1.5", id="value-taken-by-constructor"),
+        pytest.param("        self.gain = 2.0\n", "track.gain", id="real-default"),
+        pytest.param("        self.gain = None\n", "gain", id="optional-parameter"),
+        pytest.param(
+            "        self.gain = 0.0\n        if loud:\n            self.gain = track.gain\n",
+            "track.gain",
+            id="constructor-sets-it-again",
+        ),
+        pytest.param(
+            "        if loud:\n            self.gain = 0.0\n", "track.gain", id="placeholder-only-in-a-branch"
+        ),
+        pytest.param(
+            "        self.gain = None\n        self.gain, self.pan = track.levels()\n",
+            "track.gain",
+            id="unpacked-again",
+        ),
+        pytest.param("        self.gain = None\n", "Gain(mixer)", id="value-uses-the-new-object"),
+    ],
+)
+def test_ignores_a_constructor_field_that_is_not_a_placeholder(init: str, fill: str) -> None:
+    assert _lines(_CONSTRUCTOR.format(init=init, fill=fill)) == []
 
 
 def test_ignores_a_class_declared_elsewhere() -> None:

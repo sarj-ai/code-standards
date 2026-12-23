@@ -1,4 +1,5 @@
 import ast
+from collections import Counter
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
@@ -168,10 +169,12 @@ class NoPlaceholderFieldDefault(Rule):
             (
                 "Factory fills: a `v = cls(...)` in a method of the class, or `v = C(...)` for a class declared in the "
                 "same file, directly followed by a run of `v.field = value` statements for a field annotated in "
-                "the class body with no value or with `None`, `''`, `0`, `-1`, an empty literal collection or an empty "
+                "the class body with no value, or set in the class body or once at the top level of `__init__`, to `None`, "
+                "`''`, `0`, `-1`, an empty literal collection or an empty "
                 "`dict()`/`list()`/`set()`/`tuple()`/`frozenset()`. A fill that assigns `None`, the same literal as "
                 "the default, or a factory parameter that has a default or admits `None`, passed through "
-                "unchanged, is not reported."
+                "unchanged, is not reported. Neither is a value that uses the new object, such as "
+                "`v.task = create_task(v.run())`."
             ),
             (
                 "Sibling fills: a field set to `''`, `0`, `0.0` or `-1` in `__init__` and assigned outside `__init__` "
@@ -266,11 +269,13 @@ def _functions(tree: ast.Module) -> Iterator[_Function]:
 
 
 def _filled_placeholders(built: _Built, following: Sequence[ast.stmt], optional: frozenset[str]) -> str:
-    declared = dict(_placeholder_fields(built.cls))
+    declared = dict([*_placeholder_fields(built.cls), *_init_placeholders(built.cls)])
     filled = [
         fill.name
         for fill in _attribute_fills(following, built.variable)
-        if fill.name in declared and _is_fill(fill.value, declared[fill.name], optional)
+        if fill.name in declared
+        and _is_fill(fill.value, declared[fill.name], optional)
+        and not _mentions(fill.value, built.variable)
     ]
     return ", ".join(f"`{name}`" for name in dict.fromkeys(filled))
 
@@ -469,6 +474,25 @@ def _placeholder_fields(cls: ast.ClassDef) -> Iterator[_Default]:
                 continue
 
 
+def _init_placeholders(cls: ast.ClassDef) -> Iterator[_Default]:
+    for init in (method for method in _methods(cls) if method.name == "__init__"):
+        stores = Counter(
+            self_field(node)
+            for node in walk_ast(init)
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
+        )
+        for write in _self_writes(init.body):
+            value = _assigned_value(write.statement)
+            if (
+                stores[write.name] == 1
+                and write.statement in init.body
+                and not isinstance(write.statement, ast.AugAssign)
+                and value is not None
+                and _is_placeholder(value)
+            ):
+                yield _Default(write.name, value)
+
+
 def _is_class_var(annotation: ast.expr) -> bool:
     match annotation:
         case (
@@ -520,6 +544,10 @@ def _is_fill(value: ast.expr, default: ast.expr | None, optional: frozenset[str]
             return False
         case _:
             return default is None or ast.dump(value) != ast.dump(default)
+
+
+def _mentions(value: ast.expr, variable: str) -> bool:
+    return any(isinstance(node, ast.Name) and node.id == variable for node in walk_ast(value))
 
 
 def _self_writes(body: Sequence[ast.stmt]) -> Iterator[_Write]:
