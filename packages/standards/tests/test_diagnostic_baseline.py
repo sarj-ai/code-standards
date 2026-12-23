@@ -14,6 +14,7 @@ from sarj_python_lint.rules import REGISTRY as PYTHON_RULES
 from sarj_python_lint.rules.excessive_commentary import ExcessiveCommentary
 
 from sarj_standards import api
+from sarj_standards._meta import CONFIGS_DIR
 from sarj_standards.cli.main import main as cli_main
 from sarj_standards.libs.adoption.manifest import (
     ALL_CAPABILITIES,
@@ -687,6 +688,15 @@ def test_catalog_digest_tracks_shipped_policy_changes(shipped_configs: Path) -> 
     (shipped_configs / "action-parser" / "package.json").write_text("{}\n", encoding="utf-8")
 
     assert baseline.catalog_digest(shipped_configs) != shipped
+
+
+@pytest.mark.parametrize("document", ["cli-reference.v1.json", "rule-calibration-campaign.v1.json"])
+def test_catalog_digest_ignores_documents_that_no_check_reads(shipped_configs: Path, document: str) -> None:
+    assert (CONFIGS_DIR / document).is_file()
+    shipped = baseline.catalog_digest(shipped_configs)
+    (shipped_configs / document).write_text("{}\n", encoding="utf-8")
+
+    assert baseline.catalog_digest(shipped_configs) == shipped
 
 
 def test_v2_baseline_records_and_validates_provenance(tmp_path: Path) -> None:

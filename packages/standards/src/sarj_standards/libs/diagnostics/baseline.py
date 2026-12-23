@@ -46,6 +46,7 @@ _BATCH_HEADER = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64}) (\w+) (\d+)")
 _HUNK = re.compile(r"^@@ -(?:\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 _TERRAFORM_TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
 _MAX_DIFF_PATH_BYTES = 64 * 1024
+_DOCUMENTATION_CONFIGS = frozenset({"cli-reference.v1.json", "rule-calibration-campaign.v1.json"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -816,7 +817,11 @@ def bundled_catalog_digest() -> str:
 def catalog_digest(configs: Path) -> str:
     digest = sha256()
     for path in sorted(
-        item for item in configs.rglob("*") if item.is_file() and "node_modules" not in item.relative_to(configs).parts
+        item
+        for item in configs.rglob("*")
+        if item.is_file()
+        and "node_modules" not in item.relative_to(configs).parts
+        and item.relative_to(configs).as_posix() not in _DOCUMENTATION_CONFIGS
     ):
         digest.update(path.relative_to(configs).as_posix().encode("utf-8"))
         digest.update(b"\0")
