@@ -25501,7 +25501,7 @@
       "optionsSchemaSource": null
     },
     "python:no-fixed-sleep-in-loop": {
-      "sourceSha256": "491bdeb2aec2d095402e79ff598c9b87b40980a08020be3cd3cc42c92a5c982b",
+      "sourceSha256": "4938c102ed2fac5cf494abc8225dc2aca58b7870024ecc56ea1b56a8ba3f8a00",
       "examples": [
         {
           "expectedCount": 0,
@@ -25549,6 +25549,21 @@
           "title": "A polling loop sleeps for an injected interval"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "import asyncio\nfrom datetime import timedelta\n\n_POLL = timedelta(seconds=2)\n\n\nasync def wait_until_done(job, *, poll: timedelta = _POLL):\n    while not await job.done():\n        await asyncio.sleep(poll.total_seconds())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "polling-loop-sleeps-injected-timedelta",
+          "outcome": "accept",
+          "scenarioId": "timedelta-constant",
+          "title": "A polling loop sleeps for an injected timedelta"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -25562,6 +25577,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A polling loop sleeps for a hardcoded interval"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/jobs.py",
+              "source": "import asyncio\nfrom datetime import timedelta\n\n_POLL = timedelta(seconds=2)\n\n\nasync def wait_until_done(job):\n    while not await job.done():\n        await asyncio.sleep(_POLL.total_seconds())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/jobs.py",
+          "id": "polling-loop-sleeps-timedelta-constant",
+          "outcome": "reject",
+          "scenarioId": "timedelta-constant",
+          "title": "A polling loop sleeps for a hardcoded timedelta"
         }
       ],
       "optionsSchemaSource": null

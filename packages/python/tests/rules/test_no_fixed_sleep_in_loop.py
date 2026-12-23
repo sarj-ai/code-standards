@@ -41,9 +41,8 @@ def test_overflowing_duration_arithmetic_does_not_crash_analysis(operation: str)
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    ("imports", "call"),
-    [
+def test_reports_async_sleep_implementations_and_aliases(subtests: pytest.Subtests) -> None:
+    for imports, call in [
         ("import asyncio", "await asyncio.sleep(1)"),
         ("import asyncio as aio", "await aio.sleep(1)"),
         ("from asyncio import sleep", "await sleep(1)"),
@@ -52,10 +51,9 @@ def test_overflowing_duration_arithmetic_does_not_crash_analysis(operation: str)
         ("import trio", "await trio.sleep(1)"),
         ("import asyncio", "await asyncio.sleep(delay=1)"),
         ("import trio", "await trio.sleep(seconds=1)"),
-    ],
-)
-def test_reports_async_sleep_implementations_and_aliases(imports: str, call: str) -> None:
-    assert len(_check(_polling(call, imports))) == 1
+    ]:
+        with subtests.test(imports=imports, call=call):
+            assert len(_check(_polling(call, imports))) == 1
 
 
 @pytest.mark.parametrize(
@@ -67,19 +65,22 @@ def test_reports_blocking_sleep_in_a_synchronous_loop(imports: str, call: str) -
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize("duration", ["2", "0.05", "+1", "60 * 5", "1 / 2", "3 - 1", "10 // 3", "-(-1)"])
-def test_reports_positive_durations_folded_from_literals(duration: str) -> None:
-    assert len(_check(_polling(f"await asyncio.sleep({duration})"))) == 1
+def test_reports_positive_durations_folded_from_literals(subtests: pytest.Subtests) -> None:
+    for duration in ["2", "0.05", "+1", "60 * 5", "1 / 2", "3 - 1", "10 // 3", "-(-1)"]:
+        with subtests.test(duration=duration):
+            assert len(_check(_polling(f"await asyncio.sleep({duration})"))) == 1
 
 
-@pytest.mark.parametrize("duration", ["0", "0.0", "-1", "1 - 1", "1 / 0", "True", "2 ** 3", "'2'"])
-def test_ignores_yields_negative_unfoldable_and_non_numeric_durations(duration: str) -> None:
-    assert _check(_polling(f"await asyncio.sleep({duration})")) == []
-
-
-@pytest.mark.parametrize(
-    "duration",
-    [
+def test_ignores_yields_unfoldable_values_and_unbound_names(subtests: pytest.Subtests) -> None:
+    for duration in [
+        "0",
+        "0.0",
+        "-1",
+        "1 - 1",
+        "1 / 0",
+        "True",
+        "2 ** 3",
+        "'2'",
         "self._timing.poll_seconds",
         "POLL_SECONDS",
         "_POLL_SECONDS * 2",
@@ -88,10 +89,9 @@ def test_ignores_yields_negative_unfoldable_and_non_numeric_durations(duration: 
         "min(remaining, 2)",
         "_DELAYS[attempt]",
         "poll_seconds",
-    ],
-)
-def test_ignores_durations_read_from_names_attributes_or_calls(duration: str) -> None:
-    assert _check(_polling(f"await asyncio.sleep({duration})")) == []
+    ]:
+        with subtests.test(duration=duration):
+            assert _check(_polling(f"await asyncio.sleep({duration})")) == []
 
 
 @pytest.mark.parametrize(
@@ -109,9 +109,8 @@ def test_reports_module_constants_bound_once_to_a_positive_literal(constant: str
     assert len(_check(_polling(f"await asyncio.sleep({duration})", f"import asyncio\n\n{constant}"))) == 1
 
 
-@pytest.mark.parametrize(
-    ("module", "duration"),
-    [
+def test_ignores_constants_that_are_zero_configurable_or_ambiguous(subtests: pytest.Subtests) -> None:
+    for module, duration in [
         ("POLL_SECONDS = 0", "POLL_SECONDS"),
         ("poll_seconds = 2", "poll_seconds"),
         ("POLL_SECONDS = 2\nPOLL_SECONDS = 3", "POLL_SECONDS"),
@@ -143,10 +142,48 @@ def test_reports_module_constants_bound_once_to_a_positive_literal(constant: str
         ("_DELAYS = (0.1, *(0.4,))", "_DELAYS[attempt]"),
         ("_DELAYS = (0.1, 0.4)", "_DELAYS[:1]"),
         ("_DELAYS = (0.1, 0.4)", "self._delays[attempt]"),
+    ]:
+        with subtests.test(module=module, duration=duration):
+            assert _check(_polling(f"await asyncio.sleep({duration})", f"import asyncio\n\n{module}")) == []
+
+
+@pytest.mark.parametrize(
+    ("imports", "interval"),
+    [
+        ("from datetime import timedelta", "timedelta(seconds=2)"),
+        ("from datetime import timedelta as Span", "Span(milliseconds=100)"),
+        ("import datetime as dt", "dt.timedelta(minutes=1, seconds=-30)"),
+        ("from datetime import timedelta", "timedelta(0, 60 * 5)"),
     ],
 )
-def test_ignores_constants_that_are_zero_configurable_or_ambiguous(module: str, duration: str) -> None:
-    assert _check(_polling(f"await asyncio.sleep({duration})", f"import asyncio\n\n{module}")) == []
+@pytest.mark.parametrize("annotation", ["", ": Final"])
+def test_reports_timedelta_constants_bound_once_to_literals(imports: str, interval: str, annotation: str) -> None:
+    module = f"import asyncio\n{imports}\n\n_POLL{annotation} = {interval}"
+
+    assert len(_check(_polling("await asyncio.sleep(_POLL.total_seconds())", module))) == 1
+
+
+def test_ignores_timedelta_waits_that_are_not_one_fixed_interval(subtests: pytest.Subtests) -> None:
+    for module, duration in [
+        ("_POLL = timedelta()", "_POLL.total_seconds()"),
+        ("_POLL = timedelta(seconds=-1)", "_POLL.total_seconds()"),
+        ("_POLL = timedelta(weeks=10**400)", "_POLL.total_seconds()"),
+        ("_POLL = timedelta(weeks=1e300)", "_POLL.total_seconds()"),
+        ("_POLL = timedelta(seconds=1e999 - 1e999)", "_POLL.total_seconds()"),
+        ("_POLL = timedelta(seconds=settings.poll)", "_POLL.total_seconds()"),
+        ("_POLL = timedelta(**settings.poll)", "_POLL.total_seconds()"),
+        ("_POLL = timedelta(*settings.poll)", "_POLL.total_seconds()"),
+        ("_POLL = timedelta(seconds=2)\n_POLL = timedelta(seconds=3)", "_POLL.total_seconds()"),
+        ("poll = timedelta(seconds=2)", "poll.total_seconds()"),
+        ("_POLL = Interval(seconds=2)", "_POLL.total_seconds()"),
+        ("from app.timing import POLL", "POLL.total_seconds()"),
+        ("_POLL = timedelta(seconds=2)", "self._poll.total_seconds()"),
+        ("_POLL = timedelta(seconds=2)", "min(_POLL.total_seconds(), remaining)"),
+        ("_POLL = timedelta(seconds=2)", "_POLL.total_seconds() * attempt"),
+    ]:
+        imports = f"import asyncio\nfrom datetime import timedelta\n\n{module}"
+        with subtests.test(module=module, duration=duration):
+            assert _check(_polling(f"await asyncio.sleep({duration})", imports)) == []
 
 
 def test_reports_every_loop_form_and_nested_blocks_inside_the_body() -> None:
