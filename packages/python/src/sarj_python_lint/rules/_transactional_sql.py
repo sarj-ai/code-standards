@@ -12,7 +12,7 @@ from sarj_python_lint.rules._sql import SQL_LITERALS, literal_node_ids, sql_stri
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     from sqlglot import exp
     from sqlglot.tokenizer_core import Token, TokenType
@@ -386,7 +386,7 @@ class _Forwarding:
             if (argument := _bound_argument(call, function.args, parameter)) is not None:
                 yield _ForwardedArgument(argument, call, owner)
 
-    def _calls(self, owner: ast.ClassDef) -> dict[str, list[ast.Call]]:
+    def _calls(self, owner: ast.ClassDef) -> Mapping[str, Sequence[ast.Call]]:
         if (calls := self.class_calls.get(owner)) is not None:
             return calls
         calls = self.class_calls[owner] = {}
