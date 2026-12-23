@@ -640,3 +640,29 @@ def test_message_explains_repeated_scenario_setup():
     message = _check(_WIDE_IN_TEST)[0].message.lower()
     assert "scenario differences" in message
     assert "helper with defaults" in message
+
+
+@pytest.mark.parametrize(
+    "decorators",
+    [
+        f"@example({_NINE_KWARGS})\n@example({_NINE_KWARGS})",
+        f'@pytest.mark.parametrize("order", [Order({_NINE_KWARGS}), Order({_NINE_KWARGS})])',
+    ],
+    ids=["hypothesis-example", "pytest-parametrize"],
+)
+def test_decorator_case_table_is_exempt(decorators: str) -> None:
+    source = f"""
+{decorators}
+def test_order(order):
+    assert order
+"""
+    assert _check(source) == []
+
+
+def test_repeats_in_the_body_of_a_decorated_test_still_fire() -> None:
+    source = f"""
+@example(Order({_NINE_KWARGS}))
+def test_order(order):
+    assert order in (Order({_NINE_KWARGS}), Order({_NINE_KWARGS}))
+"""
+    assert [diag.line for diag in _check(source)] == [4, 4]
