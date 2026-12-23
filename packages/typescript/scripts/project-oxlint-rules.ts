@@ -214,11 +214,13 @@ function nativeDescription(
   if (rule === undefined) throw new Error(`${displayId} is not a native Oxlint rule`);
   const summary = summaries[displayId];
   if (summary === undefined) throw new Error(`add a summary for ${displayId} to scripts/oxlint-native-rule-summaries.json`);
+  // Oxlint names the kinds in words, such as "fixable_suggestion": a suggestion, not a fix.
+  const kinds = rule.fix.split("_");
   return {
     summary,
     docsUrl: rule.docsUrl,
-    autofix: rule.fix.includes("fix") ? "available" : "none",
-    hasSuggestions: rule.fix.includes("suggestion"),
+    autofix: kinds.includes("fix") ? "available" : "none",
+    hasSuggestions: kinds.includes("suggestion"),
   };
 }
 
