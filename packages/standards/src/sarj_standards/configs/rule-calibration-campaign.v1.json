@@ -35,6 +35,14 @@
       "outcome": "Introduce at WARNING without autofix; the template needs variable names that a fixer cannot choose. Error promotion after the remaining consumer findings are fixed."
     },
     {
+      "task": "rule-audit/iac/optional-resource-reference",
+      "family": "iac",
+      "ruleId": "optional-resource-reference",
+      "state": "pending",
+      "evidence": "Three consumer repositories (763 Terraform files) hold 21 try(X[0].attribute, null) reads of a resource whose count is 0 or 1, beside 43 that already use one() and a splat. All 21 were read and one() replaces each exactly. Labeled near misses: other fallbacks, several fallbacks, a further index or attribute, a conditional on the count, plain reads, one() itself, other counts, and directories with override files.",
+      "outcome": "Introduce at WARNING without autofix: the count usually sits in another file, which the per-file fixer does not read. Error promotion after the remaining consumer findings are fixed."
+    },
+    {
       "task": "rule-audit/iac/single-promql-condition",
       "family": "iac",
       "ruleId": "single-promql-condition",
