@@ -691,6 +691,61 @@ def test_release_ready_is_one_stable_required_gate(tmp_path: Path) -> None:
     ]
 
 
+def _checkout_merge_after_a_release_stamp(root: Path, path: str, content: str) -> dict[str, str]:
+    environment = {
+        **credential_free_environment(),
+        **dict.fromkeys(("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"), "Test"),
+        **dict.fromkeys(("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"), "test@example.invalid"),
+    }
+
+    def git(*arguments: str) -> None:
+        subprocess.run(("git", *arguments), cwd=root, env=environment, check=True, capture_output=True, timeout=30)
+
+    def commit(name: str, text: str) -> None:
+        (root / name).write_text(text, encoding="utf-8")
+        git("add", name)
+        git("commit", "--quiet", "--message", name)
+
+    git("init", "--quiet", "--initial-branch=main")
+    commit(".sarj-standards.toml", 'bundle = "1.0.0"\n')
+    git("switch", "--quiet", "--create", "feature")
+    commit(path, content)
+    git("switch", "--quiet", "main")
+    commit(".sarj-standards.toml", 'bundle = "1.0.1"\n')
+    git("merge", "--quiet", "--no-ff", "--no-edit", "feature")
+    return environment
+
+
+@pytest.mark.parametrize(
+    ("path", "content", "exit_code"), [("feature.py", "", 0), ("pyproject.toml", 'version = "1.0.1"\n', 1)]
+)
+def test_version_guard_judges_only_what_the_pull_request_itself_changes(
+    tmp_path: Path, path: str, content: str, exit_code: int
+) -> None:
+    environment = _checkout_merge_after_a_release_stamp(tmp_path, path, content)
+    script = tmp_path / ".github/scripts/ci-no-version-edits.sh"
+    script.parent.mkdir(parents=True)
+    shutil.copyfile(REPO_ROOT / ".github/scripts/ci-no-version-edits.sh", script)
+    step = _named_step(
+        _ci_steps("release-ready", "repo-ci.yml"), "Feature pull requests leave versions to the release stamp"
+    )
+    variables = step["env"]
+    assert is_object_mapping(variables)
+    environment |= {str(key): str(value) for key, value in variables.items()}
+
+    result = _run_ci_step(step, root=tmp_path, environment=environment)
+
+    assert result.returncode == exit_code, result.stderr
+
+
+@pytest.mark.parametrize("name", ["Release causality", "New judgment rules start as warnings"])
+def test_release_ready_compares_a_pull_request_with_the_main_it_was_merged_into(name: str) -> None:
+    assert _named_step(_ci_steps("release-ready", "repo-ci.yml"), name)["env"] == {
+        "BEFORE": "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}",
+        "AFTER": "${{ github.sha }}",
+    }
+
+
 def test_warning_first_gate_prints_an_executable_command_for_each_rule() -> None:
     workflow = (REPO_ROOT / ".github/workflows/repo-ci.yml").read_text(encoding="utf-8")
 
