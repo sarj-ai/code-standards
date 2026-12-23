@@ -249,3 +249,8 @@ def test_rollback_or_unmodeled_files_do_not_retire_a_trigger(tmp_path: Path, nam
 def test_quoted_column_text_is_not_the_trigger_table(tmp_path: Path) -> None:
     created = 'CREATE TRIGGER audit BEFORE UPDATE OF "x ON public.calls" ON other EXECUTE FUNCTION audit();'
     assert _check_created_then(tmp_path, _DROP_AUDIT, created=created) == 1
+
+
+def test_escaped_quotes_in_a_column_name_do_not_backtrack() -> None:
+    column = '"' + 'a""' * 200 + 'a"'
+    assert len(_check(f"CREATE TRIGGER a BEFORE UPDATE OF {column}  EXECUTE FUNCTION f();")) == 1

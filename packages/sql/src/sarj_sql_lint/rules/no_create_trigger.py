@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 import re
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -48,7 +49,7 @@ _TRIGGER_ON_TABLE = (
 )
 _CREATE_NAMED_TRIGGER = re.compile(
     rf"(?<!{POSTGRES_IDENTIFIER_CONTINUATION})CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"
-    + _TRIGGER_ON_TABLE.format(events=r'(?:BEFORE|AFTER|INSTEAD\s+OF)\s(?:"(?:""|[^"])*"|[^;"]){0,1000}?\s'),
+    + _TRIGGER_ON_TABLE.format(events=r'(?:BEFORE|AFTER|INSTEAD\s+OF)\s(?:"[^"]*"|[^;"]){0,1000}?\s'),
     re.ASCII | re.IGNORECASE,
 )
 _DROP_NAMED_TRIGGER = re.compile(
@@ -57,7 +58,7 @@ _DROP_NAMED_TRIGGER = re.compile(
     + r"\s*(?:CASCADE\s*|RESTRICT\s*)?(?=;|\Z)",
     re.ASCII | re.IGNORECASE,
 )
-_OTHER_DOWN_SECTION = re.compile(r"^\s*--\s*\+(?:goose|migrate)\s+down\b", re.IGNORECASE | re.MULTILINE)
+_OTHER_DOWN_SECTION = re.compile(r"^[ \t]*--[ \t]*\+(?:goose|migrate)\s+down\b", re.IGNORECASE | re.MULTILINE)
 _NUMBERED_MIGRATION = re.compile(r"\d+(?=\D)", re.ASCII)
 
 
@@ -86,6 +87,7 @@ def _without_retired_triggers(path: Path, source: str, masked: str) -> str:
     return "".join(characters)
 
 
+@lru_cache(maxsize=600)
 def _dropped_triggers(source: str) -> frozenset[_TriggerKey]:
     if (
         "trigger" not in source.lower()
