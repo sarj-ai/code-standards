@@ -24899,7 +24899,7 @@
       "optionsSchemaSource": null
     },
     "python:no-fail-open-settings": {
-      "sourceSha256": "b94255db300def6096ba8ab2e2145b8b1df33b7122fa1405a86964dd4cb0e6f2",
+      "sourceSha256": "d0feee7ba5dfbeb90769bfcf7c126b65105b06050d4288c7575b42bacc143b80",
       "examples": [
         {
           "expectedCount": 0,

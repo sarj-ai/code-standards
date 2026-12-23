@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._declared_contracts import SETTINGS_BASES, DeclaredContracts
+from sarj_python_lint.rules._nonempty_guards import module_constant_value
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 
 _VALIDATION_ERRORS = frozenset({"pydantic", "pydantic_core", "pydantic.error_wrappers"})
+_VALIDATION_ERROR_BASES = frozenset({"ValueError", "Exception", "BaseException"})
 _FIELD_SOURCES = frozenset({"pydantic", "pydantic.fields"})
 _PATH = "app/settings.py"
 _SETTINGS = "from pydantic import Field, ValidationError\nfrom pydantic_settings import BaseSettings\n\n\nclass CrmSettings(BaseSettings):\n    client_secret: str = Field(alias='CRM_CLIENT_SECRET')\n"
@@ -48,8 +50,8 @@ class NoFailOpenSettings(ProjectRule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reports a try statement that constructs a source-resolved BaseSettings subclass and whose ValidationError handler returns None or assigns None.",
-            "Reports a BaseSettings field whose default, or Field default or default_factory lambda, is a list, tuple or set literal containing '*'.",
+            "Reports a try statement that constructs a source-resolved BaseSettings subclass and whose first handler for ValidationError returns None or assigns None. ValueError, Exception, BaseException and bare handlers catch ValidationError too. A handler that ends in raise is not reported.",
+            "Reports a BaseSettings field whose default, or Field default or default_factory lambda, is a list, tuple or set literal containing '*', written in place or in a module constant of the same file.",
             "Production host or URL defaults and permissive boolean defaults are not reported: proving which value is permissive needs deployment and reader analysis.",
             "Tests and generated files are excluded.",
         ),
@@ -130,10 +132,10 @@ class NoFailOpenSettings(ProjectRule):
 
 
 def _swallowed_load(statement: ast.Try, contracts: DeclaredContracts) -> bool:
-    return any(_settings_call(node, contracts) for body in statement.body for node in ast.walk(body)) and any(
-        _catches_validation_error(handler, contracts.context) and _yields_none(handler)
-        for handler in statement.handlers
-    )
+    if not any(_settings_call(node, contracts) for body in statement.body for node in ast.walk(body)):
+        return False
+    handler = next((item for item in statement.handlers if _catches_validation_error(item, contracts.context)), None)
+    return handler is not None and _yields_none(handler)
 
 
 def _settings_call(node: ast.AST, contracts: DeclaredContracts) -> bool:
@@ -150,21 +152,33 @@ def _catches_validation_error(handler: ast.ExceptHandler, context: PythonFileCon
         case ast.Tuple(elts=caught):
             pass
         case None:
-            return False
+            return True
         case single:
             caught = [single]
     return any(
-        context.module_imports.resolves(node, sources=_VALIDATION_ERRORS, symbol="ValidationError") for node in caught
+        context.module_imports.resolves(node, sources=_VALIDATION_ERRORS, symbol="ValidationError")
+        or (
+            isinstance(node, ast.Name)
+            and node.id in _VALIDATION_ERROR_BASES
+            and context.module_imports.builtin_is_unshadowed(node.id)
+        )
+        for node in caught
     )
 
 
 def _yields_none(handler: ast.ExceptHandler) -> bool:
+    if isinstance(handler.body[-1], ast.Raise):
+        return False
     return any(_returns_or_assigns_none(node) for node in handler.body)
 
 
 def _returns_or_assigns_none(node: ast.stmt) -> bool:
     match node:
-        case ast.Return(value=None | ast.Constant(value=None)) | ast.Assign(value=ast.Constant(value=None)):
+        case (
+            ast.Return(value=None | ast.Constant(value=None))
+            | ast.Assign(value=ast.Constant(value=None))
+            | ast.AnnAssign(value=ast.Constant(value=None))
+        ):
             return True
         case _:
             return False
@@ -181,7 +195,7 @@ def _wildcard_defaults(tree: ast.Module, contracts: DeclaredContracts) -> Iterat
             yield from (
                 field
                 for field in contracts.model_fields(model).values()
-                if field.value is not None and _wildcard(_default(field.value, contracts))
+                if field.value is not None and _wildcard(_default(field.value, contracts), contracts.context)
             )
 
 
@@ -205,7 +219,15 @@ def _default(value: ast.expr, contracts: DeclaredContracts) -> ast.expr | None:
     return args[0] if args else None
 
 
-def _wildcard(value: ast.expr | None) -> bool:
+def _wildcard(value: ast.expr | None, context: PythonFileContext) -> bool:
+    match value:
+        case ast.Name(id=name):
+            return _wildcard_items(module_constant_value(name, value, context))
+        case _:
+            return _wildcard_items(value)
+
+
+def _wildcard_items(value: ast.expr | None) -> bool:
     match value:
         case ast.List(elts=items) | ast.Tuple(elts=items) | ast.Set(elts=items):
             return any(isinstance(item, ast.Constant) and item.value == "*" for item in items)
