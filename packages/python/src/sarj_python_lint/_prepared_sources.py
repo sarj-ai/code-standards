@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Final, final
 
 from sarj_rule_contracts import SourceSnapshot
 
@@ -57,17 +57,27 @@ class PreparedSourceSnapshot:
         return sum(len(snapshot.raw) for snapshot in snapshots.values())
 
 
+_NO_SOURCES: Final = PreparedSourceSnapshot((), (), frozenset(), (), frozenset())
+
+
 @final
 class PreparedSourceInputs:
-    def __init__(self, catalog: SourceCatalog | None = None, *, sealed: bool = False) -> None:
+    def __init__(
+        self,
+        catalog: SourceCatalog | None = None,
+        *,
+        snapshot: PreparedSourceSnapshot = _NO_SOURCES,
+        sealed: bool = False,
+        resolves_unrecorded: bool = False,
+    ) -> None:
         self._catalog = catalog
         self.sealed = sealed
-        self.resolves_unrecorded = False
-        self._entries: dict[Path, CapturedSource] = {}
-        self._selected: dict[Path, CapturedSource] = {}
-        self._conflicts: set[Path] = set()
-        self._resolutions: dict[ResolutionKey, Path | None] = {}
-        self._failed_modules: set[Path] = set()
+        self.resolves_unrecorded = resolves_unrecorded
+        self._entries: dict[Path, CapturedSource] = dict(snapshot.entries)
+        self._selected: dict[Path, CapturedSource] = dict(snapshot.selected)
+        self._conflicts: set[Path] = set(snapshot.conflicts)
+        self._resolutions: dict[ResolutionKey, Path | None] = dict(snapshot.resolutions)
+        self._failed_modules: set[Path] = set(snapshot.failed_modules)
 
     def remember_selected(self, path: Path, snapshot: SourceSnapshot) -> None:
         captured = CapturedSource.from_snapshot(snapshot)
@@ -168,11 +178,4 @@ class PreparedSourceInputs:
     def from_source_snapshot(
         cls, snapshot: PreparedSourceSnapshot, *, resolves_unrecorded: bool = False
     ) -> PreparedSourceInputs:
-        inputs = cls(sealed=True)
-        inputs.resolves_unrecorded = resolves_unrecorded
-        inputs._entries = dict(snapshot.entries)
-        inputs._selected = dict(snapshot.selected)
-        inputs._conflicts = set(snapshot.conflicts)
-        inputs._resolutions = dict(snapshot.resolutions)
-        inputs._failed_modules = set(snapshot.failed_modules)
-        return inputs
+        return cls(snapshot=snapshot, sealed=True, resolves_unrecorded=resolves_unrecorded)

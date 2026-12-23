@@ -1,4 +1,5 @@
 import ast
+from collections import Counter
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
@@ -168,7 +169,8 @@ class NoPlaceholderFieldDefault(Rule):
             (
                 "Factory fills: a `v = cls(...)` in a method of the class, or `v = C(...)` for a class declared in the "
                 "same file, directly followed by a run of `v.field = value` statements for a field annotated in "
-                "the class body with no value or with `None`, `''`, `0`, `-1`, an empty literal collection or an empty "
+                "the class body with no value, or set in the class body or once at the top level of `__init__`, to `None`, "
+                "`''`, `0`, `-1`, an empty literal collection or an empty "
                 "`dict()`/`list()`/`set()`/`tuple()`/`frozenset()`. A fill that assigns `None`, the same literal as "
                 "the default, or a factory parameter that has a default or admits `None`, passed through "
                 "unchanged, is not reported."
@@ -266,7 +268,7 @@ def _functions(tree: ast.Module) -> Iterator[_Function]:
 
 
 def _filled_placeholders(built: _Built, following: Sequence[ast.stmt], optional: frozenset[str]) -> str:
-    declared = dict(_placeholder_fields(built.cls))
+    declared = dict([*_placeholder_fields(built.cls), *_init_placeholders(built.cls)])
     filled = [
         fill.name
         for fill in _attribute_fills(following, built.variable)
@@ -467,6 +469,21 @@ def _placeholder_fields(cls: ast.ClassDef) -> Iterator[_Default]:
                 yield _Default(name, value)
             case _:
                 continue
+
+
+def _init_placeholders(cls: ast.ClassDef) -> Iterator[_Default]:
+    for init in (method for method in _methods(cls) if method.name == "__init__"):
+        writes = list(_self_writes(init.body))
+        repeated = {name for name, count in Counter(write.name for write in writes).items() if count > 1}
+        for write in writes:
+            value = _assigned_value(write.statement)
+            if (
+                write.name not in repeated
+                and write.statement in init.body
+                and value is not None
+                and _is_placeholder(value)
+            ):
+                yield _Default(write.name, value)
 
 
 def _is_class_var(annotation: ast.expr) -> bool:
