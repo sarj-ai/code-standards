@@ -6,6 +6,7 @@ from pathlib import Path
 import tomllib
 from typing import TypeGuard, final
 
+from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
@@ -27,6 +28,7 @@ class PythonTargetFacts:
         self._installed: dict[Path, dict[Path, str | None]] = {}
         self._witnesses: dict[tuple[str, tuple[int, int]], bool] = {}
         self._minimums: dict[tuple[str, tuple[int, int]], bool] = {}
+        self._requirements: dict[Path, tuple[Requirement, ...]] = {}
 
     def has_declared_support_before(self, path: Path, minimum: tuple[int, int]) -> bool:
         declaration = self._declared_target(path)
@@ -45,6 +47,24 @@ class PythonTargetFacts:
         if key not in self._minimums:
             self._minimums[key] = _proves_minimum(declaration, minimum)
         return self._minimums[key]
+
+    def requires_minimum(self, path: Path, package: str, minimum: tuple[int, int]) -> bool:
+        project = next(
+            (
+                parent
+                for parent in list(path.absolute().parents)[:_MAX_ANCESTORS]
+                if (parent / "pyproject.toml").is_file()
+            ),
+            None,
+        )
+        if project is None:
+            return False
+        if project not in self._requirements:
+            self._requirements[project] = _project_requirements(project / "pyproject.toml")
+        return any(
+            requirement.name == package and _proves_minimum(str(requirement.specifier), minimum)
+            for requirement in self._requirements[project]
+        )
 
     def _declared_target(self, path: Path) -> str | None:
         try:
@@ -100,6 +120,30 @@ def _project_declaration(path: Path) -> str | None:
         return None
     declaration = project.get("requires-python")
     return declaration if isinstance(declaration, str) else None
+
+
+def _project_requirements(path: Path) -> tuple[Requirement, ...]:
+    try:
+        document = tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError, UnicodeError, tomllib.TOMLDecodeError:
+        return ()
+    project = document.get("project")
+    project = project if _is_toml_table(project) else {}
+    groups = [project.get("dependencies")]
+    for table in (project.get("optional-dependencies"), document.get("dependency-groups")):
+        if _is_toml_table(table):
+            groups.extend(table.values())
+    entries = [entry for group in groups if _is_toml_array(group) for entry in group]
+    return tuple(
+        requirement for entry in entries if isinstance(entry, str) and (requirement := _requirement(entry)) is not None
+    )
+
+
+def _requirement(entry: str) -> Requirement | None:
+    try:
+        return Requirement(entry)
+    except InvalidRequirement:
+        return None
 
 
 def _is_toml_table(value: object) -> TypeGuard[dict[object, object]]:
