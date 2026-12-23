@@ -207,17 +207,17 @@ def _collect_indexes(source: str) -> dict[_TableKey, set[tuple[str, ...]]]:
 
 def _table_renames(source: str) -> tuple[_TableRename, ...]:
     events: list[_TableRename] = []
-    for offset, tokens in _up_statements(source, _RENAME_RE, mask_dollar_literals=False):
+    for offset, tokens in up_statements(source, _RENAME_RE, mask_dollar_literals=False):
         altered = alter_table(tokens) or alter_table(embedded_alter_tokens(tokens))
         if altered is not None and altered[3] is not None:
             events.append(_TableRename(offset, altered[0], altered[3]))
-    for offset, tokens in _up_statements(source, _DROP_RE, mask_dollar_literals=True):
+    for offset, tokens in up_statements(source, _DROP_RE, mask_dollar_literals=True):
         if (dropped := drop_table(tokens)) is not None:
             events.append(_TableRename(offset, dropped, None))
     return tuple(sorted(events, key=attrgetter("offset")))
 
 
-def _up_statements(
+def up_statements(
     source: str, keyword: re.Pattern[str], *, mask_dollar_literals: bool
 ) -> Iterator[tuple[int, list[Token]]]:
     if keyword.search(source) is None:
