@@ -156,3 +156,76 @@ def test_keeps_guards_that_read_an_input_field(tmp_path: Path) -> None:
     )
 
     assert _messages(tmp_path, guard, "var.cache") == []
+
+
+_MAP = 'variable "routes" {\n  type = map(object({\n    drain = optional(number)\n  }))\n  default = {}\n}\n'
+
+
+@pytest.mark.parametrize(
+    ("value", "advice"),
+    [
+        ("try(var.routes[each.key].drain, null)", "one(lookup(var.routes, each.key, null)[*].drain)"),
+        ('try(var.routes["api"].drain, 300)', 'lookup(var.routes, "api", { drain = 300, ... }).drain'),
+        (
+            'try(var.routes["${var.a}/${var.b}"].drain, 300)',
+            'lookup(var.routes, "${var.a}/${var.b}", { drain = 300, ... }).drain',
+        ),
+        (
+            "{ for key in var.names : key => try(var.routes[key].drain, 300) }",
+            "lookup(var.routes, key, { drain = 300, ... }).drain",
+        ),
+    ],
+    ids=["null", "number", "template-key", "loop"],
+)
+def test_reports_a_field_of_a_map_entry(tmp_path: Path, value: str, advice: str) -> None:
+    messages = _messages(tmp_path, _MAP, value)
+
+    assert [message.split("read it with ")[1] for message in messages] == [advice]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "try(var.routes[each.key], null)",
+        "try(var.routes[each.key].drain.seconds, 300)",
+        "try(var.routes[lower(each.key)].drain, 300)",
+        "try(var.routes[*].drain, null)",
+        "try(var.routes[each.key].drain, [])",
+        "try(var.routes[each.key].drain, var.a + 1)",
+        "try(var.routes[each.key].drain, var.fallback.drain)",
+        'try(var.routes[each.key].drain, "${var.fallback.drain}")',
+        "try(var.routes[null].drain, null)",
+        "try(var.routes[each.key].drain, <<EOT\ntext\nEOT\n)",
+        "try(var.routes[each.key].drain, var.drain, 300)",
+        "try(var.routes.api, null)",
+        "try(local.routes[each.key].drain, 300)",
+        "lookup(var.routes, each.key, { drain = 300 }).drain",
+    ],
+    ids=[
+        "entry",
+        "nested-field",
+        "computed-key",
+        "splat",
+        "list",
+        "sum",
+        "reference",
+        "template",
+        "null-key",
+        "heredoc",
+        "two-fallbacks",
+        "attribute",
+        "local",
+        "lookup",
+    ],
+)
+def test_keeps_map_reads_that_lookup_does_not_replace(tmp_path: Path, value: str) -> None:
+    assert _messages(tmp_path, _MAP, value) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("default = {}", "default = null"), ("default = {}", "sensitive = true"), ("map(object", "list(object")],
+    ids=["null-map", "sensitive", "list"],
+)
+def test_keeps_map_inputs_that_lookup_cannot_read(tmp_path: Path, old: str, new: str) -> None:
+    assert _messages(tmp_path, _MAP.replace(old, new), 'try(var.routes["api"].drain, null)') == []
