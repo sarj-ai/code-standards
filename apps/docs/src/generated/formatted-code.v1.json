@@ -2889,8 +2889,23 @@
       "optionsSchemaSource": null
     },
     "iac:optional-resource-reference": {
-      "sourceSha256": "65f1403b391903eb5f2993c63adb315c5b28edd1c3e1e97919bb85f04d58a703",
+      "sourceSha256": "070fad814bb85eba22aab143ff3ee7f4aa871e3036700df4b57a32368821fdcf",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"cache\" {\n  type    = object({ bucket = string })\n  default = null\n}\n\nlocals {\n  bucket = try(var.cache.bukcet, null)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "guarded-input-field",
+          "outcome": "reject",
+          "scenarioId": "input",
+          "title": "try() hides a misspelled field"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -2905,6 +2920,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "try() hides more than the missing module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"cache\" {\n  type    = object({ bucket = string })\n  default = null\n}\n\nlocals {\n  bucket = one(var.cache[*].bucket)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "splat-input-field",
+          "outcome": "accept",
+          "scenarioId": "input",
+          "title": "terraform validate checks the field after a splat"
         },
         {
           "expectedCount": 0,
