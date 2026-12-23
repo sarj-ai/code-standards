@@ -29228,7 +29228,7 @@
       "optionsSchemaSource": null
     },
     "python:no-redundant-module-alias-exports": {
-      "sourceSha256": "5797fc0b813790cd5e82177f1db1ccc57aa25efdaa0d8bdad4380986490ed4a2",
+      "sourceSha256": "eacb301b17f5265fd21490957dbed1f196752c422812640602dc309841a698cc",
       "examples": [
         {
           "expectedCount": 1,
@@ -29244,6 +29244,21 @@
           "outcome": "reject",
           "scenarioId": "module-replacement",
           "title": "Do not replace a compatibility module at runtime"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "flows/transfers.py",
+              "source": "from bank.sentinels import WRONG_OTP\n\n\nPROMPT = f\"Say {WRONG_OTP}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "flows/transfers.py",
+          "id": "direct-import-from-defining-module",
+          "outcome": "accept",
+          "scenarioId": "private-import-alias",
+          "title": "Import the name from its defining module where it is used"
         },
         {
           "expectedCount": 0,
@@ -29319,6 +29334,21 @@
           "outcome": "accept",
           "scenarioId": "public-private-alias",
           "title": "Give the implementation its intended public name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "flows/world.py",
+              "source": "from bank.sentinels import WRONG_OTP as _WRONG_OTP\n\n\nWRONG_OTP = _WRONG_OTP\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "flows/world.py",
+          "id": "public-reexport-through-private-import-alias",
+          "outcome": "reject",
+          "scenarioId": "private-import-alias",
+          "title": "Do not re-export an imported name through a private alias"
         }
       ],
       "optionsSchemaSource": null
