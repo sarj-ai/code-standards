@@ -14,7 +14,8 @@ import {
 } from "../utils/tailwind.js";
 
 const NAME = "no-space-between-utilities";
-const SPACE_UTILITY_RE = /^(-?)space-([xy])-(.+)$/u;
+// `gap` takes no negative value, so `-space-*` overlap and the `reverse` modifier have no replacement.
+const SPACE_UTILITY_RE = /^space-([xy])-(?!reverse$)(.+)$/u;
 const FLEX_OR_GRID_RE = /^(?:inline-)?(?:flex|grid)$/u;
 
 function replacementForSpace(tokens: readonly string[], token: string): string | null {
@@ -22,12 +23,9 @@ function replacementForSpace(tokens: readonly string[], token: string): string |
   const base = tailwindBase(token);
   const match = SPACE_UTILITY_RE.exec(base);
   if (match === null) return null;
-  const negative = match[1];
-  const axis = match[2];
-  const scale = match[3];
-  if (negative === "-" || axis === undefined || scale === undefined || scale === "reverse") {
-    return null;
-  }
+  const axis = match[1];
+  const scale = match[2];
+  if (axis === undefined || scale === undefined) return null;
   const hasLayout = tokens.some((entry) => FLEX_OR_GRID_RE.test(tailwindBase(entry)));
   if (hasLayout) return `${variant}gap-${axis}-${scale}`;
   return axis === "y"
@@ -53,7 +51,7 @@ export default defineRule({
     schema: [],
     messages: {
       spaceBetween:
-        "Avoid legacy '{{utility}}'; use flex or grid `gap-*` instead so wrapped layouts, hidden children, and RTL stay predictable.",
+        "Avoid legacy '{{utility}}'; use flex or grid `gap-*` instead so wrapped layouts, inline children, and hidden children stay predictable. A flex column stretches its children, so add `self-start` to buttons that should keep their width.",
       replaceWithGap: "Replace '{{utility}}' with '{{replacement}}' after verifying container layout.",
     },
   },
