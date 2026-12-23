@@ -8,7 +8,7 @@ import pytest
 
 from sarj_standards import api
 from sarj_standards.libs.adoption.manifest import MANIFEST_NAME, Manifest
-from sarj_standards.libs.diagnostics import baseline
+from sarj_standards.libs.diagnostics import Diagnostic, Location, Severity, baseline
 
 
 _RULES = ("python:no-excessive-cognitive-complexity",)
@@ -137,6 +137,33 @@ def test_retired_rule_migration_keeps_relocated_owner_budget(tmp_path: Path) -> 
     changed = api.Standards(tmp_path).analyze([str(subject.target)], rules=_RULES)
     assert len(changed.diagnostics) == 1
     assert path.read_text(encoding="utf-8") == migrated.contents
+
+
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [("no-excessive-cognitive-complexity", "b" * 40), ("other-rule", "a" * 40)],
+    ids=["complexity-row", "no-complexity-row"],
+)
+def test_scoped_update_moves_the_base_only_for_complexity_rows(tmp_path: Path, rule: str, expected: str) -> None:
+    kept = Diagnostic(
+        "SARJ000", "kept", Severity.ERROR, "sarj-python-lint", Location("app.py"), rule_id=rule, fingerprint="c" * 64
+    )
+    path = tmp_path / "diagnostic-baseline.json"
+    path.write_text(
+        baseline.render((kept,), bundle_version="9.0.0", consumer_base_sha="a" * 40, catalog_digest="d" * 64),
+        encoding="utf-8",
+    )
+
+    merged = baseline.merge_scoped(
+        path,
+        (),
+        selectors=("ruff:F401",),
+        bundle_version="9.0.0",
+        consumer_base_sha="b" * 40,
+        catalog_digest="d" * 64,
+    )
+
+    assert f'"consumerBaseSha": "{expected}"' in merged
 
 
 def test_replaced_git_blobs_cannot_substitute_the_provenance_owner(tmp_path: Path) -> None:

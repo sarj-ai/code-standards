@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 
 SCHEMA_VERSION = 2
+COMPLEXITY_RULE = "no-excessive-cognitive-complexity"
 LEGACY_SCHEMA_VERSION = 1
 _MAX_BYTES = 64 * 1024 * 1024
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
@@ -609,6 +610,8 @@ def merge_scoped(
     ]
     replacement = [entry for entry in _diagnostic_entries(diagnostics) if _entry_replaced(entry, selected, scope)]
     combined = sorted((*preserved, *replacement), key=itemgetter("source", "ruleId", "path", "fingerprint"))
+    if document.provenance is not None and not _any_row_is_matched_at_its_base(combined):
+        consumer_base_sha = document.provenance.consumer_base_sha
     payload: dict[str, object] = {
         "schemaVersion": SCHEMA_VERSION,
         "provenance": {
@@ -621,6 +624,10 @@ def merge_scoped(
     _validate_provenance(payload["provenance"])
     _baseline_fingerprints(combined)
     return json.dumps(payload, indent=_existing_json_indent(document.text)) + "\n"
+
+
+def _any_row_is_matched_at_its_base(entries: Iterable[Mapping[str, object]]) -> bool:
+    return any(entry["ruleId"] == COMPLEXITY_RULE for entry in entries)
 
 
 def remove_rules(
