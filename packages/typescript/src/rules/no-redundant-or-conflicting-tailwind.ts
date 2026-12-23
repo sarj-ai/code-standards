@@ -239,6 +239,8 @@ const EXACT_CONFLICT_GROUPS: Readonly<Record<string, string>> = {
 
 const FONT_SIZE_RE = /^text-(?:xs|sm|base|lg|xl|[2-9]xl)(?:\/.+)?$/u;
 const FONT_SIZE_AND_LEADING_GROUPS: readonly string[] = ["font-size", "line-height"];
+const LINE_CLAMP_RE = /^line-clamp-(?!none$)/u;
+const LINE_CLAMP_GROUPS: readonly string[] = ["line-clamp", "display"];
 const ROUNDED_ALL_RE = /^rounded(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|full|\[.+\]))?$/u;
 const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^-?p-/u, "padding"],
@@ -301,6 +303,7 @@ function conflictGroupsFor(token: string): readonly string[] {
   if (FONT_SIZE_RE.test(base)) {
     return base.includes("/") ? FONT_SIZE_AND_LEADING_GROUPS : ["font-size"];
   }
+  if (LINE_CLAMP_RE.test(base)) return LINE_CLAMP_GROUPS;
   if (ROUNDED_ALL_RE.test(base)) return ["border-radius"];
   for (const [pattern, group] of PREFIX_CONFLICT_PATTERNS) {
     if (pattern.test(base)) return [group];
