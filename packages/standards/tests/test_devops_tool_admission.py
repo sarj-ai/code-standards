@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from contextlib import closing
 import hashlib
 from http.client import HTTPSConnection
@@ -88,12 +89,12 @@ def test_upstream_compose_rules_fail_versionless_admission(tmp_path: Path) -> No
     }
     results = report["results"]
     assert isinstance(results, list)
-    hits: dict[str, set[str]] = {}
+    hits: dict[str, set[str]] = defaultdict(set)
     for result in results:
         assert isinstance(result, dict)
         path, rule = result["path"], result["check_id"]
         assert isinstance(path, str)
         assert isinstance(rule, str)
-        hits.setdefault(Path(path).name, set()).add(rule)
+        hits[Path(path).name].add(rule)
     assert hits.get("legacy-compose.yaml") == set(rules)
     assert hits.get("modern-compose.yaml", set()) == set()

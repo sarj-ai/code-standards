@@ -1,5 +1,5 @@
 import ast
-from collections import deque
+from collections import defaultdict, deque
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -277,12 +277,12 @@ def _parameter_findings(
     accepted = list(_accepted_types(contracts, annotation, unit))
     if _accepts_naive(contracts, accepted):
         return {parameter: f"Route parameter `{parameter.arg}` {_REASON}"}
-    paths: dict[ast.arg | ast.AnnAssign, list[str]] = {}
+    paths: dict[ast.arg | ast.AnnAssign, list[str]] = defaultdict(list)
     for model in _models(contracts, accepted):
         for path, anchor in _naive_fields(
             contracts, model, tree, path=model.declaration.name, anchor=None, seen=frozenset({model.declaration})
         ):
-            paths.setdefault(anchor or parameter, []).append(path)
+            paths[anchor or parameter].append(path)
     return {
         node: f"Request field {', '.join(f'`{path}`' for path in dict.fromkeys(names))} {_REASON}"
         for node, names in paths.items()

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 import re
@@ -221,7 +221,7 @@ def _is_ordinal_field(field: ast.stmt) -> bool:
 
 def _annotation_aliases(tree: ast.Module) -> dict[str, ast.expr]:
     binding_counts = _module_binding_counts(tree)
-    candidates: dict[str, list[ast.expr]] = {}
+    candidates: dict[str, list[ast.expr]] = defaultdict(list)
     for statement in tree.body:
         match statement:
             case (
@@ -229,7 +229,7 @@ def _annotation_aliases(tree: ast.Module) -> dict[str, ast.expr]:
                 | ast.TypeAlias(name=ast.Name(id=name), value=value)
                 | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
             ):
-                candidates.setdefault(name, []).append(value)
+                candidates[name].append(value)
             case _:
                 pass
     return {name: values[0] for name, values in candidates.items() if len(values) == 1 and binding_counts[name] == 1}

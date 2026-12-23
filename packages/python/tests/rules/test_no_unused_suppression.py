@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from typing import TYPE_CHECKING
 
 import pytest
@@ -138,9 +139,9 @@ def test_fixes_unused_suppressions_across_comment_shapes(
     findings = analyze([_RULE], [module])
     assert len(findings) == expected_count
     assert all(finding.code == "SARJ709" for finding in findings)
-    by_line: dict[int, int] = {}
+    by_line: dict[int, int] = defaultdict(int)
     for finding in findings:
-        by_line[finding.line] = by_line.get(finding.line, 0) + len(finding.fixes)
+        by_line[finding.line] += len(finding.fixes)
     assert all(fix_count == 1 for fix_count in by_line.values())
     fixed = fix_source(module, source, rule_ids=[_RULE])
     assert fixed == expected_fixed

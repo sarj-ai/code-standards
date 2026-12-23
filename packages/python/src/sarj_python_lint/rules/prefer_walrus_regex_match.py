@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 import re
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
@@ -398,14 +399,14 @@ def _compiled_bindings(
     *,
     binding_counts: Mapping[str, int],
 ) -> frozenset[str]:
-    assignments: dict[str, list[ast.expr]] = {}
+    assignments: dict[str, list[ast.expr]] = defaultdict(list)
     for statement in body:
         match statement:
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=value)
                 | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
             ) if _is_compile_call(value, regex_modules, compile_functions):
-                assignments.setdefault(name, []).append(value)
+                assignments[name].append(value)
             case _:
                 continue
     if not assignments:

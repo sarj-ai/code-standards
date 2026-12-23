@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from heapq import nsmallest
 import json
 import os
@@ -244,7 +245,7 @@ def _summary(report: AnalysisReport) -> str:
 def _rule_execution_lines(report: AnalysisReport) -> list[str]:
     lines: list[str] = []
     for tool in report.tools:
-        untracked: dict[str, set[str]] = {}
+        untracked: dict[str, set[str]] = defaultdict(set)
         for row in tool.rule_executions:
             if row.execution is RuleExecutionState.SKIPPED:
                 lines.append(
@@ -253,7 +254,7 @@ def _rule_execution_lines(report: AnalysisReport) -> list[str]:
                 )
             elif row.execution is RuleExecutionState.UNTRACKED:
                 reason = row.reason or "execution-reporting-unavailable"
-                untracked.setdefault(reason, set()).add(row.rule_id)
+                untracked[reason].add(row.rule_id)
         lines.extend(
             f"code-standards execution: {tool.name}: {len(rules)} rule(s) untracked: {reason}"
             for reason, rules in sorted(untracked.items())
@@ -316,9 +317,9 @@ def _sarif_result(diagnostic: Diagnostic) -> dict[str, JsonValue]:
 
 
 def _sarif_fix(fix: Fix) -> dict[str, JsonValue]:
-    grouped: dict[str, list[TextEdit]] = {}
+    grouped: dict[str, list[TextEdit]] = defaultdict(list)
     for edit in fix.edits:
-        grouped.setdefault(edit.location.path, []).append(edit)
+        grouped[edit.location.path].append(edit)
     return {
         "description": {"text": fix.title},
         "artifactChanges": [

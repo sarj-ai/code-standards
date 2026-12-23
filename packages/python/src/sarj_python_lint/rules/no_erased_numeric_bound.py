@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
@@ -715,16 +716,16 @@ def _projections(tree: ast.Module) -> dict[str, str]:
 
 
 def _count_aliases(tree: ast.Module) -> frozenset[str]:
-    named: dict[str, int] = {}
-    counted: dict[str, int] = {}
+    named: dict[str, int] = defaultdict(int)
+    counted: dict[str, int] = defaultdict(int)
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Constant) and isinstance(node.value, str) and _SQL_QUERY.search(node.value)):
             continue
         for match in _SQL_ALIAS.finditer(node.value):
-            named[match.group("alias")] = named.get(match.group("alias"), 0) + 1
+            named[match.group("alias")] += 1
         for match in _SQL_COUNT.finditer(node.value):
             if (alias := _counted_alias(node.value, match)) is not None:
-                counted[alias] = counted.get(alias, 0) + 1
+                counted[alias] += 1
     return frozenset(alias for alias, count in counted.items() if named.get(alias) == count)
 
 

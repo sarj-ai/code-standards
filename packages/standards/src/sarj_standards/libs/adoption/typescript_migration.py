@@ -354,12 +354,12 @@ def _plan_presets(typescript_root: Path, kept: Sequence[Path], changes: _Changes
     presets = [preset for preset in candidates if preset.is_file()]
     if not presets:
         return
-    importers: dict[Path, list[str]] = {}
+    importers: dict[Path, list[str]] = defaultdict(list)
     for path in kept:
         if path in candidate_set:
             continue
         for target in _local_imports(path):
-            importers.setdefault(target, []).append(_relative(path, typescript_root))
+            importers[target].append(_relative(path, typescript_root))
     for preset in presets:
         imported = preset.with_name("eslint.strict.mjs") if preset.name == "eslint.strict.d.mts" else preset
         if users := importers.get(imported):

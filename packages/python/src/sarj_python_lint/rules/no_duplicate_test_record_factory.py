@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 from weakref import WeakKeyDictionary
 
@@ -143,7 +144,7 @@ def _project_factories(
 ) -> Mapping[SymbolRef, tuple[str, ...]]:
     if (cached := _PROJECT_FACTORIES.get(project)) is not None:
         return cached
-    grouped: dict[SymbolRef, set[str]] = {}
+    grouped: dict[SymbolRef, set[str]] = defaultdict(set)
     for unit in project.source_units:
         if record_names and (
             not _test_module(unit.path)
@@ -152,7 +153,7 @@ def _project_factories(
         ):
             continue
         for factory in _private_factories(project, unit):
-            grouped.setdefault(factory.record, set()).add(unit.module or "")
+            grouped[factory.record].add(unit.module or "")
     built = {record: tuple(sorted(modules)) for record, modules in grouped.items()}
     if not record_names:
         _PROJECT_FACTORIES[project] = built

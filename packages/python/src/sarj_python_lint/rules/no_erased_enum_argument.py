@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
@@ -792,7 +793,7 @@ def _receiver(slot: _Slot) -> _Receiver:
 
 
 def _units_calling(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit, ...]]:
-    found: dict[str, list[SourceUnit]] = {}
+    found: dict[str, list[SourceUnit]] = defaultdict(list)
     for unit in units:
         if is_test_path(unit.path) or not ProjectIndexSet.unit_may_contain_all(unit, ("(",)) or unit.tree is None:
             continue
@@ -803,7 +804,7 @@ def _units_calling(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit
             if isinstance(node, ast.Call) and (callee := terminal_name(node.func)) is not None
         }
         for name in names:
-            found.setdefault(name, []).append(unit)
+            found[name].append(unit)
     return {name: tuple(callers) for name, callers in found.items()}
 
 

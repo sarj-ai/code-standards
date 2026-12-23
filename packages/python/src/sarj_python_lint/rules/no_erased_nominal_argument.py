@@ -349,7 +349,7 @@ def _received(context: PythonFileContext, module: _Module) -> dict[int, list[_Re
 
 
 def _units_assigning(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit, ...]]:
-    found: dict[str, list[SourceUnit]] = {}
+    found: dict[str, list[SourceUnit]] = defaultdict(list)
     for unit in units:
         if is_test_path(unit.path) or not ProjectIndexSet.unit_may_contain_all(unit, (".", "=")) or unit.tree is None:
             continue
@@ -359,7 +359,7 @@ def _units_assigning(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUn
             if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
         }
         for name in names:
-            found.setdefault(name, []).append(unit)
+            found[name].append(unit)
     return {name: tuple(writers) for name, writers in found.items()}
 
 

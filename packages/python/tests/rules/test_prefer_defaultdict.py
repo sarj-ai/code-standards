@@ -83,7 +83,7 @@ def group(rows: list[tuple[str, list[int]]]) -> dict[str, list[int]]:
             "bucket = groups.setdefault(key, [])  # sarj-noqa: SARJ579 -- deliberate local mapping policy",
         ),
         ("dict[str, list[int]] = {}", "CustomMapping = CustomMapping()"),
-        ("return dict(groups)", "return groups.get('missing', {})"),
+        ("return dict(groups)", "return groups['missing']"),
         ("return dict(groups)", "return groups"),
         ("setdefault(key, [])", "setdefault(key, [0])"),
     ],
@@ -120,6 +120,99 @@ def test_mapping_ownership_and_behavior_boundaries(rule: Rule, source: str) -> N
 def test_multiple_updates_are_one_accumulator_warning(rule: Rule) -> None:
     source = "def group(rows):\n    groups = {}\n    for key, value in rows:\n        groups.setdefault(key, []).append(value)\n        groups.setdefault(key, []).append(value + 1)\n    return dict(groups)\n"
     assert len(rule.check(Path("tests/test_group.py"), source)) == 1
+
+
+_HARMLESS_READS = [
+    "return groups.get('missing')",
+    "return groups.get('missing', ())",
+    "return 'missing' in groups",
+    "return 'missing' not in groups",
+    "return [key for key in groups]",
+    "return {key: value for key, value in groups.items()}",
+    "return [row for row in rows if row[0] in groups]",
+    "return tuple(groups.get(row[0]) for row in rows)",
+    "for key in groups:\n        print(key)",
+    "if groups:\n        print('some')",
+    "if not groups:\n        print('none')",
+    "return 'some' if groups else 'none'",
+    *(f"return {name}(groups)" for name in ("bool", "frozenset", "len", "list", "set", "sorted", "tuple")),
+]
+
+
+@pytest.mark.parametrize("read", _HARMLESS_READS)
+@pytest.mark.parametrize(
+    ("update", "fixed_update", "factory"),
+    [
+        ("groups.setdefault(key, []).append(value)", "groups[key].append(value)", "list"),
+        ("groups[key] = groups.get(key, 0) + 1", "groups[key] += 1", "int"),
+    ],
+)
+def test_reads_that_never_call_the_factory_keep_ownership(
+    rule: Rule, read: str, update: str, fixed_update: str, factory: str
+) -> None:
+    path = Path("app/group.py")
+    source = f"from collections import defaultdict\ndef group(rows):\n    groups = {{}}\n    for key, value in rows:\n        {update}\n    {read}\n"
+    assert len(rule.check(path, source)) == 1
+    assert fix_source(path, source, rule_ids=[PreferDefaultdict.id]) == source.replace(
+        "groups = {}", f"groups = defaultdict({factory})"
+    ).replace(update, fixed_update)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        "return groups or None",
+        "return groups == {}",
+        "return groups in seen",
+        "return groups.get",
+        "return groups.copy()",
+        "return groups.pop('missing', None)",
+        "return {**groups}['missing'], groups['missing']",
+        "return repr(groups)",
+        "return [groups[row[0]] for row in rows]",
+        "return lambda: groups.get('missing')",
+        "return [groups]",
+        "sorted = consume\n    return sorted(groups)",
+    ],
+)
+def test_reads_that_expose_the_mapping_abstain(rule: Rule, read: str) -> None:
+    source = f"def group(rows, seen):\n    groups = {{}}\n    for key, value in rows:\n        groups.setdefault(key, []).append(value)\n    {read}\n"
+    assert rule.check(Path("app/group.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("update", "fixed_update", "factory", "severity"),
+    [
+        ("groups.setdefault(key, []).extend(value)", "groups[key].extend(value)", "list", Severity.ERROR),
+        ("groups.setdefault(key, list()).append(value)", "groups[key].append(value)", "list", Severity.ERROR),
+        ("groups.setdefault((key, 1), []).append(value)", "groups[key, 1].append(value)", "list", Severity.ERROR),
+        ("groups.setdefault((key,), []).append(value)", "groups[key,].append(value)", "list", Severity.ERROR),
+        ("groups.setdefault((*key, 1), []).append(value)", "groups[(*key, 1)].append(value)", "list", Severity.ERROR),
+        (
+            "groups.setdefault(((key), (1)), []).append(value)",
+            "groups[(key), (1)].append(value)",
+            "list",
+            Severity.ERROR,
+        ),
+        ("groups.setdefault((), []).append(value)", "groups[()].append(value)", "list", Severity.ERROR),
+        ("groups.setdefault(key, dict()).update(value)", "groups[key].update(value)", "dict", Severity.WARNING),
+    ],
+)
+def test_equivalent_updates_share_one_fix(
+    rule: Rule, update: str, fixed_update: str, factory: str, severity: Severity
+) -> None:
+    path = Path("app/group.py")
+    source = f"from collections import defaultdict\ndef group(rows):\n    groups = {{}}\n    for key, value in rows:\n        {update}\n    return dict(groups)\n"
+    assert [(item.line, item.severity) for item in rule.check(path, source)] == [(5, severity)]
+    assert fix_source(path, source, rule_ids=[PreferDefaultdict.id]) == source.replace(
+        "groups = {}", f"groups = defaultdict({factory})"
+    ).replace(update, fixed_update)
+
+
+@pytest.mark.parametrize("default", ["list(value)", "list", "make()"])
+def test_nonempty_or_unknown_defaults_abstain(rule: Rule, default: str) -> None:
+    source = f"def group(rows):\n    groups = {{}}\n    for key, value in rows:\n        groups.setdefault(key, {default}).append(value)\n    return dict(groups)\n"
+    assert rule.check(Path("app/group.py"), source) == []
 
 
 def test_nested_control_flow_and_async_loop_keep_the_owner(rule: Rule) -> None:
@@ -193,6 +286,12 @@ def collect_nested(rows: list[tuple[str, str, int]]) -> dict[str, dict[str, int]
     ],
 )
 def test_widened_shapes_respect_ownership_boundaries(rule: Rule, source: str) -> None:
+    assert rule.check(Path("app/tally.py"), source) == []
+
+
+@pytest.mark.parametrize("step", ["len(counts)", "(1 if item in counts else 5)", "counts.get(item, 5)"])
+def test_counter_step_reading_its_accumulator_abstains(rule: Rule, step: str) -> None:
+    source = f"def tally(items):\n    counts = {{}}\n    for item in items:\n        counts[item] = counts.get(item, 0) + {step}\n    return dict(counts)\n"
     assert rule.check(Path("app/tally.py"), source) == []
 
 
@@ -377,6 +476,36 @@ def test_safe_autofix_rewrites_and_converges(rule: Rule, source: str, expected: 
 
 
 _BAILOUT_CASES = [
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def group(rows):\n"
+        "    groups = {}\n"
+        "    for key, value in rows:\n"
+        "        groups.setdefault(groups.setdefault(key, []).append(value), []).append(value)\n"
+        "    return dict(groups)\n",
+        id="key-updates-accumulator",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "from contextlib import suppress\n"
+        "def tally(rows):\n"
+        "    counts = {}\n"
+        "    with suppress(ValueError):\n"
+        "        for key, raw in rows:\n"
+        "            counts[key] = counts.get(key, 0) + int(raw)\n"
+        "    return counts.get('missing')\n",
+        id="step-can-raise-inside-with",
+    ),
+    pytest.param(
+        "from collections import defaultdict\n"
+        "def tally(rows):\n"
+        "    counts = {}\n"
+        "    seen = (key in counts for key in rows)\n"
+        "    for key in rows:\n"
+        "        counts[key] = counts.get(key, 0) + next(seen)\n"
+        "    return dict(counts)\n",
+        id="step-observes-accumulator-lazily",
+    ),
     pytest.param(
         "def group(rows):\n"
         "    groups = {}\n"

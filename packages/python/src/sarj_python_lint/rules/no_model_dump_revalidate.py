@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, Self, final, override
 
@@ -262,13 +263,13 @@ class _Producers:
     def of(cls, context: PythonFileContext, target: str, *, aliases: frozenset[str] | None = None) -> Self:
         accepted = aliases if aliases is not None else frozenset({target})
         functions = context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
-        annotations: dict[str, set[str]] = {}
+        annotations: dict[str, set[str]] = defaultdict(set)
         for owner in context.nodes(ast.ClassDef):
             for statement in owner.body:
                 match statement:
                     case ast.AnnAssign(target=ast.Name(id=field), annotation=annotation):
                         if (resolved := _annotation_target_name(annotation)) is not None:
-                            annotations.setdefault(field, set()).add(resolved)
+                            annotations[field].add(resolved)
                     case _:
                         pass
         return cls(

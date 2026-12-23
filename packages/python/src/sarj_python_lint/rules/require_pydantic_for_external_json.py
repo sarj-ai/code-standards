@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
@@ -290,10 +290,10 @@ def _response_callables(
     tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
 ) -> _ResponseCallables:
     rebound_names = _module_rebound_names(tree)
-    module_declarations: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
+    module_declarations: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = defaultdict(list)
     for statement in tree.body:
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            module_declarations.setdefault(statement.name, []).append(statement)
+            module_declarations[statement.name].append(statement)
     response_functions = frozenset(
         name
         for name, functions in module_declarations.items()
@@ -378,14 +378,14 @@ def _marshmallow_schema_instances(
 
 
 def _suite_unique_bindings(statements: Sequence[ast.stmt]) -> dict[str, ast.expr]:
-    candidates: dict[str, list[ast.expr]] = {}
+    candidates: dict[str, list[ast.expr]] = defaultdict(list)
     for statement in statements:
         if isinstance(statement, ast.Assign):
             for target in statement.targets:
                 if isinstance(target, ast.Name):
-                    candidates.setdefault(target.id, []).append(statement.value)
+                    candidates[target.id].append(statement.value)
         elif isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name) and statement.value:
-            candidates.setdefault(statement.target.id, []).append(statement.value)
+            candidates[statement.target.id].append(statement.value)
     return {name: values[0] for name, values in candidates.items() if len(values) == 1}
 
 
@@ -1141,14 +1141,14 @@ def _fixed_record_call_receiver(node: ast.Call) -> ast.expr | None:
 def _unique_bindings(
     scope: tuple[ast.AST, ...], *, excluded_names: frozenset[str] = frozenset()
 ) -> dict[str, ast.expr]:
-    candidates: dict[str, list[ast.expr]] = {}
+    candidates: dict[str, list[ast.expr]] = defaultdict(list)
     for node in scope:
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name):
-                    candidates.setdefault(target.id, []).append(node.value)
+                    candidates[target.id].append(node.value)
         elif (binding := _single_named_binding(node)) is not None:
-            candidates.setdefault(binding.name, []).append(binding.value)
+            candidates[binding.name].append(binding.value)
     return {name: values[0] for name, values in candidates.items() if len(values) == 1 and name not in excluded_names}
 
 
@@ -1566,11 +1566,11 @@ def _record_class_response_methods(
 ) -> None:
     owner = id(class_node)
     rebound_method_names = _suite_rebound_names(class_node.body)
-    declarations: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
+    declarations: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = defaultdict(list)
     for statement in class_node.body:
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
             function_owners[id(statement)] = owner
-            declarations.setdefault(statement.name, []).append(statement)
+            declarations[statement.name].append(statement)
     response_methods.update(
         (owner, name)
         for name, functions in declarations.items()

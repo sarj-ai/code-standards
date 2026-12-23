@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from typing import TYPE_CHECKING, ClassVar, override
 
 from sarj_python_lint.rule_base import (
@@ -582,10 +583,10 @@ def _position(node: ast.AST) -> AstPosition:
 
 
 def _direct_aliases(nodes: tuple[ast.AST, ...], handles: set[str], parameters: set[str]) -> set[str]:
-    binding_counts: dict[str, int] = {}
+    binding_counts: dict[str, int] = defaultdict(int)
     for node in nodes:
         for name in _bound_targets(node):
-            binding_counts[name] = binding_counts.get(name, 0) + 1
+            binding_counts[name] += 1
     aliases: set[str] = set()
     changed = True
     while changed:

@@ -51,6 +51,9 @@ class _CounterKind(StrEnum):
 
 _LOCALS_OR_VARS: Final = frozenset({"locals", "vars"})
 _SETDEFAULT_ARG_COUNT: Final = 2
+_VIEW_METHODS: Final = frozenset({"items", "keys", "values"})
+_READONLY_BUILTINS: Final = ("bool", "dict", "frozenset", "len", "list", "set", "sorted", "tuple")
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _UNSAFE_KEY_NODES = (ast.Starred, ast.Yield, ast.YieldFrom)
 _UNSAFE_STEP_NODES = (ast.NamedExpr, ast.Yield, ast.YieldFrom)
 
@@ -146,11 +149,11 @@ class PreferDefaultdict(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Checks fresh function-local empty dict literals whose stable binding is used for loop-local grouping or counting and read-only items/keys/values or native len/dict calls.",
-            "Chained setdefault(key, []).append(value) is an error. Split list-bucket updates, setdefault(key, set()) / setdefault(key, {}) grouping, and counts[k] = counts.get(k, 0) + step frequency accumulation are warnings. Extra bucket reads, including in nested scopes, and rebinding abstain.",
-            "Returned dictionaries, indexing, get/membership probes, aliases, captures, rebinding and opaque escapes abstain because defaultdict/Counter can change missing-key and concrete-type behavior. Nonempty defaults, custom mappings, grouping outside loops and loop else suites remain allowed.",
+            "Checks fresh function-local empty dict literals whose stable binding is used for loop-local grouping or counting and for reads that behave the same on defaultdict: items/keys/values, get, in, iteration, truth tests (comprehensions included), and native bool/dict/frozenset/len/list/set/sorted/tuple calls.",
+            "Chained setdefault(key, []).append(value) and .extend(values) are errors. An empty list(), set() or dict() call counts as an empty default. Split list-bucket updates, setdefault(key, set()) / setdefault(key, {}) grouping, and counts[k] = counts.get(k, 0) + step frequency accumulation are warnings. Extra bucket reads, including in nested scopes, and rebinding abstain.",
+            "Returned dictionaries, indexing, aliases, captures, rebinding and opaque escapes abstain because defaultdict/Counter can change missing-key and concrete-type behavior. A counting step that reads its own accumulator, nonempty defaults, custom mappings, grouping outside loops and loop else suites remain allowed.",
             "One finding is emitted per local accumulator. Cardinality and repeated-key frequency are not inferred; this is an organization grouping policy rather than a guaranteed speedup. Tests remain in scope; generated or malformed sources are excluded.",
-            "Safe autofix rewrites grouping accumulators to defaultdict(list|set|dict) and counting accumulators to defaultdict(int|float) with += only when collections.defaultdict is already bound at module runtime scope (outside TYPE_CHECKING) and unshadowed, the target factory builtin is unshadowed without builtin-namespace mutations or frame/locals/vars inspection, all updates on the accumulator share one factory or numeric kind, counter keys are bare names with dict.get(key, 0) on the left of +, and no comments appear inside any rewritten span.",
+            "Safe autofix rewrites grouping accumulators to defaultdict(list|set|dict) and counting accumulators to defaultdict(int|float) with += only when collections.defaultdict is already bound at module runtime scope (outside TYPE_CHECKING) and unshadowed, the target factory builtin is unshadowed without builtin-namespace mutations or frame/locals/vars inspection, all updates on the accumulator share one factory or numeric kind, counter keys are bare names with dict.get(key, 0) on the left of +, no step can raise inside try or with or observe the accumulator indirectly, and no comments appear inside any rewritten span.",
         ),
         examples={
             "list-grouping": RuleExample(
@@ -346,7 +349,7 @@ def _grouping_match(
     if factory_kind is None:
         return None
     if factory_kind is _FactoryKind.LIST:
-        if _chained_method(call, context, frozenset({"append"})):
+        if _chained_method(call, context, frozenset({"append", "extend"})):
             return call, _FactoryKind.LIST, True
     elif factory_kind is _FactoryKind.SET:
         if _chained_method(call, context, frozenset({"add", "update"})):
@@ -367,8 +370,8 @@ def _setdefault_factory_kind(default: ast.expr, facts: AnnotationOrigins) -> _Fa
             return _FactoryKind.LIST
         case ast.Dict(keys=[]):
             return _FactoryKind.DICT
-        case ast.Call(func=func, args=[], keywords=[]) if facts.builtin(func, "set", default):
-            return _FactoryKind.SET
+        case ast.Call(func=func, args=[], keywords=[]):
+            return next((kind for kind in _FactoryKind if facts.builtin(func, kind.value, default)), None)
         case _:
             return None
 
@@ -468,6 +471,8 @@ def _counter_update(assignment: ast.Assign, context: PythonFileContext) -> tuple
     if get_and_step is None:
         return None
     default_zero, step = get_and_step
+    if any(isinstance(node, ast.Name) and node.id == receiver.id for node in ast.walk(step)):
+        return None
     if type(default_zero) is int and isinstance(step, ast.Constant) and type(step.value) is int and step.value == 1:
         return receiver, _CounterKind.COUNTER
     return receiver, _CounterKind.FLOAT if type(default_zero) is float else _CounterKind.INT
@@ -519,7 +524,7 @@ def _local_accumulator(receiver: ast.Name, binding: ast.AST, facts: AnnotationOr
     if scope is None:
         return False
     reads = facts.provenance.binding_reads(receiver.id, binding)
-    return bool(reads) and all(facts.provenance.scope(read) is scope and _grouping_read(read, facts) for read in reads)
+    return bool(reads) and all(_function_scope(read, facts) is scope and _grouping_read(read, facts) for read in reads)
 
 
 def _local_counter_accumulator(receiver: ast.Name, binding: ast.AST, facts: AnnotationOrigins) -> bool:
@@ -527,7 +532,14 @@ def _local_counter_accumulator(receiver: ast.Name, binding: ast.AST, facts: Anno
     if scope is None:
         return False
     reads = facts.provenance.binding_reads(receiver.id, binding)
-    return bool(reads) and all(facts.provenance.scope(read) is scope and _counter_read(read, facts) for read in reads)
+    return bool(reads) and all(_function_scope(read, facts) is scope and _counter_read(read, facts) for read in reads)
+
+
+def _function_scope(read: ast.Name, facts: AnnotationOrigins) -> ast.AST | None:
+    scope = facts.provenance.scope(read)
+    while isinstance(scope, _COMPREHENSIONS):
+        scope = facts.provenance.scope(scope)
+    return scope
 
 
 def _fresh_empty_local_dict_scope(
@@ -554,12 +566,9 @@ def _grouping_read(read: ast.Name, facts: AnnotationOrigins) -> bool:
     parent = context.parents.get(read)
     if isinstance(parent, ast.Attribute):
         call = context.parents.get(parent)
-        if not isinstance(call, ast.Call) or call.func is not parent:
-            return False
         if parent.attr == "setdefault":
-            return _grouping_match(call, facts) is not None
-        return parent.attr in {"items", "keys", "values"} and not call.args and not call.keywords
-    return _readonly_dict_call_read(read, parent, facts)
+            return isinstance(call, ast.Call) and call.func is parent and _grouping_match(call, facts) is not None
+    return _readonly_dict_read(read, facts)
 
 
 def _counter_read(read: ast.Name, facts: AnnotationOrigins) -> bool:
@@ -568,26 +577,30 @@ def _counter_read(read: ast.Name, facts: AnnotationOrigins) -> bool:
     if isinstance(parent, ast.Subscript) and parent.value is read and isinstance(parent.ctx, ast.Store):
         assign = context.parents.get(parent)
         return isinstance(assign, ast.Assign) and _counter_update(assign, context) is not None
-    if isinstance(parent, ast.Attribute):
-        call = context.parents.get(parent)
-        if not isinstance(call, ast.Call) or call.func is not parent:
+    return _readonly_dict_read(read, facts)
+
+
+def _readonly_dict_read(read: ast.Name, facts: AnnotationOrigins) -> bool:
+    context = facts.context
+    match parent := context.parents.get(read):
+        case ast.Attribute(attr=method):
+            match context.parents.get(parent):
+                case ast.Call(func=func, args=arguments, keywords=[]) if func is parent:
+                    return method == "get" or (method in _VIEW_METHODS and not arguments)
+                case _:
+                    return False
+        case ast.Compare(ops=[ast.In() | ast.NotIn()], comparators=[container]):
+            return container is read
+        case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable):
+            return iterable is read
+        case ast.If(test=test) | ast.While(test=test) | ast.IfExp(test=test):
+            return test is read
+        case ast.UnaryOp(op=ast.Not()):
+            return True
+        case ast.Call(args=[argument], keywords=[]) if argument is read:
+            return any(facts.builtin(parent.func, name, parent) for name in _READONLY_BUILTINS)
+        case _:
             return False
-        if parent.attr == "get":
-            binop = context.parents.get(call)
-            assign = context.parents.get(binop) if isinstance(binop, ast.BinOp) else None
-            return isinstance(assign, ast.Assign) and _counter_update(assign, context) is not None
-        return parent.attr in {"items", "keys", "values"} and not call.args and not call.keywords
-    return _readonly_dict_call_read(read, parent, facts)
-
-
-def _readonly_dict_call_read(read: ast.Name, parent: ast.AST | None, facts: AnnotationOrigins) -> bool:
-    return (
-        isinstance(parent, ast.Call)
-        and len(parent.args) == 1
-        and parent.args[0] is read
-        and not parent.keywords
-        and any(facts.builtin(parent.func, name, parent) for name in ("dict", "len"))
-    )
 
 
 def _file_allows_autofix(context: PythonFileContext, facts: AnnotationOrigins) -> bool:
@@ -623,7 +636,7 @@ def _build_grouping_fix(
         return ()
     edits: list[TextEdit] = [decl_fix.edit]
     for item in calls:
-        if (key_text := _node_segment(item.key, state.layout)) is None or (
+        if (key_text := _subscript_key_text(item.key, state.layout)) is None or (
             edit := _replace_node_checked(item.call, f"{binding.id}[{key_text}]", state.layout)
         ) is None:
             return ()
@@ -708,6 +721,7 @@ def _collect_safe_setdefault_calls(
         key = call.args[0]
         if (
             isinstance(key, _UNSAFE_KEY_NODES)
+            or any(node in reads for node in ast.walk(key))
             or context.suppressions.is_suppressed(call.lineno, code)
             or context.suppressions.is_suppressed(anchor.lineno, code)
         ):
@@ -723,47 +737,46 @@ def _collect_safe_counter_updates(
     context: PythonFileContext,
     code: str,
 ) -> tuple[_CounterUpdate, ...]:
-    assignments: dict[int, ast.Assign] = {}
-    get_assignments: set[int] = set()
+    assignments: list[ast.Assign] = []
     for read in reads:
-        if not _record_counter_read(read, context, assignments, get_assignments):
-            return ()
-    if not assignments or not get_assignments.issubset(assignments):
-        return ()
+        match context.parents.get(read):
+            case ast.Subscript(value=value, ctx=ast.Store()) as subscript if value is read:
+                assign = context.parents.get(subscript)
+                if not isinstance(assign, ast.Assign):
+                    return ()
+                assignments.append(assign)
+            case _:
+                pass
     updates: list[_CounterUpdate] = []
-    for assign in assignments.values():
+    for assign in assignments:
         if (update := _safe_counter_update(assign, binding.id, scope, context, code)) is None:
             return ()
         updates.append(update)
+    if any(
+        not isinstance(update.step, ast.Constant | ast.Name) and _observable_during(update.assign, reads, context)
+        for update in updates
+    ):
+        return ()
     return tuple(updates)
 
 
-def _record_counter_read(
-    read: ast.Name,
-    context: PythonFileContext,
-    assignments: dict[int, ast.Assign],
-    get_assignments: set[int],
-) -> bool:
-    match context.parents.get(read):
-        case ast.Subscript(value=value, ctx=ast.Store()) as subscript if value is read:
-            assign = context.parents.get(subscript)
-            if not isinstance(assign, ast.Assign):
-                return False
-            assignments[id(assign)] = assign
-        case ast.Attribute(attr="get") as attr:
-            if (assign := _enclosing_get_assignment(attr, context.parents)) is None:
-                return False
-            get_assignments.add(id(assign))
-        case _:
-            pass
-    return True
+def _observable_during(update: ast.Assign, reads: Sequence[ast.Name], context: PythonFileContext) -> bool:
+    last_line = update.lineno
+    current: ast.AST = update
+    while (parent := context.parents.get(current)) is not None and not isinstance(
+        parent, ast.FunctionDef | ast.AsyncFunctionDef
+    ):
+        if isinstance(parent, ast.For | ast.AsyncFor | ast.While):
+            last_line = parent.end_lineno or parent.lineno
+        current = parent
+    return any(read.lineno <= last_line and _counter_assignment(read, context) is None for read in reads)
 
 
-def _enclosing_get_assignment(attr: ast.Attribute, parents: Mapping[ast.AST, ast.AST]) -> ast.Assign | None:
-    call = parents.get(attr)
-    binop = parents.get(call) if isinstance(call, ast.Call) else None
-    assign = parents.get(binop) if isinstance(binop, ast.BinOp) else None
-    return assign if isinstance(assign, ast.Assign) else None
+def _counter_assignment(read: ast.Name, context: PythonFileContext) -> ast.Assign | None:
+    current = context.parents.get(read)
+    while isinstance(current, ast.expr):
+        current = context.parents.get(current)
+    return current if isinstance(current, ast.Assign) and _counter_update(current, context) is not None else None
 
 
 def _safe_counter_update(
@@ -784,14 +797,14 @@ def _safe_counter_update(
     if (
         (zero := _matching_zero_get(left, receiver_name, key)) is None
         or any(isinstance(node, _UNSAFE_STEP_NODES) for node in ast.walk(step))
-        or (not isinstance(step, ast.Constant) and _inside_try_in_function(assign, scope, context.parents))
+        or (not isinstance(step, ast.Constant) and _inside_guard_in_function(assign, scope, context.parents))
     ):
         return None
     factory_name = "float" if type(zero) is float else "int"
     return _CounterUpdate(assign=assign, target=target, step=step, factory_name=factory_name)
 
 
-def _inside_try_in_function(
+def _inside_guard_in_function(
     node: ast.AST,
     scope: ast.FunctionDef | ast.AsyncFunctionDef,
     parents: Mapping[ast.AST, ast.AST],
@@ -799,7 +812,7 @@ def _inside_try_in_function(
     child = node
     parent = parents.get(child)
     while parent is not None and parent is not scope:
-        if isinstance(parent, ast.Try | ast.TryStar) and child in parent.body:
+        if isinstance(parent, ast.Try | ast.TryStar | ast.With | ast.AsyncWith) and child in parent.body:
             return True
         child = parent
         parent = parents.get(child)
@@ -982,6 +995,17 @@ def _node_offsets(node: ast.expr | ast.stmt, layout: _SourceLayout) -> _SpanOffs
 def _node_segment(node: ast.expr | ast.stmt, layout: _SourceLayout) -> str | None:
     offsets = _node_offsets(node, layout)
     return None if offsets is None else layout.stripped[offsets.start : offsets.end]
+
+
+def _subscript_key_text(key: ast.expr, layout: _SourceLayout) -> str | None:
+    text = _node_segment(key, layout)
+    match key:
+        case ast.Tuple(elts=[_, *_] as elements) if text is not None and not any(
+            isinstance(element, ast.Starred) for element in elements
+        ):
+            return text.removeprefix("(").removesuffix(")").strip()
+        case _:
+            return text
 
 
 def _replace_node_checked(node: ast.expr | ast.stmt, replacement: str, layout: _SourceLayout) -> TextEdit | None:

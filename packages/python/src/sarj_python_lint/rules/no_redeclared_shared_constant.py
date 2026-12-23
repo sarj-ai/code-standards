@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
@@ -189,7 +190,7 @@ class NoRedeclaredSharedConstant(ProjectRule):
 def _project_constants(project: ProjectIndexSet) -> Mapping[_Key, tuple[_Shared, ...]]:
     if (cached := _PROJECT_CONSTANTS.get(project)) is not None:
         return cached
-    grouped: dict[_Key, list[_Shared]] = {}
+    grouped: dict[_Key, list[_Shared]] = defaultdict(list)
     for unit in project.source_units:
         if (
             unit.module is None
@@ -202,7 +203,7 @@ def _project_constants(project: ProjectIndexSet) -> Mapping[_Key, tuple[_Shared,
         package = unit.module.rpartition(".")[0]
         for constant in _module_constants(unit.tree):
             if not constant.name.startswith("_"):
-                grouped.setdefault(constant.key, []).append(_Shared(unit.module, package, constant.name))
+                grouped[constant.key].append(_Shared(unit.module, package, constant.name))
     built = {key: tuple(items) for key, items in grouped.items()}
     _PROJECT_CONSTANTS[project] = built
     return built

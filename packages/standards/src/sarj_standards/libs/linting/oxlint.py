@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -332,7 +333,7 @@ def select_oxlint_commands(
     adopted = _adopted_root(repository)
     fallback = adopted if adopted is not None and oxlint_config(adopted) is not None else None
     candidates = _candidates(repository, paths, include_config_sources=include_config_sources)
-    grouped: dict[Path, set[Path]] = {}
+    grouped: dict[Path, set[Path]] = defaultdict(set)
     owners: dict[Path, Path | None] = {}
     unowned = 0
     for candidate in candidates:
@@ -343,7 +344,7 @@ def select_oxlint_commands(
         if project is None:
             unowned += 1
             continue
-        grouped.setdefault(project, set()).add(candidate)
+        grouped[project].add(candidate)
     commands: list[Command] = []
     for project, scoped in sorted(grouped.items(), key=lambda item: str(item[0])):
         client = packagemanager.detect(packagemanager.workspace_root(project, repository))

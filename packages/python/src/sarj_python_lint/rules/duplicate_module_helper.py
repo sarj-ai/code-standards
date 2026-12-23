@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 import copy
 from dataclasses import dataclass, field
 import re
@@ -530,10 +531,10 @@ def _record_structural_anchor(
 
 
 def _grouped(candidates: tuple[_Candidate, ...]) -> Mapping[str, tuple[_Helper, ...]]:
-    grouped: dict[str, list[_Helper]] = {}
+    grouped: dict[str, list[_Helper]] = defaultdict(list)
     for candidate in candidates:
         function = candidate.function
-        grouped.setdefault(_fingerprint(function), []).append(_Helper(candidate.path, function.name, function.lineno))
+        grouped[_fingerprint(function)].append(_Helper(candidate.path, function.name, function.lineno))
     return {
         key: tuple(sorted(copies, key=lambda helper: (str(helper.path), helper.line)))
         for key, copies in grouped.items()

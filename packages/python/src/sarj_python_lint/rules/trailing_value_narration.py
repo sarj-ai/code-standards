@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 import re
 import tokenize
 from typing import TYPE_CHECKING, ClassVar, override
@@ -241,12 +242,12 @@ class TrailingValueNarration(Rule):
 
 
 def _numeric_assignments(tree: ast.AST, *, node_index: NodeIndex | None = None) -> dict[int, frozenset[str]]:
-    statements_per_line: dict[int, int] = {}
-    candidates: dict[int, list[frozenset[str]]] = {}
+    statements_per_line: dict[int, int] = defaultdict(int)
+    candidates: dict[int, list[frozenset[str]]] = defaultdict(list)
     for statement in walk_ast(tree, index=node_index):
         if not isinstance(statement, ast.stmt):
             continue
-        statements_per_line[statement.lineno] = statements_per_line.get(statement.lineno, 0) + 1
+        statements_per_line[statement.lineno] += 1
         if not isinstance(statement, (ast.Assign, ast.AnnAssign)) or statement.end_lineno != statement.lineno:
             continue
         targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
@@ -255,7 +256,7 @@ def _numeric_assignments(tree: ast.AST, *, node_index: NodeIndex | None = None) 
         value = statement.value
         if value is None or (numbers := _numeric_expression_numbers(value)) is None or not numbers:
             continue
-        candidates.setdefault(statement.lineno, []).append(numbers)
+        candidates[statement.lineno].append(numbers)
     return {
         line: values[0]
         for line, values in candidates.items()

@@ -1278,11 +1278,11 @@ class _ReturnContracts:
     ) -> tuple[ast.Return, ...]:
         path = owner.context.path
         if path not in self._return_nodes:
-            grouped: dict[ast.FunctionDef | ast.AsyncFunctionDef, list[ast.Return]] = {}
+            grouped: dict[ast.FunctionDef | ast.AsyncFunctionDef, list[ast.Return]] = defaultdict(list)
             for node in owner.context.nodes(ast.Return):
                 scope = owner.provenance.scope(node)
                 if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
-                    grouped.setdefault(scope, []).append(node)
+                    grouped[scope].append(node)
             self._return_nodes[path] = {scope: tuple(nodes) for scope, nodes in grouped.items()}
         return self._return_nodes[path].get(function, ())
 

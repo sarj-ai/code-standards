@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -773,11 +774,11 @@ class OpaqueContractFacts:
 
     def _reads(self, parameter: ast.arg) -> tuple[ast.Name, ...]:
         if not self.reads_indexed:
-            index: dict[ast.arg, list[ast.Name]] = {}
+            index: dict[ast.arg, list[ast.Name]] = defaultdict(list)
             for reads in self.facts.provenance.reads.values():
                 for read in reads:
                     if (owner := self.parameter(read)) is not None:
-                        index.setdefault(owner, []).append(read)
+                        index[owner].append(read)
             self.parameter_reads = {owner: tuple(reads) for owner, reads in index.items()}
             self.reads_indexed = True
         reads = self.parameter_reads.get(parameter, ())

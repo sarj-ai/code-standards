@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, final
 
@@ -807,10 +808,10 @@ def _tag(value: str | bytes | int | None) -> _Tag:
 def _tag_groups(records: Sequence[_Record], domains: Sequence[_Domain]) -> list[list[_Record]]:
     if any(not domain.values or domain.opaque or domain.unresolved for domain in domains):
         return []
-    groups: dict[_Tag, list[_Record]] = {}
+    groups: dict[_Tag, list[_Record]] = defaultdict(list)
     for record, domain in zip(records, domains, strict=True):
         for value in sorted(domain.values, key=repr):
-            groups.setdefault(value, []).append(record)
+            groups[value].append(record)
     if any(len(group) == len(records) for group in groups.values()):
         return []
     return list(groups.values())

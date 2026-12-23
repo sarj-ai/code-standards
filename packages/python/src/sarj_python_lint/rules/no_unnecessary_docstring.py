@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 import re
@@ -582,9 +583,9 @@ def _is_current_module_expression(node: ast.AST) -> bool:
 
 
 def _owner_index(owners: frozenset[str]) -> dict[str, tuple[str, ...]]:
-    grouped: dict[str, list[str]] = {}
+    grouped: dict[str, list[str]] = defaultdict(list)
     for owner in owners:
-        grouped.setdefault(owner.rpartition(".")[2], []).append(owner)
+        grouped[owner.rpartition(".")[2]].append(owner)
     return {name: tuple(values) for name, values in grouped.items()}
 
 
@@ -1652,10 +1653,10 @@ def _factory_copies_input_doc(factory: ast.FunctionDef | ast.AsyncFunctionDef, b
     if wrapper is None or len(wrapper.decorator_list) != 1 or not isinstance(wrapper.decorator_list[0], ast.Call):
         return False
     parameter = parameters[0].arg
-    counts: dict[str, int] = {}
+    counts: dict[str, int] = defaultdict(int)
     for statement in factory.body:
         for name in scope_bound_names([statement]):
-            counts[name] = counts.get(name, 0) + 1
+            counts[name] += 1
     if parameter in counts or counts.get(wrapper.name) != 1:
         return False
     if not _metadata_eager_factory_return(factory, result) or not _metadata_factory_input_doc_preserved(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from collections.abc import Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from itertools import pairwise
@@ -743,10 +744,10 @@ def _factory_owned_class_names(
         isinstance(item, ast.ImportFrom) and any(alias.name == "*" for alias in item.names) for item in walk_ast(tree)
     ):
         return frozenset()
-    declarations: dict[str, int] = {}
+    declarations: dict[str, int] = defaultdict(int)
     for statement in tree.body:
         for name in _factory_statement_bindings(statement):
-            declarations[name] = declarations.get(name, 0) + 1
+            declarations[name] += 1
     return frozenset(
         node.name for node in classes if declarations.get(node.name) == 1 and _factory_class_identity(node, imports)
     )

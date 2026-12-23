@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 import re
@@ -74,14 +75,14 @@ def structure(value: ast.expr, imports: ImportIndex) -> str:
 def project_aliases(project: ProjectIndexSet) -> Mapping[str, tuple[AliasDefinition, ...]]:
     if (cached := _PROJECT_ALIASES.get(project)) is not None:
         return cached
-    grouped: dict[str, list[AliasDefinition]] = {}
+    grouped: dict[str, list[AliasDefinition]] = defaultdict(list)
     for unit in project.source_units:
         if not _is_alias_source_candidate(project, unit) or unit.module is None or unit.tree is None:
             continue
         imports = ImportIndex.from_tree(unit.tree, module_scope_only=True)
         for name, value, statement in module_aliases(unit.tree, imports):
             key = structure(value, imports)
-            grouped.setdefault(key, []).append(AliasDefinition(unit.path, unit.module, name, statement, key))
+            grouped[key].append(AliasDefinition(unit.path, unit.module, name, statement, key))
     built = {key: tuple(sorted(items, key=lambda item: item.module)) for key, items in grouped.items()}
     _PROJECT_ALIASES[project] = built
     return built
@@ -105,7 +106,7 @@ def project_aliases_for_names(
     if not names:
         return {}
     name_tokens = tuple(sorted(names))
-    grouped: dict[str, list[AliasDefinition]] = {}
+    grouped: dict[str, list[AliasDefinition]] = defaultdict(list)
     for unit in project.source_units:
         if unit.module is None or is_test_path(unit.path):
             continue
@@ -121,7 +122,7 @@ def project_aliases_for_names(
             if name not in names:
                 continue
             key = structure(value, imports)
-            grouped.setdefault(key, []).append(AliasDefinition(unit.path, unit.module, name, statement, key))
+            grouped[key].append(AliasDefinition(unit.path, unit.module, name, statement, key))
     return {key: tuple(sorted(items, key=lambda item: item.module)) for key, items in grouped.items()}
 
 

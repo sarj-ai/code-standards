@@ -190,10 +190,10 @@ class InlineSingleUseFixture(Rule):
         definitions = Counter(fixture.name for fixture in fixtures)
         blocked = frozenset(_string_items(tree) | {name for fixture in fixtures for name in _parameters(fixture.node)})
         reads = Counter(node.id for node in context.nodes(ast.Name))
-        requests: dict[str, list[_Function]] = {}
+        requests: dict[str, list[_Function]] = defaultdict(list)
         for test in collected_tests(tree.body):
             for name in _parameters(test):
-                requests.setdefault(name, []).append(test)
+                requests[name].append(test)
         matched = [
             _MatchedFixture(fixture=fixture, test=test)
             for fixture in fixtures

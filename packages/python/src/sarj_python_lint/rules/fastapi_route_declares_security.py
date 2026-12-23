@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -249,10 +250,10 @@ def _routes_without_security(
     context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, graph: FastapiAccessGraph
 ) -> list[list[Route]]:
     index = context.fastapi
-    by_decorator: dict[int, list[Route]] = {}
+    by_decorator: dict[int, list[Route]] = defaultdict(list)
     for route in index.routes(function):
         if not route.has_unpack and not route.inherited_has_unpack and _served(route):
-            by_decorator.setdefault(id(route.decorator), []).append(route)
+            by_decorator[id(route.decorator)].append(route)
     if not any(route.method in _STATE_CHANGING_METHODS for routes in by_decorator.values() for route in routes):
         return []
     resolver = graph.resolver(context)
