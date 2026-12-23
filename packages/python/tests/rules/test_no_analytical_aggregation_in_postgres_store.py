@@ -1794,3 +1794,12 @@ def pick(conn):
     conn.execute(T.format(where=SQL("WHERE id = %s"), fields=SQL("id, (SELECT count(*) FROM event)")))
 """  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
     assert [finding.line for finding in _check(source)] == [4]
+
+
+def test_unparsed_template_with_many_fields_is_compared_in_linear_time() -> None:
+    fields = ", ".join(f"{{c{index}}}" for index in range(30))
+    columns = ", ".join(f"column_{index}" for index in range(60))
+    reported = "INSERT INTO report (#) SELECT #, COUNT(*) FROM r GROUP BY 1".replace("#", columns)
+    unparsed = "INSERT INTO report (#) SELECT # FROM r u {where} GROUP BY {key}".replace("#", fields)
+    source = f"{_SQL_IMPORT}\nREPORTED = SQL({reported!r})\nUNPARSED = SQL({unparsed!r})\n"
+    assert [finding.line for finding in _check(source)] == [2, 3]

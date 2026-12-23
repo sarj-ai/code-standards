@@ -184,7 +184,12 @@ def unparsed_signal(query: TransactionalQuery) -> str | None:
 
 
 def fills_template(template: str, sql: str) -> bool:
-    return re.search(".*".join(map(re.escape, _FORMAT_HOLE.split(template))), sql, re.DOTALL) is not None
+    position = 0
+    for part in _FORMAT_HOLE.split(template):
+        if (found := sql.find(part, position)) < 0:
+            return False
+        position = found + len(part)
+    return True
 
 
 def pattern_match_signal(sql: str) -> str | None:
