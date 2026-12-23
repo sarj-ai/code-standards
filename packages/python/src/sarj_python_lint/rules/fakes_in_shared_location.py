@@ -47,6 +47,8 @@ _TEST_ROOT_NAMES = frozenset({"integration_tests", "test", "tests"})
 _NON_INFRA_ROOT_NAMES = frozenset({"benchmarks", "examples", "site-packages", "third_party", "vendor"})
 _SUPPORT_STEM_RE = re.compile(r"(?:^|_)(?:fakes?|mocks?|stubs?|doubles?|testing)(?:$|_)")
 
+_MIN_SHARED_STATEMENTS = 2
+
 _GATEWAY = "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n"
 
 
@@ -72,7 +74,7 @@ class FakesInSharedLocation(ProjectRule):
             "Only top-level classes in test files with an explicit Fake, Stub, Mock, InMemory, Recording, or Scripted prefix are classified as doubles.",
             "conftest.py and conventional shared-support paths are already shared locations and are excluded.",
             "Another module of the analyzed project must define a class with the same name, import the double from its module, or read that name as an attribute of any object.",
-            "A copy under another name is matched when it is a class in a test or shared-support module, has a public method in common, and more than half of the method statements of the larger class are the same. Attribute names on self and annotations are ignored.",
+            "A copy under another name is matched when it is a class in a test, testing, fakes, stubs, mocks, or doubles module, has a public method in common, and at least two and more than half of the method statements of the larger class are the same. Attribute names on self and annotations are ignored; renamed parameters are not.",
             "Names built at runtime, names inside strings, and imports of a name that a package re-exports with a star import are not followed.",
         ),
         examples={
@@ -170,31 +172,40 @@ def _is_shared(project: ProjectIndexSet, owner: SourceUnit, name: str) -> bool:
 
 
 def _renamed_copy(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) -> str | None:
-    public = tuple(method.name for method in _methods(double) if not method.name.startswith("_"))
-    if not public:
-        return None
+    public = {method.name for method in _methods(double) if not method.name.startswith("_")}
     statements = _method_statements(double)
-    for candidate in _other_test_classes(project, owner, public):
-        if any(method.name in public for method in _methods(candidate)) and _is_mostly_the_same(
-            statements, _method_statements(candidate)
-        ):
-            return candidate.name
-    return None
+    if not public or statements.total() < _MIN_SHARED_STATEMENTS:
+        return None
+    twins = [
+        candidate.name
+        for candidate in _other_test_classes(project, owner, public)
+        if _is_mostly_the_same(statements, _method_statements(candidate))
+    ]
+    return min(twins, default=None)
 
 
-def _other_test_classes(project: ProjectIndexSet, owner: SourceUnit, tokens: tuple[str, ...]) -> Iterator[ast.ClassDef]:
+def _other_test_classes(project: ProjectIndexSet, owner: SourceUnit, methods: set[str]) -> Iterator[ast.ClassDef]:
+    pattern = rf"\bdef\s+(?:{'|'.join(sorted(methods))})\b"
+    in_bytes, in_text = re.compile(pattern.encode()), re.compile(pattern)
     for other in project.source_units:
         if (
             other.path != owner.path
-            and (is_test_path(other.path) or _is_shared_support(other.path))
-            and project.unit_may_contain_any(other, tokens)
+            and _may_hold_doubles(other.path)
+            and project.unit_may_match_regex(other, in_bytes, in_text)
             and other.tree is not None
         ):
-            yield from (node for node in ast.walk(other.tree) if isinstance(node, ast.ClassDef))
+            for node in ast.walk(other.tree):
+                if isinstance(node, ast.ClassDef) and any(method.name in methods for method in _methods(node)):
+                    yield node
+
+
+def _may_hold_doubles(path: Path) -> bool:
+    return is_test_path(path) or any(_SUPPORT_STEM_RE.search(part) for part in (*path.parent.parts, path.stem))
 
 
 def _is_mostly_the_same(left: Counter[str], right: Counter[str]) -> bool:
-    return (left & right).total() * 2 > max(left.total(), right.total())
+    shared = (left & right).total()
+    return shared >= _MIN_SHARED_STATEMENTS and shared * 2 > max(left.total(), right.total())
 
 
 def _methods(node: ast.ClassDef) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
@@ -211,9 +222,16 @@ def _method_statements(node: ast.ClassDef) -> Counter[str]:
 
 
 def _is_empty(statement: ast.stmt) -> bool:
-    return isinstance(statement, ast.Pass) or (
-        isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant)
-    )
+    match statement:
+        case (
+            ast.Pass()
+            | ast.Expr(value=ast.Constant())
+            | ast.Return(value=None | ast.Constant())
+            | ast.Raise(exc=ast.Name(id="NotImplementedError") | ast.Call(func=ast.Name(id="NotImplementedError")))
+        ):
+            return True
+        case _:
+            return False
 
 
 def _comparable(statement: ast.stmt) -> str:

@@ -166,6 +166,7 @@ def test_reports_a_copy_that_gained_a_few_statements(tmp_path: Path) -> None:
         pytest.param("tests/test_refund.py", "self.sent = row\n                raise OSError", id="other-behaviour"),
         pytest.param("tests/test_refund.py", "pass", id="empty-body"),
         pytest.param("app/events.py", "self.rows.append(row)", id="production-class"),
+        pytest.param("app/helpers.py", "self.rows.append(row)", id="production-helper"),
     ],
 )
 def test_accepts_the_same_interface_with_other_behaviour(tmp_path: Path, path: str, body: str) -> None:
@@ -181,13 +182,34 @@ def test_accepts_the_same_interface_with_other_behaviour(tmp_path: Path, path: s
     assert _reported(tmp_path, {"tests/test_checkout.py": _RECORDER, path: other}) == []
 
 
-def test_accepts_doubles_without_behaviour_to_compare(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("body", "other"),
+    [
+        ("...", "pass"),
+        ("return True", "return True"),
+        ("raise NotImplementedError", "raise NotImplementedError"),
+        ("self.closed = True", "self.disposed = True"),
+    ],
+)
+def test_accepts_doubles_with_too_little_behaviour_to_compare(tmp_path: Path, body: str, other: str) -> None:
     modules = {
-        "tests/test_checkout.py": "class FakeMailer:\n    def send(self): ...\n",
-        "tests/test_refund.py": "class FakeSms:\n    def send(self):\n        pass\n",
+        "tests/test_checkout.py": f"class FakeMailer:\n    def close(self):\n        {body}\n",
+        "tests/test_refund.py": f"class FakeSms:\n    def close(self):\n        {other}\n",
     }
 
     assert _reported(tmp_path, modules) == []
+
+
+def test_names_the_same_copy_whatever_the_file_order(tmp_path: Path) -> None:
+    modules = {
+        "tests/test_checkout.py": _RECORDER,
+        "tests/test_a.py": _RECORDER.replace("RecordingClient", "Second"),
+        "tests/test_z.py": _RECORDER.replace("RecordingClient", "First"),
+    }
+
+    (finding,) = _findings(tmp_path, modules)
+
+    assert "`First`" in finding.message
 
 
 def test_ignores_nested_doubles_and_descriptive_names(tmp_path: Path) -> None:
