@@ -73,7 +73,7 @@ class _IssueView(BaseModel):
     text: str
 """
 _DIFFERENT = _COPY.replace("    text: str\n", "    text: str\n    hint: str | None = None\n")
-_SHARED: Final = {
+_SHARED: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/__init__.py": '"""Application."""\n',
     "app/keys.py": _ORIGINAL,

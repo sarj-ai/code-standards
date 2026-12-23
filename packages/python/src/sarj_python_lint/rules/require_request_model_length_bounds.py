@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 from dataclasses import dataclass
 import re
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, Literal, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -28,9 +28,11 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+type _SizedKind = Literal["string", "list", "set", "tuple"]
+
 _PYDANTIC: Final = frozenset({"pydantic", "pydantic.main"})
 _FASTAPI: Final = frozenset({"fastapi", "fastapi.params", "fastapi.param_functions"})
-_SIZED: Final = {
+_SIZED: Final[Mapping[str, _SizedKind]] = {
     "str": "string",
     "list": "list",
     "set": "set",
@@ -40,7 +42,12 @@ _SIZED: Final = {
     "FrozenSet": "set",
     "Sequence": "list",
 }
-_CONSTRAINED: Final = {"constr": "string", "conlist": "list", "conset": "set", "confrozenset": "set"}
+_CONSTRAINED: Final[Mapping[str, _SizedKind]] = {
+    "constr": "string",
+    "conlist": "list",
+    "conset": "set",
+    "confrozenset": "set",
+}
 _PATTERN: Final = frozenset({"pattern", "regex"})
 _ESCAPE: Final = re.compile(r"\\.")
 _UNBOUNDED: Final = re.compile(r"[*+]|\{\d*,\}")
@@ -306,7 +313,7 @@ def _unwrap_classvar(annotation: ast.expr) -> ast.expr:
 
 @dataclass(frozen=True, slots=True)
 class _Sized:
-    kind: str
+    kind: _SizedKind
     element: ast.expr | None
 
 
@@ -354,7 +361,7 @@ def _sized(annotation: ast.expr) -> _Sized | None:
             return None
 
 
-def _kind(kind: str | None, element: ast.expr | None) -> _Sized | None:
+def _kind(kind: _SizedKind | None, element: ast.expr | None) -> _Sized | None:
     return None if kind is None else _Sized(kind, element)
 
 

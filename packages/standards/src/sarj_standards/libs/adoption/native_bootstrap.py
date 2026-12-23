@@ -10,9 +10,13 @@ from random import SystemRandom
 import shutil
 import tempfile
 from time import sleep
-from typing import Final
+from typing import TYPE_CHECKING, Final
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 __run_by__ = ".github/workflows/ci.yml"
@@ -21,7 +25,7 @@ VERSION: Final = "2026.12.6"
 _ROUNDS: Final = 3
 _BACKOFF_SECONDS: Final = 2.0
 _TRANSIENT_STATUSES: Final = frozenset({HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.TOO_MANY_REQUESTS})
-_DIGESTS: Final = {
+_DIGESTS: Final[Mapping[str, str]] = {
     "linux-x64": "78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef",
     "linux-arm64": "1ce80ad2b79f13e322c33ae25ecb221b1951fc25c85d5c52a19d05d5d6772395",
     "macos-x64": "43ddd9877d44137517b23df6a7b12af3f4912544166584eff8a1595804fe4886",

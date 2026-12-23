@@ -39,6 +39,7 @@ _ANNOTATION_INTROSPECTION_NAMES: Final = frozenset(
 )
 _DICT_NAMES: Final = frozenset({"dict", "Dict"})
 _READ_METHODS: Final = frozenset({"get", "items", "keys", "values", "__getitem__", "__contains__"})
+_VIEW_METHODS: Final = frozenset({"items", "keys", "values"})
 _READING_CALLS: Final = frozenset(
     {
         "all",
@@ -118,8 +119,18 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 "Reports a module-level `NAME: Final[dict[K, V]] = ...` (or `typing.Final`, `Dict`) in production "
                 "code when every load of `NAME` in the indexed first-party project, tests included, is a read: a "
                 "subscript load, `get`/`items`/`keys`/`values`, a membership test, iteration, unpacking with `**` or "
-                "`*`, an `==`/`!=` comparison, the argument of a literal separator's `join`, or an argument to a builtin "
-                "that only reads it (`len`, `sorted`, `dict`, `map`, `zip`, ...)."
+                "`*`, an `==`/`!=` comparison, the argument of a literal separator's `join`, or an argument to a "
+                "builtin that only reads it (`len`, `sorted`, `dict`, `map`, `zip`, ...). `reversed` over the constant "
+                "or one of its views needs a `dict` and is not a read."
+            ),
+            (
+                "A branch of a conditional expression counts as a read when the whole expression is read. `local = NAME` "
+                "in a function counts when every use of that local is a read and every assignment to it is a plain "
+                "name, attribute or conditional expression; an alias of that local is not followed."
+            ),
+            (
+                "Some type checkers narrow the constant back to `dict` inside its own module, so there `Mapping` "
+                "documents the contract and writes are rejected only from other modules."
             ),
             (
                 "Uses are matched by identifier (`NAME` and `module.NAME`), so any other use of the same name "
@@ -137,8 +148,8 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 "dict that overrides a third-party base attribute is not recognised and may need a suppression."
             ),
             (
-                "A module-level `NAME: Final = {...}` (a dict display or comprehension under a bare `Final`) is a "
-                "warning under the same conditions: the type checker infers `dict` for it. Bare `Final` with any "
+                "A module-level `NAME: Final = {...}` (a dict display or comprehension under a bare `Final`) is "
+                "reported under the same conditions: the type checker infers `dict` for it. Bare `Final` with any "
                 "other value, and bare `ClassVar`, are not reported."
             ),
             "Tests, test support and generated files are not reported.",
@@ -220,7 +231,7 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 line=constant.node.lineno,
                 col=constant.node.col_offset + 1,
                 code=self.code,
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
                 message=(
                     f"`{constant.label}` is a bare `Final` dict literal that the project only reads; the type checker "
                     "infers `dict`, so in-place writes stay legal. Annotate it `Final[Mapping[K, V]]` with its key "
@@ -413,14 +424,19 @@ def _declaration(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
             return False
 
 
-def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], *, aliased: bool = False) -> bool:
     parent = parents.get(node)
     match parent:
         case ast.Subscript(value=value, ctx=ast.Load()) if value is node:
             return True
         case ast.Attribute(value=value, attr=attribute) if value is node:
             call = parents.get(parent)
-            return attribute in _READ_METHODS and isinstance(call, ast.Call) and call.func is parent
+            return (
+                attribute in _READ_METHODS
+                and isinstance(call, ast.Call)
+                and call.func is parent
+                and not _reversed_view(call, attribute, parents)
+            )
         case ast.Compare(ops=[ast.Eq() | ast.NotEq()]):
             return True
         case ast.Compare(comparators=comparators, ops=ops):
@@ -431,6 +447,10 @@ def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
             return any(argument is node for argument in args)
         case ast.Call(func=ast.Attribute(value=ast.Constant(value=str()), attr="join"), args=[argument]):
             return argument is node
+        case ast.IfExp(test=test):
+            return test is not node and _read(parent, parents, aliased=aliased)
+        case ast.Assign(targets=[ast.Name(id=alias)]):
+            return not aliased and _alias_read(alias, parent, parents)
         case ast.keyword(arg=None) | ast.Starred():
             return True
         case ast.Dict(keys=keys, values=values):
@@ -439,6 +459,41 @@ def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
             return _returns_mapping(parent, parents)
         case _:
             return False
+
+
+def _reversed_view(call: ast.Call, method: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match parents.get(call):
+        case ast.Call(func=ast.Name(id="reversed")):
+            return method in _VIEW_METHODS
+        case _:
+            return False
+
+
+def _alias_read(alias: str, statement: ast.Assign, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    scope = parents.get(statement)
+    while scope is not None and not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        scope = parents.get(scope)
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        return False
+    return all(_keeps_alias_read_only(node, alias, parents) for node in ast.walk(scope))
+
+
+def _keeps_alias_read_only(node: ast.AST, alias: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match node:
+        case ast.Name(id=name, ctx=ast.Load()) if name == alias:
+            return _read(node, parents, aliased=True)
+        case ast.Name(id=name) if name == alias:
+            match parents.get(node):
+                case ast.Assign(targets=[_], value=ast.Name() | ast.Attribute() | ast.IfExp()):
+                    return True
+                case _:
+                    return False
+        case ast.arg(arg=name):
+            return name != alias
+        case ast.Global(names=names) | ast.Nonlocal(names=names):
+            return alias not in names
+        case _:
+            return True
 
 
 def _returns_mapping(statement: ast.Return, parents: Mapping[ast.AST, ast.AST]) -> bool:

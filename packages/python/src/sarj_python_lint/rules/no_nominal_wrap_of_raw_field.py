@@ -1,5 +1,5 @@
 import ast
-from typing import Final, NamedTuple, final, override
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import (
@@ -21,6 +21,10 @@ from sarj_python_lint.rules.no_nominal_rebrand import (
 from sarj_python_lint.rules.no_optional_nominal_rewrap import (
     _AnnotatedSources,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party field resolver.
 )
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 _PATH: Final = "app/invoices.py"
@@ -280,7 +284,7 @@ class _Enum(NamedTuple):
 
 
 _MIN_MEMBERS: Final = 2
-_CARRIERS: Final = {"StrEnum": "builtins.str", "IntEnum": "builtins.int"}
+_CARRIERS: Final[Mapping[str, str]] = {"StrEnum": "builtins.str", "IntEnum": "builtins.int"}
 
 
 def _closed_enum(
