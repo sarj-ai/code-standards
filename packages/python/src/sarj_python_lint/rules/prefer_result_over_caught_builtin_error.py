@@ -163,6 +163,10 @@ class PreferResultOverCaughtBuiltinError(ProjectRule):
                 "non-test call with a handler naming that builtin. Broad and pass-through handlers abstain."
             ),
             (
+                "A handler that ends the command abstains when it also catches other exception types and does not "
+                "bind the exception, because it cannot use a typed reason."
+            ),
+            (
                 "Uses source-visible local calls, direct imports, and same-class receivers. Pydantic validator "
                 "callbacks and their direct callees, inherited contracts, constructors, and generators abstain."
             ),

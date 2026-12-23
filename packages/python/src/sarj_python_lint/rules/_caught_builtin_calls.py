@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 
 BUILTIN_ERRORS = frozenset({"PermissionError", "RuntimeError", "TypeError", "ValueError"})
+_COMMAND_EXITS = frozenset({"click.exceptions.Exit", "sys.exit", "typer.Exit"})
 _VALIDATORS = frozenset(
     {
         "pydantic.AfterValidator",
@@ -333,8 +334,24 @@ def _caught_classes(statement: ast.Try, facts: AnnotationOrigins) -> set[str]:
         if _passes_through(handler):
             continue
         choices = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
-        caught.update(name for choice in choices if (name := builtin_error_name(choice, facts)) is not None)
+        names = {builtin_error_name(choice, facts) for choice in choices}
+        if None in names and handler.name is None and _exits_command(handler.body[-1], facts):
+            continue
+        caught.update(name for name in names if name is not None)
     return caught
+
+
+def _exits_command(statement: ast.stmt, facts: AnnotationOrigins) -> bool:
+    match statement:
+        case ast.Raise(exc=ast.Call(func=target) | (ast.Name() | ast.Attribute() as target)):
+            pass
+        case ast.Expr(value=ast.Call(func=target)):
+            pass
+        case _:
+            return False
+    if isinstance(target, ast.Name) and target.id == "SystemExit":
+        return facts.builtin(target, target.id, target)
+    return facts.qualified(target, target) in _COMMAND_EXITS
 
 
 def _unconditional_handler(exception: ast.expr, facts: AnnotationOrigins) -> bool:
