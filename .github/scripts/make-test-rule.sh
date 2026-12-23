@@ -37,7 +37,7 @@ for source in "${sources[@]}"; do
           [[ "$test" == tests/test_perf.py ]] || targets+=("$test")
         done
         selection=(-k "not test_every_safe_fixer_preserves_unrelated_quoted_shadow_source${codes[*]/#/ or }")
-        [[ "$jobs" == 1 ]] || runner=(--with pytest-xdist==3.8.0 pytest -q -n "$jobs" --dist worksteal)
+        [[ "$jobs" == 1 ]] || runner=(--with pytest-xdist==3.9.0 pytest -q -n "$jobs" --dist worksteal)
       fi
       uv run --locked "${runner[@]}" "${selection[@]}" "${targets[@]}"
     ) || status=$?

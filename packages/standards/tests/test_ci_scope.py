@@ -912,7 +912,7 @@ def test_python_package_pull_requests_run_only_affected_tests(
     git(repository, "add", ".")
     git(repository, "commit", "-qm", "change")
     assert _python_test_command(repository) == _PythonChecks(
-        pytest=f"run --with pytest-xdist==3.8.0 pytest -q -n auto {selection}", typed=typed
+        pytest=f"run --with pytest-xdist==3.9.0 pytest -q -n auto {selection}", typed=typed
     )
 
 
@@ -921,7 +921,7 @@ def test_python_package_pushes_run_the_complete_suite(repository: Path) -> None:
     (repository / f"packages/python/{_RULES}/one_rule.py").write_text("VALUE = 1\n")
     git(repository, "commit", "-qam", "change")
     assert _python_test_command(repository, event="push") == _PythonChecks(
-        pytest=f"run --with pytest-xdist==3.8.0 pytest -q -n auto {_COMPLETE}", typed={"all"}
+        pytest=f"run --with pytest-xdist==3.9.0 pytest -q -n auto {_COMPLETE}", typed={"all"}
     )
 
 
