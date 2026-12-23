@@ -21855,7 +21855,7 @@
       "optionsSchemaSource": null
     },
     "python:no-bool-coupled-nullable-slot": {
-      "sourceSha256": "deb2d346dd34046dd00a01e6b838c291dc579a25257e2d4eb4e447e2fdc8fc95",
+      "sourceSha256": "072a907ff430ee5336f54261a3c928c381c7e3f9dfa94a36408a8d7088c0a32a",
       "examples": [
         {
           "expectedCount": 1,
