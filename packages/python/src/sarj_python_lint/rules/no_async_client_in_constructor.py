@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 _BAD = "import httpx\nclass Service:\n    def __init__(self):\n        self.client = httpx.AsyncClient()\n"
 _GOOD = "from contextlib import asynccontextmanager\nimport httpx\nclass Service:\n    def __init__(self, client: httpx.AsyncClient):\n        self.client = client\n@asynccontextmanager\nasync def service_scope(endpoint):\n    async with httpx.AsyncClient(base_url=endpoint) as client:\n        yield Service(client)\n"
+_CONSTRUCTORS = ("__init__", "__post_init__", "model_post_init")
 
 
 @final
@@ -43,7 +44,7 @@ class NoAsyncClientInConstructor(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "This is an explicit architecture policy for import-proven HTTPX AsyncClient calls executed by synchronous nongenerator class __init__ methods, including import aliases and stable constructor assignment aliases bounded to 32 links, eager comprehensions and nested definition defaults/decorators.",
+            "This is an explicit architecture policy for import-proven HTTPX AsyncClient calls executed by synchronous nongenerator class __init__, dataclass __post_init__ and Pydantic model_post_init methods, including import aliases and stable constructor assignment aliases bounded to 32 links, eager comprehensions and nested definition defaults/decorators.",
             "One-hop same-file undecorated synchronous factories with stable lexical bindings are followed only when their sole statement after an optional docstring returns a proven constructor call. Zero-argument lambda factories are supported when invoked; deferred function/lambda/generator bodies are not constructor execution.",
             "Unknown or imported factory implementations, overridable methods, wrapper chains, dynamic namespace access, wildcard imports, ambiguous/rebound aliases and visible namespace mutation are not inferred. A generator's first iterable is eager; other generator expressions remain deferred even when a caller might consume them immediately.",
             "Constructor parameter defaults execute at class definition, not on each constructor call, and are outside this rule. No automatic ownership transfer, sharing decision or lifecycle rewrite is safe.",
@@ -75,7 +76,9 @@ class NoAsyncClientInConstructor(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if "__init__" not in context.symbol_source or "AsyncClient" not in context.symbol_source:
+        if "AsyncClient" not in context.symbol_source or not any(
+            name in context.symbol_source for name in _CONSTRUCTORS
+        ):
             return []
         if context.generated or context.tree is None or context.has_wildcard_import or context.dynamic_namespace:
             return []
@@ -84,7 +87,7 @@ class NoAsyncClientInConstructor(Rule):
         constructors = frozenset(
             node
             for node in context.nodes(ast.FunctionDef)
-            if node.name == "__init__"
+            if node.name in _CONSTRUCTORS
             and isinstance(context.parents.get(node), ast.ClassDef)
             and not has_own_yield(node)
         )
@@ -96,27 +99,29 @@ class NoAsyncClientInConstructor(Rule):
                 col=call.col_offset + 1,
                 code=self.code,
                 severity=Severity.ERROR,
-                message="httpx.AsyncClient construction in __init__; inject a caller-owned, appropriately scoped AsyncClient and close it at the async composition boundary",
+                message=f"httpx.AsyncClient construction in {constructor.name}; inject a caller-owned, appropriately scoped AsyncClient and close it at the async composition boundary",
             )
             for call in context.nodes(ast.Call)
-            if _in_constructor(context, call, constructors)
+            if (constructor := _constructor(context, call, constructors)) is not None
             and allocates(context, call, clients=ASYNC_CLIENTS, follow_factory=True, factories=factories)
             and not context.suppressions.is_suppressed(call.lineno, self.code)
         ]
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
 
-def _in_constructor(context: PythonFileContext, call: ast.Call, constructors: frozenset[ast.FunctionDef]) -> bool:
+def _constructor(
+    context: PythonFileContext, call: ast.Call, constructors: frozenset[ast.FunctionDef]
+) -> ast.FunctionDef | None:
     if not runtime_expression(context, call):
-        return False
+        return None
     scope = context.binding_inventory.scope(call)
     while isinstance(scope, (ast.ClassDef, *COMPREHENSIONS)):
         match scope:
             case ast.ClassDef() if scope.bases or scope.keywords:
-                return False
+                return None
             case ast.GeneratorExp() if not context.resource_provenance.contains(scope.generators[0].iter, call):
-                return False
+                return None
             case _:
                 pass
         scope = context.binding_inventory.scope(scope)
-    return scope in constructors
+    return scope if isinstance(scope, ast.FunctionDef) and scope in constructors else None
