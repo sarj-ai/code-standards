@@ -33,9 +33,26 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
     { filename: "src/panel.tsx", code: "const el = <div />;" },
     { filename: "src/panel.tsx", code: unwrappedCard },
     { filename: "src/panel.tsx", code: unwrappedSiblings },
+    ...[
+      "<div className='flex flex-col gap-3'><Input /><div><Button /></div></div>",
+      "<div className='grid gap-3'>{open ? <Form /> : <div><Button /></div>}</div>",
+      "<div className={cn('flex flex-col', tone)}>{open && <><div><Button /></div></>}</div>",
+      "<div className='flex gap-4 items-stretch'><div><img src={src} /></div><Json /></div>",
+    ].map((element) => ({ filename: "src/panel.tsx", code: `const el = ${element};` })),
     { filename: "src/panel.test.tsx", code: bareDivWrapper.files[0].source },
   ],
   invalid: [
+    ...[
+      "<div className='flex items-center'><div><h3>Title</h3></div><Switch /></div>",
+      "<div className='grid place-items-center'><div><Card /></div></div>",
+      "<div className='md:flex'><div><Card /></div></div>",
+      "<div className='flex flex-col' {...props}><div><Card /></div></div>",
+      "<div className='flex flex-col'><Panel action={<div><Button /></div>} /></div>",
+    ].map((element) => ({
+      filename: "src/panel.tsx",
+      code: `const el = ${element};`,
+      errors: [{ messageId: "unnecessaryDiv" as const }],
+    })),
     {
       filename: "src/panel.tsx",
       code: bareDivWrapper.files[0].source,
