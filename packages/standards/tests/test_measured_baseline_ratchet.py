@@ -183,3 +183,22 @@ def test_reworded_rule_keeps_rows_whose_former_message_names_the_symbol() -> Non
     visible = api._without_baselined_diagnostics(_report(accepted, added), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 
     assert visible == (added,)
+
+
+def test_reworded_speech_rule_keeps_rows_written_with_its_former_message() -> None:
+    def speech(action: str) -> Diagnostic:
+        return Diagnostic(
+            "SARJ651",
+            f"This waits for speech and never checks whether it was heard, then `{action}` acts as if it was.",
+            Severity.ERROR,
+            "sarj-python-lint",
+            Location("jobs/speech.py"),
+            rule_id="no-uninspected-speech-handle-await",
+        )
+
+    written = "c53dba264c54c80a5a6b082e4cc41d4c18e742ed5a1bb33be5c3efd539fbbaf5"
+    added, accepted = _report(speech("mark_told"), speech("save_offer")).diagnostics
+
+    visible = api._without_baselined_diagnostics(_report(accepted, added), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (added,)
