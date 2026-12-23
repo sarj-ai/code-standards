@@ -45,6 +45,7 @@ def _check(tmp_path: Path, body: str) -> list[Severity]:
         ),
         ("    async def send(self, text):\n        self.sent.append(text)\n        return len(self.sent) > 1\n", 0),
         ("    async def send(self, text):\n        return True\n", 0),
+        ("    async def send(self, **fields):\n        self.sent.append(dict(fields))\n        return True\n", 1),
         ("    async def _deliver(self, text):\n        self.sent.append(text)\n        return True\n", 0),
         ("    async def close(self):\n        self.closes += 1\n", 1),
         ("    async def close(self):\n        self.closes += 2\n", 0),
@@ -58,6 +59,36 @@ def _check(tmp_path: Path, body: str) -> list[Severity]:
             ),
             0,
         ),
+        *(
+            (f"    async def send(self, text):\n        self.sent.append(text)\n        return {value}\n", count)
+            for value, count in (
+                ("Reply(status=Status.SENT, ids=[ReplyId('r-1')], result=self.result)", 1),
+                ("{'state': (Choice.YES, 0.95)}", 1),
+                ("[]", 1),
+                ("Reply(text)", 0),
+                ("Reply(self.sent)", 0),
+                ("Reply(self)", 0),
+                ("[*self.sent]", 0),
+                ("Reply(at=utc_now())", 0),
+                ("build_reply('sent')", 0),
+                ("replies.Reply('sent')", 1),
+                ("self.stub.Send('sent')", 0),
+                ("Builder(text).Build()", 0),
+                ("text.Build()", 0),
+            )
+        ),
+        *(
+            (f"    async def send(self, text):\n        self.sent.append({value})\n        return True\n", count)
+            for value, count in (
+                ("'send'", 1),
+                ("[str(word) for word in text.split()]", 1),
+                ("trace.get_current_span().name", 0),
+                ("(text, time.monotonic())", 0),
+                ("Event('closed')", 1),
+                ("{'text': text, 'extra': dict()}", 1),
+            )
+        ),
+        ("    async def send(self, text):\n        self.last = (text, monotonic())\n        return True\n", 0),
     ],
 )
 def test_call_recorders(tmp_path: Path, body: str, count: int) -> None:

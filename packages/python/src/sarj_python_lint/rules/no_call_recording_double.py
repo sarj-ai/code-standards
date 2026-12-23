@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 
 _RECORDERS = frozenset({"append", "extend"})
+_COLLECTIONS = frozenset({"dict", "frozenset", "list", "set", "tuple"})
 _CONTRACT = (
     "from abc import ABC, abstractmethod\n\n\nclass Notifier(ABC):\n"
     "    @abstractmethod\n    async def send(self, text: str) -> bool: ...\n"
@@ -63,9 +64,10 @@ class NoCallRecordingDouble(ProjectRule):
             (
                 "Checks test classes with one base that resolves through the project index to a first-party class. "
                 "At least one other method must record a call into an attribute __init__ assigned: append or extend a "
-                "list with values that do not read self, add 1 to an int counter, or assign a value built only from its "
+                "list with values that do not read self or call a function without its arguments, add 1 to an int counter, or assign a value built only from its "
                 "arguments to an attribute no method reads. Every method other than __init__ may contain only a docstring, those records, pass, a "
-                "raise of NotImplementedError and a return of a constant, a name or an attribute of self."
+                "raise of NotImplementedError and a return of a name, an attribute of self or a fixed value: a constant, "
+                "an enum member, or a literal collection or constructor call built only from fixed values."
             ),
             (
                 "Subclasses that override a private method of a concrete implementation, and subclasses of a Psql* or "
@@ -200,9 +202,8 @@ def _recorder_method(method: ast.FunctionDef | ast.AsyncFunctionDef, fields: _Fi
 
 def _parameters(method: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
     arguments = method.args
-    return frozenset(argument.arg for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)) - {
-        "self"
-    }
+    named = (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs, arguments.vararg, arguments.kwarg)
+    return frozenset(argument.arg for argument in named if argument is not None) - {"self"}
 
 
 def _override_only(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -245,19 +246,46 @@ def _records(statement: ast.stmt, fields: _Fields, parameters: frozenset[str]) -
                 func=ast.Attribute(value=ast.Attribute(value=ast.Name(id="self"), attr=name), attr=method), args=args
             )
         ):
-            return name in fields.lists and method in _RECORDERS and not any(_reads_self(arg) for arg in args)
+            return (
+                name in fields.lists
+                and method in _RECORDERS
+                and not any(_reads_self(arg) or _reads_ambient_state(arg, parameters) for arg in args)
+            )
         case ast.AugAssign(
             target=ast.Attribute(value=ast.Name(id="self"), attr=name), op=ast.Add(), value=ast.Constant(value=1)
         ):
             return name in fields.counters
         case ast.Assign(targets=[ast.Attribute(value=ast.Name(id="self"), attr=name)], value=value):
-            return name in fields.slots and _arguments_only(value, parameters)
+            return (
+                name in fields.slots
+                and _arguments_only(value, parameters)
+                and not _reads_ambient_state(value, parameters)
+            )
         case _:
             return False
 
 
 def _reads_self(value: ast.expr) -> bool:
     return any(isinstance(node, ast.Name) and node.id == "self" for node in ast.walk(value))
+
+
+def _reads_ambient_state(value: ast.expr, parameters: frozenset[str]) -> bool:
+    names = [node for node in ast.walk(value) if isinstance(node, ast.Name)]
+    known = parameters | {name.id for name in names if isinstance(name.ctx, ast.Store)}
+    return any(
+        isinstance(call, ast.Call)
+        and not _builds_value(call.func)
+        and not any(isinstance(node, ast.Name) and node.id in known for node in ast.walk(call))
+        for call in ast.walk(value)
+    )
+
+
+def _builds_value(callee: ast.expr) -> bool:
+    match callee:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return _class_name(name) or name in _COLLECTIONS
+        case _:
+            return False
 
 
 def _arguments_only(value: ast.expr, parameters: frozenset[str]) -> bool:
@@ -270,9 +298,41 @@ def _inert(statement: ast.stmt, fields: _Fields, parameters: frozenset[str]) -> 
     match statement:
         case (
             ast.Pass()
-            | ast.Return(value=None | ast.Constant() | ast.Name() | ast.Attribute(value=ast.Name(id="self")))
+            | ast.Return(value=None | ast.Name() | ast.Attribute(value=ast.Name(id="self")))
             | ast.Raise(exc=ast.Name(id="NotImplementedError") | ast.Call(func=ast.Name(id="NotImplementedError")))
         ):
             return True
+        case ast.Return(value=ast.expr() as value):
+            return _fixed(value, fields, parameters)
         case _:
             return _records(statement, fields, parameters)
+
+
+def _fixed(value: ast.expr, fields: _Fields, parameters: frozenset[str]) -> bool:
+    match value:
+        case ast.Constant():
+            return True
+        case ast.Name(id=name):
+            return name != "self" and name not in parameters
+        case ast.Attribute(value=ast.Name(id="self"), attr=name):
+            return name not in fields.lists | fields.counters
+        case ast.Attribute(value=ast.Name(id=name)):
+            return _class_name(name)
+        case ast.List(elts=items) | ast.Tuple(elts=items) | ast.Set(elts=items):
+            parts = items
+        case ast.Dict(keys=keys, values=values):
+            parts = [*(key for key in keys if key is not None), *values]
+        case (
+            ast.Call(func=ast.Name(id=name) as owner, args=args, keywords=keywords)
+            | ast.Call(func=ast.Attribute(value=ast.Name() as owner, attr=name), args=args, keywords=keywords)
+        ):
+            if not _class_name(name) or owner.id in parameters | {"self"}:
+                return False
+            parts = [*args, *(keyword.value for keyword in keywords)]
+        case _:
+            return False
+    return all(_fixed(part, fields, parameters) for part in parts)
+
+
+def _class_name(name: str) -> bool:
+    return name.lstrip("_")[:1].isupper()
