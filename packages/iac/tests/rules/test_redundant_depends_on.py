@@ -43,7 +43,7 @@ def test_reports_each_implied_entry_including_template_references(tmp_path: Path
         (8, "google_bigquery_dataset.analytics"),
         (8, "google_bigquery_table.events"),
     ]
-    assert {item.severity for item in findings} == {DefaultLevel.WARNING}
+    assert {item.severity for item in findings} == {DefaultLevel.ERROR}
 
 
 def test_fix_keeps_the_unimplied_entry_and_converges() -> None:

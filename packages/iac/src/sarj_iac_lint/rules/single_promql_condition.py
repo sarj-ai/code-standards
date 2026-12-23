@@ -34,7 +34,7 @@ class SinglePromqlCondition(Rule):
     id = "single-promql-condition"
     code = "SARJ261"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="An alert policy with a PromQL condition can have no other condition.",
         rationale=(
             "Cloud Monitoring rejects an alert policy that has a PromQL condition and any second condition. "
@@ -94,7 +94,6 @@ class SinglePromqlCondition(Rule):
                         self.code,
                         "Cloud Monitoring rejects a second condition in an alert policy with a PromQL condition; "
                         "give it its own policy or join the PromQL queries",
-                        severity=DefaultLevel.WARNING,
                     )
                 )
         return findings

@@ -2857,7 +2857,7 @@
       "optionsSchemaSource": null
     },
     "iac:redundant-depends-on": {
-      "sourceSha256": "54e7349acbb7d7636245500abe0d196cd141e6243291caa70ffe4c89b5a3c491",
+      "sourceSha256": "f08f4541f52b25e961c2555f28400034236b088bc5195a347b8bdf7a9d47d93c",
       "examples": [
         {
           "expectedCount": 1,
@@ -3551,7 +3551,7 @@
       "optionsSchemaSource": null
     },
     "iac:single-promql-condition": {
-      "sourceSha256": "3e0d64387f3a38ce344575601628199256b297b699006eecbde3f6f0014d6275",
+      "sourceSha256": "298320ce0febc35721732a81e16825d00da41bc5ccc18409c0563aaaadb889ac",
       "examples": [
         {
           "expectedCount": 0,
