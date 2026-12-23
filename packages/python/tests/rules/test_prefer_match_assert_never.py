@@ -298,6 +298,7 @@ def label(status, ready):
     [
         ("status is None", "status is Status.CLOSED", 1),
         ("status == None", "status in (Status.CLOSED,)", 1),
+        ("None is status", "status is Status.CLOSED", 1),
         ("other is None", "status is Status.CLOSED", 0),
         ("status is not None", "status is Status.CLOSED", 0),
         ("status is None", "ready", 0),
@@ -319,6 +320,22 @@ def label(status, other, ready):
     assert [finding.message for finding in _check(source)] == [
         "Enum dispatch routes `Status.FAILED` through the catch-all. Add an explicit arm for it."
     ] * expected
+
+
+def test_none_branch_after_grouped_members_on_nested_attribute() -> None:
+    source = f"""{_ENUM_PREAMBLE}
+def label(call):
+    if call.record.status in (Status.OPEN, Status.CLOSED):
+        return "known"
+    elif call.record.status is None:
+        return "none"
+    else:
+        return "other"
+"""
+
+    assert [finding.message for finding in _check(source)] == [
+        "Enum dispatch routes `Status.FAILED` through the catch-all. Add an explicit arm for it."
+    ]
 
 
 def test_none_branch_and_one_enum_comparison_stay_a_predicate() -> None:

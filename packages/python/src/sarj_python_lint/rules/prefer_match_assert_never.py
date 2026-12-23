@@ -531,16 +531,23 @@ def _silent_closed_enum_chain(
 
 def _enum_chain(head: ast.If, lookup: _EnumLookup, *, elif_only: bool = False) -> _EnumChain | None:
     branches: list[ast.If] = []
-    comparisons: list[_EnumComparison] = []
-    targets: set[str] = set()
+    covered: set[str] = set()
+    domain: _EnumDomain | None = None
+    subject: ast.expr | None = None
+    target = ""
     branch: ast.If | None = head
     while branch is not None:
-        if (none_target := _none_comparison_target(branch.test)) is not None:
-            targets.add(ast.dump(none_target))
-        elif (parsed := _enum_comparison(branch.test, lookup)) is not None:
-            targets.add(ast.dump(parsed.target))
-            comparisons.append(parsed)
-        else:
+        compared = _none_comparison_target(branch.test)
+        if compared is None:
+            parsed = _enum_comparison(branch.test, lookup)
+            if parsed is None or (domain is not None and parsed.coverage.domain != domain):
+                return None
+            compared = parsed.target
+            domain = parsed.coverage.domain
+            covered.update(parsed.coverage.covered)
+        if subject is None:
+            subject, target = compared, ast.dump(compared)
+        elif ast.dump(compared) != target:
             return None
         branches.append(branch)
         match branch.orelse:
@@ -548,20 +555,18 @@ def _enum_chain(head: ast.If, lookup: _EnumLookup, *, elif_only: bool = False) -
                 branch = child
             case _:
                 branch = None
-    if len(targets) != 1 or len(comparisons) < min(_MIN_ARMS, len(branches)):
+    if subject is None or domain is None or len(covered) < min(_MIN_ARMS, len(branches)):
         return None
-    first = comparisons[0]
-    domain = first.coverage.domain
-    if any(comparison.coverage.domain != domain for comparison in comparisons):
-        return None
-    covered = frozenset[str]().union(*(comparison.coverage.covered for comparison in comparisons))
-    return _EnumChain(first.target, _EnumCoverage(domain, covered), tuple(branches))
+    return _EnumChain(subject, _EnumCoverage(domain, frozenset(covered)), tuple(branches))
 
 
 def _none_comparison_target(test: ast.expr) -> ast.expr | None:
     match test:
-        case ast.Compare(left=left, ops=[ast.Is() | ast.Eq()], comparators=[ast.Constant(value=None)]):
-            return left
+        case (
+            ast.Compare(left=target, ops=[ast.Is() | ast.Eq()], comparators=[ast.Constant(value=None)])
+            | ast.Compare(left=ast.Constant(value=None), ops=[ast.Is() | ast.Eq()], comparators=[target])
+        ):
+            return target
         case _:
             return None
 
