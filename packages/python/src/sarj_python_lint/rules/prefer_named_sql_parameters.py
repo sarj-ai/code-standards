@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -14,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._named_parameters_fix import can_share, named_parameters_fix
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
 from sarj_python_lint.sql_literals import format_sql_template
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import Fix
 
 
 _WIDE_PARAMETERS = 15
@@ -63,7 +66,7 @@ class PreferNamedSqlParameters(Rule):
             "Share a key only when the occurrences can share one evaluation and one PostgreSQL parameter type."
         ),
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SUGGESTION,
         limitations=(
             (
                 "Checks import-proven Psycopg execution in production and tests. The SQL must be a string literal "
@@ -81,6 +84,11 @@ class PreferNamedSqlParameters(Rule):
                 "The repeat check compares syntax and skips constants and expressions containing calls, awaits, yields "
                 "or assignment expressions. The width check still counts these values. One diagnostic is emitted at "
                 "the first qualifying row."
+            ),
+            (
+                "A suggestion, never applied by a bulk fix, rewrites one execute call whose SQL literal is written "
+                "in the call. It gives a repeated value one name, and skips one whose uses have different casts or a cast it cannot read. "
+                "PostgreSQL gives a named parameter one type, so the author confirms that every use accepts it."
             ),
         ),
         examples={
@@ -128,7 +136,7 @@ class PreferNamedSqlParameters(Rule):
             rows = parameters.elts if call.func.attr == "executemany" else [parameters]
             finding = _first_parameter_finding(context, rows, width, self.code)
             if finding is not None:
-                findings.append(finding)
+                findings.append(replace(finding, fixes=_fixes(call, parameters, width, context)))
         return findings
 
 
@@ -141,6 +149,29 @@ def _first_parameter_finding(
         if (message := _parameter_message(row, width)) is not None:
             return Diagnostic(context.path, row.lineno, row.col_offset + 1, code, message, Severity.ERROR)
     return None
+
+
+def _fixes(call: ast.Call, parameters: ast.Tuple | ast.List, width: int, context: PythonFileContext) -> tuple[Fix, ...]:
+    if isinstance(call.func, ast.Attribute) and call.func.attr == "executemany":
+        return ()
+    template = _inline_template(call.args[0], context)
+    if template is None or _PERCENT_TOKENS.findall(str(template.value)).count("%s") != width:
+        return ()
+    return named_parameters_fix(template, parameters, context)
+
+
+def _inline_template(query: ast.expr, context: PythonFileContext) -> ast.Constant | None:
+    match query:
+        case ast.Constant(value=str()):
+            return query
+        case ast.Call(func=ast.Attribute(value=ast.Call() as template, attr="format")):
+            return _inline_template(template, context)
+        case ast.Call(func=constructor, args=[ast.Constant(value=str()) as text], keywords=[]) if _is_psycopg_sql(
+            constructor, context, "psycopg.sql.SQL"
+        ):
+            return text
+        case _:
+            return None
 
 
 def _query_literal(query: ast.expr, context: PythonFileContext) -> str | None:
@@ -231,10 +262,7 @@ def _parameter_message(row: ast.Tuple | ast.List, width: int) -> str | None:
         return None
     seen: set[str] = set()
     for element in row.elts:
-        if isinstance(element, ast.Constant) or any(
-            isinstance(node, ast.Call | ast.Await | ast.Yield | ast.YieldFrom | ast.NamedExpr)
-            for node in ast.walk(element)
-        ):
+        if not can_share(element):
             continue
         structure = ast.dump(element, include_attributes=False)
         if structure in seen:
