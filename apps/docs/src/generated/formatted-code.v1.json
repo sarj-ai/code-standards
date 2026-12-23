@@ -2748,6 +2748,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:optional-resource-reference": {
+      "sourceSha256": "4e9013647284d6802523696d2c5535db6975f4501939af3f8e8666f112494017",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_service_account\" \"api\" {\n  count = var.enabled ? 1 : 0\n}\n\noutput \"email\" {\n  value = try(google_service_account.api[0].email, null)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "guarded-output",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "try() hides more than the missing instance"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_service_account\" \"api\" {\n  count = var.enabled ? 1 : 0\n}\n\noutput \"email\" {\n  value = one(google_service_account.api[*].email)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "splat-output",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "one() is null when the resource is absent"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:prefer-terraform-data": {
       "sourceSha256": "a0f144489fe94c2da352785b13393ca855bc62f72ab85f54854405a3f023f75b",
       "examples": [
