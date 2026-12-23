@@ -41,6 +41,16 @@ def test_documented_examples() -> None:
             id="literal-object-admin",
         ),
         pytest.param(
+            'resource "google_project_iam_member" "a" {\n  role = "roles/storage.objectAdmin"\n'
+            "  member = google_service_account.runtime.member\n}\n",
+            id="member-attribute",
+        ),
+        pytest.param(
+            'resource "google_project_iam_binding" "a" {\n  role = "roles/iam.serviceAccountTokenCreator"\n'
+            '  members = ["group:eng@example.com", google_service_account.runtime["api"].member]\n}\n',
+            id="binding-member-attribute",
+        ),
+        pytest.param(
             'resource "google_project_iam_binding" "a" {\n  role = "roles/iam.serviceAccountTokenCreator"\n'
             '  members = ["group:eng@example.com", "serviceAccount:${var.sa_email}"]\n}\n',
             id="binding-members",

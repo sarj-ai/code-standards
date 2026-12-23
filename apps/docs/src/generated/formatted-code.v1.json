@@ -1820,7 +1820,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-project-privileged-role-for-service-account": {
-      "sourceSha256": "c094f62ece935aa8b0cd7778194fc5f73eae344baee4d91275f94e74ee20bf63",
+      "sourceSha256": "421a52dc041efd186f33f8ff873cfbb867394df56352aeafebd3985a05708cb3",
       "examples": [
         {
           "expectedCount": 1,
@@ -1856,7 +1856,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-project-secret-access-for-service-account": {
-      "sourceSha256": "7db8599e13a725d21ca52e0f9350abbed8f229d48b48eb50309c3a976773b58a",
+      "sourceSha256": "8a645842520937065d662c61a8dd870100cd73d23ecc2cb50a6e2ccb552852c1",
       "examples": [
         {
           "expectedCount": 1,
@@ -3505,6 +3505,47 @@
           "outcome": "reject",
           "scenarioId": "encryption-key",
           "title": "Encryption key without a deletion guard"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:service-account-member": {
+      "sourceSha256": "3b3e54ec23a88ba7747bb2cf4d185a965ce3c0af6de2d9014f406b118094e8d4",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_storage_bucket_iam_member\" \"reader\" {\n  bucket = google_storage_bucket.reports.name\n  role   = \"roles/storage.objectViewer\"\n  member = \"serviceAccount:${google_service_account.reports.email}\"\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_storage_bucket_iam_member\" \"reader\" {\n  bucket = google_storage_bucket.reports.name\n  role   = \"roles/storage.objectViewer\"\n  member = google_service_account.reports.member\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "built-member",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The provider already exports this string"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_storage_bucket_iam_member\" \"reader\" {\n  bucket = google_storage_bucket.reports.name\n  role   = \"roles/storage.objectViewer\"\n  member = \"serviceAccount:${var.reader_email}\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "variable-email",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A plain email has no member attribute"
         }
       ],
       "optionsSchemaSource": null
