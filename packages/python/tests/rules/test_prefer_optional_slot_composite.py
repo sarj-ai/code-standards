@@ -391,6 +391,8 @@ _ADVANCE = "        after_at = page[-1].created_at\n        after_id = page[-1].
     [
         pytest.param("after_at is not None and after_id is not None", id="and-chain"),
         pytest.param("not (after_at is None or after_id is None)", id="or-chain"),
+        pytest.param("after_at is None or (after_id is not None and after_id < limit)", id="nested-and-chain"),
+        pytest.param("after_at is not None and (after_id is None or after_id < limit)", id="nested-or-chain"),
     ],
 )
 def test_reports_locals_assigned_together_and_checked_together(check: str) -> None:
@@ -454,6 +456,9 @@ def test_ignores_a_local_whose_value_may_be_none(returns: str, lines: list[int])
         ),
         pytest.param("after_at is not None", _ADVANCE, id="no-joint-check"),
         pytest.param("after_at is not None or after_id is not None", _ADVANCE, id="or-chain-of-present-checks"),
+        pytest.param(
+            "(after_at is not None and fresh) or (after_id is not None and stale)", _ADVANCE, id="separate-alternatives"
+        ),
         pytest.param(
             "after_at is not None and after_id is not None",
             "        after_at = page[-1].created_at\n",
