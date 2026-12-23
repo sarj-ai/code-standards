@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, Literal, final, override
@@ -154,6 +154,12 @@ class _ValidatorCatalog:
     scanned_methods: set[str]
     complete_methods: Mapping[str, _ValidatorSpec] | None = None
     _project_top_modules: frozenset[str] | None = None
+    _rebound_names: dict[Path, frozenset[str]] = field(default_factory=dict)
+
+    def rebound_names(self, path: Path, tree: ast.Module) -> frozenset[str]:
+        if (names := self._rebound_names.get(path)) is None:
+            names = self._rebound_names[path] = _rebound_names(tree)
+        return names
 
     @property
     def project_top_modules(self) -> frozenset[str]:
@@ -338,7 +344,10 @@ class _BlockAnalysis:
     project: ProjectIndexSet
     catalog: _ValidatorCatalog
     local_validators: Mapping[str, _ValidatorSpec]
-    rebound_names: frozenset[str]
+
+    def rebinds(self, name: str) -> bool:
+        tree = self.context.tree
+        return tree is not None and name in self.catalog.rebound_names(self.context.path, tree)
 
 
 @final
@@ -417,7 +426,6 @@ class ValidatorReturnsWitness(ProjectRule):
             project,
             self._validator_catalog(project),
             _local_validator_specs(context.tree),
-            _rebound_names(context.tree),
         )
         findings: list[Diagnostic] = []
         seen_lines: set[int] = set()
@@ -804,17 +812,26 @@ def _resolve_validator_spec(func: ast.expr, analysis: _BlockAnalysis) -> _Valida
 
 def _imported_submodule_symbol(func: ast.expr, unit: SourceUnit, analysis: _BlockAnalysis) -> SymbolRef | None:
     match func:
-        case ast.Attribute(value=ast.Name(id=receiver), attr=name) if receiver not in analysis.rebound_names:
+        case ast.Attribute(value=ast.Name(id=receiver), attr=name):
             imported = unit.imports.get(receiver)
         case _:
             return None
-    if imported is None or not imported.name:
-        return None
-    package = analysis.project.source_unit(imported.module)
-    if package is not None and package.tree is not None and imported.name in _rebound_names(package.tree):
+    if imported is None or not imported.name or analysis.rebinds(receiver):
         return None
     module = f"{imported.module}.{imported.name}"
-    return SymbolRef(module, name) if analysis.project.source_unit(module) is not None else None
+    if analysis.project.source_unit(module) is None:
+        return None
+    package = analysis.project.source_unit(imported.module)
+    if (
+        package is not None
+        and package.tree is not None
+        and (
+            package.imports.get(imported.name, imported) not in {imported, SymbolRef(module, "")}
+            or imported.name in analysis.catalog.rebound_names(package.path, package.tree)
+        )
+    ):
+        return None
+    return SymbolRef(module, name)
 
 
 def _is_stdlib_leaf_receiver(func: ast.Attribute, unit: SourceUnit, analysis: _BlockAnalysis) -> bool:
@@ -823,8 +840,8 @@ def _is_stdlib_leaf_receiver(func: ast.Attribute, unit: SourceUnit, analysis: _B
         root = root.value if isinstance(root, ast.Attribute) else root.func
     if (
         not isinstance(root, ast.Name)
-        or root.id in analysis.rebound_names
         or (imported := unit.imports.get(root.id)) is None
+        or analysis.rebinds(root.id)
     ):
         return False
     top = imported.module.partition(".")[0]
