@@ -30,6 +30,7 @@ def test_documentation_examples(example: RuleExample) -> None:
         "public_helper: Callable[[], None] = _private_helper",
         "first_helper = second_helper = _private_helper",
         "type public_helper = _private_helper",
+        "type public_helper[T] = _private_helper",
     ],
 )
 def test_reports_public_aliases_for_private_names(assignment: str) -> None:
@@ -62,6 +63,9 @@ def test_message_names_the_defining_module_of_a_public_import(statement: str, ex
     [
         "type _Alias = _Private",
         "type Public = list[_Private]",
+        "type Public[_T] = _T",
+        "type Public[*_Ts] = _Ts",
+        "type Public[**_P] = _P",
         "_private_alias = public_helper",
         "_second_private_alias = _private_helper",
         "public_dunder = __version__",

@@ -217,7 +217,10 @@ def _public_private_aliases(statement: ast.stmt) -> list[_PublicAlias]:
             pass
         case ast.AnnAssign(target=target, value=ast.Name() as source):
             targets = [target]
-        case ast.TypeAlias(name=target, value=ast.Name() as source):
+        case ast.TypeAlias(name=target, type_params=parameters, value=ast.Name() as source) if all(
+            isinstance(parameter, (ast.TypeVar, ast.TypeVarTuple, ast.ParamSpec)) and parameter.name != source.id
+            for parameter in parameters
+        ):
             targets = [target]
         case _:
             return []
