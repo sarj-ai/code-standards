@@ -28751,7 +28751,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-connection-in-tests": {
-      "sourceSha256": "f260f963bbd2cf738dfe807828af5a8232a2ef8de929bed16da2cbe406385b57",
+      "sourceSha256": "0ff7955fb51638c5a181b9b5b5cc4715fcd9680b1f7d887d0182cc8fb92a51ac",
       "examples": [
         {
           "expectedCount": 0,

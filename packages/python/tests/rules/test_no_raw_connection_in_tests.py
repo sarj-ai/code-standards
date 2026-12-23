@@ -297,12 +297,10 @@ def test_composed_server_state_queries_are_reported(query: str) -> None:
 
 def test_server_state_constant_that_a_scope_replaces_is_reported() -> None:
     source = """
+from psycopg import Connection
 Q = "SELECT NOW()"
-def test_waits(conn):
+def test_waits(conn: Connection):
     Q = "DELETE FROM jobs"
     conn.execute(Q)
-def test_waits_proven(pool: ConnectionPool):
-    with pool.connection() as conn:
-        conn.execute(Q)
 """
-    assert _check("from psycopg_pool import ConnectionPool\n" + source) != []
+    assert [finding.line for finding in _check(source)] == [6]
