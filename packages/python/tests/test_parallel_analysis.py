@@ -385,7 +385,9 @@ def test_large_analysis_keeps_serial_findings_source_order_and_late_errors(
     assert [diagnostic.path for diagnostic in expected] == paths
 
     before = {child.pid for child in multiprocessing.active_children()}
+    handoffs = _observe_frozen_handoffs(monkeypatch)
     assert analyze([_RequestFacts.id], paths, jobs=2, sources=sources) == expected
+    assert handoffs == [True]
     for jobs in (1, 2):
         with pytest.raises(RuntimeError, match="fixture file failed"):
             analyze([_RequestFacts.id, _FileFailure.id], paths, jobs=jobs, sources=sources)

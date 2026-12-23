@@ -869,7 +869,7 @@ def _check_command(
     jobs: Annotated[
         int,
         typer.Option(
-            min=1, help="Analysis worker budget; default is serial. Unsaturated batches use at most 2 workers."
+            min=1, help="Analysis worker budget; default is serial. Batches under 512 files use at most 2 workers."
         ),
     ] = 1,
 ) -> None:
