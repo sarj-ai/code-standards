@@ -53,37 +53,96 @@ def test_reports_sync_method_injected_into_a_route(injection: str) -> None:
     assert finding.line == 4
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        "    async def _gate(self) -> None:\n        pass\n\n    def build(self):\n        return [Depends(self._gate)]\n",
-        "    def _gate(self) -> None:\n        time.sleep(1)\n\n    def build(self):\n        return [Depends(self._gate)]\n",
-        "    def _gate(self) -> str:\n        return open(self.path).read()\n\n    def build(self):\n        return [Depends(self._gate)]\n",
-        "    def _session(self):\n        yield self.pool\n\n    def build(self):\n        return [Depends(self._session)]\n",
-        "    def _gate(self) -> None:\n        pass\n\n    def build(self):\n        return [self._gate()]\n",
-        "    def build(self):\n        return [Depends(self.gate)]\n",
-        "    def _user(self):\n        return self.session.query(self.model).first()\n\n    def build(self):\n        return [Depends(self._user)]\n",
-        "    def _gate(self):\n        return self._io()\n\n    def _io(self):\n        return open(self.path)\n\n    def build(self):\n        return [Depends(self._gate)]\n",
-        "    def _gate(self) -> int:\n        return 1\n\n    def build(self):\n        return [Depends(self._gate), self._gate() + 1]\n",
-        "    @property\n    def _dep(self):\n        return self.x\n\n    def build(self):\n        return [Depends(self._dep)]\n",
-        "    def _gate(self) -> None:\n        pass\n\n    class Inner:\n        def build(self):\n            return [Depends(self._gate)]\n",
-    ],
-    ids=[
-        "async",
-        "sleeps",
-        "reads-file",
-        "generator",
-        "not-injected",
-        "attribute-not-method",
-        "sync-orm-query",
-        "blocking-helper",
-        "called-directly",
-        "property",
-        "nested-class-self",
-    ],
-)
-def test_ignores_look_alikes(body: str) -> None:
-    assert _check(body) == []
+def test_ignores_look_alikes(subtests: pytest.Subtests) -> None:
+    for case, body in [
+        (
+            "async",
+            "    async def _gate(self) -> None:\n        pass\n\n    def build(self):\n        return [Depends(self._gate)]\n",
+        ),
+        (
+            "sleeps",
+            "    def _gate(self) -> None:\n        time.sleep(1)\n\n    def build(self):\n        return [Depends(self._gate)]\n",
+        ),
+        (
+            "reads-file",
+            "    def _gate(self) -> str:\n        return open(self.path).read()\n\n    def build(self):\n        return [Depends(self._gate)]\n",
+        ),
+        (
+            "generator",
+            "    def _session(self):\n        yield self.pool\n\n    def build(self):\n        return [Depends(self._session)]\n",
+        ),
+        (
+            "not-injected",
+            "    def _gate(self) -> None:\n        pass\n\n    def build(self):\n        return [self._gate()]\n",
+        ),
+        ("attribute-not-method", "    def build(self):\n        return [Depends(self.gate)]\n"),
+        (
+            "sync-orm-query",
+            "    def _user(self):\n        return self.session.query(self.model).first()\n\n    def build(self):\n        return [Depends(self._user)]\n",
+        ),
+        (
+            "blocking-helper",
+            "    def _gate(self):\n        return self._io()\n\n    def _io(self):\n        return open(self.path)\n\n    def build(self):\n        return [Depends(self._gate)]\n",
+        ),
+        (
+            "called-directly",
+            "    def _gate(self) -> int:\n        return 1\n\n    def build(self):\n        return [Depends(self._gate), self._gate() + 1]\n",
+        ),
+        (
+            "passed-as-callback",
+            "    def _gate(self) -> int:\n        return 1\n\n    def build(self):\n        return [Depends(self._gate), map(self._gate, [])]\n",
+        ),
+        (
+            "called-in-lambda",
+            "    def _gate(self) -> int:\n        return 1\n\n    async def build(self):\n        return [Depends(self._gate), lambda: self._gate()]\n",
+        ),
+        (
+            "called-in-generator-expression",
+            "    def _gate(self) -> int:\n        return 1\n\n    async def build(self):\n        return [Depends(self._gate), sum(self._gate() for _ in self.rows)]\n",
+        ),
+        (
+            "returns-an-awaitable",
+            "    def _gate(self):\n        return self.load()\n\n    async def build(self):\n        await self._gate()\n        return [Depends(self._gate)]\n",
+        ),
+        (
+            "called-in-nested-sync-function",
+            "    def _gate(self):\n        return 1\n\n    async def build(self):\n        def inner(x=self._gate()):\n            return self._gate()\n        return [Depends(self._gate)]\n",
+        ),
+        (
+            "called-in-security-scopes",
+            "    def _scopes(self):\n        return []\n\n    def build(self):\n        return [Depends(self._scopes), Security(self.gate, scopes=self._scopes())]\n",
+        ),
+        (
+            "checks-a-path",
+            "    def _gate(self) -> bool:\n        return self.path.exists()\n\n    def build(self):\n        return [Depends(self._gate)]\n",
+        ),
+        (
+            "fetches-signing-keys",
+            "    def _key(self, token: str):\n        return self.jwks.get_signing_key_from_jwt(token)\n\n    def build(self):\n        return [Depends(self._key)]\n",
+        ),
+        (
+            "property",
+            "    @property\n    def _dep(self):\n        return self.x\n\n    def build(self):\n        return [Depends(self._dep)]\n",
+        ),
+        (
+            "nested-class-self",
+            "    def _gate(self) -> None:\n        pass\n\n    class Inner:\n        def build(self):\n            return [Depends(self._gate)]\n",
+        ),
+    ]:
+        with subtests.test(case):
+            assert _check(body) == []
+
+
+def test_reports_a_dependency_that_only_async_handlers_also_call() -> None:
+    body = (
+        "    def _service(self) -> Service:\n        return self.service\n\n"
+        "    def build(self) -> APIRouter:\n        router = APIRouter(dependencies=[Depends(self._service)])\n\n"
+        "        @router.get('/')\n        async def read() -> str:\n"
+        "            return await self._service().read_name()\n\n        return router\n"
+    )
+    [finding] = _check(body)
+    assert finding.line == 4
+    assert finding.message.endswith("declare it `async def` and await its direct calls.")
 
 
 @pytest.mark.parametrize(
