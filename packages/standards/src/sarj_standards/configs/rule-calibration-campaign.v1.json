@@ -51,6 +51,14 @@
       "outcome": "Introduce at WARNING without autofix: a project finding has no file-local proof."
     },
     {
+      "task": "rule-audit/iac/env-values-as-map",
+      "family": "iac",
+      "ruleId": "env-values-as-map",
+      "state": "pending",
+      "evidence": "Seeded from Cloud Run containers with up to 51 env blocks that hold only a name and a value. On three consumer heads SARJ265 reported 15 containers; each was read and is such a list. Six of them have since been rewritten by hand: mocked plans of 23 input cases were identical, because google provider 7 stores env as a set in all four Cloud Run resources; provider 5.45.2 still has a list in the v2 service and job. A map with a sensitive or unknown value was planned as well. Kubernetes keeps env as a list and is excluded.",
+      "outcome": "Introduce at WARNING without autofix: a file does not show the provider version, and with provider 5 the rewrite reorders env and starts a new revision. SARJ214 and SARJ228 already read such maps; SARJ228 skips a map entry whose value is null."
+    },
+    {
       "task": "rule-audit/iac/service-account-member",
       "family": "iac",
       "ruleId": "service-account-member",

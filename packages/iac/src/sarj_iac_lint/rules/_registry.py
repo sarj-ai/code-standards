@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 from sarj_iac_lint.rules.canonical_terraform_declarations import CanonicalTerraformDeclarations
 from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourcePresence
+from sarj_iac_lint.rules.env_values_as_map import EnvValuesAsMap
 from sarj_iac_lint.rules.expression_complexity import ExpressionComplexity
 from sarj_iac_lint.rules.no_authoritative_iam import NoAuthoritativeIam
 from sarj_iac_lint.rules.no_boolean_enable_variable import NoBooleanEnableVariable
@@ -127,6 +128,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         SinglePromqlCondition.id: SinglePromqlCondition,
         OptionalResourceReference.id: OptionalResourceReference,
         ServiceAccountMember.id: ServiceAccountMember,
+        EnvValuesAsMap.id: EnvValuesAsMap,
         UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
         RedundantDependsOn.id: RedundantDependsOn,
         RequireLoadBalancingScheme.id: RequireLoadBalancingScheme,

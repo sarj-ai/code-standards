@@ -190,6 +190,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:env-values-as-map": {
+      "sourceSha256": "2e0331d6337e645143cc59c7f7b82af95608a11a36eeecfa954a7479a1a751c9",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n      env {\n        name  = \"BUCKET\"\n        value = var.bucket\n      }\n      env {\n        name  = \"REGION\"\n        value = var.region\n      }\n      env {\n        name  = \"PROJECT\"\n        value = var.project\n      }\n      env {\n        name  = \"WORKERS\"\n        value = tostring(var.workers)\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "five-env-blocks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Twenty lines for five settings"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "one-env-block",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A single setting needs no map"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:expression-complexity": {
       "sourceSha256": "66d8a25e6048377ff7f2ce3fea3ef3e21a762da7a2ba895794d301e8c7a57d56",
       "examples": [
