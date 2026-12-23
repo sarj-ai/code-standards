@@ -2557,7 +2557,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.fakes_in_shared_location",
         class_name="FakesInSharedLocation",
         code="SARJ428",
-        description="Review named top-level test doubles for shared-support ownership unless they are intentionally scenario-local.",
+        description="Keep a named test double that several modules define, copy or use in shared test support.",
         aliases=(),
         enabled_by_default=True,
     ),

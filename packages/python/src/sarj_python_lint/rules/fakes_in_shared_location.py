@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
+import copy
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -8,7 +10,7 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -18,9 +20,11 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 _DOUBLE_NAME_RE = re.compile(r"^(?:Fake|Stub|Mock|InMemory|Recording|Scripted)[A-Z0-9]")
@@ -43,38 +47,55 @@ _TEST_ROOT_NAMES = frozenset({"integration_tests", "test", "tests"})
 _NON_INFRA_ROOT_NAMES = frozenset({"benchmarks", "examples", "site-packages", "third_party", "vendor"})
 _SUPPORT_STEM_RE = re.compile(r"(?:^|_)(?:fakes?|mocks?|stubs?|doubles?|testing)(?:$|_)")
 
+_GATEWAY = "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n"
+
 
 @final
-class FakesInSharedLocation(Rule):
+class FakesInSharedLocation(ProjectRule):
     id = "fakes-in-shared-location"
     code = "SARJ428"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.WARNING,
-        summary="Review named top-level test doubles for shared-support ownership unless they are intentionally scenario-local.",
+        summary="Keep a named test double that several modules define, copy or use in shared test support.",
         rationale=(
-            "Reusable doubles hidden in an individual test module are difficult to discover and are often recreated. "
-            "A per-file warning cannot prove cross-module reuse, so scenario-local doubles may remain with an exact rationale."
+            "A double hidden in one test module is hard to discover, so other modules import it from a test file or "
+            "write it again, and the copies drift apart. A double that only its own module uses is best kept there."
         ),
         remediation=(
-            "Move a reusable double to a testing, fakes, stubs, mocks, doubles, helpers, support, or test_utils module. "
-            "Keep a deliberately local double near its scenario with an exact SARJ428 suppression and rationale."
+            "If shared test support already has the double, delete this copy and import that one. Otherwise move it to "
+            "a testing, fakes, stubs, mocks, doubles, helpers, support, or test_utils module and import it from there. "
+            "If two doubles share a name but behave differently, name each after what it does."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only top-level classes in test files with an explicit Fake, Stub, Mock, InMemory, Recording, or Scripted prefix are classified as doubles.",
             "conftest.py and conventional shared-support paths are already shared locations and are excluded.",
+            "Another module of the analyzed project must define a class with the same name, import the double from its module, or read that name as an attribute of any object.",
+            "A copy under another name is matched when it is a class in a test or shared-support module, has a public method in common, and more than half of the method statements of the larger class are the same. Attribute names on self and annotations are ignored.",
+            "Names built at runtime, names inside strings, and imports of a name that a package re-exports with a star import are not followed.",
         ),
         examples={
             "local-fake-service": RuleExample(
-                title="A test module privately defines a named fake",
+                title="Two test modules each define the same fake",
                 outcome=ExampleOutcome.MATCH,
-                files={
-                    "tests/test_checkout.py": "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n"
-                },
+                files={"tests/test_checkout.py": _GATEWAY, "tests/test_refund.py": _GATEWAY},
                 focus_path="tests/test_checkout.py",
                 expected_count=1,
                 public=True,
+                scenario="double-ownership",
+            ),
+            "module-local-fake": RuleExample(
+                title="Only its own test module uses the fake",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/test_checkout.py": _GATEWAY,
+                    "tests/test_refund.py": "def test_refund() -> None:\n    assert refund(5) == 5\n",
+                },
+                focus_path="tests/test_checkout.py",
+                expected_count=0,
+                public=True,
+                scenario="double-ownership",
             ),
             "scenario-local-fake": RuleExample(
                 title="A nested double is visibly coupled to one scenario",
@@ -88,14 +109,12 @@ class FakesInSharedLocation(Rule):
                 },
                 focus_path="tests/test_checkout.py",
                 expected_count=0,
-                public=True,
+                public=False,
             ),
             "shared-fake-service": RuleExample(
                 title="A shared support module owns the fake",
                 outcome=ExampleOutcome.NO_MATCH,
-                files={
-                    "tests/fakes/payment.py": "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n"
-                },
+                files={"tests/fakes/payment.py": _GATEWAY},
                 focus_path="tests/fakes/payment.py",
                 expected_count=0,
                 public=False,
@@ -109,8 +128,8 @@ class FakesInSharedLocation(Rule):
         path = context.path
         if not is_test_path(path) or _is_shared_support(path) or context.generated:
             return []
-        tree = context.tree
-        if tree is None:
+        project = self.project_indexes
+        if context.tree is None or project is None or (unit := project.unit(path)) is None:
             return []
         return [
             Diagnostic(
@@ -118,15 +137,118 @@ class FakesInSharedLocation(Rule):
                 line=node.lineno,
                 col=node.col_offset + 1,
                 code=self.code,
-                message=(
-                    f"named top-level test double `{node.name}` may need shared ownership; move it only when reused "
-                    "across modules, otherwise keep it local with an exact SARJ428 suppression and rationale"
-                ),
+                message=message,
                 severity=Severity.WARNING,
             )
-            for node in tree.body
-            if isinstance(node, ast.ClassDef) and _DOUBLE_NAME_RE.match(node.name)
+            for node in context.tree.body
+            if isinstance(node, ast.ClassDef)
+            and _DOUBLE_NAME_RE.match(node.name)
+            and (message := _message(project, unit, node)) is not None
         ]
+
+
+def _message(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) -> str | None:
+    if _is_shared(project, owner, double.name):
+        return (
+            f"another module also defines or uses the test double `{double.name}`; keep one in shared test support and "
+            "import it from there"
+        )
+    if (twin := _renamed_copy(project, owner, double)) is not None:
+        return (
+            f"the test double `{double.name}` repeats most of `{twin}` in another module; keep one in shared test "
+            "support and import it from there"
+        )
+    return None
+
+
+def _is_shared(project: ProjectIndexSet, owner: SourceUnit, name: str) -> bool:
+    return any(
+        _defines_or_uses(other.tree, name, owner.path.stem)
+        for other in project.source_units
+        if other.path != owner.path and project.unit_may_contain_any(other, (name,)) and other.tree is not None
+    )
+
+
+def _renamed_copy(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) -> str | None:
+    public = tuple(method.name for method in _methods(double) if not method.name.startswith("_"))
+    if not public:
+        return None
+    statements = _method_statements(double)
+    for candidate in _other_test_classes(project, owner, public):
+        if any(method.name in public for method in _methods(candidate)) and _is_mostly_the_same(
+            statements, _method_statements(candidate)
+        ):
+            return candidate.name
+    return None
+
+
+def _other_test_classes(project: ProjectIndexSet, owner: SourceUnit, tokens: tuple[str, ...]) -> Iterator[ast.ClassDef]:
+    for other in project.source_units:
+        if (
+            other.path != owner.path
+            and (is_test_path(other.path) or _is_shared_support(other.path))
+            and project.unit_may_contain_any(other, tokens)
+            and other.tree is not None
+        ):
+            yield from (node for node in ast.walk(other.tree) if isinstance(node, ast.ClassDef))
+
+
+def _is_mostly_the_same(left: Counter[str], right: Counter[str]) -> bool:
+    return (left & right).total() * 2 > max(left.total(), right.total())
+
+
+def _methods(node: ast.ClassDef) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    return [item for item in node.body if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)]
+
+
+def _method_statements(node: ast.ClassDef) -> Counter[str]:
+    return Counter(
+        f"{method.name}: {_comparable(statement)}"
+        for method in _methods(node)
+        for statement in ast.walk(method)
+        if isinstance(statement, ast.stmt) and statement is not method and not _is_empty(statement)
+    )
+
+
+def _is_empty(statement: ast.stmt) -> bool:
+    return isinstance(statement, ast.Pass) or (
+        isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant)
+    )
+
+
+def _comparable(statement: ast.stmt) -> str:
+    root = copy.deepcopy(statement)
+    _StatementNormalizer().generic_visit(root)
+    if isinstance(root, ast.AnnAssign) and root.value is not None:
+        return ast.dump(ast.Assign([root.target], root.value))
+    return ast.dump(root)
+
+
+@final
+class _StatementNormalizer(ast.NodeTransformer):
+    @override
+    def visit(self, node: ast.AST) -> ast.AST | None:
+        if isinstance(node, ast.stmt):
+            return None
+        self.generic_visit(node)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self":
+            node.attr = "_"
+        return node
+
+
+def _defines_or_uses(tree: ast.Module, name: str, owner_module: str) -> bool:
+    for node in ast.walk(tree):
+        match node:
+            case ast.ClassDef(name=defined) if defined == name:
+                return True
+            case ast.Attribute(attr=attribute) if attribute == name:
+                return True
+            case ast.ImportFrom(module=str(module), names=names) if module.rpartition(".")[2] == owner_module:
+                if any(imported.name in {name, "*"} for imported in names):
+                    return True
+            case _:
+                continue
+    return False
 
 
 def _is_shared_support(path: Path) -> bool:

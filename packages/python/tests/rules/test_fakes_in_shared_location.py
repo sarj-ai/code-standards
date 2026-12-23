@@ -1,35 +1,93 @@
 from pathlib import Path
 from textwrap import dedent
-from typing import TYPE_CHECKING
 
 import pytest
+from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.fakes_in_shared_location import FakesInSharedLocation
 
 
-if TYPE_CHECKING:
-    from sarj_python_lint.rule_base import RuleExample
+_CLOCK = "class FakeClock:\n    pass\n"
 
 
-def _check(source: str, path: str = "tests/test_checkout.py"):
-    return FakesInSharedLocation().check(Path(path), dedent(source))
+def _findings(root: Path, modules: dict[str, str]) -> list[Diagnostic]:
+    paths: list[Path] = []
+    for name, source in {"pyproject.toml": '[project]\nname = "example"\n', **modules}.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(dedent(source), encoding="utf-8")
+        paths.append(path)
+    return analyze([FakesInSharedLocation.id], paths)
 
 
-@pytest.mark.parametrize("example", tuple(FakesInSharedLocation.public_examples().values()))
-def test_public_examples(example: RuleExample) -> None:
-    assert len(_check(example.focus_source, str(example.focus_path))) == example.expected_count
+def _reported(root: Path, modules: dict[str, str]) -> list[str]:
+    return sorted(finding.path.relative_to(root).as_posix() for finding in _findings(root, modules))
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(FakesInSharedLocation, analyze)
 
 
 @pytest.mark.parametrize(
     "name", ["FakeClock", "StubGateway", "MockMailer", "InMemoryStore", "RecordingClient", "ScriptedClient"]
 )
-def test_reports_explicit_top_level_doubles(name: str) -> None:
-    findings = _check(f"class {name}:\n    pass\n")
-    assert len(findings) == 1
-    assert findings[0].code == "SARJ428"
-    assert findings[0].severity is Severity.WARNING
-    assert "may need shared ownership" in findings[0].message
+def test_reports_every_copy_of_a_recreated_double(tmp_path: Path, name: str) -> None:
+    source = f"class {name}:\n    pass\n"
+
+    findings = _findings(tmp_path, {"tests/test_checkout.py": source, "tests/test_refund.py": source})
+
+    assert sorted(finding.path.name for finding in findings) == ["test_checkout.py", "test_refund.py"]
+    assert {finding.code for finding in findings} == {"SARJ428"}
+    assert {finding.severity for finding in findings} == {Severity.WARNING}
+
+
+@pytest.mark.parametrize(
+    ("path", "source"),
+    [
+        pytest.param("tests/test_refund.py", "from tests.test_checkout import FakeClock\n", id="absolute-import"),
+        pytest.param("tests/test_refund.py", "from .test_checkout import FakeClock as Clock\n", id="relative-import"),
+        pytest.param("tests/test_refund.py", "from test_checkout import FakeClock\n", id="rootdir-import"),
+        pytest.param(
+            "tests/test_refund.py", "from tests.test_checkout import *\n\nclock = FakeClock()\n", id="star-import"
+        ),
+        pytest.param(
+            "tests/test_refund.py",
+            "def test_refund():\n    from tests.test_checkout import FakeClock\n    assert FakeClock()\n",
+            id="import-inside-a-test",
+        ),
+        pytest.param(
+            "tests/test_refund.py",
+            "from tests import test_checkout\n\nclock = test_checkout.FakeClock()\n",
+            id="module-attribute",
+        ),
+        pytest.param("tests/fakes/clock.py", _CLOCK, id="copy-of-the-shared-fake"),
+        pytest.param("app/testing.py", _CLOCK, id="copy-of-a-shipped-fake"),
+        pytest.param(
+            "tests/test_refund.py", "def test_refund():\n    class FakeClock:\n        pass\n", id="nested-copy"
+        ),
+    ],
+)
+def test_reports_a_double_another_module_shares(tmp_path: Path, path: str, source: str) -> None:
+    assert _reported(tmp_path, {"tests/test_checkout.py": _CLOCK, path: source}) == ["tests/test_checkout.py"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param("def test_refund():\n    assert True\n", id="unrelated-module"),
+        pytest.param('NOTE = "FakeClock lives in test_checkout"\n', id="name-in-a-string"),
+        pytest.param("# FakeClock lives in test_checkout\n", id="name-in-a-comment"),
+        pytest.param("class FakeClockFactory:\n    pass\n", id="longer-name"),
+        pytest.param("from vendor_clock import FakeClock\n", id="same-name-from-another-module"),
+        pytest.param("from tests.test_checkout import make_order\n", id="other-name-from-the-module"),
+    ],
+)
+def test_accepts_a_double_only_its_own_module_uses(tmp_path: Path, source: str) -> None:
+    own = _CLOCK + "\n\ndef test_checkout():\n    assert FakeClock()\n"
+
+    assert _reported(tmp_path, {"tests/test_checkout.py": own, "tests/test_refund.py": source}) == []
 
 
 @pytest.mark.parametrize(
@@ -41,30 +99,112 @@ def test_reports_explicit_top_level_doubles(name: str) -> None:
         "tests/support/clock.py",
         "tests/test_utils.py",
         "tests/conftest.py",
-    ],
-)
-def test_allows_shared_support_locations(path: str) -> None:
-    assert _check("class FakeClock:\n    pass\n", path) == []
-
-
-def test_ignores_production_classes_nested_doubles_and_descriptive_names() -> None:
-    assert _check("class FakeClock:\n    pass\n", "app/clock.py") == []
-    assert _check("def test_clock():\n    class FakeClock:\n        pass\n") == []
-    assert _check("class PaymentGatewayFakeFactory:\n    pass\n") == []
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
         "tests/analytics_data.py",
         "examples/test_checkout.py",
         "benchmarks/test_checkout.py",
         "vendor/tests/test_checkout.py",
+        "app/clock.py",
     ],
 )
-def test_non_collected_support_and_non_infrastructure_roots_are_exempt(path: str) -> None:
-    assert _check("class FakeClock:\n    pass\n", path) == []
+def test_allows_shared_support_and_production_locations(tmp_path: Path, path: str) -> None:
+    user = "from clock import FakeClock\nfrom helpers import FakeClock as B\nfrom test_checkout import FakeClock as C\n"
+
+    assert _reported(tmp_path, {path: _CLOCK, "tests/test_user.py": user}) == []
 
 
-def test_support_ancestor_outside_test_root_does_not_hide_a_collected_test_module() -> None:
-    assert len(_check("class FakeClock:\n    pass\n", "support/tests/test_checkout.py")) == 1
+_RECORDER = """
+    class RecordingClient:
+        def __init__(self) -> None:
+            self.rows: list[str] = []
+
+        def publish(self, row: str) -> None:
+            self.rows.append(row)
+"""
+
+
+@pytest.mark.parametrize(
+    "path", ["tests/fakes/events.py", "tests/test_refund.py", "app/testing.py"], ids=["shared-fake", "test", "shipped"]
+)
+def test_reports_a_copy_under_another_name(tmp_path: Path, path: str) -> None:
+    copied = """
+        class EventPublisherDouble:
+            def __init__(self):
+                self.published = []
+
+            def publish(self, row):
+                self.published.append(row)
+    """
+
+    (finding,) = _findings(tmp_path, {"tests/test_checkout.py": _RECORDER, path: copied})
+
+    assert "`RecordingClient` repeats most of `EventPublisherDouble`" in finding.message
+
+
+def test_reports_a_copy_that_gained_a_few_statements(tmp_path: Path) -> None:
+    shared = """
+        class {name}:
+            def decode(self, audios, sessions):
+                assert len(audios) == len(sessions)
+                self.calls += 1
+                for session in sessions:
+                    if session in self.failing:
+                        raise RuntimeError(session)
+                {extra}
+                return [session.id for session in sessions]
+    """
+    modules = {
+        "tests/test_file.py": shared.format(name="RecordingFileDecoder", extra="self.times.append(1)"),
+        "tests/test_stream.py": shared.format(name="RecordingBatchDecoder", extra="self.sizes.append(2)"),
+    }
+
+    assert _reported(tmp_path, modules) == ["tests/test_file.py", "tests/test_stream.py"]
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        pytest.param("tests/test_refund.py", "self.sent = row\n                raise OSError", id="other-behaviour"),
+        pytest.param("tests/test_refund.py", "pass", id="empty-body"),
+        pytest.param("app/events.py", "self.rows.append(row)", id="production-class"),
+    ],
+)
+def test_accepts_the_same_interface_with_other_behaviour(tmp_path: Path, path: str, body: str) -> None:
+    other = f"""
+        class Publisher:
+            def __init__(self):
+                self.rows = []
+
+            def publish(self, row):
+                {body}
+    """
+
+    assert _reported(tmp_path, {"tests/test_checkout.py": _RECORDER, path: other}) == []
+
+
+def test_accepts_doubles_without_behaviour_to_compare(tmp_path: Path) -> None:
+    modules = {
+        "tests/test_checkout.py": "class FakeMailer:\n    def send(self): ...\n",
+        "tests/test_refund.py": "class FakeSms:\n    def send(self):\n        pass\n",
+    }
+
+    assert _reported(tmp_path, modules) == []
+
+
+def test_ignores_nested_doubles_and_descriptive_names(tmp_path: Path) -> None:
+    source = """
+        class PaymentGatewayFakeFactory:
+            pass
+
+
+        def test_clock():
+            class FakeClock:
+                pass
+    """
+
+    assert _reported(tmp_path, {"tests/test_checkout.py": source, "tests/test_refund.py": source}) == []
+
+
+def test_support_ancestor_outside_test_root_does_not_hide_a_collected_test_module(tmp_path: Path) -> None:
+    modules = {"support/tests/test_checkout.py": _CLOCK, "support/tests/test_refund.py": _CLOCK}
+
+    assert _reported(tmp_path, modules) == sorted(modules)

@@ -20446,7 +20446,7 @@
       "optionsSchemaSource": null
     },
     "python:fakes-in-shared-location": {
-      "sourceSha256": "aa928ab829ea1f9f44e67ea38cc440763eec5091a94d5c13d863145fd6f0be34",
+      "sourceSha256": "0879aec262d62452c86a4bd7e652a99a5681ca2dd9efb2191c78d4fce2fcfe17",
       "examples": [
         {
           "expectedCount": 1,
@@ -20454,29 +20454,37 @@
             {
               "path": "tests/test_checkout.py",
               "source": "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n"
+            },
+            {
+              "path": "tests/test_refund.py",
+              "source": "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "tests/test_checkout.py",
           "id": "local-fake-service",
           "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "A test module privately defines a named fake"
+          "scenarioId": "double-ownership",
+          "title": "Two test modules each define the same fake"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "tests/test_checkout.py",
-              "source": "def test_decline_retries_once():\n    class FakePaymentGateway:\n        async def charge(self, amount: int) -> None:\n            raise Declined()\n\n    assert retries(FakePaymentGateway()) == 1\n"
+              "source": "class FakePaymentGateway:\n    async def charge(self, amount: int) -> None:\n        pass\n"
+            },
+            {
+              "path": "tests/test_refund.py",
+              "source": "def test_refund() -> None:\n    assert refund(5) == 5\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "tests/test_checkout.py",
-          "id": "scenario-local-fake",
+          "id": "module-local-fake",
           "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "A nested double is visibly coupled to one scenario"
+          "scenarioId": "double-ownership",
+          "title": "Only its own test module uses the fake"
         }
       ],
       "optionsSchemaSource": null
