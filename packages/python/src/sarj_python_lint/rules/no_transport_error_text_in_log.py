@@ -21,7 +21,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Iterator, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -393,67 +393,75 @@ def _response_names(
     return frozenset(bodies)
 
 
-@dataclass(frozen=True, slots=True)
-class _Attribute:
-    name: str
-    value: ast.expr
-    declared: bool
-
-
 def _method_clients(context: PythonFileContext) -> dict[ast.AST, frozenset[str]]:
     methods: dict[ast.AST, frozenset[str]] = {}
     for owner in context.nodes(ast.ClassDef):
-        clients = _attribute_clients(owner, context.imports)
-        methods.update(dict.fromkeys(owner.body, clients))
+        methods.update(dict.fromkeys(owner.body, _attribute_clients(owner, context)))
     return methods
 
 
-def _attribute_clients(owner: ast.ClassDef, imports: ImportIndex) -> frozenset[str]:
+def _attribute_clients(owner: ast.ClassDef, context: PythonFileContext) -> frozenset[str]:
     declared: dict[str, bool] = {}
     assigned: dict[str, bool] = {}
     for member in owner.body:
-        for item in _attributes(member):
-            if item.declared:
-                declared[item.name] = _is_client(item.value, imports)
-            elif not (isinstance(item.value, ast.Constant) and item.value.value is None):
-                assigned[item.name] = _is_client(item.value, imports) and assigned.get(item.name, True)
+        if isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name):
+            declared[f"self.{member.target.id}"] = _is_client_type(member.annotation, context.imports)
+        if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        parameters = _client_parameters(member, context.imports)
+        for target in _self_stores(member):
+            name = f"self.{target.attr}"
+            match context.parents.get(target):
+                case ast.AnnAssign(annotation=annotation):
+                    declared[name] = _is_client_type(annotation, context.imports)
+                case ast.Assign(value=ast.Constant(value=None)):
+                    pass
+                case ast.Assign(value=value):
+                    assigned[name] = _is_client_value(value, context.imports, parameters) and assigned.get(name, True)
+                case _:
+                    assigned[name] = False
     return frozenset(name for name, holds_client in (assigned | declared).items() if holds_client)
 
 
-def _attributes(member: ast.stmt) -> Iterator[_Attribute]:
-    match member:
-        case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation):
-            yield _Attribute(f"self.{name}", annotation, declared=True)
-        case ast.FunctionDef(args=arguments, body=body) | ast.AsyncFunctionDef(args=arguments, body=body):
-            parameters = {
-                argument.arg: argument.annotation
-                for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
-            }
-            for node in _scope_walk(body):
-                yield from _self_assignment(node, parameters)
-        case _:
-            pass
+def _self_stores(method: ast.AST) -> Iterator[ast.Attribute]:
+    for node in walk_ast(method):
+        match node:
+            case ast.Attribute(value=ast.Name(id="self"), ctx=ast.Store()):
+                yield node
+            case _:
+                pass
 
 
-def _self_assignment(node: ast.AST, parameters: Mapping[str, ast.expr | None]) -> Iterator[_Attribute]:
-    match node:
-        case ast.Assign(targets=[ast.Attribute(value=ast.Name(id="self"), attr=name)], value=value):
-            source = parameters.get(value.id) if isinstance(value, ast.Name) else None
-            yield _Attribute(f"self.{name}", source or value, declared=False)
-        case ast.AnnAssign(target=ast.Attribute(value=ast.Name(id="self"), attr=name), annotation=annotation):
-            yield _Attribute(f"self.{name}", annotation, declared=True)
-        case _:
-            pass
+def _client_parameters(method: ast.FunctionDef | ast.AsyncFunctionDef, imports: ImportIndex) -> frozenset[str]:
+    arguments = method.args
+    rebound = {node.id for node in walk_ast(method) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
+    return frozenset(
+        argument.arg
+        for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
+        if argument.arg not in rebound and _is_client_type(argument.annotation, imports)
+    )
 
 
-def _is_client(node: ast.expr | None, imports: ImportIndex) -> bool:
+def _is_client_type(node: ast.expr | None, imports: ImportIndex) -> bool:
     match node:
         case ast.BinOp(left=left, op=ast.BitOr(), right=ast.Constant(value=None)):
-            return _is_client(left, imports)
-        case ast.BoolOp(op=ast.Or(), values=values):
-            return any(_is_client(value, imports) for value in values)
-        case _:
+            return _is_client_type(left, imports)
+        case ast.Name() | ast.Attribute():
             return _http_kind(node, imports) == "client"
+        case _:
+            return False
+
+
+def _is_client_value(node: ast.expr, imports: ImportIndex, parameters: frozenset[str]) -> bool:
+    match node:
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return all(_is_client_value(value, imports, parameters) for value in values)
+        case ast.Name(id=name):
+            return name in parameters
+        case ast.Call():
+            return _http_kind(node, imports) == "client"
+        case _:
+            return False
 
 
 def _http_kind(node: ast.expr | None, imports: ImportIndex) -> str | None:

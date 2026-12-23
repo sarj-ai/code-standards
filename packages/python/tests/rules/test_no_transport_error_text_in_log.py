@@ -395,8 +395,19 @@ def test_response_body_from_client_held_by_class(old: str, new: str, expected: i
     assert [finding.severity for finding in findings] == [Severity.WARNING] * expected
 
 
-def test_attribute_that_can_hold_another_object_is_ignored() -> None:
-    source = _CLASS_CLIENT.replace("self._client: httpx.AsyncClient | None = None", "self._client = connect()")
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "self._client = connect()",
+        "self._client = self._other = connect()",
+        "self._client, self._other = connect(), 1",
+        "self._client = httpx.AsyncClient",
+        "self._client = base_url or httpx.AsyncClient()",
+        "with connect() as self._client:\n            pass",
+    ],
+)
+def test_attribute_that_can_hold_another_object_is_ignored(assignment: str) -> None:
+    source = _CLASS_CLIENT.replace("self._client: httpx.AsyncClient | None = None", assignment)
     assert NoTransportErrorTextInLog().check(_CASE_PATH, source) == []
 
 
@@ -408,6 +419,8 @@ def test_response_body_from_injected_client(annotation: str) -> None:
     assert len(NoTransportErrorTextInLog().check(_CASE_PATH, source)) == 1
     source = source.replace("client or httpx.AsyncClient()", "client")
     assert len(NoTransportErrorTextInLog().check(_CASE_PATH, source)) == 1
+    source = source.replace("self._client = client\n", "client = wrap(client)\n        self._client = client\n")
+    assert NoTransportErrorTextInLog().check(_CASE_PATH, source) == []
 
 
 def test_body_of_unrelated_object_is_ignored() -> None:
