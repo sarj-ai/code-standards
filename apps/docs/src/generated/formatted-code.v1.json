@@ -22193,7 +22193,7 @@
       "optionsSchemaSource": null
     },
     "python:no-carrier-slot-compared-to-nominal": {
-      "sourceSha256": "08a732c150d6c535500959aecb5d2f072117e71ad0661fa39435ac2e2b4110fa",
+      "sourceSha256": "70ebfdc572ab40678140432f5c878df2237f5b22b0667de6c006631b8f6b7b78",
       "examples": [
         {
           "expectedCount": 2,
