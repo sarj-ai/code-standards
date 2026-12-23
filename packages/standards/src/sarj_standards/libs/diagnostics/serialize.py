@@ -34,6 +34,7 @@ class _DiagnosticPriority(NamedTuple):
 
 
 _GITHUB_ANNOTATION_LIMIT = 10
+_GITHUB_LOG_FINDING_LIMIT = 50
 
 
 def to_json(report: AnalysisReport, *, indent: int | None = 2, include_fix_source_hashes: bool = False) -> str:
@@ -152,9 +153,26 @@ def to_github(report: AnalysisReport, *, max_annotations_per_level: int = _GITHU
     lines.extend(_coverage_line(item.source, item.reason, item.file_count) for item in report.coverage)
     lines.extend(_rule_execution_lines(report))
     lines.extend(_baseline_lines(report))
+    lines.extend(_github_log_findings(report))
     lines.extend(_policy_failure_lines(report))
     lines.append(_summary(report))
     return "\n".join(lines) + "\n"
+
+
+def _github_log_findings(report: AnalysisReport) -> list[str]:
+    blocking = [
+        item
+        for tool in report.tools
+        for item in tool.diagnostics
+        if item.severity is Severity.ERROR or (tool.policy_failed and item.severity is Severity.WARNING)
+    ]
+    listed = nsmallest(_GITHUB_LOG_FINDING_LIMIT, blocking, key=_diagnostic_priority)
+    lines = [
+        f"code-standards blocking: {' '.join(_text_diagnostic(item).split()).replace('##[', '## [')}" for item in listed
+    ]
+    if len(blocking) > len(listed):
+        lines.append(f"code-standards blocking: {len(blocking) - len(listed)} more; use --format json for all of them")
+    return lines
 
 
 def _github_selection(

@@ -309,6 +309,7 @@ def test_native_policy_failure_preserves_warning_severity_in_every_report_format
     assert as_table(list_field(payload, "diagnostics")[0])["severity"] == "warning"
     for output in (to_text(report), to_github(report)):
         assert "rejected findings under its configured gate" in output
+        assert "tool.ts: warning native-warning new warning rejected [repo-standards]" in output
         assert "0 error(s), 1 warning(s)" in output
     sarif = as_table(parse_json(to_sarif(report)))
     run = as_table(list_field(sarif, "runs")[0])
@@ -1379,6 +1380,32 @@ def test_github_renderer_caps_annotations_and_prioritizes_errors(tmp_path: Path)
     assert "fixture/W001" in rendered
     assert "fixture/W002" not in rendered
     assert "1 annotation(s) omitted" in rendered
+
+
+def test_github_renderer_lists_blocking_findings_with_path_and_rule_in_the_log(tmp_path: Path) -> None:
+    errors = tuple(
+        Diagnostic(
+            "E001",
+            "first\n::warning::second ##[error]third",
+            Severity.ERROR,
+            "fixture",
+            Location("a.py", position=Position(line, 0, 0)),
+        )
+        for line in range(52)
+    )
+    advice = Diagnostic("W001", "advice", Severity.WARNING, "fixture", Location("b.py"))
+    report = report_from_tools(tmp_path, (ToolReport("fixture", Completion.COMPLETE, diagnostics=(*errors, advice)),))
+
+    lines = to_github(report).splitlines()
+
+    blocking = [line for line in lines if line.startswith("code-standards blocking: ")]
+    assert (
+        blocking[0] == "code-standards blocking: a.py:1:1: error E001 first ::warning::second ## [error]third [fixture]"
+    )
+    assert blocking[-1] == "code-standards blocking: 2 more; use --format json for all of them"
+    assert len(blocking) == 51
+    assert not any("W001" in line for line in blocking)
+    assert lines[-len(blocking) - 1 : -1] == blocking
 
 
 def test_standards_analyze_returns_native_python_diagnostics(tmp_path: Path) -> None:
