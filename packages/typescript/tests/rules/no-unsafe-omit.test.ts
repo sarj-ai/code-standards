@@ -70,6 +70,10 @@ TESTER.run("no-unsafe-omit", rule, typed({
       code: "export type Rest<K extends string> = Omit<{ name: string } & Record<K, number>, 'id'>;",
     },
     {
+      name: "accepts Omit on an interface whose base type cannot be resolved",
+      code: "import type { External } from 'missing-package'; interface Base extends External { size: number; } interface Props extends Base { color: string; } export type Rest = Omit<Props, 'className'>;",
+    },
+    {
       name: "abstains when type-aware services are disabled",
       code: "interface Params { cursor: string; } export type Bad = Omit<Params, 'curser'>;",
       settings: { sarj: { typeAware: false } },
@@ -124,6 +128,11 @@ TESTER.run("no-unsafe-omit", rule, typed({
     {
       name: "flags an interface that extends Omit with a misspelled key",
       code: "interface Params { cursor: string; limit: number; } export interface First extends Omit<Params, 'curser'> { page: number; }",
+      errors: [{ messageId: "unknownOmitKey" }],
+    },
+    {
+      name: "flags Omit with a misspelled key on an interface with a resolved base",
+      code: "interface Base { cursor: string; } interface Params extends Base { limit: number; } export type First = Omit<Params, 'curser'>;",
       errors: [{ messageId: "unknownOmitKey" }],
     },
     {

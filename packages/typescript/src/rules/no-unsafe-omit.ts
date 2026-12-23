@@ -6,11 +6,12 @@
  * refactors compile silently and leave the resulting type unchanged.
  */
 
+import type { ClassDeclaration, InterfaceDeclaration } from "tsrs/ast";
 import type { Type } from "tsrs/sync";
 
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { forEachOwnAstChild } from "../utils/ast.js";
-import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
+import { declarationNode, nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import type { TsrsServices } from "../utils/tsrs-services.js";
@@ -146,6 +147,21 @@ function hasMappedPart(type: Type): boolean {
     : type.isMappedType();
 }
 
+/** A base that resolves to `any`, such as one from a package that is not installed, adds no known keys. */
+function extendsAny(type: Type, native: NativeTypes, seen: Set<number>): boolean {
+  if (seen.has(type.id)) return false;
+  seen.add(type.id);
+  if (type.isUnionType() || type.isIntersectionType()) return type.getTypes().some((part) => extendsAny(part, native, seen));
+  const { ast, checker, sync } = native;
+  const { ClassDeclaration, ExtendsKeyword, InterfaceDeclaration } = ast.SyntaxKind;
+  return (type.getSymbol()?.declarations ?? [])
+    .filter((handle) => handle.kind === InterfaceDeclaration || handle.kind === ClassDeclaration)
+    .flatMap((handle) => (declarationNode(native, handle) as ClassDeclaration | InterfaceDeclaration | undefined)?.heritageClauses ?? [])
+    .filter((clause) => clause.token === ExtendsKeyword)
+    .flatMap((clause) => checker.getTypeAtLocation([...clause.types]))
+    .some((base) => base !== undefined && ((base.flags & sync.TypeFlags.Any) !== 0 || extendsAny(base, native, seen)));
+}
+
 function checkOmit(
   candidate: TypeOpCandidate,
   target: Type,
@@ -170,7 +186,11 @@ function checkOmit(
     const missingKey = missingOmitLiteralKey(part, target, indexes, native);
     if (missingKey !== null) missing.push(missingKey);
   }
-  if (missing.length === 0 || (hasMappedPart(target) && mentionsTypeParameter([candidate.targetNode], native))) return null;
+  if (
+    missing.length === 0 ||
+    (hasMappedPart(target) && mentionsTypeParameter([candidate.targetNode], native)) ||
+    extendsAny(target, native, new Set())
+  ) return null;
   return [...new Set(missing)];
 }
 
