@@ -69,7 +69,7 @@
     "url": "https://github.com/sarj-ai/code-standards/issues"
   },
   "scripts": {
-    "build": "tsup && node scripts/oxlint/build-upstream.ts",
+    "build": "tsup && node scripts/oxlint/build-upstream.ts && node scripts/oxlint/check-port-bundle.ts",
     "lint": "(test -f dist/index.js || tsup) && export SARJ_TYPE_AWARE=1 OXLINT_TSGOLINT_PATH=\"$PWD/node_modules/.bin/tsgolint\" && oxlint && cd ../standards && oxlint && cd ../../.github/scripts && oxlint",
     "prepack": "npm run build && npm run verify-package",
     "test": "vitest run",

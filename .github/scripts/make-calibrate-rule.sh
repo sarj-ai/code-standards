@@ -54,12 +54,18 @@ git -C "$corpus" rev-parse --verify --quiet HEAD >/dev/null || {
   exit 2
 }
 dirty=$(git -C "$corpus" status --porcelain --untracked-files=no)
-[[ -z "$dirty" ]] ||
-  echo "calibrate-rule: ${corpus} has uncommitted changes; cached results key on its HEAD only" >&2
+[[ -z "$dirty" ]] || {
+  echo "calibrate-rule: ${corpus} has uncommitted changes; results are cached by its HEAD" >&2
+  exit 2
+}
 corpus=$(cd "$corpus" && pwd)
 scope=$corpus/python
 [[ -d "$scope" ]] || scope=$corpus
 listing=$(git -C "$scope" ls-files --full-name '*.py')
+[[ -n "$listing" ]] || {
+  echo "calibrate-rule: ${scope} has no tracked Python files" >&2
+  exit 2
+}
 mapfile -t files <<<"$listing"
 files=("${files[@]/#/$corpus/}")
 corpus_commit=$(git -C "$corpus" rev-parse HEAD)

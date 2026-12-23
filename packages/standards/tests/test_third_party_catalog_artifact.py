@@ -226,3 +226,13 @@ def _assert_react_doctor_inventory(providers: list[dict[str, JsonValue]], rules:
         for context in _array(_object(profile)["contexts"])
     )
     assert not any(value["displayId"] == "react-hooks-js/todo" for value in react_doctor_rules)
+
+
+@pytest.mark.parametrize(
+    ("key", "autofix", "suggests"),
+    [("eslint:no-debugger", "none", True), ("eslint:no-var", "available", False)],
+)
+def test_catalog_does_not_present_an_oxlint_suggestion_as_a_fix(key: str, autofix: str, *, suggests: bool) -> None:
+    catalog = _object(parse_json(ARTIFACT.read_text(encoding="utf-8")))
+    [rule] = [entry for entry in map(_object, _array(catalog["rules"])) if entry["key"] == key]
+    assert (rule["autofix"], rule["hasSuggestions"]) == (autofix, suggests)
