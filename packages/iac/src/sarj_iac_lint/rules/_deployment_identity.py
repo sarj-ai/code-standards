@@ -28,7 +28,7 @@ _COMPLEX_FORWARDED_RE = re.compile(
 _CLOUD_ACCOUNT_ID = re.compile(r"(?:[0-9]{12}|[0-9a-f]{32})")
 _GOOGLE_PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 _REGION = re.compile(r"[a-z]{2,}(?:-[a-z0-9]+)+(?:[0-9]|-[0-9]+)")
-_PROVIDER_FIELDS: Final = {
+_PROVIDER_FIELDS: Final[Mapping[str, set[str]]] = {
     "google": {"project", "project_id", "region", "location"},
     "aws": {"region"},
     "cloudflare": {"account_id"},
@@ -53,7 +53,7 @@ class Identity(StrEnum):
                 return bool(literal)
 
 
-_DATA_IDENTITY: Final = {
+_DATA_IDENTITY: Final[Mapping[tuple[str, str], Identity]] = {
     ("google_client_config", "project"): Identity.PROJECT,
     ("google_project", "project_id"): Identity.PROJECT,
     ("google_client_config", "region"): Identity.REGION,

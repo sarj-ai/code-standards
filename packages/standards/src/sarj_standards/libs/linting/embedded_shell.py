@@ -8,7 +8,7 @@ import re
 import shlex
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catches bounded native analyzer failures.
 import threading
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from sarj_python_lint.interpreter_argv import UnprovableCommandError, classify_interpreter, unwrap_command
 
@@ -52,7 +52,15 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 
-_SHELLS: Final = {"bash": "bash", "sh": "posix", "dash": "posix", "ksh": "mksh", "zsh": "zsh"}
+type ShellDialect = Literal["bash", "posix", "mksh", "zsh"]
+
+_SHELLS: Final[Mapping[str, ShellDialect]] = {
+    "bash": "bash",
+    "sh": "posix",
+    "dash": "posix",
+    "ksh": "mksh",
+    "zsh": "zsh",
+}
 _OTHER_INTERPRETERS: Final = frozenset({"python", "python3", "node", "ruby", "perl", "pwsh", "powershell", "cmd"})
 
 
@@ -60,7 +68,7 @@ _OTHER_INTERPRETERS: Final = frozenset({"python", "python3", "node", "ruby", "pe
 class ShellBlock:
     block: ExecutionBlock
     source: str
-    dialect: str
+    dialect: ShellDialect
     execution_options: frozenset[str] = frozenset[str]()
 
 
@@ -92,7 +100,7 @@ def shell_block(block: ExecutionBlock) -> ShellBlock | None:
     return ShellBlock(block, block.source, _SHELLS[shell])
 
 
-def _configured_shell_block(block: ExecutionBlock, words: tuple[str, ...], dialect: str) -> ShellBlock:
+def _configured_shell_block(block: ExecutionBlock, words: tuple[str, ...], dialect: ShellDialect) -> ShellBlock:
     arguments = tuple(word.replace("{0}", "lint-input") for word in words)
     if "{0}" not in words and block.context != "actions":
         arguments = (*arguments, block.source)

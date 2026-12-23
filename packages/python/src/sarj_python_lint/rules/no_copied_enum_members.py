@@ -65,7 +65,7 @@ class ProbeProgress(StrEnum):
 
 type ProbeRunStatus = ProbeProgress | ProbeVerdict
 """
-_SHARED: Final = {
+_SHARED: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/__init__.py": '"""Application."""\n',
     "app/probes.py": _VERDICT,

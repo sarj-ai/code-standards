@@ -80,7 +80,7 @@ from app.payments import PaymentAction
 class PaymentDetail(pydantic.BaseModel):
     actions: list[PaymentAction]
 """
-_SHARED: Final = {
+_SHARED: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/__init__.py": '"""Application."""\n',
     "app/models.py": "from enum import StrEnum\n\n\nclass ActionMethod(StrEnum):\n    GET = 'GET'\n",

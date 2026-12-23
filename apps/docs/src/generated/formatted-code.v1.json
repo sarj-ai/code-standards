@@ -36863,7 +36863,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-mapping-constant": {
-      "sourceSha256": "0ed064503dbd2fcf623c3a5ace98629e4c4060dd6e1f08c5f01caa2d434cb4db",
+      "sourceSha256": "3c67603f00aee48c392f43aa3d30af12d674e9c20fc9f7296c1a80b63fac5806",
       "examples": [
         {
           "expectedCount": 0,
