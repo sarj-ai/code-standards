@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._comments import comment_line_numbers
 
 
@@ -136,7 +137,7 @@ class NoImportRetentionConstant(Rule):
             statement = candidate.statement
             if candidate.imports.isdisjoint(read):
                 continue
-            listed = {node.id for node in ast.walk(statement) if isinstance(node, ast.Name)}
+            listed = {node.id for node in walk_ast(statement) if isinstance(node, ast.Name)}
             unread = listed.intersection(context.module_imports.bindings) - read
             findings.append(
                 Diagnostic(
@@ -206,7 +207,7 @@ def _import_roots(elements: Sequence[ast.expr], imported: Collection[str]) -> fr
 
 
 def _read_imports(candidates: Sequence[_Candidate], context: PythonFileContext) -> frozenset[str]:
-    retained = {node for candidate in candidates for node in ast.walk(candidate.statement)}
+    retained = {node for candidate in candidates for node in walk_ast(candidate.statement)}
     return frozenset(
         node.id
         for node in context.nodes(ast.Name)

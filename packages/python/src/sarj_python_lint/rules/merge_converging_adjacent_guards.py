@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._comments import owned_statement_lists
 from sarj_python_lint.rules._suppression_comments import scan_comments
 
@@ -71,7 +72,7 @@ class MergeConvergingAdjacentGuards(Rule):
             return []
         commented = {comment.line for comment in scan_comments(context.source)}
         findings: list[Diagnostic] = []
-        for node in ast.walk(tree):
+        for node in walk_ast(tree):
             for statements in owned_statement_lists(node):
                 findings.extend(
                     Diagnostic(

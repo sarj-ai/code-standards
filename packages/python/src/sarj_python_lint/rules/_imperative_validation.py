@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rule_base import Diagnostic, Severity
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name as reference_name
 from sarj_python_lint.rules._exception_classes import exception_class_facts, plain_body
 
@@ -258,7 +259,7 @@ def _static_response(
         and len(details) <= 1
         and all(item.arg in _RESPONSE_KEYWORDS for item in call.keywords)
         and all(isinstance(detail, ast.Constant | ast.Attribute) and _static_detail(detail) for detail in details)
-        and not any(isinstance(node, ast.Name) and node.id == caught for node in ast.walk(call))
+        and not any(isinstance(node, ast.Name) and node.id == caught for node in walk_ast(call))
     )
 
 
@@ -284,7 +285,7 @@ class _Inputs:
             }
         self.locals = {
             node.id
-            for node in ast.walk(found.constructor)
+            for node in walk_ast(found.constructor)
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
         } | self.names
         self.sources: dict[str, frozenset[str]] = {}
@@ -303,10 +304,10 @@ class _Inputs:
                 pass
 
     def used_names(self, statement: ast.stmt) -> set[str]:
-        return {name for node in ast.walk(statement) if isinstance(node, ast.expr) for name in self.used(node)}
+        return {name for node in walk_ast(statement) if isinstance(node, ast.expr) for name in self.used(node)}
 
     def used(self, expression: ast.expr) -> set[str]:
-        return {key for node in ast.walk(expression) if (key := self._key(node)) is not None and key in self.names}
+        return {key for node in walk_ast(expression) if (key := self._key(node)) is not None and key in self.names}
 
     def single_input_test(self, test: ast.expr) -> bool:
         return self.derived(test) and len(self.weights(self.used(test))) == 1
@@ -323,10 +324,10 @@ class _Inputs:
         bound = _comprehension_names(expression)
         receivers = {
             id(node.value)
-            for node in ast.walk(expression)
+            for node in walk_ast(expression)
             if isinstance(node, ast.Attribute) and self._key(node) in self.names
         }
-        return all(self._pure(node, bound, receivers) for node in ast.walk(expression))
+        return all(self._pure(node, bound, receivers) for node in walk_ast(expression))
 
     def _pure(self, node: ast.AST, bound: set[str], receivers: AbstractSet[int]) -> bool:
         match node:
@@ -380,10 +381,10 @@ def _guard_hint(inputs: _Inputs, found: _ConstructorGuard) -> str | None:
 
 
 def _guard_local(name: str, found: _ConstructorGuard) -> bool:
-    inside = {id(node) for node in ast.walk(found.guard)}
+    inside = {id(node) for node in walk_ast(found.guard)}
     return not any(
         isinstance(node, ast.Name) and node.id == name and id(node) not in inside
-        for node in ast.walk(found.constructor)
+        for node in walk_ast(found.constructor)
     )
 
 
@@ -440,15 +441,15 @@ def _super_call(statement: ast.stmt) -> bool:
 def _comprehension_names(expression: ast.expr) -> set[str]:
     return {
         target.id
-        for node in ast.walk(expression)
+        for node in walk_ast(expression)
         if isinstance(node, ast.comprehension)
-        for target in ast.walk(node.target)
+        for target in walk_ast(node.target)
         if isinstance(target, ast.Name)
     }
 
 
 def _names(expression: ast.expr) -> set[str]:
-    return {node.id for node in ast.walk(expression) if isinstance(node, ast.Name)}
+    return {node.id for node in walk_ast(expression) if isinstance(node, ast.Name)}
 
 
 def _hint(test: ast.expr) -> str:

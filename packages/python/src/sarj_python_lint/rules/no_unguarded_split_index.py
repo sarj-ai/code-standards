@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import NodeIndex
+from sarj_python_lint.rules._ast_index import NodeIndex, children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._nonempty_guards import assigned_value, in_try_except
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._suite_flow import previous_statements, statement_dominates
@@ -164,7 +164,7 @@ def _candidate_subscripts(context: PythonFileContext, tree: ast.Module) -> list[
     subscripts = (
         context.nodes(ast.Subscript)
         if NodeIndex.shared(tree) is not None
-        else (node for node in ast.walk(tree) if isinstance(node, ast.Subscript))
+        else (node for node in walk_ast(tree) if isinstance(node, ast.Subscript))
     )
     return [
         node
@@ -777,7 +777,7 @@ def _statement_rebinds(statement: ast.stmt, key: _ExprKey) -> bool:
             continue
         if _node_rebinds(node, key):
             return True
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return False
 
 

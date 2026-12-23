@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._generic_payload import plain_parameters, record_parameters, specialized, uses_parameters
@@ -859,7 +860,7 @@ def _class_attribute_annotation(class_def: ast.ClassDef, attr_name: str) -> ast.
         elif isinstance(stmt, ast.FunctionDef) and stmt.name == "__init__":
             matches.extend(
                 node.annotation
-                for node in ast.walk(stmt)
+                for node in walk_ast(stmt)
                 if isinstance(node, ast.AnnAssign)
                 and isinstance(node.target, ast.Attribute)
                 and isinstance(node.target.value, ast.Name)
@@ -911,7 +912,7 @@ def _binding_loop(name: str, anchor: ast.Name, context: PythonFileContext) -> as
         if (
             isinstance(parent, ast.For)
             and current in parent.body
-            and any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(parent.target))
+            and any(isinstance(node, ast.Name) and node.id == name for node in walk_ast(parent.target))
         ):
             return parent
         current = parent

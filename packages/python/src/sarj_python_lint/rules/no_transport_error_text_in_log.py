@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._imports import ambiguous_import_names
 from sarj_python_lint.rules._logging import LOG_METHODS, is_logger_expr
 from sarj_python_lint.rules._paths import is_test_path
@@ -224,7 +225,7 @@ def _scope_walk(statements: Sequence[ast.stmt], *, shadowed: str | None = None) 
         if shadowed is not None and isinstance(node, ast.ExceptHandler) and node.name == shadowed:
             continue
         yield node
-        pending.extend(reversed([child for child in ast.iter_child_nodes(node) if not isinstance(child, _SCOPES)]))
+        pending.extend(reversed([child for child in child_nodes(node) if not isinstance(child, _SCOPES)]))
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,7 +271,7 @@ def _direct_coercion_logs(statements: Sequence[ast.stmt], error: str) -> Iterato
     for statement in statements:
         if not isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)) or any(
             isinstance(node, ast.Name) and node.id == error and isinstance(node.ctx, ast.Store)
-            for node in ast.walk(statement)
+            for node in walk_ast(statement)
         ):
             return
         if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):

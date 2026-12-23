@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -434,7 +435,7 @@ def _uninspected_waits(function: ast.AsyncFunctionDef) -> list[ast.Await]:
     uninformative = _exception_reads(function, handles - _speech_handles(nodes, _SPEECH_METHODS - {"say"}))
     reads = [
         node
-        for node in ast.walk(function)
+        for node in walk_ast(function)
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and id(node) not in uninformative
     ]
     loops = [_Region.of(node) for node in nodes if isinstance(node, ast.For | ast.AsyncFor | ast.While)]
@@ -459,7 +460,7 @@ def _unread_handle(
 def _exception_reads(function: ast.AsyncFunctionDef, said: AbstractSet[str]) -> set[int]:
     return {
         id(node.value)
-        for node in ast.walk(function)
+        for node in walk_ast(function)
         if isinstance(node, ast.Attribute)
         and node.attr == "exception"
         and isinstance(node.value, ast.Name)
@@ -510,7 +511,7 @@ def _own_nodes_of(statement: ast.stmt) -> list[ast.AST]:
         node = pending.pop()
         found.append(node)
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
-            pending.extend(ast.iter_child_nodes(node))
+            pending.extend(child_nodes(node))
     return found
 
 

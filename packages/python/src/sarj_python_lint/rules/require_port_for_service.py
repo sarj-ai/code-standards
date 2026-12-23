@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     is_suppressed,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import parameters_with_defaults, self_field_root
 from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -839,7 +839,7 @@ def _factory_statement_bindings(statement: ast.stmt) -> frozenset[str]:
                 names.update(alias.asname or alias.name.partition(".")[0] for alias in aliases)
             case _:
                 pass
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return frozenset(names)
 
 
@@ -1107,7 +1107,7 @@ def _node_invokes_field(node: ast.AST, fields: frozenset[str]) -> bool:
         return _node_invokes_field(branch, fields)
     return any(
         _node_invokes_field(child, fields)
-        for child in ast.iter_child_nodes(node)
+        for child in child_nodes(node)
         if not isinstance(child, ast.stmt | ast.ExceptHandler)
     )
 

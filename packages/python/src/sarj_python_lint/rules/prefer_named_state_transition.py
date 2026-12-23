@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
 from sarj_python_lint.rules._paths import is_test_path
@@ -557,7 +558,7 @@ def _gated_target_candidate(
 
 def _compared_member(function: Function, state: _StateParameter) -> str | None:
     members = class_enum_members(state.enum)
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         for value in _compared_values(node, state.name):
             match value:
                 case ast.Attribute(value=ast.Name(id=owner), attr=member) if (
@@ -710,4 +711,4 @@ def _bound_names(execution: ast.Call) -> frozenset[str]:
         *execution.args[1:],
         *(keyword.value for keyword in execution.keywords if keyword.arg != "query"),
     ]
-    return frozenset(node.id for argument in arguments for node in ast.walk(argument) if isinstance(node, ast.Name))
+    return frozenset(node.id for argument in arguments for node in walk_ast(argument) if isinstance(node, ast.Name))

@@ -184,7 +184,7 @@ def _function_bound_tautologies(function: ast.FunctionDef | ast.AsyncFunctionDef
             continue
         if isinstance(statement, ast.Assert) and bindings and _scalar_condition(statement.test, bindings) is True:
             references_setup = any(
-                isinstance(node, ast.Name) and node.id in bindings for node in ast.walk(statement.test)
+                isinstance(node, ast.Name) and node.id in bindings for node in walk_ast(statement.test)
             )
             if references_setup:
                 found.append(_Tautology(statement, "the condition follows only from unchanged test-local setup"))

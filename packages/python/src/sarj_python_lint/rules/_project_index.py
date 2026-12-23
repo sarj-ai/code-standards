@@ -32,6 +32,7 @@ from sarj_python_lint.rules._ast_index import (
     SharedModule,
     children,
     import_statements,
+    index_for,
     nodes,
     parent_map,
     share_module,
@@ -1076,10 +1077,10 @@ class ProjectIndexSet:
         for candidate in candidates:
             local.setdefault(candidate.module, set()).add(candidate.name)
         for unit in self.source_units:
-            if is_test_path(unit.path) or is_test_support_path(unit.path) or unit.tree is None:
+            if is_test_path(unit.path) or is_test_support_path(unit.path):
                 continue
             roots = frozenset(local.get(unit.module or "", ()))
-            yield from self._unit_class_references(unit, unit.tree, roots, candidates, excluded)
+            yield from self._unit_class_references(unit, roots, candidates, excluded)
 
     def _scoped_class_references(
         self, candidates: frozenset[SymbolRef]
@@ -1295,22 +1296,30 @@ class ProjectIndexSet:
     def _unit_class_references(
         self,
         unit: SourceUnit,
-        tree: ast.Module,
         names: frozenset[str],
         candidates: frozenset[SymbolRef],
         excluded: AbstractSet[SymbolRef],
     ) -> Iterator[tuple[SourceUnit, ast.Name | ast.Attribute | None, frozenset[SymbolRef]]]:
         namespaces = self._runtime_namespaces
-        imports = self._runtime_origins[unit.module] if unit.module is not None else _runtime_import_origins(unit)
+        imports = (
+            self._runtime_origins.get(unit.module, _EMPTY_RUNTIME_ORIGINS)
+            if unit.module is not None
+            else _runtime_import_origins(unit)
+        )
         for star in imports.get("*", ()):
-            if targets := namespaces.get(_qualified_symbol(star), frozenset()) & candidates:
+            if (targets := namespaces.get(_qualified_symbol(star), frozenset()) & candidates) and unit.tree is not None:
                 yield unit, None, targets
         roots = names | frozenset(
             name
             for name, origins in imports.items()
             if self._owned_value_targets(iter(origins), namespaces, already_escaped=excluded)
         )
-        if not roots or roots.isdisjoint(_tree_names(tree)):
+        if (
+            not roots
+            or not _unit_may_contain_any_token(unit, tuple(roots))
+            or (tree := unit.tree) is None
+            or roots.isdisjoint(_tree_names(tree))
+        ):
             return
         for use in _runtime_class_value_uses(
             tree, roots=roots, opaque_type_providers=True, reference_contexts=(ast.Load, ast.Store, ast.Del)
@@ -1628,13 +1637,14 @@ class ProjectIndexSet:
     ) -> frozenset[SymbolRef]:
         if unit.tree is None:
             return frozenset()
+        shared = share_module(unit.tree)
         escaped = set(already_escaped)
         imports = self._runtime_origins[unit.module] if unit.module is not None else _runtime_import_origins(unit)
         roots = self._unit_value_roots(unit, imports, namespaces, already_escaped=escaped)
         if roots is not None and (not roots or roots.isdisjoint(_tree_names(unit.tree))):
             return frozenset(escaped)
         for use in _runtime_class_value_uses(
-            unit.tree,
+            shared.tree,
             roots=roots,
             opaque_type_providers=self._runtime_type_providers_opaque,
             type_providers=self._type_providers.get(unit.tree),
@@ -2001,7 +2011,7 @@ class ProjectIndexSet:
             if unit.module not in owned_modules or unit.tree is None or self.is_generated_unit(unit):
                 continue
             for symbol, operation in _unit_constructor_operations(unit, unit.tree, owned_modules):
-                if symbol.module in owned_modules and symbol in self._classes:
+                if symbol in self._classes:
                     operations.setdefault(symbol, set()).add((unit.path, operation))
         return MappingProxyType({symbol: frozenset(calls) for symbol, calls in operations.items()})
 
@@ -2556,39 +2566,59 @@ def _runtime_class_value_uses(
     type_providers: _TypeProviderFacts | None = None,
     reference_contexts: tuple[type[ast.expr_context], ...] = (ast.Load,),
 ) -> Iterator[_ClassValueUse]:
-    queue: deque[tuple[ast.AST, ast.AST | None, bool]] = deque([(tree, None, False)])
-    while queue:
-        current, parent, in_type = queue.popleft()
-        if in_type and isinstance(current, ast.Subscript):
-            if type_providers is None and not opaque_type_providers:
-                type_providers = _type_provider_facts(tree)
-            in_type = (
-                not opaque_type_providers
-                and type_providers is not None
-                and not type_providers.opaque
-                and _proven_type_provider(current.value, type_providers.imports)
-            )
+    index = index_for(tree)
+    contexts = _TypeContexts(
+        tree, index, None if opaque_type_providers else type_providers, opaque=opaque_type_providers
+    )
+    for position, current in index.positioned(_CLASS_VALUE_NODES):
         if (
-            isinstance(current, _CLASS_VALUE_NODES)
-            and isinstance(current.ctx, reference_contexts)
-            and _reference_has_root(current, roots)
+            not isinstance(current, _CLASS_VALUE_NODES)
+            or not isinstance(current.ctx, reference_contexts)
+            or not _reference_has_root(current, roots)
         ):
-            yield _ClassValueUse(
-                current,
-                in_type or (isinstance(parent, ast.Call) and parent.func is current),
-                not (isinstance(parent, ast.Attribute) and parent.value is current),
-            )
-        changes_type_context = isinstance(current, _TYPE_CONTEXT_PARENTS)
-        queue.extend(
-            (
-                child,
-                current,
-                _child_type_context(parent=current, child=child, inherited=in_type)
-                if changes_type_context
-                else in_type,
-            )
-            for child in children(current)
+            continue
+        parent = index.node_at(index.parent_position(position))
+        yield _ClassValueUse(
+            current,
+            (isinstance(parent, ast.Call) and parent.func is current) or contexts.in_type(position),
+            not (isinstance(parent, ast.Attribute) and parent.value is current),
         )
+
+
+@final
+class _TypeContexts:
+    def __init__(
+        self, tree: ast.Module, index: NodeIndex, type_providers: _TypeProviderFacts | None, *, opaque: bool
+    ) -> None:
+        self._tree = tree
+        self._index = index
+        self._type_providers = type_providers
+        self._opaque = opaque
+        self._known: dict[int, bool] = {0: False}
+
+    def in_type(self, position: int) -> bool:
+        path: list[int] = []
+        while position not in self._known:
+            path.append(position)
+            position = self._index.parent_position(position)
+        in_type = self._known[position]
+        parent = self._index.node_at(position)
+        for child_position in reversed(path):
+            child = self._index.node_at(child_position)
+            if isinstance(parent, _TYPE_CONTEXT_PARENTS):
+                in_type = _child_type_context(parent=parent, child=child, inherited=in_type)
+            if in_type and isinstance(child, ast.Subscript):
+                in_type = self._proven(child)
+            self._known[child_position] = in_type
+            parent = child
+        return in_type
+
+    def _proven(self, subscript: ast.Subscript) -> bool:
+        if self._opaque:
+            return False
+        if self._type_providers is None:
+            self._type_providers = _type_provider_facts(self._tree)
+        return not self._type_providers.opaque and _proven_type_provider(subscript.value, self._type_providers.imports)
 
 
 def _reachable_namespaces(providers: set[str], reverse: Mapping[str, set[str]]) -> frozenset[str]:
@@ -3427,7 +3457,7 @@ def _literal_carrier(items: Sequence[ast.expr]) -> str | None:
 
 
 def _named_uses(unit: SourceUnit, tree: ast.Module) -> Iterator[tuple[str, SymbolRef]]:
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             name, annotation = node.target.id, node.annotation
         elif isinstance(node, ast.arg) and node.annotation is not None:
@@ -4183,20 +4213,35 @@ def _constructor_annotation_symbols(candidate: SourceUnit, owner: ast.ClassDef) 
         return
 
 
+@dataclass(frozen=True, slots=True)
+class _ConstructorOperation:
+    root: str
+    symbol: SymbolRef
+    name: str
+
+
 def _unit_constructor_operations(
     unit: SourceUnit, tree: ast.Module, owned_modules: frozenset[str]
 ) -> Iterator[tuple[SymbolRef, str]]:
-    if any(
+    operations = [
+        (method, operation)
+        for owner in tree.body
+        for method in _direct_functions(owner)
+        for operation in _function_constructor_operations(unit, owner, method, owned_modules)
+    ]
+    if not operations or any(
         isinstance(item, ast.ImportFrom) and any(alias.name == "*" for alias in item.names) for item in walk_ast(tree)
     ):
         return
     rebound = _module_constructor_rebindings(tree)
-    for owner in tree.body:
-        self_symbol = SymbolRef(unit.module or "", owner.name) if isinstance(owner, ast.ClassDef) else None
-        for method in _direct_functions(owner):
-            for symbol, operation in _function_constructor_operations(unit, method, rebound, owned_modules):
-                if symbol != self_symbol:
-                    yield symbol, operation
+    shadowed: dict[ast.stmt, frozenset[str]] = {}
+    for method, operation in operations:
+        if operation.root in rebound:
+            continue
+        if method not in shadowed:
+            shadowed[method] = _bound_constructor_names(method)
+        if operation.root not in shadowed[method]:
+            yield operation.symbol, operation.name
 
 
 def _module_constructor_rebindings(tree: ast.Module) -> frozenset[str]:
@@ -4232,15 +4277,15 @@ def _direct_functions(owner: ast.stmt) -> tuple[ast.FunctionDef | ast.AsyncFunct
 
 def _function_constructor_operations(
     unit: SourceUnit,
+    owner: ast.stmt,
     method: ast.FunctionDef | ast.AsyncFunctionDef,
-    rebound: frozenset[str],
     owned_modules: frozenset[str],
-) -> Iterator[tuple[SymbolRef, str]]:
-    shadowed = _bound_constructor_names(method) | rebound
+) -> Iterator[_ConstructorOperation]:
+    self_symbol = SymbolRef(unit.module or "", owner.name) if isinstance(owner, ast.ClassDef) else None
     for statement in method.body:
         if isinstance(statement, ast.Expr | ast.Assign | ast.AnnAssign | ast.Return):
-            operation = _direct_constructor_operation(unit, statement.value, shadowed, owned_modules)
-            if operation is not None:
+            operation = _direct_constructor_operation(unit, statement.value, owned_modules)
+            if operation is not None and operation.symbol != self_symbol and operation.symbol.module in owned_modules:
                 yield operation
         if isinstance(
             statement,
@@ -4260,8 +4305,8 @@ def _function_constructor_operations(
 
 
 def _direct_constructor_operation(
-    unit: SourceUnit, value: ast.expr | None, shadowed: frozenset[str], owned_modules: frozenset[str]
-) -> tuple[SymbolRef, str] | None:
+    unit: SourceUnit, value: ast.expr | None, owned_modules: frozenset[str]
+) -> _ConstructorOperation | None:
     if isinstance(value, ast.Await):
         value = value.value
     if not isinstance(value, ast.Call) or not isinstance(value.func, ast.Attribute):
@@ -4272,10 +4317,10 @@ def _direct_constructor_operation(
     root = constructor
     while isinstance(root, ast.Attribute):
         root = root.value
-    if not isinstance(root, ast.Name) or root.id in shadowed:
+    if not isinstance(root, ast.Name):
         return None
     symbol = _owned_constructor_symbol(unit, constructor, owned_modules)
-    return (symbol, value.func.attr) if symbol is not None else None
+    return _ConstructorOperation(root.id, symbol, value.func.attr) if symbol is not None else None
 
 
 def _owned_constructor_symbol(

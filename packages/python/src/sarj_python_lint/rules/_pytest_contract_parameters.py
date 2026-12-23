@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Final
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import AutofixPolicy, Diagnostic, Fix, Severity, TextEdit
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import expression_root
 from sarj_python_lint.rules._closed_helpers import call_matches
 from sarj_python_lint.rules._declared_contracts import (
@@ -638,13 +639,13 @@ class FixtureContractParameters:
 
 
 def _hidden_consumer(function: Function, name: str) -> bool:
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case ast.Nonlocal() if name in node.names:
                 return True
             case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp() if any(
                 isinstance(read, ast.Name) and read.id == name and isinstance(read.ctx, ast.Load)
-                for read in ast.walk(node.generators[0].iter)
+                for read in walk_ast(node.generators[0].iter)
             ):
                 return True
             case _:
@@ -741,11 +742,7 @@ def _named_assignment_value(statement: ast.stmt, name: str) -> ast.expr | None:
 
 
 def _file_allows_autofix(context: PythonFileContext) -> bool:
-    return (
-        not context.dynamic_namespace
-        and not context.has_wildcard_import
-        and not _has_annotation_reflection(context)
-    )
+    return not context.dynamic_namespace and not context.has_wildcard_import and not _has_annotation_reflection(context)
 
 
 def _single_line_annotation(annotation: ast.Name | ast.Attribute, source: str) -> bool:

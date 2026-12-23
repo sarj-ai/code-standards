@@ -6,6 +6,7 @@ from concurrent.futures.process import BrokenProcessPool
 import copy
 import gc
 import multiprocessing
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -77,6 +78,21 @@ class _SnapshotObserver(ProjectRule):
 
 
 @final
+class _KilledOnce(Rule):
+    id = "parallel-killed-fixture"
+    code = "TEST007"
+    description = "Lose one worker, as when the machine runs out of memory."
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        killed = context.path.with_name("killed")
+        if not killed.exists():
+            killed.touch()
+            os._exit(1)
+        return [Diagnostic(context.path, 1, 1, self.code, "checked")]
+
+
+@final
 class _BrokenInitializer(Rule):
     id = "parallel-initialization-fixture"
     code = "TEST003"
@@ -127,6 +143,15 @@ class _FileFailure(Rule):
             msg = "fixture file failed"
             raise RuntimeError(msg)
         return [Diagnostic(context.path, 1, 1, self.code, "completed")]
+
+
+def test_a_killed_worker_leaves_the_files_to_fewer_workers(tmp_path: Path) -> None:
+    loaded = {tmp_path / name: "" for name in ("a.py", "b.py", "c.py")}
+
+    with pytest.warns(RuntimeWarning, match="retrying with 1 of 2"):
+        findings = parallel_engine.check_parallel([_KilledOnce], loaded, None, jobs=2)
+
+    assert findings == [Diagnostic(path, 1, 1, "TEST007", "checked") for path in loaded]
 
 
 def test_spawned_rule_preparation_matches_serial_lifecycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

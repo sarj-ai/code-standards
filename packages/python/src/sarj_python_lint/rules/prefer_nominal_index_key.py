@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import enclosing_scope, root_name
 from sarj_python_lint.rules.no_nominal_rebrand import (
     _carrier_identity,  # pyright: ignore[reportPrivateUsage] -- share the NewType carrier identity.
@@ -280,7 +281,7 @@ class _Writes:
     def keys(self) -> Iterator[_Write]:
         declaration = self.declaration
         if declaration.target is None:
-            for node in ast.walk(declaration.scope):
+            for node in walk_ast(declaration.scope):
                 if (
                     isinstance(node, ast.Return)
                     and node.value is not None
@@ -291,7 +292,7 @@ class _Writes:
         name = declaration.target.receiver if isinstance(declaration.target, _Attribute) else declaration.target
         if name in self.context.static_resource_provenance.external_bindings:
             return
-        for node in ast.walk(self._region()):
+        for node in walk_ast(self._region()):
             yield from self._node(node)
 
     def _region(self) -> ast.AST:
@@ -442,7 +443,7 @@ def _generator_targets(generators: Sequence[ast.comprehension]) -> set[str]:
     return {
         node.id
         for generator in generators
-        for node in ast.walk(generator.target)
+        for node in walk_ast(generator.target)
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
     }
 

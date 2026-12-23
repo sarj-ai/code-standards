@@ -2,7 +2,7 @@ import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_index import children as child_nodes, has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._binding_inventory import enclosing_scope
 from sarj_python_lint.rules._suite_flow import previous_statements
 
@@ -125,7 +125,7 @@ def _suppresses_exception(expr: ast.expr, context: PythonFileContext, exception_
 
 
 def _catches_exception(exc_type: ast.expr, names: frozenset[str]) -> bool:
-    for node in ast.walk(exc_type):
+    for node in walk_ast(exc_type):
         match node:
             case ast.Name(id=name) | ast.Attribute(attr=name) if name in names:
                 return True
@@ -442,7 +442,7 @@ def _own_returns(body: Sequence[ast.stmt]) -> list[ast.Return]:
         if isinstance(node, ast.Return):
             returns.append(node)
         else:
-            stack.extend(ast.iter_child_nodes(node))
+            stack.extend(child_nodes(node))
     return returns
 
 
@@ -599,14 +599,14 @@ def assigned_value(parent: ast.AST | None, binding: ast.AST) -> ast.expr | None:
 
 
 def _mutated_to_empty(scope: ast.AST, name: str) -> bool:
-    stack: list[ast.AST] = list(ast.iter_child_nodes(scope))
+    stack: list[ast.AST] = list(child_nodes(scope))
     while stack:
         node = stack.pop()
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
             continue
         if _node_mutates_name_to_empty(node, name):
             return True
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return False
 
 
@@ -659,8 +659,8 @@ def _dominated_by_any_guard(expr: ast.expr, at: ast.AST, context: PythonFileCont
 
 
 def _make_any_filter_target(gen: ast.comprehension) -> _AnyFilterTarget:
-    bound_names = {node.id for node in ast.walk(gen.target) if isinstance(node, ast.Name)}
-    cond_names = {node.id for node in ast.walk(gen.ifs[0]) if isinstance(node, ast.Name) and node.id not in bound_names}
+    bound_names = {node.id for node in walk_ast(gen.target) if isinstance(node, ast.Name)}
+    cond_names = {node.id for node in walk_ast(gen.ifs[0]) if isinstance(node, ast.Name) and node.id not in bound_names}
     cond_targets = tuple(
         _ExprTarget(
             name=name,
@@ -901,7 +901,7 @@ def _statement_invalidates_nonempty(statement: ast.stmt, target: _ExprTarget) ->
             continue
         if _node_invalidates_target(node, target):
             return True
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return False
 
 

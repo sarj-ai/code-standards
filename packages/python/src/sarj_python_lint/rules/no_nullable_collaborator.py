@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -181,7 +182,7 @@ def _lazy_parameters(node: ast.ClassDef) -> set[ast.arg]:
 
 def _assigned(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     names: set[str] = set()
-    for node in ast.walk(method):
+    for node in walk_ast(method):
         match node:
             case ast.Assign():
                 names.update(_self_targets(node))

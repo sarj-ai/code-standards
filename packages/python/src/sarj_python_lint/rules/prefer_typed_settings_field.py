@@ -21,6 +21,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._declared_contracts import (
     MODEL_BASES,
@@ -559,7 +560,7 @@ def _function_bound(expression: ast.expr, facts: AnnotationOrigins) -> bool:
         isinstance(node, ast.Call)
         and facts.qualified(node.func, node) in _FUNCTION_BOUND_PROVIDERS
         and any(keyword.arg in _NUMERIC_BOUNDS for keyword in node.keywords)
-        for node in ast.walk(expression)
+        for node in walk_ast(expression)
     )
 
 
@@ -673,7 +674,7 @@ def _record_fix(
         return ()
     decorators = (node.func if isinstance(node, ast.Call) else node for node in model.decorator_list)
     if any(facts.qualified(node, node) == "pydantic.dataclasses.dataclass" for node in decorators) or all(
-        node is not scalar.node for node in ast.walk(field.annotation)
+        node is not scalar.node for node in walk_ast(field.annotation)
     ):
         return ()
     preferred = "NonNegativeInt" if scalar.primitive == "int" else "NonNegativeFloat"

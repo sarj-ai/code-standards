@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -439,7 +440,7 @@ class _Analysis:
                 return False
             case _:
                 types = self._options.snapshot_types
-                return any(self._owned_symbol(node) in types for node in ast.walk(annotation))
+                return any(self._owned_symbol(node) in types for node in walk_ast(annotation))
 
     def _owned_symbol(self, node: ast.AST) -> str | None:
         match node:

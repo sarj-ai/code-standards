@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -177,7 +178,7 @@ def _request_parameters(
 
 def _query_alias(parts: Sequence[ast.expr], context: PythonFileContext) -> str | None:
     for part in parts:
-        for item in ast.walk(part):
+        for item in walk_ast(part):
             if isinstance(item, ast.Call) and _is_query(item.func, context):
                 for keyword in item.keywords:
                     if keyword.arg in {"alias", "validation_alias"} and isinstance(keyword.value, ast.Constant):
@@ -190,7 +191,7 @@ def _is_injection(node: ast.expr, context: PythonFileContext) -> bool:
     return any(
         isinstance(item, ast.Call)
         and any(imports.resolves(item.func, sources=_FASTAPI, symbol=name) for name in _INJECTIONS)
-        for item in ast.walk(node)
+        for item in walk_ast(node)
     )
 
 
@@ -208,7 +209,7 @@ def _annotated_query_has_default(annotation: ast.expr | None, context: PythonFil
         return False
     return any(
         isinstance(item, ast.Call) and _is_query(item.func, context) and _query_call_has_default(item)
-        for item in ast.walk(annotation)
+        for item in walk_ast(annotation)
     )
 
 

@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_nominal_rebrand import (
@@ -259,7 +260,7 @@ def _wrapped(
 def _reads(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> list[ast.Name]:
     reads: list[ast.Name] = []
     for statement in function.body:
-        for node in ast.walk(statement):
+        for node in walk_ast(statement):
             match node:
                 case ast.Name(id=found, ctx=ast.Load()) if found == name:
                     reads.append(node)

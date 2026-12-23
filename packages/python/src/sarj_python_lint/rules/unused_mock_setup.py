@@ -230,7 +230,7 @@ def _owned_nodes(root: ast.AST) -> Iterator[ast.AST]:
         yield node
         if node is not root and isinstance(node, _NESTED_SCOPES):
             continue
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        stack.extend(reversed(list(children(node))))
 
 
 def _mock_origins(fn: ast.FunctionDef | ast.AsyncFunctionDef, provenance: ResourceProvenance) -> frozenset[str]:

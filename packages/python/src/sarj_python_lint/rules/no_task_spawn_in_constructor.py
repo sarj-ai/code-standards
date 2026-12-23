@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -161,7 +162,7 @@ def _stored_on_attribute(call: ast.Call, context: PythonFileContext) -> bool:
     names = _local_names(call, context)
     return any(
         _owned_context(node, context)
-        for node in ast.walk(function)
+        for node in walk_ast(function)
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names
     )
 
@@ -196,7 +197,7 @@ def _owned_context(node: ast.AST, context: PythonFileContext) -> bool:
 
 
 def _has_owner_target(target: ast.AST) -> bool:
-    return any(isinstance(node, ast.Attribute | ast.Subscript) for node in ast.walk(target))
+    return any(isinstance(node, ast.Attribute | ast.Subscript) for node in walk_ast(target))
 
 
 def _local_names(call: ast.Call, context: PythonFileContext) -> frozenset[str]:
@@ -209,7 +210,7 @@ def _local_names(call: ast.Call, context: PythonFileContext) -> frozenset[str]:
                 current = context.parents.get(current)
     match current:
         case ast.Assign(targets=targets):
-            return frozenset(node.id for target in targets for node in ast.walk(target) if isinstance(node, ast.Name))
+            return frozenset(node.id for target in targets for node in walk_ast(target) if isinstance(node, ast.Name))
         case ast.AnnAssign(target=ast.Name(id=name)):
             return frozenset({name})
         case _:

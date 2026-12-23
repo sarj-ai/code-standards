@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof, method_receiver
 
 
@@ -128,7 +129,7 @@ def unjoined_lifespan_child(proof: AsyncApiProof, call: ast.Call) -> ast.Name | 
         return None
     if not any(
         isinstance(node, ast.Yield | ast.YieldFrom) and proof.provenance.scope(node) is owner
-        for node in ast.walk(finalizer)
+        for node in walk_ast(finalizer)
     ):
         return None
     assigned = proof.assignment(receiver, call)
@@ -258,7 +259,7 @@ def _exits_pending(
                 take_body, flag = choice
                 pending.extend(reversed(statement.body if take_body else statement.orelse))
             case ast.Expr() | ast.Assign() | ast.AnnAssign() | ast.Pass():
-                if any(isinstance(node, ast.Await | ast.Yield | ast.YieldFrom) for node in ast.walk(statement)):
+                if any(isinstance(node, ast.Await | ast.Yield | ast.YieldFrom) for node in walk_ast(statement)):
                     return False
                 requested_cancel |= statement is cancel
             case _:

@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import comprehension_results, walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
 from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _node_is_suppressed
 
 
@@ -254,7 +254,7 @@ def _namespace_mutated_roots(tree: ast.Module, aliases: Mapping[str, ast.expr], 
         node = pending_nodes.pop()
         if root := _namespace_mutation_root(node):
             roots.add(root)
-        pending_nodes.extend(ast.iter_child_nodes(node))
+        pending_nodes.extend(child_nodes(node))
     pending = list(roots)
     while pending:
         root = pending.pop()
@@ -488,7 +488,7 @@ def _function_scopes(tree: ast.Module) -> list[_FunctionScope]:
                 owner = None
                 children = tuple(node.body)
             case _:
-                children = tuple(ast.iter_child_nodes(node))
+                children = tuple(child_nodes(node))
         pending.extend((child, owner) for child in reversed(children))
     return scopes
 
@@ -845,7 +845,7 @@ def _module_binding_counts(tree: ast.Module) -> dict[str, int]:
                 counts[name] = counts.get(name, 0) + 1
             case _:
                 pass
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
     return counts
 
 
@@ -894,7 +894,7 @@ def _scope_nodes(scope: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.AST]
         nodes.append(node)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
             continue
-        pending.extend(reversed(list(ast.iter_child_nodes(node))))
+        pending.extend(reversed(list(child_nodes(node))))
     return nodes
 
 

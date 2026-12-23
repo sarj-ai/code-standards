@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -192,7 +193,7 @@ class NoGuardedFlagPair(Rule):
         ):
             return []
         findings: list[Diagnostic] = []
-        for node in ast.walk(tree):
+        for node in walk_ast(tree):
             if not isinstance(node, ast.ClassDef) or len(flags := _flags(node)) < _PAIR:
                 continue
             seen: set[frozenset[str]] = set()
@@ -323,7 +324,7 @@ def _method_statements(method: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterat
                 yield statement
         pending.extend(
             _ScopedStatement(child, scope)
-            for child in ast.iter_child_nodes(statement.node)
+            for child in child_nodes(statement.node)
             if isinstance(child, ast.stmt | ast.ExceptHandler | ast.match_case)
         )
 

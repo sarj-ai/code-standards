@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -119,7 +120,7 @@ class StoreMethodRepeatsEntity(Rule):
                 f"`{owner.name}.{member.name}` repeats the store's entity; name it `{renamed}`.",
                 severity=Severity.ERROR,
             )
-            for owner in ast.walk(context.tree)
+            for owner in walk_ast(context.tree)
             if isinstance(owner, ast.ClassDef) and _OWNER.fullmatch(owner.name)
             for member in owner.body
             if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)

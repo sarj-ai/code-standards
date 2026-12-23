@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated
 
 
@@ -235,4 +236,4 @@ def _fixed_values(keywords: Sequence[ast.keyword], derived: Collection[str]) -> 
 
 
 def _uses_name(expression: ast.expr, names: Collection[str]) -> bool:
-    return any(isinstance(node, ast.Name) and node.id in names for node in ast.walk(expression))
+    return any(isinstance(node, ast.Name) and node.id in names for node in walk_ast(expression))

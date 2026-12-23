@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -196,7 +197,7 @@ def _folded_patterns(match: ast.Match) -> Iterator[ast.MatchOr]:
     subject = _subject(match.subject)
     for case in match.cases:
         if not _raises_with_status(case.body, subject):
-            for pattern in ast.walk(case.pattern):
+            for pattern in walk_ast(case.pattern):
                 if isinstance(pattern, ast.MatchOr) and _is_folded_pattern(pattern):
                     yield pattern
 
@@ -217,7 +218,7 @@ def _raises_with_status(body: Sequence[ast.stmt], subject: str) -> bool:
     return any(
         isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load) and ast.unparse(node) == subject
         for statement in body
-        for node in ast.walk(statement)
+        for node in walk_ast(statement)
     )
 
 

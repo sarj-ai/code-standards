@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._pydantic_field_contract import DECORATOR_SOURCES
 
 
@@ -174,7 +175,7 @@ def _normalized_body(method: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
     renames = {parameter.arg: f"__parameter_{index}" for index, parameter in enumerate(parameters)}
     module = ast.Module(body=[copy.deepcopy(statement) for statement in statements], type_ignores=[])
     all_renames = {**renames, **_local_renames(module, frozenset(renames))}
-    for node in ast.walk(module):
+    for node in walk_ast(module):
         if isinstance(node, ast.Name) and node.id in all_renames:
             node.id = all_renames[node.id]
     return ast.dump(module, annotate_fields=False)
@@ -205,5 +206,5 @@ def _local_renames(module: ast.Module, excluded: frozenset[str]) -> dict[str, st
                 assigned.setdefault(name, None)
             case _:
                 pass
-        pending.extend(reversed(tuple(ast.iter_child_nodes(node))))
+        pending.extend(reversed(tuple(child_nodes(node))))
     return {name: f"__local_{index}" for index, name in enumerate(name for name in assigned if name not in non_locals)}

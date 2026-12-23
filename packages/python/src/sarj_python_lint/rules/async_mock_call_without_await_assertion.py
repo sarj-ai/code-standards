@@ -271,7 +271,7 @@ def _mock_provider_proven(test: _TestFunction, context: PythonFileContext) -> bo
     provenance = context.static_resource_provenance
     constructors = [
         node
-        for node in ast.walk(test)
+        for node in walk_ast(test)
         if isinstance(node, ast.Call)
         and context.imports.resolved_qualified_name(node.func) == "unittest.mock.AsyncMock"
     ]

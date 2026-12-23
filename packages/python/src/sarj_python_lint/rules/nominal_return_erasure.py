@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_discarded_tagged_outcome import (
     _Function,  # pyright: ignore[reportPrivateUsage] -- reuse the shared function AST alias.
@@ -410,7 +411,7 @@ def _own_returns(function: _Function) -> list[ast.Return]:
                 returns.append(node)
             case _:
                 pass
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
     return returns
 
 
@@ -692,7 +693,7 @@ def _carrier_import_binding(
 
 def _local_base_names(tree: ast.Module) -> frozenset[str]:
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.ClassDef(bases=bases):
                 for base in bases:

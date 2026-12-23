@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
@@ -175,7 +176,7 @@ def _own_field_writes(owner: ast.ClassDef) -> Iterator[ast.expr]:
     for method in owner.body:
         if isinstance(method, ast.FunctionDef) and (receiver := _stable_receiver(method)) is not None:
             yield from (
-                node.func for node in ast.walk(method) if isinstance(node, ast.Call) and _writes_field(node, receiver)
+                node.func for node in walk_ast(method) if isinstance(node, ast.Call) and _writes_field(node, receiver)
             )
 
 
@@ -186,7 +187,7 @@ def _stable_receiver(method: ast.FunctionDef) -> str | None:
     ):
         return None
     receiver = parameters[0].arg
-    return receiver if sum(receiver in binding_names(node) for node in ast.walk(method)) == 1 else None
+    return receiver if sum(receiver in binding_names(node) for node in walk_ast(method)) == 1 else None
 
 
 def _writes_field(call: ast.Call, receiver: str) -> bool:

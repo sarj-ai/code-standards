@@ -22,7 +22,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
-from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk
 from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._pytest import collected_tests
 from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import fixture_declarations, fixture_yields
@@ -916,7 +916,7 @@ def _collect_free_names(node: ast.AST, bound: frozenset[str], output: set[str]) 
         case ast.ListComp() | ast.SetComp() | ast.GeneratorExp() | ast.DictComp():
             _collect_comprehension_free_names(node, bound, output)
         case _:
-            for child in ast.iter_child_nodes(node):
+            for child in child_nodes(node):
                 _collect_free_names(child, bound, output)
 
 
@@ -959,7 +959,7 @@ def _function_scope_bindings(function: ast.FunctionDef) -> frozenset[str]:
                 bound.update(child.target.id for child in walk(node) if isinstance(child, ast.NamedExpr))
             case _:
                 _record_local_binding(node, bound)
-                pending.extend(ast.iter_child_nodes(node))
+                pending.extend(child_nodes(node))
     return frozenset(bound)
 
 

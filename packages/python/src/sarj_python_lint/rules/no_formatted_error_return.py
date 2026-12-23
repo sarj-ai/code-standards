@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import union_members
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._inherited_contract import inherited_contract
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._store_writes import own_nodes
@@ -387,9 +388,7 @@ def _runtime_value(value: ast.expr, facts: AnnotationOrigins) -> bool:
                 return True
             return any(_runtime_value(arg, facts) for arg in (*value.args, *(entry.value for entry in value.keywords)))
         case _:
-            return any(
-                _runtime_value(node, facts) for node in ast.iter_child_nodes(value) if isinstance(node, ast.expr)
-            )
+            return any(_runtime_value(node, facts) for node in child_nodes(value) if isinstance(node, ast.expr))
 
 
 def _literal_join(call: ast.Call) -> bool:

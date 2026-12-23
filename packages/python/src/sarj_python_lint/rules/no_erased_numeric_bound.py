@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, bit_or_members
-from sarj_python_lint.rules._ast_index import nodes
+from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import is_none
 from sarj_python_lint.rules._binding_inventory import enclosing_scope, mutated_namespace
 from sarj_python_lint.rules._declared_contracts import (
@@ -466,7 +466,7 @@ class _Checker:
         scope = enclosing_scope(self.context.parents, use)
         if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef) or name in _parameters(scope):
             return []
-        bindings = [_binding_sources(node, name, self.context.parents.get(node)) for node in ast.walk(scope)]
+        bindings = [_binding_sources(node, name, self.context.parents.get(node)) for node in walk_ast(scope)]
         if any(sources is None for sources in bindings):
             return []
         return [source for sources in bindings if sources is not None for source in sources]
@@ -676,7 +676,7 @@ def _compares(test: ast.expr, expected: str) -> bool:
         isinstance(node, ast.Compare)
         and all(isinstance(operator, _ORDERINGS) for operator in node.ops)
         and any(ast.dump(operand) == expected for operand in (node.left, *node.comparators))
-        for node in ast.walk(test)
+        for node in walk_ast(test)
     )
 
 
@@ -705,7 +705,7 @@ def _field_name(field: ast.AnnAssign) -> str:
 
 def _projections(tree: ast.Module) -> dict[str, str]:
     renamed: dict[str, str] = {}
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and _SQL_QUERY.search(node.value):
             for match in _SQL_PROJECTION.finditer(node.value):
                 column, alias = match.group("column"), match.group("alias")
@@ -717,7 +717,7 @@ def _projections(tree: ast.Module) -> dict[str, str]:
 def _count_aliases(tree: ast.Module) -> frozenset[str]:
     named: dict[str, int] = {}
     counted: dict[str, int] = {}
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if not (isinstance(node, ast.Constant) and isinstance(node.value, str) and _SQL_QUERY.search(node.value)):
             continue
         for match in _SQL_ALIAS.finditer(node.value):
@@ -1199,7 +1199,7 @@ class _Receivers:
 
     def _attribute_stored(self, binding: ast.Name, name: str) -> bool:
         scope = enclosing_scope(self.context.parents, binding) or self.context.tree
-        return scope is None or any(mutated_namespace(node) == name for node in ast.walk(scope))
+        return scope is None or any(mutated_namespace(node) == name for node in walk_ast(scope))
 
     def _assigned(self, binding: ast.Name, unit: SourceUnit, at: ast.AST, depth: int) -> DeclaredClass | None:
         statement = self.context.parents.get(binding)

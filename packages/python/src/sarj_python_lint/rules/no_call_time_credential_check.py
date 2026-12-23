@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_parts, terminal_name
 from sarj_python_lint.rules._declared_contracts import (
     MODEL_BASES,
@@ -266,7 +267,7 @@ def _uses(expression: ast.expr, chain: ast.expr, names: AbstractSet[str]) -> boo
     return any(
         (isinstance(node, ast.Name) and node.id in names)
         or (isinstance(node, ast.Attribute) and ast.dump(node) == shape)
-        for node in ast.walk(expression)
+        for node in walk_ast(expression)
     )
 
 

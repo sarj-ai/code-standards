@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -370,14 +371,14 @@ def _body_validates_ordering(body: Sequence[ast.stmt], low: str, high: str) -> b
     return any(
         isinstance(node, ast.Compare) and _compare_validates_ordering(node, low, high, diff_vars)
         for stmt in body
-        for node in ast.walk(stmt)
+        for node in walk_ast(stmt)
     )
 
 
 def _collect_difference_vars(body: Sequence[ast.stmt], low: str, high: str) -> set[str]:
     diff_vars: set[str] = set()
     for stmt in body:
-        for node in ast.walk(stmt):
+        for node in walk_ast(stmt):
             match node:
                 case ast.Assign(targets=[ast.Name(id=target_name)], value=value) if _is_bound_difference(
                     value, low, high

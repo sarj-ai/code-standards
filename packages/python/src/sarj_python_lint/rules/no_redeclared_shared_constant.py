@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -237,7 +238,7 @@ def _normalized(name: str) -> str:
 
 def _imported_modules(tree: ast.Module) -> frozenset[str]:
     modules: set[str] = set()
-    for statement in ast.walk(tree):
+    for statement in walk_ast(tree):
         match statement:
             case ast.ImportFrom(module=str(module), level=0):
                 modules.add(module)

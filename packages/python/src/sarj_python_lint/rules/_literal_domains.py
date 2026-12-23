@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, Self
 
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -226,7 +227,7 @@ def inline_literals(tree: ast.Module, imports: ImportIndex) -> Iterator[InlineLi
 
 
 def _annotations(tree: ast.Module) -> Iterator[ast.expr]:
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.AnnAssign(annotation=annotation):
                 yield annotation
@@ -262,4 +263,4 @@ def _annotation_children(node: ast.expr, imports: ImportIndex) -> list[ast.expr]
         ):
             return items[:1]
         case _:
-            return [child for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr)]
+            return [child for child in child_nodes(node) if isinstance(child, ast.expr)]

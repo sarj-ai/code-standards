@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._api_contract import call_argument, route_functions
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 
 
 if TYPE_CHECKING:
@@ -126,7 +127,7 @@ class NoBlobBytesResponse(Rule):
 
 def _blob_responses(function: ast.AST, context: PythonFileContext) -> Iterator[ast.Call]:
     stored: set[str] = set()
-    nodes = (node for node in ast.walk(function) if isinstance(node, (ast.stmt, ast.expr)))
+    nodes = (node for node in walk_ast(function) if isinstance(node, (ast.stmt, ast.expr)))
     for node in sorted(nodes, key=lambda node: (node.lineno, node.col_offset)):
         if (name := _stored_binding(node, context, stored)) is not None:
             stored.add(name)
@@ -185,7 +186,7 @@ def _reads_storage(node: ast.expr, context: PythonFileContext, stored: Collectio
 
 
 def _is_static_path(path: ast.expr) -> bool:
-    for node in ast.walk(path):
+    for node in walk_ast(path):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             parts = node.value.lower().replace("\\", "/").split("/")
             if "static" in parts or parts[-1] in _STATIC_NAMES or parts[-1].startswith("favicon"):

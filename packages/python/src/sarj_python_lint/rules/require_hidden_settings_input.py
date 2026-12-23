@@ -21,7 +21,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
-from sarj_python_lint.rules._ast_index import nodes
+from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._model_scope import module_config_constants
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -320,7 +320,7 @@ class _SettingsResolver:
 
 def _mutated_config_names(tree: ast.Module, candidates: Mapping[str, ast.expr]) -> frozenset[str]:
     mutated: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.Subscript(value=ast.Name(id=name), ctx=ast.Store() | ast.Del()) if name in candidates:
                 mutated.add(name)
@@ -447,14 +447,14 @@ def _is_text_member(member: ast.expr, imports: ImportIndex) -> bool:
 
 
 def _aliases(field: ast.AnnAssign, imports: ImportIndex) -> Iterator[str]:
-    for node in ast.walk(field):
+    for node in walk_ast(field):
         if not isinstance(node, ast.Call) or not imports.resolves(node.func, sources=FIELD_SOURCES, symbol="Field"):
             continue
         for keyword in node.keywords:
             if keyword.arg in _ALIAS_KEYWORDS:
                 yield from (
                     alias.value
-                    for alias in ast.walk(keyword.value)
+                    for alias in walk_ast(keyword.value)
                     if isinstance(alias, ast.Constant) and isinstance(alias.value, str)
                 )
 
@@ -534,7 +534,7 @@ def _find_model_config(declaration: ast.ClassDef) -> _ModelConfigStatus:
 
 
 def _references_name(node: ast.AST, target: str) -> bool:
-    return any(isinstance(child, ast.Name) and child.id == target for child in ast.walk(node))
+    return any(isinstance(child, ast.Name) and child.id == target for child in walk_ast(node))
 
 
 def _source_layout(source: str, class_lineno: int) -> _SourceLayout | None:

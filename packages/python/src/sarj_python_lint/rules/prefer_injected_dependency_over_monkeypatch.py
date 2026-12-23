@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import nodes, parent_map, walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, nodes, parent_map, walk as walk_ast
 from sarj_python_lint.rules._ast_position import AstPosition, ast_position
 from sarj_python_lint.rules._imports import target_names as _target_names
 from sarj_python_lint.rules._paths import is_test_path
@@ -655,4 +655,4 @@ def _lexical_body_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.C
         yield node
         if isinstance(node, _SCOPES):
             continue
-        pending.extend(reversed(list(ast.iter_child_nodes(node))))
+        pending.extend(reversed(list(child_nodes(node))))

@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._docstrings import without_docstring as _without_docstring
 from sarj_python_lint.rules._paths import is_test_path
@@ -461,7 +462,7 @@ def _branches(statement: ast.stmt, test: ast.FunctionDef | ast.AsyncFunctionDef)
         case ast.For() if _has_subtests_parameter(test):
             return any(_verifies(node) for node in _outside_subtests(statement))
         case ast.For() | ast.AsyncFor() | ast.While():
-            return any(_verifies(node) for node in ast.walk(statement))
+            return any(_verifies(node) for node in walk_ast(statement))
         case ast.Try() | ast.TryStar():
             return bool(statement.handlers or statement.orelse)
         case _:
@@ -483,12 +484,12 @@ def _outside_subtests(node: ast.AST) -> Iterator[ast.AST]:
                 *_,
             ]
         ):
-            yield from ast.walk(row)
+            yield from walk_ast(row)
         case ast.For(body=body, orelse=orelse):
             for statement in (*body, *orelse):
                 yield from _outside_subtests(statement)
         case _:
-            for child in ast.iter_child_nodes(node):
+            for child in child_nodes(node):
                 yield from _outside_subtests(child)
 
 

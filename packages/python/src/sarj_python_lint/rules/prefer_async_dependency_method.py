@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -183,7 +184,7 @@ def _sync_dependency_methods(tree: ast.Module, imports: ImportIndex) -> Iterator
     blocking_roots = _BLOCKING_ROOTS | frozenset(
         name for name, binding in imports.bindings.items() if binding.module.partition(".")[0] in _BLOCKING_ROOTS
     )
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.ClassDef):
             yield from _class_sync_dependencies(node, imports, blocking_roots)
 
@@ -224,11 +225,11 @@ class _SelfReferences(ast.NodeVisitor):
 
     @override
     def visit_Lambda(self, node: ast.Lambda) -> None:
-        self._visit_all(ast.iter_child_nodes(node), can_await=False)
+        self._visit_all(child_nodes(node), can_await=False)
 
     @override
     def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
-        self._visit_all(ast.iter_child_nodes(node), can_await=False)
+        self._visit_all(child_nodes(node), can_await=False)
 
     @override
     def visit_Await(self, node: ast.Await) -> None:
@@ -292,14 +293,14 @@ def _self_call(node: ast.AST) -> str | None:
 
 
 def _is_generator(method: ast.FunctionDef) -> bool:
-    return any(isinstance(node, (ast.Yield, ast.YieldFrom)) for node in ast.walk(method))
+    return any(isinstance(node, (ast.Yield, ast.YieldFrom)) for node in walk_ast(method))
 
 
 def _may_block(
     method: ast.FunctionDef, methods: dict[str, ast.FunctionDef], blocking_roots: frozenset[str], seen: set[str]
 ) -> bool:
     seen.add(method.name)
-    for node in ast.walk(method):
+    for node in walk_ast(method):
         if not isinstance(node, ast.Call):
             continue
         if _root(node.func) in blocking_roots or (

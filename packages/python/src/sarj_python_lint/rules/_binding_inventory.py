@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final
 
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
@@ -132,6 +134,6 @@ def binding_names(node: ast.AST) -> tuple[str, ...]:
 
 
 def scope_binding_names(statement: ast.AST) -> frozenset[str]:
-    nodes = tuple(ast.walk(statement))
-    parents = {child: node for node in nodes for child in ast.iter_child_nodes(node)}
+    nodes = tuple(walk_ast(statement))
+    parents = {child: node for node in nodes for child in child_nodes(node)}
     return frozenset(name for node in nodes if _binding_scope(parents, node) is None for name in binding_names(node))

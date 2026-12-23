@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
-from sarj_python_lint.rules._ast_index import nodes
+from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import (
     expression_root as _subscripted_attribute_root,
     root_name as _attribute_root,
@@ -67,7 +67,7 @@ def _module_statement_bindings(tree: ast.Module) -> frozenset[str]:
             name
             for statement in tree.body
             if not isinstance(statement, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
-            for node in ast.walk(statement)
+            for node in walk_ast(statement)
             for name in binding_names(node)
         )
     return names

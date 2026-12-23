@@ -21,6 +21,7 @@ from sarj_python_lint.rules._api_contract import (
     http_exception_calls,
     resolved_http_status,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._first_party import is_first_party_module
 
 
@@ -206,7 +207,7 @@ def _leaks(
 ) -> bool:
     if detail is None:
         return False
-    for node in ast.walk(detail):
+    for node in walk_ast(detail):
         match node:
             case ast.Name(id="__file__"):
                 return True

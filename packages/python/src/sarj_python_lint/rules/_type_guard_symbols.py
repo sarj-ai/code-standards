@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Set as AbstractSet
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._native_namespace_capability import native_namespace_capability_escapes
 
@@ -40,7 +41,7 @@ def unique_guard_function_names(context: PythonFileContext) -> frozenset[str]:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             counts[node.name] += 1
         elif not isinstance(node, (ast.ClassDef, ast.Lambda)):
-            pending.extend(ast.iter_child_nodes(node))
+            pending.extend(child_nodes(node))
     return frozenset(name for name, count in counts.items() if count == 1)
 
 

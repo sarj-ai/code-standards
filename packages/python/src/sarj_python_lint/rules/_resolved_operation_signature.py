@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+
 
 if TYPE_CHECKING:
     from sarj_python_lint.rules._imports import ImportIndex
@@ -17,11 +19,11 @@ def stable_local_class(unit: SourceUnit, name: str) -> bool:
         return False
     return sum(
         isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) and node.name == name
-        for node in ast.walk(unit.tree)
+        for node in walk_ast(unit.tree)
     ) == 1 and not any(
         (isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load))
         or (isinstance(node, ast.arg) and node.arg == name)
-        for node in ast.walk(unit.tree)
+        for node in walk_ast(unit.tree)
     )
 
 

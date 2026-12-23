@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_position import AstPosition, ast_position
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -440,7 +441,7 @@ def _constructed_name(node: ast.AST, names: set[str], called: AbstractSet[str]) 
 
 def _local_nodes(node: ast.AST) -> Iterator[ast.AST]:
     yield node
-    for child in ast.iter_child_nodes(node):
+    for child in child_nodes(node):
         if not isinstance(child, _NESTED_SCOPES):
             yield from _local_nodes(child)
 
@@ -477,7 +478,7 @@ def _called_self_attributes(context: PythonFileContext, method: ast.FunctionDef 
         return set()
     return {
         node.func.attr
-        for node in ast.walk(owner)
+        for node in walk_ast(owner)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and isinstance(node.func.value, ast.Name)
@@ -682,7 +683,7 @@ def _overload_changed(
 
 def _default_reads(arguments: ast.arguments) -> set[ast.Name]:
     defaults = [*arguments.defaults, *(default for default in arguments.kw_defaults if default is not None)]
-    return {node for default in defaults for node in ast.walk(default) if isinstance(node, ast.Name)}
+    return {node for default in defaults for node in walk_ast(default) if isinstance(node, ast.Name)}
 
 
 def _namespace_rebinding(node: ast.AST | None) -> bool:

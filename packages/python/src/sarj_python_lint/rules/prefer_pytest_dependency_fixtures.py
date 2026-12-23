@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import empty_literal_iterable
 from sarj_python_lint.rules._declared_contracts import (
     MODEL_BASES,
@@ -415,7 +416,7 @@ def _declared_service_operation(model: DeclaredClass, name: str, contracts: Decl
     protected = CONSTRUCTION_HOOKS | {name, "__init__", "__getattribute__", "__getattr__"}
     if any(
         isinstance(node, ast.Attribute) and node.attr in protected and isinstance(node.ctx, ast.Store | ast.Del)
-        for node in ast.walk(model.unit.tree)
+        for node in walk_ast(model.unit.tree)
     ):
         return False
     if has_class_hook(model, contracts, CONSTRUCTION_HOOKS | {"__getattribute__", "__getattr__"}):
@@ -552,7 +553,7 @@ def _arranges_observed_fixture(
             and node.func.value.id == owner.arg
             and context.static_resource_provenance.binding(owner.arg, node.func.value) is owner
             and context.static_resource_provenance.scope(node.func.value) is function
-            for node in ast.walk(assertion.test)
+            for node in walk_ast(assertion.test)
         )
         for assertion in direct_nodes(function)
     )

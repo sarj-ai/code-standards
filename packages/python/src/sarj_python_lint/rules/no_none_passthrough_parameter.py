@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -295,7 +296,7 @@ def _has_direct_effect_calls(
         class_bindings.get(function.name) != (function,)
         or function.name in context.binding_inventory.reads
         or any(node.value == function.name for node in context.nodes(ast.Constant))
-        or any(isinstance(node, ast.Yield | ast.YieldFrom) for node in ast.walk(function))
+        or any(isinstance(node, ast.Yield | ast.YieldFrom) for node in walk_ast(function))
         or any(
             node is not function and node.name == function.name
             for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)

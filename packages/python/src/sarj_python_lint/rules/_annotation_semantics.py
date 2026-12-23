@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import NamedTuple, Self
 from weakref import WeakKeyDictionary
 
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 
 
@@ -197,7 +198,7 @@ class _ScopeBindings(ast.NodeVisitor):
             super().visit(self._pending.pop())
 
     def generic_visit(self, node: ast.AST) -> None:
-        self._pending.extend(reversed(tuple(ast.iter_child_nodes(node))))
+        self._pending.extend(reversed(tuple(child_nodes(node))))
 
     def visit_Name(self, node: ast.Name) -> None:
         if isinstance(node.ctx, (ast.Store, ast.Del)):

@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import nodes
+from sarj_python_lint.rules._ast_index import children as child_nodes, nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -245,7 +245,7 @@ def _guarded_cancellation_exits(statements: Sequence[ast.stmt], saved: str) -> _
 
 
 def _has_yield(node: ast.AST) -> bool:
-    return any(isinstance(child, ast.Yield | ast.YieldFrom) for child in ast.walk(node))
+    return any(isinstance(child, ast.Yield | ast.YieldFrom) for child in walk_ast(node))
 
 
 def _caller_sleep(node: ast.Try, context: PythonFileContext) -> bool:
@@ -285,7 +285,7 @@ def _local_nodes(function: ast.AsyncFunctionDef) -> Iterator[ast.AST]:
             case _:
                 pass
         yield node
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        stack.extend(reversed(list(child_nodes(node))))
 
 
 def _catches_cancellation(exception: ast.expr | None, imports: ImportIndex) -> bool:
@@ -298,7 +298,7 @@ def _normal_exit(statements: Sequence[ast.stmt]) -> bool:
     for statement in statements:
         if any(
             isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "uncancel"
-            for node in ast.walk(statement)
+            for node in walk_ast(statement)
         ):
             return False
         if isinstance(statement, ast.Return):

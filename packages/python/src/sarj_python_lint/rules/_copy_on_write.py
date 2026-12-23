@@ -10,7 +10,7 @@ from weakref import ReferenceType, ref
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, scope_bound_names
-from sarj_python_lint.rules._ast_index import comprehension_results
+from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
 from sarj_python_lint.rules._closed_helpers import plain_class_members
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
@@ -286,7 +286,7 @@ class _Models:
             case ast.Name() if expression.id in imports.shadowed_names:
                 return SymbolRef(owner.module or "__copy_source__", expression.id)
             case ast.Attribute() if any(
-                isinstance(node, ast.Name) and node.id in imports.shadowed_names for node in ast.walk(expression)
+                isinstance(node, ast.Name) and node.id in imports.shadowed_names for node in walk_ast(expression)
             ):
                 return None
             case _:
@@ -415,7 +415,7 @@ class _Models:
         if len(members) != 1:
             return _Shape()
         member = members[0]
-        if any(isinstance(node, ast.Name) and node.id in blocked for node in ast.walk(member)):
+        if any(isinstance(node, ast.Name) and node.id in blocked for node in walk_ast(member)):
             return _Shape()
         if isinstance(member, ast.Subscript):
             return self._container_shape(member, owner, blocked, depth)
@@ -706,7 +706,7 @@ class CopyOnWriteAnalysis:
         if function.name in scope_bound_names([member for member in parent.body if member is not function]):
             return None
         class_bindings = scope_bound_names(parent.body)
-        if any(isinstance(node, ast.Name) and node.id in class_bindings for node in ast.walk(decorator.func)):
+        if any(isinstance(node, ast.Name) and node.id in class_bindings for node in walk_ast(decorator.func)):
             return None
         descriptor = self._validator_descriptor(function, class_bindings)
         if descriptor is None:
@@ -884,9 +884,11 @@ class CopyOnWriteAnalysis:
 
     def _model_constructor(self, node: ast.Call) -> _Value | None:
         symbol = self.models.symbol(node.func)
-        if symbol is None or not self.models.pydantic(symbol):
-            return None
-        if any(isinstance(name, ast.Name) and name.id in self._blocked for name in ast.walk(node.func)):
+        if (
+            symbol is None
+            or not self.models.pydantic(symbol)
+            or any(isinstance(name, ast.Name) and name.id in self._blocked for name in walk_ast(node.func))
+        ):
             return None
         return _Value(_Shape("model", symbol))
 
@@ -971,7 +973,7 @@ class CopyOnWriteAnalysis:
         if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
             self._comprehension(node, bindings)
             return
-        for child in ast.iter_child_nodes(node):
+        for child in child_nodes(node):
             self._expression(child, bindings)
 
     def _mutator_call(self, node: ast.Call, bindings: Mapping[str, _Value]) -> bool:

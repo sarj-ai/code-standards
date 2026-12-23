@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty, unqualified_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._sql import spliced_sql, template_parameters
@@ -250,7 +251,7 @@ def _task_group_names(
     if (value := cache.get(owner)) is not None:
         return value
     names: set[str] = set()
-    for node in ast.walk(owner):
+    for node in walk_ast(owner):
         if not isinstance(node, ast.AsyncWith):
             continue
         for item in node.items:
@@ -404,7 +405,7 @@ def _loop_body_nodes(loop: ast.For | ast.AsyncFor) -> Iterator[ast.AST]:
         ):
             continue
         yield node
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
 
 
 def _enclosing_function(node: ast.AST, context: PythonFileContext) -> _Function | None:
@@ -481,12 +482,12 @@ def _method(owner: ast.ClassDef, name: str) -> _Function | None:
 def _single_local_construction(function: _Function, name: str) -> str | None:
     stores = [
         node
-        for node in ast.walk(function)
+        for node in walk_ast(function)
         if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Store)
     ]
     if len(stores) != 1:
         return None
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case ast.Assign(targets=[target], value=ast.Call(func=ast.Name(id=constructed))) if target is stores[0]:
                 return constructed
@@ -550,7 +551,7 @@ def _statement_loop_exception(call: ast.Call, loop: ast.For | ast.AsyncFor, cont
 def _advisory_lock_query(query: ast.expr, context: PythonFileContext) -> bool:
     if not any(
         isinstance(node, ast.Constant) and isinstance(node.value, str) and "advisory_" in node.value.lower()
-        for node in ast.walk(query)
+        for node in walk_ast(query)
     ):
         return False
     statement = sql_query(query, context.imports)

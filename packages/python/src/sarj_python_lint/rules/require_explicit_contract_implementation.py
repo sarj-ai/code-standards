@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import scope_bound_names
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._contract_annotation import annotation_reference
 from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES, ImportIndex
 
@@ -152,7 +153,7 @@ class _InjectionVisitor(ast.NodeVisitor):
                 else:
                     self.origins[target.id] = origin
             else:
-                for name in (item.id for item in ast.walk(target) if isinstance(item, ast.Name)):
+                for name in (item.id for item in walk_ast(target) if isinstance(item, ast.Name)):
                     self.origins.pop(name, None)
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
@@ -203,7 +204,7 @@ class _InjectionVisitor(ast.NodeVisitor):
 
     def _visit_uncertain_flow(self, node: ast.stmt) -> None:
         self.generic_visit(node)
-        for child in ast.walk(node):
+        for child in walk_ast(node):
             if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del)):
                 self.origins.pop(child.id, None)
 
@@ -220,7 +221,7 @@ class _InjectionVisitor(ast.NodeVisitor):
         if any(
             isinstance(reference, ast.Name) and reference.id in self.origins
             for value in values
-            for reference in ast.walk(value)
+            for reference in walk_ast(value)
         ):
             self.origins.clear()
 

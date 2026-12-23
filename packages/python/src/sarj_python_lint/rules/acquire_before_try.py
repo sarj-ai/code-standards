@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._statement_blocks import statement_blocks
 
@@ -158,10 +159,10 @@ def _check_block(block: Sequence[ast.stmt], context: PythonFileContext, findings
 def _acquire_key(stmt: ast.stmt) -> tuple[str, str] | None:
     if any(
         isinstance(node, ast.Constant) and isinstance(node.value, str) and _PG_LOCK_RE.search(node.value) is not None
-        for node in ast.walk(stmt)
+        for node in walk_ast(stmt)
     ):
         return ("pglock", "")
-    for node in ast.walk(stmt):
+    for node in walk_ast(stmt):
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -192,7 +193,7 @@ def _body_releases(body: Sequence[ast.stmt], key: tuple[str, str]) -> bool:
         return any(
             isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Sub) and ast.unparse(node.target) == target
             for stmt in body
-            for node in ast.walk(stmt)
+            for node in walk_ast(stmt)
         )
     source = "\n".join(ast.unparse(stmt) for stmt in body)
     if kind == "pglock":
@@ -202,7 +203,7 @@ def _body_releases(body: Sequence[ast.stmt], key: tuple[str, str]) -> bool:
 
 def _has_cancellable_await(stmts: Sequence[ast.stmt]) -> bool:
     for stmt in stmts:
-        for node in ast.walk(stmt):
+        for node in walk_ast(stmt):
             if isinstance(node, ast.Await) and not _is_buffered_fetch(node.value):
                 return True
     return False

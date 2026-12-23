@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_index import has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._ast_names import self_field as _self_field
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
@@ -240,7 +240,7 @@ def _nonconstructor_written_fields(
 def _written_fields(method: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
     return frozenset(
         field
-        for node in ast.walk(method)
+        for node in walk_ast(method)
         if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store | ast.Del)
         if (field := _self_field(node)) is not None
     )

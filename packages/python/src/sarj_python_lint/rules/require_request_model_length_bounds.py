@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name as _tail
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import stdlib_enum_base
@@ -261,7 +262,7 @@ def _is_injected(context: PythonFileContext, annotation: ast.expr, default: ast.
             for name in ("Depends", "Security", "Header", "Cookie")
         )
         for node in nodes
-        for item in ast.walk(node)
+        for item in walk_ast(node)
     )
 
 
@@ -397,14 +398,14 @@ def _is_none(node: ast.expr) -> bool:
 
 def _has_max(annotation: ast.expr, default: ast.expr | None) -> bool:
     return _annotation_has_max(annotation) or (
-        default is not None and any(_call_has_max(node) for node in ast.walk(default))
+        default is not None and any(_call_has_max(node) for node in walk_ast(default))
     )
 
 
 def _annotation_has_max(annotation: ast.expr) -> bool:
     match _unwrap_optional(annotation):
         case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *metadata])) if _tail(value) == "Annotated":
-            return any(_call_has_max(node) for item in metadata for node in ast.walk(item)) or _annotation_has_max(
+            return any(_call_has_max(node) for item in metadata for node in walk_ast(item)) or _annotation_has_max(
                 first
             )
         case ast.Call(func=function) as call if (_tail(function) or "") in _CONSTRAINED:

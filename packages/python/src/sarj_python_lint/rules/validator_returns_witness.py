@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SymbolRef
 from sarj_python_lint.rules._statement_blocks import statement_blocks
@@ -599,7 +600,7 @@ def _mentions_name_outside_fstring(root: ast.AST, name: str) -> bool:
             case ast.Name(id=found) if found == name:
                 return True
             case current:
-                stack.extend(ast.iter_child_nodes(current))
+                stack.extend(child_nodes(current))
     return False
 
 
@@ -630,7 +631,7 @@ def _own_body_nodes(fn: _Function) -> list[ast.AST]:
         collected.append(current)
         if isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
             continue
-        stack.extend(ast.iter_child_nodes(current))
+        stack.extend(child_nodes(current))
     return collected
 
 
@@ -781,7 +782,7 @@ def _predicate_raise_guard_call(stmt: ast.stmt) -> ast.Call | None:
 
 def _rebound_names(tree: ast.Module) -> frozenset[str]:
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.arg):
             names.add(node.arg)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -838,18 +839,14 @@ def _is_stdlib_leaf_receiver(func: ast.Attribute, unit: SourceUnit, analysis: _B
     root: ast.expr = func.value
     while isinstance(root, ast.Attribute | ast.Call):
         root = root.value if isinstance(root, ast.Attribute) else root.func
-    if (
-        not isinstance(root, ast.Name)
-        or (imported := unit.imports.get(root.id)) is None
-        or analysis.rebinds(root.id)
-    ):
+    if not isinstance(root, ast.Name) or (imported := unit.imports.get(root.id)) is None or analysis.rebinds(root.id):
         return False
     top = imported.module.partition(".")[0]
     return top in _STDLIB_LEAF_MODULES and top not in analysis.catalog.project_top_modules
 
 
 def _raw_passed_in_later_stmts(later_stmts: Sequence[ast.stmt], arg_text: str) -> bool:
-    return any(_node_consumes_raw(node, arg_text) for stmt in later_stmts for node in ast.walk(stmt))
+    return any(_node_consumes_raw(node, arg_text) for stmt in later_stmts for node in walk_ast(stmt))
 
 
 def _node_consumes_raw(node: ast.AST, arg_text: str) -> bool:

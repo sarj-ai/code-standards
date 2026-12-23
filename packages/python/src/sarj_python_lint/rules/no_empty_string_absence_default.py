@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules.no_nominal_rebrand import (
@@ -108,7 +109,7 @@ class _ElementSources(_AnnotatedSources):
         rebound = any(
             isinstance(node, ast.Name) and node.id == expression.id
             for generator in later
-            for node in ast.walk(generator.target)
+            for node in walk_ast(generator.target)
         )
         if rebound or _encloses(self.context, first.iter, expression):
             return None
@@ -451,7 +452,7 @@ def _initializer_parameter_receiver(
             return None
     stores = [
         node
-        for node in ast.walk(owner.declaration)
+        for node in walk_ast(owner.declaration)
         if isinstance(node, ast.Attribute)
         and node.attr == attribute
         and isinstance(node.ctx, ast.Store)

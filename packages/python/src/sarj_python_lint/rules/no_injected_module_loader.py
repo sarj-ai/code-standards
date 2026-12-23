@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules.no_hidden_constructor_fallback import LocalBindingCollector, scope_bindings
 
@@ -125,7 +126,7 @@ def _fixed_module_name(
 ) -> str | None:
     body = [function.body] if isinstance(function, ast.Lambda) else function.body
     module_names: set[str] = set()
-    for reference in chain.from_iterable(ast.walk(statement) for statement in body):
+    for reference in chain.from_iterable(walk_ast(statement) for statement in body):
         if not isinstance(reference, ast.Name) or reference.id != name:
             continue
         call = context.parents.get(reference)

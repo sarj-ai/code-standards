@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING
 from weakref import WeakKeyDictionary
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name as reference_name
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
@@ -330,7 +331,7 @@ def _tracked_pattern(tracked: frozenset[str]) -> re.Pattern[str] | None:
 def _collect_references(facts: _References, tree: ast.Module, tracked: frozenset[str]) -> None:
     ignored: set[int] = set()
     candidates: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         ignored.update(_unnamed_positions(node, facts))
         if isinstance(node, ast.Name | ast.Attribute) and (name := reference_name(node)) in tracked:
             candidates.append((id(node), name))
@@ -358,7 +359,7 @@ def _unnamed_positions(node: ast.AST, facts: _References) -> Iterator[int]:
             if any("validator" in (reference_name(_decorator(item)) or "") for item in node.decorator_list):
                 facts.raised_in_validator.update(_raised_names(node))
         case ast.AnnAssign(annotation=annotation):
-            yield from (id(item) for item in ast.walk(annotation))
+            yield from (id(item) for item in walk_ast(annotation))
         case _:
             pass
 
@@ -387,7 +388,7 @@ def _annotation_positions(function: ast.FunctionDef | ast.AsyncFunctionDef) -> I
     if function.returns is not None:
         annotations.append(function.returns)
     for annotation in annotations:
-        yield from (id(item) for item in ast.walk(annotation))
+        yield from (id(item) for item in walk_ast(annotation))
 
 
 def _decorator(expression: ast.expr) -> ast.expr:
@@ -395,7 +396,7 @@ def _decorator(expression: ast.expr) -> ast.expr:
 
 
 def _raised_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[str]:
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         if isinstance(node, ast.Raise) and node.exc is not None:
             target = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
             if (name := reference_name(target)) is not None:

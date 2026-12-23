@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import parameters_with_defaults, terminal_name
 from sarj_python_lint.rules._model_scope import field_default
 from sarj_python_lint.rules._paths import is_test_path
@@ -203,7 +204,7 @@ def _assigned_names(statement: ast.stmt) -> Iterator[str]:
             yield name
         case ast.Assign(targets=targets):
             for target in targets:
-                yield from (node.id for node in ast.walk(target) if isinstance(node, ast.Name))
+                yield from (node.id for node in walk_ast(target) if isinstance(node, ast.Name))
         case _:
             return
 
@@ -254,7 +255,7 @@ def _token(node: ast.expr | None) -> str | None:
 def _lookups(
     tree: ast.Module, mappings: Mapping[str, _Mapping], *, index: NodeIndex | None = None
 ) -> Iterator[_Lookup]:
-    nodes = ast.walk(tree) if index is None else index.query((ast.Call, ast.Subscript))
+    nodes = walk_ast(tree) if index is None else index.query((ast.Call, ast.Subscript))
     for node in nodes:
         if (
             isinstance(node, ast.expr)
@@ -472,4 +473,4 @@ def _own_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[a
             case ast.Return() as node:
                 yield node
             case node:
-                pending.extend(ast.iter_child_nodes(node))
+                pending.extend(child_nodes(node))

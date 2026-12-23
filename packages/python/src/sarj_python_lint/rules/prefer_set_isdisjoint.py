@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     is_suppressed,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._dict_key_views import proven_dict_key_views
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules._set_fields import declared_set_fields
@@ -197,7 +197,7 @@ class _Scanner:
                 self.scan_body(orelse, set(exact))
                 self.scan_body(finalbody, set(exact))
             case _:
-                for child in ast.iter_child_nodes(statement):
+                for child in child_nodes(statement):
                     if isinstance(child, ast.expr):
                         self._scan_embedded(child, exact)
 
@@ -225,7 +225,7 @@ class _Scanner:
             nested = self._scan_comprehensions(expression.generators, exact)
             self._scan_embedded(expression.elt, nested)
             return
-        for child in ast.iter_child_nodes(expression):
+        for child in child_nodes(expression):
             if isinstance(child, ast.expr):
                 self._scan_embedded(child, exact)
 

@@ -4,6 +4,7 @@ import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._binding_inventory import scope_binding_names
 from sarj_python_lint.rules._declared_contracts import DeclaredClass
 from sarj_python_lint.rules._project_index import SourceUnit, SymbolRef
@@ -207,7 +208,7 @@ def method_definition(
 def _method_replaced(declaration: ast.ClassDef, name: str) -> bool:
     instance_write = any(
         isinstance(node, ast.Attribute) and node.attr == name and isinstance(node.ctx, ast.Store | ast.Del)
-        for node in ast.walk(declaration)
+        for node in walk_ast(declaration)
     )
     return instance_write or any(_class_member_replaced(member, name) for member in declaration.body)
 
@@ -271,7 +272,7 @@ def _operation_signature(definition: DeclaredMethod, contracts: DeclaredContract
 def _opaque_annotation(
     annotation: ast.expr, unit: SourceUnit, contracts: DeclaredContracts, imports: ImportIndex, shadowed: frozenset[str]
 ) -> bool:
-    for node in ast.walk(annotation):
+    for node in walk_ast(annotation):
         if not isinstance(node, ast.Name | ast.Attribute):
             continue
         if isinstance(node, ast.Name) and node.id in shadowed:

@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name, terminal_name
 from sarj_python_lint.rules._model_scope import (
     field_call,
@@ -427,7 +428,7 @@ def _is_named_tuple(cls: ast.ClassDef, context: PythonFileContext) -> bool:
 def _in_place_mutated_attributes(tree: ast.Module) -> frozenset[str]:
     names: set[str] = set()
     mutating = _mutating_functions(tree)
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.Call(func=ast.Attribute(value=ast.Attribute(attr=name), attr=method)) if (
                 method in _IN_PLACE_METHODS
@@ -464,7 +465,7 @@ def _mutating_functions(tree: ast.Module) -> dict[str, tuple[Sequence[str], froz
 def _in_place_mutated_names(function: ast.FunctionDef | ast.AsyncFunctionDef, parameters: set[str]) -> frozenset[str]:
     mutated: set[str] = set()
     rebound: set[str] = set()
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=method)) if method in _IN_PLACE_METHODS:
                 mutated.add(name)

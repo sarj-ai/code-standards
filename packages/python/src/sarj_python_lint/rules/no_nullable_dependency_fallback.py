@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules.no_hidden_constructor_fallback import (
     LocalBindingCollector,
@@ -189,7 +190,7 @@ def _statement_binding_names(statement: ast.stmt) -> set[str]:
     bindings = LocalBindingCollector()
     bindings.visit(statement)
     bindings.names.update(name for node in _scope_nodes(statement) for name in _binding_names(node))
-    bindings.names.update(node.target.id for node in ast.walk(statement) if isinstance(node, ast.NamedExpr))
+    bindings.names.update(node.target.id for node in walk_ast(statement) if isinstance(node, ast.NamedExpr))
     return bindings.names
 
 
@@ -219,9 +220,9 @@ def _settings_shadowed(
 
 def _scope_usage(function: ast.FunctionDef | ast.AsyncFunctionDef) -> _ScopeUsage:
     nodes = [node for statement in function.body for node in _scope_nodes(statement)]
-    parents = {child: node for node in nodes for child in ast.iter_child_nodes(node)}
+    parents = {child: node for node in nodes for child in child_nodes(node)}
     bindings = Counter(
-        name for statement in function.body for node in ast.walk(statement) for name in _binding_names(node)
+        name for statement in function.body for node in walk_ast(statement) for name in _binding_names(node)
     )
     calls: dict[str, list[ast.Call]] = {}
     for node in nodes:
@@ -285,7 +286,7 @@ def _scope_nodes(statement: ast.AST) -> Iterator[ast.AST]:
     if isinstance(statement, _SCOPES):
         return
     yield statement
-    for child in ast.iter_child_nodes(statement):
+    for child in child_nodes(statement):
         yield from _scope_nodes(child)
 
 

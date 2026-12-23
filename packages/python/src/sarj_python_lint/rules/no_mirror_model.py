@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._model_scope import field_statements, parse_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -286,7 +287,7 @@ def _changes_input_or_output(model: ast.ClassDef, tree: ast.Module) -> bool:
             case _:
                 continue
     return any(
-        isinstance(node, ast.keyword) and node.arg in _ALIAS_SETTINGS for item in settings for node in ast.walk(item)
+        isinstance(node, ast.keyword) and node.arg in _ALIAS_SETTINGS for item in settings for node in walk_ast(item)
     )
 
 

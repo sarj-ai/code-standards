@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._literal_domains import (
@@ -697,7 +698,7 @@ def _count_nested_module_aliases(
 ) -> None:
     if isinstance(statement, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
         return
-    pending: list[ast.AST] = list(ast.iter_child_nodes(statement))
+    pending: list[ast.AST] = list(child_nodes(statement))
     while pending:
         node = pending.pop()
         match node:
@@ -713,7 +714,7 @@ def _count_nested_module_aliases(
                 ):
                     counts[members] += 1
             case _:
-                pending.extend(ast.iter_child_nodes(node))
+                pending.extend(child_nodes(node))
 
 
 def _enclosing_plain_function(
@@ -784,7 +785,7 @@ def _has_runtime_schema_markers(function: _Function) -> bool:
     if function.returns is not None:
         nodes.append(function.returns)
     for root in nodes:
-        for child in ast.walk(root):
+        for child in walk_ast(root):
             if isinstance(child, ast.Call) and _call_terminal_name(child.func) in _RUNTIME_SCHEMA_PARAM_MARKERS:
                 return True
     return False

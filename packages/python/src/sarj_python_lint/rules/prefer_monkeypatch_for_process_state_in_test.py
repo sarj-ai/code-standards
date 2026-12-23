@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_position import AstPosition, ast_position
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
@@ -174,7 +174,7 @@ def _function_mutations(
 ) -> list[_Mutation]:
     local_imports = _local_imports(function)
     nodes = tuple(_lexical_nodes(function))
-    parents = {child: parent for parent in nodes for child in ast.iter_child_nodes(parent)}
+    parents = {child: parent for parent in nodes for child in child_nodes(parent)}
     mutations: list[_Mutation] = []
     for node in nodes:
         mutation = _mutation(node, parents, module_imports, local_imports)
@@ -190,7 +190,7 @@ def _lexical_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator
     while stack:
         node = stack.pop()
         yield node
-        for child in reversed(list(ast.iter_child_nodes(node))):
+        for child in reversed(list(child_nodes(node))):
             if isinstance(child, _SCOPE_NODES):
                 continue
             stack.append(child)

@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -10,7 +12,7 @@ if TYPE_CHECKING:
 
 def statement_blocks(tree: ast.Module, *, include_module: bool = False) -> list[Sequence[ast.stmt]]:
     blocks: list[Sequence[ast.stmt]] = []
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         blocks.extend(
             stmts
             for attr in ("body", "orelse", "finalbody")

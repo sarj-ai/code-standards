@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -130,7 +131,7 @@ class _Finding:
 def _findings(tree: ast.Module, imports: ImportIndex) -> Iterator[_Finding]:
     local_subclasses = _local_base_http_subclasses(tree, imports)
     decorator_ids = _function_decorator_ids(tree)
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.ClassDef() if id(node) in local_subclasses:
                 yield _Finding(node, f"`{node.name}` subclasses BaseHTTPMiddleware, which")
@@ -149,14 +150,14 @@ def _findings(tree: ast.Module, imports: ImportIndex) -> Iterator[_Finding]:
 def _function_decorator_ids(tree: ast.Module) -> frozenset[int]:
     return frozenset(
         id(decorator)
-        for node in ast.walk(tree)
+        for node in walk_ast(tree)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
         for decorator in node.decorator_list
     )
 
 
 def _local_base_http_subclasses(tree: ast.Module, imports: ImportIndex) -> frozenset[int]:
-    classes = [node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
+    classes = [node for node in walk_ast(tree) if isinstance(node, ast.ClassDef)]
     matched_ids: set[int] = set()
     matched_names: set[str] = set()
     changed = True

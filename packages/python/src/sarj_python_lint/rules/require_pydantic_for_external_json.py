@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     is_suppressed,
 )
-from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -506,7 +506,7 @@ def _suite_binding_counts(statements: Sequence[ast.stmt]) -> Counter[str]:
                 counts[name] += 1
             case _:
                 pass
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        stack.extend(reversed(list(child_nodes(node))))
     return counts
 
 
@@ -820,7 +820,7 @@ class _OriginResolver:
             case _:
                 pass
         found_origins: set[ast.Call] = set()
-        for child in ast.iter_child_nodes(expression):
+        for child in child_nodes(expression):
             if isinstance(child, ast.expr):
                 found_origins.update(self.origins(child, resolving))
         return frozenset(found_origins)
@@ -928,7 +928,7 @@ class _OriginResolver:
         def contains_payload(node: ast.AST) -> bool:
             if node is factory_call:
                 return False
-            return refers_to_payload(node) or any(contains_payload(child) for child in ast.iter_child_nodes(node))
+            return refers_to_payload(node) or any(contains_payload(child) for child in child_nodes(node))
 
         for node in self.scope:
             if _reference_escapes(node, contains_payload):
@@ -1091,7 +1091,7 @@ class _WrapperReferences:
         return isinstance(value, ast.Attribute) and value.attr in self.summary.fields and self.wrapper(value.value)
 
     def contains(self, node: ast.AST) -> bool:
-        return any(self.wrapper(child) or self.payload(child) for child in ast.walk(node))
+        return any(self.wrapper(child) or self.payload(child) for child in walk_ast(node))
 
     def unknown_member(self, node: ast.Attribute) -> bool:
         if self.wrapper(node.value):
@@ -1493,7 +1493,7 @@ def _own_scope(function: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[ast.AS
         out.append(node)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             continue
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        stack.extend(reversed(list(child_nodes(node))))
     return tuple(out)
 
 
@@ -1984,7 +1984,7 @@ def _factory_bindings(function: ast.FunctionDef, statements: Sequence[ast.stmt])
         if (
             name in bindings
             or name in parameters
-            or any(isinstance(child, ast.Name) and child.id in unavailable for child in ast.walk(value))
+            or any(isinstance(child, ast.Name) and child.id in unavailable for child in walk_ast(value))
         ):
             return None
         bindings[name] = value
@@ -1998,7 +1998,7 @@ def _factory_expressions_are_safe(
     narrowing_helpers: frozenset[str],
 ) -> bool:
     for statement in function.body:
-        for node in ast.walk(statement):
+        for node in walk_ast(statement):
             if isinstance(
                 node,
                 ast.NamedExpr
@@ -2027,7 +2027,7 @@ def _factory_expressions_are_safe(
 
 
 def _factory_http_request(call: ast.Call, imports: ImportIndex, local_names: frozenset[str]) -> bool:
-    return not any(isinstance(node, ast.Name) and node.id in local_names for node in ast.walk(call.func)) and any(
+    return not any(isinstance(node, ast.Name) and node.id in local_names for node in walk_ast(call.func)) and any(
         imports.resolves(call.func, sources=_HTTP_MODULES, symbol=method) for method in _HTTP_METHODS
     )
 

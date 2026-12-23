@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import module_rebindings, union_members
-from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_index import has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._inherited_contract import inherited_contract
@@ -253,7 +253,7 @@ def _verifies_google_token(protected: ast.Try, context: PythonFileContext) -> bo
         isinstance(node, ast.Call)
         and provenance.scope(node) is scope
         and provenance.runtime_import_name(node.func) in _GOOGLE_TOKEN_VERIFIERS
-        for node in chain.from_iterable(ast.walk(statement) for statement in protected.body)
+        for node in chain.from_iterable(walk_ast(statement) for statement in protected.body)
     )
 
 

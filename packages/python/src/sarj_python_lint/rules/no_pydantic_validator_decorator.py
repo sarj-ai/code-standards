@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_parts, is_none as _is_none
 from sarj_python_lint.rules._validator_hook_shapes import (
     ModelShape,
@@ -333,7 +334,7 @@ def _hook_advice(function: Hook, advice: str, bodies: tuple[Hook, ...], context:
     if (
         not supplemental
         and message in {_CROSS_FIELD, _DERIVED, _SELECTION}
-        and any(_orders_fields(node, values) for test in _raise_tests(function) for node in ast.walk(test))
+        and any(_orders_fields(node, values) for test in _raise_tests(function) for node in walk_ast(test))
     ):
         message = _ORDERING
     return _HookAdvice(message, supplemental)
@@ -360,7 +361,7 @@ def _guard_family(message: str) -> str:
 
 
 def _guard_advice(test: ast.expr, values: Mapping[str, ast.expr]) -> str | None:
-    nodes = tuple(ast.walk(test))
+    nodes = tuple(walk_ast(test))
     if any(map(_unique_check, nodes)):
         return _UNIQUE
     if any(_orders_fields(node, values) for node in nodes):
@@ -401,7 +402,7 @@ def _reads_context(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return any(
         (isinstance(node, ast.Attribute) and node.attr == "context" and _named(node.value, names))
         or (isinstance(node, ast.Call) and any(_named(argument, names) for argument in node.args))
-        for node in ast.walk(function)
+        for node in walk_ast(function)
     )
 
 
@@ -410,7 +411,7 @@ def _named(node: ast.expr, names: Collection[str]) -> bool:
 
 
 def _body_advice(function: Hook, advice: str, bodies: tuple[Hook, ...], context: PythonFileContext) -> str:
-    if any(_unique_check(node) for body in bodies for node in ast.walk(body)) or any(map(_counts_repeats, bodies)):
+    if any(_unique_check(node) for body in bodies for node in walk_ast(body)) or any(map(_counts_repeats, bodies)):
         return _UNIQUE
     if advice is _COERCION and _strict_returns(function):
         return _STRICT
@@ -424,10 +425,10 @@ def _body_advice(function: Hook, advice: str, bodies: tuple[Hook, ...], context:
 
 
 def _cross_field_advice(function: Hook, bodies: tuple[Hook, ...], context: PythonFileContext) -> str | None:
-    messages = {_model_test(node.test) for node in ast.walk(function) if isinstance(node, ast.If)}
+    messages = {_model_test(node.test) for node in walk_ast(function) if isinstance(node, ast.If)}
     if found := next((message for message in (_DERIVED, _SELECTION) if message in messages), None):
         return found
-    guards = [node for test in _raise_tests(function) for node in ast.walk(test)]
+    guards = [node for test in _raise_tests(function) for node in walk_ast(test)]
     if any(map(_directly_orders_fields, guards)):
         return _ORDERING
     if _presence_only(function):
@@ -455,10 +456,10 @@ def _field_advice(function: Hook, bodies: tuple[Hook, ...]) -> str | None:
         if any(
             check(node, value) or (advice is _BOUND and sized and _empty_test(node, value))
             for test in tests
-            for node in ast.walk(test)
+            for node in walk_ast(test)
         ):
             return advice
-    if any(isinstance(node, _ORDERS) for body in (*tests, *bodies[1:]) for node in ast.walk(body)):
+    if any(isinstance(node, _ORDERS) for body in (*tests, *bodies[1:]) for node in walk_ast(body)):
         return None
     if raises(bodies):
         return _NAMED if _returns_unchanged(function, value) else None
@@ -480,7 +481,7 @@ def _empty_test(node: ast.AST, value: str) -> bool:
 
 
 def _returns_converted(function: Hook, value: str) -> bool:
-    returned = [node.value for node in ast.walk(function) if isinstance(node, ast.Return)]
+    returned = [node.value for node in walk_ast(function) if isinstance(node, ast.Return)]
     return bool(returned) and all(_converts(node, value) for node in returned)
 
 
@@ -499,7 +500,7 @@ def _converts(node: ast.expr | None, value: str) -> bool:
 def _returns_unchanged(function: Hook, value: str) -> bool:
     return all(
         isinstance(node.value, ast.Name) and node.value.id == value
-        for node in ast.walk(function)
+        for node in walk_ast(function)
         if isinstance(node, ast.Return)
     )
 
@@ -507,7 +508,7 @@ def _returns_unchanged(function: Hook, value: str) -> bool:
 def _raise_tests(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.expr]:
     return [
         node.test
-        for node in ast.walk(function)
+        for node in walk_ast(function)
         if isinstance(node, ast.If) and any(isinstance(statement, ast.Raise) for statement in node.body)
     ]
 
@@ -597,7 +598,7 @@ def _unique_check(node: ast.AST) -> bool:
 
 
 def _counts_repeats(body: Hook) -> bool:
-    nodes = list(ast.walk(body))
+    nodes = list(walk_ast(body))
     counted = any(
         isinstance(node, ast.Call) and (parts := dotted_parts(node.func)) is not None and parts[-1] == "Counter"
         for node in nodes
@@ -615,7 +616,7 @@ def _strict_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     if len(function.args.args) <= 1:
         return False
     parameter = function.args.args[1].arg
-    values = [node.value for node in ast.walk(function) if isinstance(node, ast.Return)]
+    values = [node.value for node in walk_ast(function) if isinstance(node, ast.Return)]
     rebuilds = False
     while values:
         match values.pop():
@@ -633,13 +634,13 @@ def _strict_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def _model_test(test: ast.expr) -> str | None:
-    compares = [node for node in ast.walk(test) if isinstance(node, ast.Compare) and len(node.ops) == 1]
+    compares = [node for node in walk_ast(test) if isinstance(node, ast.Compare) and len(node.ops) == 1]
     guarded = {field for node in compares if _is_none(node.comparators[0]) and (field := self_root(node.left))}
     for node in compares:
         sides, op = (node.left, node.comparators[0]), node.ops[0]
         if any(map(_is_none, sides)):
             continue
-        left, right = (set(filter(None, map(self_root, ast.walk(side)))) for side in sides)
+        left, right = (set(filter(None, map(self_root, walk_ast(side)))) for side in sides)
         both_fields = bool(left and right)
         if guarded and isinstance(op, _SELECTORS) and not both_fields and (left | right) - guarded:
             return _SELECTION
@@ -727,7 +728,7 @@ def _inline_metadata(context: PythonFileContext) -> Iterator[_HookFinding]:
                 continue
             metadata = (
                 node
-                for node in ast.walk(field.annotation)
+                for node in walk_ast(field.annotation)
                 if isinstance(node, ast.Call)
                 and context.imports.resolved_symbol(node.func, sources=_SOURCES) in _METADATA
             )
@@ -777,13 +778,13 @@ def _naive_field(node: ast.AST) -> str | None:
 def _checks_offset(function: Hook, advice: str) -> bool:
     tests = _raise_tests(function)
     if advice is _CROSS_FIELD:
-        return bool(tests) and all(any(map(_naive_field, ast.walk(test))) for test in tests)
+        return bool(tests) and all(any(map(_naive_field, walk_ast(test))) for test in tests)
     parameters = function.args.args
     return advice is _FIELD and len(parameters) > 1 and any(_guards_offset(test, parameters[1].arg) for test in tests)
 
 
 def _guards_offset(test: ast.expr, value: str) -> bool:
-    return any(_naive_subject(node, value) for node in ast.walk(test))
+    return any(_naive_subject(node, value) for node in walk_ast(test))
 
 
 def _naive_subject(node: ast.AST, value: str) -> bool:
@@ -808,7 +809,7 @@ def _metadata_offset_guards(context: PythonFileContext) -> Iterator[ast.If]:
         value = function.args.args[0].arg
         yield from (
             guard
-            for guard in ast.walk(function)
+            for guard in walk_ast(function)
             if isinstance(guard, ast.If)
             and any(isinstance(statement, ast.Raise) for statement in guard.body)
             and _guards_offset(guard.test, value)
@@ -840,7 +841,7 @@ def _model_offset_checks(context: PythonFileContext) -> Iterator[ast.Compare]:
             ):
                 yield from (
                     node
-                    for node in ast.walk(method)
+                    for node in walk_ast(method)
                     if isinstance(node, ast.Compare) and _naive_field(node) in instants
                 )
 
@@ -868,7 +869,7 @@ def _converts_offset(function: Hook) -> bool:
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and (node.func.attr == "astimezone" or any(keyword.arg == "tzinfo" for keyword in node.keywords))
-        for node in ast.walk(function)
+        for node in walk_ast(function)
     )
 
 

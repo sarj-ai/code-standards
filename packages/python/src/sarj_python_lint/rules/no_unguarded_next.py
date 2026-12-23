@@ -12,7 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import NodeIndex, has_own_yield
+from sarj_python_lint.rules._ast_index import NodeIndex, has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._nonempty_guards import (
     assigned_value,
     in_try_except,
@@ -140,7 +140,7 @@ def _candidate_next_calls(context: PythonFileContext, tree: ast.Module) -> list[
     calls = (
         context.nodes(ast.Call)
         if NodeIndex.shared(tree) is not None
-        else (node for node in ast.walk(tree) if isinstance(node, ast.Call))
+        else (node for node in walk_ast(tree) if isinstance(node, ast.Call))
     )
     return [
         call
@@ -421,7 +421,7 @@ def _binds_groupby_group(target: ast.expr, iter_expr: ast.expr, name: str, conte
 def _single_name_load_in(root: ast.AST, name: str, target_expr: ast.Name) -> bool:
     loads = [
         node
-        for node in ast.walk(root)
+        for node in walk_ast(root)
         if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)
     ]
     return loads == [target_expr]

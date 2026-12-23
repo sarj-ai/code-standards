@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, scope_bound_names
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import expression_root as _expression_root
 from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 
@@ -155,7 +155,7 @@ class NoAnyMappingTypes(Rule):
         parents = (
             context.parents
             if tree is context.tree
-            else {child: parent for parent in walk_ast(tree) for child in ast.iter_child_nodes(parent)}
+            else {child: parent for parent in walk_ast(tree) for child in child_nodes(parent)}
         )
         implicit_aliases = _implicit_mapping_aliases(tree, semantics)
         if not _stable_type_imports(tree, semantics, parents, implicit_aliases) or dynamic_namespace_access(

@@ -4,6 +4,8 @@ import ast
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+
 
 if TYPE_CHECKING:
     from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
@@ -19,18 +21,18 @@ _RUNTIME_ATTRIBUTES = frozenset({"__annotations__", "__value__", "get_type_hints
 def private_static_json_alias(tree: ast.Module, name: str, semantics: AnnotationSemantics) -> bool:
     if not name.startswith("_") or name.startswith("__"):
         return False
-    nodes = tuple(ast.walk(tree))
-    parents = {id(child): parent for parent in nodes for child in ast.iter_child_nodes(parent)}
+    nodes = tuple(walk_ast(tree))
+    parents = {id(child): parent for parent in nodes for child in child_nodes(parent)}
     if any(_runtime_annotation_consumer(node, semantics) for node in nodes):
         return False
     safe: set[int] = set()
     for statement in tree.body:
         if (value := _alias_value(statement, name)) is not None:
-            safe.update(id(node) for node in ast.walk(value))
+            safe.update(id(node) for node in walk_ast(value))
     annotations = _private_annotations(tree, name, semantics, nodes, parents)
     if not annotations:
         return False
-    safe.update(id(node) for annotation in annotations for node in ast.walk(annotation))
+    safe.update(id(node) for annotation in annotations for node in walk_ast(annotation))
     return all(id(node) in safe for node in nodes if _references_name(node, name))
 
 
@@ -50,7 +52,7 @@ def _private_annotations(
         annotations.extend(
             annotation
             for annotation in _function_annotations(function)
-            if any(_references_name(node, name) for node in ast.walk(annotation))
+            if any(_references_name(node, name) for node in walk_ast(annotation))
             and _static_annotation(annotation, name, semantics)
         )
     return annotations

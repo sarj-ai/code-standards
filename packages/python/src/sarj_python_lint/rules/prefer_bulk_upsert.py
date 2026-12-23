@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_index import children as child_nodes, has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 from sarj_python_lint.rules._store_writes import (
     StoreOwners,
@@ -263,7 +263,7 @@ def _singleton_bulk_calls(loop: ast.For, owners: StoreOwners) -> list[_BulkCandi
         return []
     inputs = {
         node.id: node
-        for node in ast.walk(loop.target)
+        for node in walk_ast(loop.target)
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
     }
     candidates: list[_BulkCandidate] = []
@@ -294,7 +294,7 @@ def _helper_bulk_calls(
 
 
 def _eager_calls(root: ast.AST) -> list[ast.Call]:
-    pending = list(ast.iter_child_nodes(root))
+    pending = list(child_nodes(root))
     calls: list[ast.Call] = []
     while pending:
         node = pending.pop()
@@ -314,7 +314,7 @@ def _eager_calls(root: ast.AST) -> list[ast.Call]:
                 calls.append(node)
             case _:
                 pass
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
     return calls
 
 
@@ -502,7 +502,7 @@ def _comprehension_shape(node: ast.ListComp | ast.DictComp | ast.GeneratorExp) -
 
 
 def _simple_target(target: ast.expr) -> bool:
-    return not any(isinstance(child, ast.Attribute | ast.Subscript) for child in ast.walk(target))
+    return not any(isinstance(child, ast.Attribute | ast.Subscript) for child in walk_ast(target))
 
 
 def _isolated_call(node: ast.AST, call: ast.Call, *, allowed: ast.Call | None = None) -> bool:
@@ -511,7 +511,7 @@ def _isolated_call(node: ast.AST, call: ast.Call, *, allowed: ast.Call | None = 
         or (isinstance(child, ast.Await) and child.value is not call)
         or isinstance(child, ast.NamedExpr | ast.Lambda)
         or (isinstance(child, ast.ListComp | ast.DictComp | ast.SetComp | ast.GeneratorExp) and child is not node)
-        for child in ast.walk(node)
+        for child in walk_ast(node)
     )
 
 
@@ -571,7 +571,7 @@ def _gather_candidate(node: ast.Await, owners: StoreOwners) -> _BulkCandidate | 
     ):
         return None
     shape = _comprehension_shape(comprehension)
-    if shape is None or any(isinstance(child, ast.Await) for child in ast.walk(comprehension)):
+    if shape is None or any(isinstance(child, ast.Await) for child in walk_ast(comprehension)):
         return None
     if not _stdlib_gather(call.func, owners) or not _gather_namespace_untouched(owners):
         return None

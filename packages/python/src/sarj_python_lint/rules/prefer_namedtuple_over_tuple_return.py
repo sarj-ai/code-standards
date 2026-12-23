@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     parse_or_none,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name as _leaf_name
 from sarj_python_lint.rules._correlated_slots import correlated_slots
 from sarj_python_lint.rules._inherited_contract import inherited_contract
@@ -289,7 +290,7 @@ def _declares_override(node: ast.FunctionDef | ast.AsyncFunctionDef, imports: Im
 def _sort_key_functions(tree: ast.Module) -> frozenset[str]:
     return frozenset(
         keyword.value.id
-        for call in ast.walk(tree)
+        for call in walk_ast(tree)
         if isinstance(call, ast.Call)
         for keyword in call.keywords
         if keyword.arg == "key" and isinstance(keyword.value, ast.Name)

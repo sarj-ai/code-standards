@@ -5,6 +5,7 @@ import itertools
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins, type_parameter_shadow
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._local_source import LocalSourceFacts, unshadowed_import_namespace
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 from sarj_python_lint.rules._suite_flow import literal_truth, previous_statements, reachable_branch
@@ -336,9 +337,9 @@ def _exit_scope_children(node: ast.AST, *, in_loop: bool) -> list[tuple[ast.AST,
         case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
             return []
         case ast.For() | ast.AsyncFor() | ast.While():
-            return [(child, in_loop or child in node.body) for child in ast.iter_child_nodes(node)]
+            return [(child, in_loop or child in node.body) for child in child_nodes(node)]
         case _:
-            return [(child, in_loop) for child in ast.iter_child_nodes(node)]
+            return [(child, in_loop) for child in child_nodes(node)]
 
 
 def _uses_subject(test: ast.AST, subject: str, context: PythonFileContext) -> bool:
@@ -349,7 +350,7 @@ def _uses_subject(test: ast.AST, subject: str, context: PythonFileContext) -> bo
         and isinstance(node.ctx, ast.Load)
         and node.id == subject
         and provenance.binding(subject, node) is binding
-        for node in ast.walk(test)
+        for node in walk_ast(test)
     )
 
 
@@ -461,7 +462,7 @@ def _suspends_rejection(
 ) -> bool | None:
     suspensions = [
         _escapes_rejection(child, boundary, context, depth + 1)
-        for child in ast.walk(statement)
+        for child in walk_ast(statement)
         if isinstance(child, ast.Yield | ast.YieldFrom)
         and context.static_resource_provenance.scope(_evaluation_anchor(child, context)) is owner
     ]
@@ -475,7 +476,7 @@ def _statement_escapes(
 ) -> bool | None:
     escapes = [
         _escapes_rejection(child, boundary, context, depth + 1)
-        for child in ast.walk(statement)
+        for child in walk_ast(statement)
         if isinstance(child, ast.Return | ast.Break | ast.Continue | ast.Yield | ast.YieldFrom)
         and context.static_resource_provenance.scope(_evaluation_anchor(child, context)) is owner
     ]
@@ -539,7 +540,7 @@ def _assert_never_call(call: ast.Call, context: PythonFileContext) -> bool:
 def _eager_rejection(node: ast.AST, context: PythonFileContext) -> bool:
     return any(
         _assert_never_call(child, context) and _reachable_expression(child, node, context)
-        for child in ast.walk(node)
+        for child in walk_ast(node)
         if isinstance(child, ast.Call)
     )
 
@@ -610,7 +611,7 @@ def _earlier_operand_may_reject(node: ast.AST, parent: ast.AST, context: PythonF
 def _evaluation_anchor(node: ast.AST, context: PythonFileContext) -> ast.AST:
     scope = context.static_resource_provenance.scope(node)
     while isinstance(scope, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp):
-        if not any(child is node for child in ast.walk(scope.generators[0].iter)):
+        if not any(child is node for child in walk_ast(scope.generators[0].iter)):
             break
         node = scope
         scope = context.static_resource_provenance.scope(node)
@@ -689,7 +690,7 @@ def _invoked_lambda_body(node: ast.Lambda, boundary: ast.AST, context: PythonFil
     return not any(
         isinstance(child, ast.Yield | ast.YieldFrom)
         and context.static_resource_provenance.scope(_evaluation_anchor(child, context)) is node
-        for child in ast.walk(node.body)
+        for child in walk_ast(node.body)
     )
 
 

@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import comprehension_results, walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
@@ -353,7 +353,7 @@ def _eager_scope_children(node: ast.AST) -> list[ast.AST]:
         case ast.AnnAssign():
             return _annotated_assignment_eager_children(node)
         case _:
-            return list(ast.iter_child_nodes(node))
+            return list(child_nodes(node))
 
 
 def _eager_argument_defaults(arguments: ast.arguments) -> list[ast.AST]:
@@ -384,7 +384,7 @@ def _class_declares_global_test(node: ast.ClassDef) -> bool:
                 continue
             case _:
                 pass
-        pending.extend(ast.iter_child_nodes(current))
+        pending.extend(child_nodes(current))
     return False
 
 
@@ -480,7 +480,7 @@ def _lexical_bound_names(node: ast.AST) -> set[str]:
                 names.add(name)
             case _:
                 pass
-        pending.extend(ast.iter_child_nodes(current))
+        pending.extend(child_nodes(current))
     return names
 
 
@@ -971,7 +971,7 @@ def _enclosing_scope_bindings(nodes: Sequence[ast.stmt]) -> Iterator[str]:
                 yield name
             case _:
                 pass
-        pending.extend(ast.iter_child_nodes(current))
+        pending.extend(child_nodes(current))
 
 
 def _definition_enclosing_expressions(
@@ -1301,7 +1301,7 @@ class _BagScope:
                     self.values.setdefault(name, []).append(value)
                 case _:
                     pass
-            pending.extend(ast.iter_child_nodes(current))
+            pending.extend(child_nodes(current))
         counts = Counter(_enclosing_scope_bindings(function.body))
         parameters = {
             argument.arg for argument in (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
@@ -1531,7 +1531,7 @@ def _raw_text_oracle(
             return True
         if node.func.attr in _REGEX_ASSERTIONS and any(_raw_text_expression(argument, flow) for argument in node.args):
             return True
-    return any(_raw_text_oracle(child, flow) for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr))
+    return any(_raw_text_oracle(child, flow) for child in child_nodes(node) if isinstance(child, ast.expr))
 
 
 def _is_shebang_contract(node: ast.Call) -> bool:

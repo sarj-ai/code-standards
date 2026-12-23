@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins, ResolvedAnnotation
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 
 
 if TYPE_CHECKING:
@@ -86,7 +87,7 @@ class DomainBoundaries:
         return any(
             self.expression_domain(node) is not None
             or (isinstance(node, ast.Attribute) and self._validated_attribute(node))
-            for node in ast.walk(expression)
+            for node in walk_ast(expression)
             if isinstance(node, ast.Name | ast.Attribute)
         )
 

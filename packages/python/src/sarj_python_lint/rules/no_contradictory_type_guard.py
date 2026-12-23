@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._closed_helpers import executable_body
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._type_guard_symbols import (
@@ -254,7 +255,7 @@ def _uses_legacy_type_parameter(input_type: ast.expr, target: ast.expr, context:
     if tree is None or not any(symbol in context.symbol_source for symbol in _LEGACY_TYPE_PARAMETERS):
         return False
     annotation_names = {
-        name.id for annotation in (input_type, target) for name in ast.walk(annotation) if isinstance(name, ast.Name)
+        name.id for annotation in (input_type, target) for name in walk_ast(annotation) if isinstance(name, ast.Name)
     }
     for statement in tree.body:
         match statement:

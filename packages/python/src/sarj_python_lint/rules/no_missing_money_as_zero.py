@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import unwrap_annotation
 from sarj_python_lint.rules._paths import is_test_path
@@ -175,7 +176,7 @@ class _Flow:
             node = pending.pop()
             yield node
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-                pending.extend(ast.iter_child_nodes(node))
+                pending.extend(child_nodes(node))
 
     def tested_later(self, source: ast.expr, line: int) -> bool:
         shape = ast.dump(source)
@@ -257,7 +258,7 @@ def _local_annotation(function: _Function, name: str) -> ast.expr | None:
     for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs):
         if argument.arg == name:
             return argument.annotation
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == name:
             return node.annotation
     return None
@@ -266,7 +267,7 @@ def _local_annotation(function: _Function, name: str) -> ast.expr | None:
 def _single_assignment(function: _Function, name: str) -> ast.expr | None:
     bindings = [
         node
-        for node in ast.walk(function)
+        for node in walk_ast(function)
         if isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load)
     ]
     if len(bindings) != 1:
@@ -274,7 +275,7 @@ def _single_assignment(function: _Function, name: str) -> ast.expr | None:
     assignment = next(
         (
             node
-            for node in ast.walk(function)
+            for node in walk_ast(function)
             if isinstance(node, ast.Assign) and len(node.targets) == 1 and node.targets[0] is bindings[0]
         ),
         None,
@@ -346,7 +347,7 @@ def _zero_fallback_calls(context: PythonFileContext, tree: ast.Module) -> Iterat
     helpers = dict(_zero_fallback_helpers(tree))
     if not helpers:
         return
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in helpers):
             continue
         name, position = helpers[node.func.id]
@@ -365,7 +366,7 @@ def _presence_checked(context: PythonFileContext, call: ast.Call, key: str) -> b
                 and isinstance(item.left, ast.Constant)
                 and item.left.value == key
                 and isinstance(item.ops[0], ast.In)
-                for item in ast.walk(test)
+                for item in walk_ast(test)
             ):
                 return True
             case _:
@@ -405,7 +406,7 @@ def _zero_fallback_helpers(tree: ast.Module) -> Iterator[tuple[str, tuple[str, i
 def _returns_name(function: _Function, name: str) -> bool:
     return any(
         isinstance(node, ast.Return) and isinstance(node.value, ast.Name) and node.value.id == name
-        for node in ast.walk(function)
+        for node in walk_ast(function)
     )
 
 

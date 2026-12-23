@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_parts, enclosing_scope, root_name, terminal_name
 from sarj_python_lint.rules._declared_contracts import (
     MODEL_BASES,
@@ -504,7 +505,7 @@ def _tests_field(node: ast.AST, field: ast.Attribute) -> bool:
         case ast.If(test=test) | ast.While(test=test) | ast.Assert(test=test) | ast.Match(subject=test):
             path = dotted_parts(field)
             return node.lineno <= field.lineno and any(
-                isinstance(part, ast.Attribute) and dotted_parts(part) == path for part in ast.walk(test)
+                isinstance(part, ast.Attribute) and dotted_parts(part) == path for part in walk_ast(test)
             )
         case _:
             return False

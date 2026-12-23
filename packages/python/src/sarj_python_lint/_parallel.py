@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 import gc
 import multiprocessing
 from pathlib import Path
 from typing import TYPE_CHECKING
+import warnings
 
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._collector import retained_allocations
@@ -144,23 +146,16 @@ def check_parallel(
     ):
         return None
     workers = min(jobs, len(loaded)) if frozen is not None else min(jobs, 2, len(loaded))
-    literal_dependencies = _literal_dependency_snapshot(rule_types, loaded, project, session)
-    pool = ProcessPoolExecutor(
-        max_workers=workers,
-        mp_context=multiprocessing.get_context("spawn"),
-        initializer=_initialize,
-        initargs=(
-            rule_types,
-            project.source_snapshot(with_facts=frozen is not None) if project is not None else None,
-            source_snapshot,
-            frozen,
-            literal_dependencies,
-            session.judged_rule_codes if session is not None else frozenset(),
-        ),
+    initargs = (
+        rule_types,
+        project.source_snapshot(with_facts=frozen is not None) if project is not None else None,
+        source_snapshot,
+        frozen,
+        _literal_dependency_snapshot(rule_types, loaded, project, session),
+        session.judged_rule_codes if session is not None else frozenset[str](),
     )
-    diagnostics: list[Diagnostic] = []
-    needs_serial = False
-    try:
+
+    def run(processes: int) -> list[Diagnostic] | None:
         items = (
             (
                 path,
@@ -172,17 +167,40 @@ def check_parallel(
             )
             for path, source in loaded.items()
         )
-        for result in pool.map(_check_file, items, chunksize=1):
-            if needs_serial:
-                continue
-            if result.needs_serial:
-                needs_serial = True
-                diagnostics.clear()
-                continue
-            diagnostics.extend(result.diagnostics)
-        return None if needs_serial else diagnostics
-    finally:
-        pool.shutdown(wait=True, cancel_futures=True)
+        pool = ProcessPoolExecutor(
+            max_workers=processes,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=_initialize,
+            initargs=initargs,
+        )
+        try:
+            return _collected(pool.map(_check_file, items, chunksize=1))
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+
+    while workers > 1:
+        try:
+            return run(workers)
+        except BrokenProcessPool:
+            warnings.warn(
+                f"A Python lint worker died; retrying with {workers // 2} of {workers}", RuntimeWarning, stacklevel=2
+            )
+            workers //= 2
+    return run(workers)
+
+
+def _collected(results: Iterable[_FileResult]) -> list[Diagnostic] | None:
+    diagnostics: list[Diagnostic] = []
+    needs_serial = False
+    for result in results:
+        if needs_serial:
+            continue
+        if result.needs_serial:
+            needs_serial = True
+            diagnostics.clear()
+            continue
+        diagnostics.extend(result.diagnostics)
+    return None if needs_serial else diagnostics
 
 
 def _literal_dependency_snapshot(

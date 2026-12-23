@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Self
 from weakref import WeakKeyDictionary
 
-from sarj_python_lint.rules._ast_index import comprehension_results, walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
 
 
 if TYPE_CHECKING:
@@ -186,7 +186,7 @@ def _collect_module_bindings(node: ast.AST, names: set[str]) -> None:
             names.add(name)
         case _:
             pass
-    for child in ast.iter_child_nodes(node):
+    for child in child_nodes(node):
         _collect_module_bindings(child, names)
 
 

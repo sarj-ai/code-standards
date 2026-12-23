@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._local_source import unshadowed_import_namespace
 from sarj_python_lint.rules._test_composition import direct_nodes
 
@@ -159,7 +160,7 @@ def _recursive_decoder_aliases(context: PythonFileContext) -> Iterator[ast.Name]
     for annotation in _decoded_annotations(facts):
         if (parsed := context.annotation_semantics.parse(annotation)) is None:
             continue
-        for node in ast.walk(parsed):
+        for node in walk_ast(parsed):
             if (
                 isinstance(node, ast.Name)
                 and isinstance(binding := facts.binding(node.id, annotation), ast.Name)
@@ -323,7 +324,7 @@ def _open_schema(
     records: Mapping[str, ast.ClassDef],
 ) -> bool:
     facts = AnnotationOrigins(context)
-    for item in ast.walk(node):
+    for item in walk_ast(node):
         if not isinstance(item, ast.expr):
             continue
         if facts.qualified(item, item) in {

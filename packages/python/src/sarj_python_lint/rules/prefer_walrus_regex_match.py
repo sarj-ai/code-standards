@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     is_suppressed,
 )
-from sarj_python_lint.rules._ast_index import object_list, walk
+from sarj_python_lint.rules._ast_index import children as child_nodes, object_list, walk
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -535,7 +535,7 @@ def _scope_binding_counts(body: Sequence[ast.stmt]) -> dict[str, int]:
                 record(name)
             case _:
                 pass
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return counts
 
 
@@ -559,7 +559,7 @@ def _scope_non_import_bindings(body: Sequence[ast.stmt]) -> frozenset[str]:
                 names.add(name)
             case _:
                 pass
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return frozenset(names)
 
 

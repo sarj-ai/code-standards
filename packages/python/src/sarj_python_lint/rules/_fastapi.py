@@ -11,7 +11,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from sarj_python_lint._source import read_python_source
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import unqualified_name as flat_name
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import checkout_root
@@ -195,7 +195,7 @@ class FastapiIndex:
                     self._index_comprehension(node, scope, class_owner, pending)
                 case _:
                     pending.extend(
-                        _ScopeFrame(child, scope, class_owner) for child in reversed(tuple(ast.iter_child_nodes(node)))
+                        _ScopeFrame(child, scope, class_owner) for child in reversed(tuple(child_nodes(node)))
                     )
 
     def _index_definition(
@@ -216,7 +216,7 @@ class FastapiIndex:
             self._route_scopes[id(node)] = scope
         pending.extend(
             _ScopeFrame(child, node.lineno, owner) if child in body else _ScopeFrame(child, scope, class_owner)
-            for child in reversed(tuple(ast.iter_child_nodes(node)))
+            for child in reversed(tuple(child_nodes(node)))
         )
 
     def _index_lambda(self, node: ast.Lambda, scope: int, class_owner: int | None, pending: list[_ScopeFrame]) -> None:
@@ -243,11 +243,11 @@ class FastapiIndex:
             self.bound_names.update(_ReceiverKey(scope, name) for name in self._target_names(generator.target))
             pending.extend(
                 _ScopeFrame(child, outer_scope if index == 0 and child is generator.iter else scope, class_owner)
-                for child in ast.iter_child_nodes(generator)
+                for child in child_nodes(generator)
             )
         pending.extend(
             _ScopeFrame(child, scope, class_owner)
-            for child in ast.iter_child_nodes(node)
+            for child in child_nodes(node)
             if not isinstance(child, ast.comprehension)
         )
 

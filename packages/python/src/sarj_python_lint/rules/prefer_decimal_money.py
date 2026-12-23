@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES
@@ -150,7 +151,7 @@ def _monetary_annotations(tree: ast.Module, context: PythonFileContext) -> Itera
         )
     }
     inherited = {
-        argument for function in overrides for argument in ast.walk(function.args) if isinstance(argument, ast.arg)
+        argument for function in overrides for argument in walk_ast(function.args) if isinstance(argument, ast.arg)
     }
     for argument in context.nodes(ast.arg):
         if argument.annotation is not None and _monetary_role(argument.arg) and argument not in inherited:
@@ -188,7 +189,7 @@ def _combined_parameters(context: PythonFileContext) -> frozenset[ast.expr]:
         if money := _money_parameters(function):
             combined.update(
                 money[operand.id]
-                for node in ast.walk(function)
+                for node in walk_ast(function)
                 for operand in _money_operands(node)
                 if isinstance(operand, ast.Name) and operand.id in money
             )
@@ -198,7 +199,7 @@ def _combined_parameters(context: PythonFileContext) -> frozenset[ast.expr]:
 def _money_parameters(function: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, ast.expr]:
     return {
         argument.arg: argument.annotation
-        for argument in ast.walk(function.args)
+        for argument in walk_ast(function.args)
         if isinstance(argument, ast.arg) and argument.annotation is not None and _monetary_role(argument.arg)
     }
 

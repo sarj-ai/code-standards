@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import argument_names
 from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._paths import is_test_path
@@ -324,7 +325,7 @@ def _class_flag_writes(
     cls: ast.ClassDef, parents: Mapping[ast.AST, ast.AST], initial: Mapping[str, ast.Attribute]
 ) -> dict[str, set[ast.Attribute]] | None:
     writes: dict[str, set[ast.Attribute]] = {flag: set() for flag in initial}
-    for node in ast.walk(cls):
+    for node in walk_ast(cls):
         if _has_unknown_self_use(node, parents.get(node)):
             return None
         if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store | ast.Del) and node.attr in initial:
@@ -392,7 +393,7 @@ def _stable_bool_parameters(method: _Method, context: PythonFileContext) -> set[
     if not parameters or not context.imports.builtin_is_unshadowed("bool"):
         return set()
     parameters.difference_update(
-        name for statement in method.body for node in ast.walk(statement) for name in binding_names(node)
+        name for statement in method.body for node in walk_ast(statement) for name in binding_names(node)
     )
     return parameters
 
@@ -530,7 +531,7 @@ def _branches(statement: ast.stmt, trigger: _Trigger) -> list[_Branch]:
 def _instance_readers(module: ast.Module, class_name: str, latches: frozenset[str]) -> tuple[str, ...]:
     return tuple(
         function.name
-        for function in ast.walk(module)
+        for function in walk_ast(module)
         if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
         and len(_instance_guards(function.body, _instances(function.body, class_name), latches)) >= _MIN_LATCHES
     )
@@ -560,7 +561,7 @@ def _instance_guards(body: list[ast.stmt], instances: AbstractSet[str], latches:
     return {
         node.attr
         for test in tests
-        for node in ast.walk(test)
+        for node in walk_ast(test)
         if isinstance(node, ast.Attribute)
         and isinstance(node.value, ast.Name)
         and node.value.id in instances
@@ -640,7 +641,7 @@ def _self_attrs_in(expr: ast.expr, candidates: frozenset[str]) -> set[str]:
                 found.add(attr)
             case _:
                 pass
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return found
 
 

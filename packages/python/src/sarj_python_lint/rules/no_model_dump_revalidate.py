@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -232,7 +233,7 @@ def _same_type(receiver: ast.expr, source: ast.expr, call: ast.Call, context: Py
                 case ast.ClassDef(name=owner):
                     scope = _enclosing(call, context, ast.FunctionDef | ast.AsyncFunctionDef)
                     producers = _Producers.of(context, owner, aliases=frozenset({owner, "Self"}))
-                    return scope is not None and any(producers.declares(node, name, call) for node in ast.walk(scope))
+                    return scope is not None and any(producers.declares(node, name, call) for node in walk_ast(scope))
                 case _:
                     return False
         case ast.Name(id=target), ast.Name(id="self"):
@@ -244,7 +245,7 @@ def _same_type(receiver: ast.expr, source: ast.expr, call: ast.Call, context: Py
         case ast.Name(id=target), ast.Name(id=name):
             scope = _enclosing(call, context, ast.FunctionDef | ast.AsyncFunctionDef) or context.tree
             producers = _Producers.of(context, target)
-            return scope is not None and any(producers.declares(node, name, call) for node in ast.walk(scope))
+            return scope is not None and any(producers.declares(node, name, call) for node in walk_ast(scope))
         case ast.Name(id=target), ast.Attribute(attr=field):
             return field in _Producers.of(context, target).fields
         case _:

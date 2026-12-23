@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rule_base import Diagnostic, Severity
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 
 
@@ -79,7 +80,7 @@ def _laundered(tree: ast.Module, unions: Collection[str]) -> dict[str, set[str]]
         and node.returns.id in unions
     }
     found: dict[str, set[str]] = {}
-    for function in ast.walk(tree):
+    for function in walk_ast(tree):
         if isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
             for flat, union in _validated(function, _typed_names(function, unions, returns), returns):
                 found.setdefault(flat, set()).add(union)
@@ -89,7 +90,7 @@ def _laundered(tree: ast.Module, unions: Collection[str]) -> dict[str, set[str]]
 def _validated(
     function: ast.FunctionDef | ast.AsyncFunctionDef, typed: Mapping[str, str], returns: Mapping[str, str]
 ) -> Iterator[tuple[str, str]]:
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case ast.Call(func=ast.Attribute(value=ast.Name(id=flat), attr="model_validate"), args=[payload, *_]):
                 for source in _dumped(payload):
@@ -118,7 +119,7 @@ def _typed_names(
         for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
         if isinstance(argument.annotation, ast.Name) and argument.annotation.id in unions
     }
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case ast.AnnAssign(target=ast.Name(id=name), annotation=ast.Name(id=union)) if union in unions:
                 typed[name] = union

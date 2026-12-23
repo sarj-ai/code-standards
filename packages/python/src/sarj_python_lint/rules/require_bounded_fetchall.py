@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._query_shape import SELECT_SHAPE, QueryShape, clean_sql
 from sarj_python_lint.rules._sql import sql_string_value
@@ -191,14 +192,14 @@ def _enclosing_scope(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> ast.A
 
 
 def _local_statements(scope: ast.AST) -> Iterator[ast.stmt]:
-    pending: list[ast.AST] = list(ast.iter_child_nodes(scope))
+    pending: list[ast.AST] = list(child_nodes(scope))
     while pending:
         node = pending.pop()
         if isinstance(node, ast.stmt):
             yield node
             if isinstance(node, _NESTED_SCOPES):
                 continue
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
 
 
 def _without_await(node: ast.expr) -> ast.expr:

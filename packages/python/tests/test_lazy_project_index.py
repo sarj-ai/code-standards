@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from sarj_python_lint import rules
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
@@ -551,3 +552,45 @@ def test_scoped_empty_string_absence_and_correlated_args_skip_tests_and_unrelate
         unit = project2.unit(tmp_path / rel)
         assert unit is not None
         assert unit.parsed_tree_if_loaded() is None
+
+
+@pytest.mark.parametrize(
+    ("use", "escapes"),
+    [
+        ("def use(item: Target) -> Target: ...", False),
+        ("def use(item: list[dict[str, Target]]) -> None: ...", False),
+        ("class Child(Target): ...", False),
+        ("VALUE = Target()", False),
+        ("VALUE = Target", True),
+        ("def use(item: Target = Target) -> None: ...", True),
+        ("def use(item: Target) -> None:\n    print(Target)", True),
+        ("class Child(Target):\n    KIND = Target", True),
+        ("def use(item: list[lambda: Target]) -> None: ...", True),
+        ("def use(item: registry[list[Target]]) -> None: ...", True),
+        ("def use(item: list[registry[Target]]) -> None: ...", True),
+    ],
+)
+def test_a_class_escapes_only_when_it_is_used_as_a_value(tmp_path: Path, use: str, *, escapes: bool) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/registry.py": "registry = {}\n",
+        "app/target.py": "class Target: ...\n",
+        "app/use.py": f"from app.registry import registry\nfrom app.target import Target\n{use}\n",
+    }
+    _write_project(tmp_path, files)
+    project = ProjectIndexSet.build([], {tmp_path / name: source for name, source in files.items()})
+
+    assert project.nominal_membership_is_dynamic(SymbolRef("app.target", "Target")) is escapes
+
+
+def test_rules_walk_trees_through_the_shared_index() -> None:
+    raw = ("ast.walk", "ast.iter_child_nodes")
+    sources = {path.name: path.read_text(encoding="utf-8") for path in Path(rules.__file__).parent.glob("*.py")}
+
+    assert [
+        f"{name}:{node.lineno}"
+        for name, source in sources.items()
+        if any(call in source for call in raw)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Attribute) and ast.unparse(node) in raw
+    ] == []

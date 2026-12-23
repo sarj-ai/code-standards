@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import statement_blocks
+from sarj_python_lint.rules._ast_index import statement_blocks, walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_parts, root_name
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
 from sarj_python_lint.rules._sql import sql_string_value, strip_sql_noise
@@ -199,7 +199,7 @@ def _execute(statement: ast.stmt, name: str) -> ast.Call | None:
             if not any(
                 isinstance(node, ast.Name) and node.id == name
                 for argument in (*call.args, *call.keywords)
-                for node in ast.walk(argument)
+                for node in walk_ast(argument)
             ):
                 return call
         case _:

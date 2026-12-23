@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -153,7 +154,7 @@ class NoGatherFirstExceptionReraise(Rule):
 
 
 def _suites(tree: ast.Module) -> Iterator[list[ast.stmt]]:
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.If() | ast.For() | ast.AsyncFor() | ast.While():
                 yield node.body
@@ -213,7 +214,7 @@ def _first_failure_raises(target: ast.expr, following: Sequence[ast.stmt], impor
             ]
             return conditional_raises if match_raise is None else [match_raise, *conditional_raises]
         case _:
-            names = frozenset(element.id for element in ast.walk(target) if isinstance(element, ast.Name))
+            names = frozenset(element.id for element in walk_ast(target) if isinstance(element, ast.Name))
             raises = _guarded_raises(following, names, imports)
             return raises if len(raises) >= _MINIMUM_UNPACKED_CHECKS else []
 
@@ -231,7 +232,7 @@ def _iterates(iterable: ast.expr, results: str, imports: ImportIndex) -> bool:
 
 
 def _target_names(target: ast.expr) -> frozenset[str]:
-    return frozenset(node.id for node in ast.walk(target) if isinstance(node, ast.Name))
+    return frozenset(node.id for node in walk_ast(target) if isinstance(node, ast.Name))
 
 
 def _guarded_raises(statements: Sequence[ast.stmt], names: frozenset[str], imports: ImportIndex) -> list[ast.Raise]:

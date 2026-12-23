@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import SETTINGS_BASES, DeclaredContracts
 from sarj_python_lint.rules._nonempty_guards import module_constant_value
 from sarj_python_lint.rules._paths import is_test_path
@@ -132,7 +133,7 @@ class NoFailOpenSettings(ProjectRule):
 
 
 def _swallowed_load(statement: ast.Try, contracts: DeclaredContracts) -> bool:
-    if not any(_settings_call(node, contracts) for body in statement.body for node in ast.walk(body)):
+    if not any(_settings_call(node, contracts) for body in statement.body for node in walk_ast(body)):
         return False
     handler = next((item for item in statement.handlers if _catches_validation_error(item, contracts.context)), None)
     return handler is not None and _yields_none(handler)

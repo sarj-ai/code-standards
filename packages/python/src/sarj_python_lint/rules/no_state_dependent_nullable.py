@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import is_none
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import class_enum_members, stdlib_enum_base
@@ -382,7 +383,7 @@ def _tied(terms: Sequence[ast.expr], state: _State, finding: _Finding, contracts
 
 
 def _tests_together(cls: ast.ClassDef, fields: set[str]) -> bool:
-    return any(fields <= _self_fields(node.test) for node in ast.walk(cls) if isinstance(node, ast.If | ast.Assert))
+    return any(fields <= _self_fields(node.test) for node in walk_ast(cls) if isinstance(node, ast.If | ast.Assert))
 
 
 def _narrowed_class(terms: Sequence[ast.expr], receiver: str, contracts: DeclaredContracts) -> DeclaredClass | None:
@@ -400,7 +401,7 @@ def _narrowed_class(terms: Sequence[ast.expr], receiver: str, contracts: Declare
 def _self_fields(test: ast.expr) -> set[str]:
     return {
         node.attr
-        for node in ast.walk(test)
+        for node in walk_ast(test)
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self"
     }
 
@@ -446,7 +447,7 @@ def _rebinds(body: Sequence[ast.stmt], receiver: str) -> bool:
     return any(
         isinstance(node, ast.Name) and node.id == root and isinstance(node.ctx, ast.Store)
         for statement in body
-        for node in ast.walk(statement)
+        for node in walk_ast(statement)
     )
 
 

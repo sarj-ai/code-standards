@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._fixed_record import builds_fixed_record
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._test_composition import direct_nodes
@@ -224,7 +225,7 @@ def _primitive_mapping(node: ast.AST, at: ast.expr, facts: AnnotationOrigins, *,
         return False
     key, value = node.slice.elts
     return _primitive(key, at, facts) and any(
-        isinstance(member, ast.expr) and _primitive(member, at, facts) for member in ast.walk(value)
+        isinstance(member, ast.expr) and _primitive(member, at, facts) for member in walk_ast(value)
     )
 
 

@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof, reflected_attributes
 from sarj_python_lint.rules._docstrings import without_docstring as _without_docstring
 from sarj_python_lint.rules.cancel_owned_task_without_join import unjoined_lifespan_child
@@ -599,7 +600,7 @@ def _collection_element(node: ast.expr, collection: ast.expr) -> bool:
 
 
 def _raises(statements: Sequence[ast.stmt]) -> bool:
-    return any(isinstance(node, ast.Raise) for statement in statements for node in ast.walk(statement))
+    return any(isinstance(node, ast.Raise) for statement in statements for node in walk_ast(statement))
 
 
 def _binds_literal(statement: ast.stmt) -> bool:

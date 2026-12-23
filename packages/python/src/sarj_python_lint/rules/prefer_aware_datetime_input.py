@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules import _annotation_semantics
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._declared_contracts import (
     MODEL_BASES,
@@ -357,7 +358,7 @@ def _attaches_zone(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
             keyword.arg == "tzinfo" and not (isinstance(keyword.value, ast.Constant) and keyword.value.value is None)
             for keyword in node.keywords
         )
-        for node in ast.walk(function)
+        for node in walk_ast(function)
     )
 
 

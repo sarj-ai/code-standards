@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from sarj_python_lint.rules._annotation_semantics import module_rebindings
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 
 
@@ -297,7 +298,7 @@ def mutates_itself(model: ast.ClassDef) -> bool:
         _assigns_to_receiver(node)
         for method in model.body
         if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef)
-        for node in ast.walk(method)
+        for node in walk_ast(method)
     )
 
 
