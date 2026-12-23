@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
+from collections.abc import Mapping
+from concurrent.futures import FIRST_COMPLETED, FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from threading import Event
 from typing import TYPE_CHECKING, Final
 
@@ -30,11 +30,14 @@ def analyze_groups(
     external: AnalyzeGroup,
     *,
     jobs: int,
+    repository: AnalyzeGroup | None = None,
 ) -> tuple[ToolReport, ...]:
     validated_jobs = analysis_jobs(jobs)
     plan = AnalysisPlan(GroupTask(GroupKind.NATIVE, native), GroupTask(GroupKind.EXTERNAL, external), validated_jobs)
+    repository_task = None if repository is None else GroupTask(GroupKind.REPOSITORY, repository)
     if plan.jobs == 1:
-        return (*_run_group(plan.native, root), *_run_group(plan.external, root))
+        reports = (*_run_group(plan.native, root), *_run_group(plan.external, root))
+        return reports if repository_task is None else (*reports, *_run_group(repository_task, root))
     cancellation = current_cancellation() or Event()
     workers = ThreadPoolExecutor(
         max_workers=2,
@@ -42,11 +45,12 @@ def analyze_groups(
         initializer=initialize_process_cancellation,
         initargs=(cancellation,),
     )
-    submitted: list[tuple[GroupKind, Future[tuple[ToolReport, ...]]]] = []
+    submitted: dict[GroupKind, Future[tuple[ToolReport, ...]]] = {}
     try:
         for group in (plan.native, plan.external):
-            future = workers.submit(_run_group, group, root)
-            submitted.append((group.kind, future))
+            submitted[group.kind] = workers.submit(_run_group, group, root)
+        if repository_task is not None:
+            submitted[repository_task.kind] = _submit_repository_group(workers, repository_task, root, submitted)
         reports = _group_reports(submitted)
     except (KeyboardInterrupt, SystemExit) as interruption:
         _finish_interruption(workers, submitted, cancellation, interruption, root)
@@ -72,17 +76,32 @@ def analyze_groups(
         return reports
 
 
-def _group_reports(submitted: Sequence[tuple[GroupKind, Future[tuple[ToolReport, ...]]]]) -> tuple[ToolReport, ...]:
-    wait([future for _, future in submitted], return_when=FIRST_EXCEPTION)
-    for _, future in submitted:
+def _submit_repository_group(
+    workers: ThreadPoolExecutor,
+    task: GroupTask,
+    root: Path,
+    submitted: Mapping[GroupKind, Future[tuple[ToolReport, ...]]],
+) -> Future[tuple[ToolReport, ...]]:
+    wait(submitted.values(), return_when=FIRST_COMPLETED)
+    _raise_completed_failure(submitted)
+    return workers.submit(_run_group, task, root)
+
+
+def _group_reports(submitted: Mapping[GroupKind, Future[tuple[ToolReport, ...]]]) -> tuple[ToolReport, ...]:
+    wait(submitted.values(), return_when=FIRST_EXCEPTION)
+    _raise_completed_failure(submitted)
+    return tuple(report for future in submitted.values() for report in future.result())
+
+
+def _raise_completed_failure(submitted: Mapping[GroupKind, Future[tuple[ToolReport, ...]]]) -> None:
+    for future in submitted.values():
         if future.done():
             future.result()
-    return (*submitted[0][1].result(), *submitted[1][1].result())
 
 
 def _finish_interruption(
     workers: ThreadPoolExecutor,
-    submitted: Sequence[tuple[GroupKind, Future[tuple[ToolReport, ...]]]],
+    submitted: Mapping[GroupKind, Future[tuple[ToolReport, ...]]],
     cancellation: Event,
     interruption: BaseException,
     root: Path,
@@ -104,10 +123,10 @@ def _finish_interruption(
 
 def _attach_worker_outcomes(
     interruption: BaseException,
-    submitted: Sequence[tuple[GroupKind, Future[tuple[ToolReport, ...]]]],
+    submitted: Mapping[GroupKind, Future[tuple[ToolReport, ...]]],
     root: Path,
 ) -> None:
-    for kind, result in submitted:
+    for kind, result in submitted.items():
         if not result.done():
             interruption.add_note(f"{kind.value} worker has not completed; its cleanup is unconfirmed.")
             continue

@@ -25,6 +25,7 @@ def analysis_jobs(value: int) -> AnalysisJobs:
 class GroupKind(StrEnum):
     NATIVE = "native"
     EXTERNAL = "external"
+    REPOSITORY = "repository"
 
 
 @dataclass(frozen=True, slots=True)

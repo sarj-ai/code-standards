@@ -53,6 +53,56 @@ def test_two_jobs_overlap_groups_without_reordering_results(tmp_path: Path) -> N
     assert [report.name for report in reports] == ["native", "external"]
 
 
+def test_repository_group_uses_first_available_worker(tmp_path: Path) -> None:
+    started = Barrier(2, timeout=5)
+    external_finished = Event()
+    repository_finished = Event()
+
+    def native() -> tuple[ToolReport, ...]:
+        started.wait()
+        assert repository_finished.wait(timeout=5)
+        return (ToolReport("native", Completion.COMPLETE),)
+
+    def external() -> tuple[ToolReport, ...]:
+        started.wait()
+        external_finished.set()
+        return (ToolReport("external", Completion.COMPLETE),)
+
+    def repository() -> tuple[ToolReport, ...]:
+        assert external_finished.is_set()
+        repository_finished.set()
+        return (ToolReport("repo-standards", Completion.COMPLETE),)
+
+    reports = analyze_groups(tmp_path, native, external, jobs=2, repository=repository)
+    assert [report.name for report in reports] == ["native", "external", "repo-standards"]
+
+
+def test_fatal_group_failure_prevents_repository_dispatch(tmp_path: Path) -> None:
+    started = Barrier(2, timeout=5)
+    repository_started = Event()
+
+    def native() -> tuple[ToolReport, ...]:
+        started.wait()
+        message = "native analysis stopped"
+        raise LookupError(message)
+
+    def external() -> tuple[ToolReport, ...]:
+        started.wait()
+        cancellation = current_cancellation()
+        assert cancellation is not None
+        assert cancellation.wait(timeout=5)
+        return ()
+
+    def repository() -> tuple[ToolReport, ...]:
+        repository_started.set()
+        return ()
+
+    with pytest.raises(LookupError, match="native analysis stopped"):
+        analyze_groups(tmp_path, native, external, jobs=2, repository=repository)
+
+    assert not repository_started.is_set()
+
+
 def test_one_job_completes_native_before_starting_external(tmp_path: Path) -> None:
     calls: list[str] = []
 
