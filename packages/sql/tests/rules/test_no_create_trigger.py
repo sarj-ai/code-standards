@@ -67,9 +67,8 @@ def test_reports_trigger_definition_changes(source: str) -> None:
     assert finding.code == "SARJ114"
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_ignores_non_executable_trigger_creation(subtests: pytest.Subtests) -> None:
+    for source in [
         "-- CREATE TRIGGER is intentionally forbidden",
         "INSERT INTO docs(body) VALUES ('CREATE TRIGGER example');",
         "DROP TRIGGER IF EXISTS update_timestamp ON calls;",
@@ -86,10 +85,9 @@ def test_reports_trigger_definition_changes(source: str) -> None:
         "-- ALTER TRIGGER audit_call ON calls RENAME TO next_audit;",
         "SELECT 'ALTER EVENT TRIGGER ddl_audit OWNER TO app;';",
         "SELECT $$ALTER EVENT TRIGGER ddl_audit RENAME TO next_audit;$$;",
-    ],
-)
-def test_ignores_non_executable_trigger_creation(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 def test_skips_non_postgres_dialects() -> None:
@@ -131,9 +129,8 @@ def test_genuine_trigger_ddl_survives_dollar_literal_masking(source: str) -> Non
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_identifier_parts_are_not_trigger_keywords(subtests: pytest.Subtests) -> None:
+    for source in [
         "SELECT x$CREATE TRIGGER FROM docs;",
         "SELECT x\u0301CREATE TRIGGER FROM docs;",
         "SELECT CREATE TRIGGER$label FROM docs;",
@@ -143,10 +140,9 @@ def test_genuine_trigger_ddl_survives_dollar_literal_masking(source: str) -> Non
         "SELECT x\u0301ALTER TRIGGER FROM docs;",
         "SELECT ALTER TRIGGER$label FROM docs;",
         "SELECT ALTER TRIGGER\u0301 FROM docs;",
-    ],
-)
-def test_identifier_parts_are_not_trigger_keywords(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize(
@@ -160,3 +156,68 @@ def test_copy_input_is_not_executable_trigger_ddl(ddl: str) -> None:
     source = f"COPY seed(body) FROM STDIN;\n{ddl}\n\\.\n{ddl}"
     assert _check(source) == []
     assert len(_check(f"{ddl}\n{source}")) == 1
+
+
+_CREATE_AUDIT = "CREATE TRIGGER audit BEFORE INSERT OR UPDATE OF state ON public.calls EXECUTE FUNCTION audit();"
+_DROP_AUDIT = "DROP TRIGGER IF EXISTS audit ON public.calls;"
+
+
+def _check_created_then(
+    tmp_path: Path, later: str, *, created: str = _CREATE_AUDIT, name: str = "20260201_b.sql"
+) -> int:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    first = migrations / "20260101_a.sql"
+    first.write_text(created)
+    (migrations / name).write_text(later)
+    return len(NoCreateTrigger().check(first, created))
+
+
+@pytest.mark.parametrize(
+    ("created", "later"),
+    [
+        (_CREATE_AUDIT, _DROP_AUDIT),
+        (_CREATE_AUDIT, f"-- migrate:up\nSELECT 1;\n{_DROP_AUDIT}\n-- migrate:down\n{_CREATE_AUDIT}"),
+        (_CREATE_AUDIT, f"{_DROP_AUDIT}\n{_CREATE_AUDIT}"),
+        (_CREATE_AUDIT, 'drop trigger AUDIT on "public".Calls cascade;'),
+        ('CREATE TRIGGER "Audit" AFTER INSERT ON calls EXECUTE FUNCTION f();', 'DROP TRIGGER "Audit" ON calls;'),
+        (f"DO $$ BEGIN\n{_CREATE_AUDIT}\nEND $$;", _DROP_AUDIT),
+    ],
+)
+def test_trigger_dropped_by_a_later_migration_is_retired(tmp_path: Path, created: str, later: str) -> None:
+    assert len(_check(created)) == 1
+    assert _check_created_then(tmp_path, later, created=created) == 0
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        "DROP TRIGGER other ON public.calls;",
+        "DROP TRIGGER audit ON public.other;",
+        "DROP TRIGGER audit ON calls;",
+        'DROP TRIGGER "Audit" ON public.calls;',
+        f"-- migrate:up\nSELECT 1;\n-- migrate:down\n{_DROP_AUDIT}",
+        f"-- {_DROP_AUDIT}",
+        f"SELECT '; {_DROP_AUDIT}';",
+        f"DO $$ BEGIN IF false THEN {_DROP_AUDIT} END IF; END $$;",
+        f"COPY seed(body) FROM STDIN;\n{_DROP_AUDIT}\n\\.\n",
+    ],
+)
+def test_trigger_without_a_matching_later_drop_is_reported(tmp_path: Path, later: str) -> None:
+    assert _check_created_then(tmp_path, later) == 1
+
+
+@pytest.mark.parametrize("name", ["20251231_b.sql", "20260101_b.sql", "9_b.sql", "rollback.sql", "20260201_b.txt"])
+def test_only_later_numbered_migrations_retire_a_trigger(tmp_path: Path, name: str) -> None:
+    assert _check_created_then(tmp_path, _DROP_AUDIT, name=name) == 1
+
+
+def test_one_dropped_trigger_does_not_hide_another(tmp_path: Path) -> None:
+    created = f"{_CREATE_AUDIT}\n{_CREATE_AUDIT.replace('audit', 'other')}"
+    assert _check_created_then(tmp_path, _DROP_AUDIT, created=created) == 1
+
+
+def test_down_section_may_restore_only_a_trigger_its_up_section_drops() -> None:
+    assert _check(f"-- migrate:up\n{_DROP_AUDIT}\n-- migrate:down\n{_CREATE_AUDIT}") == []
+    assert len(_check(f"-- migrate:up\nSELECT 1;\n-- migrate:down\n{_CREATE_AUDIT}")) == 1
+    assert len(_check(f"-- migrate:up\n{_DROP_AUDIT}\n{_CREATE_AUDIT}\n-- migrate:down\nSELECT 1;")) == 1

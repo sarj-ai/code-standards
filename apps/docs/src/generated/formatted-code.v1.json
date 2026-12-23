@@ -43279,7 +43279,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-database-triggers": {
-      "sourceSha256": "8ee0e995284ebbb2d9049f0fd949bbcdc33dac6342e7573f539b1f6c401ea83e",
+      "sourceSha256": "1ce1889eb3598de7d1514a786b659f01e6ee52e6e34a83ddd7f55de78b8552cc",
       "examples": [
         {
           "expectedCount": 0,

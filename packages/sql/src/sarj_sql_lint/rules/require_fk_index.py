@@ -28,7 +28,7 @@ from sarj_sql_lint.rule_base import (
     RuleCategory,
     RuleDocumentation,
     RuleExample,
-    dbmate_section_boundaries,
+    in_dbmate_down_section,
     is_dump_file,
     is_mysql,
     mask_sql_literals_and_comments,
@@ -222,19 +222,13 @@ def _up_statements(
 ) -> Iterator[tuple[int, list[Token]]]:
     if keyword.search(source) is None:
         return
-    sections = dbmate_section_boundaries(source)
     masked = mask_sql_literals_and_comments(source, mask_dollar_literals=mask_dollar_literals)
     for start, stmt in _segments(masked, _STATEMENT_DELIMITER):
         if keyword.search(stmt) is None or not (tokens := tokenize(stmt)):
             continue
         offset = start + tokens[0].start
-        if not _in_down_section(sections, offset):
+        if not in_dbmate_down_section(source, offset):
             yield offset, tokens
-
-
-def _in_down_section(sections: tuple[tuple[int, re.Match[str]], ...], offset: int) -> bool:
-    kinds = [directive.group("section") for boundary, directive in sections if boundary <= offset]
-    return bool(kinds) and kinds[-1] == "down"
 
 
 def _rename_aliases(tables: tuple[_TableKey, ...], renames: Iterable[_TableRename]) -> tuple[_TableKey, ...]:
@@ -614,7 +608,7 @@ class RequireFkIndex(Rule):
                 tables = _rename_aliases((table,), local_renames)
                 table_indexes = self._local_table_indexes(indexed_cols_by_table, tables)
                 siblings = _sibling_indexes(path, *tables)
-                if _in_down_section(dbmate_section_boundaries(source), char_offset + table_match.start()):
+                if in_dbmate_down_section(source, char_offset + table_match.start()):
                     outlived = _restores_dropped_table(table_match, renames)
                 else:
                     outlived = _dropped_later(table, (*local_renames, *siblings.renames))
