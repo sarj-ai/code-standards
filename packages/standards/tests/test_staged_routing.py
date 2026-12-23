@@ -15,7 +15,7 @@ from sarj_standards.api import Standards
 import sarj_standards.cli.main as cli
 from sarj_standards.libs.adoption import lifecycle
 from sarj_standards.libs.diagnostics import Completion, Diagnostic, ExecutionIssue, Location, Severity, ToolReport
-from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
+from sarj_standards.libs.diagnostics.unfinished import has_findings_to_fix, unfinished_steps_text
 from sarj_standards.libs.linting.analysis import report_from_tools
 
 
@@ -1001,8 +1001,9 @@ def test_staged_check_ends_with_the_step_that_did_not_finish(
     last = output.splitlines()[-1]
     assert last.startswith("code-standards: no complete result from typechecker (tool-failure: Command xxx")
     assert "timed out after 900 seconds)" in last
-    assert "Agent: address the findings above." not in output
-    assert ("Fix the findings above too." in last) is (severity is Severity.ERROR)
+    needs_fix = severity is Severity.ERROR
+    assert ("Agent: address the findings above." in output) is needs_fix
+    assert ("Fix the findings above too." in last) is needs_fix
 
 
 def test_unfinished_steps_name_three_causes_and_put_the_baseline_first(tmp_path: Path) -> None:
@@ -1012,8 +1013,10 @@ def test_unfinished_steps_name_three_causes_and_put_the_baseline_first(tmp_path:
     tools = [ToolReport(issue.source, Completion.FAILED, issues=(issue,)) for issue in issues[:-1]]
     tools.append(ToolReport("z-standards", Completion.FAILED, diagnostics=(finding,), issues=(issues[-1],)))
 
-    text = unfinished_steps_text(report_from_tools(tmp_path, tuple(tools)))
+    report = report_from_tools(tmp_path, tuple(tools))
+    text = unfinished_steps_text(report)
 
+    assert not has_findings_to_fix(report)
     assert "tool-0 (tool-failure); tool-1 (tool-failure); tool-2 (tool-failure); and 2 more listed above." in text
     assert "Fix the baseline problem first: findings above may already be accepted." in text
 

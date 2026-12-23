@@ -1523,6 +1523,7 @@ def _run_canonical_check(
         passing_staged_text,
     )
     from sarj_standards.libs.diagnostics.unfinished import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
+        has_findings_to_fix,
         unfinished_steps_text,
     )
 
@@ -1549,7 +1550,7 @@ def _run_canonical_check(
     if rendered:
         print(rendered, end="" if rendered.endswith("\n") else "\n")
     exit_code = report.exit_code
-    if staged and exit_code != 0 and not report.issues and any(tool.diagnostics for tool in report.tools):
+    if staged and exit_code != 0 and has_findings_to_fix(report):
         print(
             "Agent: address the findings above. Run `code-standards fix --staged` for safe mechanical fixes, "
             "review the changes, stage the intended edits, and retry the commit."
