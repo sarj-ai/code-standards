@@ -2719,7 +2719,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.require_keyword_only_swap_prone_params",
         class_name="RequireKeywordOnlySwapProneParams",
         code="SARJ034",
-        description="Risky-name positional parameters sharing a primitive annotation may be confused.",
+        description="Risky-name positional parameters sharing a primitive or `Path` annotation may be confused.",
         aliases=("kwonly-same-type-params",),
         enabled_by_default=True,
     ),
