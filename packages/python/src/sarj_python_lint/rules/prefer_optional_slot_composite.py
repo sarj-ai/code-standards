@@ -288,7 +288,8 @@ class PreferOptionalSlotComposite(Rule):
                 "Two local variables also pair when a function's top-level statements initialize both to `None`, "
                 "every block that assigns either assigns both, at least one block assigns both a non-`None` value, "
                 "they are reset to `None` in the same blocks, and a check `a is not None and b is not None` (or "
-                "`a is None or b is None`) reads them together. Parameters, and locals also bound by tuple "
+                "`a is None or b is None`) reads them together. The second check may sit one level deeper, as in "
+                "`a is None or (b is not None and x < b)`. Parameters, and locals also bound by tuple "
                 "unpacking, augmented assignment, loops, `with`, walrus, `match` captures, `del` or `nonlocal`, "
                 "are not paired, nor are locals whose assigned value may itself be `None` as described for flags. "
                 "One diagnostic per function, on the first joint check."
@@ -522,11 +523,20 @@ def _joint_local_check(expression: ast.expr, pair: _Pair) -> bool:
     match expression:
         case ast.BoolOp(op=ast.And(), values=values):
             op: type[ast.Is | ast.IsNot] = ast.IsNot
+            nested_op: type[ast.Is | ast.IsNot] = ast.Is
         case ast.BoolOp(op=ast.Or(), values=values):
-            op = ast.Is
+            op, nested_op = ast.Is, ast.IsNot
         case _:
             return False
-    return {pair.first, pair.second} <= {_none_compared_name(value, op) for value in values}
+    names = {pair.first, pair.second}
+    checked = names & {_none_compared_name(value, op) for value in values}
+    nested = {
+        _none_compared_name(operand, nested_op)
+        for value in values
+        if isinstance(value, ast.BoolOp)
+        for operand in value.values
+    }
+    return bool(checked) and names <= checked | nested
 
 
 def _none_compared_name(value: ast.expr, op: type[ast.Is | ast.IsNot]) -> str | None:

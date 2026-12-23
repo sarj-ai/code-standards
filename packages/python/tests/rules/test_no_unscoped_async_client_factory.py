@@ -408,6 +408,64 @@ def test_wrappers_resolve_across_modules(tmp_path: Path, dao_source: str, expect
     assert [(finding.path.relative_to(tmp_path).as_posix(), finding.line) for finding in findings] == expected
 
 
+@pytest.mark.parametrize(
+    ("factory", "build", "expected"),
+    [
+        pytest.param(
+            "def make(timeout):\n    return httpx.AsyncClient(timeout=timeout)\n",
+            "return Dao(make(1))",
+            1,
+            id="imported",
+        ),
+        pytest.param(
+            'def make():\n    """Open a client."""\n    return httpx.Client()\n',
+            "return Dao(make())",
+            1,
+            id="docstring",
+        ),
+        pytest.param(
+            "def make():\n    return httpx.AsyncClient()\n", "return Dao(net.make())", 1, id="module-attribute"
+        ),
+        pytest.param("def make():\n    return httpx.AsyncClient()\n", "return make()", 0, id="returned-bare"),
+        pytest.param(
+            "def make():\n    return httpx.AsyncClient()\n",
+            "client = make()\n    register(client.aclose)\n    return Dao(client)",
+            0,
+            id="closed-by-caller",
+        ),
+        pytest.param("def make():\n    return httpx.AsyncClient()\n", "return Dao(make)", 0, id="factory-injected"),
+        pytest.param("@cache\ndef make():\n    return httpx.AsyncClient()\n", "return Dao(make())", 0, id="cached"),
+        pytest.param("async def make():\n    return httpx.AsyncClient()\n", "return Dao(make())", 0, id="coroutine"),
+        pytest.param(
+            "def make(httpx):\n    return httpx.AsyncClient()\n", "return Dao(make(fake))", 0, id="shadowed-client"
+        ),
+        pytest.param("def make():\n    return httpx.Timeout(1)\n", "return Dao(make())", 0, id="not-a-client"),
+        pytest.param(
+            "def make():\n    return httpx.AsyncClient()\nmake = shared\n", "return Dao(make())", 0, id="rebound"
+        ),
+        pytest.param(
+            "httpx = fake\ndef make():\n    return httpx.AsyncClient()\n", "return Dao(make())", 0, id="patched-module"
+        ),
+    ],
+)
+def test_client_factories_resolve_across_modules(tmp_path: Path, factory: str, build: str, expected: int) -> None:
+    paths = _write_project(
+        tmp_path,
+        {
+            "app/__init__.py": "",
+            "app/net.py": f"import httpx\nfrom functools import cache\n{factory}",
+            "app/http/__init__.py": "from app.net import make\n",
+            "app/factory.py": (
+                "import httpx\nimport app.net as net\nfrom app.http import make\n"
+                f"class Dao:\n    def __init__(self, client):\n        self.client = client\ndef build():\n    {build}\n"
+            ),
+        },
+    )
+    assert [finding.path.name for finding in analyze([NoUnscopedAsyncClientFactory.id], paths)] == [
+        "factory.py"
+    ] * expected
+
+
 @pytest.mark.parametrize(("base", "count"), [("Protocol[T]", 0), ("Protocol", 0), ("ABC", 0), ("Generic[T]", 1)])
 def test_packaged_classmethod_receiver_skips_abstract_bases(tmp_path: Path, base: str, count: int) -> None:
     paths = _write_project(

@@ -40,7 +40,7 @@ class _Profile:
     version_stderr: bool = False
 
 
-_PROFILES: Final = {
+_PROFILES: Final[Mapping[str, _Profile]] = {
     "systemd": _Profile("systemd-analyze", ("--version",), r"^(?P<version>systemd [^\r\n]+)$"),
     "nginx": _Profile("nginx", ("-v",), r"^(?P<version>nginx version: nginx/[^\r\n]+)$", version_stderr=True),
     "kamailio": _Profile("kamailio", ("-V",), r"^(?P<version>version: kamailio [^\r\n]+)$"),

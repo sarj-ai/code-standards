@@ -4,10 +4,14 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 import typer
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 __permanent__ = "Regenerates the vendored Cloud Build schema when its pinned discovery document changes."
@@ -19,7 +23,7 @@ app = typer.Typer(help="Project pinned Google discovery into the bundled Build-o
 
 
 _SHA256 = "25ac557ee1c49ad46d089156a85357d0aa006ebd117b837b2b72302f7f7a9d42"
-_REQUIRED: Final = {"Build": ["steps"], "BuildStep": ["name"]}
+_REQUIRED: Final[Mapping[str, list[str]]] = {"Build": ["steps"], "BuildStep": ["name"]}
 type JsonSchema = dict[str, JsonValue]
 
 

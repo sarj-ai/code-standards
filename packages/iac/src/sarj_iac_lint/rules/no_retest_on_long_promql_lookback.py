@@ -30,7 +30,15 @@ if TYPE_CHECKING:
 
 _LIMIT_SECONDS: Final = 25 * 3600
 _MIN_INTERVAL_SECONDS: Final = 300
-_UNITS: Final = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86_400, "w": 604_800, "y": 31_536_000}
+_UNITS: Final[Mapping[str, float]] = {
+    "ms": 0.001,
+    "s": 1,
+    "m": 60,
+    "h": 3600,
+    "d": 86_400,
+    "w": 604_800,
+    "y": 31_536_000,
+}
 _DURATION: Final = r"(?:\d+(?:ms|[smhdwy]))+"
 _RANGE = re.compile(rf"\[\s*({_DURATION})\s*(?::[^\]]*)?\]")
 _EACH_VALUE = re.compile(r"\$\{\s*each\.value\.(\w+)\s*\}")

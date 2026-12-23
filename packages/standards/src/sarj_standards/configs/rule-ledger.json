@@ -510,6 +510,7 @@
       "no-unrestricted-global-internal-load-balancer",
       "no-unused-module-inputs",
       "no-unused-module-outputs",
+      "optional-resource-reference",
       "prefer-terraform-data",
       "prefer-write-only-secret",
       "redundant-depends-on",
@@ -1372,7 +1373,8 @@
       "SARJ258",
       "SARJ259",
       "SARJ260",
-      "SARJ261"
+      "SARJ261",
+      "SARJ262"
     ],
     "text": [
       "SARJ300",

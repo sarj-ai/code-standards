@@ -20,13 +20,15 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _COPIES = 2
 
 
-_SHARED_FILES: Final = {
+_SHARED_FILES: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/types.py": "from typing import Annotated\nfrom pydantic import StringConstraints\n"
     "NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n",

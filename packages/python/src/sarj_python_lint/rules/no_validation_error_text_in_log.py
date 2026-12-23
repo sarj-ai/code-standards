@@ -19,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Collection, Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import DiagnosticSeverity
@@ -98,7 +98,7 @@ class NoValidationErrorTextInLog(Rule):
                 "`validate_python`, or a call to a capitalized class name. For an ordinary handler that catches only "
                 "ValidationError, a direct `errors()` log field with input enabled also warns when validation is delegated. "
                 "A direct `str()` or `repr()` log field warns when the `try` body calls a plain function or a `self` method "
-                "that may validate, also when the handler catches other exceptions."
+                "that may validate, or yields to the body of a `with` block, also when the handler catches other exceptions."
             ),
             (
                 "Reports recognized logger calls whose arguments, or `bind()` fields, render the bound error: the name "
@@ -114,8 +114,8 @@ class NoValidationErrorTextInLog(Rule):
             ),
             (
                 "A direct `exception()` call on the imported Loguru logger also warns in an ordinary handler for "
-                "ValidationError alone, bound or not, after visible validation, because the attached traceback repeats "
-                "the error text. Calls inside a nested `try` statement, function, lambda or generator are not reported."
+                "ValidationError alone, bound or not, after visible or delegated validation, because the attached traceback "
+                "repeats the error text. Calls inside a nested `try` statement, function, lambda or generator are not reported."
             ),
             (
                 "A log call that also passes the whole input of a native validation method is accepted as deliberate "
@@ -226,17 +226,8 @@ def _handler_diagnostics(
             reported.add(call)
             severity = _log_call_severity(context, handler, call, name, hides_text=hides_text)
             yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=severity)
-    if not hides_text and isinstance(attempt, ast.Try) and isinstance(handler.type, ast.Name | ast.Attribute):
-        for call in _traceback_logs(handler, inputs, context.imports):
-            if call not in reported:
-                yield Diagnostic(
-                    context.path,
-                    call.lineno,
-                    call.col_offset + 1,
-                    code,
-                    _TRACEBACK_MESSAGE,
-                    severity=Severity.WARNING,
-                )
+    if not hides_text and isinstance(attempt, ast.Try):
+        yield from _traceback_diagnostics(context, handler, code, inputs, reported)
 
 
 def _delegated_diagnostics(
@@ -247,13 +238,39 @@ def _delegated_diagnostics(
     *,
     hides_text: bool,
 ) -> Iterator[Diagnostic]:
-    name = handler.name
-    if name is None or not isinstance(attempt, ast.Try):
+    if not isinstance(attempt, ast.Try):
         return
-    renders_text = not hides_text and _calls_local_code(attempt.body, context.imports)
-    message = _MESSAGE.format(name=name)
-    for call in _delegated_error_logs(context, handler, name, renders_text=renders_text):
-        yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=Severity.WARNING)
+    renders_text = not hides_text and _runs_local_code(attempt.body, context.imports)
+    reported: set[ast.Call] = set()
+    name = handler.name
+    if name is not None:
+        message = _MESSAGE.format(name=name)
+        for call in _delegated_error_logs(context, handler, name, renders_text=renders_text):
+            reported.add(call)
+            yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=Severity.WARNING)
+    if renders_text:
+        yield from _traceback_diagnostics(context, handler, code, frozenset(), reported)
+
+
+def _traceback_diagnostics(
+    context: PythonFileContext,
+    handler: ast.ExceptHandler,
+    code: str,
+    inputs: frozenset[str],
+    reported: Collection[ast.Call],
+) -> Iterator[Diagnostic]:
+    if not isinstance(handler.type, ast.Name | ast.Attribute):
+        return
+    for call in _traceback_logs(handler, inputs, context.imports):
+        if call not in reported:
+            yield Diagnostic(
+                context.path,
+                call.lineno,
+                call.col_offset + 1,
+                code,
+                _TRACEBACK_MESSAGE,
+                severity=Severity.WARNING,
+            )
 
 
 def _traceback_logs(handler: ast.ExceptHandler, inputs: frozenset[str], imports: ImportIndex) -> Iterator[ast.Call]:
@@ -357,14 +374,14 @@ def _validated_inputs(body: Sequence[ast.stmt]) -> frozenset[str] | None:
     return frozenset(inputs) if validates else None
 
 
-def _calls_local_code(body: Sequence[ast.stmt], imports: ImportIndex) -> bool:
+def _runs_local_code(body: Sequence[ast.stmt], imports: ImportIndex) -> bool:
     for node in _scope_walk(body):
         match node:
             case ast.Call(func=ast.Name(id=callee)) if callee not in _BUILTINS or not imports.builtin_is_unshadowed(
                 callee
             ):
                 return True
-            case ast.Call(func=ast.Attribute(value=ast.Name(id="self" | "cls"))):
+            case ast.Call(func=ast.Attribute(value=ast.Name(id="self" | "cls"))) | ast.Yield():
                 return True
             case _:
                 pass

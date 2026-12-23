@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 type JSONValue = str | _JSONNumber | bool | list[JSONValue] | dict[str, JSONValue] | None
 type _JSONPath = tuple[str | int, ...]
 
-_LABELS: Final = {
+_LABELS: Final[Mapping[str, int]] = {
     "resource": 2,
     "data": 2,
     "ephemeral": 2,
@@ -34,7 +34,7 @@ _LABELS: Final = {
     "removed": 0,
     "import": 0,
 }
-_LITERAL_ATTRIBUTES: Final = {
+_LITERAL_ATTRIBUTES: Final[Mapping[str, frozenset[str]]] = {
     "module": frozenset({"source", "version", "providers"}),
     "variable": frozenset({"default", "description"}),
     "provider": frozenset({"alias", "version"}),

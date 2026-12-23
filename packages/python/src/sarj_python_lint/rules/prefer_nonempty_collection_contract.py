@@ -240,8 +240,18 @@ def _entry_emptiness_raises(
     for stmt in stmts[:_TOP_GUARD_WINDOW]:
         if not isinstance(stmt, ast.If) or stmt.orelse or not stmt.body or not isinstance(stmt.body[-1], ast.Raise):
             continue
-        hits.extend((param, stmt) for param in params if _test_checks_empty(stmt.test, frozenset({param}), context))
+        hits.extend((param, stmt) for param in params if _entry_test_rejects_empty(stmt.test, param, context))
     return hits
+
+
+def _entry_test_rejects_empty(test: ast.expr, param: str, context: PythonFileContext) -> bool:
+    match test:
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return any(_entry_test_rejects_empty(value, param, context) for value in values)
+        case ast.Compare(ops=[ast.NotEq()]) | ast.UnaryOp(operand=ast.Call(func=ast.Name(id="any"))):
+            return False
+        case _:
+            return _test_checks_empty(test, frozenset({param}), context)
 
 
 def _mutated_or_rebound_params(fn: ast.FunctionDef | ast.AsyncFunctionDef, params: AbstractSet[str]) -> set[str]:
@@ -433,6 +443,21 @@ def _parent_guards_child(
         case ast.comprehension(ifs=ifs):
             return any(_test_implies_nonempty(cond, witnesses, context) for cond in ifs)
         case _:
+            return _runs_per_item(parent, child, witnesses)
+
+
+def _runs_per_item(parent: ast.AST, child: ast.AST, witnesses: AbstractSet[str]) -> bool:
+    match parent:
+        case ast.For(iter=ast.Name(id=name), body=body):
+            return child in body and name in witnesses
+        case (
+            ast.ListComp(generators=[first, *_])
+            | ast.SetComp(generators=[first, *_])
+            | ast.DictComp(generators=[first, *_])
+            | ast.GeneratorExp(generators=[first, *_])
+        ):
+            return child is not first and isinstance(first.iter, ast.Name) and first.iter.id in witnesses
+        case _:
             return False
 
 
@@ -488,6 +513,8 @@ def _statement_dominates_nonempty(stmt: ast.stmt, witnesses: AbstractSet[str], c
             return _test_implies_nonempty(test, witnesses, context)
         case ast.If(test=test, body=body, orelse=[]) if body and isinstance(body[-1], _EXITS):
             return _test_checks_empty(test, witnesses, context)
+        case ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="append"))):
+            return name in witnesses
         case _:
             return False
 
@@ -502,6 +529,8 @@ def _test_implies_nonempty(test: ast.expr, witnesses: AbstractSet[str], context:
             return _is_iterable_empty_when_source_empty(arg, witnesses, context)
         case ast.BoolOp(op=ast.And(), values=values):
             return any(_test_implies_nonempty(v, witnesses, context) for v in values)
+        case ast.Compare(left=left, ops=[ast.In()], comparators=[ast.Set(elts=sizes) | ast.Tuple(elts=sizes)]):
+            return _is_len_of(left, witnesses) and all((resolve_static_int(size, context) or 0) > 0 for size in sizes)
         case ast.Compare(left=left, ops=[op], comparators=[right]):
             return _len_compare_implies_nonempty(left, op, right, witnesses, context)
         case _:

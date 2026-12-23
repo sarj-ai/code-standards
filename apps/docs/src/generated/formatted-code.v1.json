@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "5cceed49cbc3c4eab3d5221149d9332d7dec01225a32df234ca141fb50754e39",
+  "cliSha256": "b28c891c94f3658a8eb167a8c72a50d39311f5e8136de4f4e3651eda0989e601",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -2744,6 +2744,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Remove an unconsumed child export"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:optional-resource-reference": {
+      "sourceSha256": "65f1403b391903eb5f2993c63adb315c5b28edd1c3e1e97919bb85f04d58a703",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "module \"api\" {\n  source = \"./api\"\n  count  = var.enabled ? 1 : 0\n}\n\noutput \"email\" {\n  value = try(module.api[0].email, null)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "guarded-output",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "try() hides more than the missing module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "module \"api\" {\n  source = \"./api\"\n  count  = var.enabled ? 1 : 0\n}\n\noutput \"email\" {\n  value = one(module.api[*].email)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "splat-output",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "one() is null when the module is absent"
         }
       ],
       "optionsSchemaSource": null
@@ -31292,7 +31328,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unscoped-async-client-factory": {
-      "sourceSha256": "405ea821573bf89668163fddf6e7aa35e7535195cb49db925d8c9fd4ce14c4b6",
+      "sourceSha256": "d421a3ffd0e666d2421056b3e7a6818c1f09bc2874f12a0c42a038c6c8486ccc",
       "examples": [
         {
           "expectedCount": 1,
@@ -31663,7 +31699,7 @@
       "optionsSchemaSource": null
     },
     "python:no-validation-error-text-in-log": {
-      "sourceSha256": "56432770998800d98d31fa1e12b86da9365135973fcb877f2bf08f5c526856ec",
+      "sourceSha256": "acfc8a13038f770fdc11a39a43ad4928881ba6e5384e7867e4e79ac5f3b136f4",
       "examples": [
         {
           "expectedCount": 0,
@@ -35833,7 +35869,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-optional-slot-composite": {
-      "sourceSha256": "dab5a24e274e6ef6afdefc8ebe22f83e8fb258f5e9a8ccc8f92febd57b60e561",
+      "sourceSha256": "8f35f7a9878418d2bb48e34906f183927929dbcb328f09610a0c9adaedf55818",
       "examples": [
         {
           "expectedCount": 1,
@@ -36827,7 +36863,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-mapping-constant": {
-      "sourceSha256": "0ed064503dbd2fcf623c3a5ace98629e4c4060dd6e1f08c5f01caa2d434cb4db",
+      "sourceSha256": "3c67603f00aee48c392f43aa3d30af12d674e9c20fc9f7296c1a80b63fac5806",
       "examples": [
         {
           "expectedCount": 0,

@@ -125,6 +125,58 @@ def test_class_dict_constants(project: Path, body: str, count: int) -> None:
     assert len(_check(project, _CLASS_HEADER + body)) == count
 
 
+_TWO = _LABELS.rstrip() + "\n_NAMES: Final[dict[Kind, str]] = {Kind.ONE: 'Name'}\n\n\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "count"),
+    [
+        (_LABELS + "def plain(sink) -> None:\n    sink.translate(_LABELS)\n", 0),
+        (_LABELS + "def last() -> list[str]:\n    return list(reversed(_LABELS.values()))\n", 0),
+        (_LABELS + "def back(kind: Kind) -> str:\n    return ''.join(reversed(_LABELS.get(kind, '')))\n", 1),
+        (_TWO + "def write(kind: Kind, *, full: bool) -> None:\n    (_LABELS if full else _NAMES)[kind] = 'x'\n", 0),
+        (
+            _LABELS + "def pick(kind: Kind, *, full: bool) -> str:\n    table = {kind: 'x'}\n"
+            "    if full:\n        table = _LABELS\n    return table[kind]\n",
+            0,
+        ),
+        (_TWO + "def pick(kind: Kind, *, full: bool) -> str:\n    return (_LABELS if full else _NAMES)[kind]\n", 2),
+        (_TWO + "def pick(sink, *, full: bool) -> None:\n    sink(_LABELS if full else _NAMES)\n", 0),
+        (_LABELS + "def pick() -> str:\n    return 'some' if _LABELS else 'none'\n", 0),
+        (_LABELS + "def pick(kind: Kind) -> str:\n    table = _LABELS\n    return table[kind]\n", 1),
+        (
+            _TWO + "def pick(kind: Kind, *, full: bool) -> list[str]:\n"
+            "    table = _LABELS if full else _NAMES\n    return [*table.values(), table[kind]]\n",
+            2,
+        ),
+        (_LABELS + "def pick(kind: Kind) -> str:\n    a = _LABELS\n    b = a\n    return b[kind]\n", 0),
+        (_LABELS + "def pick(kind: Kind) -> None:\n    table = _LABELS\n    table[kind] = 'Other'\n", 0),
+        (_LABELS + "def pick(sink) -> None:\n    table = _LABELS\n    sink(table)\n", 0),
+        (_LABELS + "def pick() -> None:\n    table = _LABELS\n    table |= {Kind.ONE: 'Uno'}\n", 0),
+        (
+            _LABELS + "def pick(kind: Kind) -> None:\n    table = _LABELS\n\n"
+            "    def write() -> None:\n        table[kind] = 'Other'\n\n    write()\n",
+            0,
+        ),
+        (
+            _LABELS + "def pick(kind: Kind, table: dict[Kind, str] | None = None) -> str:\n"
+            "    if table is None:\n        table = _LABELS\n    return table[kind]\n",
+            0,
+        ),
+        (
+            _LABELS + "def pick(kind: Kind) -> str:\n    table: dict[Kind, str]\n"
+            "    table = _LABELS\n    return table[kind]\n",
+            0,
+        ),
+        (_LABELS + "def pick() -> None:\n    global table\n    table = _LABELS\n", 0),
+        (_LABELS + "table = _LABELS\n", 0),
+        (_LABELS + "class Holder:\n    table = _LABELS\n", 0),
+    ],
+)
+def test_constants_read_through_a_choice_or_alias(project: Path, body: str, count: int) -> None:
+    assert len(_check(project, _HEADER + body)) == count
+
+
 def test_constant_returned_as_mapping_is_read(project: Path) -> None:
     body = _HEADER + "from collections.abc import Mapping\n\n" + _LABELS
     body += "def table() -> Mapping[Kind, str]:\n    return _LABELS\n"
@@ -225,10 +277,10 @@ def test_bare_final_dict_literals(project: Path, body: str, count: int) -> None:
     assert len(_check(project, _HEADER + body)) == count
 
 
-def test_bare_final_dict_literal_is_a_warning(project: Path) -> None:
+def test_bare_final_dict_literal_is_an_error(project: Path) -> None:
     path = _write(project, "app/table.py", _HEADER + _BARE + _LABEL)
     [finding] = analyze([_RULE], [path])
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert finding.message == (
         "`_LABELS` is a bare `Final` dict literal that the project only reads; the type checker infers `dict`, so "
         "in-place writes stay legal. Annotate it `Final[Mapping[K, V]]` with its key and value types so the type "
