@@ -92,9 +92,10 @@ class NoUnscopedAsyncClientFactory(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "An import-proven httpx AsyncClient or Client built in a non-generator function, staticmethod or classmethod, directly or through a one-hop factory, reaches a return only as a constructor argument, nested to 32 links. A classmethod's `cls(...)` counts as its own module-level class, unless that class lists ABC or Protocol as a direct base or is subclassed by name in the same file; abstract methods inherited through another class are not inferred. Each wrapper must resolve through the project index to a class, or a re-export of one, whose own body and resolved bases define no aclose, close, enter/exit or attribute-forwarding hook, decorated only with dataclass or final; wrappers that define one own the client. abc.ABC, Generic, NamedTuple, Protocol and pydantic.BaseModel bases are inert.",
+            "An import-proven httpx AsyncClient or Client built in a non-generator function, staticmethod or classmethod, directly or through a one-hop factory in the same file or imported from an indexed module, reaches a return only as a constructor argument, nested to 32 links. A classmethod's `cls(...)` counts as its own module-level class, unless that class lists ABC or Protocol as a direct base or is subclassed by name in the same file; abstract methods inherited through another class are not inferred. Each wrapper must resolve through the project index to a class, or a re-export of one, whose own body and resolved bases define no aclose, close, enter/exit or attribute-forwarding hook, decorated only with dataclass or final; wrappers that define one own the client. abc.ABC, Generic, NamedTuple, Protocol and pydantic.BaseModel bases are inert.",
             "The rule stays silent when the client or any wrapper is used in with/async with, reaches aclose/close/__aexit__ through any attribute chain (including push_async_callback(client.aclose)), is returned bare, is read by a closure, or flows into a call that is not a resolved wrapper class, including AsyncExitStack.enter_async_context, functools.partial and lifespans. Other decorators such as functools.cache, contextmanager and pytest fixtures, unresolved wrapper classes and rebinding other than to None also abstain.",
             "Callers that close a client through a returned field are not inferred: the project index has no function call graph, factories are importable from unindexed code, and tests call them without closing. Such factories report until the returned object owns closure through aclose or the client moves to the caller. A wrapper constructor that hands the client to another owner, and runtime patching of wrapper classes, are not inferred.",
+            "An imported factory counts only when it is an undecorated module-level function whose body, after any docstring, is one return of an HTTPX client call. Files that do not mention both httpx and a client are not scanned.",
             "The rule skips test and test-support paths, where helpers hand throwaway clients, usually over httpx.MockTransport, to the object under test.",
             "SARJ549 owns clients built in __init__, so this rule skips __init__. Ruff ASYNC212 owns blocking HTTPX use in async functions, and SIM115 covers only file openers.",
         ),
@@ -121,7 +122,7 @@ class NoUnscopedAsyncClientFactory(ProjectRule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if "httpx" not in context.symbol_source or "Client" not in context.symbol_source:
+        if "httpx" not in context.symbol_source or "client" not in context.symbol_source.lower():
             return []
         if context.generated or context.tree is None or context.has_wildcard_import or context.dynamic_namespace:
             return []
@@ -138,9 +139,10 @@ class NoUnscopedAsyncClientFactory(ProjectRule):
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
             function = context.binding_inventory.scope(call)
-            if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            if not allocates(context, call, clients=clients, follow_factory=True, factories=factories):
+            if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) or not (
+                allocates(context, call, clients=clients, follow_factory=True, factories=factories)
+                or wrappers.imported_client_factory(call.func)
+            ):
                 continue
             if function not in candidates:
                 candidates[function] = _factory_candidate(context, function)
@@ -286,9 +288,9 @@ def _reaches_cleanup(context: PythonFileContext, attribute: ast.Attribute) -> bo
 
 @final
 @dataclass(frozen=True, slots=True)
-class _ClassDeclaration:
+class _Declaration:
     unit: SourceUnit
-    node: ast.ClassDef
+    node: ast.ClassDef | ast.FunctionDef
 
 
 @final
@@ -296,6 +298,7 @@ class _InertWrappers:
     def __init__(self, context: PythonFileContext) -> None:
         self._context = context
         self._verdicts: dict[SymbolRef, bool] = {}
+        self._factories: dict[SymbolRef, bool] = {}
         self._module_bindings: dict[Path, dict[str, list[ast.stmt]]] = {}
 
     @cached_property
@@ -312,6 +315,42 @@ class _InertWrappers:
             return unit
         imports: Mapping[str, SymbolRef] = {} if unit is None else unit.imports
         return SourceUnit(context.path, _UNPACKAGED_MODULE, context.source, context.tree, imports)
+
+    def imported_client_factory(self, function: ast.expr) -> bool:
+        root = function.value if isinstance(function, ast.Attribute) else function
+        if not isinstance(root, ast.Name) or root.id in self._context.binding_inventory.mutated:
+            return False
+        binding = stable_binding(self._context, root.id, function)
+        if (
+            not isinstance(binding, ast.alias)
+            or not isinstance(self._context.binding_inventory.scope(binding), ast.Module)
+            or self._unit is None
+            or (symbol := ProjectIndexSet.resolve(self._unit, function)) is None
+        ):
+            return False
+        if symbol not in self._factories:
+            located = self._locate(symbol, remaining=MAX_ALIAS_DEPTH)
+            self._factories[symbol] = located is not None and self._returns_client(located)
+        return self._factories[symbol]
+
+    def _returns_client(self, located: _Declaration) -> bool:
+        match located.node:
+            case (
+                ast.FunctionDef(decorator_list=[], body=[ast.Return(value=ast.Call(func=client))])
+                | ast.FunctionDef(
+                    decorator_list=[],
+                    body=[ast.Expr(value=ast.Constant(value=str())), ast.Return(value=ast.Call(func=client))],
+                )
+            ):
+                root = client.value if isinstance(client, ast.Attribute) else client
+            case _:
+                return False
+        if not isinstance(root, ast.Name) or root.id in _parameter_names(located.node.args):
+            return False
+        return (
+            _qualified(ProjectIndexSet.resolve(located.unit, client)) in ASYNC_CLIENTS | SYNC_CLIENTS
+            and len(self._bindings(located.unit).get(root.id, [])) == 1
+        )
 
     def inert(self, constructor: ast.expr) -> bool:
         root = constructor.value if isinstance(constructor, ast.Attribute) else constructor
@@ -360,12 +399,14 @@ class _InertWrappers:
         if symbol not in self._verdicts:
             self._verdicts[symbol] = False
             located = self._locate(symbol, remaining=remaining)
-            self._verdicts[symbol] = located is not None and self._inert_declaration(
-                located.unit, located.node, remaining=remaining - 1
+            self._verdicts[symbol] = (
+                located is not None
+                and isinstance(located.node, ast.ClassDef)
+                and self._inert_declaration(located.unit, located.node, remaining=remaining - 1)
             )
         return self._verdicts[symbol]
 
-    def _locate(self, symbol: SymbolRef, *, remaining: int) -> _ClassDeclaration | None:
+    def _locate(self, symbol: SymbolRef, *, remaining: int) -> _Declaration | None:
         for _ in range(remaining):
             unit = (
                 self._unit
@@ -375,8 +416,8 @@ class _InertWrappers:
             if unit is None or unit.tree is None:
                 return None
             match self._bindings(unit).get(symbol.name, []):
-                case [ast.ClassDef(name=name) as declaration] if name == symbol.name:
-                    return _ClassDeclaration(unit, declaration)
+                case [ast.ClassDef(name=name) | ast.FunctionDef(name=name) as declaration] if name == symbol.name:
+                    return _Declaration(unit, declaration)
                 case [ast.ImportFrom()] if (exported := unit.imports.get(symbol.name)) is not None and exported.name:
                     symbol = exported
                 case _:
@@ -414,6 +455,10 @@ class _InertWrappers:
         if symbol is None:
             return False
         return _qualified(symbol) in _INERT_BASES or self._inert_symbol(symbol, remaining=remaining)
+
+
+def _parameter_names(arguments: ast.arguments) -> frozenset[str]:
+    return frozenset(node.arg for node in ast.walk(arguments) if isinstance(node, ast.arg))
 
 
 def _statement_bindings(statement: ast.stmt) -> frozenset[str]:

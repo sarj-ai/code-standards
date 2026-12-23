@@ -309,7 +309,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-unobserved-task-exception": RulePrefilter(
             None, ((False, ("create_task", "ensure_future", "run_in_executor", "run_coroutine_threadsafe")),)
         ),
-        "no-unscoped-async-client-factory": RulePrefilter("prod", ((False, ("httpx",)), (False, ("Client",)))),
+        "no-unscoped-async-client-factory": RulePrefilter("prod", ((False, ("httpx",)), (False, ("Client", "client")))),
         "no-unused-underscored-keyword-parameter": RulePrefilter(None, ((False, ("_",)),)),
         "no-unused-value-marker": RulePrefilter(None, ((False, ("_",)), (False, ("=",)))),
         "no-vague-suppression-description": RulePrefilter(
