@@ -3690,6 +3690,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:shared-pod-labels": {
+      "sourceSha256": "b85b8dc383daa207f7d3de720d59b824a6477fc8aecf10ad8edecd9bbf7b262c",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector {\n      match_labels = { app = \"api\" }\n    }\n    template {\n      metadata {\n        labels = { app = \"api\" }\n      }\n    }\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector = { app = \"api\" }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "repeated-labels",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The Service repeats the labels of the Deployment"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  api_selector_labels = { app = \"api\" }\n}\n\nresource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector {\n      match_labels = local.api_selector_labels\n    }\n    template {\n      metadata {\n        labels = local.api_selector_labels\n      }\n    }\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector = local.api_selector_labels\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "shared-labels",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Both read the same local"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:single-promql-condition": {
       "sourceSha256": "298320ce0febc35721732a81e16825d00da41bc5ccc18409c0563aaaadb889ac",
       "examples": [

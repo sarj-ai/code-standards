@@ -60,6 +60,7 @@ from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceRefe
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.service_account_member import ServiceAccountMember
+from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
 from sarj_iac_lint.rules.single_promql_condition import SinglePromqlCondition
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
 from sarj_iac_lint.rules.workload_identity_display_name_length import WorkloadIdentityDisplayNameLength
@@ -129,6 +130,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         OptionalResourceReference.id: OptionalResourceReference,
         ServiceAccountMember.id: ServiceAccountMember,
         EnvValuesAsMap.id: EnvValuesAsMap,
+        SharedPodLabels.id: SharedPodLabels,
         UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
         RedundantDependsOn.id: RedundantDependsOn,
         RequireLoadBalancingScheme.id: RequireLoadBalancingScheme,

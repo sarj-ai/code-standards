@@ -59,6 +59,14 @@
       "outcome": "Introduce at WARNING without autofix: a file does not show the provider version, and with provider 5 the rewrite reorders env and starts a new revision. SARJ214 and SARJ228 already read such maps; SARJ228 skips a map entry whose value is null."
     },
     {
+      "task": "rule-audit/iac/shared-pod-labels",
+      "family": "iac",
+      "ruleId": "shared-pod-labels",
+      "state": "pending",
+      "evidence": "Seeded from modules in which a Deployment, its Services, its disruption budget and its pod monitor each write the same label map. On three consumer heads SARJ266 reported 14 sites in 12 files; each was read and all are copies of one pod group. Validate and plan accept a selector that matches no pod, so a wrong copy shows only as missing endpoints or protection. Volume claims, ServiceMonitors, network policy peers, selectors with match expressions, and maps in another namespace or on another provider alias are not reported.",
+      "outcome": "Introduce at WARNING without autofix: the local needs a name that says which pods it means, and pod templates often add labels of their own."
+    },
+    {
       "task": "rule-audit/iac/service-account-member",
       "family": "iac",
       "ruleId": "service-account-member",
