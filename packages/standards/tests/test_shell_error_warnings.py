@@ -252,3 +252,53 @@ def test_single_quoted_command_on_the_line_after_an_option_is_reported(tmp_path:
     )
     assert report.completion is Completion.COMPLETE
     assert "SC2016" in {item.rule_id for item in report.diagnostics}
+
+
+@pytest.mark.parametrize("relative", ["job.bash", "compose.yaml"])
+@pytest.mark.parametrize(
+    ("command", "reported"),
+    [
+        pytest.param("printf '%s\\n' '#!/bin/sh' 'exec 2>&1' \\\n  'echo \"$1\"' >tick", False, id="script-lines"),
+        pytest.param("printf '%s\\n' '# heading' 'echo \"$1\"' >notes", True, id="no-shebang"),
+        pytest.param("printf '%s\\n' '#!/bin/sh' >tick; echo '$HOME'", True, id="next-command"),
+        pytest.param("printf '%s\\n' '#!/bin/sh'\necho '$HOME'", True, id="next-line"),
+    ],
+)
+def test_single_quoted_lines_of_a_written_script_are_not_missing_expansions(
+    tmp_path: Path, relative: str, command: str, reported: bool
+) -> None:
+    path = tmp_path / relative
+    block = command.replace("$", "$$").replace("\n", "\n        ")
+    path.write_text(
+        f"#!/bin/bash\n{command}\n"
+        if relative == "job.bash"
+        else f"services:\n  job:\n    image: busybox\n    entrypoint: [/bin/sh, -ec]\n    command:\n      - |\n        {block}\n"
+    )
+    [report] = analyze_external(
+        (str(path),), root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"shellcheck"})
+    )
+    assert report.completion is Completion.COMPLETE
+    assert ("SC2016" in {item.rule_id for item in report.diagnostics}) is reported
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "reported"),
+    [
+        pytest.param("job.sh.tftpl", "http://${address}:${port}", False, id="interpolations"),
+        pytest.param("job.sh.tftpl", "$${HOME}", True, id="escaped-interpolation"),
+        pytest.param("job.sh.tftpl", "${address} $HOME", True, id="mixed-with-variable"),
+        pytest.param("job.sh.tftpl", "${address} $(id)", True, id="mixed-with-command"),
+        pytest.param("job.sh.tftpl", "${address} `id`", True, id="mixed-with-backticks"),
+        pytest.param("job.sh", "${address}", True, id="plain-shell"),
+    ],
+)
+def test_single_quoted_terraform_interpolation_is_not_a_missing_expansion(
+    tmp_path: Path, name: str, value: str, reported: bool
+) -> None:
+    path = tmp_path / name
+    path.write_text(f"#!/bin/sh\nexport ADDRESS='{value}'\n")
+    [report] = analyze_external(
+        (str(path),), root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"shellcheck"})
+    )
+    assert report.completion is Completion.COMPLETE
+    assert ("SC2016" in {item.rule_id for item in report.diagnostics}) is reported
