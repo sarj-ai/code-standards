@@ -30,6 +30,15 @@ test("refuses a corpus filter that matches no checkout", async () => {
   await expect(selectCorpora("bankng")).rejects.toThrow("No checkout to lint");
 });
 
+test("refuses to leave out a corpus that was asked for", async () => {
+  await mkdir(join(checkouts, "banking"));
+  const { selectCorpora } = await import("../scripts/oxlint/lib.ts");
+
+  await expect(selectCorpora("banking,platform,wikki")).rejects.toThrow(
+    `No checkout to lint for platform, wikki in ${checkouts}`,
+  );
+});
+
 test("keeps the checkouts that exist", async () => {
   await mkdir(join(checkouts, "banking"));
   const { selectCorpora } = await import("../scripts/oxlint/lib.ts");
