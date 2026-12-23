@@ -130,6 +130,18 @@ def test_keeps_inputs_whose_fields_the_type_does_not_name(tmp_path: Path, kind: 
     assert _messages(tmp_path, declaration, "try(var.cache.bucket, null)") == []
 
 
+def test_keeps_sensitive_inputs_whose_null_one_would_mark(tmp_path: Path) -> None:
+    declaration = _INPUT[:-2] + "  sensitive = true\n}\n"
+
+    assert _messages(tmp_path, declaration, "try(var.cache.bucket, null)") == []
+
+
+def test_reports_an_object_input_that_cannot_be_null(tmp_path: Path) -> None:
+    declaration = _INPUT.replace("default = null", "nullable = false")
+
+    assert len(_messages(tmp_path, declaration, "try(var.cache.bucket, null)")) == 1
+
+
 def test_keeps_object_inputs_in_directories_with_override_files(tmp_path: Path) -> None:
     (tmp_path / "variables_override.tf").write_text('variable "cache" {\n  type = any\n}\n')
 

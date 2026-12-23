@@ -46,7 +46,8 @@ class OptionalResourceReference(Rule):
         limitations=(
             "Only modules in the same directory whose count selects between the literals 0 and 1.",
             "Only inputs declared in the same directory with type = object({...}). A local that holds one is not followed.",
-            "A null check such as var.name == null ? null : var.name.field is not reported: a plan checks its field.",
+            "A null check such as var.name == null ? null : var.name.field is not reported: a plan with it set checks its field.",
+            "Inputs with a sensitive argument are not reported: one() keeps the mark on null and try() drops it.",
             "Resources are not reported: Terraform validates their attributes inside try(), but not after a splat.",
             "Only try() calls with one reference and the fallback null.",
             "Only one output after [0] or one field of the input: a longer path can fail for its own reason.",
@@ -168,7 +169,11 @@ def _optional_modules(blocks: Sequence[Block]) -> AbstractSet[str]:
 
 
 def _object_inputs(blocks: Sequence[Block]) -> AbstractSet[str]:
-    return {f"var.{name}" for name, block in variables(blocks).items() if type_text(block).startswith("object(")}
+    return {
+        f"var.{name}"
+        for name, block in variables(blocks).items()
+        if type_text(block).startswith("object(") and block.attribute("sensitive") is None
+    }
 
 
 def _messages(parts: tuple[str, ...], optional: AbstractSet[str], objects: AbstractSet[str]) -> Iterator[str]:
