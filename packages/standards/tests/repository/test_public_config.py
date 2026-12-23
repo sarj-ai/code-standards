@@ -35,6 +35,12 @@ def _check(project: Path, files: Mapping[str, str]) -> subprocess.CompletedProce
             id="public-client-secret",
         ),
         pytest.param(
+            "clock.ts",
+            f'export const NEXT_PUBLIC_SERVICE_ROLE_KEY = "{_PRIVATE_VALUE}";',
+            "NEXT_PUBLIC_SERVICE_ROLE_KEY",
+            id="lock-inside-a-file-name",
+        ),
+        pytest.param(
             "wrangler.toml",
             f'TOOL_AUTH_TOKEN = "{_PRIVATE_VALUE}"',
             "TOOL_AUTH_TOKEN",
@@ -64,6 +70,8 @@ def test_reports_binding_names_without_secret_values(tmp_path: Path, name: str, 
         pytest.param("wrangler.jsonc", '{"TOOL_AUTH_TOKEN": "{{binding}}"}', id="template-binding-reference"),
         pytest.param("wrangler.toml", 'TOOL_AUTH_TOKEN = "placeholder"', id="placeholder"),
         pytest.param("README.md", "NEXT_PUBLIC_SERVICE_ROLE_KEY", id="excluded-documentation"),
+        pytest.param("package-lock.json", '{"NEXT_PUBLIC_API_KEY": ""}', id="excluded-npm-lockfile"),
+        pytest.param("pnpm-lock.yaml", "NEXT_PUBLIC_API_KEY: ''", id="excluded-pnpm-lockfile"),
         pytest.param("test_public_config.py", "NEXT_PUBLIC_SERVICE_ROLE_KEY", id="existing-test-exclusion"),
     ],
 )

@@ -256,10 +256,11 @@ export function median(values: readonly number[]): number {
 
 /** The checked-out corpora, selected by a comma-separated list of names or name prefixes. */
 export async function selectCorpora(filter: string | undefined): Promise<readonly Corpus[]> {
-  const wanted = filter === undefined || filter === "" ? null : filter.split(",");
+  const wanted = filter === undefined || filter === "" ? null : filter.split(",").filter((name) => name !== "");
+  const matches = (corpus: Corpus, name: string): boolean =>
+    corpus.name === name || corpus.name.startsWith(`${name}/`);
   const selected = CORPORA.filter(
-    (corpus) =>
-      wanted?.some((name) => corpus.name === name || corpus.name.startsWith(`${name}/`)) ?? true,
+    (corpus) => wanted?.some((name) => matches(corpus, name)) ?? true,
   );
   const present: boolean[] = [];
   const batchSize = 16;
@@ -268,9 +269,10 @@ export async function selectCorpora(filter: string | undefined): Promise<readonl
     present.push(...(await Promise.all(batch.map(async (corpus) => exists(corpus.cwd)))));
   }
   const found = selected.filter((_, index) => present[index] === true);
-  if (found.length === 0)
+  const missing = wanted?.filter((name) => !found.some((corpus) => matches(corpus, name))) ?? [];
+  if (found.length === 0 || missing.length > 0)
     throw new Error(
-      `No checkout to lint in ${SARJ_REPOS}: set SARJ_REPOS to the folder that holds platform, banking and the others, and check --corpora`,
+      `No checkout to lint ${missing.length > 0 ? `for ${missing.join(", ")} ` : ""}in ${SARJ_REPOS}: set SARJ_REPOS to the folder that holds platform, banking and the others, and check --corpora`,
     );
   return found;
 }
