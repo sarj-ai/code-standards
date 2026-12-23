@@ -31,7 +31,7 @@ if TYPE_CHECKING:
 
 _MIN_SAME_TYPE = 2
 
-_PRIMITIVES = frozenset({"str", "int", "float"})
+_SWAP_PRONE_TYPES = frozenset({"str", "int", "float", "Path"})
 
 _EXEMPT_DECORATORS = frozenset({"override", "overload", "abstractmethod"})
 
@@ -115,7 +115,7 @@ class RequireKeywordOnlySwapProneParams(Rule):
     code: str = "SARJ034"
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Risky-name positional parameters sharing a primitive annotation may be confused.",
+        summary="Risky-name positional parameters sharing a primitive or `Path` annotation may be confused.",
         rationale="A caller can exchange semantically distinct positional values without a type-checking failure.",
         remediation=(
             "If API, callback, and protocol compatibility permit, make the risky parameters keyword-only and update "
@@ -128,7 +128,7 @@ class RequireKeywordOnlySwapProneParams(Rule):
             "Autofix only migrates private nested ordinary synchronous nongenerator helpers with no escapes, known frame or metadata capabilities, type parameters, defaults, positional-only parameters, variadics, or existing keyword-only parameters. All exact direct callers must be valid and comment-free; existing parameter names and argument evaluation order are preserved.",
             "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
             "Private module functions with closed, statically resolved direct callers block as errors; public and compatibility-sensitive signatures retain advisory findings. Use distinct nominal parameter types when positional ABI must remain unchanged.",
-            "Only high-risk groups of bare `str`, `int`, or `float` annotations are reported.",
+            "Only high-risk groups of bare `str`, `int`, `float`, or `Path` annotations are reported.",
             "Tests, generated code, migrations, conventional ordered groups, explicit inheritance, local structural protocols, and recognized routes, CLI handlers, callbacks, and runtime protocols are excluded.",
             "External and published calling contracts cannot be proven from one file, so public and module signatures remain advisory without autofix; only proven closed private owners block.",
         ),
@@ -323,7 +323,7 @@ def _swap_prone_annotation(args: ast.arguments) -> _SwapProneGroup | None:
     for p in params:
         if _is_dunder_prefixed(p.arg):
             continue
-        if isinstance(ann := p.annotation, ast.Name) and ann.id in _PRIMITIVES:
+        if isinstance(ann := p.annotation, ast.Name) and ann.id in _SWAP_PRONE_TYPES:
             groups[ann.id].append(p.arg)
     for name, arg_names in sorted(groups.items(), key=lambda kv: -len(kv[1])):
         if (

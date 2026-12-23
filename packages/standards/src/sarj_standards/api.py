@@ -707,7 +707,7 @@ def _init_changes(plan: InitPlan, *, install: bool) -> tuple[Change, ...]:
                 target.destination,
             )
             for target in (() if plan.sync is None else plan.sync.targets)
-            if _sync_target_changes(target.source, target.destination)
+            if _sync_target_changes(source=target.source, destination=target.destination)
         ),
         *(Change("run", command.label) for command in plan.install_commands if install),
     )
@@ -1622,7 +1622,7 @@ def _contained_paths(root: Path, paths: Sequence[str]) -> list[str]:
     return list(dict.fromkeys(selected))
 
 
-def _sync_target_changes(source: Path, destination: Path) -> bool:
+def _sync_target_changes(*, source: Path, destination: Path) -> bool:
     try:
         return not destination.is_file() or source.read_bytes() != destination.read_bytes()
     except OSError:

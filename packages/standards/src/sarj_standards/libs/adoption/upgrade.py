@@ -319,7 +319,9 @@ def _upgrade_config_writes(root: Path, adopted: manifest.Manifest, changes: list
             raise ValueError(msg) from exc
         target = destination / spec.destination_name
         source = CONFIGS_DIR / spec.source_name
-        _append_preset_writes(root, source, target, changes, config_writes, config_name=name)
+        _append_preset_writes(
+            root, source=source, target=target, changes=changes, config_writes=config_writes, config_name=name
+        )
         companions: Mapping[str, tuple[str, str]] = {}
         if name == "pyright":
             companions = PYTHON_COMPANION_CONFIGS
@@ -337,11 +339,11 @@ def _upgrade_config_writes(root: Path, adopted: manifest.Manifest, changes: list
 
 def _append_preset_writes(
     root: Path,
+    *,
     source: Path,
     target: Path,
     changes: list[Change],
     config_writes: list[tuple[Path, Path]],
-    *,
     config_name: str,
 ) -> None:
     if target.is_file() and target.read_bytes() == source.read_bytes():
