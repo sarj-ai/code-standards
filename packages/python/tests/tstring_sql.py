@@ -6,16 +6,24 @@ from typing import TYPE_CHECKING, override
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 
 _SQL = re.compile(
     r"\b(SELECT\s|INSERT\s+INTO\s|UPDATE\s+\S+\s+SET\s|DELETE\s+FROM\s|WITH\s+\w+\s+AS\s"
     r"|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|TRIGGER|FUNCTION)\s)",
 )
-_SPLICES = (
+_CLAUSE_END = r"(?=\s*(?:\b(?:GROUP|ORDER|LIMIT|RETURNING|FOR|ON|UNION)\b|[;)]|$))"
+_LEADING = (
     (re.compile(r"\bSELECT\s", re.IGNORECASE), "{spliced}, "),
     (re.compile(r"\bWHERE\s", re.IGNORECASE), "{spliced} AND "),
+)
+_TRAILING = (
+    (re.compile(rf"\bWHERE\s.+?{_CLAUSE_END}", re.IGNORECASE | re.DOTALL), " AND {spliced}"),
+    (
+        re.compile(r"\A\s*(?:INSERT|UPDATE|DELETE)\s(?!.*\bRETURNING\b).*\S", re.IGNORECASE | re.DOTALL),
+        " RETURNING {spliced}",
+    ),
 )
 _HOLE = re.compile(r"%s|%\((?P<named>\w+)\)s|(?<!\{)\{(?P<spliced>\w+)\}(?!\})")
 
@@ -27,16 +35,21 @@ def as_tstrings(source: str) -> str | None:
     return ast.unparse(ast.fix_missing_locations(tree)) if rewriter.changed else None
 
 
-def with_spliced_sql(source: str) -> str | None:
-    rewriter = _SplicedSql()
+def with_spliced_sql(source: str, *, trailing: bool = False) -> str | None:
+    rewriter = _SplicedSql(_TRAILING if trailing else _LEADING)
     tree = ast.parse(source)
     rewriter.visit(tree)
-    return ast.unparse(ast.fix_missing_locations(tree)) if rewriter.changed else None
+    if not rewriter.changed:
+        return None
+    start = sum(isinstance(node, ast.ImportFrom) and node.module == "__future__" for node in tree.body)
+    tree.body.insert(start, ast.ImportFrom("psycopg.sql", [ast.alias("SQL")], 0))
+    return ast.unparse(ast.fix_missing_locations(tree))
 
 
 class _SplicedSql(ast.NodeTransformer):
-    def __init__(self) -> None:
+    def __init__(self, splices: Sequence[tuple[re.Pattern[str], str]]) -> None:
         self.changed = False
+        self.splices = splices
 
     @override
     def visit_Call(self, node: ast.Call) -> ast.AST:
@@ -60,7 +73,7 @@ class _SplicedSql(ast.NodeTransformer):
 
     def _composed(self, text: str) -> ast.Call | None:
         spliced = text
-        for keyword, splice in _SPLICES:
+        for keyword, splice in self.splices:
             spliced = keyword.sub(lambda match, splice=splice: match[0] + splice, spliced, count=1)
         if spliced == text or "{" in text:
             return None

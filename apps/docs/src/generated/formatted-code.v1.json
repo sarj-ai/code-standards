@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "b28c891c94f3658a8eb167a8c72a50d39311f5e8136de4f4e3651eda0989e601",
+  "cliSha256": "e81c1b3a98738579b5e4f1511be6010787c41d27bd3dc3d60f5f8c5a6ffd9b99",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
