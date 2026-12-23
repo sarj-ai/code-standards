@@ -16,6 +16,7 @@ from sarj_iac_lint._hcl import (
 from sarj_iac_lint._literal_conditional_fix import literal_conditional_edits
 from sarj_iac_lint.rule_base import is_suppressed
 from sarj_iac_lint.rules import REGISTRY
+from sarj_iac_lint.rules.env_values_as_map import env_map_edits
 from sarj_iac_lint.rules.no_cloud_armor_capture_group import cloud_armor_capture_group_edits
 from sarj_iac_lint.rules.no_comment_cruft import is_comment_directive, is_decorative_banner
 from sarj_iac_lint.rules.no_restated_comment import comment_candidates, has_generated_header
@@ -50,6 +51,7 @@ _FIXABLE = frozenset(
         "conditional-resource-presence",
         "redundant-depends-on",
         "service-account-member",
+        "env-values-as-map",
         "no-cloud-armor-capture-group",
     }
 )
@@ -103,6 +105,8 @@ def _fix_once(path: Path, source: str, *, rule_ids: Sequence[str] | None = None)
                 edits.extend(depends_on_edits(source, diagnostics))
             case "service-account-member":
                 edits.extend(service_account_member_edits(source, diagnostics))
+            case "env-values-as-map":
+                edits.extend(env_map_edits(source, diagnostics))
             case "no-cloud-armor-capture-group":
                 edits.extend(cloud_armor_capture_group_edits(path, source, diagnostics))
             case _:

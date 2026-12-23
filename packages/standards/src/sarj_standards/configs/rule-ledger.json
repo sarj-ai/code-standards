@@ -473,6 +473,7 @@
     "iac": [
       "canonical-terraform-declarations",
       "conditional-resource-presence",
+      "env-values-as-map",
       "expression-complexity",
       "no-authoritative-iam",
       "no-boolean-enable-variable",
@@ -1379,7 +1380,8 @@
       "SARJ261",
       "SARJ262",
       "SARJ263",
-      "SARJ264"
+      "SARJ264",
+      "SARJ265"
     ],
     "text": [
       "SARJ300",

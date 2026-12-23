@@ -190,6 +190,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:env-values-as-map": {
+      "sourceSha256": "d2d134e11459cc95eb7e8971ee405e2cef6d8aec6d6ad816260be95642de55fb",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n      env {\n        name  = \"BUCKET\"\n        value = var.bucket\n      }\n      env {\n        name  = \"REGION\"\n        value = var.region\n      }\n      env {\n        name  = \"PROJECT\"\n        value = var.project\n      }\n      env {\n        name  = \"WORKERS\"\n        value = tostring(var.workers)\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      image = var.image\n\n      dynamic \"env\" {\n        for_each = {\n          LOG_LEVEL = \"info\"\n          BUCKET    = var.bucket\n          REGION    = var.region\n          PROJECT   = var.project\n          WORKERS   = tostring(var.workers)\n        }\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "five-env-blocks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Twenty lines for five settings"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "one-env-block",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A single setting needs no map"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:expression-complexity": {
       "sourceSha256": "66d8a25e6048377ff7f2ce3fea3ef3e21a762da7a2ba895794d301e8c7a57d56",
       "examples": [
