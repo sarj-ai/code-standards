@@ -33612,7 +33612,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-explicit-value-model-construction": {
-      "sourceSha256": "149497abd319ca453d81ecaf3555df489bcf3b24c78bd7b8d810d76e6afe12d1",
+      "sourceSha256": "55dc7ae5be284db9fd0b67d9e580e99f04d733e54e693501191d6e1413fef0a2",
       "examples": [
         {
           "expectedCount": 0,
