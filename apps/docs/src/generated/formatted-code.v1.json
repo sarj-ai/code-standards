@@ -13205,6 +13205,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-unguarded-async-transition": {
+      "sourceSha256": "75d8d385fe27c39c768b04e7c183890ac9546f0bd2db7a74c5be791cc8dbf00b",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "invite-button.tsx",
+              "source": "import { useState, useTransition } from \"react\";\n\nexport function InviteButton({ invite }: { invite: () => Promise<void> }) {\n  const [error, setError] = useState<string | null>(null);\n  const [isPending, startTransition] = useTransition();\n  const submit = () => {\n    startTransition(async () => {\n      try {\n        await invite();\n      } catch {\n        setError(\"Could not confirm that the invite was sent.\");\n      }\n    });\n  };\n  return (\n    <button disabled={isPending} onClick={submit}>\n      {error ?? \"Invite\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "invite-button.tsx",
+          "id": "accepts-failure-shown-in-place",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The failure is shown in place"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "invite-button.tsx",
+              "source": "import { useTransition } from \"react\";\n\nexport function InviteButton({ invite }: { invite: () => Promise<void> }) {\n  const [isPending, startTransition] = useTransition();\n  const submit = () => {\n    startTransition(async () => {\n      await invite();\n    });\n  };\n  return (\n    <button disabled={isPending} onClick={submit}>\n      Invite\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "invite-button.tsx",
+          "id": "rejects-lost-rejection",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A dropped connection replaces the page"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-unhandled-clipboard-write": {
       "sourceSha256": "d10dcbec1dcaca0a95a255b6eaaa311d7c035d3a13b0eab711619ad11ffdeb63",
       "examples": [

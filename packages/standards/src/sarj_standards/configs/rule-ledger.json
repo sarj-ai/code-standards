@@ -709,6 +709,7 @@
       "no-unbounded-promise-all-fanout",
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
+      "no-unguarded-async-transition",
       "no-unhandled-clipboard-write",
       "no-union-in-comment",
       "no-unlocalized-jsx-attributes",

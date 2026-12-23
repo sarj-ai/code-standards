@@ -129,6 +129,14 @@
       "outcome": "Promoted no-raw-sql-in-tests from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-unguarded-async-transition",
+      "family": "typescript",
+      "ruleId": "no-unguarded-async-transition",
+      "state": "pending",
+      "evidence": "React 19.3.1 source: a rejected useTransition() Action is rethrown while rendering and reaches the error boundary, and the standalone startTransition passes it to reportGlobalError. A first version found 66 sites in one consumer web app; all were read, and 10 were wrong: awaited error reporting inside a catch, and cache refreshes after a caught write. Trusting Actions that already handle a rejection removes those 10. The remaining 56 are true positives (53 replace the page, 3 fail silently). A second consumer dashboard has none. The rule misses an unguarded await beside a catch, and a returned promise that is not awaited.",
+      "outcome": "Introduce at WARNING without autofix, because the message shown to the user belongs to the feature. Promotion waits for the remaining sites to be fixed and a warning release."
+    },
+    {
       "task": "rule-audit/typescript/no-state-update-before-transition-await",
       "family": "typescript",
       "ruleId": "no-state-update-before-transition-await",
