@@ -9390,7 +9390,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-overlapping-state-reset-timer": {
-      "sourceSha256": "acdb658de0d640ac0f4957cadcf9a0c6af989bcdfbf9d0ae14bf30e7e7b270ad",
+      "sourceSha256": "a381e613ec305ecc8b76bb84eb38a1c8562c8935df520a988c6ef29f28b894e8",
       "examples": [
         {
           "expectedCount": 1,
