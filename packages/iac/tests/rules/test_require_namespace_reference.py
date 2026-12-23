@@ -122,3 +122,48 @@ def test_reports_objects_on_the_same_provider_alias(tmp_path: Path) -> None:
     release = 'resource "helm_release" "api" {\n  provider  = helm.data\n  namespace = local.app_namespace\n}\n'
 
     assert _findings(tmp_path, {"main.tf": namespace + release}) == [("main.tf", 9)]
+
+
+_RELEASE = (
+    'resource "helm_release" "operator" {\n  name             = "operator"\n  namespace        = "operators"\n'
+    "  create_namespace = true\n}\n"
+)
+_ISSUER = (
+    'resource "kubernetes_manifest" "issuer" {\n  manifest = {\n    metadata = { name = "ca", namespace = "operators" }\n'
+    "  }\n}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "lines"),
+    [
+        (_RELEASE + _ISSUER, [7]),
+        (_RELEASE + _RELEASE.replace("true", "false").replace('"operator" {', '"addon" {'), [8]),
+        (_RELEASE, []),
+        (_RELEASE.replace("true", "false") + _ISSUER, []),
+        (_RELEASE.replace("true", "var.create") + _ISSUER, []),
+        (_RELEASE.replace("{\n", "{\n  count = 1\n", 1) + _ISSUER, []),
+        (_RELEASE + _RELEASE.replace('"operator" {', '"copy" {') + _ISSUER, []),
+        (_RELEASE.replace("{\n", "{\n  provider = helm.data\n", 1) + _ISSUER, []),
+    ],
+    ids=[
+        "manifest",
+        "second-release",
+        "own-name",
+        "not-created",
+        "maybe-created",
+        "counted",
+        "ambiguous",
+        "other-cluster",
+    ],
+)
+def test_a_release_that_creates_the_namespace_declares_it(tmp_path: Path, source: str, lines: list[int]) -> None:
+    assert [line for _, line in _findings(tmp_path, {"main.tf": source})] == lines
+
+
+def test_a_namespace_resource_counts_before_a_release(tmp_path: Path) -> None:
+    namespace = 'resource "kubernetes_namespace_v1" "operators" {\n  metadata {\n    name = "operators"\n  }\n}\n'
+    copy = namespace.replace('"operators" {', '"copy" {')
+
+    assert _findings(tmp_path, {"main.tf": _RELEASE + namespace + _ISSUER}) == [("main.tf", 3), ("main.tf", 12)]
+    assert _findings(tmp_path, {"main.tf": _RELEASE + namespace + copy + _ISSUER}) == []
