@@ -10,7 +10,7 @@ export const NO_PASS_THROUGH_WRAPPER_COMPONENT_DOCUMENTATION = {
   category: "maintainability",
   limitations: [
     "Reports PascalCase function declarations and arrow/function expressions whose body returns a single JSX element with only a `{...props}` spread (and optional forwarded `{children}`).",
-    "Skips generic wrappers with explicit type parameters or JSX type arguments, async/generator functions, tests, stories, and generated files.",
+    "Skips generic wrappers with explicit type parameters or JSX type arguments, async/generator functions, native elements wrapped in a shared UI directory (`components/ui`, `design-system`), tests, stories, and generated files.",
   ],
   examples: [
     {

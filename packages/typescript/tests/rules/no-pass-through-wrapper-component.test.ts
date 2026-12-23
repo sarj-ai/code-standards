@@ -36,6 +36,14 @@ ruleTester().run("no-pass-through-wrapper-component", rule, {
       filename: "src/user-button.test.tsx",
       code: purePassThrough.files[0].source,
     },
+    {
+      filename: "src/components/ui/table.tsx",
+      code: 'export function Table(props: ComponentProps<"table">) { return <table {...props} />; }',
+    },
+    {
+      filename: "src/components/design-system/table.tsx",
+      code: "export const TableHeader = ({ children, ...rest }: Props) => <thead {...rest}>{children}</thead>;",
+    },
   ],
   invalid: [
     {
@@ -51,6 +59,21 @@ ruleTester().run("no-pass-through-wrapper-component", rule, {
     {
       filename: "src/user-card.tsx",
       code: "export const UserCard = ({ children, ...rest }: CardProps) => <Card {...rest}>{children}</Card>;",
+      errors: [{ messageId: "passThroughComponent" }],
+    },
+    {
+      filename: "src/components/ui/dialog.tsx",
+      code: "export function DialogRoot(props: DialogProps) { return <DialogPrimitive.Root {...props} />; }",
+      errors: [{ messageId: "passThroughComponent" }],
+    },
+    {
+      filename: "src/components/ui/user-button.tsx",
+      code: "export function UserButton(props: ButtonProps) { return <Button {...props} />; }",
+      errors: [{ messageId: "passThroughComponent" }],
+    },
+    {
+      filename: "src/reports/table.tsx",
+      code: 'export function ReportTable(props: ComponentProps<"table">) { return <table {...props} />; }',
       errors: [{ messageId: "passThroughComponent" }],
     },
     {
