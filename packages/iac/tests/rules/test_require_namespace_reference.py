@@ -115,3 +115,10 @@ def test_ignores_resources_outside_kubernetes(tmp_path: Path) -> None:
     alarm = 'resource "aws_cloudwatch_metric_alarm" "errors" {\n  namespace = local.app_namespace\n}\n'
 
     assert _findings(tmp_path, {"main.tf": _NAMESPACE + alarm}) == []
+
+
+def test_reports_objects_on_the_same_provider_alias(tmp_path: Path) -> None:
+    namespace = _NAMESPACE.replace("{\n  metadata", "{\n  provider = kubernetes.data\n  metadata", 1)
+    release = 'resource "helm_release" "api" {\n  provider  = helm.data\n  namespace = local.app_namespace\n}\n'
+
+    assert _findings(tmp_path, {"main.tf": namespace + release}) == [("main.tf", 9)]

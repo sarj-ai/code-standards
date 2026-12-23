@@ -76,6 +76,11 @@ class RequireNamespaceReference(Rule):
                 "are read; role-binding subject namespaces and other nested references do not need the namespace "
                 "to exist."
             ),
+            "Two namespace resources with the same name expression are both skipped, also on different provider aliases.",
+            (
+                "Dependency cycles are not detected: an object that its own namespace depends on is reported, but "
+                "must keep the repeated name."
+            ),
             "Data sources and module calls are not checked.",
         ),
         examples={
@@ -146,7 +151,7 @@ class RequireNamespaceReference(Rule):
                 attribute.col,
                 self.code,
                 f"namespace {attribute_value} repeats the name of a namespace resource; use {namespace.reference} "
-                "and drop the resource from depends_on",
+                "and drop any depends_on entry for that resource",
                 severity=DefaultLevel.WARNING,
             )
             for block in top
