@@ -59,6 +59,14 @@
       "outcome": "Introduce at WARNING without autofix: a file does not show the provider version, and with provider 5 the rewrite reorders env and starts a new revision. SARJ214 and SARJ228 already read such maps; SARJ228 skips a map entry whose value is null."
     },
     {
+      "task": "rule-audit/iac/require-kubernetes-object-reference",
+      "family": "iac",
+      "ruleId": "require-kubernetes-object-reference",
+      "state": "pending",
+      "evidence": "Seeded from modules in which ExternalSecrets write out the name of the secret store declared beside them and Deployments write out the name of the Secret an ExternalSecret creates. On three consumer heads SARJ267 reported 25 sites; each was read and all name an object of the same module. Most repeated the relation in depends_on. Skipped on purpose: other namespaces and provider aliases, for_each, optional owners, ExternalSecrets that merge into a foreign Secret, YAML text and Helm values.",
+      "outcome": "Introduce at WARNING without autofix: a reference can close a dependency cycle, and the fix also removes a depends_on entry."
+    },
+    {
       "task": "rule-audit/iac/shared-pod-labels",
       "family": "iac",
       "ruleId": "shared-pod-labels",

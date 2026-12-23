@@ -1,0 +1,196 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
+from sarj_iac_lint.terraform import TerraformSession
+
+
+_COUNT = "  count = var.on ? 1 : 0\n"
+
+
+def _typed(kind: str, name: str, *, extra: str = "", spec: str = "", namespace: str = '"voice"') -> str:
+    return (
+        f'resource "{kind}" "{name}" {{\n{extra}  metadata {{\n    name      = "{name}"\n    namespace = {namespace}\n  }}\n'
+        f"{spec}}}\n"
+    )
+
+
+def _manifest(kind: str, name: str, *, extra: str = "", spec: str = "", namespace: str = '"voice"') -> str:
+    return (
+        f'resource "kubernetes_manifest" "{name}" {{\n{extra}  manifest = {{\n    kind     = "{kind}"\n'
+        f'    metadata = {{ name = "{name}", namespace = {namespace} }}\n    spec     = {{ {spec} }}\n  }}\n}}\n'
+    )
+
+
+def _deployment(pod: str, *, extra: str = "") -> str:
+    return _typed(
+        "kubernetes_deployment_v1",
+        "api",
+        extra=extra,
+        spec=f"  spec {{\n    template {{\n      spec {{\n{pod}      }}\n    }}\n  }}\n",
+    )
+
+
+_KEY_REF = 'container {\n env {\n value_from {\n secret_key_ref {\n name = "keys"\n key = "a"\n }\n }\n }\n }\n'
+
+
+def _messages(source: str, *, session: TerraformSession | None = None) -> list[str]:
+    rule = RequireKubernetesObjectReference() if session is None else RequireKubernetesObjectReference(session=session)
+    return [diagnostic.message for diagnostic in rule.check(Path("main.tf"), source)]
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(RequireKubernetesObjectReference, analyze)
+
+
+def test_reports_a_name_that_the_module_declares(subtests: pytest.Subtests) -> None:
+    for owner, reader, reference in [
+        (_typed("kubernetes_secret_v1", "keys"), _deployment(_KEY_REF), "kubernetes_secret_v1.keys.metadata[0].name"),
+        (
+            _manifest("ExternalSecret", "sync", spec='target = { name = "keys" }'),
+            _deployment(_KEY_REF),
+            "kubernetes_manifest.sync.manifest.spec.target.name",
+        ),
+        (_manifest("ExternalSecret", "keys"), _deployment(_KEY_REF), "kubernetes_manifest.keys.manifest.metadata.name"),
+        (
+            _manifest("Certificate", "cert", spec='secretName = "tls"'),
+            _deployment('volume {\n name = "tls"\n secret {\n secret_name = "tls"\n }\n }\n'),
+            "kubernetes_manifest.cert.manifest.spec.secretName",
+        ),
+        (
+            _typed("kubernetes_secret_v1", "keys"),
+            _deployment('volume {\n projected {\n sources {\n secret {\n name = "keys"\n }\n }\n }\n }\n'),
+            "kubernetes_secret_v1.keys.metadata[0].name",
+        ),
+        (
+            _manifest("SecretStore", "store").replace("{  }", "merge(local.spec, {})"),
+            _manifest("ExternalSecret", "sync", spec='secretStoreRef = { kind = "SecretStore", name = "store" }'),
+            "kubernetes_manifest.store.manifest.metadata.name",
+        ),
+        (
+            _typed("kubernetes_secret_v1", "keys"),
+            _manifest("Gateway", "edge", spec='secretRef = { group = "", kind = "Secret", name = "keys" }'),
+            "kubernetes_secret_v1.keys.metadata[0].name",
+        ),
+        (
+            _typed("kubernetes_config_map_v1", "conf"),
+            _deployment('dynamic "volume" {\n for_each = [1]\n content {\n config_map {\n name = "conf"\n }\n }\n }\n'),
+            "kubernetes_config_map_v1.conf.metadata[0].name",
+        ),
+        (
+            _typed("kubernetes_service_account_v1", "runner"),
+            _deployment('service_account_name = "runner"\n'),
+            "kubernetes_service_account_v1.runner.metadata[0].name",
+        ),
+        (
+            _typed("kubernetes_persistent_volume_claim_v1", "disk"),
+            _manifest(
+                "StatefulSet",
+                "db",
+                spec='template = { spec = { volumes = concat([{ persistentVolumeClaim = { claimName = "disk" } }], []) } }',
+            ),
+            "kubernetes_persistent_volume_claim_v1.disk.metadata[0].name",
+        ),
+        (
+            _deployment(""),
+            _typed(
+                "kubernetes_horizontal_pod_autoscaler_v2",
+                "scale",
+                spec='  spec {\n    scale_target_ref {\n      kind = "Deployment"\n      name = "api"\n    }\n  }\n',
+            ),
+            "kubernetes_deployment_v1.api.metadata[0].name",
+        ),
+        (
+            _typed("kubernetes_secret_v1", "keys", extra=_COUNT),
+            _deployment(_KEY_REF, extra=_COUNT),
+            "kubernetes_secret_v1.keys[0].metadata[0].name",
+        ),
+    ]:
+        with subtests.test(owner=owner, reader=reader, reference=reference):
+            (message,) = _messages(owner + reader)
+            assert f"use {reference} and" in message
+
+
+def test_leaves_other_names_alone(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("declared elsewhere", _deployment(_KEY_REF)),
+        ("other kind", _typed("kubernetes_config_map_v1", "keys") + _deployment(_KEY_REF)),
+        ("other namespace", _typed("kubernetes_secret_v1", "keys", namespace='"other"') + _deployment(_KEY_REF)),
+        (
+            "other cluster",
+            _typed("kubernetes_secret_v1", "keys", extra="  provider = kubernetes.other\n") + _deployment(_KEY_REF),
+        ),
+        ("optional owner", _typed("kubernetes_secret_v1", "keys", extra=_COUNT) + _deployment(_KEY_REF)),
+        ("one per key", _typed("kubernetes_secret_v1", "keys", extra="  for_each = var.all\n") + _deployment(_KEY_REF)),
+        (
+            "two owners",
+            _typed("kubernetes_secret_v1", "keys") + _manifest("ExternalSecret", "keys") + _deployment(_KEY_REF),
+        ),
+        (
+            "merged into a foreign secret",
+            _manifest("ExternalSecret", "keys", spec='target = { creationPolicy = "Merge" }') + _deployment(_KEY_REF),
+        ),
+        (
+            "not a literal",
+            _typed("kubernetes_secret_v1", "keys") + _deployment(_KEY_REF.replace('"keys"', "local.keys")),
+        ),
+        (
+            "other kind of store",
+            _manifest("SecretStore", "store")
+            + _manifest(
+                "ExternalSecret", "keys", spec='secretStoreRef = { kind = "ClusterSecretStore", name = "store" }'
+            ),
+        ),
+        ("own secret", _manifest("Certificate", "tls", spec='secretName = "tls"')),
+        (
+            "reference with its own namespace",
+            _typed("kubernetes_secret_v1", "keys")
+            + _manifest("Backend", "api", spec='secretRef = { name = "keys", namespace = "other" }'),
+        ),
+        (
+            "unreadable metadata",
+            _typed("kubernetes_secret_v1", "keys").replace('    namespace = "voice"\n', "")
+            + 'resource "kubernetes_manifest" "api" {\n manifest = {\n kind = "Backend"\n metadata = local.meta\n'
+            ' spec = { secretRef = { name = "keys" } }\n }\n}\n',
+        ),
+        (
+            "unreadable target",
+            _manifest("ExternalSecret", "keys", spec="target = merge(local.target, { name = local.real })")
+            + _deployment(_KEY_REF),
+        ),
+        (
+            "namespace per instance",
+            _typed("kubernetes_secret_v1", "keys", extra="  count = 2\n", namespace="var.all[count.index]")
+            + _typed(
+                "kubernetes_pod_v1",
+                "api",
+                extra="  count = 2\n",
+                namespace="var.all[count.index]",
+                spec=f"spec {{\n{_KEY_REF}}}\n",
+            ),
+        ),
+        (
+            "compared literal",
+            _typed("kubernetes_service_account_v1", "runner")
+            + _manifest("Job", "api", spec='serviceAccountName = "runner" == var.name ? "a" : "b"'),
+        ),
+        (
+            "issuer of another group",
+            _manifest("Issuer", "ca")
+            + _manifest(
+                "Certificate", "tls", spec='issuerRef = { kind = "Issuer", name = "ca", group = "example.com" }'
+            ),
+        ),
+    ]:
+        with subtests.test(case):
+            assert _messages(source) == []
+
+
+def test_finds_an_owner_in_another_file_and_skips_overrides() -> None:
+    reader, owner = _deployment(_KEY_REF), _typed("kubernetes_secret_v1", "keys")
+    files = {Path("main.tf"): reader, Path("secrets.tf"): owner}
+    assert len(_messages(reader, session=TerraformSession(files))) == 1
+    assert _messages(reader, session=TerraformSession(files | {Path("x_override.tf"): ""})) == []

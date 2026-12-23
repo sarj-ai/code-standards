@@ -525,6 +525,7 @@
       "require-helm-chart-version",
       "require-https-proxy-tls-policy",
       "require-kubernetes-image-digest",
+      "require-kubernetes-object-reference",
       "require-load-balancing-scheme",
       "require-namespace-reference",
       "require-precise-variable-type",
@@ -1384,7 +1385,8 @@
       "SARJ263",
       "SARJ264",
       "SARJ265",
-      "SARJ266"
+      "SARJ266",
+      "SARJ267"
     ],
     "text": [
       "SARJ300",
