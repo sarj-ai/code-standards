@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "1408896164c8aab51d2f7e7a67e60938e77414a16e842f351264dda335fac6c8",
+  "cliSha256": "577c4ce515dd058b668ac71909dc3b1ac044d83fd1e1fa95b0e3871d0e36c340",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -186,6 +186,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A migration switch retains two provisioning paths"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:env-values-as-map": {
+      "sourceSha256": "2e0331d6337e645143cc59c7f7b82af95608a11a36eeecfa954a7479a1a751c9",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n      env {\n        name  = \"BUCKET\"\n        value = var.bucket\n      }\n      env {\n        name  = \"REGION\"\n        value = var.region\n      }\n      env {\n        name  = \"PROJECT\"\n        value = var.project\n      }\n      env {\n        name  = \"WORKERS\"\n        value = tostring(var.workers)\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "five-env-blocks",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Twenty lines for five settings"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "one-env-block",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A single setting needs no map"
         }
       ],
       "optionsSchemaSource": null
@@ -13206,7 +13242,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-unguarded-async-transition": {
-      "sourceSha256": "75d8d385fe27c39c768b04e7c183890ac9546f0bd2db7a74c5be791cc8dbf00b",
+      "sourceSha256": "1c57db57ccc58905bc9b962872189321ca4dfddcb700cc26d16da1dbcf313426",
       "examples": [
         {
           "expectedCount": 0,
@@ -14248,7 +14284,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-coded-error-result": {
-      "sourceSha256": "74e38e1f8bbb294c9726d6b2a407aca08230e2c12df56e7d53870a98a981cc7b",
+      "sourceSha256": "8ec19e55fd1b72ece59e687fbcee8201b464265b70cc22581dec4dbe207e3554",
       "examples": [
         {
           "expectedCount": 0,
@@ -14611,7 +14647,7 @@
           "title": "Preserve the existing field name with the required context"
         }
       ],
-      "optionsSchemaSource": null
+      "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"presentationContracts\": {\n      \"description\": \"Exact type alias names whose failure text is already formatted for display.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-collection-projection": {
       "sourceSha256": "c49f7383d33640d7f9a14a899b80d74ae6496b6f9b37867232c19422ffa85120",
@@ -15658,7 +15694,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"checkRegex\": {\n      \"description\": \"Include reusable regular expression literals in hoisting checks.\",\n      \"type\": \"boolean\"\n    },\n    \"ignoreTestFiles\": {\n      \"description\": \"Skip test files when recommending module-level constants.\",\n      \"type\": \"boolean\"\n    },\n    \"minElements\": {\n      \"description\": \"Minimum collection size before recommending a module-level constant.\",\n      \"minimum\": 1,\n      \"type\": \"number\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-module-level-refined-schema": {
-      "sourceSha256": "969076ca194d12f7cc745920dbbbe7aeb9cfe36699c6abbebbcd0a945345521a",
+      "sourceSha256": "e61f96172574c332da8a3696265b4905564f926dc870a138d0dbcc3856285f6f",
       "examples": [
         {
           "expectedCount": 1,
@@ -35570,7 +35606,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nominal-id-types": {
-      "sourceSha256": "48deec3729759b7e6c6705a0016b41cd09e1dd47d93c9d2dda99ca7f4d11c35b",
+      "sourceSha256": "1aa7281ef72c8fe7b9477abbe9461298e279a981cd292b97bcc035bfa9709588",
       "examples": [
         {
           "expectedCount": 1,

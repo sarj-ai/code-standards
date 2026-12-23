@@ -5,7 +5,7 @@ import type { RuleDocumentation } from "../documentation.js";
 export const PREFER_MODULE_LEVEL_REFINED_SCHEMA_DOCUMENTATION = {
   defaultLevel: "error",
   summary:
-    "Declare closed Zod scalar, format, and wrapper schemas at module scope.",
+    "Declare closed Zod scalar, format, wrapper, and derived schemas at module scope.",
   rationale:
     "A closed validation pipeline created inside a function is rebuilt on every invocation and obscures a reusable constraint.",
   remediation:
@@ -13,6 +13,7 @@ export const PREFER_MODULE_LEVEL_REFINED_SCHEMA_DOCUMENTATION = {
   category: "performance",
   limitations: [
     "Composite object/record/tuple/union schemas are owned by prefer-module-level-schema.",
+    "A derived schema such as `UserSchema.optional()` is recognized by its PascalCase `Schema` name and an imported or const binding; one built from a member such as `UserSchema.shape.id` is not reported.",
     "Schemas that depend on function-local or mutable state, localized text, receiver state, lazy construction, or recognized memoization are excluded.",
     "Literal string z.enum domains are owned by prefer-shared-zod-enum.",
     "Eager calls outside recognized Zod construction chains and new expressions are excluded. This is manual guidance, not a purity proof: review getters, callback effects, error customization, schema identity, and module initialization order before moving construction.",
