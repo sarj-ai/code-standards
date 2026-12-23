@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import cProfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -321,3 +322,17 @@ def test_io_collaborator_constructed_per_call(source: str, expected: list[str]) 
     findings = _check(source, "app/webhooks.py")
     assert [finding.message.split()[1] for finding in findings] == expected
     assert all(finding.severity is Severity.ERROR for finding in findings)
+
+
+def test_the_work_grows_with_the_size_of_a_class_and_not_with_its_square() -> None:
+    def work(methods: int) -> int:
+        body = "".join(
+            f"    def step_{index}(self):\n        return httpx(self.store.get())\n" for index in range(methods)
+        )
+        source = f"import httpx\nclass Agent:\n    def __init__(self, store):\n        self.store = store\n{body}"
+        profile = cProfile.Profile()
+        assert profile.runcall(_check, source) == []
+        return sum(entry.callcount for entry in profile.getstats())
+
+    work(1)
+    assert work(80) < 3 * work(40)

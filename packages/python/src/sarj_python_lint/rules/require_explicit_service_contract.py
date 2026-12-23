@@ -726,10 +726,10 @@ def _http_boundary_call(node: ast.Call, context: PythonFileContext | None) -> bo
         return True
     if (
         context is None
-        or "httpx" not in context.source
         or not isinstance(node.func, ast.Attribute)
         or node.func.attr not in _HTTP_OPERATIONS
         or not isinstance(node.func.value, ast.Name)
+        or "httpx" not in context.source
     ):
         return False
     receiver = node.func.value
