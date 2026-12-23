@@ -23,7 +23,7 @@ def test_reports_nested_selection(expression: str) -> None:
 
     assert len(findings) == 1
     assert (findings[0].line, findings[0].col) == (2, 3)
-    assert findings[0].severity is DefaultLevel.WARNING
+    assert findings[0].severity is DefaultLevel.ERROR
 
 
 @pytest.mark.parametrize(
@@ -100,7 +100,7 @@ def test_ignores_heredoc_data_and_malformed_structure() -> None:
     assert NoNestedConditional().check(Path("main.tf"), "locals { value = a ? b : c ? d : e\n") == []
 
 
-def test_warning_is_suppressible_at_attribute(tmp_path: Path) -> None:
+def test_finding_is_suppressible_at_attribute(tmp_path: Path) -> None:
     path = tmp_path / "main.tf"
     path.write_text(
         "locals {\n"

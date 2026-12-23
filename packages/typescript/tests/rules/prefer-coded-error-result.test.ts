@@ -34,11 +34,16 @@ ruleTester({ lang: "js" }).run(
   },
 );
 
+const SHARED_CONTRACT =
+  "export type ActionResponse<T> = ActionError | { data: T }; interface ActionError { error: string }";
+const PRESENTATION = [{ presentationContracts: ["ActionResponse"] }];
+
 TESTER.run("prefer-coded-error-result", rule, {
   valid: [
     "type Reason = 'denied' | 'expired'; export type R = { ok: true; v: number } | { ok: false; reason: Reason; message: string };",
     "export type R = { ok: true; v: number } | { ok: false; errorCode: 'denied'; message: string };",
     "'use server'; export type SaveResult = { ok: true } | { ok: false; error: string }; export async function save(n: string) { return { ok: false, error: `Denied ${n}` }; }",
+    { code: SHARED_CONTRACT, options: PRESENTATION },
     "export type Props = { update: (id: string) => Promise<{ ok: true } | { ok: false; error: string }> };",
     "export function format(name: string): string { return `Denied ${name}`; }",
     "export type Lookup<T> = T | null;",
@@ -157,6 +162,19 @@ TESTER.run("prefer-coded-error-result", rule, {
     `import { err } from 'neverthrow'; export const reject = (name: string) => err(${"'x' + (".repeat(18)}name${")".repeat(18)});`,
   ],
   invalid: [
+    invalid(SHARED_CONTRACT),
+    {
+      ...invalid(
+        `${SHARED_CONTRACT} export type OtherResponse<T> = { data: T } | { error: string };`,
+      ),
+      options: PRESENTATION,
+    },
+    {
+      ...invalid(
+        `${SHARED_CONTRACT} export function save(): ActionResponse<number> { return { error: 'denied' }; }`,
+      ),
+      options: PRESENTATION,
+    },
     invalid(
       "export type R = { ok: true; v: number } | { ok: false; reason: string; message: string };",
     ),

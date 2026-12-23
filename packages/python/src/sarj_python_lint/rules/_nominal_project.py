@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from functools import cached_property
 from http import HTTPMethod
+from importlib.util import resolve_name
 from keyword import iskeyword
 import os
 from pathlib import Path
@@ -29,7 +30,7 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from sarj_python_lint.rules._first_party import FirstPartyFacts
     from sarj_python_lint.rules._literal_domains import DomainDeclaration
@@ -469,6 +470,7 @@ class _Distribution:
     dependencies: frozenset[str]
     workspace: _Workspace | None
     unconditional_dependencies: frozenset[str] = frozenset()
+    declared_dependencies: frozenset[str] | None = None
 
 
 @final
@@ -484,6 +486,9 @@ class NominalProjectFacts:
         self._runtime_edges: dict[Path, dict[Path, tuple[Path, ...]]] = {}
         self._reachable: dict[tuple[Path, Path], frozenset[Path]] = {}
         self._literal_dependency_domains: dict[Path, LiteralDomainIndex | None] = {}
+        self._closures: dict[Path, frozenset[str] | None] = {}
+        self._complete_manifests: dict[Path, bool] = {}
+        self._unrelated: dict[Path, dict[Path, bool]] = {}
 
     def literal_domains(self, owner: Path, *, project: ProjectIndexSet | None = None) -> LiteralDomainIndex:
         return self._distribution_sources(owner, project, include_generated=False).literal_domains
@@ -626,7 +631,7 @@ class NominalProjectFacts:
             self._reachable[key] = frozenset(visited - {owner})
         return self._reachable[key]
 
-    def _runtime_graph(self, root: Path) -> dict[Path, tuple[Path, ...]]:
+    def _runtime_graph(self, root: Path) -> Mapping[Path, tuple[Path, ...]]:
         if root not in self._runtime_edges:
             distributions = self._repository_distributions(root)
             self._runtime_edges[root] = {
@@ -699,6 +704,71 @@ class NominalProjectFacts:
             return False
         return any(distribution.root == target for distribution in self._accessible_distributions(owner, root))
 
+    def proves_unrelated(
+        self, path: Path, source: Path, first_party: FirstPartyFacts, project: ProjectIndexSet
+    ) -> bool:
+        if (root := first_party.project_root(path)) is None:
+            return False
+        owner = self._package_root(path, root, first_party)
+        target = self._package_root(source, root, first_party)
+        if owner is None or target is None or owner == target:
+            return False
+        judged = self._unrelated.setdefault(owner, {})
+        if target not in judged:
+            owned = self._first_party_closure(owner, root)
+            targeted = self._first_party_closure(target, root)
+            judged[target] = (
+                owned is not None
+                and targeted is not None
+                and owned.isdisjoint(targeted)
+                and self._has_complete_manifests(root)
+                and not self._imports_package(owner, target, root, project=project, first_party=first_party)
+            )
+        return judged[target]
+
+    def _package_root(self, path: Path, root: Path, first_party: FirstPartyFacts) -> Path | None:
+        found = distribution_root(path, facts=first_party)
+        while found is not None and found != root and _is_unnamed(self._manifest(found)):
+            found = distribution_root(found, facts=first_party)
+        return found
+
+    def _has_complete_manifests(self, root: Path) -> bool:
+        if root not in self._complete_manifests:
+            self._complete_manifests[root] = all(
+                (distribution := self._manifest(manifest.parent)) is not None
+                and (distribution.name is not None or distribution.declared_dependencies is not None)
+                for manifest in _files(root, "pyproject.toml")
+            ) and not any(
+                _is_setuptools_manifest(manifest)
+                for name in ("setup.py", "setup.cfg")
+                for manifest in _files(root, name)
+                if _is_unnamed(self._manifest(manifest.parent))
+            )
+        return self._complete_manifests[root]
+
+    def _imports_package(
+        self, owner: Path, target: Path, root: Path, *, project: ProjectIndexSet, first_party: FirstPartyFacts
+    ) -> bool:
+        packages: dict[Path, Path | None] = {}
+        modules: dict[Path, set[str]] = {owner: set(), target: set()}
+        owned: list[SourceUnit] = []
+        for unit in project.source_units:
+            directory = unit.path.parent
+            if directory not in packages:
+                packages[directory] = self._package_root(unit.path, root, first_party)
+            package = packages[directory]
+            if package == owner:
+                owned.append(unit)
+            if package in modules and unit.module is not None:
+                modules[package].update(_module_ancestry(unit.module))
+        exposed = modules[target] - modules[owner]
+        return any(unit.tree is None or not exposed.isdisjoint(_imported_modules(unit, unit.tree)) for unit in owned)
+
+    def _first_party_closure(self, owner: Path, root: Path) -> frozenset[str] | None:
+        if owner not in self._closures:
+            self._closures[owner] = _declared_closure(self._manifest(owner), self._repository_distributions(root))
+        return self._closures[owner]
+
     def _repository_distributions(self, root: Path) -> tuple[_Distribution, ...]:
         if root not in self._distributions:
             self._distributions[root] = tuple(
@@ -743,6 +813,61 @@ class NominalProjectFacts:
                 self._entries[root], self._generated_paths, include_generated=include_generated
             )
         return self._sources[key]
+
+
+def _is_unnamed(distribution: _Distribution | None) -> bool:
+    return distribution is None or distribution.name is None
+
+
+def _is_setuptools_manifest(manifest: Path) -> bool:
+    try:
+        text = manifest.read_text(encoding="utf-8")
+    except OSError, ValueError:
+        return True
+    return any(marker in text for marker in ("setuptools", "distutils", "[metadata]"))
+
+
+def _imported_modules(unit: SourceUnit, tree: ast.Module) -> Iterator[str]:
+    module = unit.module or ""
+    package = module if unit.path.name == "__init__.py" else module.rpartition(".")[0]
+    for statement in import_statements(tree):
+        match statement:
+            case ast.Import(names=names):
+                for alias in names:
+                    yield from _module_ancestry(alias.name)
+            case ast.ImportFrom(module=imported, names=names, level=level):
+                with suppress(ImportError):
+                    source = resolve_name("." * level + (imported or ""), package)
+                    yield from _module_ancestry(source)
+                    yield from (f"{source}.{alias.name}" for alias in names)
+
+
+def _module_ancestry(module: str) -> Iterator[str]:
+    parts = module.split(".")
+    return (".".join(parts[:end]) for end in range(1, len(parts) + 1))
+
+
+def _declared_closure(owner: _Distribution | None, distributions: Iterable[_Distribution]) -> frozenset[str] | None:
+    if owner is None or owner.name is None:
+        return None
+    declared: defaultdict[str, list[_Distribution]] = defaultdict(list)
+    for distribution in distributions:
+        if distribution.name is not None:
+            declared[distribution.name].append(distribution)
+    if owner not in declared[owner.name]:
+        return None
+    visited: set[str] = set()
+    pending = [owner.name]
+    while pending:
+        name = pending.pop()
+        if name in visited or name not in declared:
+            continue
+        visited.add(name)
+        for distribution in declared[name]:
+            if distribution.declared_dependencies is None:
+                return None
+            pending.extend(distribution.declared_dependencies)
+    return frozenset(visited)
 
 
 def _summed_counts(counts: Iterable[Mapping[frozenset[str], int]]) -> dict[frozenset[str], int]:
@@ -812,7 +937,17 @@ def _distribution(manifest: Path) -> _Distribution | None:
     workspace = _workspace(manifest.parent, document)
     project = document.get("project")
     if not _is_mapping(project):
-        return _Distribution(manifest.parent, None, frozenset(), workspace) if workspace is not None else None
+        return (
+            _Distribution(
+                manifest.parent,
+                None,
+                frozenset(),
+                workspace,
+                declared_dependencies=_declared_dependencies(document, {}),
+            )
+            if workspace is not None
+            else None
+        )
     name = project.get("name")
     dependencies = project.get("dependencies", [])
     if not isinstance(name, str) or not _is_list(dependencies):
@@ -831,8 +966,54 @@ def _distribution(manifest: Path) -> _Distribution | None:
         if requirement.marker is None and requirement.url is None:
             unconditional.add(normalized)
     return _Distribution(
-        manifest.parent, canonicalize_name(name), frozenset(names), workspace, frozenset(unconditional)
+        manifest.parent,
+        canonicalize_name(name),
+        frozenset(names),
+        workspace,
+        frozenset(unconditional),
+        _declared_dependencies(document, project),
     )
+
+
+def _declared_dependencies(
+    document: Mapping[object, object], project: Mapping[object, object]
+) -> frozenset[str] | None:
+    dynamic = project.get("dynamic", [])
+    tool = document.get("tool", {})
+    if (
+        not _is_list(dynamic)
+        or not {"dependencies", "optional-dependencies"}.isdisjoint(map(str, dynamic))
+        or not _is_mapping(tool)
+        or "poetry" in tool
+        or any(_is_mapping(table := tool.get(name)) and "dev-dependencies" in table for name in ("uv", "pdm"))
+    ):
+        return None
+    names: set[str] = set()
+    for groups in (
+        {"runtime": project.get("dependencies", [])},
+        project.get("optional-dependencies", {}),
+        document.get("dependency-groups", {}),
+    ):
+        if (declared := _requirement_names(groups)) is None:
+            return None
+        names.update(declared)
+    return frozenset(names)
+
+
+def _requirement_names(groups: object) -> frozenset[str] | None:
+    if not _is_mapping(groups):
+        return None
+    requirements: list[object] = []
+    for group in groups.values():
+        if not _is_list(group):
+            return None
+        requirements.extend(entry for entry in group if not (_is_mapping(entry) and set(entry) == {"include-group"}))
+    readable = [requirement for requirement in requirements if isinstance(requirement, str)]
+    if len(readable) != len(requirements):
+        return None
+    with suppress(InvalidRequirement):
+        return frozenset(canonicalize_name(Requirement(requirement).name) for requirement in readable)
+    return None
 
 
 def _workspace(

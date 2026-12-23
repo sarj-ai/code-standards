@@ -473,6 +473,7 @@
     "iac": [
       "canonical-terraform-declarations",
       "conditional-resource-presence",
+      "env-values-as-map",
       "expression-complexity",
       "no-authoritative-iam",
       "no-boolean-enable-variable",
@@ -529,6 +530,7 @@
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
       "service-account-member",
+      "shared-pod-labels",
       "single-promql-condition",
       "unstable-sorted-instance-identity",
       "workload-identity-display-name-length"
@@ -709,6 +711,7 @@
       "no-unbounded-promise-all-fanout",
       "no-unchecked-numeric-parse",
       "no-unchecked-user-media-ref",
+      "no-unguarded-async-transition",
       "no-unhandled-clipboard-write",
       "no-union-in-comment",
       "no-unlocalized-jsx-attributes",
@@ -1379,7 +1382,9 @@
       "SARJ261",
       "SARJ262",
       "SARJ263",
-      "SARJ264"
+      "SARJ264",
+      "SARJ265",
+      "SARJ266"
     ],
     "text": [
       "SARJ300",

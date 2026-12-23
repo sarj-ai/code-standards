@@ -89,7 +89,7 @@ def test_flags_start_time_written_after_lock(source: str) -> None:
 
     assert findings
     assert {finding.code for finding in findings} == {"SARJ140"}
-    assert all(finding.severity is DefaultLevel.WARNING for finding in findings)
+    assert all(finding.severity is DefaultLevel.ERROR for finding in findings)
 
 
 def test_migration_lock_covers_later_statements() -> None:
@@ -107,65 +107,45 @@ def test_reports_each_clock_once_at_its_own_line() -> None:
     assert [finding.line for finding in findings] == [4, 5]
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
+def test_accepts_safe_forms(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        (
+            "clock-timestamp",
             "UPDATE job SET claimed_at = clock_timestamp() WHERE id = (SELECT id FROM job FOR UPDATE SKIP LOCKED);",
-            id="clock-timestamp",
         ),
-        pytest.param("UPDATE job SET claimed_at = NOW() WHERE id = 1;", id="no-lock"),
-        pytest.param(
-            "SELECT id FROM job WHERE expires_at < NOW() FOR UPDATE SKIP LOCKED;", id="comparison-not-a-write"
+        ("no-lock", "UPDATE job SET claimed_at = NOW() WHERE id = 1;"),
+        ("comparison-not-a-write", "SELECT id FROM job WHERE expires_at < NOW() FOR UPDATE SKIP LOCKED;"),
+        ("clock-before-lock-other-statement", "UPDATE job SET claimed_at = NOW();\nSELECT id FROM job FOR UPDATE;"),
+        ("separate-statements-outside-migration", "SELECT id FROM job FOR UPDATE;\nUPDATE job SET claimed_at = NOW();"),
+        (
+            "lock-in-another-function",
+            (
+                "CREATE FUNCTION a() RETURNS void AS $$ BEGIN PERFORM 1 FROM t FOR UPDATE; END; $$ LANGUAGE plpgsql;\n"
+                "CREATE FUNCTION b() RETURNS void AS $$ BEGIN UPDATE t SET a = NOW(); END; $$ LANGUAGE plpgsql;"
+            ),
         ),
-        pytest.param(
-            "UPDATE job SET claimed_at = NOW();\nSELECT id FROM job FOR UPDATE;", id="clock-before-lock-other-statement"
+        ("share-lock-not-covered", "SELECT id FROM job FOR SHARE;\nUPDATE job SET a = NOW();"),
+        ("default-clause", "ALTER TABLE job ALTER COLUMN claimed_at SET DEFAULT NOW();"),
+        ("skip-locked", "UPDATE job SET claimed_at = NOW() WHERE id = (SELECT id FROM job FOR UPDATE SKIP LOCKED);"),
+        ("nowait", "UPDATE job SET a = NOW() WHERE id = (SELECT id FROM job FOR UPDATE NOWAIT);"),
+        ("skip-locked-of", "UPDATE job SET a = NOW() WHERE id = (SELECT id FROM job FOR UPDATE OF job SKIP LOCKED);"),
+        (
+            "lock-nowait",
+            (
+                "CREATE FUNCTION f() RETURNS void AS $$\nBEGIN\n  LOCK TABLE job IN EXCLUSIVE MODE NOWAIT;\n"
+                "  UPDATE job SET at = NOW();\nEND;\n$$ LANGUAGE plpgsql;"
+            ),
         ),
-        pytest.param(
-            "SELECT id FROM job FOR UPDATE;\nUPDATE job SET claimed_at = NOW();",
-            id="separate-statements-outside-migration",
-        ),
-        pytest.param(
-            "CREATE FUNCTION a() RETURNS void AS $$ BEGIN PERFORM 1 FROM t FOR UPDATE; END; $$ LANGUAGE plpgsql;\n"
-            "CREATE FUNCTION b() RETURNS void AS $$ BEGIN UPDATE t SET a = NOW(); END; $$ LANGUAGE plpgsql;",
-            id="lock-in-another-function",
-        ),
-        pytest.param("SELECT id FROM job FOR SHARE;\nUPDATE job SET a = NOW();", id="share-lock-not-covered"),
-        pytest.param(
-            "ALTER TABLE job ALTER COLUMN claimed_at SET DEFAULT NOW();",
-            id="default-clause",
-        ),
-        pytest.param(
-            "UPDATE job SET claimed_at = NOW() WHERE id = (SELECT id FROM job FOR UPDATE SKIP LOCKED);",
-            id="skip-locked",
-        ),
-        pytest.param("UPDATE job SET a = NOW() WHERE id = (SELECT id FROM job FOR UPDATE NOWAIT);", id="nowait"),
-        pytest.param(
-            "UPDATE job SET a = NOW() WHERE id = (SELECT id FROM job FOR UPDATE OF job SKIP LOCKED);",
-            id="skip-locked-of",
-        ),
-        pytest.param(
-            "CREATE FUNCTION f() RETURNS void AS $$\nBEGIN\n  LOCK TABLE job IN EXCLUSIVE MODE NOWAIT;\n"
-            "  UPDATE job SET at = NOW();\nEND;\n$$ LANGUAGE plpgsql;",
-            id="lock-nowait",
-        ),
-        pytest.param(
-            "UPDATE job SET a = NOW() WHERE pg_try_advisory_xact_lock(2);",
-            id="try-advisory",
-        ),
-        pytest.param(
+        ("try-advisory", "UPDATE job SET a = NOW() WHERE pg_try_advisory_xact_lock(2);"),
+        (
+            "upsert-where-comparison-no-lock",
             "INSERT INTO t (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET n = 1 WHERE t.at < NOW();\n",
-            id="upsert-where-comparison-no-lock",
         ),
-        pytest.param(
-            "INSERT INTO t (id) SELECT 1 FROM x WHERE x.at < NOW() FOR UPDATE;",
-            id="insert-select-where-comparison",
-        ),
-        pytest.param("SET LOCAL lock_timeout = '5s';\nUPDATE job SET a = 1;", id="set-local-not-a-lock"),
-    ],
-)
-def test_accepts_safe_forms(source: str) -> None:
-    assert _check(source) == []
+        ("insert-select-where-comparison", "INSERT INTO t (id) SELECT 1 FROM x WHERE x.at < NOW() FOR UPDATE;"),
+        ("set-local-not-a-lock", "SET LOCAL lock_timeout = '5s';\nUPDATE job SET a = 1;"),
+    ]:
+        with subtests.test(case):
+            assert _check(source) == []
 
 
 def test_migration_default_after_lock_is_not_a_write() -> None:
@@ -267,3 +247,56 @@ def test_migration_policy_and_default_clock_are_not_writes(body: str) -> None:
 
 def test_default_does_not_hide_a_later_write() -> None:
     assert len(_migration("LOCK TABLE job IN EXCLUSIVE MODE;\nUPDATE job SET a = DEFAULT, b = NOW();")) == 1
+
+
+def test_accepts_correct_forms_after_a_lock_word(subtests: pytest.Subtests) -> None:
+    for case, body in [
+        ("policy", "DO $$ BEGIN\nCREATE POLICY p ON job FOR UPDATE USING (true);\nUPDATE job SET at = NOW();\nEND $$;"),
+        (
+            "policy-in-branch",
+            (
+                "DO $$ BEGIN\nIF true THEN CREATE POLICY p ON job FOR UPDATE USING (true); END IF;\n"
+                "UPDATE job SET at = NOW();\nEND $$;"
+            ),
+        ),
+        ("column-named-lock", "ALTER TABLE job ADD COLUMN lock TEXT;\nUPDATE job SET at = NOW();"),
+        (
+            "compared-in-subquery",
+            (
+                "LOCK TABLE org IN ACCESS EXCLUSIVE MODE;\nUPDATE org SET recent = "
+                "(SELECT count(*) FROM call WHERE call.created_at > NOW() - interval '30 days');"
+            ),
+        ),
+        (
+            "compared-in-case",
+            "LOCK TABLE job;\nUPDATE job SET status = CASE WHEN expires_at < NOW() THEN 'old' ELSE 'new' END;",
+        ),
+        ("compared-on-the-left", "LOCK TABLE job;\nUPDATE job SET old = NOW() - interval '1 day' >= created_at;"),
+        (
+            "foreign-key-set-null",
+            "LOCK TABLE job;\nALTER TABLE job ADD FOREIGN KEY (a) REFERENCES b ON DELETE SET NULL, ADD CHECK (at <= NOW());",
+        ),
+        ("commit", "BEGIN;\nLOCK TABLE job;\nCOMMIT;\nBEGIN;\nUPDATE job SET at = NOW();\nCOMMIT;"),
+    ]:
+        with subtests.test(case):
+            assert _migration(f"{body}\n") == []
+
+
+def test_reports_a_written_clock_beside_correct_forms(subtests: pytest.Subtests) -> None:
+    for case, body in [
+        ("arithmetic", "LOCK TABLE job;\nUPDATE job SET at = NOW() - interval '1 day';"),
+        ("returning-compares", "LOCK TABLE job;\nUPDATE job SET at = NOW() + interval '1 h' RETURNING id > 5;"),
+        ("json-arrow", "LOCK TABLE job;\nUPDATE job SET at = NOW() + interval '1 s' * data->'x';"),
+        ("next-column-compares", "LOCK TABLE job;\nUPDATE job SET at = NOW(), old = created_at < updated_at;"),
+        ("written-by-case", "LOCK TABLE job;\nUPDATE job SET at = CASE WHEN a < b THEN NOW() ELSE NULL END;"),
+        ("named-argument", "LOCK TABLE job;\nUPDATE job SET at = make_at(value => NOW());"),
+        ("lock-after-commit", "BEGIN;\nCOMMIT;\nBEGIN;\nLOCK TABLE job;\nUPDATE job SET at = NOW();"),
+        ("on-commit-drop", "LOCK TABLE job;\nCREATE TEMP TABLE t (id int) ON COMMIT DROP;\nUPDATE job SET at = NOW();"),
+        ("branch", "DO $$ BEGIN\nIF true THEN LOCK TABLE job; END IF;\nUPDATE job SET at = NOW();\nEND $$;"),
+        (
+            "sql-function",
+            "CREATE FUNCTION f() RETURNS void LANGUAGE sql AS $$ LOCK TABLE job; UPDATE job SET at = NOW(); $$;",
+        ),
+    ]:
+        with subtests.test(case):
+            assert len(_migration(f"{body}\n")) == 1
