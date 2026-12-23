@@ -49,7 +49,7 @@ class RedundantDependsOn(Rule):
     id = "redundant-depends-on"
     code = "SARJ243"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Remove depends_on entries that a reference in the same resource already implies.",
         rationale=(
             "Terraform orders a resource after every resource or data source its arguments reference. Listing the "
@@ -124,7 +124,6 @@ class RedundantDependsOn(Rule):
                     f"depends_on entry {entry} is already implied by a reference to it in this resource; "
                     "delete the entry"
                 ),
-                severity=DefaultLevel.WARNING,
             )
             for found in redundant_entries(source)
             for entry, position in found.redundant.items()
