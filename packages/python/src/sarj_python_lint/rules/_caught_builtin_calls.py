@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 BUILTIN_ERRORS = frozenset({"PermissionError", "RuntimeError", "TypeError", "ValueError"})
-_COMMAND_EXITS = frozenset({"click.exceptions.Exit", "sys.exit", "typer.Exit"})
+_EXIT_ERRORS = frozenset({"click.exceptions.Exit", "typer.Exit"})
 _VALIDATORS = frozenset(
     {
         "pydantic.AfterValidator",
@@ -335,23 +335,28 @@ def _caught_classes(statement: ast.Try, facts: AnnotationOrigins) -> set[str]:
             continue
         choices = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
         names = {builtin_error_name(choice, facts) for choice in choices}
-        if None in names and handler.name is None and _exits_command(handler.body[-1], facts):
+        if None in names and handler.name is None and _exits_command(handler, facts):
             continue
         caught.update(name for name in names if name is not None)
     return caught
 
 
-def _exits_command(statement: ast.stmt, facts: AnnotationOrigins) -> bool:
-    match statement:
+def _exits_command(handler: ast.ExceptHandler, facts: AnnotationOrigins) -> bool:
+    last = handler.body[-1]
+    if any(
+        isinstance(node, ast.Return | ast.Continue | ast.Break | ast.Raise) and node is not last
+        for node in own_nodes(handler)
+    ):
+        return False
+    match last:
         case ast.Raise(exc=ast.Call(func=target) | (ast.Name() | ast.Attribute() as target)):
-            pass
+            return (
+                isinstance(target, ast.Name) and target.id == "SystemExit" and facts.builtin(target, target.id, target)
+            ) or facts.qualified(target, target) in _EXIT_ERRORS
         case ast.Expr(value=ast.Call(func=target)):
-            pass
+            return facts.qualified(target, target) == "sys.exit"
         case _:
             return False
-    if isinstance(target, ast.Name) and target.id == "SystemExit":
-        return facts.builtin(target, target.id, target)
-    return facts.qualified(target, target) in _COMMAND_EXITS
 
 
 def _unconditional_handler(exception: ast.expr, facts: AnnotationOrigins) -> bool:

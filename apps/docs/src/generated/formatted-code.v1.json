@@ -37173,7 +37173,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-result-over-caught-builtin-error": {
-      "sourceSha256": "fd462f17ae2cfe0d2a7146c42d59dff90ef4669b2c58b5fb6093904bcb4abaf6",
+      "sourceSha256": "1a4f9b925ff1c7aeaec5aad92a83ded75e1cdbc2fff9df6296dddf1e423b6751",
       "examples": [
         {
           "expectedCount": 1,

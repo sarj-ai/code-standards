@@ -148,10 +148,17 @@ def render(mode: str, ready: bool) -> str:
 
 @pytest.mark.parametrize(
     "exit_statement",
-    ["raise typer.Exit(1) from None", "raise SystemExit(1)", "raise SystemExit", "sys.exit(1)"],
+    [
+        "raise typer.Exit(1) from None",
+        "raise click.exceptions.Exit(1)",
+        "raise SystemExit(1)",
+        "raise SystemExit",
+        "sys.exit(1)",
+    ],
 )
-def test_mixed_command_boundary_cannot_use_a_typed_reason(exit_statement: str) -> None:
+def test_mixed_command_boundary_treats_every_failure_alike(exit_statement: str) -> None:
     consumer = f"""import sys
+import click
 import typer
 
 def main(path: str) -> None:
@@ -171,8 +178,21 @@ def main(path: str) -> None:
         "except ValueError:\n        raise SystemExit(1)",
         "except (ValueError, OSError):\n        print('rejected')",
         "except (ValueError, OSError):\n        raise LookupError('rejected')",
+        "except (ValueError, OSError):\n        if not value:\n            return\n        raise SystemExit(1)",
+        "except (ValueError, OSError):\n        if not value:\n            raise LookupError\n        raise SystemExit(1)",
+        "except (ValueError, OSError):\n        SystemExit(1)",
+        "except (ValueError, RuntimeError):\n        raise SystemExit(1)",
     ],
-    ids=["reads-error", "only-builtin", "recovers", "translates"],
+    ids=[
+        "reads-error",
+        "only-builtin",
+        "recovers",
+        "translates",
+        "recovers-on-one-branch",
+        "translates-on-one-branch",
+        "unraised-exit",
+        "only-listed-builtins",
+    ],
 )
 def test_other_mixed_handlers_still_report(handler: str) -> None:
     consumer = f"""def main(value: str) -> None:
