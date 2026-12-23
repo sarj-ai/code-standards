@@ -5351,9 +5351,9 @@
       "task": "rule-audit/sql/require-check-on-defaulted-status-text",
       "family": "sql",
       "ruleId": "require-check-on-defaulted-status-text",
-      "state": "pending",
-      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 7 live hits, 0 false positives; 21 already-constrained status/state columns cleanly accepted (inline, table-level, and same-migration ALTER TABLE CHECK).",
-      "outcome": "Stage SARJ144 at WARNING without autofix."
+      "state": "complete",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 7 live hits, 0 false positives; 21 already-constrained status/state columns cleanly accepted (inline, table-level, and same-migration ALTER TABLE CHECK). Rescanned three repositories, 679 SQL files, after the rule learned to read later migrations: 4 live hits, 0 false positives; three platform columns cleared once a later migration added their CHECKs.",
+      "outcome": "Promoted SARJ144 to ERROR without autofix: the allowed values are not in the SQL."
     },
     {
       "task": "rule-audit/sql/require-explicit-nulls-in-unique",

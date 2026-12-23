@@ -82,7 +82,7 @@ def is_checked_or_dropped_later(path: Path, source: str, declaration: TableDef |
     return history.dropped or bool(history.checks)
 
 
-@lru_cache(maxsize=1_024)
+@lru_cache(maxsize=_MAX_LATER_FILES)
 def _table_statements(source: str) -> tuple[_TableStatement, ...]:
     statements = [
         _TableStatement(start, tokens if table_actions(tokens) is not None else embedded_alter_tokens(tokens))

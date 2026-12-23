@@ -44,7 +44,7 @@ class RequireCheckOnDefaultedStatusText(Rule):
     id = "require-check-on-defaulted-status-text"
     code = "SARJ144"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Require a CHECK constraint on status/state text columns with literal defaults.",
         rationale=(
             "Using TEXT instead of PostgreSQL ENUM avoids rigid type migrations, but a status or state text column "
@@ -142,7 +142,7 @@ class RequireCheckOnDefaultedStatusText(Rule):
                 f"Status column `{column_name}` declares literal DEFAULT '{default_val}' without a CHECK constraint. "
                 f"Add CHECK ({column_name} IN (...)) to constrain the closed domain."
             ),
-            severity=DefaultLevel.WARNING,
+            severity=DefaultLevel.ERROR,
         )
 
 

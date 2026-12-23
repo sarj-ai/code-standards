@@ -37,7 +37,7 @@ def test_flags_defaulted_status_text_without_check(ddl: str, expected_col: str) 
     findings = RequireCheckOnDefaultedStatusText().check(_PATH, ddl)
     assert len(findings) == 1
     assert findings[0].code == "SARJ144"
-    assert findings[0].severity is DefaultLevel.WARNING
+    assert findings[0].severity is DefaultLevel.ERROR
     assert f"`{expected_col}`" in findings[0].message
 
 
