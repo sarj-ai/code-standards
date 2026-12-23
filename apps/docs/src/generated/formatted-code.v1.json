@@ -35301,7 +35301,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-named-sql-parameters": {
-      "sourceSha256": "02509ca75922500317ac86bbd132f941ebdf2a28aeb15f9b10c6a1db880579a3",
+      "sourceSha256": "93e7b18a535c9a5d0abd151117e0b3298928c821614f9797e1988ad59cb2b25d",
       "examples": [
         {
           "expectedCount": 0,
