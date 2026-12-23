@@ -120,16 +120,18 @@ class NoUninspectedSpeechHandleAwait(Rule):
             ),
             (
                 "Reports only when a statement that can run after the wait, before the function returns, raises, "
-                "breaks or continues, either stores a newly built object in an attribute or item, such as "
-                "self.quote = Quote(...).model_dump(), or is a call whose result is discarded and whose name starts "
-                "with commit, "
-                "delete, disconnect, end, hangup, insert, mark, persist, remove, save, shutdown, store, terminate, "
-                "transfer, transition or upsert. Speech that ends the turn, or is followed only by other "
-                "assignments, logging or more speech, is not reported. An async function in the same file whose speech is "
-                "unreported stands in for that speech where it is awaited as a statement by name or through self "
-                "or cls, so a farewell helper followed by its caller's hang-up is reported at the speech."
+                "breaks or continues, either assigns an object built from arguments to one attribute or item, such as "
+                "self.quote = Quote(fee=fee).model_dump() or Quote.model_validate(data), or is a call whose result is "
+                "discarded and whose name starts with commit, delete, disconnect, end, hangup, insert, mark, persist, "
+                "remove, save, shutdown, store, terminate, transfer, transition or upsert. Speech that ends the turn, "
+                "or is followed only by other assignments, logging or more speech, is not reported. An async function "
+                "in the same file whose speech is unreported stands in for that speech where it is awaited as a "
+                "statement by name or through self or cls, so a farewell helper followed by its caller's hang-up is "
+                "reported at the speech."
             ),
             (
+                "Objects are recognized by a capitalized class name that is not all capitals. Empty constructors, "
+                "objects held in a local name first and objects inside a condition or collection are not reported. "
                 "Handles stored on self, passed to callbacks or returned are not followed, nor are actions inside "
                 "called helpers, callers in other files or calls named by other verbs. Tests and generated files "
                 "are excluded."
@@ -396,10 +398,20 @@ def _builds_record(call: ast.Call) -> bool:
     match call.func:
         case ast.Attribute(value=ast.Call() as inner):
             return _builds_record(inner)
+        case ast.Attribute(value=ast.Name(id=owner), attr=name):
+            return _has_arguments(call) and (_is_class_name(name) or _is_class_name(owner))
         case ast.Name(id=name) | ast.Attribute(attr=name):
-            return name.lstrip("_")[:1].isupper() and not name.isupper()
+            return _has_arguments(call) and _is_class_name(name)
         case _:
             return False
+
+
+def _has_arguments(call: ast.Call) -> bool:
+    return bool(call.args or call.keywords)
+
+
+def _is_class_name(name: str) -> bool:
+    return name.lstrip("_")[:1].isupper() and not name.isupper()
 
 
 def _discarded_call_name(value: ast.expr) -> str | None:

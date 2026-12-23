@@ -181,6 +181,13 @@ CASES = (
     EvaluationCase("hint-assigned", Language.PYTHON, _BAD.replace("mark_confirmed()", "self.asked = 'amount'")),
     EvaluationCase("hint-built", Language.PYTHON, _BAD.replace("mark_confirmed()", "self.asked = amount_note(name)")),
     EvaluationCase("local-record", Language.PYTHON, _BAD.replace("mark_confirmed()", "quote = Quote(fee=1)")),
+    EvaluationCase("record-reset", Language.PYTHON, _BAD.replace("mark_confirmed()", "self.quote = Quote()")),
+    EvaluationCase(
+        "record-validated",
+        Language.PYTHON,
+        _BAD.replace("mark_confirmed()", "self.quote = Quote.model_validate(data)"),
+        ExpectedOutcome.MATCH,
+    ),
     EvaluationCase(
         "record-stored",
         Language.PYTHON,
