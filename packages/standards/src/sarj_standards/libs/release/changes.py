@@ -68,6 +68,20 @@ def pending_release_targets(
     sleeper: Callable[[float], None] = time.sleep,
 ) -> Mapping[str, bool]:
     missing_tags = set(tag_verifier(root, commit=after, runner=runner))
+    published_tags = _published_tags(root, checker=checker)
+    for _ in range(_TAG_CHECKS_AFTER_PUBLICATION):
+        if missing_tags.isdisjoint(published_tags):
+            break
+        sleeper(_TAG_CHECK_DELAY.total_seconds())
+        missing_tags = set(tag_verifier(root, commit=after, runner=runner))
+        published_tags |= _published_tags(root, checker=checker)
+    return {
+        name: (tag := current_release_tag(ReleaseTargetId(name), root)) in missing_tags or tag not in published_tags
+        for name in RELEASE_TARGETS
+    }
+
+
+def _published_tags(root: Path, *, checker: PublicationChecker) -> set[str]:
     requirements = {name: target_requirements(root, name) for name in RELEASE_TARGETS}
     publications = publication_results(
         tuple(item for values in requirements.values() for item in values), checker=checker
@@ -75,17 +89,8 @@ def pending_release_targets(
     for result in publications.values():
         if isinstance(result, OSError):
             raise result
-    published_tags = {
+    return {
         current_release_tag(ReleaseTargetId(name), root)
         for name in RELEASE_TARGETS
         if all(publications[item] for item in requirements[name])
-    }
-    for _ in range(_TAG_CHECKS_AFTER_PUBLICATION):
-        if missing_tags.isdisjoint(published_tags):
-            break
-        sleeper(_TAG_CHECK_DELAY.total_seconds())
-        missing_tags = set(tag_verifier(root, commit=after, runner=runner))
-    return {
-        name: (tag := current_release_tag(ReleaseTargetId(name), root)) in missing_tags or tag not in published_tags
-        for name in RELEASE_TARGETS
     }
