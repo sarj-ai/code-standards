@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-npm install --ignore-scripts --no-audit --no-fund --save-dev typescript@7.0.2
+npm install --ignore-scripts --no-audit --no-fund --save-dev typescript@7.1.2
 mkdir -p smoke/src
 cat >smoke/tsconfig.json <<'EOF'
 {
