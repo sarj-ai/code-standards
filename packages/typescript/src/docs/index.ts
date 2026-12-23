@@ -98,7 +98,6 @@ import { NO_MAP_HAS_THEN_GET_DOCUMENTATION } from "./no-map-has-then-get.js";
 import { NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION } from "./no-message-origin-string-matching.js";
 import { NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION } from "./no-mirroring-query-data-in-state.js";
 import { NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION } from "./no-missing-money-as-zero.js";
-import { NO_MOTION_REDUCED_MOTION_ONLY_DOCUMENTATION } from "./no-motion-reduced-motion-only.js";
 import { NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION } from "./no-mutating-container-transform.js";
 import { NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION } from "./no-mutating-input-with-result.js";
 import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negative-only-http-status-assertion.js";
@@ -407,7 +406,6 @@ export const RULE_DOCUMENTATION = {
   "no-message-origin-string-matching": NO_MESSAGE_ORIGIN_STRING_MATCHING_DOCUMENTATION,
   "no-mirroring-query-data-in-state": NO_MIRRORING_QUERY_DATA_IN_STATE_DOCUMENTATION,
   "no-missing-money-as-zero": NO_MISSING_MONEY_AS_ZERO_DOCUMENTATION,
-  "no-motion-reduced-motion-only": NO_MOTION_REDUCED_MOTION_ONLY_DOCUMENTATION,
   "no-mutating-container-transform": NO_MUTATING_CONTAINER_TRANSFORM_DOCUMENTATION,
   "no-mutating-input-with-result": NO_MUTATING_INPUT_WITH_RESULT_DOCUMENTATION,
   "no-negative-only-http-status-assertion": NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION,

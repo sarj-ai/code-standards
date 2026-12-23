@@ -628,7 +628,6 @@
       "no-message-origin-string-matching",
       "no-mirroring-query-data-in-state",
       "no-missing-money-as-zero",
-      "no-motion-reduced-motion-only",
       "no-mutating-container-transform",
       "no-mutating-input-with-result",
       "no-negative-only-http-status-assertion",
@@ -1481,6 +1480,13 @@
       "status": "removed",
       "replacement": null,
       "note": "Delete the config entry and suppressions; there is no replacement."
+    },
+    {
+      "id": "@sarj/no-motion-reduced-motion-only",
+      "kind": "oxlint",
+      "status": "removed",
+      "replacement": null,
+      "note": "Delete the config entry and suppressions; bundlers tree-shake a lone `useReducedMotion` import, so it does not pull in the animation runtime."
     },
     {
       "id": "@sarj/no-sequential-await",
