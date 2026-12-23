@@ -26,6 +26,7 @@ def test_documented_examples() -> None:
         ("CREATE TABLE job (id UUID PRIMARY KEY, review_state TEXT NOT NULL DEFAULT 'open');", "review_state"),
         ("CREATE TABLE job (id UUID PRIMARY KEY, status TEXT NOT NULL DEFAULT 'pending'::TEXT);", "status"),
         ("ALTER TABLE job ADD COLUMN status TEXT NOT NULL DEFAULT 'open';", "status"),
+        ("ALTER TABLE job DROP COLUMN status, ADD COLUMN status TEXT NOT NULL DEFAULT 'open';", "status"),
         (
             "ALTER TABLE job ADD COLUMN IF NOT EXISTS delivery_status VARCHAR(50) NOT NULL DEFAULT 'queued';",
             "delivery_status",
@@ -102,6 +103,9 @@ _ADD_CHECK = "ALTER TABLE job ADD CONSTRAINT job_status_check CHECK (status IN (
         ((_ADD_CHECK.replace("TABLE job", "TABLE other"),), 1),
         ((_ADD_CHECK.replace("(status", "(sync_status"),), 1),
         (("ALTER TABLE job ADD CHECK (status NOT IN ('gone'));",), 1),
+        (("ALTER TABLE job ADD CHECK (NOT status IN ('gone'));",), 1),
+        (("ALTER TABLE job ADD CHECK (NOT (status IN ('gone')));",), 1),
+        (("ALTER TABLE job ADD CHECK (status IS NOT NULL AND status IN ('open'));",), 0),
         (("ALTER TABLE job ADD CHECK (LENGTH(status) < 50);",), 1),
         (("ALTER TABLE job DROP COLUMN sync_status;",), 1),
     ],

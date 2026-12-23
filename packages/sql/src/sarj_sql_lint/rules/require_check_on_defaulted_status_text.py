@@ -16,7 +16,6 @@ from sarj_sql_lint.rule_base import (
     source_location,
 )
 from sarj_sql_lint.rules._later_checks import is_checked_or_dropped_later
-from sarj_sql_lint.rules._org_schema import relation_key
 from sarj_sql_lint.rules._schema_invariants import (
     check_references_column,
     clean_column_key,
@@ -65,8 +64,8 @@ class RequireCheckOnDefaultedStatusText(Rule):
             "Any column-level, table-level, or same-migration ALTER TABLE ADD CONSTRAINT CHECK referencing the column satisfies this rule.",
             (
                 "Later migrations under the same migrations directory satisfy it when they leave a CHECK that tests the "
-                "column with IN or = ANY, or drop the column or table. Table renames are followed; column renames, type "
-                "changes, SET SCHEMA and files over 1 MB are not."
+                "column with IN or = ANY, or drop the column or table. Table renames are followed; column and "
+                "constraint renames, type changes, SET SCHEMA, dynamic SQL and files over 1 MB are not."
             ),
         ),
         examples={
@@ -115,7 +114,7 @@ class RequireCheckOnDefaultedStatusText(Rule):
                 if (
                     default_val is None
                     or _has_check_for_column(checks, col_name)
-                    or is_checked_or_dropped_later(path, source, table.offset, relation_key(table.table_key), col_name)
+                    or is_checked_or_dropped_later(path, source, table, col_name)
                 ):
                     continue
                 location = source_location(source, column_source_offset(table.offset, column))
@@ -126,7 +125,7 @@ class RequireCheckOnDefaultedStatusText(Rule):
             if (
                 default_val is None
                 or _has_check_for_column(schema.all_checks(added.table_key), col_name)
-                or is_checked_or_dropped_later(path, source, added.offset, relation_key(added.table_key), col_name)
+                or is_checked_or_dropped_later(path, source, added, col_name)
             ):
                 continue
             location = source_location(source, column_source_offset(added.offset, added.column))

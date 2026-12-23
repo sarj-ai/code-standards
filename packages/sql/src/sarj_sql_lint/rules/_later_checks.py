@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from functools import lru_cache
 from itertools import starmap
 from operator import attrgetter
 import re
@@ -15,6 +16,7 @@ from sarj_sql_lint.rules._constraint_analysis import (
     table_actions,
 )
 from sarj_sql_lint.rules._org_schema import migration_root, natural_order, relation_key
+from sarj_sql_lint.rules._schema_invariants import AddedColumn
 from sarj_sql_lint.rules.require_fk_index import up_statements
 
 
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_sql_lint.rules._constraint_analysis import Token
+    from sarj_sql_lint.rules._schema_invariants import TableDef
 
 
 _ALTER = re.compile(r"\bALTER\s+TABLE\b", re.IGNORECASE)
@@ -63,11 +66,14 @@ class _ColumnHistory:
             self.dropped = True
 
 
-def is_checked_or_dropped_later(path: Path, source: str, offset: int, table: str, column: str) -> bool:
-    history = _ColumnHistory(table, column)
-    for statement in _table_statements(source):
-        if statement.start >= offset:
-            history.apply(statement.tokens)
+def is_checked_or_dropped_later(path: Path, source: str, declaration: TableDef | AddedColumn, column: str) -> bool:
+    history = _ColumnHistory(relation_key(declaration.table_key), column)
+    following = [statement for statement in _table_statements(source) if statement.start >= declaration.offset]
+    if isinstance(declaration, AddedColumn) and following:
+        history.apply(following.pop(0).tokens)
+        history.dropped = False
+    for statement in following:
+        history.apply(statement.tokens)
     for text in _later_sources(path):
         if history.dropped:
             break
@@ -76,13 +82,14 @@ def is_checked_or_dropped_later(path: Path, source: str, offset: int, table: str
     return history.dropped or bool(history.checks)
 
 
-def _table_statements(source: str) -> list[_TableStatement]:
+@lru_cache(maxsize=1_024)
+def _table_statements(source: str) -> tuple[_TableStatement, ...]:
     statements = [
         _TableStatement(start, tokens if table_actions(tokens) is not None else embedded_alter_tokens(tokens))
         for start, tokens in up_statements(source, _ALTER, mask_dollar_literals=False)
     ]
     statements.extend(starmap(_TableStatement, up_statements(source, _DROP, mask_dollar_literals=True)))
-    return sorted(statements, key=attrgetter("start"))
+    return tuple(sorted(statements, key=attrgetter("start")))
 
 
 def _later_sources(path: Path) -> Iterator[str]:
@@ -125,7 +132,14 @@ def _added_value_check(action: Sequence[Token], column: str) -> str | None:
         if (parsed := identifier(action, 2)) is None:
             return None
         name, cursor = parsed[0][0], parsed[1]
-    if not consume(action, cursor, "CHECK") or (closing := matching_paren(action, cursor + 1)) is None:
+    if (
+        not consume(action, cursor, "CHECK")
+        or (closing := matching_paren(action, cursor + 1)) is None
+        or any(
+            consume(action, index, "NOT") and (action[index + 1].text == "(" or _names(action, index + 1, column))
+            for index in range(cursor + 2, closing)
+        )
+    ):
         return None
     lists_values = any(
         _names(action, index, column)

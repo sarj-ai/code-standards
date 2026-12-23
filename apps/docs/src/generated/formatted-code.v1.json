@@ -44347,7 +44347,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-check-on-defaulted-status-text": {
-      "sourceSha256": "de3df2e5bb139b3f8b4b21a8154bf27e15890f6a91091c36ff4848b1382fa44a",
+      "sourceSha256": "91f268a0321cfdb1f671dc31d470d42b2647b5203431fa018f5c6871975b54f5",
       "examples": [
         {
           "expectedCount": 0,
