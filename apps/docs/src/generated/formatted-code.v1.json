@@ -35833,7 +35833,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-optional-slot-composite": {
-      "sourceSha256": "dab5a24e274e6ef6afdefc8ebe22f83e8fb258f5e9a8ccc8f92febd57b60e561",
+      "sourceSha256": "8f35f7a9878418d2bb48e34906f183927929dbcb328f09610a0c9adaedf55818",
       "examples": [
         {
           "expectedCount": 1,
