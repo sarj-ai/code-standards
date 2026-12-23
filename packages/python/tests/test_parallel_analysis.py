@@ -28,13 +28,11 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, S
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
-    from multiprocessing.context import BaseContext
+    from collections.abc import Sequence
 
     from sarj_python_lint._analysis_session import AnalysisSession
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint._prepared_sources import PreparedSourceInputs, PreparedSourceSnapshot
-    from sarj_python_lint.rules._project_index import ProjectSourceSnapshot
+    from sarj_python_lint._prepared_sources import PreparedSourceInputs
 
 
 @final
@@ -363,7 +361,7 @@ def test_complete_project_snapshot_preserves_unselected_sources_and_module_ident
 
 @pytest.mark.parametrize("count", [512, 513])
 @pytest.mark.parametrize("captured", [False, True])
-def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors_without_workers(
+def test_large_analysis_keeps_serial_findings_source_order_and_late_errors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, captured: bool
 ) -> None:
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise the public registry lifecycle with native quota and failure rules.
@@ -386,21 +384,6 @@ def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors_wit
     expected = analyze([_RequestFacts.id], paths, sources=sources)
     assert [diagnostic.path for diagnostic in expected] == paths
 
-    def unexpected_pool(
-        *,
-        max_workers: int,
-        mp_context: BaseContext,
-        initializer: Callable[[list[type[Rule]], ProjectSourceSnapshot | None, PreparedSourceSnapshot | None], None],
-        initargs: tuple[list[type[Rule]], ProjectSourceSnapshot | None, PreparedSourceSnapshot | None],
-    ) -> None:
-        pytest.fail(
-            f"large analysis attempted {max_workers} {mp_context.get_start_method()} workers "
-            f"with initializer {initializer!r} for {len(initargs[0])} rules before serial selection"
-        )
-
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe only the resource boundary; public analysis and real rules still execute unchanged.
-        parallel_engine, "ProcessPoolExecutor", unexpected_pool
-    )
     before = {child.pid for child in multiprocessing.active_children()}
     assert analyze([_RequestFacts.id], paths, jobs=2, sources=sources) == expected
     for jobs in (1, 2):
@@ -409,11 +392,14 @@ def test_large_analysis_preserves_serial_quotas_source_order_and_late_errors_wit
     assert {child.pid for child in multiprocessing.active_children()} == before
 
 
+_FULL_RESOLUTION_CACHE = "# resolutions\n" + "".join(f"# missing_{index}.py\n" for index in range(512))
+
+
 def _write_saturating_analysis(tmp_path: Path, later: list[str]) -> list[Path]:
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "frozen-cache"\nversion = "0.1.0"\n')
     (tmp_path / "provider.py").write_text("value = 1\n")
     first = tmp_path / "first.py"
-    first.write_text("# resolutions\n" + "".join(f"# missing_{index}.py\n" for index in range(512)))
+    first.write_text(_FULL_RESOLUTION_CACHE)
     rest = [tmp_path / f"file_{index:03}.py" for index in range(len(later))]
     for path, source in zip(rest, later, strict=True):
         path.write_text(source)
@@ -481,29 +467,40 @@ def test_small_batch_keeps_reading_modules_past_the_cache_size(tmp_path: Path, m
     assert handoffs == []
 
 
-@pytest.mark.parametrize("later", ["# modules\n# first.py\n", "# fresh\n# provider.py\n"])
-def test_frozen_handoff_uses_captured_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, later: str) -> None:
+@pytest.mark.parametrize(
+    ("first", "later"),
+    [
+        pytest.param(_FULL_RESOLUTION_CACHE, "# modules\n# first.py\n", id="full-resolution-cache"),
+        pytest.param("# resolutions\n", "# fresh\n# provider.py\n", id="empty-resolution-cache"),
+    ],
+)
+def test_frozen_handoff_uses_captured_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, first: str, later: str
+) -> None:
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the registry lookup is under test; injecting rules would bypass it.
         engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts}
     )
-    paths = _write_saturating_analysis(tmp_path, [later] * engine.FROZEN_HANDOFF_MIN_FILES)
+    count = engine.FROZEN_HANDOFF_PREFIX_FILES + engine.FROZEN_HANDOFF_MIN_FILES - 1
+    paths = _write_saturating_analysis(tmp_path, [later] * count)
+    paths[0].write_text(first)
     sources = SourceCatalog()
     for path in paths:
         sources.capture(path)
     for path in paths:
         path.write_text("if broken ==\n")  # captured bytes must win over changed files
     expected = analyze([_RequestFacts.id], paths, sources=sources)
-    assert len(expected) == engine.FROZEN_HANDOFF_MIN_FILES
+    assert len(expected) == count
     handoffs = _observe_frozen_handoffs(monkeypatch)
     assert analyze([_RequestFacts.id], paths, jobs=2, sources=sources) == expected
     assert handoffs == [True]
 
 
-def test_small_remainder_after_saturation_stays_serial(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_small_remainder_after_the_prefix_stays_serial(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the registry lookup is under test; injecting rules would bypass it.
         engine, "REGISTRY", {**REGISTRY, _RequestFacts.id: _RequestFacts}
     )
-    paths = _write_saturating_analysis(tmp_path, ["# modules\n# provider.py\n"] * (engine.FROZEN_HANDOFF_MIN_FILES - 1))
+    count = engine.FROZEN_HANDOFF_PREFIX_FILES + engine.FROZEN_HANDOFF_MIN_FILES - 2
+    paths = _write_saturating_analysis(tmp_path, ["# fresh\n# provider.py\n"] * count)
     handoffs = _observe_frozen_handoffs(monkeypatch)
     assert analyze([_RequestFacts.id], paths, jobs=2) == analyze([_RequestFacts.id], paths)
     assert handoffs == []
