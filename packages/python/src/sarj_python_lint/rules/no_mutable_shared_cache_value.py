@@ -325,15 +325,16 @@ def _instance_cache_store(function: _Function) -> ast.Assign | None:
                 pass
             case _:
                 continue
-        if not returned.isdisjoint(ast.unparse(held) for held in (*targets, value)):
+        held = (item for item in (*targets, value) if isinstance(item, ast.Name | ast.Subscript))
+        if not returned.isdisjoint(map(ast.unparse, held)):
             return node
     return None
 
 
 def _is_instance_entry(target: ast.expr) -> bool:
     match target:
-        case ast.Subscript(value=ast.Attribute(value=ast.Name(id="self"))):
-            return True
+        case ast.Subscript(value=ast.Attribute(value=ast.Name(id="self")), slice=key):
+            return not isinstance(key, ast.Slice)
         case _:
             return False
 
