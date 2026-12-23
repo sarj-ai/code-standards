@@ -4548,7 +4548,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-bloated-classname": {
-      "sourceSha256": "5bdc6afc501659fef6760dac85cf021d2affbe142ce9065eecd285db4d9d5435",
+      "sourceSha256": "f64505a1fd67c2364cc29aedcf817fd3d1c6bd7516f5f264e7e4211735c5d098",
       "examples": [
         {
           "expectedCount": 1,

@@ -899,7 +899,7 @@
       "note": "Disallow unscaled arbitrary bracket Tailwind utility values outside design tokens."
     },
     "@sarj/no-bloated-classname": {
-      "level": "error",
+      "level": "warn",
       "note": "Warn when a single className string grows overly long or dense outside design-system primitives."
     },
     "@sarj/no-magic-z-index": {
