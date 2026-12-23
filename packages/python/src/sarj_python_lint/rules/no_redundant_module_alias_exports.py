@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -22,6 +23,12 @@ if TYPE_CHECKING:
 
 
 _SYS_SOURCES = frozenset({"sys"})
+
+
+@dataclass(frozen=True, slots=True)
+class _PublicAlias:
+    target: ast.Name
+    source: ast.Name
 
 
 @final
@@ -47,7 +54,7 @@ class NoRedundantModuleAliasExports(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Public-to-private name aliases are checked only as direct module-body assignments; assignments "
+                "Public-to-private name aliases are checked only as direct module-body assignments and `type` statements; assignments "
                 "through an unconditional, unshadowed stdlib `sys` import include module-level control flow."
             ),
             "Aliases inside module control flow, functions, classes, and `TYPE_CHECKING` branches are excluded.",
@@ -106,6 +113,26 @@ class NoRedundantModuleAliasExports(Rule):
                 public=True,
                 scenario="module-replacement",
             ),
+            "public-reexport-through-private-import-alias": RuleExample(
+                title="Do not re-export an imported name through a private alias",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "flows/world.py": "from bank.sentinels import WRONG_OTP as _WRONG_OTP\n\n\nWRONG_OTP = _WRONG_OTP\n"
+                },
+                focus_path="flows/world.py",
+                expected_count=1,
+                public=True,
+                scenario="private-import-alias",
+            ),
+            "direct-import-from-defining-module": RuleExample(
+                title="Import the name from its defining module where it is used",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"flows/transfers.py": "from bank.sentinels import WRONG_OTP\n\n\nPROMPT = f'Say {WRONG_OTP}'\n"},
+                focus_path="flows/transfers.py",
+                expected_count=0,
+                public=True,
+                scenario="private-import-alias",
+            ),
             "native-parenthesized-alias-matching": RuleExample(
                 title="Native syntax preserves the existing ownership contract",
                 outcome=ExampleOutcome.MATCH,
@@ -144,16 +171,13 @@ class NoRedundantModuleAliasExports(Rule):
         findings = [
             Diagnostic(
                 path=path,
-                line=target.lineno,
-                col=target.col_offset + 1,
+                line=alias.target.lineno,
+                col=alias.target.col_offset + 1,
                 code=self.code,
-                message=(
-                    f"Do not expose private `{source_name}` as public `{target.id}`; define the implementation under "
-                    "its public name and update local callers directly."
-                ),
+                message=_alias_message(alias, imports),
             )
             for statement in tree.body
-            for target, source_name in _public_private_aliases(statement)
+            for alias in _public_private_aliases(statement)
         ]
         if imports.builtin_is_unshadowed("__name__"):
             findings.extend(
@@ -174,18 +198,35 @@ class NoRedundantModuleAliasExports(Rule):
         return sorted(findings, key=lambda finding: (finding.line, finding.col, finding.code))
 
 
-def _public_private_aliases(statement: ast.stmt) -> list[tuple[ast.Name, str]]:
+def _alias_message(alias: _PublicAlias, imports: ImportIndex) -> str:
+    qualified_name = imports.resolved_qualified_name(alias.source)
+    if qualified_name is None or qualified_name.rpartition(".")[2].startswith("_"):
+        return (
+            f"Do not expose private `{alias.source.id}` as public `{alias.target.id}`; define the implementation under "
+            "its public name and update local callers directly."
+        )
+    return (
+        f"Do not re-export `{qualified_name}` as `{alias.target.id}` through the private import alias `{alias.source.id}`; "
+        "import it from its defining module in each caller."
+    )
+
+
+def _public_private_aliases(statement: ast.stmt) -> list[_PublicAlias]:
     match statement:
-        case ast.Assign(targets=targets, value=ast.Name(id=source_name)):
+        case ast.Assign(targets=targets, value=ast.Name() as source):
             pass
-        case ast.AnnAssign(target=target, value=ast.Name(id=source_name)):
+        case ast.AnnAssign(target=target, value=ast.Name() as source):
+            targets = [target]
+        case ast.TypeAlias(name=target, value=ast.Name() as source):
             targets = [target]
         case _:
             return []
-    if not _is_private_name(source_name):
+    if not _is_private_name(source.id):
         return []
     return [
-        (target, source_name) for target in targets if isinstance(target, ast.Name) and not target.id.startswith("_")
+        _PublicAlias(target, source)
+        for target in targets
+        if isinstance(target, ast.Name) and not target.id.startswith("_")
     ]
 
 
