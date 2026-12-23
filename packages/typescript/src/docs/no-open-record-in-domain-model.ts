@@ -13,8 +13,8 @@ export const NO_OPEN_RECORD_IN_DOMAIN_MODEL_DOCUMENTATION = {
     "Declare a typed interface or Zod schema for known fields, or reference an explicit named helper alias such as `JsonObject` for intentionally arbitrary metadata bags.",
   category: "correctness",
   limitations: [
-    "Checks exported interfaces (including `extends` clauses and open index signatures), exported type aliases, exported functions, exported overload signatures, exported arrow or function expressions, and public members of exported classes. `export { Order }` and `export default submit` count as exports.",
-    "An unexported alias such as `type Json = Record<string, unknown>` is reported once, at the alias, when an exported contract uses it. Imported aliases and unexported interfaces are not followed. Class members marked `override` are skipped.",
+    "Checks exported interfaces (including `extends` clauses and open index signatures), exported type aliases, exported functions, exported overload signatures, exported arrow or function expressions, and public methods and properties of exported classes. `export { Order }` and `export default submit` count as exports.",
+    "An unexported alias such as `type Json = Record<string, unknown>` is reported once, at the alias, when an exported contract uses it. Imported aliases, aliases of aliases, nullable or array aliases, and unexported interfaces are not followed. Class members marked `override`, and classes that implement an interface, are skipped because the contract is declared elsewhere.",
     "Named metadata/schema helper aliases (`JsonObject`, `JsonRecord`, `JsonMap`, `JsonSchema`, `JSONSchema`, `MetadataBag`, `*Metadata`, `*MetadataBag`), single-parameter `unknown`-narrowing type guards (`(value: unknown): value is Record<string, unknown>`), and single-parameter `unknown`-narrowing helpers (`(value: unknown): Record<string, unknown> | null | undefined`) are exempt.",
     "Declaration files (`.d.ts`), test files, script files (`scripts/`, `*.mjs`), and generated files are excluded.",
   ],

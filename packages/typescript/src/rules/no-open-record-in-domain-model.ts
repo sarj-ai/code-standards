@@ -2,7 +2,7 @@
  * @fileoverview no-open-record-in-domain-model — Disallow open Record<string, unknown> or Record<string, any> index bags in exported domain models and API contracts.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type Scope, type SourceCode } from "../types.js";
 import { forEachAstChild, parentOf, type VisitorKeys } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isScriptFile, isTestFile } from "../utils/paths.js";
@@ -22,12 +22,13 @@ interface ModuleTypes {
   readonly exportedNames: ReadonlySet<string>;
   /** Unexported aliases that only rename an open record, by name. */
   readonly openAliases: ReadonlyMap<string, ESTree.TSTypeAliasDeclaration>;
+  readonly scopeAt: (node: Node) => Scope;
 }
 
-function moduleTypes(program: ESTree.Program): ModuleTypes {
+function moduleTypes(sourceCode: SourceCode): ModuleTypes {
   const exportedNames = new Set<string>();
   const openAliases = new Map<string, ESTree.TSTypeAliasDeclaration>();
-  for (const statement of program.body) {
+  for (const statement of sourceCode.ast.body) {
     if (statement.type === "ExportNamedDeclaration" && statement.source === null) {
       for (const { local } of statement.specifiers) {
         if (local.type === "Identifier") exportedNames.add(local.name);
@@ -43,16 +44,22 @@ function moduleTypes(program: ESTree.Program): ModuleTypes {
     }
   }
   for (const name of exportedNames) openAliases.delete(name);
-  return { exportedNames, openAliases };
+  return { exportedNames, openAliases, scopeAt: (node) => sourceCode.getScope(node) };
 }
 
-function referencedAlias(
-  node: Node,
-  { openAliases }: ModuleTypes,
-): ESTree.TSTypeAliasDeclaration | undefined {
-  return node.type === "TSTypeReference" && node.typeName.type === "Identifier"
-    ? openAliases.get(node.typeName.name)
-    : undefined;
+function referencedAlias(node: Node, types: ModuleTypes): ESTree.TSTypeAliasDeclaration | undefined {
+  let name: Node;
+  if (node.type === "TSTypeReference") name = node.typeName;
+  else if (node.type === "TSInterfaceHeritage") name = node.expression;
+  else return undefined;
+  const alias = name.type === "Identifier" ? types.openAliases.get(name.name) : undefined;
+  if (alias === undefined) return undefined;
+  // A type parameter, `infer` name or namespace member can shadow the alias.
+  for (let scope: Scope | null = types.scopeAt(node); scope !== null; scope = scope.upper) {
+    const variable = scope.set.get(alias.id.name);
+    if (variable !== undefined) return variable.defs.some((def) => def.node === alias) ? alias : undefined;
+  }
+  return undefined;
 }
 
 function reportOpenRecords(
@@ -218,7 +225,7 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    let types: ModuleTypes = { exportedNames: new Set(), openAliases: new Map() };
+    let types: ModuleTypes;
     const reportedAliases = new Set<Node>();
 
     function isExported(node: Node, id: Node | null | undefined): boolean {
@@ -264,6 +271,13 @@ export default defineRule({
       }
     }
 
+    function checkPropertyContract({ typeAnnotation, value }: ESTree.PropertyDefinition): void {
+      if (typeAnnotation) reportIn(typeAnnotation);
+      if (value?.type === "ArrowFunctionExpression" || value?.type === "FunctionExpression") {
+        checkFunctionContract(value);
+      }
+    }
+
     return {
       before() {
         if (isTestFile(context) || isScriptFile(context) || isGeneratedFile(context)) return false;
@@ -275,7 +289,7 @@ export default defineRule({
         ) {
           return false;
         }
-        types = moduleTypes(context.sourceCode.ast);
+        types = moduleTypes(context.sourceCode);
         reportedAliases.clear();
         return true;
       },
@@ -317,12 +331,13 @@ export default defineRule({
         }
       },
       ClassDeclaration(node) {
-        if (node.declare || !isExported(node, node.id)) return;
+        // An implemented interface owns the contract, as a base class does for `override`.
+        if (node.declare || (node.implements?.length ?? 0) > 0 || !isExported(node, node.id)) return;
         for (const member of node.body.body) {
           if (member.type === "MethodDefinition" || member.type === "TSAbstractMethodDefinition") {
             if (isPublicOwnMember(member)) checkFunctionContract(member.value);
           } else if (member.type === "PropertyDefinition" || member.type === "TSAbstractPropertyDefinition") {
-            if (isPublicOwnMember(member) && member.typeAnnotation) reportIn(member.typeAnnotation);
+            if (isPublicOwnMember(member)) checkPropertyContract(member);
           }
         }
       },

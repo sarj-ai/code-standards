@@ -9292,7 +9292,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-open-record-in-domain-model": {
-      "sourceSha256": "9af850cf33b34bac1f6961ea1edcf19ac17793d5d7690072a6aefcac2961c4ae",
+      "sourceSha256": "3af8a10c4098d218fce8222cda83d800d426dc773337a5138df0db921f0d61fe",
       "examples": [
         {
           "expectedCount": 0,

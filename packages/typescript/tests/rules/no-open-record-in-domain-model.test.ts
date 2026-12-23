@@ -101,6 +101,18 @@ ruleTester().run("no-open-record-in-domain-model", rule, {
       code: "export class Client extends Base { #raw: Record<string, unknown> = {}; private cached: Record<string, unknown> = {}; protected send(body: Record<string, unknown>): void {} override post(body: Record<string, unknown>): void {} }",
     },
     {
+      name: "ignores classes that implement an interface",
+      code: "export class Client implements Port { post(body: Record<string, unknown>): void {} }",
+    },
+    {
+      name: "ignores a type parameter that shadows an open alias",
+      code: "type Payload = Record<string, unknown>;\nexport interface Job<Payload> { readonly payload: Payload; }\nexport function id<Payload>(value: Payload): Payload { return value; }",
+    },
+    {
+      name: "ignores an inferred type and a namespace member that shadow an open alias",
+      code: "type Item = Record<string, unknown>;\nexport type Element<List> = List extends (infer Item)[] ? Item : never;\nexport namespace Orders { type Item = { readonly id: string }; export interface Order { readonly item: Item; } }",
+    },
+    {
       name: "ignores unexported classes",
       code: "class Client { post(body: Record<string, unknown>): void {} }",
     },
@@ -138,6 +150,16 @@ ruleTester().run("no-open-record-in-domain-model", rule, {
         { messageId: "openRecordInDomainModel" },
         { messageId: "openRecordInDomainModel" },
       ],
+    },
+    {
+      name: "reports a local alias in an exported extends clause",
+      code: "type Json = Record<string, unknown>;\nexport interface Order extends Json { readonly id: string; }",
+      errors: [{ messageId: "openAliasInDomainModel", line: 1 }],
+    },
+    {
+      name: "reports an arrow function property of an exported class",
+      code: "export class Client { post = (body: Record<string, unknown>): void => {}; }",
+      errors: [{ messageId: "openRecordInDomainModel" }],
     },
     {
       name: "reports abstract members of an exported class",
