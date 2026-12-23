@@ -124,6 +124,8 @@ function parameterNames(fn: FunctionNode): ReadonlySet<string> {
   const names = new Set<string>();
   for (const param of fn.params) {
     if (param.type === "Identifier" && param.name === "this") continue;
+    // An unannotated callback parameter takes its type from the callee, so this function cannot narrow it.
+    if ((param.type === "Identifier" || param.type === "ObjectPattern") && !param.typeAnnotation) continue;
     collectPatternNames(param, names);
   }
   return names;
