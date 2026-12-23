@@ -100,7 +100,7 @@ class RepeatedStaticCallCases(Rule):
             "Only undecorated, zero-parameter pytest functions and methods on undecorated, base-free Test* classes are checked.",
             "The entire executable test body must be at least three top-level assertions of the same direct-name call with literal inputs and expectations, optionally preceded by one binding of the asserted callee from a module-level zero-argument loader that returns a named module attribute.",
             "Every call must pass the same number of positional arguments and the same keywords in the same order. Truthy and `not` assertions may mix, as may equality and `is` comparisons with None or a boolean; other operators may not.",
-            "A test that expects two different outcomes for the same input is excluded because its calls depend on order.",
+            "A test that expects two different outcomes for the same input is excluded because its calls may depend on order.",
             "Assertion messages, zero-argument calls, likely mutators, mocks, snapshots, spies, comments, and intervening setup are excluded.",
             "Exception and pytest.raises case tables are intentionally outside this assertion-only signal.",
             "Common mapping accessors are excluded because repeated field assertions usually describe one cohesive object contract, not independent input cases.",
