@@ -1239,6 +1239,31 @@ def test_text_renderer_keeps_truthful_location_and_summary(tmp_path: Path) -> No
     )
 
 
+def test_text_summarizes_only_advisories_on_other_files(tmp_path: Path) -> None:
+    def finding(code: str, severity: Severity, path: str) -> Diagnostic:
+        return Diagnostic(code, "detail", severity, "fixture", Location(path))
+
+    diagnostics = (
+        finding("OTHER-ERROR", Severity.ERROR, "other.py"),
+        finding("OWN-WARNING", Severity.WARNING, "own.py"),
+        finding("OLD-WARNING", Severity.WARNING, "other.py"),
+        finding("OLD-NOTICE", Severity.INFO, "third.py"),
+        finding("REPOSITORY", Severity.WARNING, "."),
+    )
+    report = report_from_tools(tmp_path, (ToolReport("fixture", Completion.COMPLETE, diagnostics=diagnostics),))
+
+    assert to_text(report, max_diagnostics=3, advise_only_on={"own.py"}).splitlines() == [
+        "other.py: error OTHER-ERROR detail [fixture]",
+        "own.py: warning OWN-WARNING detail [fixture]",
+        ".: warning REPOSITORY detail [fixture]",
+        (
+            "code-standards: 2 warning(s) or notice(s) not listed because their files are not staged "
+            "(OLD-NOTICE x1, OLD-WARNING x1 in other.py and 1 more file(s)); repeat the check with --format json for the complete report"
+        ),
+        "code-standards: 1 error(s), 3 warning(s), 1 notice(s), 0 execution issue(s)",
+    ]
+
+
 def test_bounded_text_prioritizes_errors_and_keeps_failure_evidence(tmp_path: Path) -> None:
     warnings = tuple(
         Diagnostic("WARN", f"advisory {index}", Severity.WARNING, "fixture", Location(f"a{index}.py"))

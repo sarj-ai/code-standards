@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from heapq import nsmallest
 import json
 import os
@@ -20,6 +21,8 @@ from .models import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Container, Sequence
+
     from pydantic import JsonValue
 
 
@@ -95,21 +98,34 @@ def to_sarif(report: AnalysisReport) -> str:
     return json.dumps(payload, indent=2, sort_keys=True) + "\n"
 
 
-def to_text(report: AnalysisReport, *, max_diagnostics: int | None = None) -> str:
-    diagnostics = report.iter_diagnostics()
+def to_text(
+    report: AnalysisReport, *, max_diagnostics: int | None = None, advise_only_on: Container[str] | None = None
+) -> str:
+    listed: list[Diagnostic] = []
+    elsewhere: list[Diagnostic] = []
+    for item in report.iter_diagnostics():
+        summarized = (
+            advise_only_on is not None
+            and item.severity is not Severity.ERROR
+            and item.location.path != "."
+            and item.location.path not in advise_only_on
+        )
+        (elsewhere if summarized else listed).append(item)
     omitted = 0
     if max_diagnostics is not None:
         if max_diagnostics < 0:
             msg = "max_diagnostics must be non-negative"
             raise ValueError(msg)
-        omitted = max(0, sum(len(tool.diagnostics) for tool in report.tools) - max_diagnostics)
+        omitted = max(0, len(listed) - max_diagnostics)
         if omitted:
-            diagnostics = iter(nsmallest(max_diagnostics, diagnostics, key=_diagnostic_priority))
-    lines = [_text_diagnostic(item) for item in diagnostics]
+            listed = nsmallest(max_diagnostics, listed, key=_diagnostic_priority)
+    lines = [_text_diagnostic(item) for item in listed]
     if omitted:
         lines.append(
             f"code-standards: {omitted} diagnostic(s) omitted; use --format json or sarif for the complete report"
         )
+    if elsewhere:
+        lines.append(_elsewhere_line(elsewhere))
     lines.extend(f"{issue.source}: {issue.kind}: {issue.message}" for issue in report.issues)
     lines.extend(_coverage_line(item.source, item.reason, item.file_count) for item in report.coverage)
     lines.extend(_rule_execution_lines(report))
@@ -117,6 +133,16 @@ def to_text(report: AnalysisReport, *, max_diagnostics: int | None = None) -> st
     lines.extend(_policy_failure_lines(report))
     lines.append(_summary(report))
     return "\n".join(lines) + "\n"
+
+
+def _elsewhere_line(diagnostics: Sequence[Diagnostic]) -> str:
+    codes = ", ".join(f"{code} x{count}" for code, count in sorted(Counter(item.code for item in diagnostics).items()))
+    paths = sorted({item.location.path for item in diagnostics})
+    more = f" and {len(paths) - 1} more file(s)" if len(paths) > 1 else ""
+    return (
+        f"code-standards: {len(diagnostics)} warning(s) or notice(s) not listed because their files are not staged "
+        f"({codes} in {paths[0]}{more}); repeat the check with --format json for the complete report"
+    )
 
 
 def to_github(report: AnalysisReport, *, max_annotations_per_level: int = _GITHUB_ANNOTATION_LIMIT) -> str:

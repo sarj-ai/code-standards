@@ -1531,10 +1531,16 @@ def _run_canonical_check(
         python_type_check=python_type_check,
         typescript=typescript,
     )
-    rendered = to_text(report, max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT)
+    exit_code = report.exit_code
+    rendered = to_text(
+        report,
+        max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT,
+        advise_only_on=(
+            frozenset(_repository_relative_names(root, staged_file_names(root))) if staged and exit_code == 0 else None
+        ),
+    )
     if rendered:
         print(rendered, end="" if rendered.endswith("\n") else "\n")
-    exit_code = report.exit_code
     if staged and exit_code != 0 and any(tool.diagnostics for tool in report.tools):
         print(
             "Agent: address the findings above. Run `code-standards fix --staged` for safe mechanical fixes, "
