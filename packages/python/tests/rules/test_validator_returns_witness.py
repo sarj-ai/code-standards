@@ -315,6 +315,8 @@ def test_imported_module_validator_wins_over_same_named_method(tmp_path: Path) -
         ("        return\n", 1),
         ("        raise RuntimeError from None\n", 1),
         ("        client.warn()\n", 0),
+        ("        return\n    except TypeError:\n        client.warn()\n", 0),
+        ("        return\n    else:\n        client.note()\n", 1),
     ],
 )
 def test_follows_raw_value_past_try_only_when_handlers_exit(tmp_path: Path, handler: str, expected: int) -> None:
@@ -382,3 +384,62 @@ def test_ignores_checks_that_only_relate_two_required_arguments(
     }
 
     assert len(_run_project(files, "app/service.py", tmp_path)) == expected
+
+
+def test_reports_validator_in_try_else(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/service.py": (
+            "def validate_password(raw: str) -> None:\n"
+            "    if len(raw) < 8:\n"
+            "        raise ValueError(raw)\n\n"
+            "def store(client: object, raw: str) -> None:\n"
+            "    try:\n"
+            "        client.open()\n"
+            "    except OSError:\n"
+            "        return\n"
+            "    else:\n"
+            "        validate_password(raw)\n"
+            "    client.save(raw)\n"
+        ),
+    }
+
+    assert [finding.line for finding in _run_project(files, "app/service.py", tmp_path)] == [11]
+
+
+def test_checks_consecutive_try_blocks_without_repeating_work(tmp_path: Path) -> None:
+    block = "    try:\n        client.get()\n    except ValueError:\n        return\n"
+    files = {
+        "app/__init__.py": "",
+        "app/service.py": (
+            "def validate_password(raw: str) -> None:\n"
+            "    if len(raw) < 8:\n"
+            "        raise ValueError(raw)\n\n"
+            "def store(client: object, raw: str) -> None:\n"
+            "    try:\n"
+            "        validate_password(raw)\n"
+            "    except ValueError:\n"
+            "        return\n"
+            f"{block * 60}"
+            "    client.save(raw)\n"
+        ),
+    }
+
+    assert [finding.line for finding in _run_project(files, "app/service.py", tmp_path)] == [7]
+
+
+def test_package_attribute_shadows_submodule_of_the_same_name(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "class _Parser:\n    def read(self, raw: str) -> tuple[str]: ...\n\nchecks = _Parser()\n",
+        "app/checks.py": (
+            "def validate_iban(iban: str) -> None:\n    if len(iban) != 24:\n        raise ValueError(iban)\n"
+        ),
+        "app/service.py": (
+            "from app import checks\n\n"
+            "def verify(client: object, iban: str) -> None:\n"
+            "    checks.validate_iban(iban)\n"
+            "    client.verify_account(iban)\n"
+        ),
+    }
+
+    assert _run_project(files, "app/service.py", tmp_path) == []

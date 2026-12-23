@@ -376,8 +376,8 @@ class ValidatorReturnsWitness(ProjectRule):
             ),
             (
                 "Abstains on tests, generated files, script/tools/bin/release/benchmark paths, logger-only consumers, "
-                "branch-local validators that do not dominate the consumer, validators that only compare the value with "
-                "another required argument, and validators whose consumer does not depend on the refined format."
+                "branch-local validators that do not dominate the consumer, raising validators whose every `if`, `assert` or "
+                "`match` test on the value also reads another required argument, and validators whose consumer does not depend on the refined format."
             ),
         ),
         examples={
@@ -631,11 +631,13 @@ def _check_block(
     analysis: _BlockAnalysis,
     findings: list[Diagnostic],
     seen_lines: set[int],
+    *,
+    tail: Sequence[ast.stmt] = (),
 ) -> None:
     for index, stmt in enumerate(block):
-        later = block[index + 1 :]
+        later = (*block[index + 1 :], *tail)
         if isinstance(stmt, ast.Try) and all(_exits_block(handler.body[-1]) for handler in stmt.handlers):
-            _check_block((*stmt.body, *stmt.orelse, *later), analysis, findings, seen_lines)
+            _check_block((*stmt.body, *stmt.orelse), analysis, findings, seen_lines, tail=later)
         if not later:
             continue
         hit = _match_validator_statement(stmt, later, analysis, seen_lines)
@@ -807,6 +809,9 @@ def _imported_submodule_symbol(func: ast.expr, unit: SourceUnit, analysis: _Bloc
         case _:
             return None
     if imported is None or not imported.name:
+        return None
+    package = analysis.project.source_unit(imported.module)
+    if package is not None and package.tree is not None and imported.name in _rebound_names(package.tree):
         return None
     module = f"{imported.module}.{imported.name}"
     return SymbolRef(module, name) if analysis.project.source_unit(module) is not None else None
