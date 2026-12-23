@@ -52,7 +52,7 @@ class RequireExplicitPsycopgTransaction(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports import-proven Psycopg connections and cursors from typed parameters or constructor-injected pools. Dynamic factories, interprocedural SQL, and untyped ownership are not inferred.",
-            "Inspects literal SQL, f-strings, t-strings, simple local/module constants, and psycopg.sql.SQL wrappers. The contents of a spliced part are not read, and a query that splices parts of different kinds, such as a table name and a WHERE clause, can be missed. Unsupported SQL syntax is excluded.",
+            "Inspects literal SQL, simple local/module constants, and psycopg.sql.SQL wrappers. Dynamic SQL and unsupported SQL syntax are excluded.",
             "A locking SELECT followed by a write on the same connection outside transaction() is reported; a single statement containing a mutation is treated as atomic. Multiple writes on a reachable local path are a warning because independent writes can be intentional.",
             "Advisory locking reads are limited to a bare SELECT with one direct blocking transaction-lock call as its projection. Unqualified calls are assumed to resolve to PostgreSQL built-ins. Try-lock results and argument values are not analyzed.",
             "A later commit() on the same connection is taken as proof of an implicit non-autocommit transaction and exempts the preceding statements; a write after a commit that followed an earlier write or lock is reported. Autocommit configured elsewhere cannot be seen, so a needless commit() on an autocommit connection is missed.",

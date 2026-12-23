@@ -39603,7 +39603,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-psycopg-transaction": {
-      "sourceSha256": "e9c844e2de8c2cba386dcb1763a570d9bf49c134f6de4314c2919dd68fa20ea0",
+      "sourceSha256": "df991407d1fd120939c219522be5346b2dcd009c02f57f601c24ed7f0dffb727",
       "examples": [
         {
           "expectedCount": 0,
