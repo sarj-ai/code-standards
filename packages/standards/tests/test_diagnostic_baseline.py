@@ -987,6 +987,32 @@ def test_analysis_without_a_baseline_skips_changed_line_queries(
     assert report.issues == ()
 
 
+@pytest.mark.parametrize(("output_format", "hinted"), [("text", True), ("json", False), ("github", False)])
+def test_text_analysis_names_the_command_that_lists_accepted_findings(
+    git_root: Path, capsys: pytest.CaptureFixture[str], *, output_format: str, hinted: bool
+) -> None:
+    (git_root / "app.py").write_text("logger.info('request', token=token)\n", encoding="utf-8")
+    command = [
+        "--root",
+        str(git_root),
+        "analyze",
+        "--format",
+        output_format,
+        "app.py",
+    ]
+    hint = "run `code-standards baseline show PATH...`"
+    assert cli_main(command) == 1
+    assert hint not in capsys.readouterr().out
+    raw = api.Standards(git_root).analyze(["app.py"], mode=api.AnalysisMode.RAW)
+    (git_root / "diagnostic-baseline.json").write_text(_policy_baseline(raw.diagnostics), encoding="utf-8")
+    (git_root / MANIFEST_NAME).write_text(_manifest("diagnostic-baseline.json").render(), encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+
+    cli_main(command)
+    assert (hint in capsys.readouterr().out) is hinted
+
+
 def test_policy_analysis_keeps_a_changed_baselined_finding_active(git_root: Path) -> None:
     source = git_root / "app.py"
     source.write_text("logger.info('request', token=token)\n", encoding="utf-8")

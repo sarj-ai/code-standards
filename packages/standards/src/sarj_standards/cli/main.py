@@ -1957,6 +1957,8 @@ def _emit_analysis_report(args: _Args, root: Path, report: object) -> int:
             raise KeyError(args.output_format)
     if args.output is None or str(args.output) == "-":
         print(payload, end="")
+        if args.output_format == "text" and any(tool.baselined_count for tool in report.tools):
+            print("Agent: to see the accepted findings, run `code-standards baseline show PATH...`.")
     else:
         _write_report(root, args.output, payload, output_format=args.output_format)
     return report.exit_code
