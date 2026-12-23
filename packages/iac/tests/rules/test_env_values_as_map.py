@@ -37,8 +37,9 @@ def test_documented_examples() -> None:
         _resource("".join(map(_env, _NAMES)), kind="kubernetes_deployment_v1"),
         _resource("".join(map(_env, _NAMES[:3]))) + _resource("".join(map(_env, _NAMES[:3]))),
         _resource("".join(_env("${var.prefix}_" + name) for name in _NAMES)),
+        _resource(_SECRET * 5),
     ],
-    ids=["four-plain-and-a-secret", "kubernetes-list", "two-short-containers", "computed-names"],
+    ids=["four-plain-and-a-secret", "kubernetes-list", "two-short-containers", "computed-names", "five-secrets"],
 )
 def test_other_env_blocks_are_not_reported(source: str) -> None:
     assert _lines(source) == []
@@ -48,3 +49,10 @@ def test_containers_are_counted_apart_and_reported_at_their_first_block() -> Non
     source = _resource(_SECRET + "".join(map(_env, _NAMES))) + _resource("".join(map(_env, _NAMES)))
 
     assert _lines(source) == [12, 38]
+
+
+@pytest.mark.parametrize(
+    "kind", ["google_cloud_run_service", "google_cloud_run_v2_service", "google_cloud_run_v2_worker_pool"]
+)
+def test_every_cloud_run_resource_is_read(kind: str) -> None:
+    assert _lines(_resource("".join(map(_env, _NAMES)), kind=kind)) == [4]
