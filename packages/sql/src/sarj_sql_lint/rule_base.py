@@ -188,6 +188,7 @@ _POSTGRES_MIGRATION_EVIDENCE_RE = re.compile(
     r"|\bCREATE\s+EXTENSION\b"
     r"|\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b"
     r"|\bDO\s+\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$"
+    r"|\bEXECUTE\s+(?:FUNCTION|PROCEDURE)\b"
     r"|\bSET\s+(?:(?:LOCAL|SESSION)\s+)?(?:lock_timeout|statement_timeout)\b"
     r"|\bUSING\s+(?:GIN|GIST|HASH|SPGIST)\b",
     re.IGNORECASE,
@@ -301,6 +302,13 @@ def dbmate_section_boundaries(source: str) -> tuple[tuple[int, re.Match[str]], .
             offset = _line_starts(source)[comment.line - 1] + comment.column - 1
             boundaries.append((offset, match))
     return tuple(boundaries)
+
+
+def in_dbmate_down_section(source: str, offset: int) -> bool:
+    kinds = [
+        directive.group("section") for boundary, directive in dbmate_section_boundaries(source) if boundary <= offset
+    ]
+    return bool(kinds) and kinds[-1] == "down"
 
 
 def dbmate_transactional(source: str, offset: int) -> bool | None:
