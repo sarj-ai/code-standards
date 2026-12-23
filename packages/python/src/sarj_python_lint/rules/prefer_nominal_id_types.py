@@ -430,6 +430,7 @@ class PreferNominalIdTypes(ProjectRule):
             "Plural `*_ids` record fields and owned parameters receive a warning when a raw collection element carrier erases the unique project NewType for the matching singular `*_id` role. The element carrier and distribution visibility must match; validated aliases, test, script and tool code are excluded.",
             "An unbounded record field receives advisory type evidence when one importable refinement with the same carrier has at least five votes from fields with its exact name, twice the bare declarations and at least 80 percent of the typed votes. Test, script, adapter and settings records are excluded. Outside a validation boundary, the annotation documents the domain.",
             "Fields of Pydantic models, dataclasses, NamedTuples and TypedDicts are errors when their bare str, int or UUID annotation erases a project type for that field name: a NewType, or an Annotated alias with a validator or pattern, whose snake-case name equals the field name, or else the one such type that other fields and parameters of that exact name already use when both names end in the same two role tokens. Private nominal types only apply in their declaring module. The index spans every analyzed project module; test and script modules neither declare nor use project types, ambiguous names abstain, and settings models, test and script code and fields already reported for another reason are skipped. Scripts often mirror third-party payloads whose ids only share a name with a project type, such as an identity provider's connector_id. Length- or range-only aliases are refinements, not identities, and do not count.",
+            "For these record fields, a type from another package of the repository is ignored when nothing links the two packages. Their manifests must be static and must not reach each other or a shared repository package through runtime, optional or group dependencies, and the owning package must not import the other one. The report stays if any pyproject.toml of the repository has no readable [project] table, if a package has only a setuptools manifest, or if a Poetry or legacy development dependency table is on the way.",
             "A NewType over str leaves the JSON schema and accepted wire values unchanged, so models that mirror LLM structured output or an external payload still use the nominal type. A validating alias such as a normalizing phone-number type changes the input a field accepts; that is the intent, but it is a behaviour change, so there is no automatic rewrite.",
         ),
         examples={
@@ -836,7 +837,11 @@ class PreferNominalIdTypes(ProjectRule):
             if may_plural and (plural := self._plural_nominal_field_warning(contracts, field, name, facts)) is not None:
                 return plural
             return self._field_consensus_warning(contracts, node, field, name) if may_consensus else None
-        if _nominal_visible_in_module(nominal, contracts) and bare_primitive == nominal.carrier:
+        if (
+            _nominal_visible_in_module(nominal, contracts)
+            and bare_primitive == nominal.carrier
+            and not _declared_in_unrelated_package(nominal, contracts)
+        ):
             return Diagnostic(
                 context.path,
                 field.annotation.lineno,
@@ -1127,6 +1132,13 @@ def _scope_override(
     if current is not None and current.path == resolved_path and current.text != source:
         return (resolved_path, NominalSource(resolved_path, source, tree))
     return None
+
+
+def _declared_in_unrelated_package(nominal: NominalType, contracts: DeclaredContracts) -> bool:
+    declaration = contracts.project.source_unit(nominal.symbol.module)
+    return declaration is not None and contracts.context.session.nominal_project.proves_unrelated(
+        contracts.context.path, declaration.path, contracts.context.session.first_party, contracts.project
+    )
 
 
 def _nominal_visible_in_module(nominal: NominalType, contracts: DeclaredContracts) -> bool:
