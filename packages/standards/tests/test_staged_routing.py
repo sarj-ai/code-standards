@@ -14,7 +14,8 @@ import pytest
 from sarj_standards.api import Standards
 import sarj_standards.cli.main as cli
 from sarj_standards.libs.adoption import lifecycle
-from sarj_standards.libs.diagnostics import Completion, Diagnostic, Location, Severity, ToolReport
+from sarj_standards.libs.diagnostics import Completion, Diagnostic, ExecutionIssue, Location, Severity, ToolReport
+from sarj_standards.libs.diagnostics.unfinished import has_findings_to_fix, unfinished_steps_text
 from sarj_standards.libs.linting.analysis import report_from_tools
 
 
@@ -978,6 +979,46 @@ def test_passing_staged_check_lists_advisories_only_for_staged_files(
     )
     assert staged.endswith(summary) is not rejected
     assert "advice on pyproject.toml" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("severity", [Severity.WARNING, Severity.ERROR])
+def test_staged_check_ends_with_the_step_that_did_not_finish(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], severity: Severity
+) -> None:
+    finding = Diagnostic("FIXTURE", "advice", severity, "fixture", Location("source.py"))
+    timeout = ExecutionIssue("typechecker", "tool-failure", f"Command {'x' * 300}\n timed out after 900 seconds")
+
+    def analyze(self: Standards, _paths: Iterable[str] | None = None, **_options: bool | int | str) -> AnalysisReport:
+        linted = ToolReport("fixture", Completion.COMPLETE, diagnostics=(finding,))
+        return report_from_tools(self.root, (linted, ToolReport("typechecker", Completion.FAILED, issues=(timeout,))))
+
+    monkeypatch.setattr(Standards, "analyze", analyze)  # sarj-noqa: SARJ445 -- supply an unfinished tool.
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(adopted_git_repo), "check", "--staged"]) == 2
+
+    output = capsys.readouterr().out
+    last = output.splitlines()[-1]
+    assert last.startswith("code-standards: no complete result from typechecker (tool-failure: Command xxx")
+    assert "timed out after 900 seconds)" in last
+    needs_fix = severity is Severity.ERROR
+    assert ("Agent: address the findings above." in output) is needs_fix
+    assert ("Fix the findings above too." in last) is needs_fix
+
+
+def test_unfinished_steps_name_three_causes_and_put_the_baseline_first(tmp_path: Path) -> None:
+    issues = [ExecutionIssue(f"tool-{number}", "tool-failure", "") for number in range(4)]
+    issues.append(ExecutionIssue("z-standards", "baseline-compatibility-failure", "digest does not match"))
+    finding = Diagnostic("FIXTURE", "accepted before", Severity.ERROR, "z-standards", Location("source.py"))
+    tools = [ToolReport(issue.source, Completion.FAILED, issues=(issue,)) for issue in issues[:-1]]
+    tools.append(ToolReport("z-standards", Completion.FAILED, diagnostics=(finding,), issues=(issues[-1],)))
+
+    report = report_from_tools(tmp_path, tuple(tools))
+    text = unfinished_steps_text(report)
+
+    assert not has_findings_to_fix(report)
+    assert "tool-0 (tool-failure); tool-1 (tool-failure); tool-2 (tool-failure); and 2 more listed above." in text
+    assert "Fix the baseline problem first: findings above may already be accepted." in text
 
 
 def test_staged_check_still_runs_repository_policy_without_source_selections(
