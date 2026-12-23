@@ -3415,6 +3415,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-kubernetes-object-reference": {
+      "sourceSha256": "21974dff54a90dc78e51024370506d825f9553d9dfe294febb19b8a866009777",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"store\" {\n  manifest = {\n    apiVersion = \"external-secrets.io/v1\"\n    kind       = \"ClusterSecretStore\"\n    metadata   = { name = \"gcp-secrets\" }\n  }\n}\n\nresource \"kubernetes_manifest\" \"api\" {\n  manifest = {\n    apiVersion = \"external-secrets.io/v1\"\n    kind       = \"ExternalSecret\"\n    metadata   = { name = \"api\", namespace = \"voice\" }\n    spec = {\n      secretStoreRef = { kind = \"ClusterSecretStore\", name = kubernetes_manifest.store.manifest.metadata.name }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "referenced-store",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The ExternalSecret reads the name from the store"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"store\" {\n  manifest = {\n    apiVersion = \"external-secrets.io/v1\"\n    kind       = \"ClusterSecretStore\"\n    metadata   = { name = \"gcp-secrets\" }\n  }\n}\n\nresource \"kubernetes_manifest\" \"api\" {\n  manifest = {\n    apiVersion = \"external-secrets.io/v1\"\n    kind       = \"ExternalSecret\"\n    metadata   = { name = \"api\", namespace = \"voice\" }\n    spec = {\n      secretStoreRef = { kind = \"ClusterSecretStore\", name = \"gcp-secrets\" }\n    }\n  }\n  depends_on = [kubernetes_manifest.store]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "repeated-store-name",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The ExternalSecret writes the name of the store and orders itself by hand"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-load-balancing-scheme": {
       "sourceSha256": "0d1bad96666e8253b3c990a7ef3ba856cabc8556a78b57fbe292acb2d748c3c3",
       "examples": [
