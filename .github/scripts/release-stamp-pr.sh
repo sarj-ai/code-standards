@@ -31,11 +31,15 @@ required=$(GH_TOKEN="${GH_CHECKS_TOKEN:-$GH_TOKEN}" gh api "repos/${GITHUB_REPOS
 [[ -n "$required" ]]
 for _ in $(seq "${RELEASE_STAMP_ROUNDS:-90}"); do
   sleep 30
-  if [[ $(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json mergeable --jq .mergeable) == CONFLICTING ]]; then
+  mergeable=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json mergeable --jq .mergeable) || mergeable=
+  if [[ "$mergeable" == CONFLICTING ]]; then
     echo "::error::The stamp conflicts with main. The next run stamps the new main."
     exit 1
   fi
-  started=$(checks --json name --jq '.[].name' | sort -u) || started=
+  started=$(
+    checks --json name --jq '.[].name' | sort -u
+    true
+  )
   not_started=$(comm -23 <(echo "$required") <(echo "$started"))
   [[ -z "$started" ]] || checks --watch --interval 60
   [[ -n "$not_started" ]] || break
