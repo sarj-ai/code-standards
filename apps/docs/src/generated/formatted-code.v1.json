@@ -21603,7 +21603,7 @@
       "optionsSchemaSource": null
     },
     "python:no-async-client-in-constructor": {
-      "sourceSha256": "497537611d545b00490efea3815a2c111dfdc3b3147d5b6547749a5217d13d54",
+      "sourceSha256": "688f2a23759a2e2dba8107f50c84d2f9079e85312e07d3cf0916c46084a7bd9d",
       "examples": [
         {
           "expectedCount": 1,
@@ -28046,7 +28046,7 @@
       "optionsSchemaSource": null
     },
     "python:no-per-call-http-client": {
-      "sourceSha256": "6d73336a5a7cb1bc5a8ce1fd2088b733bcdb617fddb9c71d71f2b415d02e5580",
+      "sourceSha256": "4167d3e8048e5b8b3a2e8565d39a7e844e2070defe4d74e59764c39e8cdcd280",
       "examples": [
         {
           "expectedCount": 0,
@@ -31407,7 +31407,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unscoped-async-client-factory": {
-      "sourceSha256": "d421a3ffd0e666d2421056b3e7a6818c1f09bc2874f12a0c42a038c6c8486ccc",
+      "sourceSha256": "dc705e866c040476b8f488d6e3ffb917e5aebf6aeb8ee0b522f85b8c23d4db1c",
       "examples": [
         {
           "expectedCount": 1,

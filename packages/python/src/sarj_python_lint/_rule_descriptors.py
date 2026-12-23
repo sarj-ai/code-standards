@@ -1801,7 +1801,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_async_client_in_constructor",
         class_name="NoAsyncClientInConstructor",
         code="SARJ549",
-        description="Inject an HTTPX AsyncClient instead of constructing one in __init__.",
+        description="Inject an HTTPX AsyncClient instead of constructing one during object construction.",
         aliases=(),
         enabled_by_default=True,
     ),

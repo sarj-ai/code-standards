@@ -97,7 +97,7 @@ class NoUnscopedAsyncClientFactory(ProjectRule):
             "Callers that close a client through a returned field are not inferred: the project index has no function call graph, factories are importable from unindexed code, and tests call them without closing. Such factories report until the returned object owns closure through aclose or the client moves to the caller. A wrapper constructor that hands the client to another owner, and runtime patching of wrapper classes or imported factory modules, are not inferred.",
             "An imported factory counts only when it is an undecorated module-level function whose body, after any docstring, is one return of an HTTPX client call. Files that do not mention both httpx and a client are not scanned.",
             "The rule skips test and test-support paths, where helpers hand throwaway clients, usually over httpx.MockTransport, to the object under test.",
-            "SARJ549 owns clients built in __init__, so this rule skips __init__. Ruff ASYNC212 owns blocking HTTPX use in async functions, and SIM115 covers only file openers.",
+            "SARJ549 owns clients built in __init__, __post_init__ and model_post_init, so this rule skips __init__. Ruff ASYNC212 owns blocking HTTPX use in async functions, and SIM115 covers only file openers.",
         ),
         examples={
             "wrapped-factory-leak": RuleExample(
