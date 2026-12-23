@@ -79,7 +79,11 @@ class StoreMethodRepeatsEntity(Rule):
                 "(`list_refunds_for_line`) or an adjective before the entity (`count_unpaid_invoices`) is not "
                 "reported. `set_`, `is_` and `has_` methods are skipped because their noun usually names a state."
             ),
-            "Renaming changes callers across the project; there is no automatic fix.",
+            (
+                "Renaming changes callers across the project, so `--fix` never does it. "
+                "`sarj-python-lint rename-store-methods ROOT` plans the renames that the complete Python tree proves "
+                "unambiguous and lists the rest with a reason; add `--write` to apply them."
+            ),
         ),
         examples={
             "store-method-repeats-entity": RuleExample(
@@ -116,11 +120,16 @@ class StoreMethodRepeatsEntity(Rule):
                 severity=Severity.ERROR,
             )
             for owner in ast.walk(context.tree)
-            if isinstance(owner, ast.ClassDef) and (match := _OWNER.fullmatch(owner.name))
+            if isinstance(owner, ast.ClassDef) and _OWNER.fullmatch(owner.name)
             for member in owner.body
             if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)
-            and (renamed := _renamed(member.name, _entity_spellings(match["entity"]))) is not None
+            and (renamed := renamed_method(owner.name, member.name)) is not None
         ]
+
+
+def renamed_method(owner: str, method: str) -> str | None:
+    match = _OWNER.fullmatch(owner)
+    return None if match is None else _renamed(method, _entity_spellings(match["entity"]))
 
 
 def _entity_spellings(entity: str) -> frozenset[str]:
