@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 
 _INPUT_RULE = "iac:no-unused-module-inputs"
+_DEFAULT_RULE = "iac:no-unused-module-default"
 _TFVARS_RULE = "iac:no-dead-environment-input"
 
 
@@ -89,6 +90,41 @@ def test_unchanged_callers_are_reanalyzed_when_only_shared_module_is_selected(tm
     report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
     assert not report.issues
     assert not report.diagnostics
+
+
+def test_unused_defaults_need_no_module_list_and_report_an_incomplete_graph(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    (tmp_path / "child").mkdir()
+    (tmp_path / "main.tf").write_text('module "child" {\n source = "./child"\n size = 1\n}\n')
+    (tmp_path / "child/variables.tf").write_text('variable "size" { default = 2 }\n')
+    _git(tmp_path, "add", ".")
+    selection = RuleSelection.from_values((_DEFAULT_RULE,))
+    report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
+    assert not report.issues
+    assert [item.location.path for item in report.diagnostics] == ["child/variables.tf"]
+    (tmp_path / "locals.tf").write_text("locals { unknown = var.undeclared }\n")
+    _git(tmp_path, "add", ".")
+    report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
+    assert [issue.kind for issue in report.issues] == ["module-input-consumer-incomplete"]
+
+
+def test_module_test_files_only_reach_the_default_rule(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    (tmp_path / "terraform.tfvars").unlink()
+    (tmp_path / "variables.tf").write_text('variable "size" { type = number }\n')
+    for name in ("dev", "prod"):
+        (tmp_path / "env" / name).mkdir(parents=True)
+        (tmp_path / "env" / name / "terraform.tfvars").write_text("size = 1\n")
+    (tmp_path / "env/tests").mkdir()
+    (tmp_path / "env/tests/a.tftest.hcl").write_bytes(b'run "plan" {}\n# \xff\n')
+    _git(tmp_path, "add", ".")
+    selection = RuleSelection.from_values((_TFVARS_RULE,))
+    report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
+    assert not report.issues
+    assert {item.location.path for item in report.diagnostics} == {
+        "env/dev/terraform.tfvars",
+        "env/prod/terraform.tfvars",
+    }
 
 
 @pytest.mark.parametrize("name", ["terraform.tfvars", "terraform.tfvars.json"])

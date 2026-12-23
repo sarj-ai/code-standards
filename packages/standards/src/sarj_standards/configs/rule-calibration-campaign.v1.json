@@ -43,6 +43,14 @@
       "outcome": "Keep at WARNING without autofix, limited to modules: the count usually sits in another file, which the per-file fixer does not read."
     },
     {
+      "task": "rule-audit/iac/no-unused-module-default",
+      "family": "iac",
+      "ruleId": "no-unused-module-default",
+      "state": "pending",
+      "evidence": "Seeded from a consumer module whose only caller sets every connection input, while the module still offered empty defaults. On three consumer heads (763 Terraform files) SARJ264 reports 103 defaults: 10, 88 and 5. A separate text scan found the same sites before the exemption for tests. Some of them disagree with the caller's own default. Without that exemption, 255 more were reported in one repository, and removing 174 defaults there broke its module tests. Labeled near misses: a caller that omits the input, nullable = false, modules nobody calls, registry modules, roots with a backend, override files, modules that a *.tftest.hcl or *.tftest.json file may run.",
+      "outcome": "Introduce at WARNING without autofix: a project finding has no file-local proof."
+    },
+    {
       "task": "rule-audit/iac/service-account-member",
       "family": "iac",
       "ruleId": "service-account-member",

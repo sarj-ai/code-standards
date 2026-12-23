@@ -51,6 +51,7 @@ _BLOB_BATCH: Final = 100
 _GIT_FIELD_COUNT: Final = 3
 _HEX_DIGITS: Final = frozenset("0123456789abcdef")
 _TERRAFORM_SUFFIXES: Final = (".tf", ".tf.json", ".tfvars", ".tfvars.json")
+_TEST_SUFFIXES: Final = (".tftest.hcl", ".tftest.json")
 _DISK_CACHE_SCHEMA: Final = 1
 _DISK_CACHE_NAME: Final = "iac-module-outputs-v1.json"
 _MAX_CACHE_ENTRIES: Final = 32
@@ -64,6 +65,7 @@ _GitObjectId = NewType("_GitObjectId", str)
 @dataclass(frozen=True, slots=True)
 class ModuleOutputSources:
     sources: Mapping[PurePosixPath, str]
+    tests: Mapping[PurePosixPath, str]
     contracts: tuple[TerraformOutputContract, ...]
     internal_modules: tuple[str, ...] = ()
 
@@ -91,7 +93,12 @@ class ModuleOutputSnapshot:
                 message = f"External output evidence is not tracked in the selected Git tree: {contract.evidence}"
                 raise ValueError(message)
         return ModuleOutputSources(
-            {path: contents[path].decode("utf-8") for path in self.paths},
+            {path: contents[path].decode("utf-8") for path in self.paths if not path.name.endswith(_TEST_SUFFIXES)},
+            {
+                path: contents[path].decode("utf-8", errors="replace")
+                for path in self.paths
+                if path.name.endswith(_TEST_SUFFIXES)
+            },
             contracts,
             terraform_internal_modules(as_table(config)),
         )
@@ -118,7 +125,7 @@ def inspect_sources(root: Path, *, staged: bool) -> ModuleOutputSnapshot | None:
         sorted(
             PurePosixPath(path)
             for path in tracked_oids
-            if path.endswith(_TERRAFORM_SUFFIXES) or PurePosixPath(path).name == "envs.json"
+            if path.endswith((*_TERRAFORM_SUFFIXES, *_TEST_SUFFIXES)) or PurePosixPath(path).name == "envs.json"
         )
     )
     has_manifest = MANIFEST_NAME in tracked_oids
