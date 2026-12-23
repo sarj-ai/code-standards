@@ -5,6 +5,7 @@
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { staticValue } from "../utils/static-string.js";
 import {
   classTokens,
   isClassCompositorCall,
@@ -155,6 +156,8 @@ const EXACT_CONFLICT_GROUPS: Readonly<Record<string, string>> = {
   "transition-opacity": "transition-property",
   "transition-shadow": "transition-property",
   "transition-transform": "transition-property",
+  "transition-normal": "transition-behavior",
+  "transition-discrete": "transition-behavior",
   "border-solid": "border-style",
   "border-dashed": "border-style",
   "border-dotted": "border-style",
@@ -239,8 +242,12 @@ const EXACT_CONFLICT_GROUPS: Readonly<Record<string, string>> = {
 
 const FONT_SIZE_RE = /^text-(?:xs|sm|base|lg|xl|[2-9]xl)(?:\/.+)?$/u;
 const FONT_SIZE_AND_LEADING_GROUPS: readonly string[] = ["font-size", "line-height"];
-const LINE_CLAMP_RE = /^line-clamp-(?!none$)/u;
+const LINE_CLAMP_RE = /^line-clamp-(?:0|[1-9]\d*|\[.+\]|\((?:[\w-]+:)?--.+\))$/u;
+const LINE_CLAMP_RESET_GROUPS: readonly string[] = ["line-clamp"];
 const LINE_CLAMP_GROUPS: readonly string[] = ["line-clamp", "display"];
+const NON_HTML_CLASS_WHITESPACE_RE = /[^\S\t\n\f\r ]/u;
+const CLASS_WHITESPACE_RE = /[\t\n\f\r ]/u;
+const CLASS_ATTRIBUTE_SELECTOR_RE = /\[_*(?:(?:\*|[\w-]+)?\|)?class[_\s]*[*^$~|]?=/iu;
 const ROUNDED_ALL_RE = /^rounded(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|full|\[.+\]))?$/u;
 const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^-?p-/u, "padding"],
@@ -285,6 +292,7 @@ const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^leading-/u, "line-height"],
   [/^tracking-/u, "letter-spacing"],
   [/^cursor-/u, "cursor"],
+  [/^transition-(?:\[.+\]|\((?:[\w-]+:)?--.+\))$/u, "transition-property"],
   [/^duration-/u, "transition-duration"],
   [/^delay-/u, "transition-delay"],
   [/^ease-/u, "transition-timing-function"],
@@ -295,6 +303,7 @@ const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
 ];
 
 function conflictGroupsFor(token: string): readonly string[] {
+  if (NON_HTML_CLASS_WHITESPACE_RE.test(token)) return [];
   const base = tailwindBase(token);
   if (Object.hasOwn(EXACT_CONFLICT_GROUPS, base)) {
     const exact = EXACT_CONFLICT_GROUPS[base];
@@ -303,6 +312,7 @@ function conflictGroupsFor(token: string): readonly string[] {
   if (FONT_SIZE_RE.test(base)) {
     return base.includes("/") ? FONT_SIZE_AND_LEADING_GROUPS : ["font-size"];
   }
+  if (base === "line-clamp-none") return LINE_CLAMP_RESET_GROUPS;
   if (LINE_CLAMP_RE.test(base)) return LINE_CLAMP_GROUPS;
   if (ROUNDED_ALL_RE.test(base)) return ["border-radius"];
   for (const [pattern, group] of PREFIX_CONFLICT_PATTERNS) {
@@ -314,36 +324,66 @@ function conflictGroupsFor(token: string): readonly string[] {
 interface TokenSpan {
   readonly token: string;
   readonly start: number;
-  readonly end: number;
 }
 
-function scanTokenSpans(value: string): readonly TokenSpan[] {
+type DuplicateFix = "literal" | "composed" | "disabled";
+
+function scanTokenSpans(value: string, node: Node): readonly TokenSpan[] {
+  const startsInsideToken = node.type === "TemplateElement" && node.parent.type === "TemplateLiteral" &&
+    !hasTemplateTokenBoundary(node.parent, node, -1);
+  const endsInsideToken = node.type === "TemplateElement" && node.parent.type === "TemplateLiteral" &&
+    !hasTemplateTokenBoundary(node.parent, node, 1);
   const spans: TokenSpan[] = [];
-  for (const match of value.matchAll(/\S+/gu)) {
+  for (const match of value.matchAll(/[^\t\n\f\r ]+/gu)) {
     const token = match[0];
     const start = match.index;
-    spans.push({ token, start, end: start + token.length });
+    const end = start + token.length;
+    if ((startsInsideToken && start === 0) || (endsInsideToken && end === value.length)) continue;
+    spans.push({ token, start });
   }
   return spans;
+}
+
+function hasTemplateTokenBoundary(
+  template: ESTree.TemplateLiteral,
+  node: ESTree.TemplateElement,
+  step: -1 | 1,
+): boolean {
+  for (let index = template.quasis.indexOf(node); index >= 0 && index < template.quasis.length; index += step) {
+    const expression = template.expressions[step === 1 ? index : index - 1];
+    if (expression === undefined) return true;
+    if (expression.type !== "Literal" || typeof expression.value !== "string") return false;
+    const neighbor = template.quasis[index + step]?.value.cooked;
+    const character = step === 1 ? expression.value[0] ?? neighbor?.[0] : expression.value.at(-1) ?? neighbor?.at(-1);
+    if (character !== undefined) return CLASS_WHITESPACE_RE.test(character);
+  }
+  return true;
 }
 
 function deduplicatedLiteralReplacement(
   node: Node,
   value: string,
   sourceCode: SourceCode,
+  preserveOrder: boolean,
 ): { readonly range: [number, number]; readonly text: string } | null {
   if (node.type !== "Literal" && node.type !== "TemplateElement") return null;
+  // Changing an object key can collide with another entry.
+  if (node.parent.type === "Property" && node.parent.key === node) return null;
+  if (node.type === "TemplateElement" && node.parent.type === "TemplateLiteral" && node.parent.expressions.length > 0) {
+    return null;
+  }
+  // HTML and class helpers can disagree on how these characters split tokens.
+  if (NON_HTML_CLASS_WHITESPACE_RE.test(value) || CLASS_ATTRIBUTE_SELECTOR_RE.test(value)) return null;
   const raw = sourceCode.getText(node);
   const contentOffset = node.type === "Literal" ? 1 : 0;
   const inner = node.type === "Literal" ? raw.slice(1, -1) : raw;
   if (inner !== value) return null;
 
-  const seen = new Set<string>();
-  const kept: string[] = [];
-  for (const token of classTokens(value)) {
-    if (seen.has(token)) continue;
-    seen.add(token);
-    kept.push(token);
+  const tokens = classTokens(value);
+  const kept = [...new Set(tokens)];
+  if (preserveOrder) {
+    const lastOccurrences = [...new Set(tokens.toReversed())].reverse();
+    if (kept.some((token, index) => token !== lastOccurrences[index])) return null;
   }
   const leading = /^\s*/u.exec(value)?.[0] ?? "";
   const trailing = /\s*$/u.exec(value)?.[0] ?? "";
@@ -427,16 +467,23 @@ export default defineRule({
       return groupKeys;
     };
 
-    const checkSingleFragment = (value: string, node: Node): void => {
+    const checkSingleFragment = (value: string, node: Node, duplicateFix: DuplicateFix = "literal"): void => {
+      const template = node.type === "TemplateElement" && node.parent.type === "TemplateLiteral" ? node.parent : null;
+      if (template && template.expressions.length > 0 && template.expressions.every((expression) => expression.type === "Literal")) {
+        if (template.quasis[0] !== node) return;
+        const constant = staticValue(template)?.value;
+        if (typeof constant === "string") checkSingleFragment(constant, template, duplicateFix);
+        return;
+      }
       const seenTokens = new Set<string>();
       const seenGroups = new Map<string, string>();
       let attachedDuplicateFix = false;
 
-      for (const span of scanTokenSpans(value)) {
+      for (const span of scanTokenSpans(value, node)) {
         if (seenTokens.has(span.token)) {
-          const replacement = attachedDuplicateFix
+          const replacement = attachedDuplicateFix || duplicateFix === "disabled"
             ? null
-            : deduplicatedLiteralReplacement(node, value, context.sourceCode);
+            : deduplicatedLiteralReplacement(node, value, context.sourceCode, duplicateFix === "composed");
           if (replacement !== null) attachedDuplicateFix = true;
           reportDuplicateOnce({
             key: `dup:${node.range[0]}:${span.start}:${span.token}`,
@@ -458,7 +505,7 @@ export default defineRule({
         if (arg.type !== "Literal" || typeof arg.value !== "string") continue;
         const fragmentSeen = new Set<string>();
         const fragmentGroups = new Set<string>();
-        for (const token of classTokens(arg.value)) {
+        for (const { token } of scanTokenSpans(arg.value, arg)) {
           if (!fragmentSeen.has(token) && seenTokens.has(token)) {
             reportDuplicateOnce({
               key: `xdup:${arg.range[0]}:${arg.range[1]}:${token}`,
@@ -495,7 +542,9 @@ export default defineRule({
       },
       CallExpression(node: ESTree.CallExpression): void {
         if (!isClassCompositorCall(node)) return;
-        visitClassCompositorArgs(node, checkSingleFragment);
+        // Class helpers can depend on the position of the first or last copy.
+        const duplicateFix = CLASS_ATTRIBUTE_SELECTOR_RE.test(context.sourceCode.getText(node)) ? "disabled" : "composed";
+        visitClassCompositorArgs(node, (value, fragment) => checkSingleFragment(value, fragment, duplicateFix));
         if (!isVariantBuilderCall(node)) {
           checkUnconditionalCompositorArgs(node);
         }
