@@ -65,9 +65,9 @@ _GitObjectId = NewType("_GitObjectId", str)
 @dataclass(frozen=True, slots=True)
 class ModuleOutputSources:
     sources: Mapping[PurePosixPath, str]
+    tests: Mapping[PurePosixPath, str]
     contracts: tuple[TerraformOutputContract, ...]
     internal_modules: tuple[str, ...] = ()
-    tests: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,13 +94,13 @@ class ModuleOutputSnapshot:
                 raise ValueError(message)
         return ModuleOutputSources(
             {path: contents[path].decode("utf-8") for path in self.paths if not path.name.endswith(_TEST_SUFFIXES)},
-            contracts,
-            terraform_internal_modules(as_table(config)),
-            tuple(
-                (path.as_posix(), contents[path].decode("utf-8", errors="replace"))
+            {
+                path: contents[path].decode("utf-8", errors="replace")
                 for path in self.paths
                 if path.name.endswith(_TEST_SUFFIXES)
-            ),
+            },
+            contracts,
+            terraform_internal_modules(as_table(config)),
         )
 
 
