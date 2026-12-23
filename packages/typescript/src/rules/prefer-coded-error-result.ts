@@ -51,6 +51,10 @@ const NATIVE_ERRORS: ReadonlySet<string> = new Set([
   "AggregateError",
 ]);
 
+interface RuleOptions {
+  readonly presentationContracts?: readonly string[];
+}
+
 interface TypeView {
   readonly node: ESTree.TSType | ESTree.TSInterfaceBody;
   readonly origin: Node;
@@ -768,6 +772,15 @@ function callbackResult(node: Node): boolean {
   return false;
 }
 
+function declaresContract(node: Node, names: readonly string[]): boolean {
+  const alias = parentOf(node);
+  return (
+    alias?.type === "TSTypeAliasDeclaration" &&
+    alias.typeAnnotation === node &&
+    names.includes(alias.id.name)
+  );
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -776,7 +789,21 @@ export default defineRule({
         "Return a stable error code and typed context instead of only a rendered failure message.",
       url: docsUrl(NAME),
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          presentationContracts: {
+            description:
+              "Exact type alias names whose failure text is already formatted for display.",
+            type: "array",
+            items: { type: "string", minLength: 1 },
+            uniqueItems: true,
+          },
+        },
+        additionalProperties: false,
+      },
+    ],
     messages: {
       preferCodedErrorResult:
         "This Result failure hides its identity in a broad string, unknown, or generic Error channel. Expose expected failures as finite domain error codes with the typed context needed by the caller, and format the message at the consumer. Review intentional infrastructure and presentation boundaries explicitly.",
@@ -786,8 +813,10 @@ export default defineRule({
   },
   createOnce(context) {
     const reported = new Set<Node>();
+    let presentationContracts: readonly string[] = [];
     function check(node: ESTree.TSUnionType | ESTree.TSTypeReference): void {
-      if (callbackResult(node)) return;
+      if (callbackResult(node) || declaresContract(node, presentationContracts))
+        return;
       for (const candidate of outcomeFailures(view(node), context.sourceCode)) {
         if (reported.has(candidate)) continue;
         reported.add(candidate);
@@ -829,6 +858,8 @@ export default defineRule({
           hasDirective(context.sourceCode.ast, "use server")
         )
           return false;
+        const options = context.options[0] as RuleOptions | undefined;
+        presentationContracts = options?.presentationContracts ?? [];
         return undefined;
       },
       TSUnionType: check,
