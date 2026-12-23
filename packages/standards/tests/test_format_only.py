@@ -14,6 +14,7 @@ from sarj_standards.libs.diagnostics import Completion, Diagnostic, Location, Po
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import autofix, format_only, suppression_descriptions
 from sarj_standards.libs.linting.analysis import report_from_tools
+from sarj_standards.libs.staged_git import isolated_environment
 
 
 @dataclass(slots=True)
@@ -165,6 +166,37 @@ def test_baseline_guard_keeps_budgets_without_hiding_new_diagnostics(project: Pa
     filtered = api._without_baselined_diagnostics(report, budget.counts, changed_scope=scope)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify actual budget filtering after source classification.
 
     assert filtered.diagnostics == ((existing, new) if changed_code else (new,))
+
+
+def test_early_changed_lines_keep_only_paths_with_findings(project: Path) -> None:
+    (project / "source.ts").write_text('export const value = "changed";\n')
+    (project / "other.ts").write_text('export const value = "added";\n')
+    _git(project, "add", "--all")
+    finding = Diagnostic(
+        "existing", "accepted finding", Severity.ERROR, "oxlint", Location("source.ts", position=Position(0, 0, 0))
+    )
+    report = report_from_tools(project, (ToolReport("oxlint", Completion.COMPLETE, diagnostics=(finding,)),))
+    budget = baseline.Budget({"a" * 64: 1}, None)
+    early = api._staged_changed_lines(project)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- compare the early read with the scoped read it replaces.
+
+    scope = api._analysis_changed_scope(project, report, budget, staged=True, changed_lines=early)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- compare the early read with the scoped read it replaces.
+
+    assert isinstance(scope, baseline.KnownChangedLines)
+    assert scope.paths == {"source.ts"}
+    assert scope.lines["source.ts"] == {1}
+
+
+def test_unreadable_or_oversized_sources_do_not_shift_later_reads(project: Path) -> None:
+    (project / "large.py").write_text("#" * (3 * 1024 * 1024))
+    _git(project, "add", "--all")
+    _git(project, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "large source")
+    environment = isolated_environment()
+
+    assert format_only._blobs(project, environment, "HEAD:missing.py", "HEAD:large.py", "HEAD:.gitignore") == [  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- Git batch framing has no public seam.
+        None,
+        None,
+        b"node_modules\n",
+    ]
 
 
 def test_more_than_512_sources_keep_layout_proofs_and_baseline_budgets(project: Path) -> None:
