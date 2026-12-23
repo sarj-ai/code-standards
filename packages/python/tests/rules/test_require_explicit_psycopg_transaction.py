@@ -249,6 +249,29 @@ def test_suppression_is_exact_and_diagnostics_are_stable(body: str) -> None:
     assert rule.check(Path("repository.py"), source) == rule.check(Path("repository.py"), source)
 
 
+@pytest.mark.parametrize(
+    "write",
+    [
+        "UPDATE items SET {assignments:q}",
+        "UPDATE items SET n = {n} WHERE {condition:q}",
+        "UPDATE {table:i} SET n = {n}",
+        "INSERT INTO {table:i} (n) VALUES ({n})",
+        "INSERT INTO items (n) VALUES ({n}) RETURNING {fields:q}",
+        "DELETE FROM items WHERE n = {n} {more:q}",
+        "{prefix:q} DELETE FROM items WHERE n = {n}",
+    ],
+)
+def test_a_write_with_spliced_sql_is_still_a_write(write: str) -> None:
+    source = _source(f'{_WRITE}\nawait cur.execute(t"{write}")')
+    assert len(RequireExplicitPsycopgTransaction().check(Path("repository.py"), source)) == 1
+
+
+def test_a_read_with_spliced_sql_is_not_a_write() -> None:
+    read = 'await cur.execute(t"SELECT {fields:q} FROM items WHERE {condition:q} {page:q}")'
+    source = _source(f"{_WRITE}\n{read}")
+    assert RequireExplicitPsycopgTransaction().check(Path("repository.py"), source) == []
+
+
 def test_injected_class_pool_and_module_sql_constant() -> None:
     source = """from psycopg_pool import AsyncConnectionPool as Pool
 from psycopg.sql import SQL
