@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("pytest-large-table-as-cases"),
+        module="sarj_python_lint.rules.pytest_large_table_as_cases",
+        class_name="PytestLargeTableAsCases",
+        code="SARJ804",
+        description="Check a large table of inputs as subtests of one test instead of one test case per row.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-app-import-per-test-case"),
         module="sarj_python_lint.rules.no_app_import_per_test_case",
         class_name="NoAppImportPerTestCase",

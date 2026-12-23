@@ -39014,8 +39014,57 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:pytest-large-table-as-cases": {
+      "sourceSha256": "e3763333604e16cae621703770625fdca462e887e72dc9a32cb274ce3fe37d24",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"shop\"\n\n[dependency-groups]\ndev = [\"pytest>=9.1\"]\n"
+            },
+            {
+              "path": "tests/test_phone.py",
+              "source": "import pytest\n\nfrom shop.phone import is_mobile\n\n\n@pytest.mark.parametrize(\n    \"number\", [\"0501\", \"0502\", \"0503\", \"0504\", \"0505\", \"0506\", \"0507\", \"0508\"]\n)\ndef test_accepts_mobile_numbers(number: str) -> None:\n    assert is_mobile(number)\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "tests/test_phone.py",
+              "source": "import pytest\n\nfrom shop.phone import is_mobile\n\n\ndef test_accepts_mobile_numbers(subtests: pytest.Subtests) -> None:\n    for number in [\"0501\", \"0502\", \"0503\", \"0504\", \"0505\", \"0506\", \"0507\", \"0508\"]:\n        with subtests.test(number=number):\n            assert is_mobile(number)\n"
+            }
+          ],
+          "focusPath": "tests/test_phone.py",
+          "id": "one-case-per-row",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Eight numbers register eight tests"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"shop\"\n\n[dependency-groups]\ndev = [\"pytest>=9.1\"]\n"
+            },
+            {
+              "path": "tests/test_phone.py",
+              "source": "import pytest\n\nfrom shop.phone import is_mobile\n\n\ndef test_accepts_mobile_numbers(subtests: pytest.Subtests) -> None:\n    for number in [\"0501\", \"0502\", \"0503\", \"0504\", \"0505\", \"0506\", \"0507\", \"0508\"]:\n        with subtests.test(number=number):\n            assert is_mobile(number)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_phone.py",
+          "id": "one-test-with-subtests",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One test reports each number as a subtest"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:pytest-test-size-budget": {
-      "sourceSha256": "716362b9937c946667218f3d0b3a79c3a2e5dfcb91a62a14f9a9b0c369ba22b5",
+      "sourceSha256": "01f68a55c43938305b26f2fec2141e32cab71e5d751b9441817eada8dc79f93f",
       "examples": [
         {
           "expectedCount": 1,

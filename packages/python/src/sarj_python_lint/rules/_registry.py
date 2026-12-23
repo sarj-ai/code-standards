@@ -448,6 +448,7 @@ from sarj_python_lint.rules.prefer_validated_uuid_comparison import PreferValida
 from sarj_python_lint.rules.prefer_zoneinfo_type import PreferZoneinfoType
 from sarj_python_lint.rules.preserve_json_merge_patch_nulls import PreserveJsonMergePatchNulls
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
+from sarj_python_lint.rules.pytest_large_table_as_cases import PytestLargeTableAsCases
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
 from sarj_python_lint.rules.require_bounded_fetchall import RequireBoundedFetchall
@@ -476,6 +477,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        PytestLargeTableAsCases.id: PytestLargeTableAsCases,
         NoAppImportPerTestCase.id: NoAppImportPerTestCase,
         PreferContextvarTokenWith.id: PreferContextvarTokenWith,
         NoBaseHttpMiddleware.id: NoBaseHttpMiddleware,

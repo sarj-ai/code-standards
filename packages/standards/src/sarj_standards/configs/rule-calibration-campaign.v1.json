@@ -6566,6 +6566,14 @@
       "state": "pending",
       "evidence": "Checked on every Python test in one consumer repository (about 2,000 files) and on this repository: 3 findings, all correct on reading. One consumer test paid 3.7 seconds per case on a quiet runner and 10 to 12 seconds on a busy one, which failed unrelated pull requests. Known misses are three consumer tests that name the module through an argument or launch a probe script. Tests that launch a standalone script are not reported. Labeled near misses cover single cases, standard-library imports, standalone scripts, dynamic programs, malformed source and first-party packages that share a standard-library or third-party name.",
       "outcome": "Introduce at ERROR without autofix. The repository owner reviewed the severity and chose error under exact error-first admission, because each finding is a measured cost and a cause of flaky checks. A case that needs its own import-time state takes a suppression naming that state."
+    },
+    {
+      "task": "rule-audit/python/pytest-large-table-as-cases",
+      "family": "python",
+      "ruleId": "pytest-large-table-as-cases",
+      "state": "pending",
+      "evidence": "Run on every Python test directory of one consumer repository: 132 findings covering 1,700 rows. All 132 bodies were read; each checks one pure function or one model validation, and none needs state of its own. The fix rewrote 79 tests (916 fewer collected tests); type checks stayed clean, and a second run changed nothing. It is withheld on 53 tests, mostly because a type checker would infer another type for a dict, list or named-type column. This repository has 761 more findings, not yet folded. Labeled near misses cover small tables, tables by name, fixtures, async tests, extra marks, autouse and setup hooks, branches, assignments, indirect parameters and older pytest versions. Autouse fixtures in conftest.py are a known blind spot.",
+      "outcome": "Introduce at WARNING with an autofix. Evaluate error promotion after a warning release, once consumers have applied the fix and this repository's own tables are folded or recorded."
     }
   ]
 }

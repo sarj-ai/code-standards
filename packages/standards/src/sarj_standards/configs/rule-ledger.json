@@ -374,6 +374,7 @@
       "psycopg-sql-format-field-mismatch",
       "pytest-fixture-returns-bare-tuple",
       "pytest-fixture-returns-closed-resource",
+      "pytest-large-table-as-cases",
       "pytest-test-size-budget",
       "redundant-class-docstring",
       "redundant-docstring",
@@ -1270,7 +1271,8 @@
       "SARJ800",
       "SARJ801",
       "SARJ802",
-      "SARJ803"
+      "SARJ803",
+      "SARJ804"
     ],
     "sql": [
       "SARJ101",

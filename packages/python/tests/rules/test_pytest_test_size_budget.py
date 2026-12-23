@@ -18,9 +18,8 @@ def test_documented_examples() -> None:
     verify_native_rule(PytestTestSizeBudget, analyze)
 
 
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
+def test_reports_the_first_branch_or_loop_once(subtests: pytest.Subtests) -> None:
+    for source, expected in [
         ("def test_x(flag):\n    if flag:\n        assert run()\n", (2, "`test_x` uses `if`")),
         ("def test_x():\n    for value in (1, 2):\n        assert run(value)\n", (2, "`test_x` uses `for`")),
         (
@@ -80,15 +79,13 @@ def test_documented_examples() -> None:
             "class TestX:\n    def test_x(self, flag):\n        if flag:\n            assert run()\n",
             (3, "`test_x` uses `if`"),
         ),
-    ],
-)
-def test_reports_the_first_branch_or_loop_once(source: str, expected: tuple[int, str]) -> None:
-    assert _check(source) == [expected]
+    ]:
+        with subtests.test(source=source, expected=expected):
+            assert _check(source) == [expected]
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_allows_straight_line_tests_and_non_test_code(subtests: pytest.Subtests) -> None:
+    for source in [
         "def test_x():\n    assert [value for value in run() if value]\n",
         "def test_x(flag):\n    assert run(1 if flag else 2)\n",
         "def test_x(store):\n    for index in range(3):\n        store.add(index)\n    assert len(store) == 3\n",
@@ -96,14 +93,21 @@ def test_reports_the_first_branch_or_loop_once(source: str, expected: tuple[int,
             "def test_x(subtests):\n    for value in (1, 2):\n        body = build(value)\n"
             "        with subtests.test(value=value):\n            assert run(body)\n"
         ),
+        (
+            "def test_x(subtests):\n    for build in (lambda: Model.model_validate({}),):\n"
+            "        with subtests.test(build=build), pytest.raises(ValueError):\n            build()\n"
+        ),
+        (
+            "def test_x(subtests):\n    for value in (1, 2):\n"
+            "        with subtests.test(value=value), pytest.raises(ValueError):\n            run(value)\n"
+        ),
         "def test_x():\n    try:\n        assert run()\n    finally:\n        cleanup()\n",
         "def test_x():\n    def fake(value):\n        if value:\n            return 1\n        return 2\n    assert run(fake)\n",
         "def helper(flag):\n    if flag:\n        return run()\n",
         "class Helper:\n    def test_x(self, flag):\n        if flag:\n            assert run()\n",
-    ],
-)
-def test_allows_straight_line_tests_and_non_test_code(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 def test_ignores_non_test_modules_and_conftest() -> None:
