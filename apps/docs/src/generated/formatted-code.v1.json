@@ -2059,7 +2059,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-reserved-serverless-env-name": {
-      "sourceSha256": "72b96a7952a902bdea90c74688f23845bb00ec7018ef0cd5d450c7e0a2b06f32",
+      "sourceSha256": "e1135c779dbcc54d03a159e8216bcd57c86f4defe2d6a1fc2beb20bc47f130d7",
       "examples": [
         {
           "expectedCount": 0,
@@ -2077,6 +2077,21 @@
           "title": "A service sets an application-specific name"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  environment = {\n    LOG_LEVEL = \"info\"\n    APP_PORT  = \"8080\"\n  }\n}\nresource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      dynamic \"env\" {\n        for_each = local.environment\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "application-settings-in-map",
+          "outcome": "accept",
+          "scenarioId": "env-map",
+          "title": "A map of settings contains only application names"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -2090,6 +2105,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A service sets the reserved port variable"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  environment = {\n    LOG_LEVEL = \"info\"\n    PORT      = \"8080\"\n  }\n}\nresource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      dynamic \"env\" {\n        for_each = local.environment\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "reserved-port-in-map",
+          "outcome": "reject",
+          "scenarioId": "env-map",
+          "title": "A map of settings contains the reserved port variable"
         }
       ],
       "optionsSchemaSource": null

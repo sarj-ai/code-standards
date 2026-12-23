@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from itertools import accumulate, chain
+from itertools import chain
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -23,11 +23,12 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._env_maps import env_loops, env_map_members
 from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Attribute, Block
@@ -260,7 +261,11 @@ class NoPlaintextSecretEnv(Rule):
             for resource in top
             if resource.type == "resource"
             for loop in _env_maps(resource)
-            for name in dict.fromkeys(_plaintext_members(tokens(loop.value), local_values, sensitive_names, set()))
+            for name in dict.fromkeys(
+                member.name
+                for member in env_map_members(tokens(loop.value), local_values)
+                if _is_plaintext_secret(member.name, "\n".join(member.value), sensitive_names)
+            )
         ]
 
     def _metadata_findings(
@@ -305,90 +310,10 @@ def _env_blocks(block: Block) -> Iterator[Block]:
 
 
 def _env_maps(block: Block) -> Iterator[Attribute]:
-    for child in block.blocks:
-        if child.type == "dynamic" and child.labels == ("env",):
-            iterator = child.attribute("iterator")
-            item = iterator.value.strip() if iterator is not None else "env"
-            content = child.child("content")
-            loop = child.attribute("for_each")
-            name = content.attribute("name") if content is not None else None
-            value = content.attribute("value") if content is not None else None
-            if (
-                loop is not None
-                and name is not None
-                and value is not None
-                and (name.value.strip(), value.value.strip()) == (f"{item}.key", f"{item}.value")
-            ):
-                yield loop
-        yield from _env_maps(child)
-
-
-def _plaintext_members(
-    parts: tuple[str, ...], local_values: Mapping[str, str], sensitive_names: frozenset[str], visited: set[str]
-) -> Iterator[str]:
-    parts = strip_outer_parentheses(parts)
-    if len(parts) == 1 and parts[0].startswith("local."):
-        name = parts[0].removeprefix("local.")
-        if name in visited:
-            return
-        visited.add(name)
-        sources = (tokens(local_values.get(name, "")),)
-    elif parts[:1] in {("merge",), ("tomap",)} and (arguments := call_arguments(parts)) is not None:
-        sources = arguments
-    elif (copied := _copied_map(parts)) is not None:
-        sources = (copied,)
-    elif branches := conditional_branches(parts):
-        sources = branches
-    else:
-        for name, value in (object_members(parts) or {}).items():
-            if _is_plaintext_secret(name, "\n".join(value), sensitive_names):
-                yield name
-        return
-    for source in sources:
-        yield from _plaintext_members(source, local_values, sensitive_names, visited)
-
-
-def _copied_map(parts: tuple[str, ...]) -> tuple[str, ...] | None:
-    match parts:
-        case ("{", "for", key, ",", value, "in", *rest, "}") if _is_one_group(parts):
-            colon = _top_level_colon(rest)
-            return tuple(rest[:colon]) if _copies_entry(rest[colon + 1 :], key, value) else None
-        case _:
-            return None
-
-
-def _is_one_group(parts: tuple[str, ...]) -> bool:
-    depths = accumulate((part in {"(", "[", "{"}) - (part in {")", "]", "}"}) for part in parts)
-    return next((index for index, depth in enumerate(depths) if depth == 0), None) == len(parts) - 1
-
-
-def _top_level_colon(parts: Sequence[str]) -> int:
-    depth = 0
-    conditionals = 0
-    for index, part in enumerate(parts):
-        depth += (part in {"(", "[", "{"}) - (part in {")", "]", "}"})
-        if depth > 0 or part not in {"?", ":"}:
-            continue
-        if part == ":" and conditionals == 0:
-            return index
-        conditionals += 1 if part == "?" else -1
-    return len(parts)
-
-
-def _copies_entry(result: Sequence[str], key: str, value: str) -> bool:
-    match result:
-        case (name, "=", ">", "tostring", "(", item, ")", *condition):
-            pass
-        case (name, "=", ">", item, *condition):
-            pass
-        case _:
-            return False
-    if (name, item) != (key, value):
-        return False
-    beyond_empty_values = re.sub(rf'\b{re.escape(value)} != (?:null|"")(?= |$)', "", " ".join(condition))
-    return not condition or (
-        condition[0] == "if" and re.search(rf"\b(?:{re.escape(key)}|{re.escape(value)})\b", beyond_empty_values) is None
-    )
+    for env in env_loops(block):
+        value = env.content.attribute("value")
+        if value is not None and value.value.strip() == f"{env.item}.value":
+            yield env.entries
 
 
 def _is_plaintext_secret(name: str, value: str, sensitive_names: frozenset[str]) -> bool:
