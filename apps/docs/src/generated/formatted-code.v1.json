@@ -44068,7 +44068,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-fk-index": {
-      "sourceSha256": "885388d9fd8e9eebfb43e14ce03d2cd3f39716843927e50919f7b43903a2cef6",
+      "sourceSha256": "4309b5f3be6d7f29b22244687d99d463d977e3d0323738868557ddd4449af0e8",
       "examples": [
         {
           "expectedCount": 0,

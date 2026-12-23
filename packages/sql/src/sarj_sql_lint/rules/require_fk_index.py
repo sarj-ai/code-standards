@@ -268,6 +268,12 @@ def _dropped_later(table: _TableKey, events: Iterable[_TableRename]) -> bool:
     return False
 
 
+def _restores_dropped_table(down_table: re.Match[str], up_events: Iterable[_TableRename]) -> bool:
+    return down_table.group().upper().startswith("CREATE") and _dropped_later(
+        sql_relation_key(down_table.group(1)), up_events
+    )
+
+
 def _is_null_only_predicate(predicate: str) -> bool:
     if len(predicate) > _MAX_PREDICATE_LENGTH or _IS_NULL_TEST.search(predicate) is None:
         return False
@@ -550,6 +556,10 @@ class RequireFkIndex(Rule):
                 "schema qualification, and names after the first in DROP TABLE a, b are not followed."
             ),
             (
+                "Foreign keys in a dbmate down-section CREATE TABLE are not reported when the same file's up section drops "
+                "that table, because the rollback restores an earlier schema; other down-section foreign keys are reported."
+            ),
+            (
                 "Sibling discovery classifies at most 12,000 directory entries, with one lookahead to detect exhaustion, "
                 "and parses at most 600 SQL candidates."
             ),
@@ -604,9 +614,11 @@ class RequireFkIndex(Rule):
                 tables = _rename_aliases((table,), local_renames)
                 table_indexes = self._local_table_indexes(indexed_cols_by_table, tables)
                 siblings = _sibling_indexes(path, *tables)
-                if _dropped_later(table, (*local_renames, *siblings.renames)) and not _in_down_section(
-                    dbmate_section_boundaries(source), char_offset + table_match.start()
-                ):
+                if _in_down_section(dbmate_section_boundaries(source), char_offset + table_match.start()):
+                    outlived = _restores_dropped_table(table_match, renames)
+                else:
+                    outlived = _dropped_later(table, (*local_renames, *siblings.renames))
+                if outlived:
                     continue
                 table_indexes.update(index.columns for index in siblings.indexes)
 

@@ -1317,6 +1317,35 @@ def test_down_section_foreign_key_ignores_a_later_up_section_drop(tmp_path: Path
     assert [finding.code for finding in _check(recreate, root / "001_child" / "migration.sql")] == ["SARJ112"]
 
 
+@pytest.mark.parametrize(
+    ("up", "expected"),
+    [
+        ("DROP TABLE IF EXISTS child;", 0),
+        ("DROP TABLE child;\nCREATE TABLE child(id int);", 0),
+        ("ALTER TABLE child RENAME TO kid;\nDROP TABLE kid;", 0),
+        ("DROP TABLE other;", 1),
+        ("DROP TABLE s.child;", 1),
+        ("DROP INDEX child;", 1),
+        ("ALTER TABLE child RENAME TO kid;", 1),
+    ],
+    ids=["dropped", "replaced", "renamed-then-dropped", "other-table", "other-schema", "drop-index", "rename-only"],
+)
+def test_down_section_restoring_the_table_its_up_section_drops_is_not_reported(up: str, expected: int) -> None:
+    source = f"-- migrate:up\n{up}\n-- migrate:down\n{_CASCADING_CHILD}"
+    assert len(_check(source)) == expected
+
+
+def test_down_section_foreign_key_added_to_a_replacement_table_is_reported() -> None:
+    add = "ALTER TABLE child ADD FOREIGN KEY (parent_id) REFERENCES parent(id) ON DELETE CASCADE;\n"
+    source = f"-- migrate:up\nDROP TABLE child;\nCREATE TABLE child(parent_id int);\n-- migrate:down\n{add}"
+    assert [finding.line for finding in _check(source)] == [5]
+
+
+def test_up_section_foreign_key_is_reported_beside_a_restoring_down_section() -> None:
+    source = f"-- migrate:up\nDROP TABLE child;\n{_CASCADING_CHILD}-- migrate:down\n{_CASCADING_CHILD}"
+    assert [finding.line for finding in _check(source)] == [3]
+
+
 @pytest.mark.parametrize("siblings", [{}, {"002_drop": _DROP_CHILD}], ids=["no-drop", "drop"])
 def test_incomplete_sibling_evidence_emits_nothing_with_or_without_a_later_drop(
     tmp_path: Path, siblings: dict[str, str]
