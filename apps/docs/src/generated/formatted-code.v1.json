@@ -25495,7 +25495,7 @@
       "optionsSchemaSource": null
     },
     "python:no-folded-bad-request-not-found": {
-      "sourceSha256": "803f9da36e91f932ea6676beac5bff78e992e626eed93de62d00a12b4a00a51a",
+      "sourceSha256": "6be64cc3e59af651e3d387642756475c8ce220e4f33ef17cebea55c6166205ad",
       "examples": [
         {
           "expectedCount": 1,
