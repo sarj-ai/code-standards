@@ -4788,9 +4788,9 @@
       "task": "rule-audit/iac/no-literal-secret-version",
       "family": "iac",
       "ruleId": "no-literal-secret-version",
-      "state": "pending",
-      "evidence": "Labeled cases cover literal values, literal container paths, variable, generated and module-output values, data source containers, empty and interpolated values, and a placeholder protected by an ignore_changes lifecycle. The first version reported one false positive across 311 consumer Terraform files; the lifecycle exemption removes it, leaving zero findings. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ230 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
+      "state": "complete",
+      "evidence": "Labeled cases cover literal values, literal container paths, variable, generated and module-output values, data source containers, empty and interpolated values, and a placeholder protected by an ignore_changes lifecycle. The first version reported one false positive across 311 consumer Terraform files; the lifecycle exemption removes it, leaving zero findings. A rescan with suppressions disabled covered 776 Terraform files with 56 secret versions from three repositories and reported nothing. Private sources and identifying provenance remain local.",
+      "outcome": "Promoted SARJ230 to ERROR without autofix: a committed secret has to be rotated, so a warning comes too late. The sampled sources are clean, so precision on live defects is not measured. A literal secret path is an error too; a data source is the accepted form for a container another module manages."
     },
     {
       "task": "rule-audit/iac/no-increase-over-log-metric",

@@ -1405,7 +1405,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-literal-secret-version": {
-      "sourceSha256": "3a7c55cfa5c3044a41488caa840e70b2e213ea09aabfc8ec42e3302242bf84d6",
+      "sourceSha256": "bd0a1e4f84e2257f77b0118428553ee45baa125db8a70da3dfe8ec3454329293",
       "examples": [
         {
           "expectedCount": 1,
