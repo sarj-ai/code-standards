@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_iac_lint._hcl import blocks, literal_string
 from sarj_iac_lint.rule_base import (
@@ -21,19 +21,18 @@ if TYPE_CHECKING:
     from sarj_iac_lint._hcl import Block
 
 
-_CLOUD_RUN = frozenset(
-    {
-        "google_cloud_run_service",
-        "google_cloud_run_v2_service",
-        "google_cloud_run_v2_job",
-        "google_cloud_run_v2_worker_pool",
-    }
-)
+_SETTING_BLOCKS: Final[Mapping[str, str]] = {
+    "google_cloud_run_service": "env",
+    "google_cloud_run_v2_service": "env",
+    "google_cloud_run_v2_job": "env",
+    "google_cloud_run_v2_worker_pool": "env",
+    "google_sql_database_instance": "database_flags",
+}
 _MIN_BLOCKS = 5
 
 
 @dataclass(frozen=True, slots=True)
-class _RepeatedEnv:
+class _RepeatedSetting:
     first: Block
     blocks: tuple[Block, ...]
 
@@ -42,6 +41,17 @@ def _container(settings: str) -> dict[str, str]:
     return {
         "main.tf": 'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
         f"      image = var.image\n\n{settings}    }}\n  }}\n}}\n"
+    }
+
+
+def _database(flags: Mapping[str, str]) -> dict[str, str]:
+    settings = "".join(
+        f'    database_flags {{\n      name  = "{name}"\n      value = "{value}"\n    }}\n'
+        for name, value in flags.items()
+    )
+    return {
+        "main.tf": 'resource "google_sql_database_instance" "main" {\n  settings {\n    tier = var.tier\n\n'
+        f"{settings}  }}\n}}\n"
     }
 
 
@@ -59,6 +69,13 @@ _SETTINGS = {
     "PROJECT": "var.project",
     "WORKERS": "tostring(var.workers)",
 }
+_FLAGS = {
+    "log_connections": "on",
+    "log_disconnections": "on",
+    "log_lock_waits": "on",
+    "log_statement": "ddl",
+    "log_temp_files": "0",
+}
 
 
 @final
@@ -67,21 +84,22 @@ class EnvValuesAsMap(Rule):
     code = "SARJ265"
     documentation = RuleDocumentation(
         default_level=DefaultLevel.WARNING,
-        summary="List a Cloud Run container's plain environment values in one map.",
+        summary="List a Cloud Run container's plain environment values, or a Cloud SQL instance's flags, in one map.",
         rationale=(
-            "Five or more env blocks that hold only a name and a value spend four lines on each setting, so a reader "
-            "scrolls to learn what a container is configured with. A map shows one setting per line. From "
-            "google provider 6 on, env is a set, so the plan does not change."
+            "Five or more env or database_flags blocks that hold only a name and a value spend four lines on each "
+            "setting, so a reader scrolls to learn what is configured. A map shows one setting per line. "
+            "database_flags is a set, and from google provider 6 on env is one too, so the plan does not change."
         ),
         remediation=(
             'Move the names and values into a map and create the blocks with one `dynamic "env"` whose content is '
-            "`name = env.key` and `value = env.value`. Keep values read from Secret Manager in a map of their own."
+            "`name = env.key` and `value = env.value`. Do the same for database_flags. "
+            "Keep values read from Secret Manager in a map of their own."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only Cloud Run resources in .tf files are checked. Kubernetes keeps env as a list, where sorting restarts pods.",
-            f"A container is reported once, from {_MIN_BLOCKS} env blocks with a literal name and a plain value.",
+            "Only Cloud Run and Cloud SQL resources in .tf files are checked. Kubernetes keeps env as a list, where sorting restarts pods.",
+            f"A container or instance is reported once, from {_MIN_BLOCKS} blocks with a literal name and a plain value.",
             "Blocks with value_source, a computed name or a for_each of their own are not counted.",
             (
                 "In google provider 5 the v2 service and job keep env as a list. There a map reorders the blocks once, which "
@@ -96,6 +114,13 @@ class EnvValuesAsMap(Rule):
                 focus_path="main.tf",
                 expected_count=1,
                 public=True,
+            ),
+            "five-database-flags": RuleExample(
+                title="Twenty lines for five database flags",
+                outcome=ExampleOutcome.MATCH,
+                files=_database(_FLAGS),
+                focus_path="main.tf",
+                expected_count=1,
             ),
             "one-env-block": RuleExample(
                 title="A single setting needs no map",
@@ -119,35 +144,38 @@ class EnvValuesAsMap(Rule):
                 found.first.line,
                 found.first.col,
                 self.code,
-                f'{len(found.blocks)} env blocks hold only a name and a value; list them in one map and loop with dynamic "env"',
+                f"{len(found.blocks)} {found.first.type} blocks hold only a name and a value; "
+                f'list them in one map and loop with dynamic "{found.first.type}"',
                 severity=DefaultLevel.WARNING,
             )
-            for found in _repeated_envs(source)
+            for found in _repeated_settings(source)
         ]
 
 
-def _repeated_envs(source: str) -> Iterator[_RepeatedEnv]:
-    if source.count("env") < _MIN_BLOCKS:
+def _repeated_settings(source: str) -> Iterator[_RepeatedSetting]:
+    if max(source.count("env"), source.count("database_flags")) < _MIN_BLOCKS:
         return
     for resource in blocks(source):
-        if resource.type == "resource" and resource.labels and resource.labels[0] in _CLOUD_RUN:
-            yield from _repeated_in(resource)
+        if resource.type == "resource" and resource.labels:
+            setting = _SETTING_BLOCKS.get(resource.labels[0])
+            if setting is not None:
+                yield from _repeated_in(resource, setting)
 
 
-def _repeated_in(block: Block) -> Iterator[_RepeatedEnv]:
-    match tuple(filter(_is_plain_env, block.blocks)):
+def _repeated_in(block: Block, setting: str) -> Iterator[_RepeatedSetting]:
+    match tuple(child for child in block.blocks if _is_plain(child, setting)):
         case (first, *_) as found if len(found) >= _MIN_BLOCKS:
-            yield _RepeatedEnv(first, found)
+            yield _RepeatedSetting(first, found)
         case _:
             pass
     for child in block.blocks:
-        yield from _repeated_in(child)
+        yield from _repeated_in(child, setting)
 
 
-def _is_plain_env(block: Block) -> bool:
+def _is_plain(block: Block, setting: str) -> bool:
     name = block.attribute("name")
     return (
-        block.type == "env"
+        block.type == setting
         and not block.blocks
         and block.attribute("value") is not None
         and name is not None
