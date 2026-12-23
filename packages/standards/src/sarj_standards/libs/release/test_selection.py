@@ -482,7 +482,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         plan = select_tests(root, base=base, head=head, event=event)
         if report is not None:
             report.write_text(plan.model_dump_json(indent=2) + "\n")
-        sys.stdout.write(plan.model_dump_json(indent=2) + "\n")
+        if not run:
+            sys.stdout.write(plan.model_dump_json(indent=2) + "\n")
         try:
             if run:
                 execute_plan(root.resolve(), plan, jobs=jobs)

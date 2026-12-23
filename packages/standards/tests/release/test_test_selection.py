@@ -297,7 +297,9 @@ def test_small_suite_avoids_worker_startup_and_keeps_argv_paths(tmp_path: Path) 
     assert calls[0][-1] == "tests/test_a space.py"
 
 
-def test_test_cli_preserves_pytest_failure_exit_code(repository: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_test_cli_preserves_pytest_failure_exit_code_and_prints_nothing_after_the_tests(
+    repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     def failure(root: Path, plan: SelectionPlan, *, jobs: int = 4) -> None:
         assert root == repository
         assert plan.tests
@@ -308,3 +310,4 @@ def test_test_cli_preserves_pytest_failure_exit_code(repository: Path, monkeypat
         test_selection, "execute_plan", failure
     )
     assert test_selection.main(["--root", str(repository), "--base", "HEAD", "--run"]) == 1
+    assert not capsys.readouterr().out
