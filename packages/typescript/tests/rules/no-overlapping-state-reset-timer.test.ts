@@ -19,6 +19,9 @@ ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer", rule, {
   valid: [
     { name: "same boolean value", code: view(`function show() { update(false); ${RESET} }`) },
     { name: "same string value with different literal syntax", code: view("function show() { update('idle'); setTimeout(() => update(`idle`), 2000); }", "const [active, update] = useState('idle');") },
+    { name: "same value through a named constant", code: view("function show() { update(IDLE); setTimeout(() => update('idle'), 2000); }", "const IDLE = 'idle'; const [active, update] = useState(IDLE);") },
+    { name: "named reset value that is not a literal", code: view("function show() { update('done'); setTimeout(() => update(IDLE), 2000); }", "const IDLE = initial(); const [active, update] = useState(IDLE);") },
+    { name: "mutable named reset value", code: view("function show() { update('done'); setTimeout(() => update(idle), 2000); }", "let idle = 'idle'; const [active, update] = useState(idle);") },
     { name: "earlier setter in a distinct function", code: view(`function start() { update(true); } function reset() { ${RESET} }`) },
     { name: "earlier setter in nested callback", code: view(`function show() { queueMicrotask(() => update(true)); ${RESET} }`) },
     { name: "setter after timeout", code: view(`function show() { ${RESET} update(true); }`) },
@@ -49,6 +52,7 @@ ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer", rule, {
   invalid: [
     { name: "async feedback handler", code: view("async function show() { await act(); update(true); notify(); setTimeout(() => { update(false); }, 2000); }"), errors: [ERROR] },
     { name: "two reset sites in try and catch", code: view("async function show() { try { await act(); update('done'); setTimeout(() => { update('idle'); }, 2000); } catch { update('failed'); setTimeout(() => update('idle'), 2000); } }", "const [status, update] = useState('idle');"), errors: [ERROR, ERROR] },
+    { name: "reset to a named constant", code: `const IDLE = 'idle'; ${view("async function show() { try { await act(); update('done'); } catch { update('failed'); } setTimeout(() => { update(IDLE); }, 2000); }", "const [status, update] = useState(IDLE);")}`, errors: [ERROR] },
     { name: "window receiver", code: view("function show() { update(true); window.setTimeout(() => update(false), 1500); }"), errors: [ERROR] },
     { name: "globalThis receiver and function expression", code: view("function show() { update(true); globalThis.setTimeout(function () { update(false); }, 2000); }"), errors: [ERROR] },
     { name: "self receiver and computed property", code: view("function show() { update(true); self['setTimeout'](() => update(false), 2000); }"), errors: [ERROR] },
@@ -105,6 +109,7 @@ ruleTester({ lang: "tsx" }).run("no-overlapping-state-reset-timer DOM classes", 
     { name: "discarded reset of an existing element selected by query with an ID fallback", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`, DOM_SELECT), errors: [ERROR] },
     { name: "discarded DOM reset", code: domHandler(`${DOM_ADD} ${DOM_REMOVE}`), errors: [ERROR] },
     { name: "connectivity guard in delayed lookup", code: `function scroll(id: string) { setTimeout(() => { ${DOM_LOOKUP} ${DOM_ADD} setTimeout(() => { if (element.isConnected) { element.classList.remove('highlight'); } }, 2000); }, 150); }`, errors: [ERROR] },
+    { name: "named class token", code: `const HIGHLIGHT = 'highlight'; ${domHandler("element.classList.add(HIGHLIGHT); setTimeout(() => element.classList.remove(HIGHLIGHT), 2000);")}`, errors: [ERROR] },
     { name: "global receiver", code: domHandler(`${DOM_ADD} window.setTimeout(() => element.classList.remove('highlight'), 2000);`), errors: [ERROR] },
   ],
 });
