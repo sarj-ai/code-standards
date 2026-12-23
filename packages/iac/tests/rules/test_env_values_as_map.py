@@ -56,3 +56,21 @@ def test_containers_are_counted_apart_and_reported_at_their_first_block() -> Non
 )
 def test_every_cloud_run_resource_is_read(kind: str) -> None:
     assert _lines(_resource("".join(map(_env, _NAMES)), kind=kind)) == [4]
+
+
+def _flag(name: str) -> str:
+    return f'    database_flags {{\n      name  = "{name}"\n      value = "on"\n    }}\n'
+
+
+@pytest.mark.parametrize(
+    ("kind", "flags", "expected"),
+    [
+        ("google_sql_database_instance", "".join(map(_flag, _NAMES)), [3]),
+        ("google_sql_database_instance", "".join(map(_flag, _NAMES[:4])), []),
+        ("google_sql_database_instance", "".join(_flag("${var.prefix}_" + name) for name in _NAMES), []),
+        ("google_alloydb_instance", "".join(map(_flag, _NAMES)), []),
+    ],
+    ids=["five", "four", "computed-names", "another-resource"],
+)
+def test_database_flags(kind: str, flags: str, expected: list[int]) -> None:
+    assert _lines(f'resource "{kind}" "main" {{\n  settings {{\n{flags}  }}\n}}\n') == expected
