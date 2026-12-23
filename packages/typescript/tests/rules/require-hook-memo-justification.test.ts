@@ -6,10 +6,21 @@ import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
 const HEAD = "import { useMemo, useCallback } from 'react';\n";
+const REF_GETTER = [
+  "import { useCallback, useEffect, useRef } from 'react';",
+  "function F() {",
+  "  const alive = useRef(true);",
+  "  const read = CURRENT_GETTER;",
+  "  const refresh = useCallback(() => reload(alive.current), [alive]);",
+  "  useEffect(refresh, [refresh]);",
+  "  return read();",
+  "}",
+].join("\n");
 const missing = [{ messageId: "requireMemoJustification" }];
 
 ruleTester({ lang: "tsx" }).run("require-hook-memo-justification", rule, {
   valid: [
+    { name: "plain ref getter stays unchanged", code: REF_GETTER.replace("CURRENT_GETTER", "() => alive.current") },
     { name: "comment above names reference equality", code: `${HEAD}function F() {\n  // Reference equality: Child is memoized on this callback.\n  const go = useCallback(() => 1, []);\n}` },
     { name: "comment names profiling", code: `${HEAD}function F() {\n  /* Profiled: 30ms on 5k rows. */\n  const rows = useMemo(() => sort(data), [data]);\n}` },
     { name: "trailing comment on the call line", code: `${HEAD}function F() {\n  const go = useCallback(() => 1, []); // memo: stable identity for the effect\n}` },
@@ -41,6 +52,52 @@ ruleTester({ lang: "tsx" }).run("require-hook-memo-justification", rule, {
     { name: "computed custom hook call argument", code: `${HEAD}import * as Hooks from './hooks';\nfunction F() { const update = useCallback((v) => set(v), []); return Hooks['useRefresh'](update); }` },
   ],
   invalid: [
+    {
+      name: "unwrap a local React ref getter that is only called",
+      code: REF_GETTER.replace("CURRENT_GETTER", "useCallback(() => alive.current, [])"),
+      output: REF_GETTER.replace("CURRENT_GETTER", "() => alive.current"),
+      errors: missing,
+    },
+    {
+      name: "keep the hook when the getter can escape",
+      code: REF_GETTER.replace("CURRENT_GETTER", "useCallback(() => alive.current, [])").replace("return read();", "return { read };"),
+      output: null,
+      errors: missing,
+    },
+    {
+      name: "keep the hook when the ref comes from the current render's props",
+      code: REF_GETTER.replace("CURRENT_GETTER", "useCallback(() => alive.current, [])").replace("useRef(true)", "props.alive"),
+      output: null,
+      errors: missing,
+    },
+    {
+      name: "keep the hook when the ref is declared after the getter",
+      code: REF_GETTER.replace(
+        "  const alive = useRef(true);\n  const read = CURRENT_GETTER;",
+        "  const read = useCallback(() => alive.current, []);\n  const observed = readNow && read();\n  const alive = useRef(true);",
+      ),
+      output: null,
+      errors: missing,
+    },
+    {
+      name: "keep the hook when a callee assertion changes the callback type",
+      code: REF_GETTER.replace(
+        "CURRENT_GETTER",
+        "(useCallback as (fn: () => boolean, deps: readonly unknown[]) => (value: number) => boolean)(() => alive.current, [])",
+      ).replace("return read();", "return read(1);"),
+      output: null,
+      errors: missing,
+    },
+    {
+      name: "a React reducer initializer array does not track memo identity",
+      code: "import { useMemo, useReducer } from 'react';\nfunction F() { const value = useMemo(() => build(), []); useReducer(reducer, [value]); }",
+      errors: missing,
+    },
+    {
+      name: "a React state initializer array does not track memo identity",
+      code: "import { useMemo, useState as useValue } from 'react';\nfunction F() { const value = useMemo(() => build(), []); useValue([value]); }",
+      errors: missing,
+    },
     { name: "bare useMemo", code: `${HEAD}function F() { const a = useMemo(() => 1, []); }`, errors: missing },
     { name: "bare useCallback", code: `${HEAD}function F() { const a = useCallback(() => 1, []); }`, errors: missing },
     { name: "comment does not justify", code: `${HEAD}function F() {\n  // compute the total\n  const a = useMemo(() => total(items), [items]);\n}`, errors: missing },

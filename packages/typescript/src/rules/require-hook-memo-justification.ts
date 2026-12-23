@@ -8,15 +8,22 @@
  * a custom hook's argument or return) needs no comment.
  */
 
+import type { FixFn } from "@oxlint/plugins";
+
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { isConstDeclaration, stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, staticPropertyName } from "../utils/static-string.js";
+import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
 import { isImportedCall } from "./_import-binding.js";
 
 const NAME = "require-hook-memo-justification";
 const HOOKS: ReadonlySet<string> = new Set(["useMemo", "useCallback"]);
+const CALLBACK_HOOKS: ReadonlySet<string> = new Set(["useCallback"]);
+const REF_HOOKS: ReadonlySet<string> = new Set(["useRef"]);
+const INITIALIZER_HOOKS: ReadonlySet<string> = new Set(["useState", "useReducer", "useRef"]);
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 const MEMO_WRAPPERS: ReadonlySet<string> = new Set(["memo"]);
 // Hooks that read an argument once or by value: identity does not matter to them.
@@ -71,10 +78,69 @@ function usageRoot(node: Node): { readonly child: Node; readonly root: Node } {
   return { child, root: child };
 }
 
+function refGetterFix(source: SourceCode, call: ESTree.CallExpression): FixFn | undefined {
+  if (call.optional || call.typeArguments != null || call.arguments.length !== 2 || !plainHookCallee(call.callee) ||
+    !isImportedCall(source, call, CALLBACK_HOOKS, REACT_MODULES)) return undefined;
+  const [getter, deps] = call.arguments;
+  if (getter?.type !== "ArrowFunctionExpression" || getter.async || getter.params.length !== 0 ||
+    deps?.type !== "ArrayExpression" || deps.elements.length !== 0) return undefined;
+  const body = getter.body;
+  if (body.type !== "MemberExpression" || body.computed || body.optional || body.property.type !== "Identifier" ||
+    body.property.name !== "current" || body.object.type !== "Identifier") return undefined;
+
+  const holder = parentOf(call);
+  if (holder?.type !== "VariableDeclarator" || holder.init !== call || holder.id.type !== "Identifier") return undefined;
+  const statement = parentOf(holder);
+  if (statement === null || !isConstDeclaration(statement)) return undefined;
+  const block = parentOf(statement);
+  const owner = functionOf(call);
+  if (block?.type !== "BlockStatement" || parentOf(block) !== owner) return undefined;
+  const ref = stableConstInitializer(source, body.object);
+  const refDeclaration = ref === null ? null : parentOf(ref.declaration);
+  if (ref?.value.type !== "CallExpression" || refDeclaration === null ||
+    parentOf(refDeclaration) !== block || !isImportedCall(source, ref.value, REF_HOOKS, REACT_MODULES)) return undefined;
+
+  const variable = findVariable(source.getScope(holder.id), holder.id.name);
+  if (variable?.defs.length !== 1 || variable.defs[0]?.node !== holder || !variable.references.every(({ identifier }) => {
+    if (identifier === holder.id) return true;
+    const callee = outerExpression(identifier);
+    const use = parentOf(callee);
+    return use?.type === "CallExpression" && use.callee === callee;
+  }) || source.getCommentsInside(call).length > 0 || hasIdentifierNamed(source, "eval") ||
+    !keepsReactImport(source, call)) return undefined;
+  return fixer => fixer.replaceText(call, source.getText(getter));
+}
+
+/** A type assertion or a computed access may change the call's type or evaluation. */
+function plainHookCallee(callee: Node): boolean {
+  return callee.type === "Identifier" ||
+    (callee.type === "MemberExpression" && callee.object.type === "Identifier" && !callee.computed && !callee.optional);
+}
+
+/** Leave a React import only when a separate use will survive every getter rewrite. */
+function keepsReactImport(source: SourceCode, node: ESTree.CallExpression): boolean {
+  const callee = unwrapExpression(node.callee);
+  const binding = callee.type === "MemberExpression" ? unwrapExpression(callee.object) : callee;
+  if (binding.type !== "Identifier") return false;
+  const imported = findVariable(source.getScope(binding), binding.name);
+  return imported?.references.some(({ identifier }) => {
+    if (identifier === binding) return false;
+    const expression = outerExpression(identifier);
+    const member = parentOf(expression);
+    const use = member?.type === "MemberExpression" && member.object === expression ? outerExpression(member) : expression;
+    const consumer = parentOf(use);
+    if (consumer?.type !== "CallExpression" || consumer.callee !== use ||
+      !isImportedCall(source, consumer, CALLBACK_HOOKS, REACT_MODULES)) return true;
+    const deps = consumer.arguments[1];
+    return deps?.type !== "ArrayExpression" || deps.elements.length !== 0;
+  }) === true;
+}
+
 export default defineRule({
   meta: {
     defaultOptions: [{ marker: DEFAULT_MARKER }],
     type: "suggestion",
+    fixable: "code",
     docs: { description: "Require an adjacent justification comment on useMemo and useCallback.", url: docsUrl(NAME) },
     schema: [{
       type: "object",
@@ -107,9 +173,6 @@ export default defineRule({
 
     /** Whether one use of the memoized value is a use that needs a stable identity. */
     function stableUse(use: Node): boolean {
-      // A dependency array: `useEffect(fn, [value])`.
-      const array = parentOf(outerExpression(use));
-      if (array?.type === "ArrayExpression" && parentOf(array)?.type === "CallExpression") return true;
       const { child, root } = usageRoot(use);
       if (root.type === "JSXAttribute") {
         const opening = parentOf(root);
@@ -120,13 +183,19 @@ export default defineRule({
         // A provider usually places every prop in its context value.
         return providerName(opening.name) || (prop === "value" && isComponentName(opening.name)) || isMemoComponent(opening.name);
       }
-      // A custom hook may list its argument in a dependency array.
-      if (root.type === "CallExpression" && root.arguments.some((argument) => argument === child) && customHookCall(root)) return true;
+      if (root.type === "CallExpression" && root.arguments.some((argument) => argument === child)) return callTracksIdentity(root, use);
       if (root.type === "ReturnStatement" || root.type === "ArrowFunctionExpression") {
         const owner = root.type === "ReturnStatement" ? functionOf(root) : root;
         return owner !== null && /^use[A-Z0-9]/u.test(functionName(owner) ?? "");
       }
       return false;
+    }
+
+    function callTracksIdentity(call: ESTree.CallExpression, use: Node): boolean {
+      // React reads these initial values on mount. An array here is not a dependency list.
+      if (isImportedCall(sourceCode, call, INITIALIZER_HOOKS, REACT_MODULES)) return false;
+      const array = parentOf(outerExpression(use));
+      return (array?.type === "ArrayExpression" && parentOf(array) === call) || customHookCall(call);
     }
 
     function isMemoComponent(name: Node): boolean {
@@ -193,7 +262,9 @@ export default defineRule({
         if (!isImportedCall(sourceCode, node, HOOKS, REACT_MODULES) || justified(node) || identityUse(node)) return;
         const callee = unwrapExpression(node.callee);
         const hook = callee.type === "MemberExpression" ? (staticPropertyName(callee, sourceCode) ?? sourceCode.getText(callee)) : sourceCode.getText(callee);
-        context.report({ node, messageId: "requireMemoJustification", data: { hook } });
+        const fix = refGetterFix(sourceCode, node);
+        const report = { node, messageId: "requireMemoJustification", data: { hook } };
+        context.report(fix === undefined ? report : { ...report, fix });
       },
     };
   },

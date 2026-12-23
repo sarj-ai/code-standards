@@ -18885,7 +18885,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowIn\": {\n      \"description\": \"Glob patterns for wrapper modules exempt from the rule. Matched against the ABSOLUTE file path, so anchor with a `**/` prefix (e.g. `**/http-client.ts`).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-hook-memo-justification": {
-      "sourceSha256": "a1c1b22cca1536d2a937cedb60218c817c98494e792821c10d1643e4f32498d5",
+      "sourceSha256": "bcb26aa35608186f9aef335210e0135daac57d62781b5fd7e39e4e6b56a1057f",
       "examples": [
         {
           "expectedCount": 0,
