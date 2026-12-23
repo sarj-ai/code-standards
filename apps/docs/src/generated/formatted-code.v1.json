@@ -15802,7 +15802,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-msw-over-fetch-stub": {
-      "sourceSha256": "e3dde52dfbe69e9ef6aaaaa807ca4ef9b192238c8c66c66a9d5c7a9da7b7f549",
+      "sourceSha256": "7a40ee50c680b61277e5b3c4a9c4c7e2f274af90ffc9f5d2bec6f0a1834b8b76",
       "examples": [
         {
           "expectedCount": 1,

@@ -4,6 +4,7 @@ import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { stableConstInitializer, stableFunctionDeclaration } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 import { testVitestMockMethod } from "./_test-vitest-mock-method.js";
 
@@ -26,24 +27,41 @@ function responseExpression(source: SourceCode, expression: Node): boolean {
 }
 
 function modelsHttpResponses(source: SourceCode, replacement: Node): boolean {
-  let handler = unwrapExpression(replacement);
+  let handler = resolveLocal(source, replacement);
   if (handler.type === "CallExpression" && testVitestMockMethod(source, handler) === "fn") {
     const implementation = handler.arguments[0];
     if (implementation === undefined) return false;
-    handler = unwrapExpression(implementation);
+    handler = resolveLocal(source, implementation);
   }
-  if ((handler.type !== "ArrowFunctionExpression" && handler.type !== "FunctionExpression") ||
-      handler.params.length === 0 || handler.body?.type !== "BlockStatement") return false;
+  if ((handler.type !== "ArrowFunctionExpression" && handler.type !== "FunctionExpression" && handler.type !== "FunctionDeclaration") ||
+      handler.params.length === 0 || handler.body === null) return false;
   let branching = false;
   let responses = 0;
+  function visitResult(result: Node): void {
+    const node = unwrapExpression(result);
+    if (node.type === "ConditionalExpression") {
+      branching = true;
+      visitResult(node.consequent);
+      visitResult(node.alternate);
+    } else if (responseExpression(source, node)) responses += 1;
+  }
   function visit(node: Node): void {
     if (node.type === "FunctionDeclaration" || node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression") return;
     if (node.type === "IfStatement" || node.type === "SwitchStatement" || node.type === "ConditionalExpression") branching = true;
-    if (node.type === "ReturnStatement" && node.argument !== null && responseExpression(source, node.argument)) responses += 1;
+    if (node.type === "ReturnStatement" && node.argument !== null) visitResult(node.argument);
     forEachOwnAstChild(node, visit);
   }
-  visit(handler.body);
+  if (handler.body.type === "BlockStatement") visit(handler.body);
+  else visitResult(handler.body);
   return branching && responses >= 2;
+}
+
+/** Follow a stable local name to the function or mock it was declared with. */
+function resolveLocal(source: SourceCode, expression: Node): Node {
+  const node = unwrapExpression(expression);
+  if (node.type !== "Identifier") return node;
+  const value = stableConstInitializer(source, node)?.value;
+  return value === undefined ? stableFunctionDeclaration(source, node) ?? node : unwrapExpression(value);
 }
 
 function replacementForCall(source: SourceCode, call: ESTree.CallExpression): Node | null {
