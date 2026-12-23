@@ -9649,7 +9649,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-pass-through-wrapper-component": {
-      "sourceSha256": "80a3a9d67e861aa2e9571ced880ef1288ace091a8613641d6231a80349da718e",
+      "sourceSha256": "55b9b80dfcba2a49ad4296964ca0b8e7ebfd4318ddd18ae386fbe1f3c02a1c10",
       "examples": [
         {
           "expectedCount": 0,
