@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import shutil
+import subprocess
 from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -12,6 +13,7 @@ import sarj_standards.cli.main as cli
 from sarj_standards.libs.diagnostics import Completion, TrustMode
 from sarj_standards.libs.linting import external as external_module
 from sarj_standards.libs.linting.external import ProcessOutput, analyze_external, parse_basedpyright, run_process
+from sarj_standards.libs.linting.process import ProcessCapabilities, RequestExecutor, ToolResolution
 from tests.process_fakes import FakeProcessExecutor
 
 
@@ -200,3 +202,29 @@ def test_unsupported_project_analyzer_fails_without_touching_baseline(tmp_path: 
     assert len(reports[0].issues) == 1
     assert reports[0].issues[0].kind == "tool-failure"
     assert baseline.read_bytes() == before
+
+
+def test_type_check_on_a_busy_machine_gets_longer_than_other_analyzers(tmp_path: Path) -> None:
+    source = tmp_path / "selected.py"
+    source.write_text("VALUE: int = 1\n", encoding="utf-8")
+    (tmp_path / "pyrightconfig.json").write_text("{}", encoding="utf-8")
+    needed_seconds = {"basedpyright": 2_400, "ruff": 600}
+
+    def runner(request: ProcessRequest) -> ProcessOutput:
+        name = Path(request.argv[0]).name
+        if request.timeout_seconds < needed_seconds[name]:
+            raise subprocess.TimeoutExpired(request.argv, request.timeout_seconds)
+        return ProcessOutput(0, "[]" if name == "ruff" else '{"generalDiagnostics":[]}', "")
+
+    reports = analyze_external(
+        [str(source)],
+        root=tmp_path,
+        trust=TrustMode.TRUSTED,
+        capabilities=frozenset({"pyright", "ruff"}),
+        runner=RequestExecutor(runner, ProcessCapabilities(ToolResolution.PROVIDED)),
+    )
+
+    assert {report.name: report.completion for report in reports} == {
+        "basedpyright": Completion.COMPLETE,
+        "ruff": Completion.COMPLETE,
+    }

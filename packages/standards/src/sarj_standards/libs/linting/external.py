@@ -124,6 +124,7 @@ _NO_UPSTREAM_RULES = UpstreamRules()
 
 
 _TIMEOUT = timedelta(minutes=15)
+_TYPE_CHECK_TIMEOUT = timedelta(minutes=45)
 _SUPPRESSIONS_LOCK = threading.Lock()
 _DETEKT_FINDINGS = 2
 _MAX_STDOUT_BYTES = 16 * 1024 * 1024
@@ -1615,6 +1616,7 @@ def _invoke_python_projects(
             f"selected {len(projects)} Python projects; maximum is {_MAX_PYTHON_PROJECTS}",
         )
         return (ToolReport(name, Completion.FAILED, issues=(issue,), analyzer_id=AnalyzerId(name)),)
+    checker = RequestExecutor(partial(_type_check_runner, runner), executor_capabilities(runner))
     reports: list[ToolReport] = []
     for project, scoped_files in projects:
         argv = _basedpyright_argv(project, scoped_files, project_mode=project_mode)
@@ -1636,13 +1638,17 @@ def _invoke_python_projects(
             argv,
             cwd=project,
             root=root,
-            runner=runner,
+            runner=checker,
             parser=parser,
             invocation_id=project_id,
             file_count=len(scoped_files),
         )
         reports.append(_bound_python_project_report(report, scoped_files, root=root))
     return tuple(reports)
+
+
+def _type_check_runner(runner: ProcessExecutor, request: ProcessRequest) -> ProcessOutput:
+    return runner.run(replace(request, timeout_seconds=_TYPE_CHECK_TIMEOUT.total_seconds()))
 
 
 def _bound_python_project_report(report: ToolReport, files: Sequence[str], *, root: Path) -> ToolReport:
