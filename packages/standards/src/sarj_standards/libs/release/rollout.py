@@ -72,6 +72,8 @@ from sarj_standards.libs.typed_containers import is_object_mapping
 from sarj_standards.libs.yaml_boundary import compose_yaml, mapping_items, parse_yaml, scalar_value, sequence_items
 
 
+__run_by__ = ".github/scripts/rollout-apply.sh"
+
 _FAILURE_PREVIEW_CHARS = 4_000
 _PORCELAIN_PATH_OFFSET = 3
 _BINARY_PROBE_BYTES = 8_192

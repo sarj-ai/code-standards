@@ -323,7 +323,3 @@ def _verify_publications(root: Path, *, attempts: int, delay: timedelta) -> int:
         return 2
     sys.stdout.write(f"verified {len(requirements)} exact compatibility-bundle publications\n")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

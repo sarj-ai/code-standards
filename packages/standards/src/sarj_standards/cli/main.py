@@ -5458,7 +5458,3 @@ def _rule_author_next_steps(selector: RuleSelector) -> str:
         "after committing the result:\n"
         "  code-standards --root . maintain rules changes --before origin/main --after HEAD"
     )
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-from __future__ import annotations
 
 import os
 from pathlib import Path
 import tempfile
+
+
+__run_by__ = ".github/workflows/native-verify.yml"
 
 
 def main() -> None:

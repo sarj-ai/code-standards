@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 import typer
 
 
+__permanent__ = "Regenerates the vendored Cloud Build schema when its pinned discovery document changes."
+
 _PROTO_INT32_VALUE_BITS = 31
 
 

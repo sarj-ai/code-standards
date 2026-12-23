@@ -38,6 +38,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 
+__run_by__ = ".github/workflows/release.yml"
+
 REPOSITORY = "sarj-ai/code-standards"
 REPOSITORY_URL = f"https://github.com/{REPOSITORY}"
 WORKFLOW = "release.yml"

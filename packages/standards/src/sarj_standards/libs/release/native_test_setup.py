@@ -11,6 +11,8 @@ from sarj_standards.libs.linting import security_tools
 from sarj_standards.libs.linting.devops_tools import TOOLS, checked_tool
 
 
+__run_by__ = ".github/scripts/make-native-test-tools.sh"
+
 app = typer.Typer(help="Provision pinned native tools for the package's integration tests")
 
 

@@ -22,6 +22,8 @@ from sarj_standards.libs.linting.sqlfluff_protocol import SQLFLUFF_VERSION
 from sarj_standards.libs.repository.rule_maintenance import SyncResult
 
 
+__run_by__ = "Makefile"
+
 _DESTINATION: Final = Path("apps/docs/src/generated/third-party-rules.v1.json")
 _NODE_PROJECTION: Final = Path("packages/typescript/scripts/project-oxlint-rules.ts")
 _REACT_DOCTOR_PROJECTION: Final = Path("apps/docs/scripts/project-react-doctor-rules.ts")

@@ -15,6 +15,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
+__run_by__ = ".github/workflows/ci.yml"
+
 VERSION: Final = "2026.12.6"
 _ROUNDS: Final = 3
 _BACKOFF_SECONDS: Final = 2.0

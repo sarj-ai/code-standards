@@ -4,6 +4,9 @@ import importlib
 import sys
 
 
+__run_by__ = ".github/scripts/release-smoke-distribution.sh"
+
+
 def main() -> None:
     module = sys.argv[1]
     if module not in {
