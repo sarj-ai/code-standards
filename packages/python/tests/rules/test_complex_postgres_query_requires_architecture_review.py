@@ -511,9 +511,8 @@ cursor.execute("SELECT event.id FROM event JOIN (SELECT event_id, COUNT(*) FROM 
     assert [(diagnostic.line, diagnostic.col) for diagnostic in diagnostics] == [(2, 16), (3, 16)]
 
 
-@pytest.mark.parametrize(
-    ("filename", "source"),
-    [
+def test_excludes_unsupported_owners(subtests: pytest.Subtests) -> None:
+    for filename, source in [
         (
             "test_event_store.py",
             'import psycopg\ncursor.execute("SELECT * FROM event JOIN (SELECT event_id FROM tag) tagged ON TRUE")\n',
@@ -550,10 +549,9 @@ cursor.execute("SELECT event.id FROM event JOIN (SELECT event_id, COUNT(*) FROM 
             "event_store.py",
             'from app.postgres.models import Thing\ncursor.execute("SELECT * FROM (SELECT event.org_id, COUNT(*) FROM event JOIN owner ON owner.id = event.org_id GROUP BY event.org_id) t")\n',
         ),
-    ],
-)
-def test_excludes_unsupported_owners(filename: str, source: str) -> None:
-    assert _check(source, filename) == []
+    ]:
+        with subtests.test(filename=filename, source=source):
+            assert _check(source, filename) == []
 
 
 def test_sql_in_docstring_is_not_executable() -> None:
@@ -653,35 +651,27 @@ def test_extended_shapes_do_not_depend_on_filename(filename: str, query: str) ->
     assert diagnostic.severity is Severity.WARNING
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
-        "SELECT * FROM a JOIN LATERAL (SELECT COUNT(*) FROM b WHERE b.id = a.id) totals ON TRUE",
-        "SELECT COUNT(*), MIN(id), MAX(id), SUM(id), AVG(id) FROM event",
-        "SELECT COUNT(*) FILTER (WHERE a), COUNT(*) FILTER (WHERE b), COUNT(*) FILTER (WHERE c) FROM event",
-        "SELECT (SELECT id FROM a), (SELECT id FROM b) FROM event",
-        "SELECT ROW_NUMBER() OVER (ORDER BY a), RANK() OVER (ORDER BY b) FROM event",
-        "SELECT * FROM event JOIN LATERAL (SELECT id FROM tag WHERE tag.event_id = event.id ORDER BY id LIMIT 1) t ON TRUE",
-        "SELECT a.id FROM a, b, c, d",
-        "WITH a AS (SELECT COUNT(*) n FROM event) SELECT SUM(n) FROM a",
-        "INSERT INTO result SELECT id FROM event WHERE id = %s",
-        "SELECT * FROM event JOIN LATERAL jsonb_array_elements(event.tags) tag ON TRUE",
-    ],
-    ids=[
-        "lateral-count",
-        "five-aggregates",
-        "three-filters",
-        "two-scalars",
-        "two-windows",
-        "lateral-top-one",
-        "three-comma-joins",
-        "two-aggregate-stages",
-        "simple-write",
-        "lateral-function",
-    ],
-)
-def test_expansion_preserves_small_operational_queries(query: str) -> None:
-    assert _check(f"import psycopg\ncursor.execute({query!r})\n", "evidence.py") == []
+def test_expansion_preserves_small_operational_queries(subtests: pytest.Subtests) -> None:
+    for case, query in [
+        ("lateral-count", "SELECT * FROM a JOIN LATERAL (SELECT COUNT(*) FROM b WHERE b.id = a.id) totals ON TRUE"),
+        ("five-aggregates", "SELECT COUNT(*), MIN(id), MAX(id), SUM(id), AVG(id) FROM event"),
+        (
+            "three-filters",
+            "SELECT COUNT(*) FILTER (WHERE a), COUNT(*) FILTER (WHERE b), COUNT(*) FILTER (WHERE c) FROM event",
+        ),
+        ("two-scalars", "SELECT (SELECT id FROM a), (SELECT id FROM b) FROM event"),
+        ("two-windows", "SELECT ROW_NUMBER() OVER (ORDER BY a), RANK() OVER (ORDER BY b) FROM event"),
+        (
+            "lateral-top-one",
+            "SELECT * FROM event JOIN LATERAL (SELECT id FROM tag WHERE tag.event_id = event.id ORDER BY id LIMIT 1) t ON TRUE",
+        ),
+        ("three-comma-joins", "SELECT a.id FROM a, b, c, d"),
+        ("two-aggregate-stages", "WITH a AS (SELECT COUNT(*) n FROM event) SELECT SUM(n) FROM a"),
+        ("simple-write", "INSERT INTO result SELECT id FROM event WHERE id = %s"),
+        ("lateral-function", "SELECT * FROM event JOIN LATERAL jsonb_array_elements(event.tags) tag ON TRUE"),
+    ]:
+        with subtests.test(case):
+            assert _check(f"import psycopg\ncursor.execute({query!r})\n", "evidence.py") == []
 
 
 _NESTED_EVIDENCE_QUERY = """
@@ -768,7 +758,7 @@ def test_write_root_does_not_hide_a_read_stage() -> None:
     query = """
         WITH a AS (SELECT id FROM event), b AS (SELECT id FROM a),
              c AS (SELECT id FROM b), d AS (SELECT id FROM c), e AS (SELECT id FROM d)
-        UPDATE target SET active = TRUE WHERE id IN (SELECT id FROM e)
+        UPDATE target SET active = TRUE WHERE id IN (SELECT event_id FROM tag)
     """
     [diagnostic] = _check(f"import psycopg\ncursor.execute({query!r})\n", "evidence.py")
     assert "6 CTE/subquery stages" in diagnostic.message
@@ -1156,6 +1146,24 @@ def test_grouped_derived_relations_keep_transform_ownership(native: bool, query:
         ("id = (SELECT id FROM s1 LIMIT 1)", 1),
         ("EXISTS (SELECT 1 FROM s1 GROUP BY id HAVING COUNT(*) > 1)", 1),
         ('EXISTS (SELECT 1 FROM "S1")', 1),
+        ("EXISTS (SELECT 1 FROM s1 LIMIT 1)", 0),
+        ("id IN (SELECT id FROM s1)", 0),
+        ("id NOT IN (SELECT id FROM s1 AS held WHERE held.id > s0.id)", 0),
+        ("id = ANY (SELECT id FROM s1)", 0),
+        ("id <> ALL (SELECT id FROM s1)", 0),
+        ("(SELECT id FROM s1) IN (1, 2)", 1),
+        ("id IN (SELECT id FROM tag)", 1),
+        ("id <> ALL (SELECT id FROM tag)", 1),
+        ("id IN (SELECT s1.id FROM s1 JOIN tag ON tag.event_id = s1.id)", 1),
+        ("id IN (SELECT id FROM s1 ORDER BY id LIMIT 1)", 1),
+        ("id IN (SELECT MAX(id) FROM s1 GROUP BY kind)", 1),
+        ("ids = ARRAY(SELECT e.item FROM JSONB_ARRAY_ELEMENTS(s0.ids) WITH ORDINALITY AS e (item, n) ORDER BY e.n)", 0),
+        ("id IN (SELECT e FROM UNNEST(s0.ids) AS e)", 0),
+        ("id IN (SELECT n.id FROM JSONB_TO_RECORDSET(s0.items) AS n (id TEXT))", 0),
+        ("id IN (SELECT id FROM call_report(s0.id))", 1),
+        ("id IN (SELECT id FROM reports.jsonb_array_elements(s0.ids))", 1),
+        ("id IN (SELECT tag.id FROM UNNEST(s0.ids) AS e JOIN tag ON tag.id = e)", 1),
+        ("id IN (SELECT e FROM UNNEST(ARRAY(SELECT id FROM tag)) AS e)", 1),
     ],
 )
 def test_only_new_reads_count_as_query_stages(native: bool, last_stage: str, expected: int) -> None:

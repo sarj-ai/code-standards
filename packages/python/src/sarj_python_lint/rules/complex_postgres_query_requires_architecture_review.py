@@ -62,6 +62,27 @@ _BIGQUERY_SQL = re.compile(
     r"|\bCOUNTIF\s*\(|\bSTRUCT\s*\(",
     re.IGNORECASE,
 )
+_VALUE_ROW_FUNCTIONS = frozenset(
+    {
+        "json_array_elements",
+        "json_array_elements_text",
+        "json_each",
+        "json_each_text",
+        "json_object_keys",
+        "json_to_record",
+        "json_to_recordset",
+        "jsonb_array_elements",
+        "jsonb_array_elements_text",
+        "jsonb_each",
+        "jsonb_each_text",
+        "jsonb_object_keys",
+        "jsonb_path_query",
+        "jsonb_to_record",
+        "jsonb_to_recordset",
+        "regexp_split_to_table",
+        "string_to_table",
+    }
+)
 _COMPOSABLE_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
 _SQL_HOLE = "__sarj_sql_hole__"
 _JOIN_LIMIT = 4
@@ -292,7 +313,7 @@ class ComplexPostgresQueryRequiresArchitectureReview(Rule):
             "Conventional receivers follow one direct, unambiguous same-scope binding. Native Psycopg recovery may follow bounded stable lexical bindings, including module constants. Unexecuted constants, branch-local assignments, mutable attributes, containers and unknown dynamic composition abstain.",
             "Review covers derived relations in every SELECT (including LATERAL, CTEs, predicates and writes), four explicit or comma joins (including parenthesized joined tables), six query stages, three joins plus four stages, or 25 projections plus two joins. A self join over the same explicit table also merits review at 16 projected expressions.",
             "Derived-relation review requires grouping, HAVING or windowing combined with joins or nested reads; expression density is not a separate trigger.",
-            "A SELECT that reads no relation and a plain EXISTS probe of one visible named CTE are not counted as query stages, because they add no new read.",
+            "A SELECT that reads no relation, a SELECT whose only source expands a value with UNNEST or a built-in JSON or text function, and a plain EXISTS, IN, ANY or ALL probe of one visible named CTE are not counted as query stages, because they add no new read.",
             "Projection width alone is accepted, and UNION branches are measured independently. Set operators do not add read stages beyond their SELECT blocks; execution plans and production cardinality remain authoritative.",
             "Conventional receivers exclude ClickHouse and BigQuery syntax per query, including in mixed-backend modules. Import-proven Psycopg execution uses PostgreSQL parsing even when identifiers or function names overlap another dialect.",
             "The rule does not infer optimizer behavior, materialization, performance, data-model quality, or datastore placement.",
@@ -548,12 +569,35 @@ def _is_read_stage(select: exp.Select) -> bool:
     from_clause = _expression_arg(select, "from_")
     if not isinstance(from_clause, exp.From):
         return any(query is not select for query in select.find_all(exp.Select))
-    return not (
-        isinstance(select.parent, exp.Exists)
-        and _reads_visible_cte(select, _expression_arg(from_clause, "this"))
-        and not _select_joins(select)
-        and not _has_row_transform(select)
-    )
+    if _select_joins(select) or _has_row_transform(select):
+        return True
+    relation = _expression_arg(from_clause, "this")
+    return not (_expands_value(relation) or (_is_membership_probe(select) and _reads_visible_cte(select, relation)))
+
+
+def _expands_value(relation: exp.Expr | None) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed query stages need types.
+
+    if isinstance(relation, exp.Unnest):
+        return True
+    if not isinstance(relation, exp.Table) or _expression_arg(relation, "db") is not None:
+        return False
+    function = _expression_arg(relation, "this")
+    return isinstance(function, exp.Anonymous) and function.name.lower() in _VALUE_ROW_FUNCTIONS
+
+
+def _is_membership_probe(select: exp.Select) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed query stages need types.
+
+    probe: exp.Expr = select
+    while isinstance(probe.parent, (exp.Paren, exp.Subquery)):
+        probe = probe.parent
+    container = probe.parent
+    if isinstance(container, exp.Exists):
+        return True
+    if isinstance(container, exp.In) and probe.arg_key != "query":
+        return False
+    return isinstance(container, (exp.In, exp.Any, exp.All)) and _expression_arg(select, "limit") is None
 
 
 def _reads_visible_cte(select: exp.Select, relation: exp.Expr | None) -> bool:
