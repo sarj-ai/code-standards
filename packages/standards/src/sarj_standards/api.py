@@ -94,6 +94,7 @@ if TYPE_CHECKING:
 _INVALID_EXIT = 2
 _INTERRUPTED_EXIT = 130
 _NO_UPSTREAM_RULES = UpstreamRules()
+_MAX_EARLY_DIFF_BYTES = 4 * 1024 * 1024
 _REVISION_ANALYZERS = frozenset({"sarj-python-lint", "sarj-sql-lint", "sarj-iac-lint", "sarj-text-lint"})
 _EXTERNAL_ENGINE_CAPABILITIES: Mapping[RuleEngine, str] = MappingProxyType(
     {RuleEngine.OXLINT: "typescript", RuleEngine.CHECKOV: "checkov", RuleEngine.ZIZMOR: "zizmor"}
@@ -440,6 +441,7 @@ class Standards:
                 module_summaries=adopted is not None and adopted.terraform_module_summaries,
             ),
             selected_groups.python,
+            selected=selected,
             staged=staged,
             parallel=jobs > 1,
             baselined=bool(baseline_budget.counts),
@@ -884,6 +886,10 @@ def _validated_initial_import(
     )
 
 
+def _total_bytes(paths: Sequence[str]) -> int:
+    return sum(path.stat().st_size for path in map(Path, paths) if path.is_file())
+
+
 def _staged_changed_lines(root: Path) -> Callable[[], diagnostic_baseline.ChangedLineScope | None]:
     worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="changed-lines")
     changed_lines = worker.submit(diagnostic_baseline.changed_line_scope, root, staged=True)
@@ -1029,6 +1035,7 @@ class _BaseAnalysis:
         analysis: Callable[..., AnalysisReport],
         python_files: Sequence[str],
         *,
+        selected: Sequence[str],
         staged: bool,
         parallel: bool,
         baselined: bool,
@@ -1038,7 +1045,8 @@ class _BaseAnalysis:
         blobs = diagnostic_baseline.base_sources(root, sources, staged=staged) if parallel and baselined else {}
         changed_selection = staged or all(_differs(root / path, raw) for path, raw in blobs.items())
         speculation = _Speculation.start(root, analysis, blobs) if blobs and changed_selection else None
-        changed_lines = _staged_changed_lines(root) if staged and parallel and baselined else None
+        early = staged and parallel and baselined and _total_bytes(selected) <= _MAX_EARLY_DIFF_BYTES
+        changed_lines = _staged_changed_lines(root) if early else None
         return cls(root, analysis, staged, speculation, changed_lines)
 
     def report(self, files: frozenset[str]) -> AnalysisReport | None:

@@ -74,6 +74,7 @@ def test_repository_group_overlaps_both_groups_and_reports_last(tmp_path: Path) 
 
 def test_fatal_group_failure_cancels_repository_group(tmp_path: Path) -> None:
     started = Barrier(3, timeout=5)
+    stopped: list[bool] = []
 
     def native() -> tuple[ToolReport, ...]:
         started.wait()
@@ -84,11 +85,13 @@ def test_fatal_group_failure_cancels_repository_group(tmp_path: Path) -> None:
         started.wait()
         cancellation = current_cancellation()
         assert cancellation is not None
-        assert cancellation.wait(timeout=5)
+        stopped.append(cancellation.wait(timeout=5))
         return ()
 
     with pytest.raises(LookupError, match="native analysis stopped"):
         analyze_groups(tmp_path, native, cancelled, jobs=2, repository=cancelled)
+
+    assert stopped == [True, True]
 
 
 def test_react_doctor_overlaps_source_tools_and_reports_last(tmp_path: Path) -> None:
