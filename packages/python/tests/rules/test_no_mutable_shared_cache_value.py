@@ -59,6 +59,26 @@ def test_ignores_a_model_whose_fields_are_written_in_the_module() -> None:
     assert _lines(_STORE.format(config="", extra=extra)) == []
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("if key not in self._rows:\n            self._rows[key] = load(key)\n        return self._rows[key]", [6]),
+        ("rows = self._rows[key] = load(key)\n        return rows", [5]),
+        ("self._rows[key] = load(key)\n        return self._other[key]", []),
+        ("self._rows[key] = load(key)\n        return self._rows[other]", []),
+        ("self._rows[key] = load(key)\n        return list(self._rows[key])", []),
+        ("return self._rows.setdefault(key, [])", []),
+        ("rows[key] = load(key)\n        return rows[key]", []),
+    ],
+    ids=["entry", "chained", "other-attribute", "other-key", "copy", "setdefault", "local-dict"],
+)
+def test_checks_a_method_that_returns_the_entry_it_stored(body: str, expected: list[int]) -> None:
+    source = (
+        f"class Rows:\n    _rows: dict[str, list[str]]\n\n    def get(self, key: str) -> list[str]:\n        {body}\n"
+    )
+    assert _lines(source) == expected
+
+
 def test_ignores_a_registry_that_replaces_its_entries() -> None:
     source = _STORE.format(config="", extra="").replace("        self._cache[persona_id] = result\n", "")
     assert _lines(source) == []

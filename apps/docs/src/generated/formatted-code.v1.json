@@ -27270,7 +27270,7 @@
       "optionsSchemaSource": null
     },
     "python:no-mutable-shared-cache-value": {
-      "sourceSha256": "6ffddd0dd060386375a11e83d7279af8f1d5217b9a3b411f67ffe52e5c10aeed",
+      "sourceSha256": "7e80ecc833670b08b6941833d1eccc16f36fa159076191e53d411b104f68ce32",
       "examples": [
         {
           "expectedCount": 0,
