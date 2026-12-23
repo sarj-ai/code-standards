@@ -525,6 +525,7 @@
       "require-namespace-reference",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
+      "single-promql-condition",
       "unstable-sorted-instance-identity",
       "workload-identity-display-name-length"
     ],
@@ -1370,7 +1371,8 @@
       "SARJ257",
       "SARJ258",
       "SARJ259",
-      "SARJ260"
+      "SARJ260",
+      "SARJ261"
     ],
     "text": [
       "SARJ300",

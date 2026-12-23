@@ -3473,6 +3473,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:single-promql-condition": {
+      "sourceSha256": "3e0d64387f3a38ce344575601628199256b297b699006eecbde3f6f0014d6275",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"replication\" {\n  combiner = \"OR\"\n  conditions {\n    display_name = \"Replication\"\n    condition_prometheus_query_language {\n      query = \"replication_lag > 600 or absent(replication_lag)\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "joined-queries",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One PromQL condition joins both queries"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"replication\" {\n  combiner = \"OR\"\n  conditions {\n    display_name = \"Replication\"\n    condition_prometheus_query_language {\n      query = \"replication_lag > 600\"\n    }\n  }\n  conditions {\n    display_name = \"Replication\"\n    condition_prometheus_query_language {\n      query = \"absent(replication_lag)\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "two-promql-conditions",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Two PromQL conditions in one policy fail at apply"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:unstable-sorted-instance-identity": {
       "sourceSha256": "31c127260788ea44f528247c7c8c2f1f28ba1e70537b7355c6a166bf32b1f480",
       "examples": [

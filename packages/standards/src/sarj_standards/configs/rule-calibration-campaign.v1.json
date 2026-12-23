@@ -35,6 +35,14 @@
       "outcome": "Introduce at WARNING without autofix; the template needs variable names that a fixer cannot choose. Error promotion after the remaining consumer findings are fixed."
     },
     {
+      "task": "rule-audit/iac/single-promql-condition",
+      "family": "iac",
+      "ruleId": "single-promql-condition",
+      "state": "pending",
+      "evidence": "Seeded from one consumer change that passed validation and planning, then failed at apply with \"Alert policies with prometheus_query_language condition type can only have a single condition\" and blocked every later apply of the root until it was split. SARJ261 reports that revision and nothing on three later consumer heads (759 Terraform files, 134 PromQL policies, 6 policies with several non-PromQL conditions). Labeled near misses: several threshold conditions, one condition, dynamic conditions, separate policies and other resource types.",
+      "outcome": "Introduce at WARNING without autofix, as every new rule; the API rejects every reported policy, so promote to ERROR after one release. Joining the queries or splitting the policy is a choice a fixer cannot make."
+    },
+    {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
       "family": "iac",
       "ruleId": "no-ignored-declared-attribute",
