@@ -48,7 +48,8 @@ _ACTION_VERBS: Final = frozenset(
 _MESSAGE = (
     "This waits for speech and never checks whether it was heard, then `{action}` acts as if it was. "
     "A failed or interrupted utterance completes the wait normally, and a failed say() leaves handle.exception() None. "
-    "Before `{action}`, check that handle.interrupted is False and handle.chat_items is not empty."
+    "Before `{action}`, check that handle.exception() is None, handle.interrupted is False and handle.chat_items "
+    "is not empty."
 )
 _BAD = """\
 async def confirm(session) -> None:
@@ -60,7 +61,7 @@ _GOOD = """\
 async def confirm(session) -> None:
     handle = session.say("Your transfer is ready")
     await handle
-    if handle.interrupted or not handle.chat_items:
+    if handle.exception() is not None or handle.interrupted or not handle.chat_items:
         return
     mark_confirmed()
 """
@@ -93,8 +94,10 @@ class NoUninspectedSpeechHandleAwait(Rule):
             "unheard offer is stored as spoken, or a farewell cut short by the caller still hangs up."
         ),
         remediation=(
-            "Keep the handle, and after the await take the consequential step only when handle.interrupted is False "
-            "and handle.chat_items is not empty; otherwise take the failure path. LiveKit records a say() line in "
+            "Keep the handle, and after the await take the consequential step only when handle.exception() is "
+            "None, handle.interrupted is False and handle.chat_items is not empty; otherwise take the failure path. A "
+            "generate_reply handle carries a model failure in exception(), and a failed synthesis marks its last "
+            "message in chat_items interrupted. LiveKit records a say() line in "
             "chat_items only once it played, and leaves exception() None when its synthesis failed. With "
             "add_to_chat_ctx=False chat_items is always empty, so keep the line in the chat context."
         ),

@@ -31132,14 +31132,14 @@
       "optionsSchemaSource": null
     },
     "python:no-uninspected-speech-handle-await": {
-      "sourceSha256": "feff4ffa86a4042f51fd3efc19d09e1ec34d06db465c3cd47cddc38cfbbd1b31",
+      "sourceSha256": "d691f4d928ab516de5992480b2def8f02f7aad42ccec5e95b8d59d36b3589dd5",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "jobs/speech.py",
-              "source": "import livekit\n\n\nasync def confirm(session) -> None:\n    handle = session.say(\"Your transfer is ready\")\n    await handle\n    if handle.interrupted or not handle.chat_items:\n        return\n    mark_confirmed()\n"
+              "source": "import livekit\n\n\nasync def confirm(session) -> None:\n    handle = session.say(\"Your transfer is ready\")\n    await handle\n    if handle.exception() is not None or handle.interrupted or not handle.chat_items:\n        return\n    mark_confirmed()\n"
             }
           ],
           "fixedFiles": [],
