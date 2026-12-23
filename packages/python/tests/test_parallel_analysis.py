@@ -584,6 +584,7 @@ def test_restored_project_facts_match_recomputed_facts(monkeypatch: pytest.Monke
 
 
 def _class_index_leaves_the_collector() -> bool:
+    start_worker()
     project = ProjectIndexSet(_index_units({"app.models": "class Record:\n    pass\n"}), sealed=True)
     before = gc.get_freeze_count()
     assert not tuple(project.class_references(frozenset({SymbolRef("app.models", "Missing")})))
@@ -591,7 +592,7 @@ def _class_index_leaves_the_collector() -> bool:
 
 
 def test_a_worker_never_collects_the_trees_behind_its_class_index() -> None:
-    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"), initializer=start_worker) as pool:
+    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as pool:
         assert pool.submit(_class_index_leaves_the_collector).result()
 
 

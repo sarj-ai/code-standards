@@ -12,6 +12,7 @@ from keyword import iskeyword
 import os
 from pathlib import Path
 import re
+import sys
 import tomllib
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Self, TypeGuard, final
@@ -42,6 +43,7 @@ _MAX_DIRECTORIES = 3_000
 _MAX_BYTES = 500_000
 _MAX_TOTAL_BYTES = 25_000_000
 _CODING_COOKIE_SCAN_BYTES = 256
+_IDENTIFIER = re.compile(r"\w+")
 _SKIP = frozenset({"node_modules", "vendor", "vendored", "build", "dist", "__pycache__", "venv"})
 
 
@@ -139,12 +141,14 @@ class NominalSource:
             return False
         return all(token.encode("utf-8") in raw for token in tokens)
 
-    def may_contain_letters(self, letters: str) -> bool:
-        return self.raw_bytes_if_unloaded() is not None or not self.text.isascii() or letters in self._letters
+    def may_name(self, letters: str) -> bool:
+        if not letters or self.raw_bytes_if_unloaded() is not None or not self.text.isascii():
+            return True
+        return letters in self._identifiers
 
     @cached_property
-    def _letters(self) -> str:
-        return self.text.lower().replace("_", "")
+    def _identifiers(self) -> frozenset[str]:
+        return frozenset(map(sys.intern, _IDENTIFIER.findall(self.text.lower().replace("_", ""))))
 
     def raw_matches_regex(self, bytes_pattern: re.Pattern[bytes] | None, text_pattern: re.Pattern[str]) -> bool:
         if (raw := self.raw_bytes_if_unloaded()) is None:

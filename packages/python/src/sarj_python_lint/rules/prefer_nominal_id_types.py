@@ -185,7 +185,7 @@ def _role_identifier(role: str) -> _RoleIdentifier | None:
 
 
 def _source_matches_role_identifier(source: NominalSource, role: _RoleIdentifier) -> bool:
-    return source.may_contain_letters(role.letters) and source.raw_matches_regex(role.raw, role.text)
+    return source.may_name(role.letters) and source.raw_matches_regex(role.raw, role.text)
 
 
 _LAZY_ROLE_FULL_THRESHOLD = 64
