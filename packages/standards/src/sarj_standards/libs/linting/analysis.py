@@ -108,6 +108,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
         "the layout/semantic attributes it requires."
     ),
+    "sarj-python-lint:fakes-in-shared-location": (
+        "named top-level test double `{name}` may need shared ownership; move it only when reused across modules, "
+        "otherwise keep it local with an exact SARJ428 suppression and rationale"
+    ),
 }
 _RATCHET_SEARCH_SPAN = 10_000
 _IAC_PROJECT_RULES = frozenset({"no-unused-module-outputs", "no-unused-module-inputs", "no-dead-environment-input"})
@@ -416,7 +420,8 @@ def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
         yield from _legacy_line_reference_fingerprints(diagnostic)
     rule = f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}"
     if (former := _FORMER_MESSAGES.get(rule)) is not None:
-        yield diagnostic_fingerprint(diagnostic, anchor=former)
+        name = diagnostic.message.partition("`")[2].partition("`")[0]
+        yield diagnostic_fingerprint(diagnostic, anchor=former.replace("{name}", name))
     pattern = _RULE_MEASURES.get(rule)
     found = None if pattern is None else pattern.search(diagnostic.message)
     if found is None:
