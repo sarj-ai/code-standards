@@ -56,6 +56,7 @@ from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalanci
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
+from sarj_iac_lint.rules.single_promql_condition import SinglePromqlCondition
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
 from sarj_iac_lint.rules.workload_identity_display_name_length import WorkloadIdentityDisplayNameLength
 
@@ -119,6 +120,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoTerraformDataCondition.id: NoTerraformDataCondition,
         NoManagedServiceAccountKey.id: NoManagedServiceAccountKey,
         NoProjectBasicPrivilege.id: NoProjectBasicPrivilege,
+        SinglePromqlCondition.id: SinglePromqlCondition,
         UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
         RedundantDependsOn.id: RedundantDependsOn,
         RequireLoadBalancingScheme.id: RequireLoadBalancingScheme,
