@@ -28751,8 +28751,38 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-connection-in-tests": {
-      "sourceSha256": "b38d921db727bf4430be5528620383502e79c783f0dba09ff2fbd4054d36d4ec",
+      "sourceSha256": "f260f963bbd2cf738dfe807828af5a8232a2ef8de929bed16da2cbe406385b57",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/locks.py",
+              "source": "async def someone_waits(conn):\n    cursor = await conn.execute(\n        \"SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = %s\", (\"Lock\",)\n    )\n    return await cursor.fetchone()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/locks.py",
+          "id": "lock-waiters",
+          "outcome": "accept",
+          "scenarioId": "server-state",
+          "title": "Only the server knows who waits for a lock"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/locks.py",
+              "source": "async def job_waits(conn):\n    cursor = await conn.execute(\n        \"SELECT count(*) FROM pg_stat_activity JOIN jobs ON jobs.pid = pg_stat_activity.pid\"\n    )\n    return await cursor.fetchone()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/locks.py",
+          "id": "lock-waiters-with-rows",
+          "outcome": "reject",
+          "scenarioId": "server-state",
+          "title": "A catalog query that also reads an application table"
+        },
         {
           "expectedCount": 1,
           "files": [

@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
+from sarj_python_lint.rules._postgres_server_reads import reads_only_server_state
 from sarj_python_lint.rules._sql import sql_string_value, strip_sql_noise
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
 
@@ -73,6 +74,7 @@ class NoRawConnectionInTests(Rule):
         limitations=(
             "Migration tests are not checked: their raw SQL and pre-migration rows are the subject under test.",
             "Schema, isolation and privilege statements (CREATE, ALTER, DROP, TRUNCATE, GRANT, REVOKE, SET [LOCAL|SESSION] ROLE) have no store API and are not reported. A probe's own SQL is checked where it executes, not at execute_test_query call sites.",
+            "A SELECT written as one literal in the call, fully parsed, that reads only information_schema or listed PostgreSQL catalogs (such as pg_locks and pg_stat_activity), or asks only for the server clock, database, setting or backend, has no store API and is not reported. Application tables, unlisted functions and catalogs, quoted names, custom operators, row or advisory locks, backend termination, constants and composed SQL stay reported.",
             "Raw SQL execution is checked in tests, conftest.py and shared test-support helpers; generated code is excluded. Standalone SQL examples and store/service calls are not execution.",
             "Import-proven Psycopg connection/pool flows, including constructor-injected members, aliases and dynamic query arguments, are followed. SQL-shaped literals in execute/query/fetch-like calls are also checked across drivers, including concatenation, f-strings and import-proven SQL/text constructors. Schema statements are also recognised through single-assignment module constants.",
             "Opaque non-Psycopg builders and interprocedural receiver flows are not inferred. Raw connection acquisition keeps its existing fixture/support exclusions when no SQL execution is found in that scope.",
@@ -96,6 +98,28 @@ class NoRawConnectionInTests(Rule):
                 },
                 focus_path="tests/test_orders.py",
                 expected_count=0,
+                public=True,
+            ),
+            "lock-waiters": RuleExample(
+                scenario="server-state",
+                title="Only the server knows who waits for a lock",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/locks.py": "async def someone_waits(conn):\n    cursor = await conn.execute(\n        'SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = %s', ('Lock',)\n    )\n    return await cursor.fetchone()\n"
+                },
+                focus_path="tests/locks.py",
+                expected_count=0,
+                public=True,
+            ),
+            "lock-waiters-with-rows": RuleExample(
+                scenario="server-state",
+                title="A catalog query that also reads an application table",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/locks.py": "async def job_waits(conn):\n    cursor = await conn.execute('SELECT count(*) FROM pg_stat_activity JOIN jobs ON jobs.pid = pg_stat_activity.pid')\n    return await cursor.fetchone()\n"
+                },
+                focus_path="tests/locks.py",
+                expected_count=1,
                 public=True,
             ),
         },
@@ -138,8 +162,22 @@ def _sql_diagnostics(context: PythonFileContext, calls: Sequence[ast.Call], code
 
 
 def _unowned_statement(call: ast.Call, context: PythonFileContext) -> bool:
-    sql = _literal_sql(_module_constant(_query_argument(call), context), context)
-    return sql is not None and _UNOWNED_STATEMENT.search(strip_sql_noise(sql)) is not None
+    query = _query_argument(call)
+    sql = _literal_sql(_module_constant(query, context), context)
+    if sql is not None and _UNOWNED_STATEMENT.search(strip_sql_noise(sql)) is not None:
+        return True
+    fixed = _fixed_sql(query, context)
+    return fixed is not None and reads_only_server_state(fixed)
+
+
+def _fixed_sql(node: ast.expr | None, context: PythonFileContext) -> str | None:
+    match node:
+        case ast.Call(func=func, args=[query]) if _is_sql_constructor(func, context):
+            return sql_string_value(query, interpolation_placeholder=None)
+        case ast.expr():
+            return sql_string_value(node, interpolation_placeholder=None)
+        case None:
+            return None
 
 
 def _connection_diagnostics(
