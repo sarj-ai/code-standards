@@ -509,3 +509,46 @@ def test_excludes_loader_binding_between_assertions() -> None:
         assert parse("c") == 3
     """
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("assert allowed('a')\nassert allowed('b')\nassert not allowed('c')", id="mixed-truth"),
+        pytest.param(
+            "assert parse(None) is None\nassert parse('') is None\nassert parse('a') == 'A'", id="none-or-value"
+        ),
+        pytest.param(
+            "assert parse('a') is True\nassert parse('b') is False\nassert parse('c') is None", id="tri-state"
+        ),
+        pytest.param(
+            "assert parse({'a': 1}) == 'a'\nassert parse({}) == ''\nassert parse(None) == ''", id="argument-kinds"
+        ),
+        pytest.param(
+            "assert parse('a') == 1\nassert parse('b') == [1, 2]\nassert parse('c') == -1", id="expected-kinds"
+        ),
+    ],
+)
+def test_flags_cases_with_different_literals_or_outcomes(body: str) -> None:
+    assert len(_check(f"def test_parse():\n{textwrap.indent(body, '    ')}\n")) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "assert parse('a') == 1\nassert parse('b') == 2\nassert parse('c', 'd') == 3", id="argument-count"
+        ),
+        pytest.param(
+            "assert parse('a') == 1\nassert parse('b') == 2\nassert parse('c', strict=True) == 3", id="keywords"
+        ),
+        pytest.param("assert parse('a') == 1\nassert parse('b') == 2\nassert parse('c') != 3", id="negated-equality"),
+        pytest.param(
+            "assert parse('a') is None\nassert parse('b') is None\nassert parse('c') is not None", id="is-not"
+        ),
+        pytest.param("assert parse('a')\nassert parse('b')\nassert parse('c') == 3", id="truth-or-value"),
+        pytest.param("assert parse('a') == 1\nassert parse('b') == 2\nassert parse('c') is ()", id="is-container"),
+    ],
+)
+def test_excludes_calls_or_comparisons_that_do_not_share_one_case_table(body: str) -> None:
+    assert _check(f"def test_parse():\n{textwrap.indent(body, '    ')}\n") == []

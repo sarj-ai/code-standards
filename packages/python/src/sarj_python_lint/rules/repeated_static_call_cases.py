@@ -67,18 +67,7 @@ _MUTATING_CALLEE_WORDS = frozenset(
 )
 
 
-type _StaticShape = tuple[
-    str,
-    str | _StaticShape | tuple[_StaticShape, ...] | tuple[tuple[_StaticShape, _StaticShape], ...],
-]
-type _AssertionSkeleton = tuple[
-    tuple[str, ...],
-    bool,
-    str,
-    tuple[_StaticShape, ...],
-    tuple[tuple[str | None, _StaticShape], ...],
-    _StaticShape | None,
-]
+type _AssertionSkeleton = tuple[tuple[str, ...], bool, str, int, tuple[str | None, ...]]
 
 
 class _AssertionShape(NamedTuple):
@@ -112,6 +101,7 @@ class RepeatedStaticCallCases(Rule):
         limitations=(
             "Only undecorated, zero-parameter pytest functions and methods on undecorated, base-free Test* classes are checked.",
             "The entire executable test body must be at least three top-level assertions of the same direct-name call with literal inputs and expectations, optionally preceded by one binding of the asserted callee from a module-level zero-argument loader that returns a named module attribute.",
+            "Every call must pass the same number of positional arguments and the same keywords in the same order. Truthy and `not` assertions may mix, as may equality and `is` comparisons with None or a boolean; other operators may not.",
             "Assertion messages, zero-argument calls, likely mutators, mocks, snapshots, spies, comments, and intervening setup are excluded.",
             "Exception and pytest.raises case tables are intentionally outside this assertion-only signal.",
             "Common mapping accessors are excluded because repeated field assertions usually describe one cohesive object contract, not independent input cases.",
@@ -438,16 +428,15 @@ def _assertion_shape(node: ast.Assert, unsafe_callees: frozenset[str]) -> _Asser
     if node.msg is not None:
         return None
     expression = node.test
-    polarity = "truthy"
+    outcome = "truth"
     expectation: ast.expr | None = None
     call_expr: ast.expr
     if isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.Not):
-        polarity = "falsy"
         call_expr = expression.operand
     elif isinstance(expression, ast.Compare) and len(expression.ops) == 1 and len(expression.comparators) == 1:
         call_expr = expression.left
         expectation = expression.comparators[0]
-        polarity = type(expression.ops[0]).__name__
+        outcome = _comparison_outcome(expression.ops[0], expectation)
     else:
         call_expr = expression
     parsed = _call(call_expr)
@@ -464,10 +453,9 @@ def _assertion_shape(node: ast.Assert, unsafe_callees: frozenset[str]) -> _Asser
     skeleton: _AssertionSkeleton = (
         callee,
         parsed.awaited,
-        polarity,
-        tuple(_static_shape(arg) for arg in parsed.call.args),
-        tuple((keyword.arg, _static_shape(keyword.value)) for keyword in parsed.call.keywords),
-        None if expectation is None else _static_shape(expectation),
+        outcome,
+        len(parsed.call.args),
+        tuple(keyword.arg for keyword in parsed.call.keywords),
     )
     values = _static_value(
         ast.Tuple(
@@ -476,6 +464,14 @@ def _assertion_shape(node: ast.Assert, unsafe_callees: frozenset[str]) -> _Asser
         )
     )
     return _AssertionShape(skeleton, values)
+
+
+def _comparison_outcome(operator: ast.cmpop, expectation: ast.expr) -> str:
+    match operator, expectation:
+        case (ast.Eq(), _) | (ast.Is(), ast.Constant(value=None | True | False)):
+            return "value"
+        case _:
+            return type(operator).__name__
 
 
 def _has_static_call_inputs(call: ast.Call) -> bool:
@@ -522,25 +518,6 @@ def _static(node: ast.expr) -> bool:
             return all(key is not None and _static(key) for key in keys) and all(_static(value) for value in values)
         case _:
             return False
-
-
-def _static_shape(node: ast.expr) -> _StaticShape:
-    match node:
-        case ast.Constant(value=value):
-            return ("constant", type(value).__name__)
-        case ast.UnaryOp(op=op, operand=operand):
-            return (type(op).__name__, _static_shape(operand))
-        case ast.Tuple() | ast.List() | ast.Set():
-            return (type(node).__name__, tuple(_static_shape(elt) for elt in node.elts))
-        case ast.Dict(keys=keys, values=values):
-            return (
-                "Dict",
-                tuple(
-                    (_static_shape(key), _static_shape(value)) for key, value in zip(keys, values, strict=True) if key
-                ),
-            )
-        case _:
-            raise AssertionError
 
 
 def _static_value(node: ast.expr) -> str:
