@@ -97,7 +97,7 @@ class PreferMatchAssertNever(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Argument-type ignores on assert_never require manual review, including when local branches already handle every enum member. Their comments can affect type checking and carry context reviewers need.",
-            "The no-op error handles parameters annotated with a local enum or a resolved imported closed enum. The defaulting check handles match and if/elif dispatch on names and one-level attributes, including enums resolved through direct first-party imports or one re-export, and warns on single-arm `if x is Enum.A: ... else: ...` splits over 3+ member enums when the subject is strictly typed as that enum.",
+            "The no-op error handles parameters annotated with a local enum or a resolved imported closed enum. The defaulting check handles match and if/elif dispatch on names and attribute chains, with or without a `None` arm, including enums resolved through direct first-party imports or one re-export, and warns on single-arm `if x is Enum.A: ... else: ...` splits over 3+ member enums when the subject is strictly typed as that enum.",
             "The defaulting check requires a direct standard enum base and distinct literal string or integer members. It skips guarded arms, generated files, and dynamic or unresolved enum domains.",
             "The defaulting check skips a local whose only bindings are assignments of a proper enum subset in the immediately preceding match.",
             "The class-union defaulting check requires an unguarded match whose arms are only class patterns or `case None`, ending in a catch-all, on a parameter, single-binding annotated or attribute-initialized local, or attribute chain rooted in `self` or an annotated parameter. The declared annotation must resolve through unions, Optional, Annotated, and single-binding module aliases, including first-party imported ones, to first-party class or dataclass declarations only.",
@@ -481,6 +481,10 @@ def _pattern_values(pattern: ast.pattern) -> Iterator[ast.expr | None]:
         case ast.MatchOr(patterns=subpatterns):
             for subpattern in subpatterns:
                 yield from _pattern_values(subpattern)
+        case ast.MatchAs(pattern=ast.pattern() as inner):
+            yield from _pattern_values(inner)
+        case ast.MatchSingleton(value=None):
+            pass
         case _:
             yield None
 
@@ -526,23 +530,40 @@ def _silent_closed_enum_chain(
 
 
 def _enum_chain(head: ast.If, lookup: _EnumLookup, *, elif_only: bool = False) -> _EnumChain | None:
-    first = _enum_comparison(head.test, lookup)
-    if first is None:
-        return None
-    domain = first.coverage.domain
-    target = ast.dump(first.target)
-    branches = [head]
-    covered = set(first.coverage.covered)
-    while len(branches[-1].orelse) == 1:
-        child = branches[-1].orelse[0]
-        if not isinstance(child, ast.If) or (elif_only and child.col_offset != head.col_offset):
-            break
-        parsed = _enum_comparison(child.test, lookup)
-        if parsed is None or parsed.coverage.domain != domain or ast.dump(parsed.target) != target:
+    branches: list[ast.If] = []
+    comparisons: list[_EnumComparison] = []
+    targets: set[str] = set()
+    branch: ast.If | None = head
+    while branch is not None:
+        if (none_target := _none_comparison_target(branch.test)) is not None:
+            targets.add(ast.dump(none_target))
+        elif (parsed := _enum_comparison(branch.test, lookup)) is not None:
+            targets.add(ast.dump(parsed.target))
+            comparisons.append(parsed)
+        else:
             return None
-        branches.append(child)
-        covered.update(parsed.coverage.covered)
-    return _EnumChain(first.target, _EnumCoverage(domain, frozenset(covered)), tuple(branches))
+        branches.append(branch)
+        match branch.orelse:
+            case [ast.If() as child] if not elif_only or child.col_offset == head.col_offset:
+                branch = child
+            case _:
+                branch = None
+    if len(targets) != 1 or len(comparisons) < min(_MIN_ARMS, len(branches)):
+        return None
+    first = comparisons[0]
+    domain = first.coverage.domain
+    if any(comparison.coverage.domain != domain for comparison in comparisons):
+        return None
+    covered = frozenset[str]().union(*(comparison.coverage.covered for comparison in comparisons))
+    return _EnumChain(first.target, _EnumCoverage(domain, covered), tuple(branches))
+
+
+def _none_comparison_target(test: ast.expr) -> ast.expr | None:
+    match test:
+        case ast.Compare(left=left, ops=[ast.Is() | ast.Eq()], comparators=[ast.Constant(value=None)]):
+            return left
+        case _:
+            return None
 
 
 def _defaulting_error(
@@ -561,13 +582,8 @@ def _defaulting_error(
             return None
         subject, coverage = parsed.target, parsed.coverage
         body, anchor = parsed.branches[-1].orelse, node
-    if coverage is None or not body:
+    if coverage is None or not body or _attribute_chain(subject) is None:
         return None
-    match subject:
-        case ast.Name() | ast.Attribute(value=ast.Name()):
-            pass
-        case _:
-            return None
     missing = coverage.domain.members - coverage.covered
     if not missing or (
         isinstance(subject, ast.Name)

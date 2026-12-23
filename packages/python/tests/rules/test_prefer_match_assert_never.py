@@ -252,6 +252,89 @@ def phase(self, other):
     ] * expected
 
 
+@pytest.mark.parametrize(
+    "arms",
+    [
+        "case None:\n            return 'none'\n        case Status.OPEN | Status.CLOSED:\n            return 'known'",
+        "case Status.OPEN | None:\n            return 'waiting'\n        case Status.CLOSED:\n            return 'closed'",
+        "case Status.OPEN as known:\n            return known.value\n        case Status.CLOSED:\n            return 'closed'",
+        "case (Status.OPEN | Status.CLOSED) as known:\n            return known.value",
+    ],
+    ids=["none-arm", "none-alternative", "bound-member", "bound-group"],
+)
+def test_none_and_bound_arms_keep_the_enum_domain(arms: str) -> None:
+    source = f"""{_ENUM_PREAMBLE}
+def label(call):
+    match call.record.status:
+        {arms}
+        case _:
+            return "other"
+"""
+
+    assert [finding.message for finding in _check(source)] == [
+        "Enum dispatch routes `Status.FAILED` through the catch-all. Add an explicit arm for it."
+    ]
+
+
+@pytest.mark.parametrize("arm", ["None", "True", "'open'", "str()", "Status.OPEN as known if ready"])
+def test_allows_match_with_an_arm_outside_the_enum(arm: str) -> None:
+    second = "'closed'" if arm == "None" else "Status.CLOSED"
+    source = f"""{_ENUM_PREAMBLE}
+def label(status, ready):
+    match status:
+        case {arm}:
+            return "first"
+        case {second}:
+            return "second"
+        case _:
+            return "third"
+"""
+
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("none_test", "second", "expected"),
+    [
+        ("status is None", "status is Status.CLOSED", 1),
+        ("status == None", "status in (Status.CLOSED,)", 1),
+        ("other is None", "status is Status.CLOSED", 0),
+        ("status is not None", "status is Status.CLOSED", 0),
+        ("status is None", "ready", 0),
+    ],
+)
+def test_none_branch_in_enum_comparison_chain(none_test: str, second: str, expected: int) -> None:
+    source = f"""{_ENUM_PREAMBLE}
+def label(status, other, ready):
+    if {none_test}:
+        return "none"
+    elif status is Status.OPEN:
+        return "open"
+    elif {second}:
+        return "closed"
+    else:
+        return "other"
+"""
+
+    assert [finding.message for finding in _check(source)] == [
+        "Enum dispatch routes `Status.FAILED` through the catch-all. Add an explicit arm for it."
+    ] * expected
+
+
+def test_none_branch_and_one_enum_comparison_stay_a_predicate() -> None:
+    source = f"""{_ENUM_PREAMBLE}
+def label(status):
+    if status is None:
+        return "none"
+    elif status is Status.OPEN:
+        return "open"
+    else:
+        return "other"
+"""
+
+    assert _check(source) == []
+
+
 def test_allows_guarded_member_arm() -> None:
     source = f"""{_ENUM_PREAMBLE}
 def handle(status: Status) -> None:
@@ -779,9 +862,8 @@ def test_resolves_exhaustiveness_aliases_and_multiline_arguments(imports: str, c
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_preserves_unrelated_ignores_and_unproven_exhaustiveness_calls(subtests: pytest.Subtests) -> None:
+    for source in [
         "from typing import assert_never\nassert_never(value)\n",
         "from typing import assert_never\nassert_never(value)  # pyright: ignore[reportUnknownArgumentType]\n",
         "from typing import assert_never\nassert_never(value)  # type: ignore[assignment]\n",
@@ -791,10 +873,9 @@ def test_resolves_exhaustiveness_aliases_and_multiline_arguments(imports: str, c
         "def assert_never(value): ...\nassert_never(value)  # type: ignore\n",
         "from typing import assert_never\ndef f(assert_never):\n    assert_never(value)  # type: ignore\n",
         "from typing import assert_never\nassert_never(value)  # type: ignore[reportArgumentType] # sarj-noqa: SARJ032 — explicit runtime rejection\n",
-    ],
-)
-def test_preserves_unrelated_ignores_and_unproven_exhaustiveness_calls(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 def test_warning_extension_does_not_weaken_existing_errors() -> None:
@@ -974,39 +1055,24 @@ def test_class_union_alias_imported_from_another_module(tmp_path: Path, alias: s
     assert analyze([PreferMatchAssertNever.id], [path], jobs=1) == []
 
 
-@pytest.mark.parametrize(
-    ("signature", "fallthrough"),
-    [
-        ("def label(change: Change):", "raise ValueError(change)"),
-        ("def label(change: Change):", "assert_never(change)"),
-        ("def label(change: Created | Deleted):", "return 'other'"),
-        ("def label(change: Change | str):", "return 'other'"),
-        ("def label(change: Change | Unknown):", "return 'other'"),
-        ("def label(change: Change | list[Event]):", "return 'other'"),
-        ("def label(change: Deleted | Renamed | Event):", "return 'other'"),
-        ("def label(change: Change):\n    change = refine(change)", "return 'other'"),
-        ("def label(change: Change):\n    if isinstance(change, Renamed): return ''", "return 'other'"),
-        ("def label(change):", "return 'other'"),
-        ("class Record(BaseModel):\n    def label(self):", "return 'other'"),
-    ],
-    ids=[
-        "raises",
-        "assert-never",
-        "exhaustive",
-        "builtin-member",
-        "unresolved-member",
-        "parameterised-member",
-        "pattern-outside-union",
-        "rebound",
-        "narrowed",
-        "unannotated",
-        "undeclared-field",
-    ],
-)
-def test_allows_unproven_or_rejecting_class_union_match(signature: str, fallthrough: str) -> None:
-    subject = "self.change" if "self" in signature else "change"
+def test_allows_unproven_or_rejecting_class_union_match(subtests: pytest.Subtests) -> None:
+    for case, signature, fallthrough in [
+        ("raises", "def label(change: Change):", "raise ValueError(change)"),
+        ("assert-never", "def label(change: Change):", "assert_never(change)"),
+        ("exhaustive", "def label(change: Created | Deleted):", "return 'other'"),
+        ("builtin-member", "def label(change: Change | str):", "return 'other'"),
+        ("unresolved-member", "def label(change: Change | Unknown):", "return 'other'"),
+        ("parameterised-member", "def label(change: Change | list[Event]):", "return 'other'"),
+        ("pattern-outside-union", "def label(change: Deleted | Renamed | Event):", "return 'other'"),
+        ("rebound", "def label(change: Change):\n    change = refine(change)", "return 'other'"),
+        ("narrowed", "def label(change: Change):\n    if isinstance(change, Renamed): return ''", "return 'other'"),
+        ("unannotated", "def label(change):", "return 'other'"),
+        ("undeclared-field", "class Record(BaseModel):\n    def label(self):", "return 'other'"),
+    ]:
+        with subtests.test(case):
+            subject = "self.change" if "self" in signature else "change"
 
-    assert _check(_union_source(signature, subject, fallthrough)) == []
+            assert _check(_union_source(signature, subject, fallthrough)) == []
 
 
 @pytest.mark.parametrize(
