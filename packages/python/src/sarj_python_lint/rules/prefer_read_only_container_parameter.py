@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._pydantic_strictness import single_non_none
@@ -518,7 +519,7 @@ class _Reader:
             and _same_reference(node, reference)
             and not isinstance(self.parents.get(node), ast.Compare)
             and not _truth_test(node, self.parents)
-            for node in ast.walk(function)
+            for node in walk_ast(function)
         )
 
     def _resolve(self) -> _ArgumentResolver | None:
@@ -803,7 +804,7 @@ def _only_read(
     reader: _Reader,
 ) -> bool:
     loads = 0
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda() if node is not function and _binds(
                 node.args, name
@@ -1048,7 +1049,7 @@ def _has_future_annotations(tree: ast.Module) -> bool:
 
 def _local_base_names(tree: ast.Module) -> frozenset[str]:
     names: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if not isinstance(node, ast.ClassDef):
             continue
         for base in node.bases:

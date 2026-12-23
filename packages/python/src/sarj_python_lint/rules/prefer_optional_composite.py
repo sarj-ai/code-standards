@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, bit_or_members, scope_bound_names
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._postgres import parse_postgres
 from sarj_python_lint.rules._pydantic_field_contract import unique_members
@@ -309,7 +310,7 @@ def _guarded_source(expression: ast.expr, context: PythonFileContext) -> ast.AST
     source = provenance.runtime_binding(test.id, test)
     if source is not None and any(
         isinstance(part, ast.Name) and part.id == test.id and provenance.runtime_binding(part.id, part) is source
-        for part in ast.walk(body)
+        for part in walk_ast(body)
     ):
         return source
     return None
@@ -493,7 +494,7 @@ def _reads_query(expression: ast.expr, execution: ast.Call, context: PythonFileC
         seen.add(value)
         if any(
             node is execution or (isinstance(node, ast.Call) and _fetches_result(node, execution, context))
-            for node in ast.walk(value)
+            for node in walk_ast(value)
         ):
             return True
         active.extend((source, depth + 1) for source in _expression_inputs(value, context))
@@ -502,7 +503,7 @@ def _reads_query(expression: ast.expr, execution: ast.Call, context: PythonFileC
 
 def _expression_inputs(expression: ast.expr, context: PythonFileContext) -> Iterator[ast.expr]:
     provenance = context.static_resource_provenance
-    for node in ast.walk(expression):
+    for node in walk_ast(expression):
         match node:
             case ast.Name(id=name, ctx=ast.Load()):
                 binding = provenance.binding(name, node)
@@ -809,7 +810,7 @@ def _optional_annotation(
 
 def _unshadowed_annotation(annotation: ast.expr, class_names: AbstractSet[str]) -> ast.expr | None:
     parsed = AnnotationSemantics.parse(annotation)
-    if parsed is None or any(isinstance(node, ast.Name) and node.id in class_names for node in ast.walk(parsed)):
+    if parsed is None or any(isinstance(node, ast.Name) and node.id in class_names for node in walk_ast(parsed)):
         return None
     return parsed
 

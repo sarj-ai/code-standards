@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     is_suppressed,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import expression_root as _root_name
 from sarj_python_lint.rules._ast_position import AstPosition, ast_position
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -850,7 +850,7 @@ def _mutation_root(target: ast.expr) -> str | None:
 
 def _statement_mutation_roots(statement: ast.stmt) -> frozenset[str]:
     roots: set[str] = set()
-    expressions = [child for child in ast.iter_child_nodes(statement) if isinstance(child, ast.expr)]
+    expressions = [child for child in child_nodes(statement) if isinstance(child, ast.expr)]
     match statement:
         case ast.With() | ast.AsyncWith():
             expressions.extend(item.context_expr for item in statement.items)
@@ -972,4 +972,4 @@ def _scope_nodes(statements: Iterable[ast.stmt], *, stop_rebinding: str | None =
             )
         ):
             continue
-        pending.extend(reversed(list(ast.iter_child_nodes(node))))
+        pending.extend(reversed(list(child_nodes(node))))

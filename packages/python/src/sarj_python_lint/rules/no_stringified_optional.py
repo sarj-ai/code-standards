@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -153,7 +154,7 @@ def _nullable(annotation: ast.expr | None, contracts: DeclaredContracts, model: 
 
 def _narrowed(value: ast.expr, context: PythonFileContext) -> bool:
     text = ast.unparse(value)
-    return any(text in _tested_texts(node) for node in ast.walk(_scope(value, context)))
+    return any(text in _tested_texts(node) for node in walk_ast(_scope(value, context)))
 
 
 def _tested_texts(node: ast.AST) -> set[str]:
@@ -161,9 +162,9 @@ def _tested_texts(node: ast.AST) -> set[str]:
         case ast.Compare(left=left, comparators=[right]):
             return {ast.unparse(left), ast.unparse(right)}
         case ast.If(test=test) | ast.IfExp(test=test) | ast.While(test=test) | ast.Assert(test=test):
-            return {ast.unparse(item) for item in ast.walk(test) if isinstance(item, ast.Name | ast.Attribute)}
+            return {ast.unparse(item) for item in walk_ast(test) if isinstance(item, ast.Name | ast.Attribute)}
         case ast.Match(subject=subject):
-            return {ast.unparse(item) for item in ast.walk(subject) if isinstance(item, ast.Name | ast.Attribute)}
+            return {ast.unparse(item) for item in walk_ast(subject) if isinstance(item, ast.Name | ast.Attribute)}
         case ast.BoolOp(values=items) | ast.Assign(targets=items):
             return {ast.unparse(item) for item in items}
         case ast.AnnAssign(target=target, value=ast.expr()):

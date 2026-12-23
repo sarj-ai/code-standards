@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 
 
 if TYPE_CHECKING:
@@ -140,7 +141,7 @@ class PreferLiteralOverChoicePattern(Rule):
         constants = _module_constants(tree)
         helpers = _choice_helpers(tree, facts, constants)
         findings: list[Diagnostic] = []
-        for node in ast.walk(tree):
+        for node in walk_ast(tree):
             if not isinstance(node, ast.Call):
                 continue
             match node.func:
@@ -174,7 +175,7 @@ def _message(choices: tuple[str, ...]) -> str:
 def _module_constants(tree: ast.Module) -> dict[str, ast.expr]:
     bindings = Counter(
         target.id
-        for node in ast.walk(tree)
+        for node in walk_ast(tree)
         if isinstance(node, ast.Assign | ast.AugAssign | ast.AnnAssign)
         for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
         if isinstance(target, ast.Name)

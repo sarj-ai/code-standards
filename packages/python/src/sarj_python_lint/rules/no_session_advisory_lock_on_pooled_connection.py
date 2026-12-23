@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._sql import sql_string_value
 
@@ -207,10 +208,10 @@ def _closed_in_finally(statement: ast.With | ast.AsyncWith, bound: ast.expr | No
         return False
     return any(
         _closes(node, bound.id)
-        for block in ast.walk(statement)
+        for block in walk_ast(statement)
         if isinstance(block, (ast.Try, ast.TryStar))
         for final_statement in block.finalbody
-        for node in ast.walk(final_statement)
+        for node in walk_ast(final_statement)
     )
 
 

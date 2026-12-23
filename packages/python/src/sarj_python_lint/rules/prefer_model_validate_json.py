@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -362,7 +362,7 @@ def _collect_same_scope_ids(body: Sequence[ast.stmt], guarded: set[int]) -> None
         if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             continue
         guarded.add(id(current))
-        pending.extend(ast.iter_child_nodes(current))
+        pending.extend(child_nodes(current))
 
 
 def _handler_catches_json_decode_error(handler: ast.ExceptHandler) -> bool:

@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 
 
 if TYPE_CHECKING:
@@ -161,7 +162,7 @@ def _scope_reads_marker(
             break
     if (reads := scope_reads.get(scope)) is None:
         reads = any(
-            isinstance(node, ast.Name) and node.id == "_" and isinstance(node.ctx, ast.Load) for node in ast.walk(scope)
+            isinstance(node, ast.Name) and node.id == "_" and isinstance(node.ctx, ast.Load) for node in walk_ast(scope)
         )
         scope_reads[scope] = reads
     return reads

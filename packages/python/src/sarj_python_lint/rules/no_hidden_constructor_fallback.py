@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import comprehension_results
+from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
 from sarj_python_lint.rules._first_party import FirstPartyFacts, distribution_root
 from sarj_python_lint.rules._imports import target_names as _target_names
 from sarj_python_lint.rules._paths import is_generated, is_test_path
@@ -614,7 +614,7 @@ def _stable_import_reference(
 
 def _stable_module_symbols(tree: ast.Module) -> frozenset[str]:
     if any(
-        isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names) for node in ast.walk(tree)
+        isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names) for node in walk_ast(tree)
     ):
         return frozenset()
     bindings: Counter[str] = Counter()
@@ -625,7 +625,7 @@ def _stable_module_symbols(tree: ast.Module) -> frozenset[str]:
         collector.visit(statement)
         bindings.update(collector.names)
     global_writes: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             collector = LocalBindingCollector()
             for statement in node.body:
@@ -869,7 +869,7 @@ def _calls_with_shadowing(
             yield node, shadowed
         case _:
             pass
-    for child in ast.iter_child_nodes(node):
+    for child in child_nodes(node):
         yield from _calls_with_shadowing(child, shadowed, nested_scope_base)
 
 

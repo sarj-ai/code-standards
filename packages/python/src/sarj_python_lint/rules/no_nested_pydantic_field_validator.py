@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
@@ -245,4 +246,4 @@ def _scope_statement_binds(node: ast.AST, name: str) -> bool:
             return node.id == name
         case _:
             pass
-    return any(_scope_statement_binds(child, name) for child in ast.iter_child_nodes(node))
+    return any(_scope_statement_binds(child, name) for child in child_nodes(node))

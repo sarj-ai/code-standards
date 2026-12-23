@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._model_scope import parse_annotation, union_members
 from sarj_python_lint.rules._paths import is_test_path
@@ -145,7 +146,7 @@ def _has_offset_check(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
             case ast.Attribute(attr=attr) if attr in _OFFSET_ATTRIBUTES:
                 return True
             case node:
-                pending.extend(ast.iter_child_nodes(node))
+                pending.extend(child_nodes(node))
     return False
 
 

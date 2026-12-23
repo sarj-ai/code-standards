@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
-from sarj_python_lint.rules._ast_index import object_list
+from sarj_python_lint.rules._ast_index import children as child_nodes, object_list, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._comments import comment_line_numbers
 
@@ -205,8 +205,8 @@ def _match_search_loop(
 
 def _has_deferred_effect(loop: ast.For, condition: ast.expr, found: ast.expr) -> bool:
     deferred = (loop.target, condition, found)
-    return any(isinstance(node, _DEFERRED_EFFECTS) for part in deferred for node in ast.walk(part)) or any(
-        isinstance(node, _EAGER_EXCLUSIONS) for node in ast.walk(loop.iter)
+    return any(isinstance(node, _DEFERRED_EFFECTS) for part in deferred for node in walk_ast(part)) or any(
+        isinstance(node, _EAGER_EXCLUSIONS) for node in walk_ast(loop.iter)
     )
 
 
@@ -400,7 +400,7 @@ def _parameter_named(function: _Function, name: str) -> ast.arg | None:
 
 
 def _parameter_not_mutated(param_arg: ast.arg, enclosing_function: _Function, provenance: ResourceProvenance) -> bool:
-    for node in ast.walk(enclosing_function):
+    for node in walk_ast(enclosing_function):
         match node:
             case ast.Nonlocal(names=names) if param_arg.arg in names:
                 return False
@@ -426,16 +426,16 @@ def _mutation_root(node: ast.expr) -> ast.expr:
 
 def _target_is_confined(loop: ast.For, enclosing_function: _Function) -> bool:
     target_names = _target_names(loop.target)
-    if any(isinstance(node, ast.Name) and node.id in target_names for node in ast.walk(loop.iter)):
+    if any(isinstance(node, ast.Name) and node.id in target_names for node in walk_ast(loop.iter)):
         return False
-    stack = list(ast.iter_child_nodes(enclosing_function))
+    stack = list(child_nodes(enclosing_function))
     while stack:
         current = stack.pop()
         if current is loop:
             continue
         if _node_references_any(current, target_names):
             return False
-        stack.extend(ast.iter_child_nodes(current))
+        stack.extend(child_nodes(current))
     return True
 
 
@@ -463,7 +463,7 @@ def _node_references_any(node: ast.AST, names: frozenset[str]) -> bool:
 
 
 def _has_generator_scope_hazard(condition: ast.expr, found: ast.expr) -> bool:
-    return any(_is_generator_scope_hazard(node) for part in (condition, found) for node in ast.walk(part))
+    return any(_is_generator_scope_hazard(node) for part in (condition, found) for node in walk_ast(part))
 
 
 def _is_generator_scope_hazard(node: ast.AST) -> bool:
@@ -476,9 +476,7 @@ def _is_generator_scope_hazard(node: ast.AST) -> bool:
             return False
 
 
-def _in_stop_or_runtime_try(
-    loop: ast.For, parents: Mapping[ast.AST, ast.AST], provenance: ResourceProvenance
-) -> bool:
+def _in_stop_or_runtime_try(loop: ast.For, parents: Mapping[ast.AST, ast.AST], provenance: ResourceProvenance) -> bool:
     child: ast.AST = loop
     parent = parents.get(child)
     while parent is not None:
@@ -516,4 +514,4 @@ def _exception_expr_may_catch_stop_or_runtime(expr: ast.expr, provenance: Resour
 
 
 def _target_names(target: ast.expr) -> frozenset[str]:
-    return frozenset(node.id for node in ast.walk(target) if isinstance(node, ast.Name))
+    return frozenset(node.id for node in walk_ast(target) if isinstance(node, ast.Name))

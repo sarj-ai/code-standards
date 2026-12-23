@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING, NamedTuple
 
+from sarj_python_lint.rules._ast_index import children as child_nodes
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -183,7 +185,7 @@ def scope_expressions(body: Sequence[ast.stmt]) -> Iterator[ast.expr]:
                 yield node
             case _:
                 pass
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
 
 
 def statement_blocks(body: list[ast.stmt]) -> Iterator[list[ast.stmt]]:

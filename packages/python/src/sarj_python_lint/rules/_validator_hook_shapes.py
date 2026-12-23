@@ -4,6 +4,7 @@ import ast
 from collections import Counter
 from typing import TYPE_CHECKING, Literal
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_parts
 
 
@@ -29,7 +30,7 @@ def helpers(function: Hook, context: PythonFileContext) -> list[Hook]:
     owner = context.parents.get(function)
     methods = _functions(owner.body) if isinstance(owner, ast.ClassDef) else {}
     found: list[Hook] = []
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case ast.Call(func=ast.Name(id=name)) if name in module:
                 found.append(module[name])
@@ -70,12 +71,12 @@ def reads_clock(bodies: tuple[Hook, ...]) -> bool:
     return any(
         isinstance(node, ast.Call) and (parts := dotted_parts(node.func)) is not None and parts[-2:] in _CLOCK_READS
         for body in bodies
-        for node in ast.walk(body)
+        for node in walk_ast(body)
     )
 
 
 def raises(bodies: tuple[Hook, ...]) -> bool:
-    return any(isinstance(node, ast.Raise) for body in bodies for node in ast.walk(body))
+    return any(isinstance(node, ast.Raise) for body in bodies for node in walk_ast(body))
 
 
 def self_root(node: ast.AST) -> str | None:
@@ -87,15 +88,15 @@ def self_root(node: ast.AST) -> str | None:
 
 
 def roots(node: ast.AST) -> set[str]:
-    return {root for child in ast.walk(node) if (root := self_root(child)) is not None}
+    return {root for child in walk_ast(node) if (root := self_root(child)) is not None}
 
 
 def single_assignments(function: Hook) -> dict[str, ast.expr]:
     stores = Counter(
-        node.id for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+        node.id for node in walk_ast(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
     )
     values: dict[str, ast.expr] = {}
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=value)
@@ -121,8 +122,8 @@ class ModelShape:
         )
         self.locals = single_assignments(function)
         self.function = function
-        conditions = [node.test for node in ast.walk(function) if isinstance(node, ast.If | ast.IfExp)]
-        subjects = [node.subject for node in ast.walk(function) if isinstance(node, ast.Match)]
+        conditions = [node.test for node in walk_ast(function) if isinstance(node, ast.If | ast.IfExp)]
+        subjects = [node.subject for node in walk_ast(function) if isinstance(node, ast.Match)]
         self.leaves = [
             leaf for test in conditions for leaf in _at_least_one(test, list(self._leaves(test, frozenset())))
         ]
@@ -148,7 +149,7 @@ class ModelShape:
             and (left := self._expanded_roots(node.left))
             and (right := self._expanded_roots(node.comparators[0]))
             and left != right
-            for node in ast.walk(self.function)
+            for node in walk_ast(self.function)
         )
 
     def _boolean(self, node: ast.expr) -> bool:
@@ -156,7 +157,7 @@ class ModelShape:
 
     def _expanded_roots(self, node: ast.expr) -> set[str]:
         found = roots(node)
-        for child in ast.walk(node):
+        for child in walk_ast(node):
             if isinstance(child, ast.Name) and (value := self.locals.get(child.id)) is not None:
                 found |= roots(value)
         return found
@@ -254,7 +255,7 @@ def rewrites(function: Hook) -> bool:
             and any(isinstance(target, ast.Attribute | ast.Subscript) for target in _targets(node))
         )
         or (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "model_copy")
-        for node in ast.walk(function)
+        for node in walk_ast(function)
     )
 
 

@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._nonempty_guards import enclosing_function
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._suite_flow import following_statements
@@ -297,7 +298,7 @@ def _loop_performs_io(loop: ast.While, context: PythonFileContext, hints: _FileH
                 return True
         elif isinstance(sub, ast.Call) and _is_sync_io_call(sub, context, hints):
             return True
-        for child in ast.iter_child_nodes(sub):
+        for child in child_nodes(sub):
             if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
                 continue
             stack.append(child)
@@ -312,7 +313,7 @@ def _collect_loop_facts(loop: ast.While, context: PythonFileContext) -> _LoopFac
         sub, in_nested = stack.pop()
         _record_loop_node(sub, facts, arith_assigns, context, in_nested=in_nested)
         child_nested = in_nested or isinstance(sub, ast.While | ast.For | ast.AsyncFor)
-        for child in ast.iter_child_nodes(sub):
+        for child in child_nodes(sub):
             if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
                 continue
             stack.append((child, child_nested))
@@ -639,7 +640,7 @@ def _is_timeout_call(expr: ast.expr) -> bool:
 
 
 def _expr_has_stop_or_deadline(expr: ast.expr) -> bool:
-    for node in ast.walk(expr):
+    for node in walk_ast(expr):
         match node:
             case ast.Name(id=name) if _DEADLINE_NAME_RE.search(name) or _STOP_SIGNAL_RE.search(name):
                 return True
@@ -721,7 +722,7 @@ def _expr_tests_membership(
     names: AbstractSet[str],
     op_types: tuple[type[ast.cmpop], ...],
 ) -> bool:
-    for node in ast.walk(expr):
+    for node in walk_ast(expr):
         if (
             isinstance(node, ast.Compare)
             and any(isinstance(op, op_types) for op in node.ops)
@@ -799,7 +800,7 @@ def _collect_helper_references(
     if isinstance(context.parents.get(func), ast.ClassDef):
         return [attr for attr in context.nodes(ast.Attribute) if attr.attr == name]
     if (enclosing := enclosing_function(func, context)) is not None:
-        return [node for node in ast.walk(enclosing) if isinstance(node, ast.Name) and node.id == name]
+        return [node for node in walk_ast(enclosing) if isinstance(node, ast.Name) and node.id == name]
     return [node for node in context.nodes(ast.Name) if node.id == name]
 
 

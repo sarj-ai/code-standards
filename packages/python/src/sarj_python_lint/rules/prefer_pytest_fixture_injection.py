@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name as _root_name
 from sarj_python_lint.rules._numeric_proof import function_body as _executable_body
 from sarj_python_lint.rules._paths import is_generated, is_test_support_path
@@ -57,7 +58,7 @@ class _ModuleFacts:
     def writes(self) -> tuple[ast.Attribute | ast.Subscript, ...]:
         return tuple(
             node
-            for node in ast.walk(self.tree)
+            for node in walk_ast(self.tree)
             if isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.ctx, (ast.Store, ast.Del))
         )
 
@@ -68,7 +69,7 @@ class _ModuleFacts:
     @cached_property
     def references(self) -> frozenset[str]:
         return frozenset(
-            node.id for node in ast.walk(self.tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+            node.id for node in walk_ast(self.tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
         )
 
 
@@ -296,7 +297,7 @@ def _unopened_async_allocation(allocation: ast.Call) -> bool:
             keyword.arg == "open" and isinstance(keyword.value, ast.Constant) and keyword.value.value is False
             for keyword in allocation.keywords
         )
-        and not any(isinstance(node, ast.Call) for argument in _arguments(allocation) for node in ast.walk(argument))
+        and not any(isinstance(node, ast.Call) for argument in _arguments(allocation) for node in walk_ast(argument))
     )
 
 
@@ -309,7 +310,7 @@ def _setup_call(
         return None
     bindings = _scope_bindings(function)
     available = helpers - bindings.keys()
-    uses = [node for node in ast.walk(function) if isinstance(node, ast.Name) and node.id in available]
+    uses = [node for node in walk_ast(function) if isinstance(node, ast.Name) and node.id in available]
     if len(uses) != 1:
         return None
     body = _executable_body(function)
@@ -410,10 +411,10 @@ def _scope_bindings(scope: ast.Module | Function) -> Counter[str]:
 
 
 def _global_writes(tree: ast.Module) -> Counter[str]:
-    if not any(isinstance(node, ast.Global) for node in ast.walk(tree)):
+    if not any(isinstance(node, ast.Global) for node in walk_ast(tree)):
         return Counter()
     writes: Counter[str] = Counter()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
         names: Counter[str] = Counter()
@@ -430,7 +431,7 @@ def _global_names(node: ast.AST) -> Iterator[str]:
         return
     if isinstance(node, ast.Global):
         yield from node.names
-    for child in ast.iter_child_nodes(node):
+    for child in child_nodes(node):
         yield from _global_names(child)
 
 
@@ -462,7 +463,7 @@ def _collect_bindings(node: ast.AST, names: Counter[str]) -> None:
             return
         case _:
             pass
-    for child in ast.iter_child_nodes(node):
+    for child in child_nodes(node):
         _collect_bindings(child, names)
 
 
@@ -478,5 +479,5 @@ def _definition_expressions(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.C
 
 def _has_wildcard(tree: ast.Module) -> bool:
     return any(
-        isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names) for node in ast.walk(tree)
+        isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names) for node in walk_ast(tree)
     )

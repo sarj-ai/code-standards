@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import union_members
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_erased_nominal_argument import (
@@ -324,7 +325,7 @@ class _CarrierSources(_ValueSources):
     def _wrapped(self, side: ast.expr, brand: _Brand) -> bool:
         bindings = self._bindings(self.context)
         return bindings is not None and any(
-            any(ast.compare(node, side) for node in ast.walk(wrap.value))
+            any(ast.compare(node, side) for node in walk_ast(wrap.value))
             and (wrapper := bindings.brand(wrap.nominal, wrap.at, runtime=wrap.runtime)) is not None
             and wrapper.declaration.id == brand.declaration.id
             for call in self.context.nodes(ast.Call)
@@ -476,7 +477,7 @@ def _reads(argument: ast.expr, parameter: _Parameter) -> bool:
 
 
 def _calls(parameter: _Parameter) -> Iterator[ast.Call]:
-    for node in ast.walk(parameter.function):
+    for node in walk_ast(parameter.function):
         if isinstance(node, ast.Call) and any(
             _reads(argument, parameter) for argument in (*node.args, *(keyword.value for keyword in node.keywords))
         ):

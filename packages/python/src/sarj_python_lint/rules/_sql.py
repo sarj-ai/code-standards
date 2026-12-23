@@ -4,6 +4,7 @@ import ast
 import re
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -129,7 +130,7 @@ def literal_node_ids(node: ast.expr) -> set[int]:
     while pending:
         current = pending.pop()
         ids.add(id(current))
-        pending.extend(child for child in ast.iter_child_nodes(current) if not isinstance(child, ast.Interpolation))
+        pending.extend(child for child in child_nodes(current) if not isinstance(child, ast.Interpolation))
     return ids
 
 

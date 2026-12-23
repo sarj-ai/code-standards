@@ -4,6 +4,8 @@ import ast
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Final
 
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -104,21 +106,21 @@ def _own_returns(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[a
         if isinstance(node, ast.Return):
             yield node
         elif not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
-            pending.extend(ast.iter_child_nodes(node))
+            pending.extend(child_nodes(node))
 
 
 class _FunctionNullness:
     def __init__(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         self._function = function
         self._parents: Mapping[ast.AST, ast.AST] = {
-            child: parent for parent in ast.walk(function) for child in ast.iter_child_nodes(parent)
+            child: parent for parent in walk_ast(function) for child in child_nodes(parent)
         }
         self._parameters = frozenset(
-            argument.arg for argument in ast.walk(function.args) if isinstance(argument, ast.arg)
+            argument.arg for argument in walk_ast(function.args) if isinstance(argument, ast.arg)
         )
         self._values: dict[str, list[ast.expr]] = {}
         self._rebound: set[str] = set()
-        for node in ast.walk(function):
+        for node in walk_ast(function):
             self._record(node)
 
     def _record(self, node: ast.AST) -> None:
@@ -223,6 +225,6 @@ def _none_test(test: ast.expr, name: str, operator: type[ast.cmpop]) -> bool:
 
 def _stored(targets: Sequence[ast.expr]) -> Iterator[str]:
     for target in targets:
-        for node in ast.walk(target):
+        for node in walk_ast(target):
             if isinstance(node, ast.Name):
                 yield node.id

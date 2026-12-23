@@ -20,7 +20,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings, scope_bound_names
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
@@ -452,7 +452,7 @@ def _production(path: Path, source: str) -> bool:
 def _declared(tree: ast.Module) -> list[_Attribute]:
     return [
         attribute
-        for owner in ast.walk(tree)
+        for owner in walk_ast(tree)
         if isinstance(owner, ast.ClassDef)
         for attribute in _class_attributes(owner)
     ]
@@ -543,7 +543,7 @@ def _nested(statement: ast.stmt, receiver: str) -> list[ast.stmt]:
 
 def _match_suites(cases: Sequence[ast.match_case], receiver: str) -> list[ast.stmt]:
     if any(
-        case.guard is not None or any(receiver in binding_names(node) for node in ast.walk(case.pattern))
+        case.guard is not None or any(receiver in binding_names(node) for node in walk_ast(case.pattern))
         for case in cases
     ):
         return []
@@ -588,7 +588,7 @@ def _special_value(value: ast.expr | None) -> bool:
 def _loaded_names(tree: ast.Module, names: frozenset[str]) -> frozenset[str]:
     return frozenset(
         node.attr
-        for node in ast.walk(tree)
+        for node in walk_ast(tree)
         if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load) and node.attr in names
     )
 
@@ -610,8 +610,8 @@ def _collect_uses(
     tree = context.tree
     if tree is None:
         return
-    parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
-    for node in ast.walk(tree):
+    parents = {child: parent for parent in walk_ast(tree) for child in child_nodes(parent)}
+    for node in walk_ast(tree):
         if not isinstance(node, ast.Attribute) or node.attr not in candidates:
             continue
         if _plain_store(node, parents):

@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import import_statements
+from sarj_python_lint.rules._ast_index import children as child_nodes, import_statements, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -397,7 +397,7 @@ def _is_openai_client(sym: str) -> bool:
 def _runtime_name_references(tree: ast.Module) -> dict[str, list[int]]:
     annotation_ids = _annotation_node_ids(tree)
     refs: dict[str, list[int]] = {}
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and id(node) not in annotation_ids:
             refs.setdefault(node.id, []).append(id(node))
     return refs
@@ -412,13 +412,13 @@ def _annotation_node_ids(tree: ast.Module) -> frozenset[int]:
         if id(current) in ids:
             continue
         ids.add(id(current))
-        stack.extend(ast.iter_child_nodes(current))
+        stack.extend(child_nodes(current))
     return frozenset(ids)
 
 
 def _annotation_roots(tree: ast.Module) -> list[ast.AST]:
     roots: list[ast.AST] = []
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.FunctionDef() | ast.AsyncFunctionDef():
                 roots.extend(_function_annotation_roots(node))
@@ -439,7 +439,7 @@ def _function_annotation_roots(node: ast.FunctionDef | ast.AsyncFunctionDef) -> 
 
 def _exception_handler_argument_ids(tree: ast.Module) -> frozenset[int]:
     ids: set[int] = set()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)

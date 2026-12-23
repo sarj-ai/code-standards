@@ -21,7 +21,7 @@ from packaging.utils import canonicalize_name
 
 from sarj_python_lint._prepared_sources import NeedsSerialSourceError
 from sarj_python_lint._source import read_python_source, symbol_prefilter_source
-from sarj_python_lint.rules._ast_index import NodeIndex, import_statements
+from sarj_python_lint.rules._ast_index import NodeIndex, import_statements, walk as walk_ast
 from sarj_python_lint.rules._first_party import distribution_root, has_distribution_marker
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._literal_domains import LiteralDomainIndex, StringDomain, string_domains
@@ -177,7 +177,7 @@ class NominalSource:
         domains = string_domains(tree, imports, self.path)
         if not domains:
             return ()
-        stable = _without_namespace_writes(imports, ast.walk(tree))
+        stable = _without_namespace_writes(imports, walk_ast(tree))
         return domains if stable.bindings == imports.bindings else string_domains(tree, stable, self.path)
 
     @cached_property

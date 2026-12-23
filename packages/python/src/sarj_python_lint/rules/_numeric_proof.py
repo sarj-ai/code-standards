@@ -4,6 +4,7 @@ import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._resource_provenance import builtin_namespace_untouched
 
 
@@ -107,7 +108,7 @@ def overridden_exit(context: PythonFileContext, node: ast.AST) -> bool:
         if isinstance(parent, ast.Try | ast.TryStar) and any(
             isinstance(nested, ast.Return | ast.Raise | ast.Break | ast.Continue)
             for statement in parent.finalbody
-            for nested in ast.walk(statement)
+            for nested in walk_ast(statement)
         ):
             return True
         parent = context.parents.get(parent)

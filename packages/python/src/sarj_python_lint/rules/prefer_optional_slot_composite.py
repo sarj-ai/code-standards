@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import is_none, self_field
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path
@@ -453,7 +454,7 @@ def _local_may_hold_none(function: _Method, pair: _Pair, context: PythonFileCont
 
 
 def _none_locals(function: _Method) -> dict[str, ast.stmt]:
-    parameters = {argument.arg for argument in ast.walk(function.args) if isinstance(argument, ast.arg)}
+    parameters = {argument.arg for argument in walk_ast(function.args) if isinstance(argument, ast.arg)}
     initial: dict[str, ast.stmt] = {}
     for statement in function.body:
         if (write := _plain_local_write(statement)) is not None and is_none(write.value):
@@ -506,7 +507,7 @@ def _local_writes(function: _Method, initial: Mapping[str, ast.stmt]) -> dict[st
 
 def _rebound_names(function: _Method, plain: AbstractSet[int]) -> set[str]:
     rebound: set[str] = set()
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if id(node) not in plain:
                 rebound.add(name)
@@ -835,5 +836,5 @@ def _reads_self(expression: ast.AST, attr: str) -> bool:
         and node.attr == attr
         and isinstance(node.value, ast.Name)
         and node.value.id == "self"
-        for node in ast.walk(expression)
+        for node in walk_ast(expression)
     )

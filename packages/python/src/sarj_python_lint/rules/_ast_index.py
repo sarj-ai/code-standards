@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from bisect import bisect_right
 from collections import deque
 from types import MappingProxyType
 from typing import TYPE_CHECKING, TypeIs, final
@@ -218,6 +219,16 @@ class NodeIndex:
         found = lists.get(node)
         return found if found is not None else children(node)
 
+    def positioned(self, types: tuple[type[ast.AST], ...]) -> Iterator[tuple[int, ast.AST]]:
+        matched = frozenset(cls for cls in self._buckets if issubclass(cls, types))
+        return ((position, node) for position, node in enumerate(self._flat) if node.__class__ in matched)
+
+    def node_at(self, position: int) -> ast.AST:
+        return self._flat[position]
+
+    def parent_position(self, position: int) -> int:
+        return bisect_right(self._ends, position)
+
     def query(self, types: tuple[type[ast.AST], ...]) -> Sequence[ast.AST]:
         if (hit := self._queries.get(types)) is not None:
             return hit
@@ -234,7 +245,7 @@ class NodeIndex:
         return result
 
 
-def _index_for(tree: ast.AST, index: NodeIndex | None) -> NodeIndex:
+def index_for(tree: ast.AST, index: NodeIndex | None = None) -> NodeIndex:
     if index is not None and index.tree is tree:
         return index
     shared = NodeIndex.shared(tree)
@@ -242,8 +253,8 @@ def _index_for(tree: ast.AST, index: NodeIndex | None) -> NodeIndex:
 
 
 def nodes[NodeT: ast.AST](tree: ast.AST, *types: type[NodeT], index: NodeIndex | None = None) -> list[NodeT]:
-    return [node for node in _index_for(tree, index).query(types) if isinstance(node, types)]
+    return [node for node in index_for(tree, index).query(types) if isinstance(node, types)]
 
 
 def parent_map(tree: ast.AST, *, index: NodeIndex | None = None) -> Mapping[ast.AST, ast.AST]:
-    return _index_for(tree, index).parents
+    return index_for(tree, index).parents

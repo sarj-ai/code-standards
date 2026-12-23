@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import nodes, walk
+from sarj_python_lint.rules._ast_index import children as child_nodes, nodes, walk
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -627,7 +627,7 @@ def _top_function_scopes(tree: ast.Module) -> dict[int, int]:
             scope = id(node)
             function_scope = scope
         scopes[id(node)] = scope
-        for child in ast.iter_child_nodes(node):
+        for child in child_nodes(node):
             visit(child, scope, function_scope)
 
     visit(tree, id(tree), None)

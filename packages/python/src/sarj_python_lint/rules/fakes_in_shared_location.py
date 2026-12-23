@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -194,7 +195,7 @@ def _other_test_classes(project: ProjectIndexSet, owner: SourceUnit, methods: se
             and project.unit_may_match_regex(other, in_bytes, in_text)
             and other.tree is not None
         ):
-            for node in ast.walk(other.tree):
+            for node in walk_ast(other.tree):
                 if isinstance(node, ast.ClassDef) and any(method.name in methods for method in _methods(node)):
                     yield node
 
@@ -216,7 +217,7 @@ def _method_statements(node: ast.ClassDef) -> Counter[str]:
     return Counter(
         f"{method.name}: {_comparable(statement)}"
         for method in _methods(node)
-        for statement in ast.walk(method)
+        for statement in walk_ast(method)
         if isinstance(statement, ast.stmt) and statement is not method and not _is_empty(statement)
     )
 
@@ -255,7 +256,7 @@ class _StatementNormalizer(ast.NodeTransformer):
 
 
 def _defines_or_uses(tree: ast.Module, name: str, owner_module: str) -> bool:
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.ClassDef(name=defined) if defined == name:
                 return True

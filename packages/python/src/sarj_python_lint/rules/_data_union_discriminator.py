@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, final
 
 from sarj_python_lint.rule_base import Diagnostic, Severity
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._generic_payload import plain_parameters, record_parameters, specialized, uses_parameters
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._pydantic_field_contract import MODEL_SOURCES, unique_members
@@ -657,7 +658,7 @@ def _class_annotation_children(
     node: ast.expr, *, forward: bool, context: PythonFileContext
 ) -> list[tuple[ast.expr, bool]]:
     if not isinstance(node, ast.Subscript):
-        return [(child, forward) for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr)]
+        return [(child, forward) for child in child_nodes(node) if isinstance(child, ast.expr)]
     members = _subscript_members(node)
     symbol = context.module_imports.resolved_symbol(node.value, sources=TYPING_SOURCES)
     if symbol == "Annotated" and members:

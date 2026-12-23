@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._pydantic_field_contract import (
     ANNOTATED_TYPES_SOURCES,
     ANNOTATED_TYPES_SYMBOLS,
@@ -329,7 +330,7 @@ def _immutable_module_type_aliases(tree: ast.Module) -> dict[str, ast.expr]:
 def _rebound_or_shadowed_names(tree: ast.Module, candidates: Mapping[str, ast.expr]) -> frozenset[str]:
     counts: dict[str, int] = {}
     disqualified: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         _record_alias_mutation(node, candidates, counts, disqualified)
     return frozenset(disqualified | {name for name, count in counts.items() if count > 1})
 

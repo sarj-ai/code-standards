@@ -21,6 +21,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members as _flatten_union
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredClass, DeclaredContracts
@@ -920,7 +921,7 @@ def _guarded_type_branch(
     guard: ast.expr | None = None
     match test:
         case ast.BoolOp(op=ast.And(), values=[first, *guards]):
-            parts = [part for guard in guards for part in ast.walk(guard)]
+            parts = [part for guard in guards for part in walk_ast(guard)]
             if any(isinstance(part, ast.NamedExpr | ast.Await | ast.Yield | ast.YieldFrom) for part in parts):
                 return None
             test, guard = first, guards[0]
@@ -999,7 +1000,7 @@ def _normalization_reference(
     rebound = any(
         not {subject, target, kind}.isdisjoint(binding_names(child))
         for statement in [*node.body[1:], *node.orelse[1:]]
-        for child in ast.walk(statement)
+        for child in walk_ast(statement)
     )
     return None if rebound else reference
 
@@ -1321,7 +1322,7 @@ def _review_unit(model: DeclaredClass, units: dict[Path, _ReviewUnit]) -> _Revie
     unit = units.get(model.unit.path)
     if unit is None:
         imports = ImportIndex.from_tree(model.unit.tree, module_scope_only=True)
-        unit = _ReviewUnit(imports, _namespace_mutations(tuple(ast.walk(model.unit.tree)), imports))
+        unit = _ReviewUnit(imports, _namespace_mutations(tuple(walk_ast(model.unit.tree)), imports))
         units[model.unit.path] = unit
     return unit
 
@@ -1539,7 +1540,7 @@ def _ladder_findings(
             child_ids.append(id(current))
         if any(
             isinstance(part, ast.Call) and isinstance(part.func, ast.Name) and part.func.id == "isinstance"
-            for part in ast.walk(node.test)
+            for part in walk_ast(node.test)
         ):
             continuations.update(child_ids)
         dispatch = _dispatch(branches, imports, local_classes, unsafe_bindings)

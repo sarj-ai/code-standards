@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_node
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class, stdlib_enum_base
@@ -329,5 +330,5 @@ def _parse_guarded(call: ast.Call, value: ast.expr, context: PythonFileContext) 
         and isinstance(test.ops[0], ast.In | ast.NotIn)
         and ast.unparse(test.left) == text
         and test.lineno < call.lineno
-        for test in ast.walk(parent)
+        for test in walk_ast(parent)
     )

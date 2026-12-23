@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, final
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import AutofixPolicy, Fix, TextEdit
 from sarj_python_lint.rules._annotation_semantics import module_rebindings, scope_bound_names
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._attribute_writes import attribute_writes
 from sarj_python_lint.rules._model_scope import parent_model_nodes
@@ -192,7 +193,7 @@ def _is_unrelated_base(base: ast.expr, model: str, classes: frozenset[str], cont
     root = base
     if isinstance(base, ast.Subscript):
         root = base.value
-        names = {name.id for name in ast.walk(base.slice) if isinstance(name, ast.Name)}
+        names = {name.id for name in walk_ast(base.slice) if isinstance(name, ast.Name)}
         if model in names and not (terminal_name(root) in classes or _is_pydantic_base(root, context)):
             return False
     while isinstance(root, ast.Attribute):

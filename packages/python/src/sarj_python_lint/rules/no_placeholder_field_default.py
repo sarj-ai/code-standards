@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import empty_literal_iterable, is_none, self_field
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -256,7 +257,7 @@ def _factory_fills(tree: ast.Module, classes: Mapping[str, ast.ClassDef]) -> Ite
 
 
 def _functions(tree: ast.Module) -> Iterator[_Function]:
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.FunctionDef() | ast.AsyncFunctionDef():
                 yield node
@@ -330,8 +331,8 @@ def _unwritten_placeholders(cls: ast.ClassDef, written: AbstractSet[str]) -> Ite
 def _read_only_under(name: str, methods: Sequence[_Function], nullable: set[str]) -> str | None:
     slots: set[str | None] = set()
     for method in methods:
-        parents = {child: node for node in ast.walk(method) for child in ast.iter_child_nodes(node)}
-        slots.update(_guard_slot(read, parents, nullable) for read in ast.walk(method) if self_field(read) == name)
+        parents = {child: node for node in walk_ast(method) for child in child_nodes(node)}
+        slots.update(_guard_slot(read, parents, nullable) for read in walk_ast(method) if self_field(read) == name)
     return slots.pop() if len(slots) == 1 else None
 
 
@@ -396,12 +397,12 @@ def _enclosing_slot(site: ast.stmt, guards: Sequence[_Guard]) -> str | None:
 
 
 def _none_guards(method: _Function) -> Iterator[_Guard]:
-    for node in ast.walk(method):
+    for node in walk_ast(method):
         match node:
             case ast.If(
                 test=ast.Compare(left=left, ops=[ast.Is()], comparators=[ast.Constant(value=None)]), body=body
             ) if (slot := self_field(left)) is not None and any(write.name == slot for write in _self_writes(body)):
-                inner = frozenset(id(child) for statement in body for child in ast.walk(statement))
+                inner = frozenset(id(child) for statement in body for child in walk_ast(statement))
                 yield _Guard(slot, inner)
             case _:
                 continue
@@ -420,11 +421,11 @@ def _optional_parameters(function: _Function) -> frozenset[str]:
 
 
 def _mentions_none(annotation: ast.expr) -> bool:
-    return any(isinstance(node, ast.Constant) and node.value is None for node in ast.walk(annotation))
+    return any(isinstance(node, ast.Constant) and node.value is None for node in walk_ast(annotation))
 
 
 def _blocks(function: _Function) -> Iterator[list[ast.stmt]]:
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         match node:
             case (
                 ast.If(body=body, orelse=orelse)
@@ -523,7 +524,7 @@ def _is_fill(value: ast.expr, default: ast.expr | None, optional: frozenset[str]
 
 def _self_writes(body: Sequence[ast.stmt]) -> Iterator[_Write]:
     for statement in body:
-        for node in ast.walk(statement):
+        for node in walk_ast(statement):
             match node:
                 case ast.Assign(targets=targets):
                     yield from (_Write(node, name) for target in targets if (name := self_field(target)) is not None)

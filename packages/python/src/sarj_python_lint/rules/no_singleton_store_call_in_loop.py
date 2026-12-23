@@ -19,6 +19,7 @@ from sarj_python_lint.rules._annotation_semantics import (
     scope_bound_names,
     union_members,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import assignment_names
 from sarj_python_lint.rules._ast_position import ast_position
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -710,7 +711,7 @@ def _awaited_calls(element: ast.expr) -> Iterator[ast.Call]:
             continue
         if isinstance(node, ast.Await) and isinstance(node.value, ast.Call):
             yield node.value
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
 
 
 def _is_gather_argument(comprehension: ast.AST, owners: StoreOwners) -> bool:
@@ -783,7 +784,7 @@ def _loop_calls(loop: ast.For | ast.AsyncFor, owners: StoreOwners) -> Iterator[_
                 reads_only=reads_only,
             )
             continue
-        nested = list(ast.iter_child_nodes(child))
+        nested = list(child_nodes(child))
         pending.extend(nested)
         if reads_only:
             skipping.update(nested)

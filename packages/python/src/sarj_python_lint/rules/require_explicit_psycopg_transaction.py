@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._sql import sql_string_value
@@ -323,7 +324,7 @@ class _Analysis:
         rebound = {
             _load_key(node)
             for child in statement.body
-            for node in ast.walk(child)
+            for node in walk_ast(child)
             if isinstance(node, ast.Name | ast.Attribute) and not isinstance(node.ctx, ast.Load)
         }
         entry = state.copy()
@@ -464,7 +465,7 @@ def _eager_nodes(node: ast.AST) -> Iterator[ast.AST]:
     ):
         return
     yield node
-    for child in ast.iter_child_nodes(node):
+    for child in child_nodes(node):
         yield from _eager_nodes(child)
 
 

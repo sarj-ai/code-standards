@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance, import_name_for_binding
 
 
@@ -246,12 +247,12 @@ class _ValidationResults:
         )
 
     def _returned_constructions(self, provenance: ResourceProvenance, function: _Function) -> bool:
-        for statement in ast.walk(function):
+        for statement in walk_ast(function):
             if not isinstance(statement, ast.Return) or statement.value is None:
                 continue
             if _opaque_return_selection(statement.value):
                 return False
-            for node in ast.walk(statement.value):
+            for node in walk_ast(statement.value):
                 if isinstance(node, ast.Call) and not self._value_annotation(
                     provenance, node.func, node, _MAX_ANNOTATION_DEPTH, frozenset()
                 ):
@@ -712,7 +713,7 @@ def _expression_effect(value: ast.expr, *, allow_calls: bool = False) -> bool:
         if allow_calls
         else (ast.Call, ast.Await, ast.Yield, ast.YieldFrom, ast.NamedExpr)
     )
-    return any(isinstance(node, effects) for node in ast.walk(value))
+    return any(isinstance(node, effects) for node in walk_ast(value))
 
 
 def _opaque_return_selection(value: ast.expr) -> bool:

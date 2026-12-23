@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._ast_index import nodes, share_module, walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._ast_index import NodeIndex
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
@@ -276,7 +278,7 @@ class PreferReadOnlyMappingConstant(ProjectRule):
 
 
 def _unit_constants(unit: SourceUnit) -> frozenset[str]:
-    if unit.tree is None or not _qualified(unit.source) or not _production(unit.path, unit.source):
+    if not _qualified(unit.source) or not _production(unit.path, unit.source) or unit.tree is None:
         return frozenset()
     return frozenset(constant.name for constant in _declared(unit.tree))
 
@@ -308,8 +310,7 @@ def _declared(tree: ast.Module) -> list[_Constant]:
     class_var_names = _typing_names(tree, "ClassVar")
     constants.extend(
         _Constant(node, node.target.id, f"{owner.name}.{node.target.id}", "ClassVar", owner=owner)
-        for owner in ast.walk(tree)
-        if isinstance(owner, ast.ClassDef)
+        for owner in nodes(tree, ast.ClassDef)
         for node in owner.body
         if isinstance(node, ast.AnnAssign)
         and isinstance(node.target, ast.Name)
@@ -375,23 +376,21 @@ def _wrapped_dict(annotation: ast.expr, qualifier: str, local_names: frozenset[s
 def _non_read_names(trees: Iterable[ast.Module], candidates: frozenset[str]) -> frozenset[str]:
     written: set[str] = set()
     for tree in trees if candidates else ():
-        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
-        bare = _bare_names(tree, candidates)
-        for node in ast.walk(tree):
-            written.update(_unread_names(node, parents, bare, candidates))
+        index = share_module(tree).index
+        bare = _bare_names(tree, index, candidates)
+        for node in index.query((ast.Name, ast.Attribute, ast.Global, ast.Nonlocal, ast.ImportFrom)):
+            written.update(_unread_names(node, index, bare, candidates))
     return frozenset(written)
 
 
-def _unread_names(
-    node: ast.AST, parents: Mapping[ast.AST, ast.AST], bare: frozenset[str], candidates: frozenset[str]
-) -> frozenset[str]:
+def _unread_names(node: ast.AST, index: NodeIndex, bare: frozenset[str], candidates: frozenset[str]) -> frozenset[str]:
     match node:
         case ast.Name(id=name, ctx=ast.Load()) if name in bare:
-            unread = not _read(node, parents)
+            unread = not _read(node, index.parents)
         case ast.Attribute(attr=name, ctx=ast.Load()) if name in candidates:
-            unread = not _read(node, parents)
+            unread = not _read(node, index.parents)
         case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if name in bare:
-            unread = not _declaration(node, parents)
+            unread = not _declaration(node, index.parents)
         case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()) if name in candidates:
             unread = True
         case ast.Global(names=names) | ast.Nonlocal(names=names):
@@ -403,10 +402,10 @@ def _unread_names(
     return frozenset({name}) if unread else frozenset()
 
 
-def _bare_names(tree: ast.Module, candidates: frozenset[str]) -> frozenset[str]:
+def _bare_names(tree: ast.Module, index: NodeIndex, candidates: frozenset[str]) -> frozenset[str]:
     visible = {name for name in candidates if not name.startswith("_")}
     visible.update(constant.name for constant in _declared(tree))
-    for node in ast.walk(tree):
+    for node in index.query((ast.ImportFrom,)):
         if isinstance(node, ast.ImportFrom):
             visible.update(
                 candidates if any(alias.name == "*" for alias in node.names) else (alias.name for alias in node.names)
@@ -475,7 +474,7 @@ def _alias_read(alias: str, statement: ast.Assign, parents: Mapping[ast.AST, ast
         scope = parents.get(scope)
     if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
         return False
-    return all(_keeps_alias_read_only(node, alias, parents) for node in ast.walk(scope))
+    return all(_keeps_alias_read_only(node, alias, parents) for node in walk_ast(scope))
 
 
 def _keeps_alias_read_only(node: ast.AST, alias: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
@@ -770,7 +769,7 @@ def _tree_subclassed_names(tree: ast.Module) -> set[str]:
     imported_aliases: set[str] = set()
     local_bases: set[str] = set()
     local_aliases: dict[str, set[str]] = {}
-    for node in ast.walk(tree):
+    for node in nodes(tree, ast.ClassDef, ast.Call, ast.ImportFrom, ast.Assign, ast.AnnAssign):
         _record_subclass_node(node, imported_aliases, local_bases, local_aliases)
     return imported_aliases | _expand_alias_closure(local_bases, local_aliases)
 
@@ -813,7 +812,7 @@ def _expand_alias_closure(seeds: Iterable[str], aliases: Mapping[str, Iterable[s
 
 def _expression_names(expression: ast.expr) -> set[str]:
     result: set[str] = set()
-    for node in ast.walk(expression):
+    for node in walk_ast(expression):
         match node:
             case ast.Name(id=name):
                 result.add(name)
@@ -830,7 +829,7 @@ def _exported_names(tree: ast.Module) -> frozenset[str]:
         if _targets_dunder_all(statement):
             names.update(
                 node.value
-                for node in ast.walk(statement)
+                for node in walk_ast(statement)
                 if isinstance(node, ast.Constant) and isinstance(node.value, str)
             )
     return frozenset(names)

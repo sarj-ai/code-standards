@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import statement_blocks
+from sarj_python_lint.rules._ast_index import statement_blocks, walk as walk_ast
 from sarj_python_lint.rules._native_namespace_capability import native_namespace_capability_escapes
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -236,7 +236,7 @@ def _class_findings(
 
 def _analyzable_nodes(owner: ast.ClassDef) -> list[ast.AST]:
     nodes: list[ast.AST] = []
-    for node in ast.walk(owner):
+    for node in walk_ast(owner):
         if (
             len(nodes) >= _MAX_CLASS_NODES
             or isinstance(node, ast.type_param)
@@ -543,7 +543,7 @@ def _operation(
     if any(
         isinstance(node, ast.Await | ast.Yield | ast.YieldFrom)
         or (isinstance(node, ast.comprehension) and node.is_async)
-        for node in ast.walk(statement)
+        for node in walk_ast(statement)
     ):
         return None
     return _Operation(name, binding, kind, statement, container)

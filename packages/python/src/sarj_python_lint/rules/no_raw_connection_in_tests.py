@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._postgres_server_reads import reads_only_server_state
 from sarj_python_lint.rules._sql import sql_string_value, strip_sql_noise
@@ -350,7 +350,7 @@ def _scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> 
         nodes.append(node)
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             continue
-        pending.extend(reversed(list(ast.iter_child_nodes(node))))
+        pending.extend(reversed(list(child_nodes(node))))
     return nodes
 
 

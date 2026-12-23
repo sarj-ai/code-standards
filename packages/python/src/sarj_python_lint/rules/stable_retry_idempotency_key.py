@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_index import has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._httpx_clients import ASYNC_CLIENTS, SYNC_CLIENTS
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet
@@ -427,7 +427,7 @@ class _PolicyResolver:
         result: dict[_Function, frozenset[str]] = {}
         for fn in functions:
             bound: set[str] = set()
-            for node in ast.walk(fn):
+            for node in walk_ast(fn):
                 match node:
                     case (
                         ast.Assign(targets=[ast.Name(id=name)], value=value)
@@ -568,14 +568,12 @@ class _PolicyResolver:
     def _function_returns_unsafe_policy(self, fn: ast.FunctionDef, context: PythonFileContext, *, depth: int) -> bool:
         if depth >= _MAX_DEPTH:
             return False
-        for node in ast.walk(fn):
-            if (
-                isinstance(node, ast.Return)
-                and node.value is not None
-                and self._resolve_in(node.value, context, depth=depth + 1)
-            ):
-                return True
-        return False
+        return any(
+            isinstance(node, ast.Return)
+            and node.value is not None
+            and self._resolve_in(node.value, context, depth=depth + 1)
+            for node in walk_ast(fn)
+        )
 
     def _provider_context(self, module: str) -> PythonFileContext | None:
         if module in self._providers:
@@ -602,7 +600,7 @@ def _enclosing_function(node: ast.AST, context: PythonFileContext) -> _Function 
 
 
 def _has_idempotency_evidence(node: ast.AST) -> bool:
-    for child in ast.walk(node):
+    for child in walk_ast(node):
         match child:
             case ast.Name(id=text) | ast.Attribute(attr=text) | ast.arg(arg=text):
                 if "idempot" in text.lower():
@@ -623,7 +621,7 @@ def _nodes_have_idempotency_evidence(stmts: Iterable[ast.stmt]) -> bool:
 
 
 def _is_oauth_refresh_grant(node: ast.AST) -> bool:
-    for child in ast.walk(node):
+    for child in walk_ast(node):
         match child:
             case ast.Dict(keys=keys, values=values):
                 for key, value in zip(keys, values, strict=True):
@@ -687,7 +685,7 @@ def _stmts_send_write(
 ) -> bool:
     class_methods = scope_index.methods_for(owner_fn)
     for stmt in stmts:
-        for node in ast.walk(stmt):
+        for node in walk_ast(stmt):
             if not isinstance(node, ast.Call):
                 continue
             if _call_sends_write_directly(node, context, project):
@@ -922,7 +920,7 @@ def _predicate_function_is_unsafe(fn: _Function, context: PythonFileContext, *, 
     if _SAFE_PREDICATE_PATTERN.search(source_text):
         return False
     tested_names: set[str] = set()
-    for node in ast.walk(fn):
+    for node in walk_ast(fn):
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
@@ -936,7 +934,7 @@ def _predicate_function_is_unsafe(fn: _Function, context: PythonFileContext, *, 
         return True
     if _SERVER_ERROR_PREDICATE_PATTERN.search(source_text):
         return True
-    for node in ast.walk(fn):
+    for node in walk_ast(fn):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id not in visited:
             helper = _find_same_module_function(context.tree, node.func.id)
             if helper is not None and _predicate_function_is_unsafe(helper, context, visited=visited | {node.func.id}):
@@ -946,7 +944,7 @@ def _predicate_function_is_unsafe(fn: _Function, context: PythonFileContext, *, 
 
 def _names_in_expr(node: ast.AST) -> set[str]:
     names: set[str] = set()
-    for child in ast.walk(node):
+    for child in walk_ast(node):
         match child:
             case ast.Name(id=text) | ast.Attribute(attr=text):
                 names.add(text)

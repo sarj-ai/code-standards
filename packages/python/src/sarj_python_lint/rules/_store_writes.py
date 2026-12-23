@@ -6,7 +6,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, bit_or_members, scope_bound_names
-from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk
 from sarj_python_lint.rules._ast_position import ast_position
 from sarj_python_lint.rules._paths import is_generated
 from sarj_python_lint.rules._project_index import ProjectIndexSet
@@ -210,7 +210,7 @@ def _evaluation_children(node: ast.AST, *, names: bool) -> Iterable[tuple[ast.AS
         case ast.comprehension():
             expressions = [node.iter, *node.ifs]
         case _:
-            return [(child, names) for child in ast.iter_child_nodes(node)]
+            return [(child, names) for child in child_nodes(node)]
     return [(child, names) for child in expressions]
 
 
@@ -414,7 +414,7 @@ def own_nodes(node: ast.AST) -> Iterator[ast.AST]:
         yield current
         pending.extend(
             child
-            for child in reversed(list(ast.iter_child_nodes(current)))
+            for child in reversed(list(child_nodes(current)))
             if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda)
         )
 
@@ -465,7 +465,7 @@ def _free_names(expression: ast.expr) -> Iterator[str]:
                 continue
             case _:
                 pass
-        pending.extend((child, shadowed) for child in ast.iter_child_nodes(node))
+        pending.extend((child, shadowed) for child in child_nodes(node))
 
 
 def _comprehension_scopes(

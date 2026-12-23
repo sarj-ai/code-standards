@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 
 
 if TYPE_CHECKING:
@@ -131,7 +132,7 @@ def _elapsed_field_starts(context: PythonFileContext) -> Iterator[ast.Call]:
             or not (starts := _field_starts(context, owner, occurrences))
             or any(
                 (isinstance(node, ast.Name) and node.id == name) or (isinstance(node, ast.arg) and node.arg == name)
-                for node in ast.walk(owner)
+                for node in walk_ast(owner)
             )
         ):
             continue
@@ -180,7 +181,7 @@ def _field_class(context: PythonFileContext, node: ast.AST) -> ast.ClassDef | No
 
 
 def _elapsed_starts(context: PythonFileContext, function: _Function) -> Iterator[ast.Call]:
-    nodes = tuple(ast.walk(function))
+    nodes = tuple(walk_ast(function))
     if any(_reflective_call(node) for node in nodes):
         return
     for statement in function.body:
@@ -200,7 +201,7 @@ def _duration_loop_start(context: PythonFileContext, function: _Function, start:
     candidate = _start_assignment(assignment) if isinstance(assignment, ast.stmt) else None
     if candidate is None:
         return False
-    reads = _reads_of(tuple(ast.walk(function)), candidate[0].id)
+    reads = _reads_of(tuple(walk_ast(function)), candidate[0].id)
     return bool(reads) and all(_direct_duration_loop(context, read) for read in reads)
 
 

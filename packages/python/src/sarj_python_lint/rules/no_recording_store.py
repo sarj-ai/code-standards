@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -237,25 +238,25 @@ def _stored_arguments(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str
     parameters = {argument.arg for argument in (*method.args.args[1:], *method.args.kwonlyargs)}
     return {
         name
-        for node in ast.walk(method)
+        for node in walk_ast(method)
         if isinstance(node, ast.Assign)
         and (name := _self_target(node)) is not None
-        and any(isinstance(item, ast.Name) and item.id in parameters for item in ast.walk(node.value))
+        and any(isinstance(item, ast.Name) and item.id in parameters for item in walk_ast(node.value))
     }
 
 
 def _returned_fields(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
     return {
         item.attr
-        for node in ast.walk(method)
+        for node in walk_ast(method)
         if isinstance(node, ast.Return) and node.value is not None
-        for item in ast.walk(node.value)
+        for item in walk_ast(node.value)
         if isinstance(item, ast.Attribute) and isinstance(item.value, ast.Name) and item.value.id == "self"
     }
 
 
 def _mutations(method: ast.FunctionDef | ast.AsyncFunctionDef, collections: set[str]) -> set[str]:
-    return {mutation for item in ast.walk(method) if (mutation := _mutation(item, collections)) is not None}
+    return {mutation for item in walk_ast(method) if (mutation := _mutation(item, collections)) is not None}
 
 
 def _delegates(
@@ -274,7 +275,7 @@ def _delegates(
         _delegation(item, injected, method.name)
         for method in methods
         if method is not init
-        for item in ast.walk(method)
+        for item in walk_ast(method)
     )
 
 

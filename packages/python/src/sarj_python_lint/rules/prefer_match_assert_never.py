@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredAnnotation, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import class_enum_members, closed_enum_class, stdlib_enum_base
 from sarj_python_lint.rules._finite_literal_dispatch import rejecting_body
@@ -391,7 +392,7 @@ def _scope_bindings(statements: Sequence[ast.stmt]) -> list[_Binding]:
                 bindings.append(_Binding(name, node.lineno))
             case _:
                 pass
-        for child in ast.iter_child_nodes(node):
+        for child in child_nodes(node):
             visit(child)
 
     for statement in statements:
@@ -808,7 +809,7 @@ def _narrows(
             return end is not None and end >= node.lineno and ast.dump(value) == subject
         case ast.Call(func=ast.Name(id="isinstance"), args=[value, classes]) if ast.dump(value) == subject:
             references = (
-                reference for reference in ast.walk(classes) if isinstance(reference, ast.Name | ast.Attribute)
+                reference for reference in walk_ast(classes) if isinstance(reference, ast.Name | ast.Attribute)
             )
             return not missing.isdisjoint(_class_symbol(reference, contracts) for reference in references)
         case _:

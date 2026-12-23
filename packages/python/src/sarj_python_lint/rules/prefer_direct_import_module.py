@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 
 
@@ -68,7 +69,7 @@ class PreferDirectImportModule(Rule):
             reference
             for call in context.nodes(ast.Call)
             if provenance.runtime_import_name(call.func) == "importlib.import_module"
-            for reference in ast.walk(call.func)
+            for reference in walk_ast(call.func)
         }
         if dynamic_namespace_access(
             (node for node in context.nodes(ast.AST) if node not in loader_references),

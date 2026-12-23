@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._local_source import unshadowed_import_namespace
 from sarj_python_lint.rules._model_scope import field_statements, parse_annotation, pydantic_models
@@ -299,7 +300,7 @@ def _bound_names(statement: ast.stmt) -> Iterator[str]:
             yield name
         case ast.Assign(targets=targets):
             for target in targets:
-                yield from (node.id for node in ast.walk(target) if isinstance(node, ast.Name))
+                yield from (node.id for node in walk_ast(target) if isinstance(node, ast.Name))
         case ast.AnnAssign(target=ast.Name(id=name)):
             yield name
         case _:
@@ -373,7 +374,7 @@ def _used_names(annotation: ast.expr, *, deferred: bool) -> frozenset[str]:
             continue
         if isinstance(node, ast.Name):
             names.add(node.id)
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
     return frozenset(names)
 
 
@@ -525,10 +526,10 @@ def _is_single_moved_line(statement: ast.ImportFrom, block_lineno: int, lines: S
 def _exported_names(tree: ast.Module) -> frozenset[str]:
     exported: set[str] = set()
     for statement in tree.body:
-        if any(isinstance(node, ast.Name) and node.id == "__all__" for node in ast.walk(statement)):
+        if any(isinstance(node, ast.Name) and node.id == "__all__" for node in walk_ast(statement)):
             exported.update(
                 node.value
-                for node in ast.walk(statement)
+                for node in walk_ast(statement)
                 if isinstance(node, ast.Constant) and isinstance(node.value, str)
             )
     return frozenset(exported)

@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._closed_helpers import executable_body
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._type_guard_symbols import (
@@ -237,7 +238,7 @@ def _required_fields(record: ast.ClassDef, *, total: bool, named: bool, context:
         return False
     names = {name for name, _member in fields}
     annotation_names = {
-        node.id for _name, member in fields for node in ast.walk(member.annotation) if isinstance(node, ast.Name)
+        node.id for _name, member in fields for node in walk_ast(member.annotation) if isinstance(node, ast.Name)
     }
     if not names.isdisjoint(annotation_names):
         return False

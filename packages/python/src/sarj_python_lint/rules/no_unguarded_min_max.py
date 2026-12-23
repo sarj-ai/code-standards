@@ -12,7 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import NodeIndex
+from sarj_python_lint.rules._ast_index import NodeIndex, walk as walk_ast
 from sarj_python_lint.rules._nonempty_guards import in_try_except, is_builtin_call, is_provably_nonempty
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -100,7 +100,7 @@ def _candidate_min_max_calls(context: PythonFileContext, tree: ast.Module) -> li
     calls = (
         context.nodes(ast.Call)
         if NodeIndex.shared(tree) is not None
-        else (node for node in ast.walk(tree) if isinstance(node, ast.Call))
+        else (node for node in walk_ast(tree) if isinstance(node, ast.Call))
     )
     return [
         call

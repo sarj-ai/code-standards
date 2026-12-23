@@ -21,6 +21,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
@@ -342,7 +343,7 @@ def _first_safe_read(
 
 
 def _deferred_read(header: ast.AST, read: ast.Name) -> bool:
-    return any(_contains(operand, read) for node in ast.walk(header) for operand in _deferred_operands(node))
+    return any(_contains(operand, read) for node in walk_ast(header) for operand in _deferred_operands(node))
 
 
 def _deferred_operands(node: ast.AST) -> Iterable[ast.AST]:
@@ -372,7 +373,7 @@ def _compact_value(value: ast.expr, segment: str) -> bool:
         and len(segment) <= _MAX_VALUE_LENGTH
         and not isinstance(value, _EXPLANATORY_VALUES)
         and not _literal(value)
-        and not any(isinstance(inner, _OPAQUE_SCOPES) for inner in ast.walk(value))
+        and not any(isinstance(inner, _OPAQUE_SCOPES) for inner in walk_ast(value))
     )
 
 
@@ -388,7 +389,7 @@ def _fits(read: ast.Name, name: str, replacement: str, lines: Sequence[str]) -> 
 
 
 def _awkward_position(read: ast.Name, value: ast.expr, consumer: ast.stmt) -> bool:
-    for node in ast.walk(consumer):
+    for node in walk_ast(consumer):
         match node:
             case ast.Attribute(value=target) | ast.Subscript(value=target) | ast.Call(func=target) if target is read:
                 return not isinstance(value, _POSTFIX_VALUES)
@@ -402,7 +403,7 @@ def _awkward_position(read: ast.Name, value: ast.expr, consumer: ast.stmt) -> bo
 
 
 def _contains(node: ast.AST, read: ast.Name) -> bool:
-    return any(inner is read for inner in ast.walk(node))
+    return any(inner is read for inner in walk_ast(node))
 
 
 def _plain_lookup(value: ast.expr) -> bool:
@@ -468,7 +469,7 @@ def _walk_scope(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[tu
         node, nested = pending.pop()
         yield node, nested
         inner = nested or isinstance(node, (*_NESTED_DEFINITIONS, *_OPAQUE_SCOPES))
-        pending.extend((child, inner) for child in ast.iter_child_nodes(node))
+        pending.extend((child, inner) for child in child_nodes(node))
 
 
 def _blocks(body: list[ast.stmt]) -> Iterator[list[ast.stmt]]:
@@ -540,7 +541,7 @@ def _evaluation(node: ast.AST) -> Iterator[ast.AST]:
         case _ if isinstance(node, (*_OPAQUE_SCOPES, *_NESTED_DEFINITIONS)):
             children = []
         case _:
-            children = list(ast.iter_child_nodes(node))
+            children = list(child_nodes(node))
     for child in children:
         yield from _evaluation(child)
     yield node
@@ -550,9 +551,9 @@ def _unsafe_before(before: Sequence[ast.AST], headers: Sequence[ast.AST]) -> boo
     callees = {
         id(part)
         for header in headers
-        for call in ast.walk(header)
+        for call in walk_ast(header)
         if isinstance(call, ast.Call)
-        for part in ast.walk(call.func)
+        for part in walk_ast(call.func)
     }
     return any(
         isinstance(node, ast.Subscript) or (isinstance(node, ast.Attribute) and id(node) not in callees)
@@ -577,8 +578,8 @@ def _raise_argument(statement: ast.stmt, read: ast.Name) -> bool:
         return False
     return any(
         isinstance(call, ast.Call)
-        and any(node is read for argument in _call_arguments(call) for node in ast.walk(argument))
-        for call in ast.walk(statement.exc)
+        and any(node is read for argument in _call_arguments(call) for node in walk_ast(argument))
+        for call in walk_ast(statement.exc)
     )
 
 
@@ -599,5 +600,5 @@ def _direct_argument_of_top_call(statement: ast.stmt, first: ast.Name, reads: Se
     arguments = _call_arguments(value)
     if not any(argument is first for argument in arguments):
         return False
-    inside = {id(node) for argument in arguments for node in ast.walk(argument)}
+    inside = {id(node) for argument in arguments for node in walk_ast(argument)}
     return all(id(read) in inside for read in reads)

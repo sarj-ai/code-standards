@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -233,7 +234,7 @@ def _none_annotation(node: ast.expr) -> bool:
 
 
 def _constraint_or_injection(node: ast.expr, context: PythonFileContext) -> bool:
-    return any(_is_constraint_or_injection_call(item, context) for item in ast.walk(node) if isinstance(item, ast.Call))
+    return any(_is_constraint_or_injection_call(item, context) for item in walk_ast(node) if isinstance(item, ast.Call))
 
 
 def _is_constraint_or_injection_call(item: ast.Call, context: PythonFileContext) -> bool:

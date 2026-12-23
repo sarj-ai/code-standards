@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class
@@ -304,7 +305,7 @@ def _fields(record: ast.ClassDef) -> dict[str, ast.AnnAssign] | None:
                 fields[name] = statement
             case _:
                 pass
-    if any(isinstance(node, ast.Call) and terminal_name(node.func) == "cls" for node in ast.walk(record)):
+    if any(isinstance(node, ast.Call) and terminal_name(node.func) == "cls" for node in walk_ast(record)):
         return None
     return fields or None
 
@@ -344,7 +345,7 @@ def _is_flag_replaced(project: ProjectIndexSet, flag: str) -> bool:
             or unit.tree is None
         ):
             continue
-        for node in ast.walk(unit.tree):
+        for node in walk_ast(unit.tree):
             if isinstance(node, ast.Call) and terminal_name(node.func) in _REPLACERS:
                 _record_replacement(node, replaced)
                 if flag in replaced:
@@ -362,7 +363,7 @@ def _collect_replaced(project: ProjectIndexSet) -> frozenset[str]:
             or unit.tree is None
         ):
             continue
-        for node in ast.walk(unit.tree):
+        for node in walk_ast(unit.tree):
             if isinstance(node, ast.Call) and terminal_name(node.func) in _REPLACERS:
                 _record_replacement(node, replaced)
     return frozenset(replaced)
@@ -386,7 +387,7 @@ def _collect_calls_for_names(
         ):
             continue
         unit_context: PythonFileContext | None = None
-        for node in ast.walk(unit.tree):
+        for node in walk_ast(unit.tree):
             if isinstance(node, ast.Call) and (name := terminal_name(node.func)) in names:
                 if unit_context is None:
                     unit_context = PythonFileContext(unit.path, unit.source, session)
@@ -402,7 +403,7 @@ def _collect(contexts: Sequence[PythonFileContext]) -> _Constructions:
         tree = context.tree
         if tree is None:
             continue
-        for node in ast.walk(tree):
+        for node in walk_ast(tree):
             if isinstance(node, ast.Call) and (name := terminal_name(node.func)) is not None:
                 if name in _REPLACERS:
                     _record_replacement(node, replaced)

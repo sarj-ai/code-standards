@@ -10,6 +10,7 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pydantic_field_contract import immutable_module_configs
@@ -324,7 +325,7 @@ def _declared_field_writes(
                 pass
         for target in targets:
             writes.extend(_matching_attributes(target, receiver, fields))
-        stack.extend(ast.iter_child_nodes(current))
+        stack.extend(child_nodes(current))
     return tuple(sorted(writes, key=lambda target: (target.lineno, target.col_offset)))
 
 

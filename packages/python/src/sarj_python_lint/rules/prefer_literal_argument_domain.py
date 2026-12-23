@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._literal_domains import literal_aliases, string_literal_members
 from sarj_python_lint.rules._paths import is_test_path
@@ -271,7 +272,7 @@ def _rpc_envelope(context: PythonFileContext, candidate: _Candidate, parameter: 
         and (value := _rpc_method_value(node)) is not None
         and value.id == parameter.node.arg
         and _stable_parameter(context, candidate.function, parameter.node, value)
-        for node in ast.walk(candidate.function)
+        for node in walk_ast(candidate.function)
     )
 
 
@@ -422,7 +423,7 @@ class _Domains:
         return None if forwarded is None else self.parameter(candidate, forwarded, rpc=rpc)
 
     def _loop_key(self, caller: _Function, name: str) -> _Domain:
-        loops = [node for node in ast.walk(caller) if isinstance(node, ast.For) and _binds_key(node.target, name)]
+        loops = [node for node in walk_ast(caller) if isinstance(node, ast.For) and _binds_key(node.target, name)]
         if len(loops) != 1 or _rebinds(caller, name, loops[0]):
             return None
         collection = _keyed_collection(loops[0].iter)
@@ -430,7 +431,7 @@ class _Domains:
         return None if annotation is None else self._key_domain(annotation)
 
     def _loop_element(self, caller: _Function, name: str) -> _Domain:
-        loops = [node for node in ast.walk(caller) if isinstance(node, ast.For) and _position(node.target, name) != -1]
+        loops = [node for node in walk_ast(caller) if isinstance(node, ast.For) and _position(node.target, name) != -1]
         if len(loops) != 1 or _rebinds(caller, name, loops[0]):
             return None
         loop = loops[0]
@@ -455,7 +456,7 @@ class _Domains:
     def _local_rows(self, caller: _Function, sequence: ast.Name) -> list[ast.expr] | None:
         rows: list[ast.expr] = []
         bound = False
-        for node in ast.walk(caller):
+        for node in walk_ast(caller):
             match node:
                 case ast.Name(id=name, ctx=ast.Load()) if name == sequence.id and not self._grows_or_iterates(node):
                     return None
@@ -561,7 +562,7 @@ def _module_final_assignments(tree: ast.Module, imports: ImportIndex) -> dict[st
 
 def _candidates(tree: ast.Module) -> dict[str, _Candidate]:
     functions: defaultdict[str, list[_Function]] = defaultdict(list)
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             functions[node.name].append(node)
     found: dict[str, _Candidate] = {}
@@ -601,8 +602,8 @@ def _string_parameters(function: _Function) -> Iterator[_Parameter]:
 
 
 def _interpolated_only(function: _Function) -> frozenset[str]:
-    interpolated = {_interpolated(node.value) for node in ast.walk(function) if isinstance(node, ast.FormattedValue)}
-    reads = [node for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)]
+    interpolated = {_interpolated(node.value) for node in walk_ast(function) if isinstance(node, ast.FormattedValue)}
+    reads = [node for node in walk_ast(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)]
     names = {read.id for read in reads if read in interpolated}
     return frozenset(names - {read.id for read in reads if read not in interpolated})
 
@@ -643,11 +644,11 @@ def _is_literal(node: ast.expr, imports: ImportIndex) -> bool:
 
 def _escaped_references(tree: ast.Module, names: frozenset[str]) -> set[str]:
     called: set[int] = set()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.Call) and _direct_callee(node.func) in names:
             called.add(id(node.func))
     escaped: set[str] = set()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.Name(id=name) | ast.Attribute(attr=name) if name in names and id(node) not in called:
                 escaped.add(name)
@@ -668,7 +669,7 @@ def _direct_callee(func: ast.expr) -> str | None:
 
 def _direct_calls(tree: ast.Module, candidates: Mapping[str, _Candidate]) -> dict[str, list[ast.Call]]:
     calls: defaultdict[str, list[ast.Call]] = defaultdict(list)
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.Call) and (name := _direct_callee(node.func)) is not None and name in candidates:
             calls[name].append(node)
     return calls
@@ -748,7 +749,7 @@ def _binds_key(target: ast.expr, name: str) -> bool:
 
 
 def _rebinds(function: _Function, name: str, loop: ast.For) -> bool:
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         if node is loop:
             continue
         match node:
@@ -766,7 +767,7 @@ def _rebinds(function: _Function, name: str, loop: ast.For) -> bool:
 
 
 def _assigns(target: ast.expr, name: str) -> bool:
-    return any(isinstance(node, ast.Name) and node.id == name for node in ast.walk(target))
+    return any(isinstance(node, ast.Name) and node.id == name for node in walk_ast(target))
 
 
 def _position(target: ast.expr, name: str) -> int | None:
@@ -831,7 +832,7 @@ def _annotated_collections(tree: ast.Module) -> dict[str, ast.expr]:
     for statement in tree.body:
         if isinstance(statement, ast.AnnAssign) and isinstance(statement.target, ast.Name):
             annotated[statement.target.id] = statement.annotation
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Attribute):
             if (name := _collection_name(node.target)) is not None:
                 annotated.setdefault(name, node.annotation)

@@ -4,6 +4,7 @@ import ast
 from collections import defaultdict
 from typing import TYPE_CHECKING, NamedTuple, final
 
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._test_composition import call_arguments, direct_nodes
 
 
@@ -633,7 +634,7 @@ class _NamespaceEscapes:
         self.seen.add(node)
         if isinstance(node, ast.Name):
             return self._name(node, depth)
-        return any(self._holds(child, depth=depth + 1) for child in ast.iter_child_nodes(node))
+        return any(self._holds(child, depth=depth + 1) for child in child_nodes(node))
 
     def _name(self, node: ast.Name, depth: int) -> bool:
         binding = self.flow.binding(node)

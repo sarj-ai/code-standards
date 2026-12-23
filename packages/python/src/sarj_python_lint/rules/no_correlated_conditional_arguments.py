@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._first_party import is_first_party_module
 from sarj_python_lint.rules._paths import is_test_path
@@ -326,7 +327,7 @@ def _unit_calls(unit: SourceUnit) -> Iterator[_Call]:
     if unit.tree is None or unit.module is None:
         return
     aliases = _aliases(unit.module, unit.tree, package=_is_package(unit))
-    for node in ast.walk(unit.tree):
+    for node in walk_ast(unit.tree):
         if isinstance(node, ast.Call) and node.keywords:
             target = _qualified(node.func, unit.module, aliases)
             if target is not None:
@@ -341,7 +342,7 @@ def _aliases(module: str, tree: ast.Module, *, package: bool) -> Mapping[str, st
     parts = module.split(".") if package else module.split(".")[:-1]
     return {
         binding.name: binding.target
-        for node in ast.walk(tree)
+        for node in walk_ast(tree)
         if isinstance(node, ast.Import | ast.ImportFrom)
         for binding in _import_bindings(node, parts)
     }

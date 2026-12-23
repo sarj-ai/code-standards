@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rule_base import Diagnostic, Severity
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
@@ -221,7 +222,7 @@ def _annotation_children(node: ast.expr, at: ast.expr, facts: AnnotationOrigins)
 def _unchanged_field(owner: ast.ClassDef, field: str, *, registry: bool, facts: AnnotationOrigins) -> bool:
     context = facts.context
     writes = 0
-    for node in ast.walk(owner):
+    for node in walk_ast(owner):
         if not isinstance(node, ast.Attribute) or node.attr != field:
             continue
         if isinstance(node.ctx, ast.Store | ast.Del):
@@ -330,9 +331,9 @@ def _called_after(statements: Sequence[ast.stmt], selected: ast.expr) -> bool:
         match node:
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
                 continue
-            case ast.Call() if any(ast.dump(part) == target for part in ast.walk(node.func)):
+            case ast.Call() if any(ast.dump(part) == target for part in walk_ast(node.func)):
                 return True
             case _:
                 pass
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
     return False

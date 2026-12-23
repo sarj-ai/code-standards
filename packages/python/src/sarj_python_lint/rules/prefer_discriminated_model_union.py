@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import annotation_reference
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._data_union_discriminator import data_union_diagnostics
 from sarj_python_lint.rules._data_union_producers import ProducerCorrelations
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
@@ -457,7 +458,7 @@ def _validator_instance(validator: ast.FunctionDef, context: PythonFileContext) 
 def _validator_requirements(
     validator: ast.FunctionDef, fields: Mapping[str, ast.expr], instance: str, context: PythonFileContext
 ) -> list[_Requirement] | None:
-    if any(index >= _MAX_VALIDATOR_NODES for index, _node in enumerate(ast.walk(validator))):
+    if any(index >= _MAX_VALIDATOR_NODES for index, _node in enumerate(walk_ast(validator))):
         return None
     body = validator.body
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):

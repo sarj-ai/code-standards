@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._nonempty_guards import is_builtin_call, resolve_static_int
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -268,7 +269,7 @@ def _mutated_or_rebound_params(fn: ast.FunctionDef | ast.AsyncFunctionDef, param
                 excluded.add(name)
             case _:
                 pass
-        stack.extend(ast.iter_child_nodes(current))
+        stack.extend(child_nodes(current))
     return excluded
 
 
@@ -289,7 +290,7 @@ def _edge_subscript_reads(fn: ast.FunctionDef | ast.AsyncFunctionDef, params: Ab
             and _is_zero_or_neg_one(current.slice)
         ):
             found.append(current)
-        stack.extend(ast.iter_child_nodes(current))
+        stack.extend(child_nodes(current))
     return sorted(found, key=lambda node: (node.lineno, node.col_offset))
 
 
@@ -364,7 +365,7 @@ def _mutated_or_multi_assigned_names(fn: ast.FunctionDef | ast.AsyncFunctionDef)
                 mutated.add(name)
             case _:
                 pass
-        stack.extend(ast.iter_child_nodes(current))
+        stack.extend(child_nodes(current))
     return frozenset(mutated | {name for name, count in counts.items() if count > 1})
 
 

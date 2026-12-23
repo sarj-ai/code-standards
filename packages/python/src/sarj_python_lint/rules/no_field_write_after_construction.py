@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._model_scope import declared_config_keys, module_config_constants, mutates_itself
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import SymbolRef
@@ -214,7 +215,7 @@ def _production(path: Path, source: str) -> bool:
 
 
 def _functions(tree: ast.Module) -> Iterator[_Function]:
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             yield node
 
@@ -243,7 +244,7 @@ def _own_scope(function: _Function) -> Iterator[ast.AST]:
         node = pending.pop()
         yield node
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
-            pending.extend(ast.iter_child_nodes(node))
+            pending.extend(child_nodes(node))
 
 
 def _fresh_locals(scope: Sequence[ast.AST], project: ProjectIndexSet, unit: SourceUnit) -> dict[str, _Fresh]:

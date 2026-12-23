@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import comprehension_results
+from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results
 from sarj_python_lint.rules._ast_names import assignment_names as _bound_target_names
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -70,7 +70,7 @@ def _scope_binding_events(statements: list[ast.stmt]) -> list[str]:
         _record_scope_binding(node, bindings)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             continue
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        stack.extend(reversed(list(child_nodes(node))))
     return bindings
 
 
@@ -175,7 +175,7 @@ def _test_nodes(test: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AS
         yield node
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             continue
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        stack.extend(reversed(list(child_nodes(node))))
 
 
 def _bounded_nodes(root: ast.AST) -> Iterator[ast.AST]:
@@ -185,7 +185,7 @@ def _bounded_nodes(root: ast.AST) -> Iterator[ast.AST]:
         yield node
         if node is not root and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             continue
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        stack.extend(reversed(list(child_nodes(node))))
 
 
 def _test_nodes_for_statement(statement: ast.stmt) -> Iterator[ast.AST]:

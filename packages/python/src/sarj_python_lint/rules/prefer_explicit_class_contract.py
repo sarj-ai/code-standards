@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.require_port_for_service import class_methods
@@ -119,12 +120,12 @@ def _contract_annotation_names(context: PythonFileContext) -> set[str]:
 
 
 def _signature_names(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
-    annotations = [method.returns, *(arg.annotation for arg in ast.walk(method.args) if isinstance(arg, ast.arg))]
+    annotations = [method.returns, *(arg.annotation for arg in walk_ast(method.args) if isinstance(arg, ast.arg))]
     return {
         node.id
         for annotation in annotations
         if annotation is not None
-        for node in ast.walk(annotation)
+        for node in walk_ast(annotation)
         if isinstance(node, ast.Name)
     }
 
@@ -175,7 +176,7 @@ def _own_nodes(method: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.A
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
             continue
         yield node
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
 
 
 def _state_fields(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:

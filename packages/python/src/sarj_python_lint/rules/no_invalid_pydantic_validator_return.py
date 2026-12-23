@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._pydantic_field_contract import (
     DECORATOR_SOURCES,
     TYPING_SOURCES,
@@ -129,7 +130,7 @@ class NoInvalidPydanticValidatorReturn(Rule):
         if context.tree is None or context.generated or "field_validator" not in context.symbol_source:
             return []
         annotations = [node.annotation for node in context.nodes(ast.AnnAssign)]
-        if any(sum(1 for _ in ast.walk(annotation)) > _MAX_ANNOTATION_NODES for annotation in annotations):
+        if any(sum(1 for _ in walk_ast(annotation)) > _MAX_ANNOTATION_NODES for annotation in annotations):
             return []
         provenance = context.static_resource_provenance
         findings: list[Diagnostic] = []

@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_recording_store import sql_store
 
@@ -175,7 +176,7 @@ def _fields(
     read = {
         node.attr
         for method in others
-        for node in ast.walk(method)
+        for node in walk_ast(method)
         if isinstance(node, ast.Attribute)
         and isinstance(node.ctx, ast.Load)
         and isinstance(node.value, ast.Name)
@@ -266,17 +267,17 @@ def _records(statement: ast.stmt, fields: _Fields, parameters: frozenset[str]) -
 
 
 def _reads_self(value: ast.expr) -> bool:
-    return any(isinstance(node, ast.Name) and node.id == "self" for node in ast.walk(value))
+    return any(isinstance(node, ast.Name) and node.id == "self" for node in walk_ast(value))
 
 
 def _reads_ambient_state(value: ast.expr, parameters: frozenset[str]) -> bool:
-    names = [node for node in ast.walk(value) if isinstance(node, ast.Name)]
+    names = [node for node in walk_ast(value) if isinstance(node, ast.Name)]
     known = parameters | {name.id for name in names if isinstance(name.ctx, ast.Store)}
     return any(
         isinstance(call, ast.Call)
         and not _builds_value(call.func)
-        and not any(isinstance(node, ast.Name) and node.id in known for node in ast.walk(call))
-        for call in ast.walk(value)
+        and not any(isinstance(node, ast.Name) and node.id in known for node in walk_ast(call))
+        for call in walk_ast(value)
     )
 
 
@@ -289,8 +290,8 @@ def _builds_value(callee: ast.expr) -> bool:
 
 
 def _arguments_only(value: ast.expr, parameters: frozenset[str]) -> bool:
-    callees = {node.func for node in ast.walk(value) if isinstance(node, ast.Call)}
-    names = [node.id for node in ast.walk(value) if isinstance(node, ast.Name) and node not in callees]
+    callees = {node.func for node in walk_ast(value) if isinstance(node, ast.Call)}
+    names = [node.id for node in walk_ast(value) if isinstance(node, ast.Name) and node not in callees]
     return bool(names) and all(name in parameters for name in names)
 
 

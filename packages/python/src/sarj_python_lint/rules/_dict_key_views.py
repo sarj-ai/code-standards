@@ -3,7 +3,7 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
-from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk
 
 
 if TYPE_CHECKING:
@@ -15,7 +15,7 @@ _NESTED = (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp
 
 
 def proven_dict_key_views(tree: ast.Module, shadowed: frozenset[str]) -> set[ast.Call]:
-    parents = {child: parent for parent in walk(tree) for child in ast.iter_child_nodes(parent)}
+    parents = {child: parent for parent in walk(tree) for child in child_nodes(parent)}
     result: set[ast.Call] = set()
     scopes: dict[ast.AST, dict[str, ast.AST]] = {}
     for node in walk(tree):

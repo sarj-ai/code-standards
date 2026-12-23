@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import scope_bound_names
-from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_index import children as child_nodes, has_own_yield
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._store_writes import decorator_name, instance_member_bindings, methods
@@ -858,7 +858,7 @@ def _eager_nodes(statement: ast.stmt) -> list[ast.AST]:
         if isinstance(node, ast.Lambda | ast.GeneratorExp | ast.ListComp | ast.SetComp | ast.DictComp | ast.IfExp):
             continue
         nodes.append(node)
-        children = [node.values[0]] if isinstance(node, ast.BoolOp) else list(ast.iter_child_nodes(node))
+        children = [node.values[0]] if isinstance(node, ast.BoolOp) else list(child_nodes(node))
         pending.extend(reversed(children))
     return nodes
 

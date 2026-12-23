@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import dotted_name as _dotted
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -584,7 +585,7 @@ def _lexical_body_nodes(func: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterato
         yield node
         if isinstance(node, (*_FUNC_NODES, ast.ClassDef, ast.Lambda)):
             continue
-        pending.extend(reversed(list(ast.iter_child_nodes(node))))
+        pending.extend(reversed(list(child_nodes(node))))
 
 
 def _record_facets(targets: list[ast.expr], value: ast.expr, names: _MockNames, facets: dict[str, str]) -> None:

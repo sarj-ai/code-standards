@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._sql import is_store_module
 from sarj_python_lint.rules._store_writes import (
     MethodPair,
@@ -1120,7 +1120,7 @@ def _method_nodes(method: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.AS
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
             continue
         nodes.append(node)
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        stack.extend(reversed(list(child_nodes(node))))
     return nodes
 
 

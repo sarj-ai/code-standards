@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
     is_suppressed,
 )
 from sarj_python_lint.rules._annotation_semantics import scope_bound_names
-from sarj_python_lint.rules._ast_index import parent_map, walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, parent_map, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name as _metadata_root
 from sarj_python_lint.rules._docstrings import docstring_expression
 from sarj_python_lint.rules._imports import ImportIndex
@@ -409,7 +409,7 @@ def _owner_keys(tree: ast.Module) -> dict[int, str]:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             prefix = (*prefix, node.name)
             keys[id(node)] = ".".join(prefix)
-        pending.extend((child, prefix) for child in reversed(tuple(ast.iter_child_nodes(node))))
+        pending.extend((child, prefix) for child in reversed(tuple(child_nodes(node))))
     return keys
 
 
@@ -638,7 +638,7 @@ def _function_binds_docstring_name(owner: ast.FunctionDef | ast.AsyncFunctionDef
             case ast.Lambda():
                 return False
             case _:
-                return any(binds(child) for child in ast.iter_child_nodes(node))
+                return any(binds(child) for child in child_nodes(node))
 
     return any(binds(statement) for statement in body)
 
@@ -1506,7 +1506,7 @@ def _metadata_binding_children(node: ast.AST) -> Iterable[ast.AST]:
         case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
             return _metadata_comprehension_expressions(node)
         case _:
-            return ast.iter_child_nodes(node)
+            return child_nodes(node)
 
 
 def _metadata_callable_defaults(arguments: ast.arguments) -> tuple[ast.expr, ...]:
@@ -1514,7 +1514,7 @@ def _metadata_callable_defaults(arguments: ast.arguments) -> tuple[ast.expr, ...
 
 
 def _metadata_comprehension_expressions(node: _MetadataComprehension) -> tuple[ast.expr, ...]:
-    expressions = [child for child in ast.iter_child_nodes(node) if isinstance(child, ast.expr)]
+    expressions = [child for child in child_nodes(node) if isinstance(child, ast.expr)]
     for generator in node.generators:
         expressions.append(generator.iter)
         expressions.extend(generator.ifs)
@@ -1676,7 +1676,7 @@ def _metadata_eager_factory_return(factory: ast.FunctionDef | ast.AsyncFunctionD
             continue
         if isinstance(node, (ast.Yield, ast.YieldFrom)) or (isinstance(node, ast.Return) and node is not result):
             return False
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
     return True
 
 

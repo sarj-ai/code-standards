@@ -16,7 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import object_list, walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, object_list, walk as walk_ast
 from sarj_python_lint.rules._ast_names import expression_root as _root_name
 from sarj_python_lint.rules._logging import LOG_METHODS, is_logger_expr
 
@@ -412,7 +412,7 @@ def _bound_names(statement: ast.stmt) -> tuple[str, ...]:
                 names.append(node.name)
             case _:
                 pass
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
     return tuple(names)
 
 

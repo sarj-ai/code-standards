@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._scalar_aliases import scalar_members
@@ -188,7 +189,7 @@ def _function_temporal_annotations(context: PythonFileContext) -> dict[ast.expr,
 
 
 def _cli_option(annotation: ast.expr, default: ast.expr | None, context: PythonFileContext) -> bool:
-    calls = [node for node in (*ast.walk(annotation), default) if isinstance(node, ast.Call)]
+    calls = [node for node in (*walk_ast(annotation), default) if isinstance(node, ast.Call)]
     return any(
         (qualified := context.module_imports.resolved_qualified_name(call.func)) is not None
         and qualified.startswith(_CLI_PROVIDERS)

@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._alias_structures import AliasDefinition, project_aliases, structure
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import ImportIndex
@@ -231,7 +232,7 @@ def _snake_case(name: str) -> str:
 
 
 def _constraint_calls(field: ast.AnnAssign, facts: AnnotationOrigins) -> Iterator[ast.Call]:
-    candidates = [*ast.walk(field.annotation)]
+    candidates = [*walk_ast(field.annotation)]
     if isinstance(field.value, ast.Call):
         candidates.append(field.value)
     for node in candidates:

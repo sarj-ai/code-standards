@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import self_field_root as _self_field
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -228,7 +229,7 @@ def _calls_collaborator(method: ast.FunctionDef | ast.AsyncFunctionDef, fields: 
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             continue
         nodes.append(node)
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
     if any(
         isinstance(node, ast.Name) and node.id == "self" and isinstance(node.ctx, (ast.Store, ast.Del))
         for node in nodes

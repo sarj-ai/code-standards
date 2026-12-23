@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pydantic_field_contract import (
     FIELD_SOURCES,
@@ -251,7 +252,7 @@ def _bounded_annotation(annotation: ast.expr) -> bool:
         visited += 1
         if depth > _MAX_ANNOTATION_DEPTH or visited > _MAX_ANNOTATION_NODES:
             return False
-        for child in ast.iter_child_nodes(node):
+        for child in child_nodes(node):
             if visited + len(pending) >= _MAX_ANNOTATION_NODES:
                 return False
             pending.append((child, depth + 1))
@@ -375,7 +376,7 @@ def _passive_configuration(node: ast.ClassDef, context: PythonFileContext) -> bo
         options = _configuration_options(member.value, context)
         if options is None or not all(starmap(_passive_option, options)):
             return False
-    return all(_safe_field_call(call, context) for call in ast.walk(node) if isinstance(call, ast.Call))
+    return all(_safe_field_call(call, context) for call in walk_ast(node) if isinstance(call, ast.Call))
 
 
 def _configuration_options(
@@ -618,7 +619,7 @@ def _invalid_field_value(
 def _bounded_literal_text(annotation: ast.expr, value: ast.expr) -> bool:
     length = 0
     for expression in (annotation, value):
-        for node in ast.walk(expression):
+        for node in walk_ast(expression):
             if isinstance(node, ast.Constant) and isinstance(node.value, str | bytes):
                 length += len(node.value)
                 if length > _MAX_LITERAL_TEXT:
@@ -627,7 +628,7 @@ def _bounded_literal_text(annotation: ast.expr, value: ast.expr) -> bool:
 
 
 def _literal_value(node: ast.expr) -> object:
-    if not _bounded_annotation(node) or any(isinstance(member, ast.Call) for member in ast.walk(node)):
+    if not _bounded_annotation(node) or any(isinstance(member, ast.Call) for member in walk_ast(node)):
         return _UNKNOWN_LITERAL
     try:
         return ast.literal_eval(node)  # pyright: ignore[reportAny] -- bounded stdlib literal parser boundary exports object.

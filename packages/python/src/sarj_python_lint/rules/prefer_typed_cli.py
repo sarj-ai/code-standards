@@ -22,7 +22,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import union_members
-from sarj_python_lint.rules._ast_index import object_list
+from sarj_python_lint.rules._ast_index import children as child_nodes, object_list, walk as walk_ast
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._test_composition import Function, call_arguments
 
@@ -176,7 +176,7 @@ class PreferTypedCli(Rule):
         commands: set[Function] = _registered_commands(facts) if "typer" in source else set()
         parses = _hand_parsed_vectors(facts, reads, raw, self.code, commands=commands)
         for function in commands:
-            for argument in ast.iter_child_nodes(function.args):
+            for argument in child_nodes(function.args):
                 if isinstance(argument, ast.arg) and _untyped_parameter(argument, facts):
                     nodes.add(argument)
         return [
@@ -200,7 +200,7 @@ class PreferTypedCli(Rule):
 
 
 def _stdlib_only(tree: ast.Module, directory: Path, *, siblings: bool) -> bool:
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case ast.Import(names=aliases):
                 modules = [alias.name for alias in aliases]
@@ -412,7 +412,7 @@ def _own(scope: _Scope) -> list[ast.AST]:
                 continue
             case _:
                 found.append(node)
-                pending.extend(ast.iter_child_nodes(node))
+                pending.extend(child_nodes(node))
     return found
 
 
@@ -606,7 +606,7 @@ def _parse_evidence(
         ):
             return _ParseEvidence(node)
         case ast.For(target=ast.Name(id=item), iter=iterable) if _derives(iterable, names, seeds, facts):
-            if any(_compares_argument(child, item) for child in ast.walk(node)):
+            if any(_compares_argument(child, item) for child in walk_ast(node)):
                 return _ParseEvidence(iterable)
         case _:
             pass
@@ -827,7 +827,7 @@ def _isolated_path_transport(node: ast.expr, facts: AnnotationOrigins) -> bool:
         return False
     permitted.add(read)
     return set(facts.provenance.binding_reads(target.id, target)) == permitted and not any(
-        isinstance(child, ast.Yield | ast.YieldFrom) for child in ast.walk(function)
+        isinstance(child, ast.Yield | ast.YieldFrom) for child in walk_ast(function)
     )
 
 
@@ -923,7 +923,7 @@ def _guard_condition(call: ast.Call, facts: AnnotationOrigins) -> ast.expr | Non
 def _raises(
     body: Sequence[ast.stmt], facts: AnnotationOrigins, *, seen: frozenset[ast.FunctionDef] = frozenset()
 ) -> bool:
-    if len(body) != 1 or any(isinstance(node, ast.Yield | ast.YieldFrom) for node in ast.walk(body[0])):
+    if len(body) != 1 or any(isinstance(node, ast.Yield | ast.YieldFrom) for node in walk_ast(body[0])):
         return False
     if isinstance(body[0], ast.Raise):
         return True
@@ -1013,7 +1013,7 @@ def _checked_path(call: ast.Call, facts: AnnotationOrigins) -> bool:
     ) and not any(
         (isinstance(child, ast.Return) and child is not last)
         or isinstance(child, ast.Try | ast.TryStar | ast.With | ast.AsyncWith | ast.Yield | ast.YieldFrom)
-        for child in ast.walk(function)
+        for child in walk_ast(function)
     )
 
 
@@ -1024,7 +1024,7 @@ def _path_validation_read(read: ast.Name, path: ast.Name, facts: AnnotationOrigi
     if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
         return False
     condition = _guard_condition(statement.value, facts)
-    if condition is None or read not in ast.walk(condition):
+    if condition is None or read not in walk_ast(condition):
         return False
     parent = facts.context.parents.get(read)
     if isinstance(parent, ast.Call):

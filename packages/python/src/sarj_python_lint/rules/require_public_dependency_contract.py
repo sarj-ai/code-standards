@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._contract_annotation import annotation_reference
 from sarj_python_lint.rules._imports import ABC_SOURCES, TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
@@ -185,7 +186,7 @@ def _owner_relative_signature(method: ast.FunctionDef | ast.AsyncFunctionDef, im
         imports.resolved_qualified_name(node) in {"typing.Self", "typing_extensions.Self"}
         for annotation in annotations
         if annotation is not None
-        for node in ast.walk(annotation)
+        for node in walk_ast(annotation)
         if isinstance(node, ast.Name | ast.Attribute)
     )
 
@@ -209,7 +210,7 @@ def _only_retains_parameter(
             for target in targets
         ):
             allowed.add(value)
-    return all(node in allowed for node in ast.walk(constructor) if isinstance(node, ast.Name) and node.id == parameter)
+    return all(node in allowed for node in walk_ast(constructor) if isinstance(node, ast.Name) and node.id == parameter)
 
 
 def _existing_substitutable_contract(implementation: ClassSummary, project: ProjectIndexSet) -> ast.ClassDef | None:
@@ -297,7 +298,7 @@ def _dependency_members(
     members: set[str] = set()
     called = False
     for method in class_methods(node):
-        for child in ast.walk(method):
+        for child in walk_ast(method):
             if _dependency_field_escapes(child, fields, context):
                 return None
             target = child.func if isinstance(child, ast.Call) else child

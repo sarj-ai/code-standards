@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._imports import ImportIndex
 
 
@@ -188,7 +189,7 @@ def _uncaught(statement: ast.Try, imports: ImportIndex) -> list[str]:
 
 def _zone_lookup(body: Sequence[ast.stmt], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> ast.Call | None:
     for statement in body:
-        for node in ast.walk(statement):
+        for node in walk_ast(statement):
             match node:
                 case (
                     ast.Call(args=[argument], keywords=[])

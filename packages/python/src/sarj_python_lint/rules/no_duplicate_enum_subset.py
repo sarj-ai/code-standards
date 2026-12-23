@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class
 from sarj_python_lint.rules._paths import is_test_path
@@ -182,7 +183,7 @@ def _has_candidate_subset(tree: ast.Module) -> bool:
                 return True
             case _:
                 pass
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         if isinstance(node, ast.Compare):
             for operator, right in zip(node.ops, node.comparators, strict=True):
                 if isinstance(operator, ast.In | ast.NotIn) and _elements(right):

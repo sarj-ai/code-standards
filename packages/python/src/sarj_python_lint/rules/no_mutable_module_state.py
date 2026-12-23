@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import argument_names, assignment_names
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -466,9 +467,9 @@ def _collect_scope_bindings(
                 | ast.MatchMapping(rest=str() as name)
             ):
                 locals_.add(name)
-                stack.extend(ast.iter_child_nodes(current))
+                stack.extend(child_nodes(current))
             case _:
-                stack.extend(ast.iter_child_nodes(current))
+                stack.extend(child_nodes(current))
     return _ScopeBindings(locals=frozenset(locals_ - globals_), globals=frozenset(globals_))
 
 
@@ -481,7 +482,7 @@ def _collect_import_names(node: ast.Import | ast.ImportFrom, locals_: set[str]) 
 
 
 def _collect_walrus_targets(root: ast.AST, locals_: set[str]) -> None:
-    stack: list[ast.AST] = list(ast.iter_child_nodes(root))
+    stack: list[ast.AST] = list(child_nodes(root))
     while stack:
         current = stack.pop()
         match current:
@@ -489,6 +490,6 @@ def _collect_walrus_targets(root: ast.AST, locals_: set[str]) -> None:
                 continue
             case ast.NamedExpr(target=ast.Name(id=name)):
                 locals_.add(name)
-                stack.extend(ast.iter_child_nodes(current))
+                stack.extend(child_nodes(current))
             case _:
-                stack.extend(ast.iter_child_nodes(current))
+                stack.extend(child_nodes(current))

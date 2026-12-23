@@ -11,6 +11,7 @@ from packaging.version import InvalidVersion, Version
 
 from sarj_python_lint.json_boundary import is_object_mapping
 from sarj_python_lint.rules._annotation_origins import type_parameter_shadow
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._model_scope import module_config_constants
 from sarj_python_lint.rules._native_namespace_capability import native_namespace_capability_escapes
@@ -310,7 +311,7 @@ def _inert_expr(node: ast.AST, context: PythonFileContext) -> bool:
                 return False
             case _:
                 pass
-        pending.extend(reversed(tuple(ast.iter_child_nodes(current))))
+        pending.extend(reversed(tuple(child_nodes(current))))
     return True
 
 
@@ -353,7 +354,7 @@ def _inert_subscription(node: ast.Subscript, context: PythonFileContext) -> bool
 
 
 def literal_value(value: ast.expr) -> bool:
-    if any(isinstance(node, ast.Call) for node in ast.walk(value)):
+    if any(isinstance(node, ast.Call) for node in walk_ast(value)):
         return False
     try:
         ast.literal_eval(value)

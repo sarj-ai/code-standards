@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_index import children as child_nodes, has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._binding_inventory import scope_binding_names
 from sarj_python_lint.rules._httpx_clients import (
     ASYNC_CLIENTS,
@@ -390,7 +390,7 @@ class _InertWrappers:
                 isinstance(name, ast.Name) and name.id == owner.name
                 for other in context.nodes(ast.ClassDef)
                 for base in other.bases
-                for name in ast.walk(base)
+                for name in walk_ast(base)
             )
             and self._inert_symbol(SymbolRef(unit.module or _UNPACKAGED_MODULE, owner.name), remaining=MAX_ALIAS_DEPTH)
         )
@@ -458,13 +458,13 @@ class _InertWrappers:
 
 
 def _parameter_names(arguments: ast.arguments) -> frozenset[str]:
-    return frozenset(node.arg for node in ast.walk(arguments) if isinstance(node, ast.arg))
+    return frozenset(node.arg for node in walk_ast(arguments) if isinstance(node, ast.arg))
 
 
 def _statement_bindings(statement: ast.stmt) -> frozenset[str]:
     if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-        header = (child for child in ast.iter_child_nodes(statement) if child not in statement.body)
-        if not any(isinstance(node, ast.NamedExpr) for part in header for node in ast.walk(part)):
+        header = (child for child in child_nodes(statement) if child not in statement.body)
+        if not any(isinstance(node, ast.NamedExpr) for part in header for node in walk_ast(part)):
             return frozenset({statement.name})
     return scope_binding_names(statement)
 

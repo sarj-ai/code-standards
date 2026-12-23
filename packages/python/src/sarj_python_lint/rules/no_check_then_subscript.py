@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name, terminal_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -247,7 +248,7 @@ def _subscript_uses(body: Sequence[ast.stmt], map_text: str, key_text: str) -> I
             and ast.unparse(current.slice) == key_text
         ):
             yield _SubscriptUse(current, isinstance(current.ctx, ast.Load))
-        stack.extend(ast.iter_child_nodes(current))
+        stack.extend(child_nodes(current))
 
 
 def _body_mutates_or_rebinds(body: Sequence[ast.stmt], key_expr: ast.expr, map_expr: ast.expr, map_text: str) -> bool:
@@ -266,7 +267,7 @@ def _body_mutates_or_rebinds(body: Sequence[ast.stmt], key_expr: ast.expr, map_e
                 return True
             case _:
                 pass
-        stack.extend(ast.iter_child_nodes(current))
+        stack.extend(child_nodes(current))
     return False
 
 
@@ -291,7 +292,7 @@ def _receives_none_write(
     scope: ast.AST | None = enclosing_cls if map_text.startswith("self.") else enclosing_fn
     if scope is None:
         return False
-    for node in ast.walk(scope):
+    for node in walk_ast(scope):
         if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value is None:
             for target in node.targets:
                 if isinstance(target, ast.Subscript) and ast.unparse(target.value) == map_text:
@@ -369,7 +370,7 @@ def _class_attr_annotation(cls: ast.ClassDef, attr: str) -> ast.expr | None:
 
 
 def _init_attr_annotation(init_fn: ast.FunctionDef, attr: str) -> ast.expr | None:
-    for node in ast.walk(init_fn):
+    for node in walk_ast(init_fn):
         if (
             isinstance(node, ast.AnnAssign)
             and isinstance(node.target, ast.Attribute)
@@ -551,7 +552,7 @@ def _name_used_outside_body(
 ) -> bool:
     if enclosing_fn is None:
         return True
-    in_body = {node for stmt in if_node.body for node in ast.walk(stmt)}
+    in_body = {node for stmt in if_node.body for node in walk_ast(stmt)}
     return any(
         node not in in_body
         and (
@@ -559,7 +560,7 @@ def _name_used_outside_body(
             or (isinstance(node, ast.arg) and node.arg == name)
             or (isinstance(node, (ast.Global, ast.Nonlocal)) and name in node.names)
         )
-        for node in ast.walk(enclosing_fn)
+        for node in walk_ast(enclosing_fn)
     )
 
 
@@ -579,7 +580,7 @@ def _leading_assign_target(if_node: ast.If, uses: Sequence[_SubscriptUse]) -> st
 
 
 def _fresh_binding_name(scope: ast.AST) -> str | None:
-    used = {node.id for node in ast.walk(scope) if isinstance(node, ast.Name)}
+    used = {node.id for node in walk_ast(scope) if isinstance(node, ast.Name)}
     if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
         used.update(arg.arg for arg in (*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs))
     return next((candidate for candidate in _FALLBACK_BINDING_NAMES if candidate not in used), None)

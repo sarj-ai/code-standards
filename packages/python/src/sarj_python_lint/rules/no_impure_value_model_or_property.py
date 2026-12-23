@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._ast_names import argument_names
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -510,7 +511,7 @@ class _HookChecker:
         while stack:
             node = stack.pop()
             if self._visit(node):
-                stack.extend(ast.iter_child_nodes(node))
+                stack.extend(child_nodes(node))
         scope = _HookScope(
             self._file_scope.bindings,
             frozenset(self._local_bound),

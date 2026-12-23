@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_index import has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._imperative_validation import (
     constructor_argument_rejections,
     framework_mapped_outcomes,
@@ -885,7 +885,7 @@ def _payload_initializer(node: ast.FunctionDef) -> bool:
         value = _payload_statement(statement, names, fields, self_name)
         if value is None:
             return False
-        used = used or any(isinstance(child, ast.Name) and child.id in names for child in ast.walk(value))
+        used = used or any(isinstance(child, ast.Name) and child.id in names for child in walk_ast(value))
     return used
 
 
@@ -1113,7 +1113,7 @@ def _rejection_branch(
         isinstance(node, ast.Name)
         and node.id == target.id
         and context.static_resource_provenance.scope(node) is context.static_resource_provenance.scope(target)
-        for node in ast.walk(raised.exc)
+        for node in walk_ast(raised.exc)
     )
 
 

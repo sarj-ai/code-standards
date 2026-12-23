@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_python_lint.rules._ast_index import comprehension_results
+from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results
 from sarj_python_lint.rules._ast_position import AstPosition
 
 
@@ -373,5 +373,5 @@ def _declares_global_dunder_all(statements: Sequence[ast.stmt]) -> bool:
                 continue
             case _:
                 pass
-        pending.extend(ast.iter_child_nodes(node))
+        pending.extend(child_nodes(node))
     return False

@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -164,7 +165,7 @@ def _parameters(arguments: ast.arguments) -> list[tuple[ast.arg, ast.expr | None
 def _receives_file(annotation: ast.expr | None, index: FastapiIndex) -> bool:
     if (resolved := index.resolve_annotation(annotation)) is None:
         return False
-    for node in ast.walk(resolved):
+    for node in walk_ast(resolved):
         if isinstance(node, (ast.Name, ast.Attribute)) and index.imports.resolved_qualified_name(node) in _UPLOAD_TYPES:
             return True
         if _is_file_marker(node, index):

@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import empty_literal_iterable as _empty_literal_iterable
 
 
@@ -359,7 +360,7 @@ class _ContainerTransforms:
         ):
             return []
         if not _supported_body(function.body) or any(
-            self.deferred(node) for statement in function.body for node in ast.walk(statement)
+            self.deferred(node) for statement in function.body for node in walk_ast(statement)
         ):
             return []
         ending = _terminal_paths(function.body)
@@ -374,7 +375,7 @@ class _ContainerTransforms:
         if not origins:
             return []
         eager_generators = frozenset(
-            node for node in ast.walk(function) if isinstance(node, ast.GeneratorExp) and self.eager_generator(node)
+            node for node in walk_ast(function) if isinstance(node, ast.GeneratorExp) and self.eager_generator(node)
         )
         flow = _ContainerFlow(origins, self.argument_writes, self.identity_calls, eager_generators)
         for statement in function.body:
@@ -531,7 +532,7 @@ def _evaluated_children(current: _Evaluation, eager_generators: frozenset[ast.Ge
     match current.node:
         case ast.AnnAssign(target=target, value=value):
             if value is None:
-                return [_Evaluation(child, current.origins) for child in ast.iter_child_nodes(target)]
+                return [_Evaluation(child, current.origins) for child in child_nodes(target)]
             return [_Evaluation(target, current.origins), _Evaluation(value, current.origins)]
         case ast.BoolOp():
             return _boolean_operands(current.node, current.origins)
@@ -544,7 +545,7 @@ def _evaluated_children(current: _Evaluation, eager_generators: frozenset[ast.Ge
         case ast.ListComp() | ast.SetComp() | ast.DictComp() | ast.GeneratorExp():
             return _comprehension_operands(current.node, current.origins)
         case _:
-            return [_Evaluation(child, current.origins) for child in ast.iter_child_nodes(current.node)]
+            return [_Evaluation(child, current.origins) for child in child_nodes(current.node)]
 
 
 def _boolean_operands(node: ast.BoolOp, origins: Mapping[str, _Borrowed]) -> list[_Evaluation]:
@@ -603,7 +604,7 @@ def _comprehension_origins(node: _Comprehension, origins: Mapping[str, _Borrowed
     targets = {
         child.id
         for generator in node.generators
-        for child in ast.walk(generator.target)
+        for child in walk_ast(generator.target)
         if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store)
     }
     return {name: owner for name, owner in origins.items() if name not in targets}

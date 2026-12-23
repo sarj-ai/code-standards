@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
@@ -226,7 +227,7 @@ def _literal_keywords(
 ) -> dict[str, dict[str, bool]]:
     literal: dict[str, dict[str, bool]] = {}
     for tree in trees:
-        for node in ast.walk(tree):
+        for node in walk_ast(tree):
             _record_call_keywords(node, literal, names)
     return literal
 
@@ -260,7 +261,7 @@ def _tested_flags(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[
         return
     tested = {
         name
-        for node in ast.walk(function)
+        for node in walk_ast(function)
         if isinstance(node, ast.If | ast.IfExp | ast.While)
         for name in _test_names(node.test)
     }

@@ -7,6 +7,7 @@ import warnings
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import AutofixPolicy, Fix, TextEdit
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._suppression_comments import scan_comments_or_none
 
 
@@ -124,7 +125,7 @@ def named_parameters_fix(
         comments is None
         or any(parameters.lineno <= comment.line <= _end_line(parameters) for comment in comments)
         or any(template.lineno <= comment.line <= _end_line(template) and "%" in comment.body for comment in comments)
-        or any(isinstance(node, ast.NamedExpr | ast.Yield | ast.YieldFrom) for node in ast.walk(parameters))
+        or any(isinstance(node, ast.NamedExpr | ast.Yield | ast.YieldFrom) for node in walk_ast(parameters))
     ):
         return ()
     values = _values(str(template.value), parameters)
@@ -142,7 +143,7 @@ def named_parameters_fix(
 def can_share(expression: ast.expr) -> bool:
     return not isinstance(expression, ast.Constant) and not any(
         isinstance(node, ast.Call | ast.Await | ast.Yield | ast.YieldFrom | ast.NamedExpr)
-        for node in ast.walk(expression)
+        for node in walk_ast(expression)
     )
 
 

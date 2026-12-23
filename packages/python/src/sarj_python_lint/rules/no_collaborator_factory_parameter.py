@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._imports import TYPING_SOURCES
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -201,12 +202,12 @@ def _effect_only(product: ast.expr, imports: ImportIndex) -> bool:
 def _use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str, name: str, *, effect_only: bool) -> str | None:
     reads = [
         read
-        for read in ast.walk(init)
+        for read in walk_ast(init)
         if isinstance(read, ast.Name) and read.id == name and isinstance(read.ctx, ast.Load)
     ]
     if len(reads) != 1:
         return None
-    parents = {child: parent for parent in ast.walk(init) for child in ast.iter_child_nodes(parent)}
+    parents = {child: parent for parent in walk_ast(init) for child in child_nodes(parent)}
     parent = parents.get(reads[0])
     match parent:
         case ast.Call(func=func) if func is reads[0]:
@@ -251,7 +252,7 @@ def _entering_method(cls: ast.ClassDef, init: ast.FunctionDef, attribute: str) -
         if method is init or not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef) or not method.args.args:
             continue
         receiver = method.args.args[0].arg
-        for item in ast.walk(method):
+        for item in walk_ast(method):
             match item:
                 case ast.withitem(
                     context_expr=ast.Call(

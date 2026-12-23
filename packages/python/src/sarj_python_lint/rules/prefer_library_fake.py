@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -507,7 +507,7 @@ def _method_body_nodes(method: _Method) -> list[ast.AST]:
         child = queue.pop()
         found.append(child)
         if not isinstance(child, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            queue.extend(ast.iter_child_nodes(child))
+            queue.extend(child_nodes(child))
     return found
 
 

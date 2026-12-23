@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance, import_name_for_binding
 
 
@@ -352,7 +353,7 @@ def _class_variable(annotation: ast.expr, provenance: ResourceProvenance) -> boo
     return any(
         isinstance(node, ast.Subscript)
         and any(_imported(node.value, f"{module}.ClassVar", provenance, at=annotation) for module in _TYPING)
-        for node in ast.walk(parsed)
+        for node in walk_ast(parsed)
     )
 
 

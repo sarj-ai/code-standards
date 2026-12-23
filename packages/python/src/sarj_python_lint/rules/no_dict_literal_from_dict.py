@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -324,7 +325,7 @@ def _discriminated(annotation: ast.expr, unit: SourceUnit, contracts: DeclaredCo
     if depth >= _MAX_DEPTH:
         return False
     imports = contracts.imports_for(unit)
-    for node in ast.walk(annotation):
+    for node in walk_ast(annotation):
         if isinstance(node, ast.Call):
             name = imports.resolved_symbol(
                 node.func, sources=frozenset({"pydantic", "pydantic.fields", "pydantic.types"})
@@ -346,7 +347,7 @@ def _input_transform(annotation: ast.expr, unit: SourceUnit, contracts: Declared
     if depth >= _MAX_DEPTH:
         return True
     imports = contracts.imports_for(unit)
-    for node in ast.walk(annotation):
+    for node in walk_ast(annotation):
         if isinstance(node, ast.Subscript) and imports.resolves(
             node.value, sources=frozenset({"pydantic", "pydantic.types"}), symbol="Json"
         ):

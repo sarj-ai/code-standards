@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._warning_sites import error_diagnostics
 
@@ -148,7 +149,7 @@ def _is_serializer(function: ast.FunctionDef | ast.AsyncFunctionDef, context: Py
 
 
 def _clock_reads(root: ast.AST, context: PythonFileContext) -> Iterator[ast.Call]:
-    for node in ast.walk(root):
+    for node in walk_ast(root):
         if isinstance(node, ast.Call) and _is_clock_call(node, context):
             yield node
 
@@ -163,7 +164,7 @@ def _is_clock_call(call: ast.Call, context: PythonFileContext) -> bool:
 def _dedup_clock_reads(context: PythonFileContext) -> Iterator[ast.expr]:
     for value in _dedup_values(context):
         tainted = _clock_variables(_scope(value, context), context)
-        for node in ast.walk(value):
+        for node in walk_ast(value):
             match node:
                 case ast.Call() if _is_clock_call(node, context) and not _date_truncated(node, context):
                     yield node
@@ -213,7 +214,7 @@ def _function_values(context: PythonFileContext) -> Iterator[ast.expr]:
     for function in (*context.nodes(ast.FunctionDef), *context.nodes(ast.AsyncFunctionDef)):
         if function.name == "dedup_key":
             yield from (
-                node.value for node in ast.walk(function) if isinstance(node, ast.Return) and node.value is not None
+                node.value for node in walk_ast(function) if isinstance(node, ast.Return) and node.value is not None
             )
 
 
@@ -273,7 +274,7 @@ def _scope(node: ast.AST, context: PythonFileContext) -> ast.AST:
 
 def _clock_variables(scope: ast.AST, context: PythonFileContext) -> frozenset[str]:
     names: set[str] = set()
-    for node in ast.walk(scope):
+    for node in walk_ast(scope):
         match node:
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=ast.Call() as value)

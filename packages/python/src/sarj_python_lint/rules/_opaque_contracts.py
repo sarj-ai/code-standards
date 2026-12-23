@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, final
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
 from sarj_python_lint.rules._native_object_contracts import (
     NativeObjectContracts,
@@ -1225,7 +1226,7 @@ class _RawOrigins:
                 self._iteration_targets(member, (origin,))
             return
         if origins == (_Origin.UNKNOWN_VALUE,):
-            for member in ast.walk(target):
+            for member in walk_ast(target):
                 if isinstance(member, ast.Name):
                     self.origins[member] = _Origin.UNKNOWN_VALUE
 

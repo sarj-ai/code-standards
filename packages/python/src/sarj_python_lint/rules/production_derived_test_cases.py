@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import assignment_names as _bound_target_names
 from sarj_python_lint.rules._first_party import FirstPartyFacts, has_first_party_source, is_first_party_module
 from sarj_python_lint.rules._paths import is_test_path
@@ -73,7 +74,7 @@ def _scope_binding_counts(statements: Sequence[ast.stmt]) -> dict[str, int]:
             counts[name] = counts.get(name, 0) + 1
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             continue
-        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+        stack.extend(reversed(list(child_nodes(node))))
     return counts
 
 
@@ -332,7 +333,7 @@ def _direct_production_reimports(
 def _local_expected_bindings(function: ast.FunctionDef | ast.AsyncFunctionDef, bindings: Mapping[str, int]) -> set[str]:
     expected = _independent_expected_bindings(function.body, bindings)
     reads = Counter(
-        node.id for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        node.id for node in walk_ast(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
     )
     expected.update(
         target.id

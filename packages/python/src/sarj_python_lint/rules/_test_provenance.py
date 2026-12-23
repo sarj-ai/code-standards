@@ -7,7 +7,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, final
 from weakref import ReferenceType, ref
 
-from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
 
@@ -800,7 +800,7 @@ def _scope_nodes(node: ast.AST, *, include_root: bool = False) -> Iterator[ast.A
     if not include_root and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
         return
     yield node
-    for child in ast.iter_child_nodes(node):
+    for child in child_nodes(node):
         yield from _scope_nodes(child)
 
 

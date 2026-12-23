@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -383,7 +384,7 @@ def _helper_anchors(function: _Function, shape: tuple[str, ...]) -> _HelperAncho
 
 def _bound_names(function: _Function) -> frozenset[str]:
     names: set[str] = set()
-    for node in ast.walk(function):
+    for node in walk_ast(function):
         if isinstance(node, ast.arg):
             names.add(node.arg)
         elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
@@ -447,7 +448,7 @@ def _walk_normalized_body(body: Sequence[ast.stmt]) -> Iterator[ast.AST]:
         yield node
         if isinstance(node, ast.arg):
             continue
-        stack.extend(ast.iter_child_nodes(node))
+        stack.extend(child_nodes(node))
 
 
 def _record_structural_anchor(
@@ -623,8 +624,8 @@ def _shape(function: _Function) -> tuple[str, ...]:
 
 class _Normalizer(ast.NodeTransformer):
     def __init__(self, function: _Function) -> None:
-        self._bound = {node.arg for node in ast.walk(function) if isinstance(node, ast.arg)} | {
-            node.id for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+        self._bound = {node.arg for node in walk_ast(function) if isinstance(node, ast.arg)} | {
+            node.id for node in walk_ast(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
         }
         self._names: dict[str, str] = {}
 

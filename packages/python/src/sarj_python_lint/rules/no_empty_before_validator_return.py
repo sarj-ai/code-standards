@@ -13,6 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._warning_sites import error_diagnostics
 
@@ -164,7 +165,7 @@ def _own_returns(
             case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
                 continue
             case _:
-                for child in ast.iter_child_nodes(statement):
+                for child in child_nodes(statement):
                     yield from _nested_returns(child, name, context, guarded=guarded)
 
 
@@ -235,7 +236,7 @@ def _statement_terminates(statement: ast.stmt) -> bool:
                 for case in cases
             ) and all(_terminates(case.body) for case in cases)
         case ast.While(test=ast.Constant(value=True), body=body):
-            return not any(isinstance(node, ast.Break) for item in body for node in ast.walk(item))
+            return not any(isinstance(node, ast.Break) for item in body for node in walk_ast(item))
         case _:
             return False
 

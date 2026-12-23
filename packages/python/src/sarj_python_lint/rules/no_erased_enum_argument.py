@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._enum_declarations import class_enum_members
 from sarj_python_lint.rules._enum_resolver import MAX_DEPTH, ClassResolver, ResolvedClass
@@ -749,7 +750,7 @@ def _init_attribute(declaration: ast.ClassDef, field: str) -> ast.expr | None:
         for parameter in [*init.args.posonlyargs, *init.args.args, *init.args.kwonlyargs]
     }
     found: list[ast.expr | None] = []
-    for statement in ast.walk(init):
+    for statement in walk_ast(init):
         match statement:
             case ast.AnnAssign(target=ast.Attribute(value=ast.Name(id="self"), attr=attr), annotation=annotation) if (
                 attr == field
@@ -799,7 +800,7 @@ def _units_calling(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUnit
         renamed = _renamed(unit.tree)
         names = {
             renamed.get(callee, callee)
-            for node in ast.walk(unit.tree)
+            for node in walk_ast(unit.tree)
             if isinstance(node, ast.Call) and (callee := terminal_name(node.func)) is not None
         }
         for name in names:
@@ -825,7 +826,7 @@ def _units_calling_name(units: Iterable[SourceUnit], target: str) -> tuple[Sourc
         renamed = _renamed(unit.tree)
         if any(
             renamed.get(callee, callee) == target
-            for node in ast.walk(unit.tree)
+            for node in walk_ast(unit.tree)
             if isinstance(node, ast.Call) and (callee := terminal_name(node.func)) is not None
         ):
             found.append(unit)
@@ -835,7 +836,7 @@ def _units_calling_name(units: Iterable[SourceUnit], target: str) -> tuple[Sourc
 def _renamed(tree: ast.Module) -> Mapping[str, str]:
     return {
         alias.asname: alias.name
-        for node in ast.walk(tree)
+        for node in walk_ast(tree)
         if isinstance(node, ast.ImportFrom)
         for alias in node.names
         if alias.asname is not None

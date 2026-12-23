@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import parameters_with_defaults
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
@@ -231,7 +231,7 @@ def _body_nodes(
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
             continue
         yield node, parent
-        stack.extend((child, node) for child in reversed(list(ast.iter_child_nodes(node))))
+        stack.extend((child, node) for child in reversed(list(child_nodes(node))))
 
 
 def _is_empty_list(node: ast.expr, imports: ImportIndex) -> bool:

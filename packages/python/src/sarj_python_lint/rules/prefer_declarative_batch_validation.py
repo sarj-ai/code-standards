@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_node as _root
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._logging import LOG_METHODS
@@ -506,7 +507,7 @@ class _Facts:
         if self.qualified(call.func) not in {f"loguru.logger.{call.func.attr}", f"logging.{call.func.attr}"}:
             return False
         for value in (*call.args, *(keyword.value for keyword in call.keywords)):
-            for node in ast.walk(value):
+            for node in walk_ast(value):
                 if isinstance(node, (ast.Await, ast.Yield, ast.YieldFrom, ast.NamedExpr, ast.Lambda)):
                     return False
                 if isinstance(node, ast.Call) and not (
@@ -620,7 +621,7 @@ def _positional_read(value: ast.expr, target: str) -> bool:
         and node.value.id == target
         and isinstance(node.slice, ast.Constant)
         and isinstance(node.slice.value, int)
-        for node in ast.walk(value)
+        for node in walk_ast(value)
     )
 
 
@@ -639,7 +640,7 @@ def _import_name(expression: ast.expr, index: ImportIndex) -> str | None:
 def _binds_validation(statement: ast.stmt) -> bool:
     if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
         return statement.name == "model_validate"
-    for node in ast.walk(statement):
+    for node in walk_ast(statement):
         match node:
             case (
                 ast.FunctionDef(name="model_validate")
@@ -874,7 +875,7 @@ def _append(statement: ast.stmt, name: str) -> ast.expr | None:
 
 
 def _locals_observed(loop: ast.For, names: AbstractSet[str], facts: _Facts) -> bool:
-    inside = frozenset(ast.walk(loop))
+    inside = frozenset(walk_ast(loop))
     return any(
         read not in inside and facts.bindings(name, read) == facts.bindings(name, loop)
         for name in names
@@ -886,7 +887,7 @@ def _collection_observed(loop: ast.For, initializer: ast.stmt, owner: ast.AST, n
     bindings = facts.bindings(name, loop)
     if len(bindings) != 1 or facts.context.parents.get(bindings[0]) is not initializer:
         return True
-    inside = frozenset(ast.walk(loop))
+    inside = frozenset(walk_ast(loop))
     return any(
         read not in inside
         and facts.bindings(name, read) == bindings

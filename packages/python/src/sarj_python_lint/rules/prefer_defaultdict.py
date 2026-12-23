@@ -21,6 +21,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins, type_parameter_shadow
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._suite_flow import previous_statements
 
 
@@ -783,7 +784,7 @@ def _safe_counter_update(
             return None
     if (
         (zero := _matching_zero_get(left, receiver_name, key)) is None
-        or any(isinstance(node, _UNSAFE_STEP_NODES) for node in ast.walk(step))
+        or any(isinstance(node, _UNSAFE_STEP_NODES) for node in walk_ast(step))
         or (not isinstance(step, ast.Constant) and _inside_try_in_function(assign, scope, context.parents))
     ):
         return None

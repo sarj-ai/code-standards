@@ -21,6 +21,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace, stable_class
 from sarj_python_lint.rules._paths import is_generated
 from sarj_python_lint.rules._project_index import ProjectIndexSet
@@ -149,10 +150,14 @@ class DuplicateAdjacentExceptionHandler(ProjectRule):
 
 
 def _same_translation(first: ast.ExceptHandler, second: ast.ExceptHandler, comments: list[Comment]) -> bool:
-    if first.name != second.name or not first.body or first.type is None or second.type is None:
-        return False
-    if not {node.id for node in ast.walk(first.type) if isinstance(node, ast.Name)}.isdisjoint(
-        node.id for node in ast.walk(second.type) if isinstance(node, ast.Name)
+    if (
+        first.name != second.name
+        or not first.body
+        or first.type is None
+        or second.type is None
+        or not {node.id for node in walk_ast(first.type) if isinstance(node, ast.Name)}.isdisjoint(
+            node.id for node in walk_ast(second.type) if isinstance(node, ast.Name)
+        )
     ):
         return False
     if len(first.body) == 1 and (

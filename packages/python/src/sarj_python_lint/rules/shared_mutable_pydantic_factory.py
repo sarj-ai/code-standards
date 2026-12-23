@@ -12,6 +12,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._inert_model_annotation import inert_model_annotation
 
 
@@ -140,7 +141,7 @@ def _factory_diagnostic(path: Path, field: ast.AnnAssign, *, code: str, inert: b
 
 def _stable_bindings(tree: ast.Module) -> dict[str, ast.AST]:
     writes: Counter[str] = Counter()
-    for node in ast.walk(tree):
+    for node in walk_ast(tree):
         match node:
             case (
                 ast.Name(id=name, ctx=ast.Store() | ast.Del())

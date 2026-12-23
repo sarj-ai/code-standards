@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import collected_unit_tests, uses_benchmark_fixture
 from sarj_python_lint.rules._test_assertions import names_verification, reads_as_verification
@@ -166,7 +167,7 @@ def _scope_nodes(function: _Function) -> Iterator[ast.AST]:
         node = pending.pop()
         yield node
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
-            pending.extend(reversed(list(ast.iter_child_nodes(node))))
+            pending.extend(reversed(list(child_nodes(node))))
 
 
 def _has_oracle(function: _Function, helpers: frozenset[str], imports: ImportIndex) -> bool:
@@ -185,7 +186,7 @@ def _has_oracle(function: _Function, helpers: frozenset[str], imports: ImportInd
 
 
 def _oracle_helpers(tree: ast.Module, imports: ImportIndex) -> frozenset[str]:
-    functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    functions = [node for node in walk_ast(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     helpers: frozenset[str] = frozenset()
     while True:
         updated = helpers | frozenset(

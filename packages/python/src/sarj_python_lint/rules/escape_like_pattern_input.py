@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -140,7 +141,7 @@ def _caller_input(value: ast.expr, function: ast.FunctionDef | ast.AsyncFunction
     root = value
     while isinstance(root, ast.Attribute | ast.Subscript):
         root = root.value
-    if any(isinstance(node, ast.Call) for node in ast.walk(value)):
+    if any(isinstance(node, ast.Call) for node in walk_ast(value)):
         return False
     match root:
         case ast.Name(id=name):
@@ -158,7 +159,7 @@ def _caller_input(value: ast.expr, function: ast.FunctionDef | ast.AsyncFunction
             }
             return name in parameters and not any(
                 isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load)
-                for node in ast.walk(function)
+                for node in walk_ast(function)
             )
         case _:
             return False
@@ -167,5 +168,5 @@ def _caller_input(value: ast.expr, function: ast.FunctionDef | ast.AsyncFunction
 def _queries_like(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return any(
         isinstance(node, ast.Constant) and isinstance(node.value, str) and _LIKE.search(node.value) is not None
-        for node in ast.walk(function)
+        for node in walk_ast(function)
     )

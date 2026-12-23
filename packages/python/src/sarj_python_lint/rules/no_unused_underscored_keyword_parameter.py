@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._closed_helpers import call_matches, closed_references, direct_call
 from sarj_python_lint.rules._imports import ImportIndex
 
@@ -186,7 +187,7 @@ def unused_keyword_parameters(
         or _escapes_as_callback(context, function)
     ):
         return ()
-    body = list(chain.from_iterable(ast.walk(statement) for statement in function.body))
+    body = list(chain.from_iterable(walk_ast(statement) for statement in function.body))
     if _reads_dynamic_locals(context, function, body):
         return ()
     references = {node.id for node in body if isinstance(node, ast.Name)}

@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import children as child_nodes
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 from sarj_python_lint.rules._project_index import SymbolRef
 
@@ -165,7 +166,7 @@ def _copies(tree: ast.Module) -> list[_Copy]:
         if isinstance(node, ast.Call) and (source := _copied_source(node)) is not None:
             found.append(_Copy(owner, node, source))
         inner = node if isinstance(node, ast.ClassDef) else owner
-        pending.extend((child, inner) for child in ast.iter_child_nodes(node))
+        pending.extend((child, inner) for child in child_nodes(node))
     return sorted(found, key=lambda copy: (copy.call.lineno, copy.call.col_offset))
 
 

@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._binding_inventory import enclosing_scope
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet
@@ -355,7 +356,7 @@ def _units_assigning(units: Iterable[SourceUnit]) -> Mapping[str, tuple[SourceUn
             continue
         names = {
             node.attr
-            for node in ast.walk(unit.tree)
+            for node in walk_ast(unit.tree)
             if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
         }
         for name in names:
@@ -380,7 +381,7 @@ def _units_assigning_name(units: Iterable[SourceUnit], target: str) -> tuple[Sou
             continue
         if any(
             isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store) and node.attr == target
-            for node in ast.walk(unit.tree)
+            for node in walk_ast(unit.tree)
         ):
             found.append(unit)
     return tuple(found)

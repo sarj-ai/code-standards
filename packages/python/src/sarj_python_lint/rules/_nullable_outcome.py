@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._pydantic_field_contract import unique_members
 
 
@@ -166,12 +167,12 @@ def _imported_records(candidates: AbstractSet[str], context: PythonFileContext) 
 def _migration_tags(tree: ast.Module) -> set[tuple[str, str]]:
     hooks = [
         node
-        for node in ast.walk(tree)
+        for node in walk_ast(tree)
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
         and any(_migrating(decorator) for decorator in node.decorator_list)
     ]
     return {
-        item for hook in hooks for node in ast.walk(hook) if isinstance(node, ast.Dict) for item in _string_items(node)
+        item for hook in hooks for node in walk_ast(hook) if isinstance(node, ast.Dict) for item in _string_items(node)
     }
 
 
@@ -216,8 +217,8 @@ def _upgrades(method: ast.stmt, targets: AbstractSet[str], errors: AbstractSet[s
         isinstance(call, ast.Call)
         and isinstance(call.func, ast.Name)
         and call.func.id == target
-        and any(_self_attribute(node) in errors for keyword in call.keywords for node in ast.walk(keyword.value))
-        for call in ast.walk(method)
+        and any(_self_attribute(node) in errors for keyword in call.keywords for node in walk_ast(keyword.value))
+        for call in walk_ast(method)
     )
 
 

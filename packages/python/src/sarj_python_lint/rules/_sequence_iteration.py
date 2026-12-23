@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name as sequence_root
 from sarj_python_lint.rules._binding_inventory import binding_names
 
@@ -27,7 +28,7 @@ def stable_iteration_nodes(body: Sequence[ast.AST], sequence: ast.expr, index: s
     root = sequence_root(sequence)
     if root is None:
         return None
-    nodes = tuple(node for statement in body for node in ast.walk(statement))
+    nodes = tuple(node for statement in body for node in walk_ast(statement))
     if any(_captures_index(node, index) for node in nodes):
         return None
     if any(name in {root, index} for node in nodes for name in binding_names(node)):
@@ -53,7 +54,7 @@ def _captures_index(node: ast.AST, index: str) -> bool:
         return False
     eagerly_read = _enclosing_scope_nodes(node)
     return any(
-        isinstance(child, ast.Name) and child.id == index and child not in eagerly_read for child in ast.walk(node)
+        isinstance(child, ast.Name) and child.id == index and child not in eagerly_read for child in walk_ast(node)
     )
 
 
@@ -65,6 +66,6 @@ def _enclosing_scope_nodes(node: ast.AST) -> frozenset[ast.AST]:
             | ast.DictComp(generators=[first, *_])
             | ast.GeneratorExp(generators=[first, *_])
         ):
-            return frozenset(ast.walk(first.iter))
+            return frozenset(walk_ast(first.iter))
         case _:
             return frozenset()

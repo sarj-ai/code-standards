@@ -13,7 +13,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import expression_root as _target_root
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -279,7 +279,7 @@ def _nodes_in(statements: Iterable[ast.stmt]) -> Iterator[ast.AST]:
         yield node
         if isinstance(node, _SCOPE_NODES):
             continue
-        pending.extend(reversed(list(ast.iter_child_nodes(node))))
+        pending.extend(reversed(list(child_nodes(node))))
 
 
 def _active_nodes(nodes: tuple[ast.AST, ...], variable: str, start: int) -> tuple[ast.AST, ...]:

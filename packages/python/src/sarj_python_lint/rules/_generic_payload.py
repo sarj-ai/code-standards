@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from collections.abc import Sequence
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+
 
 def plain_parameters(parameters: Sequence[ast.type_param]) -> frozenset[str] | None:
     if any(
@@ -31,5 +33,5 @@ def specialized(expression: ast.expr, parameters: Sequence[ast.type_param]) -> b
 
 def uses_parameters(expression: ast.expr, parameters: frozenset[str]) -> bool:
     return bool(parameters) and any(
-        isinstance(item, ast.Name) and item.id in parameters for item in ast.walk(expression)
+        isinstance(item, ast.Name) and item.id in parameters for item in walk_ast(expression)
     )

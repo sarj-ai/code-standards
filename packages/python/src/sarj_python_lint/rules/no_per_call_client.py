@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import has_own_yield
+from sarj_python_lint.rules._ast_index import has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._httpx_clients import AIOHTTP_CLIENTS, ASYNC_CLIENTS, SYNC_CLIENTS, stable_binding
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
@@ -168,7 +168,7 @@ def _reads_parameter(
     pending = _endpoint_arguments(construction)
     seen: set[str] = set()
     while pending:
-        names = {read.id for read in ast.walk(pending.pop()) if isinstance(read, ast.Name)} - seen
+        names = {read.id for read in walk_ast(pending.pop()) if isinstance(read, ast.Name)} - seen
         seen |= names
         bindings = [binding for name in names for binding in scope.get(name, ())]
         if any(isinstance(binding, ast.arg) and binding is not receiver for binding in bindings):

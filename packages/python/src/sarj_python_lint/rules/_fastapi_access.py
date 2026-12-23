@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._fastapi import HTTP_METHODS
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import SymbolRef
@@ -466,7 +467,7 @@ def _attribute_annotation(owner: ast.ClassDef, name: str) -> ast.expr | None:
     return next(
         (
             node.annotation
-            for node in ast.walk(owner)
+            for node in walk_ast(owner)
             if isinstance(node, ast.AnnAssign)
             and isinstance(node.target, ast.Attribute)
             and isinstance(node.target.value, ast.Name)
@@ -623,7 +624,7 @@ class SecurityResolver:
             case ast.Raise(exc=ast.expr() as value) | ast.Return(value=ast.expr() as value):
                 return any(
                     self._index.status_code(part) in _DENIED_STATUSES
-                    for part in ast.walk(value)
+                    for part in walk_ast(value)
                     if isinstance(part, ast.expr)
                 )
             case ast.Call(func=function):
