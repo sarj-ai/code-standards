@@ -774,6 +774,27 @@ def test_canonical_repository_gate_enforces_only_opted_in_new_warnings(
         assert ("retry the commit" in output) is include_warnings
 
 
+def test_repository_baseline_does_not_suggest_the_diagnostic_baseline_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    baseline = _typed_policy_repository(tmp_path, include_warnings=True, rule_id=_OPERATIONAL_TEST_RULE)
+    (tmp_path / ".github/scripts").mkdir(parents=True)
+    (tmp_path / ".github/scripts/app.test.mts").write_text("export {};\n", encoding="utf-8")
+    _commit(tmp_path)
+    found = analyze_repository(RepositoryAnalysisRequest(root=tmp_path))
+    baseline.write_text(
+        json.dumps(baseline_dict(baseline_from_report(found, include_warnings=True))) + "\n", encoding="utf-8"
+    )
+    _commit(tmp_path)
+    capsys.readouterr()
+
+    main(["--root", str(tmp_path), "analyze", ".github/scripts/app.test.mts"])
+
+    output = capsys.readouterr().out
+    assert "code-standards baseline: repo-standards: 1 existing finding(s)" in output
+    assert "baseline show" not in output
+
+
 @pytest.mark.parametrize("execution_failure", [False, True])
 def test_staged_native_errors_keep_commit_retry_guidance(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], *, execution_failure: bool

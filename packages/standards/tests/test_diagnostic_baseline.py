@@ -989,7 +989,12 @@ def test_analysis_without_a_baseline_skips_changed_line_queries(
 
 @pytest.mark.parametrize(("output_format", "hinted"), [("text", True), ("json", False), ("github", False)])
 def test_text_analysis_names_the_command_that_lists_accepted_findings(
-    git_root: Path, capsys: pytest.CaptureFixture[str], *, output_format: str, hinted: bool
+    git_root: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    output_format: str,
+    hinted: bool,
 ) -> None:
     (git_root / "app.py").write_text("logger.info('request', token=token)\n", encoding="utf-8")
     command = [
@@ -1000,7 +1005,7 @@ def test_text_analysis_names_the_command_that_lists_accepted_findings(
         output_format,
         "app.py",
     ]
-    hint = "run `code-standards baseline show PATH...`"
+    hint = f"run `code-standards --root {git_root} baseline show [PATH...]`"
     assert cli_main(command) == 1
     assert hint not in capsys.readouterr().out
     raw = api.Standards(git_root).analyze(["app.py"], mode=api.AnalysisMode.RAW)
@@ -1011,6 +1016,9 @@ def test_text_analysis_names_the_command_that_lists_accepted_findings(
 
     cli_main(command)
     assert (hint in capsys.readouterr().out) is hinted
+    monkeypatch.chdir(git_root)
+    cli_main(command)
+    assert ("run `code-standards baseline show [PATH...]`" in capsys.readouterr().out) is hinted
 
 
 def test_policy_analysis_keeps_a_changed_baselined_finding_active(git_root: Path) -> None:
