@@ -137,7 +137,8 @@ function mayReject(source: SourceCode, awaited: Node, visited: Set<Node>): boole
 function listMayReject(source: SourceCode, list: Node, visited: Set<Node>): boolean {
   const value = unwrapExpression(list);
   if (value.type === "ArrayExpression") {
-    return value.elements.some((element) => element !== null && (element.type === "SpreadElement"
+    // An empty list is filled elsewhere, so nothing is known about its promises.
+    return value.elements.length === 0 || value.elements.some((element) => element !== null && (element.type === "SpreadElement"
       ? listMayReject(source, element.argument, visited)
       : mayReject(source, element, visited)));
   }

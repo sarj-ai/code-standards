@@ -64,6 +64,7 @@ export function Invite({ send }) {
     { name: "a helper returns a promise nobody catches", filename, code: inHook("async () => { await save(); }", "const save = () => send();"), errors: [{ messageId: "replacesPage" }] },
     { name: "Promise.all with one unsafe promise", filename, code: inHook("async () => { await Promise.all([query.refetch(), send()]); }"), errors: [{ messageId: "replacesPage" }] },
     { name: "Promise.all over callbacks that let it through", filename, code: inHook("async () => { await Promise.all(query.items.map((item) => send(item))); }"), errors: [{ messageId: "replacesPage" }] },
+    { name: "a list filled by pushes", filename, code: inHook("async () => { const sends = []; for (const item of query.items) sends.push(send(item)); await Promise.all(sends); }"), errors: [{ messageId: "replacesPage" }] },
     { name: "a destructured refetch asked to throw", filename, code: inHook("async () => { await refetch({ throwOnError: true }); }", "const { refetch } = query;"), errors: [{ messageId: "replacesPage" }] },
     { name: "for await", filename, code: inHook("async () => { for await (const row of send()) setError(row); }"), errors: [{ messageId: "replacesPage" }] },
     {
