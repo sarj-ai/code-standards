@@ -218,6 +218,24 @@ def test_published_version_is_not_published_again_while_its_tag_is_being_created
     assert len(waits) == 2
 
 
+def test_version_that_the_index_lists_late_is_not_published_again(tmp_path: Path) -> None:
+    _manifests(tmp_path)
+    missing_tags = iter([("python-v1.0.0", "standards-v1.0.0"), ()])
+    waits: list[float] = []
+
+    pending = pending_release_targets(
+        tmp_path,
+        before="before",
+        after="after",
+        runner=_unchanged,
+        checker=lambda requirement: requirement.name != "code-standards" or bool(waits),
+        tag_verifier=lambda *_args, **_kwargs: next(missing_tags),
+        sleeper=waits.append,
+    )
+
+    assert not any(pending.values())
+
+
 def test_unpublished_version_is_released_without_waiting_for_its_tag(tmp_path: Path) -> None:
     _manifests(tmp_path)
     waits: list[float] = []
