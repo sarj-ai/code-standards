@@ -36,7 +36,9 @@ ERROR_RULES: Final = frozenset(
     }
 )
 _FOREIGN_PROGRAM_OPTION_RE: Final = re.compile(rb"(?<=[ \t])--(?:command|jq)[= ]\Z")
-_SCRIPT_LINES_RE: Final = re.compile(rb"(?<=[ \t])'#!/[^'\n]*'(?:[ \t]|\\\n|'[^']*')*\Z")
+_SCRIPT_LINES_RE: Final = re.compile(
+    rb"(?<![^\s;&|({])printf[ \t]+'[^'\n]*'[ \t]+'#!/[^'\n]*'(?:[ \t]|\\\n|'[^']*')*\Z"
+)
 _TERRAFORM_INTERPOLATION_RE: Final = re.compile(rb"(?<!\$)\$\{[^{}']*\}")
 _SHELL_EXPANSION_RE: Final = re.compile(rb"\$[{(0-9A-Za-z_]|`")
 

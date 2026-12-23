@@ -261,7 +261,9 @@ def test_single_quoted_command_on_the_line_after_an_option_is_reported(tmp_path:
         pytest.param("printf '%s\\n' '#!/bin/sh' 'exec 2>&1' \\\n  'echo \"$1\"' >tick", False, id="script-lines"),
         pytest.param("printf '%s\\n' '# heading' 'echo \"$1\"' >notes", True, id="no-shebang"),
         pytest.param("printf '%s\\n' '#!/bin/sh' >tick; echo '$HOME'", True, id="next-command"),
-        pytest.param("printf '%s\\n' '#!/bin/sh'\necho '$HOME'", True, id="next-line"),
+        pytest.param("printf '%s\\n' '#!/bin/sh'\n'$HOME/bin/tick' now", True, id="next-line"),
+        pytest.param("grep -q '#!/bin/sh' '$HOME/tick'", True, id="shebang-search"),
+        pytest.param("my-printf '%s\\n' '#!/bin/sh' '$HOME/tick'", True, id="longer-command-name"),
     ],
 )
 def test_single_quoted_lines_of_a_written_script_are_not_missing_expansions(
@@ -287,6 +289,7 @@ def test_single_quoted_lines_of_a_written_script_are_not_missing_expansions(
         pytest.param("job.sh.tftpl", "http://${address}:${port}", False, id="interpolations"),
         pytest.param("job.sh.tftpl", "$${HOME}", True, id="escaped-interpolation"),
         pytest.param("job.sh.tftpl", "${address} $HOME", True, id="mixed-with-variable"),
+        pytest.param("job.sh.tftpl", "${address} $1", True, id="mixed-with-argument"),
         pytest.param("job.sh.tftpl", "${address} $(id)", True, id="mixed-with-command"),
         pytest.param("job.sh.tftpl", "${address} `id`", True, id="mixed-with-backticks"),
         pytest.param("job.sh", "${address}", True, id="plain-shell"),
