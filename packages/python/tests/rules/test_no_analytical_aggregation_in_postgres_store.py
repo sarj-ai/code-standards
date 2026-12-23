@@ -949,9 +949,9 @@ def test_postgres_parameter_casts_keep_operational_reads(parameter: str, query: 
     [
         ('SQL("ASC")', "", 1),
         ('SQL("DESC") if descending else SQL("ASC")', "", 1),
-        ('SQL("ASC") if descending else unknown', "", 0),
-        ('"ASC"', "", 0),
-        ('SQL("ASC")', "    direction = unknown\n", 0),
+        ('SQL("ASC") if descending else unknown', "", 1),
+        ('"ASC"', "", 1),
+        ('SQL("ASC")', "    direction = unknown\n", 1),
         ('SQL("ASC")', "    SQL = unknown\n", 0),
     ],
 )
@@ -973,7 +973,11 @@ def test_ordered_json_aggregate_in_psycopg_page(direction_source: str, rebind: s
     )
     findings = _check(source)
     assert len(findings) == expected
-    assert all(finding.line == 4 and "JSONB_AGG aggregate" in finding.message for finding in findings)
+    assert all(
+        finding.line == source[: source.index("cursor.execute")].count("\n") + 1
+        and "JSONB_AGG aggregate" in finding.message
+        for finding in findings
+    )
 
 
 _SQL_IMPORT = "from psycopg.sql import SQL"
@@ -1748,3 +1752,54 @@ def test_native_cli_applies_exact_exceptions_to_forwarded_templates(tmp_path: Pa
     path = tmp_path / "store.py"
     path.write_text(_template_reader().replace("(key,))\n", f"(key,)){tail}\n"))
     assert main(["check", "--rule", NoAnalyticalAggregationInPostgresStore.id, str(path)]) == exit_code
+
+
+@pytest.mark.parametrize(
+    ("expression", "signal"),
+    [
+        ('SQL("WITH {ctes}, n AS (SELECT count(*) FROM call) SELECT n FROM n")', "COUNT aggregate"),
+        ('SQL("hits AS (SELECT DISTINCT id FROM call), {tail}")', "DISTINCT"),
+        ('SQL(", totals AS (SELECT org_id FROM call GROUP BY org_id)")', "GROUP BY"),
+        ('SQL("(SELECT id FROM a UNION SELECT id FROM b) AS ids, {tail}")', "deduplicating set operation"),
+        ('t"SELECT COUNT(*) FROM call {where:q}"', "COUNT aggregate"),
+    ],
+)
+def test_composed_sql_that_does_not_parse_is_checked_by_token(expression: str, signal: str) -> None:
+    source = f"{_SQL_IMPORT}\ndef pick(conn, where):\n    conn.execute({expression})\n"
+    [finding] = _check(source)
+    assert finding.line == 3
+    assert finding.message.startswith(f"{signal} belongs in ClickHouse")
+    assert _check(f"import clickhouse_connect\n{source}") == []
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        'SQL("WITH {ctes}, n AS (SELECT id FROM call) SELECT id FROM n")',
+        'SQL("hits AS (SELECT id FROM a UNION ALL SELECT id FROM b), {tail}")',
+        'SQL("hits AS (SELECT id FROM call WHERE a IS DISTINCT FROM b), {tail}")',
+        """SQL("hits AS (SELECT 'COUNT(*)' AS label /* GROUP BY id */ FROM call), {tail}")""",
+        """SQL('hits AS (SELECT stats.count(id), "COUNT"(id), rank() OVER () FROM call), {tail}')""",
+        '"Select a call, then compare count(*) with the export"',
+    ],
+)
+def test_composed_sql_that_does_not_parse_keeps_operational_reads(expression: str) -> None:
+    assert _check(f"{_SQL_IMPORT}\ndef pick(conn):\n    conn.execute({expression})\n") == []
+
+
+def test_unparsed_template_and_fragment_are_reported_once_where_filled() -> None:
+    source = f"""{_SQL_IMPORT}
+T = SQL("SELECT {{fields}} FROM call c {{where}} GROUP BY id")
+def pick(conn):
+    conn.execute(T.format(where=SQL("WHERE id = %s"), fields=SQL("id, (SELECT count(*) FROM event)")))
+"""  # ruff:ignore[suspicious-sql-string-construction] -- synthetic lint-rule fixture
+    assert [finding.line for finding in _check(source)] == [4]
+
+
+def test_unparsed_template_with_many_fields_is_compared_in_linear_time() -> None:
+    fields = ", ".join(f"{{c{index}}}" for index in range(30))
+    columns = ", ".join(f"column_{index}" for index in range(60))
+    reported = "INSERT INTO report (#) SELECT #, COUNT(*) FROM r GROUP BY 1".replace("#", columns)
+    unparsed = "INSERT INTO report (#) SELECT # FROM r u {where} GROUP BY {key}".replace("#", fields)
+    source = f"{_SQL_IMPORT}\nREPORTED = SQL({reported!r})\nUNPARSED = SQL({unparsed!r})\n"
+    assert [finding.line for finding in _check(source)] == [2, 3]
