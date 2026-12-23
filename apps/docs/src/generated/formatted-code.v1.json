@@ -31292,7 +31292,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unscoped-async-client-factory": {
-      "sourceSha256": "20abb117140a03492faa0e4d6bd00a404963e904410ecd7a3eaa5ccf0b46a285",
+      "sourceSha256": "d421a3ffd0e666d2421056b3e7a6818c1f09bc2874f12a0c42a038c6c8486ccc",
       "examples": [
         {
           "expectedCount": 1,
