@@ -13,7 +13,7 @@ import { getPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "no-hardcoded-model-id-list";
 const DEFAULT_PREFIXES = [
-  "gpt-", "claude-", "gemini-", "llama-", "llama3-", "deepseek-", "qwen", "mistral-", "grok-", "kimi-", "glm-",
+  "gpt-", "claude-", "gemini-", "llama-", "llama3", "deepseek-", "qwen", "mistral-", "grok-", "kimi-", "glm-",
 ] as const;
 
 /** Files that legitimately list model ids: stories, mocks, fixtures, configuration, scripts and docs. */

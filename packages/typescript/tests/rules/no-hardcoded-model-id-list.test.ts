@@ -39,7 +39,7 @@ ruleTester().run("no-hardcoded-model-id-list", rule, {
     { name: "inside new Set", code: "const a = new Set(['gpt-5', 'claude-3']);", errors: flagged },
     { name: "argument", code: "use(['gpt-5', 'claude-3']);", errors: flagged },
     { name: "with unrelated members", code: "const a = ['auto', 'gpt-5', 'claude-3'];", errors: flagged },
-    { name: "open-model ids", code: "const a = ['llama-3.3-70b-versatile', 'llama3-8b-8192'];", errors: flagged },
+    { name: "open-model ids", code: "const a = ['llama-3.3-70b-versatile', 'llama3.1-8b'];", errors: flagged },
     { name: "mixed open-model families", code: "const a = ['deepseek-v4.1-flash', 'glm-5.3-flash', 'kimi-k3', 'qwen/qwen3.8-27b'];", errors: flagged },
     { name: "custom prefix", options: [{ prefixes: ["acme-"] }], code: "const a = ['acme-7b', 'acme-8x7b'];", errors: flagged },
     { name: "option objects", code: "const a = [{ value: 'gpt-5' }, { value: 'gpt-4' }];", errors: flagged },
