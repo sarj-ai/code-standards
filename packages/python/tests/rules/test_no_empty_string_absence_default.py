@@ -63,6 +63,27 @@ class Endpoint:
     assert "app/endpoint.py:9" in findings[0].message
 
 
+@pytest.mark.parametrize(
+    ("default", "expected"),
+    [('field(default="", init=False)', [6]), ("field(init=False)", []), ('field(default="x")', [])],
+)
+def test_dataclass_field_default(default: str, expected: list[int]) -> None:
+    source = f"""from dataclasses import dataclass, field
+
+
+@dataclass(slots=True)
+class Client:
+    token: str = {default}
+
+    def request(self):
+        if not self.token:
+            return None
+        return self.token
+"""
+    findings = NoEmptyStringAbsenceDefault().check(Path("app/client.py"), source)
+    assert [item.line for item in findings] == expected
+
+
 def test_read_from_a_pydantic_after_validator() -> None:
     source = (
         _SETTINGS.replace("import Field", "import Field, model_validator")

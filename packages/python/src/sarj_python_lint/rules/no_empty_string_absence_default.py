@@ -46,7 +46,13 @@ _MODEL_BASES = (
     MODEL_BASES | SETTINGS_BASES | {"pydantic.BaseSettings", "pydantic.v1.BaseModel", "pydantic.v1.BaseSettings"}
 )
 _FIELD_FUNCTIONS = frozenset(
-    {"pydantic.Field", "pydantic.fields.Field", "pydantic.v1.Field", "pydantic.v1.fields.Field"}
+    {
+        "dataclasses.field",
+        "pydantic.Field",
+        "pydantic.fields.Field",
+        "pydantic.v1.Field",
+        "pydantic.v1.fields.Field",
+    }
 )
 _DATACLASS_DECORATORS = frozenset({"dataclasses.dataclass", "pydantic.dataclasses.dataclass"})
 _MAX_DEPTH = 12
