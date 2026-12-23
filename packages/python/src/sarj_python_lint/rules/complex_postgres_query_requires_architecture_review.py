@@ -292,6 +292,7 @@ class ComplexPostgresQueryRequiresArchitectureReview(Rule):
             "Conventional receivers follow one direct, unambiguous same-scope binding. Native Psycopg recovery may follow bounded stable lexical bindings, including module constants. Unexecuted constants, branch-local assignments, mutable attributes, containers and unknown dynamic composition abstain.",
             "Review covers derived relations in every SELECT (including LATERAL, CTEs, predicates and writes), four explicit or comma joins (including parenthesized joined tables), six query stages, three joins plus four stages, or 25 projections plus two joins. A self join over the same explicit table also merits review at 16 projected expressions.",
             "Derived-relation review requires grouping, HAVING or windowing combined with joins or nested reads; expression density is not a separate trigger.",
+            "A SELECT that reads no relation and an EXISTS probe of one named CTE are not counted as query stages, because they add no new read.",
             "Projection width alone is accepted, and UNION branches are measured independently. Set operators do not add read stages beyond their SELECT blocks; execution plans and production cardinality remain authoritative.",
             "Conventional receivers exclude ClickHouse and BigQuery syntax per query, including in mixed-backend modules. Import-proven Psycopg execution uses PostgreSQL parsing even when identifiers or function names overlap another dialect.",
             "The rule does not infer optimizer behavior, materialization, performance, data-model quality, or datastore placement.",
@@ -530,8 +531,11 @@ def _architecture_signal(statement: exp.Expr) -> str | None:
     maximum_joins = _maximum_query_joins(statement)
     if maximum_joins >= _JOIN_LIMIT:
         return f"SELECT block has {maximum_joins} JOINs (4+ explicit JOINs or comma relations)"
-    nested_queries = sum(1 for query in statement.walk() if isinstance(query, exp.Select))
-    nested_queries -= isinstance(_derived_query(statement), exp.Select)
+    root = _derived_query(statement)
+    named_stages = frozenset(cte.alias.lower() for cte in statement.find_all(exp.CTE))
+    nested_queries = sum(
+        1 for query in statement.find_all(exp.Select) if query is not root and _is_read_stage(query, named_stages)
+    )
     if (derived_signal := _derived_architecture_signal(statement)) is not None:
         return derived_signal
     if nested_queries >= _STAGE_LIMIT:
@@ -539,6 +543,22 @@ def _architecture_signal(statement: exp.Expr) -> str | None:
     if maximum_joins >= _COMBINED_JOIN_LIMIT and nested_queries >= _COMBINED_STAGE_LIMIT:
         return f"Query combines {maximum_joins} JOINs with {nested_queries} CTE/subquery stages"
     return _projection_width_signal(statement)
+
+
+def _is_read_stage(select: exp.Select, named_stages: AbstractSet[str]) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed query stages need types.
+
+    from_clause = _expression_arg(select, "from_")
+    if not isinstance(from_clause, exp.From):
+        return any(query is not select for query in select.find_all(exp.Select))
+    relation = relation_key(_expression_arg(from_clause, "this"))
+    return not (
+        isinstance(select.parent, exp.Exists)
+        and relation is not None
+        and len(relation) == 1
+        and relation[0] in named_stages
+        and not _select_joins(select)
+    )
 
 
 def _projection_width_signal(statement: exp.Expr) -> str | None:

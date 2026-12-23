@@ -1142,6 +1142,27 @@ def test_grouped_derived_relations_keep_transform_ownership(native: bool, query:
 
 
 @pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize(
+    ("last_stage", "expected"),
+    [
+        ("EXISTS (SELECT FROM s0)", 0),
+        ("EXISTS (SELECT 1 FROM s1 AS held WHERE held.id IS NOT NULL)", 0),
+        ("id = (SELECT 1)", 0),
+        ("id = (SELECT (SELECT id FROM tag LIMIT 1))", 1),
+        ("EXISTS (SELECT 1 FROM tag WHERE tag.event_id = s0.id)", 1),
+        ("EXISTS (SELECT 1 FROM archive.s1)", 1),
+        ("EXISTS (SELECT 1 FROM s1 JOIN tag ON tag.event_id = s1.id)", 1),
+        ("EXISTS (SELECT 1 FROM s1 WHERE id IN (SELECT event_id FROM tag))", 1),
+        ("id = (SELECT id FROM s1 LIMIT 1)", 1),
+    ],
+)
+def test_only_new_reads_count_as_query_stages(native: bool, last_stage: str, expected: int) -> None:
+    stages = ", ".join(f"s{position} AS (SELECT id FROM item)" for position in range(5))  # ruff: ignore[suspicious-sql-string-construction] -- fixed stage-count parser fixtures, never executed.
+    query = f"WITH {stages} SELECT id FROM s0 WHERE {last_stage}"  # ruff: ignore[suspicious-sql-string-construction] -- fixed stage-count parser fixtures, never executed.
+    assert len(_check(_executed_query_source(query, native=native))) == expected
+
+
+@pytest.mark.parametrize("native", [False, True])
 @pytest.mark.parametrize("parenthesized", [False, True])
 @pytest.mark.parametrize("stages", [5, 6])
 def test_statement_parentheses_do_not_add_a_read_stage(native: bool, parenthesized: bool, stages: int) -> None:

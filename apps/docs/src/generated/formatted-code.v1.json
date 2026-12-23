@@ -20011,7 +20011,7 @@
       "optionsSchemaSource": null
     },
     "python:complex-postgres-query-requires-architecture-review": {
-      "sourceSha256": "c85228f8398c65b0de7532c1bac9136dfa52e5967155a8ed0b0299c12c109973",
+      "sourceSha256": "18fda0241c2abfd6020542ae20ca3f3d5bb761101eccde5290980e887c8e0bee",
       "examples": [
         {
           "expectedCount": 1,
