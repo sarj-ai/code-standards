@@ -156,6 +156,7 @@ RULE_TESTER.run("prefer-module-level-refined-schema derived schemas", rule, {
     { name: "ignores a function-local base schema", code: `import { build } from "./user.js"; export function parse(v: unknown) { const UserSchema = build(); return UserSchema.optional().parse(v); }` },
     { name: "ignores schema accessors", code: `import { UserSchema } from "./user.js"; export function parse(v: unknown) { UserSchema.shape.id.parse(v); UserSchema.unwrap(); return UserSchema.options.map(String); }` },
     { name: "ignores the Effect Schema namespace", code: `import { Schema } from "effect"; export function build() { return Schema.optional(Schema.String); }` },
+    { name: "ignores a namespace import named like a schema", code: `import * as EffectSchema from "effect/Schema"; export function build() { return EffectSchema.optional(EffectSchema.String); }` },
     { name: "ignores a promise with a camelCase name", code: `import { loadSchema } from "./load.js"; const userSchema = loadSchema(); export function get() { return userSchema.catch(() => null); }` },
     { name: "ignores a class static method", code: `class UserSchema { static pick(): number { return 1; } } export function get() { return UserSchema.pick(); }` },
     { name: "ignores an eager argument", code: `import { DaySchema } from "./day.js"; export function build() { return DaySchema.default(new Date()); }` },

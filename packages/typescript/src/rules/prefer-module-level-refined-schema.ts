@@ -184,7 +184,7 @@ export default defineRule({
       const receiver = unwrapExpression(callee.object);
       if (receiver.type !== "Identifier" || !NAMED_SCHEMA_RE.test(receiver.name)) return false;
       const [definition] = resolvedBinding(receiver)?.defs ?? [];
-      return definition?.type === "ImportBinding" ||
+      return (definition?.type === "ImportBinding" && definition.node.type !== "ImportNamespaceSpecifier") ||
         (definition?.node.type === "VariableDeclarator" && definition.node.init?.type === "CallExpression");
     }
 
