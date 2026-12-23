@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from itertools import chain
+from itertools import accumulate, chain
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -27,7 +27,7 @@ from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collectio
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Attribute, Block
@@ -72,7 +72,7 @@ class NoPlaintextSecretEnv(Rule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            'Only `env` blocks inside Terraform resources, `dynamic "env"` blocks that copy the keys and values of a map in the same module (through locals, `merge` and conditionals; a map built by a `for` expression, `tomap` or computed keys is not followed, and a plain value that a later `merge` argument overrides is still reported), and literal `metadata` objects (directly or as `merge` arguments) of compute instances and instance templates in .tf files are checked; metadata keys match the environment name pattern after upper-casing and replacing `-` with `_`; a metadata value that is a bare variable is reported only when that variable is declared `sensitive`, because such variables usually carry a secret id.',
+            'Only `env` blocks inside Terraform resources, `dynamic "env"` blocks that copy the keys and values of a map in the same module (through locals, `merge`, `tomap`, conditionals and `for` expressions that copy each key and value, whose condition, if any, tests neither of them except for a null or empty value; a map built by any other `for` expression or with computed keys is not followed, and a plain value that a later `merge` argument overrides is still reported), and literal `metadata` objects (directly or as `merge` arguments) of compute instances and instance templates in .tf files are checked; metadata keys match the environment name pattern after upper-casing and replacing `-` with `_`; a metadata value that is a bare variable is reported only when that variable is declared `sensitive`, because such variables usually carry a secret id.',
             (
                 "Other literal names are reported only when the value directly consumes a same-module variable declared "
                 "`sensitive = true` (bare reference, template interpolation, `urlencode`/`format` argument or conditional "
@@ -333,8 +333,10 @@ def _plaintext_members(
             return
         visited.add(name)
         sources = (tokens(local_values.get(name, "")),)
-    elif parts[:1] == ("merge",) and (arguments := call_arguments(parts)) is not None:
+    elif parts[:1] in {("merge",), ("tomap",)} and (arguments := call_arguments(parts)) is not None:
         sources = arguments
+    elif (copied := _copied_map(parts)) is not None:
+        sources = (copied,)
     elif branches := conditional_branches(parts):
         sources = branches
     else:
@@ -344,6 +346,49 @@ def _plaintext_members(
         return
     for source in sources:
         yield from _plaintext_members(source, local_values, sensitive_names, visited)
+
+
+def _copied_map(parts: tuple[str, ...]) -> tuple[str, ...] | None:
+    match parts:
+        case ("{", "for", key, ",", value, "in", *rest, "}") if _is_one_group(parts):
+            colon = _top_level_colon(rest)
+            return tuple(rest[:colon]) if _copies_entry(rest[colon + 1 :], key, value) else None
+        case _:
+            return None
+
+
+def _is_one_group(parts: tuple[str, ...]) -> bool:
+    depths = accumulate((part in {"(", "[", "{"}) - (part in {")", "]", "}"}) for part in parts)
+    return next((index for index, depth in enumerate(depths) if depth == 0), None) == len(parts) - 1
+
+
+def _top_level_colon(parts: Sequence[str]) -> int:
+    depth = 0
+    conditionals = 0
+    for index, part in enumerate(parts):
+        depth += (part in {"(", "[", "{"}) - (part in {")", "]", "}"})
+        if depth > 0 or part not in {"?", ":"}:
+            continue
+        if part == ":" and conditionals == 0:
+            return index
+        conditionals += 1 if part == "?" else -1
+    return len(parts)
+
+
+def _copies_entry(result: Sequence[str], key: str, value: str) -> bool:
+    match result:
+        case (name, "=", ">", "tostring", "(", item, ")", *condition):
+            pass
+        case (name, "=", ">", item, *condition):
+            pass
+        case _:
+            return False
+    if (name, item) != (key, value):
+        return False
+    beyond_empty_values = re.sub(rf'\b{re.escape(value)} != (?:null|"")(?= |$)', "", " ".join(condition))
+    return not condition or (
+        condition[0] == "if" and re.search(rf"\b(?:{re.escape(key)}|{re.escape(value)})\b", beyond_empty_values) is None
+    )
 
 
 def _is_plaintext_secret(name: str, value: str, sensitive_names: frozenset[str]) -> bool:

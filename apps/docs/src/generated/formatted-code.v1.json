@@ -1688,7 +1688,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-plaintext-secret-env": {
-      "sourceSha256": "77a7811c74e0e86fdb4cd1c247dec33c8be2c65ce69ee74332d0decb9a6901bb",
+      "sourceSha256": "c0d0d86740e79eca43c5a048d166cd92da348e83da804dc3d85a2a3adcdafe15",
       "examples": [
         {
           "expectedCount": 1,
