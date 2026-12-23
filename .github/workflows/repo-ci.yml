@@ -32,7 +32,7 @@ jobs:
       - name: Feature pull requests leave versions to the release stamp
         if: github.event_name == 'pull_request' && github.head_ref != 'release/stamp'
         env:
-          VERSION_GUARD_BASE: ${{ github.event.pull_request.base.sha }}
+          VERSION_GUARD_BASE: HEAD^1
         run: bash .github/scripts/ci-no-version-edits.sh
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -47,8 +47,8 @@ jobs:
         run: make check-versions-synced check-file-conventions check-no-private-refs
       - name: Release causality
         env:
-          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+          BEFORE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+          AFTER: ${{ github.sha }}
         run: uv run --project packages/standards --frozen code-standards --root . maintain release causality --before "$BEFORE" --after "$AFTER"
       - name: Install rule-comparison Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -60,8 +60,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: New judgment rules start as warnings
         env:
-          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+          BEFORE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+          AFTER: ${{ github.sha }}
         run: >-
           uv run --project packages/standards --frozen code-standards --root . maintain rules changes
           --before "$BEFORE" --after "$AFTER" --require-added-level warning
