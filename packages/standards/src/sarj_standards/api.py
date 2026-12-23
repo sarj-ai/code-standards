@@ -499,6 +499,7 @@ class Standards:
                 python_type_check=python_type_check,
                 typescript=typescript,
                 upstream_rules=upstream_rules,
+                parallel=staged and jobs > 1,
             )
 
         combined = _grouped_analysis(
@@ -1204,6 +1205,7 @@ def _selected_external_analysis(
     python_type_check: bool,
     typescript: bool,
     upstream_rules: UpstreamRules,
+    parallel: bool,
 ) -> tuple[ToolReport, ...]:
     rule_ids = (
         frozenset(str(value) for value in rule_selection.ids_for(RuleEngine.OXLINT))
@@ -1235,6 +1237,7 @@ def _selected_external_analysis(
                 pass_on_unpruned_suppressions=pass_on_unpruned_suppressions,
                 python_type_check=python_type_check,
                 typescript=typescript,
+                parallel=parallel,
             )
             if adopted is not None
             else analyze_external(
@@ -1253,6 +1256,7 @@ def _selected_external_analysis(
                 pass_on_unpruned_suppressions=pass_on_unpruned_suppressions,
                 python_type_check=python_type_check,
                 typescript=typescript,
+                parallel=parallel,
             )
         )
         if run_external

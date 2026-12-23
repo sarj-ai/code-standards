@@ -17,8 +17,13 @@ from sarj_standards.libs.diagnostics import (
 )
 from sarj_standards.libs.linting import scheduling
 from sarj_standards.libs.linting.analysis import report_from_tools
+from sarj_standards.libs.linting.external import analyze_external
 from sarj_standards.libs.linting.process import (
     ProcessCancelledError,
+    ProcessCapabilities,
+    ProcessOutput,
+    ProcessRequest,
+    RequestExecutor,
     current_cancellation,
     initialize_process_cancellation,
 )
@@ -101,6 +106,41 @@ def test_fatal_group_failure_prevents_repository_dispatch(tmp_path: Path) -> Non
         analyze_groups(tmp_path, native, external, jobs=2, repository=repository)
 
     assert not repository_started.is_set()
+
+
+def test_react_doctor_overlaps_source_tools_and_reports_last(tmp_path: Path) -> None:
+    source = tmp_path / "fixture.sh"
+    source.write_text("#!/bin/sh\nprintf fixture\n", encoding="utf-8")
+    (tmp_path / "package.json").write_text('{"dependencies": {"react": "19.2.8"}}', encoding="utf-8")
+    started = Barrier(2, timeout=5)
+
+    def execute(request: ProcessRequest) -> ProcessOutput:
+        assert request.cancellation is not None
+        if request.argv[1:] == ("--version",):
+            started.wait()
+            return ProcessOutput(0, "version: 0.11.0\n", "")
+        if request.argv[0] == "shellcheck":
+            return ProcessOutput(0, '{"comments": []}', "")
+        started.wait()
+        return ProcessOutput(0, '{"complete": true, "diagnostics": []}', "")
+
+    def external() -> tuple[ToolReport, ...]:
+        return analyze_external(
+            (str(source),),
+            root=tmp_path,
+            trust="trusted",
+            runner=RequestExecutor(execute, ProcessCapabilities()),
+            capabilities=frozenset({"shellcheck", "react-doctor"}),
+            include_react_doctor=True,
+            force_react_doctor=True,
+            parallel=True,
+        )
+
+    reports = analyze_groups(tmp_path, tuple, external, jobs=2)
+    assert [(report.name, report.completion) for report in reports] == [
+        ("shellcheck", Completion.COMPLETE),
+        ("react-doctor", Completion.COMPLETE),
+    ]
 
 
 def test_one_job_completes_native_before_starting_external(tmp_path: Path) -> None:
