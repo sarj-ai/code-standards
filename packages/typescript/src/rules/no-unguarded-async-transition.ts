@@ -7,20 +7,23 @@
  * error handler, so nothing on the page says that the work failed.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Identifier, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { importsReactValue } from "../utils/react-prop-bindings.js";
+import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
 import { transitionStarter } from "../utils/react-transition.js";
-import { stableConstInitializer, stableFunctionDeclaration } from "../utils/stable-value-binding.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { stableValueBinding } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-unguarded-async-transition";
 // Every starter this rule resolves is spelled `startTransition` or destructured from `useTransition`.
 const TRANSITION_TEXT = /\b(?:start|use)Transition\b/u;
 // TanStack Query settles these without rejecting unless `throwOnError` is set.
-const SETTLED_QUERY_METHODS: ReadonlySet<string> = new Set(["invalidateQueries", "refetch", "refetchQueries", "resetQueries"]);
+const SETTLED_QUERY_METHODS: ReadonlySet<string> = new Set([
+  "cancelQueries", "invalidateQueries", "prefetchInfiniteQuery", "prefetchQuery", "refetch", "refetchQueries", "resetQueries",
+]);
+const PROMISE_COMBINATORS: ReadonlySet<string> = new Set(["all", "any", "race"]);
 
 export default defineRule({
   meta: {
@@ -53,7 +56,7 @@ export default defineRule({
         const source = context.sourceCode;
         const starter = transitionStarter(source, node.callee);
         if (starter === null) return;
-        const unguarded = unguardedAwait(source, action, new Set());
+        const unguarded = unguardedAwait(source, action, new Set([action]));
         if (unguarded === null) return;
         context.report({ node: unguarded, messageId: starter === "hook" ? "replacesPage" : "failsSilently" });
       },
@@ -80,8 +83,7 @@ function isFunction(node: Node): boolean {
  * `catch` anywhere is trusted: what it awaits outside is usually error reporting or a cache refresh after the write.
  */
 function unguardedAwait(source: SourceCode, action: AsyncFunction, visited: Set<Node>): Node | null {
-  if (action.body === null || visited.has(action) || handlesRejection(action.body)) return null;
-  visited.add(action);
+  if (action.body === null || handlesRejection(action.body)) return null;
   let found: Node | null = null;
   const visit = (node: Node): boolean => {
     if (isFunction(node)) return false;
@@ -113,23 +115,99 @@ function catchesRejection(node: Node): boolean {
 /** Whether nothing visible in this file keeps the awaited value from rejecting. */
 function mayReject(source: SourceCode, awaited: Node, visited: Set<Node>): boolean {
   const value = unwrapExpression(awaited);
-  if (value.type !== "CallExpression") return value.type === "Identifier" || value.type === "MemberExpression";
+  if (value.type === "MemberExpression") return true;
+  if (value.type === "Identifier") {
+    const local = localValue(source, value);
+    return local === null || firstVisit(visited, local) && mayReject(source, local, visited);
+  }
+  if (value.type !== "CallExpression" || catchesRejection(value)) return false;
   const callee = unwrapExpression(value.callee);
-  if (callee.type === "MemberExpression") return methodMayReject(source, callee, value, visited);
-  if (callee.type !== "Identifier") return true;
-  const local = stableFunctionDeclaration(source, callee) ?? stableConstInitializer(source, callee)?.value;
-  const helper = local === undefined ? null : asyncFunction(local);
-  return helper === null || unguardedAwait(source, helper, visited) !== null;
-}
-
-function methodMayReject(
-  source: SourceCode,
-  callee: ESTree.MemberExpression,
-  call: ESTree.CallExpression,
-  visited: Set<Node>,
-): boolean {
-  const method = getPropertyName(callee);
+  const method = methodName(source, callee);
+  if (method !== null && SETTLED_QUERY_METHODS.has(method)) return asksToThrow(value);
+  if (callee.type !== "MemberExpression") return helperMayReject(source, callee, visited);
   if (method === "then" || method === "finally") return mayReject(source, callee.object, visited);
   if (method === "allSettled") return false;
-  return method === null || !SETTLED_QUERY_METHODS.has(method) || source.getText(call).includes("throwOnError");
+  const [promises] = value.arguments;
+  const combined = method !== null && PROMISE_COMBINATORS.has(method) && promises !== undefined &&
+    callee.object.type === "Identifier" && callee.object.name === "Promise";
+  return !combined || listMayReject(source, promises, visited);
+}
+
+/** Whether a promise in the list given to `Promise.all` can reject. */
+function listMayReject(source: SourceCode, list: Node, visited: Set<Node>): boolean {
+  const value = unwrapExpression(list);
+  if (value.type === "ArrayExpression") {
+    return value.elements.some((element) => element !== null && (element.type === "SpreadElement"
+      ? listMayReject(source, element.argument, visited)
+      : mayReject(source, element, visited)));
+  }
+  if (value.type === "Identifier") {
+    const local = localValue(source, value);
+    return local === null || firstVisit(visited, local) && listMayReject(source, local, visited);
+  }
+  if (value.type !== "CallExpression") return value.type === "MemberExpression";
+  const [callback] = value.arguments;
+  return callback === undefined || methodName(source, unwrapExpression(value.callee)) !== "map" ||
+    helperMayReject(source, callback, visited);
+}
+
+/** Whether calling a function can reject. A local value that is not visibly a function is trusted. */
+function helperMayReject(source: SourceCode, helper: Node, visited: Set<Node>): boolean {
+  const value = unwrapExpression(helper);
+  if (!firstVisit(visited, value)) return false;
+  if (value.type === "MemberExpression") return true;
+  if (value.type === "Identifier") {
+    const local = localValue(source, value);
+    return local === null || helperMayReject(source, local, visited);
+  }
+  if (value.type === "CallExpression") {
+    const [callback] = value.arguments;
+    return callback !== undefined && reactHook(source, value.callee, "useCallback") && helperMayReject(source, callback, visited);
+  }
+  const action = asyncFunction(value);
+  if (action !== null) return unguardedAwait(source, action, visited) !== null;
+  if (value.type !== "ArrowFunctionExpression" && value.type !== "FunctionExpression" && value.type !== "FunctionDeclaration" ||
+    value.body === null || handlesRejection(value.body)) return false;
+  if (value.body.type !== "BlockStatement") return mayReject(source, value.body, visited);
+  const returnsRejection = (node: Node): boolean => !isFunction(node) &&
+    (node.type === "ReturnStatement" && node.argument !== null && mayReject(source, node.argument, visited) ||
+      forEachOwnAstChild(node, returnsRejection));
+  return returnsRejection(value.body);
+}
+
+function firstVisit(visited: Set<Node>, node: Node): boolean {
+  if (visited.has(node)) return false;
+  visited.add(node);
+  return true;
+}
+
+/** The function declaration or initializer behind a name that is never reassigned. */
+function localValue(source: SourceCode, identifier: Identifier): Node | null {
+  const variable = findVariable(source.getScope(identifier), identifier.name);
+  if (variable === null || variable.defs.length !== 1 || !stableValueBinding(variable)) return null;
+  // A parameter's definition node is its function, so the definition kind decides.
+  const [definition] = variable.defs;
+  if (definition?.type === "FunctionName") return definition.node;
+  const declarator = definition?.type === "Variable" ? definition.node : null;
+  return declarator?.type === "VariableDeclarator" && declarator.id.type === "Identifier" ? declarator.init : null;
+}
+
+/** The called property, also when it was destructured: `const { refetch: reload } = query`. */
+function methodName(source: SourceCode, callee: Node): string | null {
+  if (callee.type === "MemberExpression") return getPropertyName(callee);
+  if (callee.type !== "Identifier") return null;
+  const variable = findVariable(source.getScope(callee), callee.name);
+  return variable === null || !stableValueBinding(variable) ? null : destructuredKey(variable);
+}
+
+function destructuredKey(variable: TsVariable): string | null {
+  const [name] = variable.identifiers;
+  const property = name === undefined ? null : parentOf(name);
+  return property?.type === "Property" && parentOf(property)?.type === "ObjectPattern" ? getPropertyName(property) : null;
+}
+
+function asksToThrow(call: ESTree.CallExpression): boolean {
+  return call.arguments.some((argument) => argument.type === "ObjectExpression" && argument.properties.some((property) =>
+    property.type === "Property" && getPropertyName(property) === "throwOnError" &&
+    property.value.type === "Literal" && property.value.value === true));
 }

@@ -13,8 +13,9 @@ export const NO_UNGUARDED_ASYNC_TRANSITION_DOCUMENTATION = {
   limitations: [
     "Only inline async Actions passed to React's `startTransition` or the second value of `useTransition()` are inspected, and each Action is reported once, at its first unguarded `await`.",
     "An Action with a `catch` or a `.catch(handler)` anywhere is trusted, even if another `await` stands outside it or the `catch` throws again. `Promise.allSettled` and a helper in the same file that handles its own rejections are trusted too.",
-    "TanStack Query's `refetch`, `refetchQueries`, `resetQueries` and `invalidateQueries` are recognised by name and trusted unless the call sets `throwOnError`.",
-    "An imported helper or a callback prop that handles its own rejections is still reported, because its body is not visible here.",
+    "TanStack Query's `refetch`, `refetchQueries`, `resetQueries`, `invalidateQueries`, `cancelQueries`, `prefetchQuery` and `prefetchInfiniteQuery` are recognised by name and trusted unless the call sets `throwOnError: true`.",
+    "An imported helper or a callback prop that handles its own rejections is still reported, because its body is not visible here. A local helper made by an unknown wrapper call is trusted.",
+    "Not reported: an awaited optional call such as `send?.()`, `await import(...)`, an awaited conditional or logical expression, and an async helper in the same file that returns a promise without awaiting it.",
   ],
   examples: [
     {
