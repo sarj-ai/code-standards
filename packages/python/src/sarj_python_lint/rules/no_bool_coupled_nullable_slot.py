@@ -162,8 +162,9 @@ class NoBoolCoupledNullableSlot(Rule):
                 "alongside `self.<payload> is not None` (`and`) or `self.<payload> is None` (`or`), a one-way latch "
                 "guard (`if self.<payload> is None:`, `if not self.<flag>:`, or an early-exit `if self.<flag>: return` "
                 "/ `if self.<payload> is not None: return`) that flips `self.<flag>` and populates `self.<payload>` "
-                "together, or a sequential early-exit flag guard followed by `assert self.<payload> is not None` or "
-                "`if self.<payload> is None: raise`."
+                "together in one guarded block, however deeply nested, or a sequential early-exit flag guard followed "
+                "by `assert self.<payload> is not None` or `if self.<payload> is None: raise`. Truthiness checks such "
+                "as `if not self.<payload>:` count as `None` checks."
             ),
             "Reports at most one diagnostic per class on the first evidence site. Tests and generated files are skipped.",
         ),
@@ -232,7 +233,7 @@ def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
     activity = _live_activity(non_init, init_slots)
     if not activity.all_flags or not activity.populated_nullables:
         return None
-    candidates = list(_collect_evidence(non_init, activity))
+    candidates = [item for item in _collect_evidence(non_init, activity) if item.flag != item.payload]
     if not candidates:
         return None
     return min(candidates, key=lambda item: (item.node.lineno, item.node.col_offset))
@@ -319,9 +320,9 @@ def _guard_evidence(body: Sequence[ast.stmt], activity: _LiveActivity) -> Iterat
     for expr in scope_expressions(body):
         match expr:
             case ast.BoolOp(op=ast.And(), values=terms):
-                yield from _bool_guard_evidence(expr, terms, activity, slot_check=self_is_not_none)
+                yield from _bool_guard_evidence(expr, terms, activity, slot_check=_self_present)
             case ast.BoolOp(op=ast.Or(), values=terms):
-                yield from _bool_guard_evidence(expr, terms, activity, slot_check=self_is_none)
+                yield from _bool_guard_evidence(expr, terms, activity, slot_check=_self_absent)
             case _:
                 pass
 
@@ -343,27 +344,37 @@ def _latch_evidence(block: Sequence[ast.stmt], activity: _LiveActivity) -> Itera
 
 
 def _nested_latch_evidence(stmt: ast.If, activity: _LiveActivity) -> Iterator[_Evidence]:
-    writes = _block_writes(stmt.body, activity)
-    if (payload := self_is_none(stmt.test, activity.populated_nullables)) is not None:
-        if payload in writes.populated_nullables:
-            for flag in _flipped_flags(writes, activity):
-                yield _Evidence(stmt, flag, payload)
-        return
-    if (flag := _initial_flag_test(stmt.test, activity)) is not None and flag in _flipped_flags(writes, activity):
-        for payload in writes.populated_nullables:
-            yield _Evidence(stmt, flag, payload)
+    if (payload := _self_absent(stmt.test, activity.populated_nullables)) is not None:
+        yield from _payload_latch_evidence(stmt, payload, stmt.body, activity)
+    elif (flag := _initial_flag_test(stmt.test, activity)) is not None:
+        yield from _flag_latch_evidence(stmt, flag, stmt.body, activity)
 
 
 def _early_exit_latch_evidence(stmt: ast.If, tail: Sequence[ast.stmt], activity: _LiveActivity) -> Iterator[_Evidence]:
-    writes = _block_writes(tail, activity)
-    if (payload := self_is_not_none(stmt.test, activity.populated_nullables)) is not None:
+    if (payload := _self_present(stmt.test, activity.populated_nullables)) is not None:
+        yield from _payload_latch_evidence(stmt, payload, tail, activity)
+    elif (flag := _latched_flag_test(stmt.test, activity)) is not None:
+        yield from _flag_latch_evidence(stmt, flag, tail, activity)
+
+
+def _payload_latch_evidence(
+    guard: ast.If, payload: str, guarded: Sequence[ast.stmt], activity: _LiveActivity
+) -> Iterator[_Evidence]:
+    for block in statement_blocks(list(guarded)):
+        writes = _block_writes(block, activity)
         if payload in writes.populated_nullables:
             for flag in _flipped_flags(writes, activity):
-                yield _Evidence(stmt, flag, payload)
-        return
-    if (flag := _latched_flag_test(stmt.test, activity)) is not None and flag in _flipped_flags(writes, activity):
-        for payload in writes.populated_nullables:
-            yield _Evidence(stmt, flag, payload)
+                yield _Evidence(guard, flag, payload)
+
+
+def _flag_latch_evidence(
+    guard: ast.If, flag: str, guarded: Sequence[ast.stmt], activity: _LiveActivity
+) -> Iterator[_Evidence]:
+    for block in statement_blocks(list(guarded)):
+        writes = _block_writes(block, activity)
+        if flag in _flipped_flags(writes, activity):
+            for payload in writes.populated_nullables:
+                yield _Evidence(guard, flag, payload)
 
 
 def _flipped_flags(writes: _BlockWrites, activity: _LiveActivity) -> list[str]:
@@ -428,11 +439,11 @@ def _payload_presence_checks(stmt: ast.stmt, nullables: frozenset[str]) -> Itera
     match stmt:
         case ast.Assert(test=test):
             for term in _and_terms(test):
-                if (payload := self_is_not_none(term, nullables)) is not None:
+                if (payload := _self_present(term, nullables)) is not None:
                     yield payload, stmt
         case ast.If(test=test, body=body, orelse=[]) if body and isinstance(body[-1], ast.Raise):
             for term in _or_terms(test):
-                if (payload := self_is_none(term, nullables)) is not None:
+                if (payload := _self_absent(term, nullables)) is not None:
                     yield payload, stmt
         case _:
             pass
@@ -456,6 +467,29 @@ def _bool_guard_evidence(
     for flag in flags:
         for payload in payloads:
             yield _Evidence(expr, flag, payload)
+
+
+def _self_present(node: ast.expr, slots: frozenset[str]) -> str | None:
+    return self_is_not_none(node, slots) or _self_truthy(node, slots)
+
+
+def _self_absent(node: ast.expr, slots: frozenset[str]) -> str | None:
+    match node:
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            return _self_truthy(operand, slots)
+        case _:
+            return self_is_none(node, slots)
+
+
+def _self_truthy(node: ast.expr, slots: frozenset[str]) -> str | None:
+    match node:
+        case (
+            ast.Attribute(value=ast.Name(id="self"), attr=attr)
+            | ast.NamedExpr(value=ast.Attribute(value=ast.Name(id="self"), attr=attr))
+        ) if attr in slots:
+            return attr
+        case _:
+            return None
 
 
 @dataclass(frozen=True, slots=True)

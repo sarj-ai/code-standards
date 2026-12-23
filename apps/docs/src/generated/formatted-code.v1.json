@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "7d1d1057df6fb135d845c85a2ca4a1aaa9aef1cc8dcbdcc16e749b8259927601",
+  "cliSha256": "797b1d5706e946f2608ef0a7fccc6e1ac108180cd40690954a1bc9cfd7af5a8f",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -20011,7 +20011,7 @@
       "optionsSchemaSource": null
     },
     "python:complex-postgres-query-requires-architecture-review": {
-      "sourceSha256": "c85228f8398c65b0de7532c1bac9136dfa52e5967155a8ed0b0299c12c109973",
+      "sourceSha256": "6687471b477e670d8590e2eebab7b597a14d5fc634d66e0331cf34e8153b7240",
       "examples": [
         {
           "expectedCount": 1,
@@ -21885,7 +21885,7 @@
       "optionsSchemaSource": null
     },
     "python:no-bool-coupled-nullable-slot": {
-      "sourceSha256": "deb2d346dd34046dd00a01e6b838c291dc579a25257e2d4eb4e447e2fdc8fc95",
+      "sourceSha256": "072a907ff430ee5336f54261a3c928c381c7e3f9dfa94a36408a8d7088c0a32a",
       "examples": [
         {
           "expectedCount": 1,
