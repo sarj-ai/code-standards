@@ -35,7 +35,7 @@ class NoLiteralSecretVersion(Rule):
     id = "no-literal-secret-version"
     code = "SARJ230"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="A secret version should not carry a literal value or point at a hand-typed secret.",
         rationale=(
             "A literal `secret_data` is committed to the repository and copied into Terraform state, and a literal "
@@ -112,7 +112,7 @@ class NoLiteralSecretVersion(Rule):
                         self.code,
                         "Secret version carries a literal secret_data; take the value from a sensitive variable or "
                         "another resource",
-                        severity=DefaultLevel.WARNING,
+                        severity=DefaultLevel.ERROR,
                     )
                 )
             container = block.attribute("secret")
@@ -125,7 +125,7 @@ class NoLiteralSecretVersion(Rule):
                         self.code,
                         "Secret version names its secret with a literal; reference a google_secret_manager_secret "
                         "resource in the same module",
-                        severity=DefaultLevel.WARNING,
+                        severity=DefaultLevel.ERROR,
                     )
                 )
         return sorted(findings, key=lambda finding: (finding.line, finding.col))

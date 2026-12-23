@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_literal_secret_version import NoLiteralSecretVersion
 
 
@@ -30,8 +31,12 @@ def test_reports_literal_container() -> None:
     assert _lines(_version(container='"projects/p/secrets/token"')) == [2]
 
 
-def test_reports_both_attributes() -> None:
-    assert _lines(_version(container='"token"', data='"hunter2"')) == [2, 3]
+def test_reports_both_attributes_as_errors() -> None:
+    findings = NoLiteralSecretVersion().check(Path("main.tf"), _version(container='"token"', data='"hunter2"'))
+    assert [(finding.line, finding.severity) for finding in findings] == [
+        (2, DefaultLevel.ERROR),
+        (3, DefaultLevel.ERROR),
+    ]
 
 
 @pytest.mark.parametrize(
