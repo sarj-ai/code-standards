@@ -943,7 +943,7 @@ def test_passing_staged_check_lists_advisories_only_for_staged_files(
 ) -> None:
     findings = tuple(
         Diagnostic("FIXTURE", f"advice on {name}", Severity.WARNING, "fixture", Location(name))
-        for name in ("source.py", "removed.py", "pyproject.toml")
+        for name in ("source.py", "removed.py", ".", "pyproject.toml", "z.py")
     )
 
     def analyze(self: Standards, _paths: Iterable[str] | None = None, **_options: bool | int | str) -> AnalysisReport:
@@ -970,7 +970,13 @@ def test_passing_staged_check_lists_advisories_only_for_staged_files(
         True,
         rejected,
     ]
-    assert ("1 warning(s) or notice(s) not listed because their files are not staged" in staged) is not rejected
+    summary = (
+        "code-standards: 0 error(s), 3 warning(s), 0 notice(s), 0 execution issue(s)\n"
+        "code-standards: 2 more warning(s) or notice(s) on files that are not staged "
+        "(FIXTURE x2 in pyproject.toml and 1 more file(s)); "
+        "repeat the check with --format json to list them\n"
+    )
+    assert staged.endswith(summary) is not rejected
     assert "advice on pyproject.toml" in capsys.readouterr().out
 
 
