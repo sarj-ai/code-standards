@@ -2889,7 +2889,7 @@
       "optionsSchemaSource": null
     },
     "iac:optional-resource-reference": {
-      "sourceSha256": "cdba0169bd3f7757cd2e921cb53ed91f42997c25a6c2ba3430880fbb15980163",
+      "sourceSha256": "070fad814bb85eba22aab143ff3ee7f4aa871e3036700df4b57a32368821fdcf",
       "examples": [
         {
           "expectedCount": 1,

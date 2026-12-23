@@ -130,8 +130,9 @@ def test_keeps_inputs_whose_fields_the_type_does_not_name(tmp_path: Path, kind: 
     assert _messages(tmp_path, declaration, "try(var.cache.bucket, null)") == []
 
 
-def test_keeps_sensitive_inputs_whose_null_one_would_mark(tmp_path: Path) -> None:
-    declaration = _INPUT[:-2] + "  sensitive = true\n}\n"
+@pytest.mark.parametrize("mark", ["sensitive", "ephemeral"])
+def test_keeps_inputs_whose_null_one_would_mark(tmp_path: Path, mark: str) -> None:
+    declaration = _INPUT[:-2] + f"  {mark} = true\n}}\n"
 
     assert _messages(tmp_path, declaration, "try(var.cache.bucket, null)") == []
 
