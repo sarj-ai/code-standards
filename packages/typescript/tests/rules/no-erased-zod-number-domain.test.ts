@@ -34,6 +34,7 @@ const GENERATED = [
   "  minorAmount: z.int32(),",
   "  currency: z.string(),",
   "});",
+  `export const noteCount = notes.${"/** note */\n".repeat(200)}length;`,
   "export const zExplicit = z.object({",
   "  ledgerId: z.string(),",
   "  ledgerAmount: z.int().gte(-2_147_483_648).lte(2_147_483_647),",
