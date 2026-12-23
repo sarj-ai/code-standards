@@ -73,6 +73,11 @@ async def confirm(session) -> None:
         return
     mark_confirmed()
 """
+_RECORD_STORED = """\
+async def read_quote(self, line: str, fee: float) -> None:
+    await self.session.say(line)
+    self.quote = Quote(fee=fee)
+"""
 _LAST_LINE = """\
 async def ask_amount(self) -> None:
     await self.session.say("How much would you like to send?")
@@ -115,10 +120,12 @@ class NoUninspectedSpeechHandleAwait(Rule):
             ),
             (
                 "Reports only when a statement that can run after the wait, before the function returns, raises, "
-                "breaks or continues, is a call whose result is discarded and whose name starts with commit, "
+                "breaks or continues, either stores a newly built object in an attribute or item, such as "
+                "self.quote = Quote(...).model_dump(), or is a call whose result is discarded and whose name starts "
+                "with commit, "
                 "delete, disconnect, end, hangup, insert, mark, persist, remove, save, shutdown, store, terminate, "
-                "transfer, transition or upsert. Speech that ends the turn, or is followed only by assignments, "
-                "logging or more speech, is not reported. An async function in the same file whose speech is "
+                "transfer, transition or upsert. Speech that ends the turn, or is followed only by other "
+                "assignments, logging or more speech, is not reported. An async function in the same file whose speech is "
                 "unreported stands in for that speech where it is awaited as a statement by name or through self "
                 "or cls, so a farewell helper followed by its caller's hang-up is reported at the speech."
             ),
@@ -149,6 +156,13 @@ class NoUninspectedSpeechHandleAwait(Rule):
                 title="The exception of a say handle stays None when the speech failed",
                 outcome=ExampleOutcome.MATCH,
                 files={"jobs/speech.py": "import livekit\n\n" + _EXCEPTION_ONLY},
+                focus_path="jobs/speech.py",
+                expected_count=1,
+            ),
+            "speech-then-record-stored": RuleExample(
+                title="A quote the caller may not have heard is stored for their yes",
+                outcome=ExampleOutcome.MATCH,
+                files={"jobs/speech.py": "import livekit\n\n" + _RECORD_STORED},
                 focus_path="jobs/speech.py",
                 expected_count=1,
             ),
@@ -312,7 +326,7 @@ def _following_action(function: ast.AsyncFunctionDef, wait: ast.Await) -> str | 
         name
         for statement in statements
         for node in _own_nodes_of(statement)
-        if isinstance(node, ast.Expr) and (name := _discarded_call_name(node.value)) is not None and _is_action(name)
+        if (name := _action_name(node)) is not None
     ]
     return actions[0] if actions else None
 
@@ -362,6 +376,30 @@ def _blocks(statement: ast.stmt) -> list[list[ast.stmt]]:
             return [body]
         case _:
             return []
+
+
+def _action_name(node: ast.AST) -> str | None:
+    match node:
+        case ast.Expr(value=value):
+            name = _discarded_call_name(value)
+            return name if name is not None and _is_action(name) else None
+        case (
+            ast.Assign(targets=[ast.Attribute() | ast.Subscript() as target], value=ast.Call() as value)
+            | ast.AnnAssign(target=ast.Attribute() | ast.Subscript() as target, value=ast.Call() as value)
+        ) if _builds_record(value):
+            return f"{ast.unparse(target)} = ..."
+        case _:
+            return None
+
+
+def _builds_record(call: ast.Call) -> bool:
+    match call.func:
+        case ast.Attribute(value=ast.Call() as inner):
+            return _builds_record(inner)
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name.lstrip("_")[:1].isupper() and not name.isupper()
+        case _:
+            return False
 
 
 def _discarded_call_name(value: ast.expr) -> str | None:
