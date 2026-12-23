@@ -23,7 +23,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections, resolve_local_tokens
+from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections
 
 
 if TYPE_CHECKING:
@@ -72,7 +72,7 @@ class NoPlaintextSecretEnv(Rule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            'Only `env` blocks inside Terraform resources, `dynamic "env"` blocks that copy the keys and values of a map in the same module (through locals, `merge` and conditionals), and literal `metadata` objects (directly or as `merge` arguments) of compute instances and instance templates in .tf files are checked; metadata keys match the environment name pattern after upper-casing and replacing `-` with `_`; a metadata value that is a bare variable is reported only when that variable is declared `sensitive`, because such variables usually carry a secret id.',
+            'Only `env` blocks inside Terraform resources, `dynamic "env"` blocks that copy the keys and values of a map in the same module (through locals, `merge` and conditionals; a map built by a `for` expression, `tomap` or computed keys is not followed, and a plain value that a later `merge` argument overrides is still reported), and literal `metadata` objects (directly or as `merge` arguments) of compute instances and instance templates in .tf files are checked; metadata keys match the environment name pattern after upper-casing and replacing `-` with `_`; a metadata value that is a bare variable is reported only when that variable is declared `sensitive`, because such variables usually carry a secret id.',
             (
                 "Other literal names are reported only when the value directly consumes a same-module variable declared "
                 "`sensitive = true` (bare reference, template interpolation, `urlencode`/`format` argument or conditional "
@@ -260,7 +260,7 @@ class NoPlaintextSecretEnv(Rule):
             for resource in top
             if resource.type == "resource"
             for loop in _env_maps(resource)
-            for name in dict.fromkeys(_plaintext_members(tokens(loop.value), local_values, sensitive_names))
+            for name in dict.fromkeys(_plaintext_members(tokens(loop.value), local_values, sensitive_names, set()))
         ]
 
     def _metadata_findings(
@@ -282,7 +282,7 @@ class NoPlaintextSecretEnv(Rule):
             and resource.labels[0] in _COMPUTE_INSTANCES
             and (metadata := resource.attribute("metadata")) is not None
             for key, value in _metadata_members(tokens(metadata.value)).items()
-            if _is_metadata_secret(key, " ".join(value), sensitive_names)
+            if _is_metadata_secret(key, "\n".join(value), sensitive_names)
         ]
 
 
@@ -324,22 +324,26 @@ def _env_maps(block: Block) -> Iterator[Attribute]:
 
 
 def _plaintext_members(
-    parts: tuple[str, ...], local_values: Mapping[str, str], sensitive_names: frozenset[str], depth: int = 0
+    parts: tuple[str, ...], local_values: Mapping[str, str], sensitive_names: frozenset[str], visited: set[str]
 ) -> Iterator[str]:
-    if depth >= _MAX_METADATA_DEPTH:
-        return
-    parts = resolve_local_tokens(parts, local_values) or ()
-    if parts[:1] == ("merge",) and (arguments := call_arguments(parts)) is not None:
+    parts = strip_outer_parentheses(parts)
+    if len(parts) == 1 and parts[0].startswith("local."):
+        name = parts[0].removeprefix("local.")
+        if name in visited:
+            return
+        visited.add(name)
+        sources = (tokens(local_values.get(name, "")),)
+    elif parts[:1] == ("merge",) and (arguments := call_arguments(parts)) is not None:
         sources = arguments
     elif branches := conditional_branches(parts):
         sources = branches
     else:
         for name, value in (object_members(parts) or {}).items():
-            if _is_plaintext_secret(name, " ".join(value), sensitive_names):
+            if _is_plaintext_secret(name, "\n".join(value), sensitive_names):
                 yield name
         return
     for source in sources:
-        yield from _plaintext_members(source, local_values, sensitive_names, depth + 1)
+        yield from _plaintext_members(source, local_values, sensitive_names, visited)
 
 
 def _is_plaintext_secret(name: str, value: str, sensitive_names: frozenset[str]) -> bool:
@@ -366,9 +370,9 @@ def _consumes_sensitive_variable(raw: str, names: frozenset[str], depth: int = 0
         if "." not in name and name in names:
             return True
     if branches := conditional_branches(parts):
-        return any(_consumes_sensitive_variable(" ".join(branch), names, depth + 1) for branch in branches)
+        return any(_consumes_sensitive_variable("\n".join(branch), names, depth + 1) for branch in branches)
     if parts[:1] in {("urlencode",), ("format",)} and (arguments := call_arguments(parts)) is not None:
-        return any(_consumes_sensitive_variable(" ".join(argument), names, depth + 1) for argument in arguments)
+        return any(_consumes_sensitive_variable("\n".join(argument), names, depth + 1) for argument in arguments)
     if len(parts) == 1 and parts[0].startswith('"'):
         return any(_consumes_sensitive_variable(item, names, depth + 1) for item in template_expressions(parts[0]))
     return False
@@ -378,19 +382,21 @@ def _is_inert_value(raw: str, depth: int = 0) -> bool:
     if depth >= _MAX_METADATA_DEPTH:
         return False
     parts = strip_outer_parentheses(tokens(raw))
-    expression = " ".join(parts)
+    expression = "\n".join(parts)
+    if expression in {"true", "false", "null"}:
+        return True
     value = literal_string(expression)
     if value is not None and (not value or _NON_SECRET_LITERAL.fullmatch(value)):
         return True
     if len(parts) == 1 and _SECRET_NAME_REFERENCE.fullmatch(parts[0]):
         return True
     if branches := conditional_branches(parts):
-        return all(_is_inert_value(" ".join(branch), depth + 1) for branch in branches)
+        return all(_is_inert_value("\n".join(branch), depth + 1) for branch in branches)
     if parts[:1] == ("format",) and (arguments := call_arguments(parts)) is not None:
         return (
             len(arguments) > 1
-            and literal_string(" ".join(arguments[0])) is not None
-            and all(_is_inert_value(" ".join(argument), depth + 1) for argument in arguments[1:])
+            and literal_string("\n".join(arguments[0])) is not None
+            and all(_is_inert_value("\n".join(argument), depth + 1) for argument in arguments[1:])
         )
     if len(parts) == 1 and parts[0].startswith('"') and "%{" not in parts[0]:
         expressions = template_expressions(parts[0])

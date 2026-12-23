@@ -66,6 +66,12 @@ def test_allows_references_and_non_secret_settings(env: str) -> None:
     assert _lines(_service(env)) == []
 
 
+def test_reads_heredoc_values_in_env_blocks() -> None:
+    env = 'env {{\n name = "{}"\n value = trimspace(<<EOT\nabc\nEOT\n )\n}}\n'
+    assert not _lines(_service(env.format("CONFIG")))
+    assert _lines(_service(env.format("API_KEY")))
+
+
 def test_ignores_malformed_and_non_terraform_sources() -> None:
     env = '      env {\n        name  = "API_KEY"\n        value = var.api_key\n      }\n'
     assert _lines(_service(env)[:-3]) == []
@@ -212,6 +218,7 @@ def _loop(for_each: str, content: str = "name = env.key\n value = env.value", he
         pytest.param(
             _loop("{ API_KEY = var.key }", "name = item.key\n value = item.value", "iterator = item"), id="iterator"
         ),
+        pytest.param(_loop("{ API_KEY = var.on ? var.key : trimspace(<<EOT\nabc\nEOT\n ) }"), id="beside-heredoc"),
         pytest.param(_loop('merge({ API_KEY = var.key }, { API_KEY = "" })'), id="overridden-value-is-still-plain"),
     ],
 )
@@ -227,6 +234,9 @@ def test_reports_plain_secrets_in_env_maps(source: str) -> None:
     [
         pytest.param(_loop('{ LOG_LEVEL = "info", REGION = var.region }'), id="settings"),
         pytest.param(_loop('{ API_KEY = "" }'), id="empty"),
+        pytest.param(_loop("{ API_KEY = null, REQUIRE_TOKEN = true }"), id="bare-constants"),
+        pytest.param(_loop("{ CONFIG = trimspace(<<EOT\nabc\nEOT\n ) }"), id="heredoc-in-call"),
+        pytest.param("locals {\n env = merge(local.env, local.env)\n}\n" + _loop("local.env"), id="cycle"),
         pytest.param(_loop("{ API_KEY = google_secret_manager_secret.api.secret_id }"), id="secret-id"),
         pytest.param(
             _loop(
