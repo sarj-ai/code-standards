@@ -36,10 +36,22 @@ ERROR_RULES: Final = frozenset(
     }
 )
 _FOREIGN_PROGRAM_OPTION_RE: Final = re.compile(rb"(?<=[ \t])--(?:command|jq)[= ]\Z")
+_SCRIPT_LINES_RE: Final = re.compile(
+    rb"(?<![^\s;&|({])printf[ \t]+'[^'\n]*'[ \t]+'#!/[^'\n]*'(?:[ \t]|\\\n|'[^']*')*\Z"
+)
+_TERRAFORM_INTERPOLATION_RE: Final = re.compile(rb"(?<!\$)\$\{[^{}']*\}")
+_SHELL_EXPANSION_RE: Final = re.compile(rb"\$[{(0-9A-Za-z_]|`")
 
 
 def quotes_foreign_program(quote: Location, document: SourceDocument) -> bool:
     if quote.region is None:
         return False
     source = document.text.encode("utf-8", errors="surrogateescape")
-    return _FOREIGN_PROGRAM_OPTION_RE.search(source[: quote.region.start.byte_offset]) is not None
+    start = quote.region.start.byte_offset
+    before = source[:start]
+    if _FOREIGN_PROGRAM_OPTION_RE.search(before) is not None or _SCRIPT_LINES_RE.search(before) is not None:
+        return True
+    if document.path.suffix != ".tftpl":
+        return False
+    rendered = _TERRAFORM_INTERPOLATION_RE.sub(b"", source[start : quote.region.end.byte_offset])
+    return _SHELL_EXPANSION_RE.search(rendered) is None
