@@ -1688,7 +1688,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-plaintext-secret-env": {
-      "sourceSha256": "ec5f8840b4d146f0cdeb286368ab667e988bb6a1ebc8af4d1c246efa97b15b40",
+      "sourceSha256": "89584a82ab6b316013f41880a63e56d13a390f917454959a0716f0e2bdfed14c",
       "examples": [
         {
           "expectedCount": 1,
@@ -1719,6 +1719,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "An API key is injected as a plain value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  environment = {\n    LOG_LEVEL = \"info\"\n    API_KEY   = var.api_key\n  }\n}\nresource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      dynamic \"env\" {\n        for_each = local.environment\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "plain-api-key-in-map",
+          "outcome": "reject",
+          "scenarioId": "env-map",
+          "title": "An API key is injected from a map of plain values"
         },
         {
           "expectedCount": 1,
@@ -1764,6 +1779,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "An API key is read from Secret Manager"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  secret_environment = {\n    API_KEY = google_secret_manager_secret.api_key.secret_id\n  }\n}\nresource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      dynamic \"env\" {\n        for_each = local.secret_environment\n        content {\n          name = env.key\n          value_source {\n            secret_key_ref {\n              secret  = env.value\n              version = \"latest\"\n            }\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "secret-references-in-map",
+          "outcome": "accept",
+          "scenarioId": "env-map",
+          "title": "A map names the secrets that the container reads"
         },
         {
           "expectedCount": 0,
