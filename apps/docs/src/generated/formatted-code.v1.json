@@ -21563,7 +21563,7 @@
       "optionsSchemaSource": null
     },
     "python:no-analytical-aggregation-in-postgres-store": {
-      "sourceSha256": "6da681c83978e0d17fb746b005a1a856c8afdd50695d74ac755d2cfb14eac9d0",
+      "sourceSha256": "342b29b8f310fe101e3a33dedd81d91a894e5dc51ec3120c74ecf0516d4622eb",
       "examples": [
         {
           "expectedCount": 0,

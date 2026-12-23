@@ -3,7 +3,8 @@ from __future__ import annotations
 import ast
 from collections.abc import Collection
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
+from itertools import pairwise
 import re
 from typing import TYPE_CHECKING, final
 
@@ -102,6 +103,7 @@ class TransactionalQuery:
     node: ast.expr
     sql: str
     dialect: str
+    composed: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,26 +120,71 @@ class _ForwardedArgument:
     owner: ast.ClassDef
 
 
+@dataclass(frozen=True, slots=True)
+class _ParsedStatement:
+    expression: exp.Expr
+    text: str
+
+
 def query_signal(sql: str, *, dialect: str = "postgres") -> str | None:
     if _SELECT.search(sql) is None:
         return None
+    for statement in _parsed_statements(sql, dialect) or ():
+        if (signal := _statement_signal(statement.expression, statement.text, dialect)) is not None:
+            return signal
+    return None
+
+
+@lru_cache(maxsize=1)
+def _parsed_statements(sql: str, dialect: str) -> tuple[_ParsedStatement, ...] | None:
     from sarj_sql_lint.postgres_policy import parse_postgres  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
     import sqlglot  # ruff: ignore[import-outside-top-level] -- SQL parsing is unnecessary for unrelated Python.
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
 
     try:
         prepared = _prepared_sql(sql, dialect)
-        statements = [
-            (statement, text)
+        return tuple(
+            _ParsedStatement(statement, text)
             for text in _statement_texts(prepared, dialect)
             for statement in (parse_postgres(text) if dialect == "postgres" else sqlglot.parse(text, read=dialect))
-        ]
+            if statement is not None
+        )
     except SqlglotError, RecursionError:
         return None
-    for statement, text in statements:
-        if statement is not None and (signal := _statement_signal(statement, text, dialect)) is not None:
-            return signal
+
+
+def unparsed_signal(query: TransactionalQuery) -> str | None:
+    if not query.composed or _parsed_statements(query.sql, query.dialect) is not None:
+        return None
+    import sqlglot  # ruff: ignore[import-outside-top-level] -- tokenize only composed SQL that does not parse.
+    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy tokenizer.
+    from sqlglot.tokenizer_core import TokenType  # ruff: ignore[import-outside-top-level] -- paired with the lazy tokenizer.
+
+    try:
+        tokens = sqlglot.tokenize(_prepared_sql(query.sql, query.dialect), read=query.dialect)
+    except SqlglotError, RecursionError:
+        return None
+    for index, (token, following) in enumerate(pairwise(tokens)):
+        match token.token_type, following.token_type:
+            case TokenType.SELECT, TokenType.DISTINCT:
+                return "DISTINCT"
+            case TokenType.GROUP_BY, _:
+                return "GROUP BY"
+            case ((TokenType.UNION | TokenType.INTERSECT | TokenType.EXCEPT), kind) if kind is not TokenType.ALL:
+                return "deduplicating set operation"
+            case kind, TokenType.L_PAREN if (
+                kind is not TokenType.IDENTIFIER
+                and (index == 0 or tokens[index - 1].token_type is not TokenType.DOT)
+                and (signal := query_signal(f"SELECT {token.text}(value)")) is not None
+            ):
+                return signal
+            case _:
+                pass
     return None
+
+
+def fills_template(template: str, sql: str) -> bool:
+    return re.search(".*".join(map(re.escape, _FORMAT_HOLE.split(template))), sql, re.DOTALL) is not None
 
 
 def pattern_match_signal(sql: str) -> str | None:
@@ -262,7 +309,15 @@ def transactional_queries(context: PythonFileContext) -> Iterator[TransactionalQ
             continue
         sql = _candidate_sql(candidate, dialect, context)
         if sql is not None and _SELECT.search(sql) is not None:
-            yield TransactionalQuery(candidate.node, sql, dialect)
+            composed = dialect == "postgres" and _is_composed(candidate.node, context)
+            yield TransactionalQuery(candidate.node, sql, dialect, composed)
+
+
+def _is_composed(node: ast.expr, context: PythonFileContext) -> bool:
+    if isinstance(node, ast.TemplateStr):
+        return True
+    constructor = context.parents.get(node)
+    return isinstance(constructor, ast.Call) and _sql_constructor_argument(constructor, context) is node
 
 
 def _candidate_sql(candidate: _RecoveredQuery, dialect: str, context: PythonFileContext) -> str | None:
