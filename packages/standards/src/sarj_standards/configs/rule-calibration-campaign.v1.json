@@ -23,7 +23,7 @@
       "family": "iac",
       "ruleId": "require-namespace-reference",
       "state": "pending",
-      "evidence": "Seeded from four consumer pull requests where a Kubernetes object repeated the namespace local and could be created before its namespace. On one consumer head SARJ257 reports 12 objects, every one with no reference or depends_on path to the namespace resource (7 are the objects the source review named); 22 objects that repeat the name but reach the namespace through another resource are suppressed. 0 findings on the Terraform in three public corpora (52 files) that declare no namespace resources.",
+      "evidence": "Seeded from four consumer pull requests where a Kubernetes object repeated the namespace local and could be created before its namespace. On one consumer head SARJ257 reports 12 objects, every one with no reference or depends_on path to the namespace resource (7 are the objects the source review named); 22 objects that repeat the name but reach the namespace through another resource are suppressed. 0 findings on the Terraform in three public corpora (52 files) that declare no namespace resources. Later widened to namespaces that a Helm release creates: 13 more objects in four modules on three consumer heads, each read and correct.",
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {

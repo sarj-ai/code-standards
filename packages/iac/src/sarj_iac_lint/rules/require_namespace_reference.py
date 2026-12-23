@@ -19,7 +19,7 @@ from sarj_iac_lint.terraform import TerraformSession
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Attribute, Block
@@ -56,15 +56,16 @@ class RequireNamespaceReference(Rule):
             "creates the object before its namespace unless depends_on repeats the relation a third time."
         ),
         remediation=(
-            "Set namespace to <namespace resource>.metadata[0].name and delete the namespace resource from depends_on."
+            "Set namespace to <namespace resource>.metadata[0].name, or to helm_release.<name>.namespace when a release "
+            "creates the namespace, and delete that resource from depends_on."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Only namespace resources in the same module directory whose metadata name is one local, one "
-                "variable or one plain string literal are matched, and a namespace value only when it is exactly "
-                "the same expression."
+                "Only namespace resources in the same module directory, and Helm releases with create_namespace = true, "
+                "whose namespace name is one local, one variable or one plain string literal are matched, and a "
+                "namespace value only when it is exactly the same expression."
             ),
             (
                 "A namespace resource with count is matched only by a resource with the same count expression, "
@@ -150,7 +151,7 @@ class RequireNamespaceReference(Rule):
                 attribute.line,
                 attribute.col,
                 self.code,
-                f"namespace {attribute_value} repeats the name of a namespace resource; use {namespace.reference} "
+                f"namespace {attribute_value} repeats the name of a namespace declared in this module; use {namespace.reference} "
                 "and drop any depends_on entry for that resource",
                 severity=DefaultLevel.WARNING,
             )
@@ -158,6 +159,7 @@ class RequireNamespaceReference(Rule):
             if block.type == "resource"
             and block.labels[0].startswith(_OBJECT_TYPES)
             and block.labels[0] not in _NAMESPACE_TYPES
+            and not _creates_namespace(block)
             for attribute, attribute_value in _namespace_values(block)
             if (namespace := namespaces.get(attribute_value)) is not None
             and namespace.count in {None, _value(block, "count")}
@@ -174,26 +176,44 @@ class RequireNamespaceReference(Rule):
 
 
 def _namespaces(module_blocks: Sequence[Block]) -> Mapping[str, _Namespace]:
+    resources = [block for block in module_blocks if block.type == "resource" and len(block.labels) == _ADDRESS_PARTS]
+    declared = _unambiguous(filter(_is_namespace, resources))
+    return _unambiguous(filter(_creates_namespace, resources)) | declared
+
+
+def _unambiguous(owners: Iterable[Block]) -> dict[str, _Namespace]:
     found: dict[str, _Namespace] = {}
     ambiguous: set[str] = set()
-    for block in module_blocks:
+    for block in owners:
+        name = _declared_name(block)
         if (
-            block.type != "resource"
-            or len(block.labels) != _ADDRESS_PARTS
-            or block.labels[0] not in _NAMESPACE_TYPES
+            name is None
             or block.attribute("for_each") is not None
+            or _NAME_EXPRESSION.fullmatch(expression := name.value.strip()) is None
         ):
-            continue
-        metadata = block.child("metadata")
-        name = None if metadata is None else metadata.attribute("name")
-        if name is None or _NAME_EXPRESSION.fullmatch(expression := name.value.strip()) is None:
             continue
         if expression in found:
             ambiguous.add(expression)
         count = _value(block, "count")
         index = "" if count is None else "[0]"
-        found[expression] = _Namespace(f"{'.'.join(block.labels)}{index}.metadata[0].name", count, _cluster(block))
+        field = "metadata[0].name" if _is_namespace(block) else "namespace"
+        found[expression] = _Namespace(f"{'.'.join(block.labels)}{index}.{field}", count, _cluster(block))
     return {expression: namespace for expression, namespace in found.items() if expression not in ambiguous}
+
+
+def _is_namespace(block: Block) -> bool:
+    return block.labels[0] in _NAMESPACE_TYPES
+
+
+def _creates_namespace(block: Block) -> bool:
+    return block.labels[0] == "helm_release" and _value(block, "create_namespace") == "true"
+
+
+def _declared_name(block: Block) -> Attribute | None:
+    if not _is_namespace(block):
+        return block.attribute("namespace")
+    metadata = block.child("metadata")
+    return None if metadata is None else metadata.attribute("name")
 
 
 def _value(block: Block, name: str) -> str | None:
