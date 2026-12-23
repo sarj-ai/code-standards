@@ -443,3 +443,32 @@ def test_package_attribute_shadows_submodule_of_the_same_name(tmp_path: Path) ->
     }
 
     assert _run_project(files, "app/service.py", tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("package", "expected"),
+    [
+        ("from app.impl import checker as checks\n", []),
+        ("from . import checks\n", [4]),
+        ("import app.checks as checks\n", [4]),
+    ],
+)
+def test_package_import_can_bind_submodule_name_to_another_module(
+    package: str, expected: list[int], tmp_path: Path
+) -> None:
+    files = {
+        "app/__init__.py": package,
+        "app/checks.py": (
+            "def validate_iban(iban: str) -> None:\n    if len(iban) != 24:\n        raise ValueError(iban)\n"
+        ),
+        "app/impl/__init__.py": "",
+        "app/impl/checker.py": "def validate_iban(iban: str) -> str:\n    return iban.strip()\n",
+        "app/service.py": (
+            "from app import checks\n\n"
+            "def verify(client: object, iban: str) -> None:\n"
+            "    checks.validate_iban(iban)\n"
+            "    client.verify_account(iban)\n"
+        ),
+    }
+
+    assert [finding.line for finding in _run_project(files, "app/service.py", tmp_path)] == expected
