@@ -910,7 +910,7 @@ dev = [
 
 [[package]]
 name = "sarj-python-lint"
-version = "1.640.0"
+version = "1.641.0"
 source = { editable = "../python" }
 dependencies = [
     { name = "packaging" },
@@ -955,7 +955,7 @@ dev = [
 
 [[package]]
 name = "sarj-sql-lint"
-version = "0.88.0"
+version = "0.89.0"
 source = { editable = "../sql" }
 dependencies = [
     { name = "sarj-rule-contracts" },
