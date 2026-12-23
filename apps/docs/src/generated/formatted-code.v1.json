@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "d48895a42c72c2d6d95786671f172e3679e0dd2ec6c70c5e29632d1e4afb81c7",
+  "cliSha256": "b6213135cf02f5c9720581348a887c7845c39650c70cc19b7e689d4f094fecfa",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -25495,7 +25495,7 @@
       "optionsSchemaSource": null
     },
     "python:no-folded-bad-request-not-found": {
-      "sourceSha256": "803f9da36e91f932ea6676beac5bff78e992e626eed93de62d00a12b4a00a51a",
+      "sourceSha256": "6be64cc3e59af651e3d387642756475c8ce220e4f33ef17cebea55c6166205ad",
       "examples": [
         {
           "expectedCount": 1,
@@ -25790,7 +25790,7 @@
       "optionsSchemaSource": null
     },
     "python:no-guarded-flag-pair": {
-      "sourceSha256": "08758fcc63849fb3dd0a8629e57614aed78cb64c267aee4751a2a9e5de935751",
+      "sourceSha256": "e651206f20d9c7c85949394dc1244f2fb2787b77513af76f6bbc8405930bd181",
       "examples": [
         {
           "expectedCount": 0,
