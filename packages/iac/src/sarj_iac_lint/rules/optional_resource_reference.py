@@ -27,7 +27,7 @@ _EMPTY_SESSION = TerraformSession({})
 _ATTRIBUTE = re.compile(r"[A-Za-z_][\w-]*")
 _READ_TOKENS = len(("try", "(", "address", "[", "0", "]", ".", "attribute", ",", "null", ")"))
 _FALLBACK_OFFSET = len(("try", "(", "address", "[", "key", "]", ".", "attribute", ","))
-_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+_LITERAL = re.compile(r'null|true|false|-?\d+(?:\.\d+)?|"[^"\n]*"')
 
 
 @final
@@ -51,9 +51,11 @@ class OptionalResourceReference(Rule):
         limitations=(
             "Only modules in the same directory whose count selects between the literals 0 and 1.",
             "Only inputs declared in the same directory with type = object({...}) or map(object({...})), not locals.",
-            "A map input whose default is null is not reported: lookup() refuses a null map.",
+            "A map input whose default is null is not reported. lookup() refuses a null map or key: keep try() if a caller passes one.",
+            "A sensitive or ephemeral key of a missing entry marks the result of lookup(), but not that of try().",
+            "The fallback in lookup() must have the type of the field; try() accepts any.",
             "A map entry that is null as a whole fails with lookup() and a default object, where try() returned its fallback.",
-            "A map key or fallback made of several parts, such as a call or a list, is not read.",
+            "A map key that is a call, an expression or a number above 9 is not read. A map fallback must be null, a number, true, false or quoted text.",
             "A null check such as var.name == null ? null : var.name.field is not reported: a plan with it set checks its field.",
             "Inputs declared sensitive or ephemeral are not reported: one() keeps the mark on null and try() drops it.",
             "A mark that only the caller's value carries is not seen; keep try() there.",
@@ -239,9 +241,9 @@ def _messages(
                 yield f"{address} exists once or not at all; read it with one({address}[*].{name})"
             case ("try", "(", address, "[", key, "]", ".", name, ",", *_) if (
                 address in maps
-                and key != "*"
+                and key not in {"*", "null"}
                 and _ATTRIBUTE.fullmatch(name)
-                and (fallback := _simple_fallback(parts[start + _FALLBACK_OFFSET :])) is not None
+                and (fallback := _literal_fallback(parts[start + _FALLBACK_OFFSET :])) is not None
             ):
                 read = (
                     f"one(lookup({address}, {key}, null)[*].{name})"
@@ -256,9 +258,8 @@ def _messages(
                 pass
 
 
-def _simple_fallback(parts: tuple[str, ...]) -> str | None:
+def _literal_fallback(parts: tuple[str, ...]) -> str | None:
     if ")" not in parts:
         return None
-    words = parts[: parts.index(")")]
-    text = "".join(words)
-    return text if len(words) == 1 or _NUMBER.fullmatch(text) else None
+    text = "".join(parts[: parts.index(")")])
+    return text if _LITERAL.fullmatch(text) else None
