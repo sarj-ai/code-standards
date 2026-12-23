@@ -161,11 +161,9 @@ def test_a_release_that_creates_the_namespace_declares_it(tmp_path: Path, source
     assert [line for _, line in _findings(tmp_path, {"main.tf": source})] == lines
 
 
-def test_a_namespace_resource_wins_over_a_release_with_the_same_name(tmp_path: Path) -> None:
+def test_a_namespace_resource_counts_before_a_release(tmp_path: Path) -> None:
     namespace = 'resource "kubernetes_namespace_v1" "operators" {\n  metadata {\n    name = "operators"\n  }\n}\n'
-    (tmp_path / "main.tf").write_text(_RELEASE + namespace + _ISSUER)
+    copy = namespace.replace('"operators" {', '"copy" {')
 
-    assert [
-        "kubernetes_namespace_v1.operators.metadata[0].name" in found.message
-        for found in analyze([RequireNamespaceReference.id], [tmp_path / "main.tf"])
-    ] == [True]
+    assert _findings(tmp_path, {"main.tf": _RELEASE + namespace + _ISSUER}) == [("main.tf", 3), ("main.tf", 12)]
+    assert _findings(tmp_path, {"main.tf": _RELEASE + namespace + copy + _ISSUER}) == []

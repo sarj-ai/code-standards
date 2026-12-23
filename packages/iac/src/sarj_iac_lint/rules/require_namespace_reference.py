@@ -38,6 +38,7 @@ _OBJECT_NAMESPACE = re.compile(
 
 @dataclass(frozen=True, slots=True)
 class _Namespace:
+    address: str
     reference: str
     count: str | None
     cluster: str
@@ -77,9 +78,12 @@ class RequireNamespaceReference(Rule):
                 "are read; role-binding subject namespaces and other nested references do not need the namespace "
                 "to exist."
             ),
-            "Two namespace resources with the same name expression are both skipped, also on different provider aliases.",
             (
-                "Dependency cycles are not detected: an object that its own namespace depends on is reported, but "
+                "Two namespace resources with the same name expression are both skipped, also on different provider aliases. "
+                "So are two releases that create the same name. A namespace resource counts before a release."
+            ),
+            (
+                "Dependency cycles are not detected: an object that its own namespace, or the release that creates it, depends on is reported, but "
                 "must keep the repeated name."
             ),
             "Data sources and module calls are not checked.",
@@ -159,9 +163,9 @@ class RequireNamespaceReference(Rule):
             if block.type == "resource"
             and block.labels[0].startswith(_OBJECT_TYPES)
             and block.labels[0] not in _NAMESPACE_TYPES
-            and not _creates_namespace(block)
             for attribute, attribute_value in _namespace_values(block)
             if (namespace := namespaces.get(attribute_value)) is not None
+            and namespace.address != ".".join(block.labels)
             and namespace.count in {None, _value(block, "count")}
             and namespace.cluster == _cluster(block)
         ]
@@ -177,13 +181,13 @@ class RequireNamespaceReference(Rule):
 
 def _namespaces(module_blocks: Sequence[Block]) -> Mapping[str, _Namespace]:
     resources = [block for block in module_blocks if block.type == "resource" and len(block.labels) == _ADDRESS_PARTS]
-    declared = _unambiguous(filter(_is_namespace, resources))
-    return _unambiguous(filter(_creates_namespace, resources)) | declared
+    declared = _declarations(filter(_is_namespace, resources))
+    created = _declarations(filter(_creates_namespace, resources))
+    return {name: owners[0] for name, owners in (created | declared).items() if len(owners) == 1}
 
 
-def _unambiguous(owners: Iterable[Block]) -> dict[str, _Namespace]:
-    found: dict[str, _Namespace] = {}
-    ambiguous: set[str] = set()
+def _declarations(owners: Iterable[Block]) -> dict[str, list[_Namespace]]:
+    found: dict[str, list[_Namespace]] = {}
     for block in owners:
         name = _declared_name(block)
         if (
@@ -192,13 +196,14 @@ def _unambiguous(owners: Iterable[Block]) -> dict[str, _Namespace]:
             or _NAME_EXPRESSION.fullmatch(expression := name.value.strip()) is None
         ):
             continue
-        if expression in found:
-            ambiguous.add(expression)
+        address = ".".join(block.labels)
         count = _value(block, "count")
         index = "" if count is None else "[0]"
         field = "metadata[0].name" if _is_namespace(block) else "namespace"
-        found[expression] = _Namespace(f"{'.'.join(block.labels)}{index}.{field}", count, _cluster(block))
-    return {expression: namespace for expression, namespace in found.items() if expression not in ambiguous}
+        found.setdefault(expression, []).append(
+            _Namespace(address, f"{address}{index}.{field}", count, _cluster(block))
+        )
+    return found
 
 
 def _is_namespace(block: Block) -> bool:

@@ -3452,7 +3452,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-namespace-reference": {
-      "sourceSha256": "c4c6ab90fde1849328d4037b570f9c677c8e000024b1ab374719a980726a8fc7",
+      "sourceSha256": "3407be1d69d3ecad833f761275e17eae26f418d341f003e169052daf32860625",
       "examples": [
         {
           "expectedCount": 0,
