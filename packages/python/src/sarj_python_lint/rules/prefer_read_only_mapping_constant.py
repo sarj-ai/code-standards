@@ -39,6 +39,7 @@ _ANNOTATION_INTROSPECTION_NAMES: Final = frozenset(
 )
 _DICT_NAMES: Final = frozenset({"dict", "Dict"})
 _READ_METHODS: Final = frozenset({"get", "items", "keys", "values", "__getitem__", "__contains__"})
+_VIEW_METHODS: Final = frozenset({"items", "keys", "values"})
 _READING_CALLS: Final = frozenset(
     {
         "all",
@@ -434,7 +435,7 @@ def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], *, aliased: bool =
                 attribute in _READ_METHODS
                 and isinstance(call, ast.Call)
                 and call.func is parent
-                and not _reversed(call, parents)
+                and not _reversed_view(call, attribute, parents)
             )
         case ast.Compare(ops=[ast.Eq() | ast.NotEq()]):
             return True
@@ -460,10 +461,10 @@ def _read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], *, aliased: bool =
             return False
 
 
-def _reversed(view: ast.Call, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    match parents.get(view):
+def _reversed_view(call: ast.Call, method: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match parents.get(call):
         case ast.Call(func=ast.Name(id="reversed")):
-            return True
+            return method in _VIEW_METHODS
         case _:
             return False
 

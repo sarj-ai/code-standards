@@ -133,6 +133,7 @@ _TWO = _LABELS.rstrip() + "\n_NAMES: Final[dict[Kind, str]] = {Kind.ONE: 'Name'}
     [
         (_LABELS + "def plain(sink) -> None:\n    sink.translate(_LABELS)\n", 0),
         (_LABELS + "def last() -> list[str]:\n    return list(reversed(_LABELS.values()))\n", 0),
+        (_LABELS + "def back(kind: Kind) -> str:\n    return ''.join(reversed(_LABELS.get(kind, '')))\n", 1),
         (_TWO + "def write(kind: Kind, *, full: bool) -> None:\n    (_LABELS if full else _NAMES)[kind] = 'x'\n", 0),
         (
             _LABELS + "def pick(kind: Kind, *, full: bool) -> str:\n    table = {kind: 'x'}\n"
