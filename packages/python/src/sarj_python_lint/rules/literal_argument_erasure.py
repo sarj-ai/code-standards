@@ -1,6 +1,6 @@
 import ast
 from collections.abc import Sequence
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import dataclass, field as dataclass_field, replace
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -114,9 +114,7 @@ class _Evidence:
 class _LiteralSources(_AnnotatedSources):
     def value_domain(self, value: ast.expr) -> _Domain | None:
         source = self._value(value, _MAX_DEPTH)
-        if source is None or source.returned:
-            return None
-        return self._domain(source.reference, _MAX_DEPTH)
+        return self._domain(source.reference, _MAX_DEPTH) if source is not None else None
 
     def default_domain(self, default: _Default) -> _Domain | None:
         if default.factory:
@@ -125,10 +123,8 @@ class _LiteralSources(_AnnotatedSources):
             case ast.Call(func=callee):
                 return self._return_domain(callee)
             case value:
-                if (constant := _constant_domain(value)) is not None:
-                    return constant
-                source = self._value(value, _MAX_DEPTH)
-                return self._domain(source.reference, _MAX_DEPTH) if source is not None else None
+                constant = _constant_domain(value)
+                return constant if constant is not None else self.value_domain(value)
 
     def _return_domain(self, callee: ast.expr) -> _Domain | None:
         if isinstance(callee, ast.Lambda):
@@ -255,9 +251,10 @@ class NoErasedLiteralArgument(ProjectRule):
                 "counts for a `str | None` slot."
             ),
             (
-                "The argument is a name or attribute that resolves through parameters, locals and first-party "
-                "fields to string `Literal` members (directly, through an alias, or a union of them) with at least "
-                "two members in total. A slot is reported only when every argument this module passes to it is "
+                "The argument is a name, attribute or first-party call that resolves through parameters, locals, "
+                "fields and return annotations to string `Literal` members (directly, through an alias, or a union "
+                "of them) with at least two members in total. A conditional or `or` fallback counts when one branch's "
+                "`Literal` holds every member of the other. A slot is reported only when every argument this module passes to it is "
                 "such a value, a string constant or None. Tests and generated files are skipped."
             ),
         ),
@@ -465,10 +462,26 @@ def _received(context: PythonFileContext, sources: _LiteralSources) -> Iterator[
 
 def _argument_domain(argument: ast.expr, sources: _LiteralSources) -> _Domain | None:
     match argument:
-        case ast.Name() | ast.Attribute():
+        case ast.Name() | ast.Attribute() | ast.Call() | ast.Await():
             return sources.value_domain(argument)
+        case ast.IfExp(body=left, orelse=right):
+            return _covering_domain(_argument_domain(left, sources), _argument_domain(right, sources))
+        case ast.BoolOp(op=ast.Or(), values=[left, right]):
+            tested = _argument_domain(left, sources)
+            return _covering_domain(
+                replace(tested, optional=False) if tested is not None else None, _argument_domain(right, sources)
+            )
         case _:
             return _constant_domain(argument)
+
+
+def _covering_domain(left: _Domain | None, right: _Domain | None) -> _Domain | None:
+    if left is None or right is None:
+        return None
+    wide, narrow = (left, right) if left.members >= right.members else (right, left)
+    if not narrow.members <= wide.members:
+        return None
+    return replace(wide, optional=left.optional or right.optional)
 
 
 def _constant_domain(value: ast.expr) -> _Domain | None:
