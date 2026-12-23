@@ -27,7 +27,7 @@ _EMPTY_SESSION = TerraformSession({})
 _ATTRIBUTE = re.compile(r"[A-Za-z_][\w-]*")
 _READ_TOKENS = len(("try", "(", "address", "[", "0", "]", ".", "attribute", ",", "null", ")"))
 _FALLBACK_OFFSET = len(("try", "(", "address", "[", "key", "]", ".", "attribute", ","))
-_LITERAL = re.compile(r'null|true|false|-?\d+(?:\.\d+)?|"[^"\n]*"')
+_LITERAL = re.compile(r'null|true|false|-?\d+(?:\.\d+)?|"[^"\n$%]*"')
 
 
 @final
@@ -51,11 +51,11 @@ class OptionalResourceReference(Rule):
         limitations=(
             "Only modules in the same directory whose count selects between the literals 0 and 1.",
             "Only inputs declared in the same directory with type = object({...}) or map(object({...})), not locals.",
-            "A map input whose default is null is not reported. lookup() refuses a null map or key: keep try() if a caller passes one.",
+            "A map input whose default is null is not reported. lookup() refuses a null map or key: keep try() if a map or key can be null or its own read can fail.",
             "A sensitive or ephemeral key of a missing entry marks the result of lookup(), but not that of try().",
-            "The fallback in lookup() must have the type of the field; try() accepts any.",
+            "The fallback in lookup() must convert to the type of the field; try() accepts any.",
             "A map entry that is null as a whole fails with lookup() and a default object, where try() returned its fallback.",
-            "A map key that is a call, an expression or a number above 9 is not read. A map fallback must be null, a number, true, false or quoted text.",
+            "A map key that is a call, an expression or a number above 9 is not read. A map fallback must be null, a plain number, true, false or quoted text without $ or %.",
             "A null check such as var.name == null ? null : var.name.field is not reported: a plan with it set checks its field.",
             "Inputs declared sensitive or ephemeral are not reported: one() keeps the mark on null and try() drops it.",
             "A mark that only the caller's value carries is not seen; keep try() there.",
