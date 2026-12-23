@@ -7396,7 +7396,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-hardcoded-model-id-list": {
-      "sourceSha256": "b88c3d2e4386845960d980dd70f6b47a34d512da9f96aa082cadffb6b2b5582c",
+      "sourceSha256": "e8b3c965d3371d7c5a922aba9d1994a58bf8420fb95c0dd066db2afc9181f88a",
       "examples": [
         {
           "expectedCount": 0,
