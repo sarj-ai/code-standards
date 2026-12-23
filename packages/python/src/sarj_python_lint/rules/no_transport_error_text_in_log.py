@@ -21,7 +21,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence, Set as AbstractSet
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -39,6 +39,7 @@ _ERROR_NAMES: Final = frozenset(
 )
 _CLIENT_SUFFIXES: Final = ("Client", "Session", "Pool", "Manager")
 _URL_PREFIXES: Final = ("http://", "https://", "/")
+_NO_CLIENTS: Final[frozenset[str]] = frozenset()
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _MESSAGE = (
     "This {sink} renders an HTTP exception or response body, which can carry the request URL, the response body or a recipient identifier "
@@ -95,9 +96,10 @@ class NoTransportErrorTextInLog(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "An error requires a direct log argument of the form `str(exc)`, with an unshadowed builtin and "
-                "an imported HTTP exception class among the types caught by `except`. The log statement must "
-                "precede control flow or rebinding in the handler. Other rendering forms and raised exceptions emit warnings."
+                "An error requires a direct log argument of the form `exc`, `str(exc)`, `repr(exc)` or an f-string of "
+                "these, with unshadowed builtins and an imported HTTP exception class among the types caught by "
+                "`except`. The log statement must precede control flow or rebinding in the handler. Other rendering "
+                "forms, response bodies and raised exceptions emit warnings."
             ),
             (
                 "Checks an `except` handler that names an exception class imported from httpx, requests, aiohttp, "
@@ -109,8 +111,9 @@ class NoTransportErrorTextInLog(Rule):
             (
                 "Also checks the same sinks for the body (`text`, `content`, `text()`, `read()`, `json()`) of a "
                 "local variable that holds an HTTP response: assigned from a call on a client created by one of those "
-                "libraries or annotated with its type, or from a call on a client-like name whose first argument "
-                "looks like a URL, in a file that imports one of those libraries."
+                "libraries or annotated with its type, on a `self` attribute declared as such a client or only ever "
+                "assigned one, or from a call on a client-like name whose first argument looks like a URL, in a file "
+                "that imports one of those libraries."
             ),
             (
                 "A handler for a broad `Exception`, or for a wrapper error type, is not followed back to the call "
@@ -165,20 +168,21 @@ class NoTransportErrorTextInLog(Rule):
             return []
         findings: list[Diagnostic] = []
         ambiguous = ambiguous_import_names(context)
-        builtin_str = imports.builtin_is_unshadowed("str") and not ambiguous.intersection({"str", "*"})
+        renderers = _unshadowed_renderers(imports, ambiguous)
         for handler in context.nodes(ast.ExceptHandler):
             if handler.name is None or not _catches_transport_error(handler.type, imports):
                 continue
             error_calls: frozenset[ast.Call] = (
-                frozenset(_direct_coercion_logs(handler.body, handler.name))
-                if builtin_str
-                and not isinstance(context.parents[handler], ast.TryStar)
+                frozenset(_direct_logs(handler.body, handler.name, renderers))
+                if not isinstance(context.parents[handler], ast.TryStar)
                 and _catches_transport_error(handler.type, imports, ambiguous)
                 else frozenset()
             )
             findings.extend(_diagnostics(context, handler.body, handler.name, error_calls=error_calls))
+        method_clients = _method_clients(context)
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            findings.extend(_diagnostics(context, function.body, None, function.args))
+            clients = method_clients.get(function, _NO_CLIENTS)
+            findings.extend(_diagnostics(context, function.body, None, function.args, clients=clients))
         unique: dict[tuple[int, int], Diagnostic] = {}
         for item in findings:
             location = (item.line, item.col)
@@ -186,6 +190,14 @@ class NoTransportErrorTextInLog(Rule):
             if previous is None or previous.severity is Severity.WARNING or item.severity is Severity.ERROR:
                 unique[location] = item
         return sorted(unique.values(), key=lambda item: (item.line, item.col))
+
+
+def _unshadowed_renderers(imports: ImportIndex, ambiguous: frozenset[str]) -> frozenset[str]:
+    return frozenset(
+        name
+        for name in ("str", "repr")
+        if imports.builtin_is_unshadowed(name) and not ambiguous.intersection({name, "*"})
+    )
 
 
 def _imports_http_library(context: PythonFileContext) -> bool:
@@ -242,9 +254,10 @@ def _diagnostics(
     arguments: ast.arguments | None = None,
     *,
     error_calls: frozenset[ast.Call] = frozenset(),
+    clients: frozenset[str] = _NO_CLIENTS,
 ) -> Iterator[Diagnostic]:
     tainted: set[str] = set() if error is None else {error}
-    bodies = _response_names(statements, context.imports, arguments)
+    bodies = _response_names(statements, context.imports, arguments, clients)
     for node in _scope_walk(statements, shadowed=error):
         alias = _alias(node)
         if alias is not None:
@@ -267,7 +280,7 @@ def _diagnostics(
             )
 
 
-def _direct_coercion_logs(statements: Sequence[ast.stmt], error: str) -> Iterator[ast.Call]:
+def _direct_logs(statements: Sequence[ast.stmt], error: str, renderers: frozenset[str]) -> Iterator[ast.Call]:
     for statement in statements:
         if not isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)) or any(
             isinstance(node, ast.Name) and node.id == error and isinstance(node.ctx, ast.Store)
@@ -278,7 +291,7 @@ def _direct_coercion_logs(statements: Sequence[ast.stmt], error: str) -> Iterato
             continue
         call = statement.value
         if _sink(call) is not None and any(
-            _direct_str(argument, error)
+            _direct_text(argument, error, renderers)
             for argument in (
                 *call.args,
                 *(keyword.value for keyword in call.keywords if keyword.arg not in _NON_MESSAGE_KEYWORDS),
@@ -287,10 +300,17 @@ def _direct_coercion_logs(statements: Sequence[ast.stmt], error: str) -> Iterato
             yield call
 
 
-def _direct_str(node: ast.expr, error: str) -> bool:
+def _direct_text(node: ast.expr, error: str, renderers: frozenset[str]) -> bool:
     match node:
-        case ast.Call(func=ast.Name(id="str"), args=[ast.Name(id=name)], keywords=[]):
+        case ast.Name(id=name):
             return name == error
+        case ast.Call(func=ast.Name(id=renderer), args=[ast.Name(id=name)], keywords=[]):
+            return name == error and renderer in renderers
+        case ast.JoinedStr(values=values):
+            return any(
+                isinstance(value, ast.FormattedValue) and _direct_text(value.value, error, renderers)
+                for value in values
+            )
         case _:
             return False
 
@@ -335,10 +355,13 @@ def _bound_values(receiver: ast.expr) -> Iterator[ast.expr]:
 
 
 def _response_names(
-    statements: Sequence[ast.stmt], imports: ImportIndex, arguments: ast.arguments | None
+    statements: Sequence[ast.stmt],
+    imports: ImportIndex,
+    arguments: ast.arguments | None,
+    attribute_clients: frozenset[str],
 ) -> frozenset[str]:
     bodies: set[str] = set()
-    clients: set[str] = set()
+    clients: set[str] = set(attribute_clients)
 
     def record(name: str, value: ast.expr | None, annotation: ast.expr | None = None) -> None:
         for kind in (_http_kind(annotation, imports), _http_kind(value, imports)):
@@ -370,6 +393,69 @@ def _response_names(
     return frozenset(bodies)
 
 
+@dataclass(frozen=True, slots=True)
+class _Attribute:
+    name: str
+    value: ast.expr
+    declared: bool
+
+
+def _method_clients(context: PythonFileContext) -> dict[ast.AST, frozenset[str]]:
+    methods: dict[ast.AST, frozenset[str]] = {}
+    for owner in context.nodes(ast.ClassDef):
+        clients = _attribute_clients(owner, context.imports)
+        methods.update(dict.fromkeys(owner.body, clients))
+    return methods
+
+
+def _attribute_clients(owner: ast.ClassDef, imports: ImportIndex) -> frozenset[str]:
+    declared: dict[str, bool] = {}
+    assigned: dict[str, bool] = {}
+    for member in owner.body:
+        for item in _attributes(member):
+            if item.declared:
+                declared[item.name] = _is_client(item.value, imports)
+            elif not (isinstance(item.value, ast.Constant) and item.value.value is None):
+                assigned[item.name] = _is_client(item.value, imports) and assigned.get(item.name, True)
+    return frozenset(name for name, holds_client in (assigned | declared).items() if holds_client)
+
+
+def _attributes(member: ast.stmt) -> Iterator[_Attribute]:
+    match member:
+        case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation):
+            yield _Attribute(f"self.{name}", annotation, declared=True)
+        case ast.FunctionDef(args=arguments, body=body) | ast.AsyncFunctionDef(args=arguments, body=body):
+            parameters = {
+                argument.arg: argument.annotation
+                for argument in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)
+            }
+            for node in _scope_walk(body):
+                yield from _self_assignment(node, parameters)
+        case _:
+            pass
+
+
+def _self_assignment(node: ast.AST, parameters: Mapping[str, ast.expr | None]) -> Iterator[_Attribute]:
+    match node:
+        case ast.Assign(targets=[ast.Attribute(value=ast.Name(id="self"), attr=name)], value=value):
+            source = parameters.get(value.id) if isinstance(value, ast.Name) else None
+            yield _Attribute(f"self.{name}", source or value, declared=False)
+        case ast.AnnAssign(target=ast.Attribute(value=ast.Name(id="self"), attr=name), annotation=annotation):
+            yield _Attribute(f"self.{name}", annotation, declared=True)
+        case _:
+            pass
+
+
+def _is_client(node: ast.expr | None, imports: ImportIndex) -> bool:
+    match node:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=ast.Constant(value=None)):
+            return _is_client(left, imports)
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return any(_is_client(value, imports) for value in values)
+        case _:
+            return _http_kind(node, imports) == "client"
+
+
 def _http_kind(node: ast.expr | None, imports: ImportIndex) -> str | None:
     if node is None:
         return None
@@ -393,8 +479,13 @@ def _is_http_call(value: ast.expr, clients: AbstractSet[str]) -> bool:
     if not (isinstance(inner, ast.Call) and isinstance(inner.func, ast.Attribute) and inner.func.attr in _HTTP_VERBS):
         return False
     receiver = inner.func.value
-    if isinstance(receiver, ast.Name) and receiver.id in clients:
-        return True
+    match receiver:
+        case ast.Name(id=name) if name in clients:
+            return True
+        case ast.Attribute(value=ast.Name(id="self"), attr=name) if f"self.{name}" in clients:
+            return True
+        case _:
+            pass
     return _client_like(receiver) and _url_like(inner)
 
 

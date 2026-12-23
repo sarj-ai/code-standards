@@ -31153,7 +31153,7 @@
       "optionsSchemaSource": null
     },
     "python:no-transport-error-text-in-log": {
-      "sourceSha256": "cfe670c846c7f422ce755558a9a4cf8c4b7820a084ef1cafc17590ed0720e553",
+      "sourceSha256": "a985a67a923b8f41f0d92236936e3efdec2680cd4379881f57f869f78c1aaee5",
       "examples": [
         {
           "expectedCount": 0,
