@@ -45,6 +45,8 @@ files["src/alias-owner.ts"] = "type Alias = 'a' | 'b'; type Other = number; expo
 files["src/commented-owner.ts"] = "export interface /* name */ Commented { id: string; count: number; }";
 files["src/literal-owner.ts"] = "export type CopiedLiteral = 'é /*data*/ x' | 'end';";
 files["src/reexport-owner.ts"] = "type Reexported = 'a' | 'b';\nexport type { Reexported } from './external';";
+const manyComments = "/** note */\n".repeat(200);
+files["src/comment-runs.ts"] = `const z = 1;\nexport const lowercaseCount = z ${manyComments}+ 1;\nexport const type = z;\nexport { type ${manyComments}};\n`;
 files["src/external.ts"] = "export type Reexported = number;";
 
 for (const [path, source] of Object.entries(files)) {
