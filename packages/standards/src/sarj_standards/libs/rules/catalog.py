@@ -86,10 +86,14 @@ class RuleCatalogDocument:
             raise ValueError(msg)
         return cls(keyed)
 
+    @property
+    def public_rules(self) -> list[JsonValue]:
+        return [self._rule_dict(self.rules[key]) for key in sorted(self.rules)]
+
     def as_public_dict(self) -> dict[str, JsonValue]:
         return {
             "schemaVersion": self.schema_version,
-            "rules": [self._rule_dict(self.rules[key]) for key in sorted(self.rules)],
+            "rules": self.public_rules,
         }
 
     @staticmethod

@@ -1130,7 +1130,7 @@ def _int_literal(expr: ast.expr, context: PythonFileContext, *, depth: int = 0) 
         case ast.Call(func=ast.Name(id="len"), args=[arg], keywords=[]):
             return _literal_length(arg, context, depth=depth + 1)
         case ast.Name(id=name):
-            value = _module_constant_value(name, expr, context)
+            value = module_constant_value(name, expr, context)
             return _int_literal(value, context, depth=depth + 1) if value is not None else None
         case _:
             return None
@@ -1149,7 +1149,7 @@ def _literal_length(expr: ast.expr, context: PythonFileContext, *, depth: int) -
         case ast.Constant(value=(str() | bytes()) as value):
             return len(value)
         case ast.Name(id=name):
-            value = _module_constant_value(name, expr, context)
+            value = module_constant_value(name, expr, context)
             return _literal_length(value, context, depth=depth + 1) if value is not None else None
         case _:
             return None
@@ -1164,7 +1164,7 @@ def _constant_unique_count(items: Sequence[ast.expr | None]) -> int | None:
     return len(values)
 
 
-def _module_constant_value(name: str, at: ast.AST, context: PythonFileContext) -> ast.expr | None:
+def module_constant_value(name: str, at: ast.AST, context: PythonFileContext) -> ast.expr | None:
     binding = context.static_resource_provenance.binding(name, at)
     if (
         binding is None

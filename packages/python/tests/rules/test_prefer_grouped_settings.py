@@ -88,6 +88,18 @@ _CASES = (
         Language.PYTHON,
         _FLAT.replace("embedder_url", "is_ready").replace("embedder_token", "is_enabled"),
     ),
+    EvaluationCase(
+        "uppercase-boolean-modifiers",
+        Language.PYTHON,
+        _FLAT.replace("embedder_url: str", "ENABLE_CARDS: bool").replace("embedder_token: str", "ENABLE_LOANS: bool"),
+    ),
+    EvaluationCase(
+        "uppercase-component-beside-modifiers",
+        Language.PYTHON,
+        _FLAT.replace("embedder_url", "CARDS_URL").replace("embedder_token", "CARDS_TOKEN")
+        + "    ENABLE_CARDS: bool\n    ENABLE_LOANS: bool\n",
+        ExpectedOutcome.MATCH,
+    ),
     EvaluationCase("equivalent-redeclaration", Language.PYTHON, _FLAT.replace("embedder_token", "embedder_url")),
     EvaluationCase(
         "class-suppression",

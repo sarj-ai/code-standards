@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { hash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
 import process from "node:process";
@@ -11,6 +10,7 @@ import { format as prettierFormat, type Plugin } from "prettier";
 import type { ExampleFile, Rule, RuleExample } from "../src/lib/catalog.ts";
 import type { CliCommand } from "../src/lib/cli.ts";
 import { validateCatalog } from "../src/lib/catalog-validation.ts";
+import { renderProjection, ruleSha256, sha256 } from "../src/lib/display-projection.ts";
 import { parseReference } from "../src/lib/parse-reference.ts";
 import { record, text } from "./_json.ts";
 import { normalize, prefetchPythonExamples } from "./format-python-examples.ts";
@@ -90,10 +90,6 @@ assert.match(
   /^Terraform v1\.17\.3\b/u,
   "formatted code requires Terraform 1.17.3",
 );
-
-function sha256(source: string) {
-  return hash("sha256", source, "hex");
-}
 
 async function installedVersion(packageName: string) {
   const metadata = record(
@@ -326,7 +322,7 @@ async function formatJson() {
 
     return formatFile({ path, source: source === "" ? "\n" : source }, "format JSON");
   });
-  process.stdout.write(render(files));
+  process.stdout.write(renderProjection(files));
 }
 
 async function formatExample(rule: Rule, example: RuleExample) {
@@ -349,9 +345,8 @@ function flattenCommands(commands: readonly CliCommand[]): CliCommand[] {
 
 if (mode === "--format-json") await formatJson();
 else {
-  const catalogSource = await readFile(catalogPath, "utf8");
   const cliSource = await readFile(cliPath, "utf8");
-  const catalog = validateCatalog(JSON.parse(catalogSource) as unknown);
+  const catalog = validateCatalog(JSON.parse(await readFile(catalogPath, "utf8")) as unknown);
   const cli = parseReference(JSON.parse(cliSource) as unknown);
 
   await prefetchPythonExamples(
@@ -367,26 +362,10 @@ else {
 
   const rules: Record<
     string,
-    { examples: RuleExample[]; optionsSchemaSource: string | null }
+    { sourceSha256: string; examples: RuleExample[]; optionsSchemaSource: string | null }
   > = {};
-  let formattedFileCount = 0;
-  const sourceFileCount = catalog.rules.reduce(
-    (ruleCount, rule) =>
-      ruleCount +
-      rule.examples.reduce(
-        (exampleCount, example) =>
-          exampleCount + example.files.length + example.fixedFiles.length,
-        0,
-      ),
-    0,
-  );
   for (const rule of catalog.rules) {
     const examples = await mapChunked(rule.examples, (example) => formatExample(rule, example));
-    formattedFileCount += examples.reduce(
-      (count, example) =>
-        count + example.files.length + example.fixedFiles.length,
-      0,
-    );
     for (const scenarioId of new Set(
       examples.map((example) => example.scenarioId),
     )) {
@@ -409,6 +388,7 @@ else {
       );
     }
     rules[rule.key] = {
+      sourceSha256: ruleSha256(rule),
       examples,
       optionsSchemaSource:
         rule.optionsSchema === null
@@ -420,12 +400,6 @@ else {
             }),
     };
   }
-  assert.equal(
-    formattedFileCount,
-    sourceFileCount,
-    "the formatted projection must cover every catalog file",
-  );
-
   for (const [ruleKey, displayed] of Object.entries(rules)) {
     for (const example of displayed.examples) {
       for (const file of [...example.files, ...example.fixedFiles]) {
@@ -457,7 +431,6 @@ else {
 
   const docsProjection = {
     schemaVersion: 1,
-    catalogSha256: sha256(catalogSource),
     cliSha256: sha256(cliSource),
     formatterVersions: {
       prettier: await installedVersion("prettier"),
@@ -488,11 +461,7 @@ else {
     },
   };
 
-  await sync({ path: docsProjectionPath, expected: render(docsProjection) });
-}
-
-function render(value: unknown) {
-  return `${JSON.stringify(value, null, 2)}\n`;
+  await sync({ path: docsProjectionPath, expected: renderProjection(docsProjection) });
 }
 
 async function sync({ path, expected }: { readonly path: string; readonly expected: string }) {

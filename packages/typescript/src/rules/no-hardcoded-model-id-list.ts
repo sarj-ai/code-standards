@@ -12,7 +12,9 @@ import { isGeneratedFile, isTestFile, matchesAnyPattern, scopedFilename } from "
 import { getPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "no-hardcoded-model-id-list";
-const DEFAULT_PREFIXES = ["gpt-", "claude-", "gemini-"] as const;
+const DEFAULT_PREFIXES = [
+  "gpt-", "claude-", "gemini-", "llama-", "llama3", "deepseek-", "qwen", "mistral-", "grok-", "kimi-", "glm-",
+] as const;
 
 /** Files that legitimately list model ids: stories, mocks, fixtures, configuration, scripts and docs. */
 const BUILT_IN_ALLOWED_PATHS = [
@@ -75,7 +77,7 @@ export default defineRule({
       },
     }],
     messages: {
-      noModelIdList: "This array hardcodes {{count}} model ids, which goes stale when the backend adds or retires a model. Fetch the list from the backend or keep it in one catalog module.",
+      noModelIdList: "This array hardcodes {{count}} model ids, which goes stale when the backend adds or retires a model. Fetch the list from the backend, or keep it in one catalog module and add that file to this rule's `allowedPaths` option.",
     },
   },
   createOnce(context) {

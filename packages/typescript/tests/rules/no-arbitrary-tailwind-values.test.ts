@@ -19,7 +19,9 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
     { name: "allows explicit transition property names", code: '<header className="transition-[width,height] ease-linear" />', filename: COMPONENT },
     { name: "allows transition properties and timing tokens with no allowed prefixes", code: '<div className={cn("motion-safe:transition-[opacity,_background-color]", "[transition-property:opacity] [transition-duration:var(--duration-fast)]")} />', filename: COMPONENT, options: [{ allowedPrefixes: [] }] },
     { name: "allows env safe-area expressions", code: '<div className="pb-[max(0.75rem,env(safe-area-inset-bottom))]" />', filename: COMPONENT },
-    { name: "allows configured allow entries", code: '<div className="max-h-[70vh]" />', filename: COMPONENT, options: [{ allow: ["max-h-[70vh]"] }] },
+    { name: "allows viewport and container relative sizes", code: '<div className="max-h-[70vh] sm:h-[calc(100dvh_-_6rem)] w-[min(20rem,calc(100vw-2rem))] size-[50cqmin]" />', filename: COMPONENT },
+    { name: "allows inherited values", code: '<div className="max-h-[inherit] rounded-[inherit]" />', filename: COMPONENT },
+    { name: "allows configured allow entries", code: '<div className="max-h-[420px]" />', filename: COMPONENT, options: [{ allow: ["max-h-[420px]"] }] },
     { name: "excludes components/ui primitives", code: '<div className="w-[120px] rounded-[7px]" />', filename: "/repo/src/components/ui/dialog.tsx" },
     { name: "excludes design-system primitives", code: '<div className="text-[11px]" />', filename: "/repo/src/design-system/badge.tsx" },
     { name: "excludes test files", code: '<div className="w-[120px]" />', filename: "/repo/src/components/analytics-card.test.tsx" },
@@ -30,6 +32,17 @@ ruleTester({ lang: "tsx" }).run("no-arbitrary-tailwind-values", rule, {
       code: '<div className="w-[120px]" />',
       filename: COMPONENT,
       errors: [{ messageId: "arbitraryValue", data: { utility: "w-[120px]" } }],
+    },
+    {
+      name: "flags full viewport sizes and viewport units outside sizing utilities",
+      code: '<div className="h-[100dvh] w-[100vw] text-[4vw] pt-[15vh]" />',
+      filename: COMPONENT,
+      errors: [
+        { messageId: "arbitraryValue", data: { utility: "h-[100dvh]" } },
+        { messageId: "arbitraryValue", data: { utility: "w-[100vw]" } },
+        { messageId: "arbitraryValue", data: { utility: "text-[4vw]" } },
+        { messageId: "arbitraryValue", data: { utility: "pt-[15vh]" } },
+      ],
     },
     {
       name: "flags arbitrary font size",

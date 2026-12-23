@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import chain
 from types import MappingProxyType
 from typing import TYPE_CHECKING, final, override
 
@@ -15,16 +16,17 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import balanced_blocks, object_key_indices
+from sarj_iac_lint.rules._env_maps import env_loops, env_map_members
+from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections
+from sarj_iac_lint.terraform import TerraformSession
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Attribute, Block
 
-_ITERATOR_KEYS = frozenset({"env.key", "each.key"})
 _SERVICE_NAMES = frozenset({"PORT", "K_SERVICE", "K_REVISION", "K_CONFIGURATION"})
 _JOB_NAMES = frozenset(
     {
@@ -56,6 +58,7 @@ _RESERVED_PREFIX_BY_RESOURCE = MappingProxyType(
     }
 )
 _ENV_MAP_ATTRIBUTE = "environment_variables"
+_EMPTY_SESSION = TerraformSession({})
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,8 +91,11 @@ class NoReservedServerlessEnvName(Rule):
                 "resources in .tf files are checked."
             ),
             (
-                "Names built from expressions, locals or iteration values are not resolved; a literal name in the "
-                '`content` of a `dynamic "env"` block is checked.'
+                "Names built from expressions are not resolved, except the keys of a map in the same module that a "
+                '`dynamic "env"` block or `environment_variables` reads through locals, `merge`, `tomap`, conditionals '
+                "or `for` expressions that copy each key and value and test neither of them except for a null or empty "
+                "value; keys set to a literal `null` and objects with a computed key are skipped; a literal name in "
+                'the `content` of a `dynamic "env"` block is checked.'
             ),
             "The reserved list follows the provider documentation and is not configurable.",
         ),
@@ -104,6 +110,34 @@ class NoReservedServerlessEnvName(Rule):
                 focus_path="main.tf",
                 expected_count=1,
                 public=True,
+            ),
+            "reserved-port-in-map": RuleExample(
+                title="A map of settings contains the reserved port variable",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "main.tf": 'locals {\n  environment = {\n    LOG_LEVEL = "info"\n    PORT      = "8080"\n  }\n}\n'
+                    'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                    '      dynamic "env" {\n        for_each = local.environment\n        content {\n'
+                    "          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+                },
+                focus_path="main.tf",
+                expected_count=1,
+                public=True,
+                scenario="env-map",
+            ),
+            "application-settings-in-map": RuleExample(
+                title="A map of settings contains only application names",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "main.tf": 'locals {\n  environment = {\n    LOG_LEVEL = "info"\n    APP_PORT  = "8080"\n  }\n}\n'
+                    'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                    '      dynamic "env" {\n        for_each = local.environment\n        content {\n'
+                    "          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+                },
+                focus_path="main.tf",
+                expected_count=0,
+                public=True,
+                scenario="env-map",
             ),
             "application-setting": RuleExample(
                 title="A service sets an application-specific name",
@@ -120,6 +154,9 @@ class NoReservedServerlessEnvName(Rule):
     )
     description = documentation.summary
 
+    def __init__(self, *, session: TerraformSession = _EMPTY_SESSION) -> None:
+        self.session = session
+
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
         if path.suffix.lower() != ".tf" or ("env" not in source):
@@ -128,6 +165,7 @@ class NoReservedServerlessEnvName(Rule):
             top = balanced_blocks(source)
         except ValueError:
             return []
+        local_values = local_collections(self.session.blocks(path) or top)
         findings: list[Diagnostic] = []
         for resource in top:
             if resource.type != "resource" or not resource.labels or resource.labels[0] not in _RESERVED_BY_RESOURCE:
@@ -143,7 +181,7 @@ class NoReservedServerlessEnvName(Rule):
                     "remove it and read the value the platform provides",
                     severity=DefaultLevel.WARNING,
                 )
-                for entry in _env_names(resource)
+                for entry in chain(_env_names(resource), _map_names(resource, local_values))
                 if _is_reserved(kind, entry.name)
             )
         return findings
@@ -160,14 +198,22 @@ def _env_names(block: Block) -> Iterator[_EnvName]:
             attribute = _name_attribute(child)
             if attribute is not None and (name := literal_string(attribute.value.strip())) is not None:
                 yield _EnvName(name, attribute.line, attribute.col)
-            elif attribute is not None and attribute.value.strip() in _ITERATOR_KEYS:
-                each = child.attribute("for_each")
-                if each is not None:
-                    yield from _map_keys(each.value, each.line, each.col)
         yield from _env_names(child)
+
+
+def _map_names(block: Block, local_values: Mapping[str, str]) -> Iterator[_EnvName]:
+    for entries in (*(loop.entries for loop in env_loops(block)), *_env_attributes(block)):
+        members = env_map_members(tokens(entries.value), local_values)
+        for name in dict.fromkeys(member.name for member in members if member.value != ("null",)):
+            yield _EnvName(name, entries.line, entries.col)
+
+
+def _env_attributes(block: Block) -> Iterator[Attribute]:
     attribute = block.attribute(_ENV_MAP_ATTRIBUTE)
     if attribute is not None:
-        yield from _map_keys(attribute.value, attribute.line, attribute.col)
+        yield attribute
+    for child in block.blocks:
+        yield from _env_attributes(child)
 
 
 def _name_attribute(env: Block) -> Attribute | None:
@@ -175,12 +221,3 @@ def _name_attribute(env: Block) -> Attribute | None:
         return env.attribute("name")
     content = env.child("content")
     return content.attribute("name") if content is not None else None
-
-
-def _map_keys(value: str, line: int, col: int) -> Iterator[_EnvName]:
-    parts = tokens(value)
-    for index in object_key_indices(parts):
-        part = parts[index]
-        key = literal_string(part) if part.startswith('"') else part
-        if key is not None:
-            yield _EnvName(key, line, col)

@@ -46,9 +46,10 @@ _ACTION_VERBS: Final = frozenset(
     }
 )
 _MESSAGE = (
-    "This waits for speech and never checks whether it was heard, then {action} acts as if it was. "
-    "A failed or interrupted utterance completes the wait normally. "
-    "Before {action}, check handle.exception() is None and that the speech was not interrupted."
+    "This waits for speech and never checks whether it was heard, then `{action}` acts as if it was. "
+    "A failed or interrupted utterance completes the wait normally, and a failed say() leaves handle.exception() None. "
+    "Before `{action}`, check that handle.exception() is None, handle.interrupted is False and handle.chat_items "
+    "is not empty."
 )
 _BAD = """\
 async def confirm(session) -> None:
@@ -60,9 +61,22 @@ _GOOD = """\
 async def confirm(session) -> None:
     handle = session.say("Your transfer is ready")
     await handle
-    if handle.exception() is not None or handle.interrupted:
+    if handle.exception() is not None or handle.interrupted or not handle.chat_items:
         return
     mark_confirmed()
+"""
+_EXCEPTION_ONLY = """\
+async def confirm(session) -> None:
+    handle = session.say("Your transfer is ready")
+    await handle
+    if handle.exception() is not None:
+        return
+    mark_confirmed()
+"""
+_RECORD_STORED = """\
+async def read_quote(self, line: str, fee: float) -> None:
+    await self.session.say(line)
+    self.quote = Quote(fee=fee)
 """
 _LAST_LINE = """\
 async def ask_amount(self) -> None:
@@ -86,7 +100,11 @@ class NoUninspectedSpeechHandleAwait(Rule):
         ),
         remediation=(
             "Keep the handle, and after the await take the consequential step only when handle.exception() is "
-            "None and the speech was not interrupted; otherwise take the failure path."
+            "None, handle.interrupted is False and handle.chat_items is not empty; otherwise take the failure path. A "
+            "generate_reply handle carries a model failure in exception(), and a failed synthesis marks its last "
+            "message in chat_items interrupted. LiveKit records a say() line in "
+            "chat_items only once it played, and leaves exception() None when its synthesis failed. With "
+            "add_to_chat_ctx=False chat_items is always empty, so keep the line in the chat context."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -97,18 +115,23 @@ class NoUninspectedSpeechHandleAwait(Rule):
                 "name assigned from one (plain, annotated or walrus) and then awaited, directly or through "
                 "wait_for_playout, when the name is not read again later in the function or elsewhere in an "
                 "enclosing loop. Any later read, such as an attribute, a call argument, a return or a read in a "
-                "nested function, counts as inspection, including a helper that performs the checks."
+                "nested function, counts as inspection, including a helper that performs the checks. The exception() "
+                "of a say handle is the one read that does not count, because it is None after a failed synthesis."
             ),
             (
                 "Reports only when a statement that can run after the wait, before the function returns, raises, "
-                "breaks or continues, is a call whose result is discarded and whose name starts with commit, "
-                "delete, disconnect, end, hangup, insert, mark, persist, remove, save, shutdown, store, terminate, "
-                "transfer, transition or upsert. Speech that ends the turn, or is followed only by assignments, "
-                "logging or more speech, is not reported. An async function in the same file whose speech is "
-                "unreported stands in for that speech where it is awaited as a statement by name or through self "
-                "or cls, so a farewell helper followed by its caller's hang-up is reported at the speech."
+                "breaks or continues, either assigns an object built from arguments to one attribute or item, such as "
+                "self.quote = Quote(fee=fee).model_dump() or Quote.model_validate(data), or is a call whose result is "
+                "discarded and whose name starts with commit, delete, disconnect, end, hangup, insert, mark, persist, "
+                "remove, save, shutdown, store, terminate, transfer, transition or upsert. Speech that ends the turn, "
+                "or is followed only by other assignments, logging or more speech, is not reported. An async function "
+                "in the same file whose speech is unreported stands in for that speech where it is awaited as a "
+                "statement by name or through self or cls, so a farewell helper followed by its caller's hang-up is "
+                "reported at the speech."
             ),
             (
+                "Objects are recognized by a capitalized class name that is not all capitals. Empty constructors, "
+                "objects held in a local name first and objects inside a condition or collection are not reported. "
                 "Handles stored on self, passed to callbacks or returned are not followed, nor are actions inside "
                 "called helpers, callers in other files or calls named by other verbs. Tests and generated files "
                 "are excluded."
@@ -124,12 +147,26 @@ class NoUninspectedSpeechHandleAwait(Rule):
                 public=True,
             ),
             "speech-awaited-checked": RuleExample(
-                title="The function checks the exception first",
+                title="The function checks that the line played in full first",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"jobs/speech.py": "import livekit\n\n" + _GOOD},
                 focus_path="jobs/speech.py",
                 expected_count=0,
                 public=True,
+            ),
+            "speech-awaited-exception-only": RuleExample(
+                title="The exception of a say handle stays None when the speech failed",
+                outcome=ExampleOutcome.MATCH,
+                files={"jobs/speech.py": "import livekit\n\n" + _EXCEPTION_ONLY},
+                focus_path="jobs/speech.py",
+                expected_count=1,
+            ),
+            "speech-then-record-stored": RuleExample(
+                title="A quote the caller may not have heard is stored for their yes",
+                outcome=ExampleOutcome.MATCH,
+                files={"jobs/speech.py": "import livekit\n\n" + _RECORD_STORED},
+                focus_path="jobs/speech.py",
+                expected_count=1,
             ),
             "speech-ends-turn": RuleExample(
                 title="Only a hint is recorded after the last line of the turn",
@@ -291,7 +328,7 @@ def _following_action(function: ast.AsyncFunctionDef, wait: ast.Await) -> str | 
         name
         for statement in statements
         for node in _own_nodes_of(statement)
-        if isinstance(node, ast.Expr) and (name := _discarded_call_name(node.value)) is not None and _is_action(name)
+        if (name := _action_name(node)) is not None
     ]
     return actions[0] if actions else None
 
@@ -343,6 +380,40 @@ def _blocks(statement: ast.stmt) -> list[list[ast.stmt]]:
             return []
 
 
+def _action_name(node: ast.AST) -> str | None:
+    match node:
+        case ast.Expr(value=value):
+            name = _discarded_call_name(value)
+            return name if name is not None and _is_action(name) else None
+        case (
+            ast.Assign(targets=[ast.Attribute() | ast.Subscript() as target], value=ast.Call() as value)
+            | ast.AnnAssign(target=ast.Attribute() | ast.Subscript() as target, value=ast.Call() as value)
+        ) if _builds_record(value):
+            return f"{ast.unparse(target)} = ..."
+        case _:
+            return None
+
+
+def _builds_record(call: ast.Call) -> bool:
+    match call.func:
+        case ast.Attribute(value=ast.Call() as inner):
+            return _builds_record(inner)
+        case ast.Attribute(value=ast.Name(id=owner), attr=name):
+            return _has_arguments(call) and (_is_class_name(name) or _is_class_name(owner))
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return _has_arguments(call) and _is_class_name(name)
+        case _:
+            return False
+
+
+def _has_arguments(call: ast.Call) -> bool:
+    return bool(call.args or call.keywords)
+
+
+def _is_class_name(name: str) -> bool:
+    return name.lstrip("_")[:1].isupper() and not name.isupper()
+
+
 def _discarded_call_name(value: ast.expr) -> str | None:
     match value:
         case ast.Await(value=ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name))):
@@ -359,8 +430,13 @@ def _is_action(name: str) -> bool:
 
 def _uninspected_waits(function: ast.AsyncFunctionDef) -> list[ast.Await]:
     nodes = _own_nodes(function)
-    handles = _speech_handles(nodes)
-    reads = [node for node in ast.walk(function) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)]
+    handles = _speech_handles(nodes, _SPEECH_METHODS)
+    uninformative = _exception_reads(function, handles - _speech_handles(nodes, _SPEECH_METHODS - {"say"}))
+    reads = [
+        node
+        for node in ast.walk(function)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and id(node) not in uninformative
+    ]
     loops = [_Region.of(node) for node in nodes if isinstance(node, ast.For | ast.AsyncFor | ast.While)]
     discarded = {id(node.value) for node in nodes if isinstance(node, ast.Expr)}
     return [
@@ -380,15 +456,26 @@ def _unread_handle(
     return name in handles and not _read_after(reads, loops, name, wait)
 
 
-def _speech_handles(nodes: Sequence[ast.AST]) -> set[str]:
+def _exception_reads(function: ast.AsyncFunctionDef, said: AbstractSet[str]) -> set[int]:
+    return {
+        id(node.value)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Attribute)
+        and node.attr == "exception"
+        and isinstance(node.value, ast.Name)
+        and node.value.id in said
+    }
+
+
+def _speech_handles(nodes: Sequence[ast.AST], methods: AbstractSet[str]) -> set[str]:
     handles: set[str] = set()
     for node in nodes:
         match node:
-            case ast.Assign(targets=targets, value=value) if _is_speech_call(value):
+            case ast.Assign(targets=targets, value=value) if _is_speech_call(value, methods):
                 handles.update(target.id for target in targets if isinstance(target, ast.Name))
-            case ast.AnnAssign(target=ast.Name(id=name), value=ast.Call() as value) if _is_speech_call(value):
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.Call() as value) if _is_speech_call(value, methods):
                 handles.add(name)
-            case ast.NamedExpr(target=ast.Name(id=name), value=value) if _is_speech_call(value):
+            case ast.NamedExpr(target=ast.Name(id=name), value=value) if _is_speech_call(value, methods):
                 handles.add(name)
             case _:
                 pass
@@ -427,10 +514,8 @@ def _own_nodes_of(statement: ast.stmt) -> list[ast.AST]:
     return found
 
 
-def _is_speech_call(value: ast.expr) -> bool:
-    if not (
-        isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in _SPEECH_METHODS
-    ):
+def _is_speech_call(value: ast.expr, methods: AbstractSet[str] = _SPEECH_METHODS) -> bool:
+    if not (isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr in methods):
         return False
     match value.func.value:
         case ast.Name(id=name) | ast.Attribute(attr=name):

@@ -832,7 +832,16 @@ def render(
     catalog = (
         build(root) if typescript is None and levels is None else build(root, typescript=typescript, levels=levels)
     )
-    return json.dumps(catalog.as_public_dict(), ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n"
+    return serialize(catalog.public_rules, schema_version=catalog.schema_version)
+
+
+def serialize(rules: Sequence[JsonValue], *, schema_version: int) -> str:
+    lines = ",\n".join(map(_compact, rules))
+    return f'{{"rules":[\n{lines}\n],"schemaVersion":{schema_version}}}\n'
+
+
+def _compact(value: JsonValue) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
 def sync(

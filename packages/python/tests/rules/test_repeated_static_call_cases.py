@@ -509,3 +509,70 @@ def test_excludes_loader_binding_between_assertions() -> None:
         assert parse("c") == 3
     """
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("assert allowed('a')\nassert allowed('b')\nassert not allowed('c')", id="mixed-truth"),
+        pytest.param(
+            "assert parse(None) is None\nassert parse('') is None\nassert parse('a') == 'A'", id="none-or-value"
+        ),
+        pytest.param(
+            "assert parse('a') is True\nassert parse('b') is False\nassert parse('c') is None", id="tri-state"
+        ),
+        pytest.param(
+            "assert parse({'a': 1}) == 'a'\nassert parse({}) == ''\nassert parse(None) == ''", id="argument-kinds"
+        ),
+        pytest.param(
+            "assert parse('a') == 1\nassert parse('b') == [1, 2]\nassert parse('c') == -1", id="expected-kinds"
+        ),
+    ],
+)
+def test_flags_cases_with_different_literals_or_outcomes(body: str) -> None:
+    assert len(_check(f"def test_parse():\n{textwrap.indent(body, '    ')}\n")) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(
+            "assert parse('a') == 1\nassert parse('b') == 2\nassert parse('c', 'd') == 3", id="argument-count"
+        ),
+        pytest.param(
+            "assert parse('a') == 1\nassert parse('b') == 2\nassert parse('c', strict=True) == 3", id="keywords"
+        ),
+        pytest.param("assert parse('a') == 1\nassert parse('b') == 2\nassert parse('c') != 3", id="negated-equality"),
+        pytest.param(
+            "assert parse('a') is None\nassert parse('b') is None\nassert parse('c') is not None", id="is-not"
+        ),
+        pytest.param("assert parse('a')\nassert parse('b')\nassert parse('c') == 3", id="truth-or-value"),
+        pytest.param("assert parse('a') == 1\nassert parse('b') == 2\nassert parse('c') is ()", id="is-container"),
+    ],
+)
+def test_excludes_calls_or_comparisons_that_do_not_share_one_case_table(body: str) -> None:
+    assert _check(f"def test_parse():\n{textwrap.indent(body, '    ')}\n") == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("assert claim('k')\nassert not claim('k')\nassert claim('j')", id="first-claim-wins"),
+        pytest.param("assert allow('a')\nassert allow('a')\nassert not allow('a')\nassert allow('b')", id="rate-limit"),
+        pytest.param("assert lookup('k') is None\nassert lookup('k') == 'v'\nassert lookup('j') is None", id="cache"),
+        pytest.param("assert visit('k') == 1\nassert visit('k') == 2\nassert visit('j') == 1", id="counter"),
+    ],
+)
+def test_excludes_same_input_with_different_outcomes(body: str) -> None:
+    assert _check(f"def test_sequence():\n{textwrap.indent(body, '    ')}\n") == []
+
+
+def test_flags_long_inputs_that_differ_only_at_the_end() -> None:
+    prefix = "a" * 600
+    source = f"""
+    def test_parse():
+        assert parse("{prefix}1") == 1
+        assert parse("{prefix}2") == 2
+        assert parse("{prefix}3") == 3
+    """
+    assert len(_check(source)) == 1

@@ -139,11 +139,9 @@ class NominalSource:
         return all(token.encode("utf-8") in raw for token in tokens)
 
     def raw_matches_regex(self, bytes_pattern: re.Pattern[bytes] | None, text_pattern: re.Pattern[str]) -> bool:
-        if (loaded := self.loaded_text_if_present()) is not None:
-            text = loaded if loaded.isascii() else symbol_prefilter_source(loaded)
-            return text_pattern.search(text) is not None
         if (raw := self.raw_bytes_if_unloaded()) is None:
-            return False
+            text = self.text if self.text.isascii() else symbol_prefilter_source(self.text)
+            return text_pattern.search(text) is not None
         if bytes_pattern is not None:
             return bytes_pattern.search(raw) is not None
         return text_pattern.search(raw.decode("utf-8", errors="ignore")) is not None

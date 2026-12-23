@@ -111,7 +111,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             "prod",
             ((False, ("psycopg", "asyncpg", "sqlalchemy", "sqlmodel", "execute", "executemany", "fetch", "query")),),
         ),
-        "no-async-client-in-constructor": RulePrefilter(None, ((False, ("__init__",)), (False, ("AsyncClient",)))),
+        "no-async-client-in-constructor": RulePrefilter(
+            None, ((False, ("__init__", "__post_init__", "model_post_init")), (False, ("AsyncClient",)))
+        ),
         "no-async-function-cache": RulePrefilter(None, ((False, ("async",)),)),
         "no-bare-test-phase-comments": RulePrefilter("test"),
         "no-before-validator-input-mutation": RulePrefilter(None, ((False, ("field_validator", "model_validator")),)),
@@ -257,7 +259,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             None, ((False, ("psycopg",)), (False, ("execute", "executemany")), (False, ("for", "while")))
         ),
         "no-psycopg-execution-outside-injected-owner": RulePrefilter(
-            None, ((False, ("psycopg",)), (False, ("execute", "executemany")))
+            None, ((False, ("psycopg",)), (False, ("execute", "executemany", "stream", "copy")))
         ),
         "no-pydantic-validation-opt-out": RulePrefilter("prod"),
         "no-pydantic-validator-decorator": RulePrefilter(None, ((False, ("pydantic",)),)),
@@ -309,7 +311,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-unobserved-task-exception": RulePrefilter(
             None, ((False, ("create_task", "ensure_future", "run_in_executor", "run_coroutine_threadsafe")),)
         ),
-        "no-unscoped-async-client-factory": RulePrefilter("prod", ((False, ("httpx",)), (False, ("Client",)))),
+        "no-unscoped-async-client-factory": RulePrefilter("prod", ((False, ("httpx",)), (False, ("Client", "client")))),
         "no-unused-underscored-keyword-parameter": RulePrefilter(None, ((False, ("_",)),)),
         "no-unused-value-marker": RulePrefilter(None, ((False, ("_",)), (False, ("=",)))),
         "no-vague-suppression-description": RulePrefilter(

@@ -6,9 +6,11 @@ import { defineRule, type ESTree } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { isDesignSystemFile } from "../utils/tailwind.js";
 
 const NAME = "no-pass-through-wrapper-component";
 const COMPONENT_NAME_RE = /^[A-Z]/u;
+const NATIVE_ELEMENT_NAME_RE = /^[a-z]/u;
 
 type ComponentFunction =
   | ESTree.Function
@@ -22,6 +24,7 @@ interface ForwardedParams {
 function inspectComponent(
   name: string,
   fn: ComponentFunction,
+  filename: string,
 ): ESTree.JSXElement | null {
   if (
     !COMPONENT_NAME_RE.test(name) ||
@@ -34,7 +37,12 @@ function inspectComponent(
   const forwarded = forwardedParams(fn.params);
   if (forwarded === null || fn.body === null) return null;
   const element = singleReturnedJsxElement(fn.body);
-  return element !== null && isPureForwardElement(element, forwarded) ? element : null;
+  if (element === null || !isPureForwardElement(element, forwarded)) return null;
+  return isNativeElement(element) && isDesignSystemFile(filename) ? null : element;
+}
+
+function isNativeElement({ openingElement: { name } }: ESTree.JSXElement): boolean {
+  return name.type === "JSXIdentifier" && NATIVE_ELEMENT_NAME_RE.test(name.name);
 }
 
 function forwardedParams(params: readonly ESTree.ParamPattern[]): ForwardedParams | null {
@@ -133,7 +141,7 @@ export default defineRule({
       },
       FunctionDeclaration(node: ESTree.Function) {
         if (node.id === null) return;
-        const element = inspectComponent(node.id.name, node);
+        const element = inspectComponent(node.id.name, node, context.filename);
         if (element !== null) {
           context.report({
             node,
@@ -146,7 +154,7 @@ export default defineRule({
         if (node.id.type !== "Identifier" || node.init === null) return;
         const init = unwrapExpression(node.init);
         if (init.type !== "ArrowFunctionExpression" && init.type !== "FunctionExpression") return;
-        const element = inspectComponent(node.id.name, init);
+        const element = inspectComponent(node.id.name, init, context.filename);
         if (element !== null) {
           context.report({
             node,

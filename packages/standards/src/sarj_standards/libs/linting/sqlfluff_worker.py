@@ -19,6 +19,8 @@ from .sqlfluff_protocol import (
 )
 
 
+__run_by__ = "packages/standards/src/sarj_standards/libs/linting/embedded_sql.py"
+
 _PARSE_CODES: Final = frozenset({"PRS", "LXR", "TMP"})
 _NAMED_PARAMETER: Final = re.compile(r"%\([^)]+\)s")
 _INLINE_CONFIG: Final = re.compile(r"(?im)^\s*--\s*sqlfluff\s*:")

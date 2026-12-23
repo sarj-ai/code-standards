@@ -11,14 +11,18 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_standards.api import Standards
 import sarj_standards.cli.main as cli
 from sarj_standards.libs.adoption import lifecycle
+from sarj_standards.libs.diagnostics import Completion, Diagnostic, Location, Severity, ToolReport
+from sarj_standards.libs.linting.analysis import report_from_tools
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
+    from sarj_standards.api import AnalysisReport
     from sarj_standards.cli.main import _Args  # pyright: ignore[reportPrivateUsage]  # sarj-noqa: SARJ048 -- mirrors the private callback contract intercepted by this test.
 
 
@@ -931,6 +935,49 @@ def test_staged_fix_limits_changes_to_explicitly_selected_index_paths(adopted_gi
     assert cli.main(["--root", str(adopted_git_repo), "fix", "--staged", "--", first.name]) == 0
     assert first.read_bytes().strip() == b""
     assert second.read_bytes() == b"# ========\n# user work\n"
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_passing_staged_check_lists_advisories_only_for_staged_files(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, rejected: bool
+) -> None:
+    findings = tuple(
+        Diagnostic("FIXTURE", f"advice on {name}", Severity.WARNING, "fixture", Location(name))
+        for name in ("source.py", "removed.py", ".", "pyproject.toml", "z.py")
+    )
+
+    def analyze(self: Standards, _paths: Iterable[str] | None = None, **_options: bool | int | str) -> AnalysisReport:
+        tool = ToolReport("fixture", Completion.COMPLETE, diagnostics=findings, policy_failed=rejected)
+        return report_from_tools(self.root, (tool,))
+
+    monkeypatch.setattr(Standards, "analyze", analyze)  # sarj-noqa: SARJ445 -- supply findings on chosen paths.
+    removed = adopted_git_repo / "removed.py"
+    removed.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(("git", "add", "--all"), cwd=adopted_git_repo, check=True, env={})
+    commit = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
+    subprocess.run(commit, cwd=adopted_git_repo, check=True, env={})
+    removed.unlink()
+    (adopted_git_repo / "source.py").write_text("value = 2\n", encoding="utf-8")
+    subprocess.run(("git", "add", "--all"), cwd=adopted_git_repo, check=True, env={})
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(adopted_git_repo), "check", "--staged"]) == int(rejected)
+    staged = capsys.readouterr().out
+    assert cli.main(["--root", str(adopted_git_repo), "check", "source.py"]) == int(rejected)
+
+    assert [f"advice on {name}" in staged for name in ("source.py", "removed.py", "pyproject.toml")] == [
+        True,
+        True,
+        rejected,
+    ]
+    summary = (
+        "code-standards: 0 error(s), 3 warning(s), 0 notice(s), 0 execution issue(s)\n"
+        "code-standards: 2 more warning(s) or notice(s) on files that are not staged "
+        "(FIXTURE x2 in pyproject.toml and 1 more file(s)); "
+        "repeat the check with --format json to list them\n"
+    )
+    assert staged.endswith(summary) is not rejected
+    assert "advice on pyproject.toml" in capsys.readouterr().out
 
 
 def test_staged_check_still_runs_repository_policy_without_source_selections(

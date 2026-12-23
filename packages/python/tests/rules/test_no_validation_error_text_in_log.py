@@ -84,6 +84,43 @@ def _handler(body: str, *, attempt: str = "Event.model_validate(payload)", caugh
             [8],
             id="constructor-field-is-not-the-whole-input",
         ),
+        pytest.param(_handler("        logger.warning('bad', errors=exc.json())\n"), [8], id="json"),
+        pytest.param(_handler("        logger.warning('bad: %s', str(exc)[:200])\n"), [8], id="truncated-text"),
+        pytest.param(_handler("        logger.warning('bad', error=exc.errors()[0])\n"), [8], id="one-error"),
+        pytest.param(
+            _handler("        logger.warning('bad', values=[error['input'] for error in exc.errors()])\n"),
+            [8],
+            id="selected-input",
+        ),
+        pytest.param(
+            _handler("        logger.warning('; '.join(str(error) for error in exc.errors()))\n"),
+            [8],
+            id="joined-errors",
+        ),
+        pytest.param(
+            _handler("        for error in exc.errors():\n            logger.warning('bad', error=error)\n"),
+            [9],
+            id="logged-in-a-loop",
+        ),
+        pytest.param(
+            _handler("        logger.bind(error=str(exc)).bind(source='queue').warning('bad')\n"),
+            [8],
+            id="bound-field",
+        ),
+        pytest.param(
+            _handler(
+                "        logger.warning('bad', error=str(exc))\n",
+                attempt="parse(payload)",
+                caught="(ValidationError, TypeError)",
+            ),
+            [8],
+            id="delegated-validation-text",
+        ),
+        pytest.param(
+            _handler("        logger.warning('bad', error=repr(exc))\n", attempt="self._parse(payload)"),
+            [8],
+            id="method-delegated-validation-text",
+        ),
         pytest.param(
             "import pydantic\nfrom loguru import logger\n"
             "def parse(adapter, raw):\n    try:\n        adapter.validate_json(raw)\n"
@@ -181,6 +218,26 @@ def test_structured_loguru_validation_severity(source: str, severity: Diagnostic
                 "        logger.warning('bad', fields=[error['loc'] for error in exc.errors()])\n"
             ),
             id="projected-metadata",
+        ),
+        pytest.param(
+            _IMPORTS
+            + _handler(
+                "        logger.bind(fields=[error['loc'] for error in exc.errors()]).warning('bad')\n"
+                "        logger.warning('bad: %s', ', '.join(error['type'] for error in exc.errors()))\n"
+                "        logger.warning('bad', kind=exc.errors()[0]['type'])\n"
+                "        for error in exc.errors():\n            logger.warning('bad', loc=error['loc'])\n"
+            ),
+            id="selected-fields-bound-joined-indexed-and-looped",
+        ),
+        pytest.param(
+            _IMPORTS + _handler("        logger.warning('bad', error=str(exc))\n", attempt="data = open(payload)"),
+            id="builtin-call-does-not-validate",
+        ),
+        pytest.param(
+            _IMPORTS
+            + "# hide_input_in_errors=True\n"
+            + _handler("        logger.warning('bad', error=str(exc))\n", attempt="parse(payload)"),
+            id="delegated-validation-with-hidden-input",
         ),
         pytest.param(
             _IMPORTS + _handler("        logger.exception('bad')\n        logger.warning('bad', exc_info=exc)\n"),
@@ -285,6 +342,21 @@ def _unbound(body: str, *, caught: str = "ValidationError", attempt: str = "Even
             id="after-nested-handler",
         ),
         pytest.param(
+            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n", attempt="handle(payload)"),
+            [7],
+            id="delegated-validation",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _handler("        logger.exception('bad')\n        raise\n", attempt="yield"),
+            [7],
+            id="context-manager",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _handler("        logger.exception('bad', error=str(exc))\n", attempt="yield"),
+            [7],
+            id="context-manager-text-reported-once",
+        ),
+        pytest.param(
             _LOGURU_IMPORTS + _handler("        logger.exception('bad', errors=exc.errors())\n"),
             [7],
             id="explicit-rendering-reported-once",
@@ -344,7 +416,7 @@ def test_traceback_attachment_warns() -> None:
             id="shadowed-logger",
         ),
         pytest.param(
-            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n", attempt="handle(payload)"),
+            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n", attempt="client.send(payload)"),
             id="no-visible-validation",
         ),
         pytest.param(

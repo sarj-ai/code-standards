@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 _CONSTANT_NAME: Final = re.compile(r"_*[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*")
 _CONSTANTS_MODULE: Final = "constants"
-_UNIT_SPELLINGS: Final = {
+_UNIT_SPELLINGS: Final[Mapping[str, str]] = {
     "MS": "MILLISECOND",
     "MILLISECONDS": "MILLISECOND",
     "NS": "NANOSECOND",
@@ -67,7 +67,7 @@ class _Shared:
 
 _PROJECT_CONSTANTS: WeakKeyDictionary[ProjectIndexSet, dict[_Key, tuple[_Shared, ...]]] = WeakKeyDictionary()
 
-_SHARED_FILES: Final = {
+_SHARED_FILES: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/__init__.py": '"""Application."""\n',
     "app/constants.py": "from typing import Final\n\nMILLISECONDS_PER_SECOND: Final = 1_000\n",

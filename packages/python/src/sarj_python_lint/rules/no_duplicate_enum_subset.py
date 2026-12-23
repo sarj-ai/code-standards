@@ -35,7 +35,7 @@ _MIN_COPIES = 2
 _MIN_MEMBERS = 2
 _MIN_ENUM_MEMBERS = 4
 _TERMINAL = "frozenset({CallStatus.COMPLETED, CallStatus.FAILED, CallStatus.TIMEOUT})\n"
-_SHARED_FILES: Final = {
+_SHARED_FILES: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/call_store.py": "from enum import StrEnum\n\n"
     "class CallStatus(StrEnum):\n    QUEUED = 'queued'\n    DIALING = 'dialing'\n    COMPLETED = 'completed'\n"

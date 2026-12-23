@@ -8,6 +8,10 @@
 // selected rules run through Oxlint and never bundle the isolated ESLint engine.
 // Then run this script with --refresh and SARJ_UPSTREAM_SOURCE set to that
 // temporary installation. Its upstream peers include ESLint; keep it isolated.
+// After a refresh, build again and, with the same SARJ_UPSTREAM_SOURCE, run
+// verify-next-upstream.ts and verify-unicorn-upstream.ts in this folder. They compare
+// the Next navigation rule and the unicorn rules with upstream on small fixtures.
+// Update the expected rule count or known crash there when a refresh changes it.
 import { readFile, readdir, writeFile, mkdir, copyFile } from "node:fs/promises";
 import { hash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -233,7 +237,7 @@ for (const [alias, name, subpath] of PLUGINS) {
         ? `const rules=${rawRules};`
         : `import plugin from ${JSON.stringify(name)};const rules=Object.fromEntries(${JSON.stringify(rules)}.map(id=>{if(!plugin.rules[id])throw new Error("Missing upstream rule: "+id);return [id,plugin.rules[id]]}));`;
   const effectsAdapter = alias === "effects" && rules.includes("no-derived-state")
-    ? `import { localDerivedState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-derived-state.ts"))};\nrules["no-derived-state"]=localDerivedState(rules["no-derived-state"]);\nimport { localDeferredSetters } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-deferred-setters.ts"))};\nrules["no-adjust-state-on-prop-change"]=localDeferredSetters(rules["no-adjust-state-on-prop-change"]);`
+    ? `import { localDerivedState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-derived-state.ts"))};\nrules["no-derived-state"]=localDerivedState(rules["no-derived-state"]);\nimport { localDeferredSetters } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-deferred-setters.ts"))};\nrules["no-adjust-state-on-prop-change"]=localDeferredSetters(rules["no-adjust-state-on-prop-change"]);\nimport { localParentData, localParentLiveState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-parent-state.ts"))};\nrules["no-pass-live-state-to-parent"]=localParentLiveState(rules["no-pass-live-state-to-parent"],rules["no-pass-data-to-parent"]);\nrules["no-pass-data-to-parent"]=localParentData(rules["no-pass-data-to-parent"]);`
     : "";
   const queryAdapter = alias === "@tanstack/query" && rules.includes("infinite-query-property-order")
     ? `import { localInfiniteQueryPropertyOrder } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-infinite-query-property-order.ts"))};\nrules["infinite-query-property-order"]=localInfiniteQueryPropertyOrder(rules["infinite-query-property-order"]);`

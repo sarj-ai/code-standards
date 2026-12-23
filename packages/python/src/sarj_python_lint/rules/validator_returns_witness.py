@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final, Literal, final, override
@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules._project_index import ProjectIndexSet
+from sarj_python_lint.rules._project_index import ProjectIndexSet, SymbolRef
 from sarj_python_lint.rules._statement_blocks import statement_blocks
 
 
@@ -154,6 +154,12 @@ class _ValidatorCatalog:
     scanned_methods: set[str]
     complete_methods: Mapping[str, _ValidatorSpec] | None = None
     _project_top_modules: frozenset[str] | None = None
+    _rebound_names: dict[Path, frozenset[str]] = field(default_factory=dict)
+
+    def rebound_names(self, path: Path, tree: ast.Module) -> frozenset[str]:
+        if (names := self._rebound_names.get(path)) is None:
+            names = self._rebound_names[path] = _rebound_names(tree)
+        return names
 
     @property
     def project_top_modules(self) -> frozenset[str]:
@@ -338,7 +344,10 @@ class _BlockAnalysis:
     project: ProjectIndexSet
     catalog: _ValidatorCatalog
     local_validators: Mapping[str, _ValidatorSpec]
-    rebound_names: frozenset[str]
+
+    def rebinds(self, name: str) -> bool:
+        tree = self.context.tree
+        return tree is not None and name in self.catalog.rebound_names(self.context.path, tree)
 
 
 @final
@@ -370,12 +379,14 @@ class ValidatorReturnsWitness(ProjectRule):
             (
                 "Reports discarded calls (positional or keyword argument), assigned pass-through calls, and "
                 "`if not validator(raw): raise ...` guards whose raw argument is forwarded to a non-logger call, "
-                "returned, or stored on `self` in a later statement dominated by the check in the same block."
+                "returned, or stored on `self` in a later statement dominated by the check in the same block, or "
+                "after a `try` whose handlers all leave the block. Validators called through an imported module are "
+                "resolved to that module."
             ),
             (
                 "Abstains on tests, generated files, script/tools/bin/release/benchmark paths, logger-only consumers, "
-                "branch-local validators that do not dominate the consumer, and validators whose consumer does not "
-                "depend on the refined format."
+                "branch-local validators that do not dominate the consumer, raising validators whose every `if`, `assert` or "
+                "`match` test on the value also reads another required argument, and validators whose consumer does not depend on the refined format."
             ),
         ),
         examples={
@@ -415,7 +426,6 @@ class ValidatorReturnsWitness(ProjectRule):
             project,
             self._validator_catalog(project),
             _local_validator_specs(context.tree),
-            _rebound_names(context.tree),
         )
         findings: list[Diagnostic] = []
         seen_lines: set[int] = set()
@@ -548,10 +558,11 @@ def _classify_passthrough_validator(
 
 
 def _param_is_tested(fn: _Function, param_name: str, *, include_returns: bool) -> bool:
+    required_peers = _required_param_names(fn) - {param_name}
     for node in _own_body_nodes(fn):
         match node:
             case ast.If(test=expr) | ast.Assert(test=expr) | ast.Match(subject=expr):
-                if _mentions_name_outside_fstring(expr, param_name):
+                if _tests_only_param(expr, param_name, required_peers):
                     return True
             case ast.Try(body=try_body) | ast.TryStar(body=try_body):
                 if any(_mentions_name_outside_fstring(stmt, param_name) for stmt in try_body):
@@ -562,6 +573,21 @@ def _param_is_tested(fn: _Function, param_name: str, *, include_returns: bool) -
             case _:
                 pass
     return False
+
+
+def _tests_only_param(expr: ast.expr, param_name: str, required_peers: AbstractSet[str]) -> bool:
+    return _mentions_name_outside_fstring(expr, param_name) and not any(
+        _mentions_name_outside_fstring(expr, peer) for peer in required_peers
+    )
+
+
+def _required_param_names(fn: _Function) -> frozenset[str]:
+    positional = [*fn.args.posonlyargs, *fn.args.args]
+    required = positional[: len(positional) - len(fn.args.defaults)]
+    required.extend(
+        arg for arg, default in zip(fn.args.kwonlyargs, fn.args.kw_defaults, strict=True) if default is None
+    )
+    return frozenset(arg.arg for arg in required if arg.arg not in {"self", "cls"})
 
 
 def _mentions_name_outside_fstring(root: ast.AST, name: str) -> bool:
@@ -613,15 +639,23 @@ def _check_block(
     analysis: _BlockAnalysis,
     findings: list[Diagnostic],
     seen_lines: set[int],
+    *,
+    tail: Sequence[ast.stmt] = (),
 ) -> None:
     for index, stmt in enumerate(block):
-        later = block[index + 1 :]
+        later = (*block[index + 1 :], *tail)
+        if isinstance(stmt, ast.Try) and all(_exits_block(handler.body[-1]) for handler in stmt.handlers):
+            _check_block((*stmt.body, *stmt.orelse), analysis, findings, seen_lines, tail=later)
         if not later:
             continue
         hit = _match_validator_statement(stmt, later, analysis, seen_lines)
         if hit is not None:
             seen_lines.add(hit.line)
             findings.append(hit)
+
+
+def _exits_block(stmt: ast.stmt) -> bool:
+    return isinstance(stmt, ast.Return | ast.Raise | ast.Continue | ast.Break)
 
 
 def _match_validator_statement(
@@ -761,7 +795,9 @@ def _resolve_validator_spec(func: ast.expr, analysis: _BlockAnalysis) -> _Valida
     if isinstance(func, ast.Name) and (spec := analysis.local_validators.get(func.id)) is not None:
         return spec
     unit = analysis.project.unit(analysis.context.path)
-    if unit is not None and (symbol := analysis.project.resolve(unit, func)) is not None:
+    if unit is not None and (
+        symbol := analysis.project.resolve(unit, func) or _imported_submodule_symbol(func, unit, analysis)
+    ):
         spec = analysis.catalog.module_function(symbol.module, symbol.name)
         if spec is not None or isinstance(func, ast.Attribute):
             return spec
@@ -774,14 +810,38 @@ def _resolve_validator_spec(func: ast.expr, analysis: _BlockAnalysis) -> _Valida
     return None
 
 
+def _imported_submodule_symbol(func: ast.expr, unit: SourceUnit, analysis: _BlockAnalysis) -> SymbolRef | None:
+    match func:
+        case ast.Attribute(value=ast.Name(id=receiver), attr=name):
+            imported = unit.imports.get(receiver)
+        case _:
+            return None
+    if imported is None or not imported.name or analysis.rebinds(receiver):
+        return None
+    module = f"{imported.module}.{imported.name}"
+    if analysis.project.source_unit(module) is None:
+        return None
+    package = analysis.project.source_unit(imported.module)
+    if (
+        package is not None
+        and package.tree is not None
+        and (
+            package.imports.get(imported.name, imported) not in {imported, SymbolRef(module, "")}
+            or imported.name in analysis.catalog.rebound_names(package.path, package.tree)
+        )
+    ):
+        return None
+    return SymbolRef(module, name)
+
+
 def _is_stdlib_leaf_receiver(func: ast.Attribute, unit: SourceUnit, analysis: _BlockAnalysis) -> bool:
     root: ast.expr = func.value
     while isinstance(root, ast.Attribute | ast.Call):
         root = root.value if isinstance(root, ast.Attribute) else root.func
     if (
         not isinstance(root, ast.Name)
-        or root.id in analysis.rebound_names
         or (imported := unit.imports.get(root.id)) is None
+        or analysis.rebinds(root.id)
     ):
         return False
     top = imported.module.partition(".")[0]

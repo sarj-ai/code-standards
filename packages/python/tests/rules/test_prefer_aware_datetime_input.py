@@ -238,3 +238,146 @@ def test_reports_nested_request_models_with_path_depth_bound_and_cycles(tmp_path
         "Request field `BatchRequest.items.inner.deeper.at`",
         "Request field `TicketListParams.cursor.created_at`",
     ]
+
+
+def test_reports_datetimes_and_models_inside_collections_and_aliases(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/routes.py": (
+            "from collections.abc import Mapping\n"
+            "from datetime import datetime\n"
+            "from typing import Annotated\n\n"
+            "from fastapi import APIRouter, Query\n"
+            "from pydantic import AwareDatetime, BaseModel, BeforeValidator\n\n"
+            "router = APIRouter()\n\n\n"
+            "class Slot(BaseModel):\n"
+            "    starts_at: datetime\n\n\n"
+            "class Visit(BaseModel):\n"
+            "    seen_at: datetime\n\n\n"
+            "class Parsed(BaseModel):\n"
+            "    at: datetime\n\n\n"
+            "type Slots = list[Slot]\n\n\n"
+            "class Calendar(BaseModel):\n"
+            "    holidays: list[datetime]\n"
+            "    reminders: dict[str, datetime | None]\n"
+            "    slots: Slots\n"
+            "    aware: Mapping[str, list[AwareDatetime]]\n"
+            "    parsed: list[Annotated[Parsed, BeforeValidator(dict)]]\n"
+            "    either: Annotated[datetime, BeforeValidator(str)] | datetime\n\n\n"
+            '@router.put("/calendar")\n'
+            "async def put_calendar(body: dict[str, Calendar]) -> None: ...\n\n\n"
+            '@router.post("/visits")\n'
+            "async def add_visits(body: list[Visit]) -> None: ...\n\n\n"
+            '@router.get("/slots")\n'
+            "async def slots(at: Annotated[list[datetime], Query()]) -> None: ...\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == [
+        "routes.py:12",
+        "routes.py:16",
+        "routes.py:20",
+        "routes.py:27",
+        "routes.py:28",
+        "routes.py:32",
+        "routes.py:44",
+    ]
+
+
+def test_skips_after_validators_that_attach_a_zone(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/clock.py": (
+            "from datetime import UTC, datetime\n\n\n"
+            "def anchored(value: datetime) -> datetime:\n"
+            "    return value if value.tzinfo else value.replace(tzinfo=UTC)\n\n\n"
+            "def stripped(value: datetime) -> datetime:\n"
+            "    return value.replace(tzinfo=None)\n"
+        ),
+        "app/routes.py": (
+            "from datetime import UTC, datetime\n"
+            "from typing import Annotated\n\n"
+            "from fastapi import APIRouter\n"
+            "from pydantic import AfterValidator, BaseModel, field_validator\n\n"
+            "from app.clock import anchored, stripped\n\n"
+            "router = APIRouter()\n\n\n"
+            "def local(value: datetime) -> datetime:\n"
+            "    return value.replace(tzinfo=UTC)\n\n\n"
+            "class Period(BaseModel):\n"
+            "    start: Annotated[datetime, AfterValidator(anchored)]\n"
+            "    end: Annotated[datetime, AfterValidator(local)]\n"
+            "    seen_at: datetime\n"
+            "    naive: Annotated[datetime, AfterValidator(stripped)]\n"
+            "    unknown: Annotated[datetime, AfterValidator(lambda value: value)]\n\n"
+            '    @field_validator("seen_at")\n'
+            "    @classmethod\n"
+            "    def attach(cls, value: datetime) -> datetime:\n"
+            "        return value.replace(tzinfo=UTC)\n\n\n"
+            '@router.post("/periods")\n'
+            "async def periods(body: Period) -> None: ...\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == ["routes.py:20", "routes.py:21"]
+
+
+def test_skips_openapi_webhooks_and_names_each_union_field_once(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/events.py": (
+            "from datetime import datetime\n\n"
+            "from pydantic import BaseModel\n\n\n"
+            "class Failed(BaseModel):\n"
+            "    retry_at: datetime\n\n\n"
+            "class Delayed(BaseModel):\n"
+            "    retry_at: datetime\n\n\n"
+            "class Event(BaseModel):\n"
+            "    payload: Failed | Delayed\n"
+        ),
+        "app/routes.py": (
+            "from fastapi import APIRouter\n\n"
+            "from app.events import Event\n\n"
+            "router = APIRouter()\n\n\n"
+            '@router.post("callEnded")\n'
+            "def call_ended(event: Event) -> None: ...\n\n\n"
+            '@router.post("")\n'
+            "async def receive(event: Event) -> None: ...\n\n\n"
+            '@router.post(":batch")\n'
+            "async def batch(event: Event) -> None: ...\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == ["routes.py:13", "routes.py:17"]
+    diagnostics = analyze(
+        [PreferAwareDatetimeInput.id], [tmp_path / "app" / "routes.py", tmp_path / "app" / "events.py"]
+    )
+    assert diagnostics[0].message.startswith("Request field `Event.payload.retry_at` accepts")
+
+
+def test_skips_dependencies_declared_through_aliases_and_ends_on_recursive_ones(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/deps.py": (
+            "from datetime import datetime\n"
+            "from typing import Annotated\n\n"
+            "from fastapi import Depends\n"
+            "from pydantic import BaseModel\n\n\n"
+            "class User(BaseModel):\n"
+            "    created_at: datetime\n\n\n"
+            "CurrentUser = Annotated[User, Depends(object)]\n"
+            "type Users = Annotated[list[User], Depends(object)]\n"
+            "Now = Annotated[datetime, Depends(object)]\n"
+        ),
+        "app/routes.py": (
+            "from datetime import datetime\n"
+            "from typing import Annotated\n\n"
+            "from fastapi import APIRouter, Security\n\n"
+            "from app.deps import CurrentUser, Now, User, Users\n\n"
+            "router = APIRouter()\n"
+            "Admin = Annotated[User, Security(object)]\n"
+            "type Tree = list[Tree] | dict[str, Tree] | tuple[Tree, Tree] | set[Tree] | str\n"
+            'type Quoted = "list[Quoted] | datetime"\n\n\n'
+            '@router.get("/me")\n'
+            "async def me(user: CurrentUser, users: Users, now: Now, admin: Admin) -> None: ...\n\n\n"
+            '@router.post("/tree")\n'
+            "async def tree(body: Tree, quoted: Quoted) -> None: ...\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == ["routes.py:19"]

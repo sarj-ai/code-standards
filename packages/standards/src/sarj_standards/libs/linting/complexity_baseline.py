@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from sarj_standards.libs.diagnostics import Completion, Diagnostic, ExecutionIssue
+from sarj_standards.libs.diagnostics.baseline import COMPLEXITY_RULE
 from sarj_standards.libs.release.process import ProcessFailureError, run_binary_process
 from sarj_standards.libs.repository.immutable_git import git_argv
 from sarj_standards.libs.rules import RuleSelection
@@ -22,7 +23,6 @@ if TYPE_CHECKING:
     from sarj_standards.libs.diagnostics.baseline import Provenance
 
 
-_RULE = "no-excessive-cognitive-complexity"
 _MAX_SOURCE_BYTES = 2 * 1024 * 1024
 _CONTRIBUTOR_LINE = re.compile(r"\bL\d+(?= \+\d+ )")
 
@@ -81,7 +81,7 @@ def _provenance_findings(source: bytes, path: str, _engine_version: str, _catalo
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(source)
-        report = analyze([path], root=root, rule_selection=RuleSelection.from_values((f"python:{_RULE}",)))
+        report = analyze([path], root=root, rule_selection=RuleSelection.from_values((f"python:{COMPLEXITY_RULE}",)))
     if report.issues or report.completion is not Completion.COMPLETE:
         issues = report.issues or (
             ExecutionIssue(
@@ -101,7 +101,7 @@ class ComplexityBaselineResolver:
         self._original: dict[str, _ProvenanceFindings] = {}
 
     def resolve(self, diagnostic: Diagnostic) -> str | None:
-        if diagnostic.source != "sarj-python-lint" or diagnostic.rule_id != _RULE:
+        if diagnostic.source != "sarj-python-lint" or diagnostic.rule_id != COMPLEXITY_RULE:
             return None
         position = diagnostic.location.position
         if position is None:

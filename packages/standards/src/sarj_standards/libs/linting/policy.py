@@ -119,12 +119,14 @@ class Policy:
     def filter_paths(self, paths: Iterable[str]) -> tuple[str, ...]:
         return tuple(path for path in paths if self.allows_path(path))
 
-    def excluded_rule_ids(self, path: str | Path, engine: str) -> frozenset[str]:
+    def matching_override_indexes(self, path: str | Path) -> tuple[int, ...]:
         relative = self.relative(path)
+        return tuple(index for index, override in enumerate(self.overrides) if override.paths.match_file(relative))
+
+    def excluded_rule_ids(self, path: str | Path, engine: str) -> frozenset[str]:
         selectors = set(self.excluded_rules)
-        for override in self.overrides:
-            if override.paths.match_file(relative):
-                selectors.update(override.rules)
+        for index in self.matching_override_indexes(path):
+            selectors.update(self.overrides[index].rules)
         prefix = f"{engine}:"
         return frozenset(selector.removeprefix(prefix) for selector in selectors if selector.startswith(prefix))
 

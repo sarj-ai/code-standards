@@ -319,6 +319,34 @@ def test_keeps_a_loaded_flag_whose_value_may_be_none(value: str, returns: str, l
     assert _lines(source) == lines
 
 
+@pytest.mark.parametrize(
+    ("annotation", "guard", "lines"),
+    [
+        pytest.param("float | None", "", [], id="nullable"),
+        pytest.param("float | None", "        if at is None:\n            return\n", [14], id="nullable-but-checked"),
+        pytest.param("float", "", [12], id="required"),
+    ],
+)
+def test_keeps_a_flag_beside_an_unchecked_nullable_parameter(annotation: str, guard: str, lines: list[int]) -> None:
+    source = (
+        "class Turn:\n"
+        "    def __init__(self) -> None:\n"
+        "        self._speaking = False\n"
+        "        self._started_at: float | None = None\n\n"
+        f"    def open(self, at: {annotation}) -> None:\n"
+        f"{guard}"
+        "        self._speaking = True\n"
+        "        self._started_at = at\n\n"
+        "    def close(self) -> float | None:\n"
+        "        self.log()\n"
+        "        started = self._started_at if self._speaking else None\n"
+        "        self._speaking = False\n"
+        "        self._started_at = None\n"
+        "        return started\n"
+    )
+    assert _lines(source) == lines
+
+
 def test_ignores_a_queued_flag_reset_before_its_handle() -> None:
     source = (
         "class Player:\n"
@@ -363,6 +391,8 @@ _ADVANCE = "        after_at = page[-1].created_at\n        after_id = page[-1].
     [
         pytest.param("after_at is not None and after_id is not None", id="and-chain"),
         pytest.param("not (after_at is None or after_id is None)", id="or-chain"),
+        pytest.param("after_at is None or (after_id is not None and after_id < limit)", id="nested-and-chain"),
+        pytest.param("after_at is not None and (after_id is None or after_id < limit)", id="nested-or-chain"),
     ],
 )
 def test_reports_locals_assigned_together_and_checked_together(check: str) -> None:
@@ -385,6 +415,28 @@ def test_reports_a_value_and_its_companion_set_in_one_branch() -> None:
 
 
 @pytest.mark.parametrize(
+    ("returns", "lines"), [pytest.param("bool | None", [], id="optional"), pytest.param("bool", [8], id="required")]
+)
+def test_ignores_a_local_whose_value_may_be_none(returns: str, lines: list[int]) -> None:
+    source = (
+        "class Holder:\n"
+        "    def switch(self) -> None:\n"
+        "        dropped: Held | None = None\n"
+        "        active: bool | None = None\n"
+        "        if self.holds():\n"
+        "            dropped = self.held\n"
+        "            active = self._active()\n"
+        "        if dropped is not None and active is not None:\n"
+        "            self.log(dropped, active=active)\n"
+        "        if dropped is not None:\n"
+        "            self.restore(dropped)\n\n"
+        f"    def _active(self) -> {returns}:\n"
+        "        return self.flags.active\n"
+    )
+    assert _lines(source) == lines
+
+
+@pytest.mark.parametrize(
     ("check", "advance"),
     [
         pytest.param(
@@ -404,6 +456,9 @@ def test_reports_a_value_and_its_companion_set_in_one_branch() -> None:
         ),
         pytest.param("after_at is not None", _ADVANCE, id="no-joint-check"),
         pytest.param("after_at is not None or after_id is not None", _ADVANCE, id="or-chain-of-present-checks"),
+        pytest.param(
+            "(after_at is not None and fresh) or (after_id is not None and stale)", _ADVANCE, id="separate-alternatives"
+        ),
         pytest.param(
             "after_at is not None and after_id is not None",
             "        after_at = page[-1].created_at\n",

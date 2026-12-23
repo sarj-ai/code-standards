@@ -31,6 +31,8 @@ from pydantic import (
 from sarj_standards.libs.json_boundary import parse_unique_json
 
 
+__run_by__ = "packages/standards/src/sarj_standards/cli/main.py"
+
 _BASE64_QUANTUM_CHARS = 4
 
 

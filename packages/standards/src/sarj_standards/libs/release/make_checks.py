@@ -12,6 +12,9 @@ if TYPE_CHECKING:
     from .process import ProcessRunner
 
 
+__run_by__ = "Makefile"
+
+
 def check_tags(root: Path, command: tuple[str, ...], *, runner: ProcessRunner = run_process) -> int:
     arguments = (*command, "--root", ".", "maintain", "release", "check-tag")
     try:

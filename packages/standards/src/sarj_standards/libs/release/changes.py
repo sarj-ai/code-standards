@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from datetime import timedelta
 import re
-from typing import TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Final
 
 from sarj_standards.libs.release.process import ProcessRunner, run_process
 from sarj_standards.libs.release.registry import (
@@ -28,6 +30,8 @@ if TYPE_CHECKING:
 
 _ADDED_JSON_VERSION = re.compile(r'(?m)^\+\s*"version"\s*:')
 _ADDED_TOML_VERSION = re.compile(r"(?m)^\+version\s*=")
+_TAG_CHECKS_AFTER_PUBLICATION: Final = 15
+_TAG_CHECK_DELAY: Final = timedelta(seconds=20)
 
 
 def changed_release_targets(
@@ -61,8 +65,23 @@ def pending_release_targets(
     runner: ProcessRunner = run_process,
     checker: PublicationChecker = publication_exists,
     tag_verifier: ReleaseTagVerifier = verify_remote_release_tags,
+    sleeper: Callable[[float], None] = time.sleep,
 ) -> Mapping[str, bool]:
     missing_tags = set(tag_verifier(root, commit=after, runner=runner))
+    published_tags = _published_tags(root, checker=checker)
+    for _ in range(_TAG_CHECKS_AFTER_PUBLICATION):
+        if missing_tags.isdisjoint(published_tags):
+            break
+        sleeper(_TAG_CHECK_DELAY.total_seconds())
+        missing_tags = set(tag_verifier(root, commit=after, runner=runner))
+        published_tags |= _published_tags(root, checker=checker)
+    return {
+        name: (tag := current_release_tag(ReleaseTargetId(name), root)) in missing_tags or tag not in published_tags
+        for name in RELEASE_TARGETS
+    }
+
+
+def _published_tags(root: Path, *, checker: PublicationChecker) -> set[str]:
     requirements = {name: target_requirements(root, name) for name in RELEASE_TARGETS}
     publications = publication_results(
         tuple(item for values in requirements.values() for item in values), checker=checker
@@ -71,7 +90,7 @@ def pending_release_targets(
         if isinstance(result, OSError):
             raise result
     return {
-        name: current_release_tag(ReleaseTargetId(name), root) in missing_tags
-        or not all(publications[item] for item in requirements[name])
+        current_release_tag(ReleaseTargetId(name), root)
         for name in RELEASE_TARGETS
+        if all(publications[item] for item in requirements[name])
     }

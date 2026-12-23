@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import builtins
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -18,7 +19,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Collection, Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import DiagnosticSeverity
@@ -37,6 +38,8 @@ _VALIDATION_METHODS: Final = frozenset(
     }
 )
 _NON_MESSAGE_KEYWORDS: Final = frozenset({"exc_info", "stack_info", "stacklevel"})
+_BUILTINS: Final = frozenset(dir(builtins))
+_REJECTED_VALUE_KEYS: Final = frozenset({"input", "ctx"})
 _ERROR_LIST_OPTIONS: Final = frozenset({"include_url", "include_context", "include_input"})
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _MESSAGE = (
@@ -93,13 +96,16 @@ class NoValidationErrorTextInLog(Rule):
                 "Checks `except` handlers that bind a `ValidationError` imported from pydantic or pydantic_core, alone or "
                 "in a tuple, whose `try` body visibly validates: a native validation method such as `model_validate` or "
                 "`validate_python`, or a call to a capitalized class name. For an ordinary handler that catches only "
-                "ValidationError, a direct `errors()` log field with input enabled also warns when validation is delegated."
+                "ValidationError, a direct `errors()` log field with input enabled also warns when validation is delegated. "
+                "A direct `str()` or `repr()` log field warns when the `try` body calls a plain function or a `self` method "
+                "that may validate, or yields to the body of a `with` block, also when the handler catches other exceptions."
             ),
             (
-                "Reports recognized logger calls whose arguments render the bound error: the name itself, `str()`, "
-                "`repr()`, an f-string, `%` or `.format()` interpolation, a container of these, or a whole `errors()` "
-                "list with any arguments, followed through simple local assignments in the handler. A comprehension "
-                "that selects fields from `errors()` is accepted."
+                "Reports recognized logger calls whose arguments, or `bind()` fields, render the bound error: the name "
+                "itself, `str()`, `repr()`, an f-string, `%`, `.format()` or `.join()`, a container or slice of these, "
+                "`json()`, or a whole `errors()` list or entry with any arguments, followed through simple local "
+                "assignments and loops in the handler. Selecting fields from `errors()` is accepted, except `input` "
+                "and `ctx`, which hold the rejected value."
             ),
             (
                 "Errors require an ordinary handler for Pydantic ValidationError alone, with an unrebound exception "
@@ -108,13 +114,13 @@ class NoValidationErrorTextInLog(Rule):
             ),
             (
                 "A direct `exception()` call on the imported Loguru logger also warns in an ordinary handler for "
-                "ValidationError alone, bound or not, after visible validation, because the attached traceback repeats "
-                "the error text. Calls inside a nested `try` statement, function, lambda or generator are not reported."
+                "ValidationError alone, bound or not, after visible or delegated validation, because the attached traceback "
+                "repeats the error text. Calls inside a nested `try` statement, function, lambda or generator are not reported."
             ),
             (
                 "A log call that also passes the whole input of a native validation method is accepted as deliberate "
-                "input logging. In files that mention `hide_input_in_errors`, only `errors()` is reported, because "
-                "that setting hides the input from the error text alone. Other tracebacks such as `exc_info` or "
+                "input logging. In files that mention `hide_input_in_errors`, only `errors()` and `json()` are reported, "
+                "because that setting hides the input from the error text alone. Other tracebacks such as `exc_info` or "
                 "`opt(exception=...)`, raised exceptions, HTTP responses and interprocedural flows are not checked. "
                 "Pydantic v1 errors do not render input. Tests and generated files are excluded."
             ),
@@ -209,39 +215,60 @@ def _handler_diagnostics(
     *,
     hides_text: bool,
 ) -> Iterator[Diagnostic]:
-    inputs = _validated_inputs(attempt.body)
+    if (inputs := _validated_inputs(attempt.body)) is None:
+        yield from _delegated_diagnostics(context, attempt, handler, code, hides_text=hides_text)
+        return
     reported: set[ast.Call] = set()
     name = handler.name
-    if inputs is not None:
-        if name is not None:
-            message = _MESSAGE.format(name=name)
-            for call in _leaking_log_calls(handler, name, inputs, context.imports, hides_text=hides_text):
-                reported.add(call)
-                severity = _log_call_severity(context, handler, call, name, hides_text=hides_text)
-                yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=severity)
-        if not hides_text and isinstance(attempt, ast.Try) and isinstance(handler.type, ast.Name | ast.Attribute):
-            for call in _traceback_logs(handler, inputs, context.imports):
-                if call not in reported:
-                    yield Diagnostic(
-                        context.path,
-                        call.lineno,
-                        call.col_offset + 1,
-                        code,
-                        _TRACEBACK_MESSAGE,
-                        severity=Severity.WARNING,
-                    )
-    elif name is not None and (
-        isinstance(attempt, ast.Try)
-        and isinstance(handler.type, ast.Name | ast.Attribute)
-        and "errors" in context.symbol_source
-    ):
-        for call in _delegated_error_list_logs(context, handler, name):
+    if name is not None:
+        message = _MESSAGE.format(name=name)
+        for call in _leaking_log_calls(handler, name, inputs, context.imports, hides_text=hides_text):
+            reported.add(call)
+            severity = _log_call_severity(context, handler, call, name, hides_text=hides_text)
+            yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=severity)
+    if not hides_text and isinstance(attempt, ast.Try):
+        yield from _traceback_diagnostics(context, handler, code, inputs, reported)
+
+
+def _delegated_diagnostics(
+    context: PythonFileContext,
+    attempt: ast.Try | ast.TryStar,
+    handler: ast.ExceptHandler,
+    code: str,
+    *,
+    hides_text: bool,
+) -> Iterator[Diagnostic]:
+    if not isinstance(attempt, ast.Try):
+        return
+    renders_text = not hides_text and _runs_local_code(attempt.body, context.imports)
+    reported: set[ast.Call] = set()
+    name = handler.name
+    if name is not None:
+        message = _MESSAGE.format(name=name)
+        for call in _delegated_error_logs(context, handler, name, renders_text=renders_text):
+            reported.add(call)
+            yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=Severity.WARNING)
+    if renders_text:
+        yield from _traceback_diagnostics(context, handler, code, frozenset(), reported)
+
+
+def _traceback_diagnostics(
+    context: PythonFileContext,
+    handler: ast.ExceptHandler,
+    code: str,
+    inputs: frozenset[str],
+    reported: Collection[ast.Call],
+) -> Iterator[Diagnostic]:
+    if not isinstance(handler.type, ast.Name | ast.Attribute):
+        return
+    for call in _traceback_logs(handler, inputs, context.imports):
+        if call not in reported:
             yield Diagnostic(
                 context.path,
                 call.lineno,
                 call.col_offset + 1,
                 code,
-                _MESSAGE.format(name=name),
+                _TRACEBACK_MESSAGE,
                 severity=Severity.WARNING,
             )
 
@@ -286,11 +313,15 @@ def _log_call_severity(
 
 
 def _renders_unredacted_error(node: ast.expr, name: str, imports: ImportIndex, *, hides_text: bool) -> bool:
+    return _unredacted_error_list(node, name) or (not hides_text and _is_error_text(node, name, imports))
+
+
+def _is_error_text(node: ast.expr, name: str, imports: ImportIndex) -> bool:
     match node:
         case ast.Call(func=ast.Name(id="str" | "repr" as builtin), args=[ast.Name(id=local)], keywords=[]):
-            return local == name and not hides_text and imports.builtin_is_unshadowed(builtin)
+            return local == name and imports.builtin_is_unshadowed(builtin)
         case _:
-            return _unredacted_error_list(node, name)
+            return False
 
 
 def _unredacted_error_list(node: ast.expr, name: str) -> bool:
@@ -343,6 +374,20 @@ def _validated_inputs(body: Sequence[ast.stmt]) -> frozenset[str] | None:
     return frozenset(inputs) if validates else None
 
 
+def _runs_local_code(body: Sequence[ast.stmt], imports: ImportIndex) -> bool:
+    for node in _scope_walk(body):
+        match node:
+            case ast.Call(func=ast.Name(id=callee)) if callee not in _BUILTINS or not imports.builtin_is_unshadowed(
+                callee
+            ):
+                return True
+            case ast.Call(func=ast.Attribute(value=ast.Name(id="self" | "cls"))) | ast.Yield():
+                return True
+            case _:
+                pass
+    return False
+
+
 def _leaking_log_calls(
     handler: ast.ExceptHandler, name: str, inputs: frozenset[str], imports: ImportIndex, *, hides_text: bool
 ) -> Iterator[ast.Call]:
@@ -351,6 +396,8 @@ def _leaking_log_calls(
         match node:
             case ast.Assign(targets=[ast.Name(id=alias)], value=value) if _renders(value, tainted, name, imports):
                 tainted.add(alias)
+            case ast.For(target=ast.Name(id=entry), iter=entries) if _renders(entries, tainted, name, imports):
+                tainted.add(entry)
             case ast.Call(func=ast.Attribute(value=receiver, attr=method)) if method in LOG_METHODS and is_logger_expr(
                 receiver
             ):
@@ -360,24 +407,29 @@ def _leaking_log_calls(
                 pass
 
 
-def _delegated_error_list_logs(context: PythonFileContext, handler: ast.ExceptHandler, name: str) -> Iterator[ast.Call]:
+def _delegated_error_logs(
+    context: PythonFileContext, handler: ast.ExceptHandler, name: str, *, renders_text: bool
+) -> Iterator[ast.Call]:
+    catches_only_validation = isinstance(handler.type, ast.Name | ast.Attribute)
     for node in _scope_walk(handler.body):
         match node:
             case ast.Call(func=ast.Attribute(value=receiver, attr=method), keywords=fields) if (
                 method in LOG_METHODS
                 and is_logger_expr(receiver)
-                and any(_is_error_list_field(field, name) for field in fields)
+                and any(
+                    field.arg is not None
+                    and field.arg not in _NON_MESSAGE_KEYWORDS
+                    and (
+                        (catches_only_validation and _unredacted_error_list(field.value, name))
+                        or (renders_text and _is_error_text(field.value, name, context.imports))
+                    )
+                    for field in fields
+                )
                 and _binds_current_exception(context, handler, node, name)
             ):
                 yield node
             case _:
                 pass
-
-
-def _is_error_list_field(field: ast.keyword, name: str) -> bool:
-    return (
-        field.arg is not None and field.arg not in _NON_MESSAGE_KEYWORDS and _unredacted_error_list(field.value, name)
-    )
 
 
 def _binds_current_exception(context: PythonFileContext, handler: ast.ExceptHandler, call: ast.Call, name: str) -> bool:
@@ -394,10 +446,20 @@ def _log_call_renders_error(
     call: ast.Call, tainted: set[str], name: str, inputs: frozenset[str], imports: ImportIndex
 ) -> bool:
     message_keywords = [keyword.value for keyword in call.keywords if keyword.arg not in _NON_MESSAGE_KEYWORDS]
-    arguments = [*call.args, *message_keywords]
+    arguments = [*call.args, *message_keywords, *_bound_fields(call.func)]
     if any(ast.dump(argument) in inputs for argument in arguments):
         return False
     return any(_renders(argument, tainted, name, imports) for argument in arguments)
+
+
+def _bound_fields(func: ast.expr) -> Iterator[ast.expr]:
+    match func:
+        case ast.Attribute(value=ast.Call(func=ast.Attribute(attr=method) as inner, keywords=fields)):
+            if method == "bind":
+                yield from (field.value for field in fields)
+            yield from _bound_fields(inner)
+        case _:
+            pass
 
 
 def _renders(node: ast.expr, tainted: set[str], name: str, imports: ImportIndex) -> bool:
@@ -408,8 +470,20 @@ def _renders(node: ast.expr, tainted: set[str], name: str, imports: ImportIndex)
             builtin
         ):
             return _renders(argument, tainted, name, imports)
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=error), attr="errors")) if error == name:
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=error), attr="errors" | "json")) if error == name:
             return True
+        case ast.Subscript(value=value, slice=ast.Slice() | ast.UnaryOp() | ast.Constant(value=int())):
+            return _renders(value, tainted, name, imports)
+        case ast.Subscript(value=value, slice=ast.Constant(value=str(key))):
+            return key in _REJECTED_VALUE_KEYS and _renders(value, tainted, name, imports)
+        case ast.ListComp(elt=element, generators=[source]) | ast.GeneratorExp(elt=element, generators=[source]):
+            return (
+                isinstance(source.target, ast.Name)
+                and _renders(source.iter, tainted, name, imports)
+                and _renders(element, tainted | {source.target.id}, name, imports)
+            )
+        case ast.Call(func=ast.Attribute(attr="join"), args=[parts]):
+            return _renders(parts, tainted, name, imports)
         case ast.Call(func=ast.Attribute(attr="format"), args=arguments, keywords=keywords):
             return any(_renders(argument, tainted, name, imports) for argument in arguments) or any(
                 _renders(keyword.value, tainted, name, imports) for keyword in keywords

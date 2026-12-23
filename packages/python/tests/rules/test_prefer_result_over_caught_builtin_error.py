@@ -144,3 +144,60 @@ def render(mode: str, ready: bool) -> str:
     return "invalid"
 """
     assert PreferResultOverCaughtBuiltinError().check(Path("app/operation.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    "exit_statement",
+    [
+        "raise typer.Exit(1) from None",
+        "raise click.exceptions.Exit(1)",
+        "raise SystemExit(1)",
+        "raise SystemExit",
+        "sys.exit(1)",
+    ],
+)
+def test_mixed_command_boundary_treats_every_failure_alike(exit_statement: str) -> None:
+    consumer = f"""import sys
+import click
+import typer
+
+def main(path: str) -> None:
+    try:
+        prepare(open(path).read())
+    except (ValueError, OSError):
+        typer.echo("Input rejected", err=True)
+        {exit_statement}
+"""
+    assert PreferResultOverCaughtBuiltinError().check(Path("app/operation.py"), _PRODUCER + consumer) == []
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        "except (ValueError, OSError) as error:\n        print(error)\n        raise SystemExit(1)",
+        "except ValueError:\n        raise SystemExit(1)",
+        "except (ValueError, OSError):\n        print('rejected')",
+        "except (ValueError, OSError):\n        raise LookupError('rejected')",
+        "except (ValueError, OSError):\n        if not value:\n            return\n        raise SystemExit(1)",
+        "except (ValueError, OSError):\n        if not value:\n            raise LookupError\n        raise SystemExit(1)",
+        "except (ValueError, OSError):\n        SystemExit(1)",
+        "except (ValueError, RuntimeError):\n        raise SystemExit(1)",
+    ],
+    ids=[
+        "reads-error",
+        "only-builtin",
+        "recovers",
+        "translates",
+        "recovers-on-one-branch",
+        "translates-on-one-branch",
+        "unraised-exit",
+        "only-listed-builtins",
+    ],
+)
+def test_other_mixed_handlers_still_report(handler: str) -> None:
+    consumer = f"""def main(value: str) -> None:
+    try:
+        prepare(value)
+    {handler}
+"""
+    assert len(PreferResultOverCaughtBuiltinError().check(Path("app/operation.py"), _PRODUCER + consumer)) == 1

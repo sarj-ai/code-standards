@@ -553,5 +553,6 @@
   "SARJ801": "limit-requires-order-by",
   "SARJ802": "prefer-contextvar-token-with",
   "SARJ765": "no-import-retention-constant",
-  "SARJ803": "no-app-import-per-test-case"
+  "SARJ803": "no-app-import-per-test-case",
+  "SARJ804": "pytest-large-table-as-cases"
 }

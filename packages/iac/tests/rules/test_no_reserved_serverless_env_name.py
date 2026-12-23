@@ -115,3 +115,51 @@ def test_reports_dynamic_env_with_inline_for_each() -> None:
         "          name  = env.key\n          value = env.value\n        }\n      }\n"
     )
     assert _lines(_service(env)) == [5]
+
+
+def _loop(for_each: str, name: str = "env.key", header: str = "") -> str:
+    return _service(
+        f'      dynamic "env" {{\n        for_each = {for_each}\n        {header}\n        content {{\n'
+        f"          name = {name}\n          value = env.value\n        }}\n      }}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "for_each",
+    [
+        pytest.param("local.env", id="local"),
+        pytest.param("merge({ A = 1 }, var.on ? local.env : {})", id="merged-conditional"),
+        pytest.param("{ for key, value in local.env : key => value if value != null }", id="without-nulls"),
+    ],
+)
+def test_follows_maps_through_locals(for_each: str) -> None:
+    source = _loop(for_each) + 'locals {\n  env = { PORT = "8080", LOG = "info" }\n}\n'
+    assert _lines(source) == [5]
+
+
+def test_reports_a_custom_iterator_and_a_secret_map() -> None:
+    source = _loop("{ PORT = var.secret_id }", "setting.key", "iterator = setting")
+    assert _lines(source.replace("value = env.value", "value_source {}")) == [5]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_loop("{ SETTINGS = jsonencode({ PORT = 1 }) }"), id="key-inside-a-value"),
+        pytest.param(_loop('{ PORT = "8080" }', "each.key"), id="key-of-the-resource"),
+        pytest.param(_loop("{ for key, value in { PORT = null } : key => value if value != null }"), id="null-value"),
+        pytest.param(_loop('{ PORT = "8080" }', "upper(env.value)"), id="name-from-the-value"),
+        pytest.param(
+            _loop('{ for key, value in { PORT = "8080" } : key => value if key != "PORT" }'), id="filtered-out"
+        ),
+    ],
+)
+def test_accepts_keys_that_are_not_env_names(source: str) -> None:
+    assert _lines(source) == []
+
+
+def test_reads_the_map_from_another_file_of_the_module(tmp_path: Path) -> None:
+    main = tmp_path / "main.tf"
+    main.write_text(_loop("local.env"), encoding="utf-8")
+    (tmp_path / "locals.tf").write_text('locals {\n  env = { PORT = "8080" }\n}\n', encoding="utf-8")
+    assert [finding.line for finding in analyze([NoReservedServerlessEnvName.id], [main])] == [5]

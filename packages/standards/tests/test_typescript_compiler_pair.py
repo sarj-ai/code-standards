@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 TYPE_CHECKER = {
-    "tsrs": "7.1.0-beta.tsrs3",
+    "tsrs": "7.1.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
 }
 

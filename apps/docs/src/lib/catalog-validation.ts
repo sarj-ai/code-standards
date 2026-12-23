@@ -38,7 +38,7 @@ const RuleSchema = z.object({
   test: TextSchema,
   examples: z.array(ExampleSchema),
 });
-const CatalogSchema = z.object({ schemaVersion: z.literal(1), rules: z.array(RuleSchema) });
+const CatalogSchema = z.strictObject({ schemaVersion: z.literal(1), rules: z.array(RuleSchema) });
 
 export type ExampleFile = z.infer<typeof FileSchema>;
 export type RuleExample = z.infer<typeof ExampleSchema>;

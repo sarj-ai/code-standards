@@ -8,6 +8,7 @@ import pytest
 from sarj_standards import api
 from sarj_standards.cli.main import main
 from sarj_standards.libs.adoption import exclusions, manifest
+from sarj_standards.libs.linting.policy import Policy
 
 
 if TYPE_CHECKING:
@@ -165,6 +166,86 @@ def test_cli_exposes_one_concise_exclusion_workflow(tmp_path: Path, capsys: pyte
     assert capsys.readouterr().out == "path  generated/**\n"
     assert main(["--root", str(tmp_path), "exclude", "remove", "path", "generated/**"]) == 0
     assert "included path: generated/**" in capsys.readouterr().out
+
+
+def _adopt_with_overrides(root: Path) -> Path:
+    adopted = manifest.Manifest(
+        version="1.0.0",
+        configs=manifest.ALL_CONFIGS,
+        python_dest=".",
+        typescript_dest=".",
+        excluded_paths=("generated/**",),
+        excluded_rules=("python:no-comment-cruft",),
+        exclusion_overrides=(
+            manifest.ExclusionOverride(("app/*.py",), ("python:LIB001",), "The app layer owns this."),
+            manifest.ExclusionOverride(("app/store.py",), ("python:excessive-commentary",), "Documented locks."),
+        ),
+    )
+    path = manifest.manifest_path(root)
+    path.write_text(adopted.render(), encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize(
+    ("path", "shown"),
+    [
+        ("app/store.py", {"python:no-comment-cruft", "python:LIB001", "python:excessive-commentary"}),
+        ("./app/other.py", {"python:no-comment-cruft", "python:LIB001"}),
+        ("app/api/route.py", {"python:no-comment-cruft"}),
+    ],
+)
+def test_list_for_a_path_agrees_with_the_policy_that_checks_use(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], path: str, shown: set[str]
+) -> None:
+    target = _adopt_with_overrides(tmp_path)
+    before = target.read_bytes()
+
+    assert main(["--root", str(tmp_path), "exclude", "list", path]) == 0
+    listed = {word for word in capsys.readouterr().out.split() if word.startswith("python:")}
+
+    policy = Policy.from_manifest(tmp_path, manifest.load(tmp_path))
+    assert listed == shown == {f"python:{rule}" for rule in policy.excluded_rule_ids(path, "python")}
+    assert target.read_bytes() == before
+
+
+def test_list_names_an_excluded_path(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _adopt_with_overrides(tmp_path)
+
+    assert main(["--root", str(tmp_path), "exclude", "list", "generated/client.py"]) == 0
+
+    assert capsys.readouterr().out == (
+        "generated/client.py is excluded from check and analyze by [exclude].paths, except for required policies\n"
+    )
+
+
+def test_list_shows_reasons_and_counts_what_it_leaves_out(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _adopt_with_overrides(tmp_path)
+
+    assert main(["--root", str(tmp_path), "exclude", "list", "app/store.py"]) == 0
+    text = capsys.readouterr().out
+    assert "reason: Documented locks." in text
+    assert "required policy protects is reported anyway" in text
+    assert main(["--root", str(tmp_path), "exclude", "list"]) == 0
+    assert "2 path override(s) not shown" in capsys.readouterr().out
+
+
+def test_list_refuses_a_directory(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _adopt_with_overrides(tmp_path)
+    (tmp_path / "generated").mkdir()
+
+    with pytest.raises(SystemExit) as raised:
+        main(["--root", str(tmp_path), "exclude", "list", "generated/"])
+
+    assert raised.value.code == 2
+    assert "generated is a directory; name one file" in capsys.readouterr().err
+
+
+def test_list_refuses_a_path_outside_the_repository(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _adopt_with_overrides(tmp_path)
+
+    assert main(["--root", str(tmp_path), "exclude", "list", "../other.py"]) == 2
+
+    assert "outside repository root" in capsys.readouterr().err
 
 
 def test_cli_requires_adoption_before_mutating(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

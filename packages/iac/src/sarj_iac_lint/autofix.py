@@ -20,6 +20,7 @@ from sarj_iac_lint.rules.no_cloud_armor_capture_group import cloud_armor_capture
 from sarj_iac_lint.rules.no_comment_cruft import is_comment_directive, is_decorative_banner
 from sarj_iac_lint.rules.no_restated_comment import comment_candidates, has_generated_header
 from sarj_iac_lint.rules.redundant_depends_on import depends_on_edits
+from sarj_iac_lint.rules.service_account_member import service_account_member_edits
 
 
 _MAX_FIX_PASSES = 4
@@ -48,6 +49,7 @@ _FIXABLE = frozenset(
         "expression-complexity",
         "conditional-resource-presence",
         "redundant-depends-on",
+        "service-account-member",
         "no-cloud-armor-capture-group",
     }
 )
@@ -99,6 +101,8 @@ def _fix_once(path: Path, source: str, *, rule_ids: Sequence[str] | None = None)
                 edits.extend(_true_condition_edits(source, lines, diagnostics))
             case "redundant-depends-on":
                 edits.extend(depends_on_edits(source, diagnostics))
+            case "service-account-member":
+                edits.extend(service_account_member_edits(source, diagnostics))
             case "no-cloud-armor-capture-group":
                 edits.extend(cloud_armor_capture_group_edits(path, source, diagnostics))
             case _:

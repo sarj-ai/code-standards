@@ -284,8 +284,8 @@ class _AnnotatedSources:
         record = declared.parents.get(field) if isinstance(field, ast.AnnAssign) else None
         return record if bare and isinstance(record, ast.ClassDef) else None
 
-    def field_brand(self, annotation: ast.expr, path: tuple[str, ...]) -> _Brand | None:
-        model = self._model(_Reference(self.context, annotation), _MAX_DEPTH)
+    def field_brand(self, annotation: ast.expr, path: tuple[str, ...], location: ast.expr) -> _Brand | None:
+        model = self._model(_Reference(self.context, annotation, location), _MAX_DEPTH)
         reference: _Reference | None = None
         for index, name in enumerate(path):
             if model is None or (reference := self._field(model, name, _MAX_DEPTH)) is None:

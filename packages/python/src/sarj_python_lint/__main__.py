@@ -83,6 +83,7 @@ SKIP_DIR_NAMES = frozenset(
 )
 
 _MAX_FILE_BYTES = 500_000
+FROZEN_HANDOFF_PREFIX_FILES = 32
 FROZEN_HANDOFF_MIN_FILES = 64
 
 
@@ -108,10 +109,10 @@ def expand_paths(paths: Sequence[Path]) -> list[Path]:
     return out
 
 
-def _python_files(p: Path) -> list[Path]:
+def _python_files(p: Path, *, skip_dirs: frozenset[str] = SKIP_DIR_NAMES) -> list[Path]:
     return sorted(
         _checked_size(child, child.stat().st_size)
-        for child in iter_source_files(p, suffixes=frozenset({".py", ".pyi"}), skip_dirs=SKIP_DIR_NAMES)
+        for child in iter_source_files(p, suffixes=frozenset({".py", ".pyi"}), skip_dirs=skip_dirs)
     )
 
 
@@ -229,14 +230,12 @@ def _check_loaded_serial(
     handoff = jobs > 1
     for index, (p, source) in enumerate(pending):
         diags.extend(check_source(rules, p, source, session=session))
-        if not handoff or len(pending) - index - 1 < FROZEN_HANDOFF_MIN_FILES:
-            continue
-        resolutions = session.local_source.saturated_resolutions()
-        if resolutions is None:
+        checked = index + 1
+        if not handoff or checked < FROZEN_HANDOFF_PREFIX_FILES or len(pending) - checked < FROZEN_HANDOFF_MIN_FILES:
             continue
         handoff = False
-        frozen = run_frozen(dict(pending[index + 1 :]), resolutions)
-        if frozen is not None:
+        resolutions = session.local_source.recorded_resolutions()
+        if (frozen := run_frozen(dict(pending[checked:]), resolutions)) is not None:
             diags.extend(frozen)
             return diags
     return diags
@@ -870,7 +869,7 @@ def _check_command(
     jobs: Annotated[
         int,
         typer.Option(
-            min=1, help="Analysis worker budget; default is serial. Unsaturated batches use at most 2 workers."
+            min=1, help="Analysis worker budget; default is serial. Batches under 512 files use at most 2 workers."
         ),
     ] = 1,
 ) -> None:
@@ -890,6 +889,43 @@ def _check_command(
             context.ensure_object(_Result).code = 2
             return
     context.ensure_object(_Result).code = _run_check(rule, files, baseline, update_baseline, jobs=jobs)
+
+
+@app.command("rename-store-methods", help="Rename store methods that repeat the entity, with every caller.")
+def _rename_store_methods_command(
+    context: typer.Context,
+    root: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=False,
+            help="Root of the complete Python tree. Callers outside it, in virtual environment, node_modules or cache folders, or in files not ending in .py or .pyi are not seen, and neither is a library that calls a store it is given. An untyped receiver is matched by its name, so type check the result.",
+        ),
+    ],
+    *,
+    method: Annotated[
+        list[str] | None, typer.Option("--method", help="Reported method name to rename (repeat for multiple).")
+    ] = None,
+    write: Annotated[bool, typer.Option("--write", help="Apply the planned renames.")] = False,
+) -> None:
+    from sarj_python_lint._store_method_renames import apply_renames, plan_renames, read_tree  # ruff: ignore[import-outside-top-level] -- load rename support only for this explicit request.
+
+    try:
+        sources = read_tree(_python_files(root, skip_dirs=SKIP_DIR_NAMES - {"build", "coverage", "dist"}))
+        plan = plan_renames(sources, methods=method or ())
+        if write:
+            apply_renames(sources, plan)
+    except (OSError, ValueError, SyntaxError, UnicodeError) as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        context.ensure_object(_Result).code = 2
+        return
+    for rename in plan.renames:
+        sys.stdout.write(
+            f"{'renamed' if write else 'would rename'} {rename.old} -> {rename.new} "
+            f"({rename.places} places in {rename.files} files): {', '.join(rename.owners)}\n"
+        )
+    for skip in plan.skipped:
+        sys.stdout.write(f"skipped {skip.old}: {skip.reason}\n")
 
 
 def main(argv: list[str] | None = None) -> int:

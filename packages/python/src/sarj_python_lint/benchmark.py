@@ -12,10 +12,9 @@ from pathlib import Path
 from statistics import median
 import sys
 from time import perf_counter
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Literal
 
 from sarj_rule_contracts import RuleId
-import typer
 
 from sarj_python_lint.__main__ import analyze, expand_paths
 from sarj_python_lint.rules import REGISTRY
@@ -121,19 +120,3 @@ def measure(
         tuple(samples),
         median(sample.seconds for sample in samples),
     )
-
-
-def _run(
-    paths: Annotated[list[Path], typer.Argument(help="Python files or directories to analyze.")],
-    repeats: Annotated[int, typer.Option(min=1)] = 5,
-    rule: Annotated[list[str] | None, typer.Option(help="Repeat to select rules; defaults to all rules.")] = None,
-) -> None:
-    try:
-        report = measure(paths, rule, repeats=repeats)
-    except ValueError as exc:
-        raise typer.BadParameter(str(exc)) from exc
-    typer.echo(json.dumps(asdict(report), indent=2))
-
-
-if __name__ == "__main__":
-    typer.run(_run)

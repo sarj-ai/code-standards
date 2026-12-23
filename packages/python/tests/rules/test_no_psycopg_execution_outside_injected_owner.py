@@ -1148,3 +1148,121 @@ def test_prepared_reachable_native_namespace_mutation_revokes_error_proof(
     assert len(check_graph("import app.patch\n" + native, patch)) == expected_count
     assert len(check_graph(native, patch)) == 1
     assert len(check_graph("import app.patch\n" + native, "pass\n")) == 1
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        """
+if TYPE_CHECKING:
+    from psycopg import AsyncConnection
+    from psycopg.rows import TupleRow
+    import psycopg_pool
+
+    Pool = psycopg_pool.AsyncConnectionPool[AsyncConnection[TupleRow]]
+""",
+        """
+if typing.TYPE_CHECKING:
+    from psycopg_pool import AsyncConnectionPool
+
+    type Pool = AsyncConnectionPool
+""",
+        """
+from psycopg_pool import AsyncConnectionPool
+
+Pool: typing.TypeAlias = "AsyncConnectionPool | None"
+""",
+        """
+from psycopg_pool import AsyncConnectionPool
+
+Pool = AsyncConnectionPool | None
+""",
+    ],
+)
+def test_follows_module_type_aliases(alias: str) -> None:
+    source = """
+import typing
+from typing import TYPE_CHECKING
+# alias
+async def missing_tables(pool: Pool):
+    async with pool.connection() as conn:
+        await conn.execute("SELECT id FROM calls")
+"""
+    assert len(_check(source.replace("# alias", alias), "app/tests/db_truncate.py")) == 1
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "Pool = list[AsyncConnectionPool]",
+        "if TYPE_CHECKING:\n    Pool = AsyncConnectionPool[object]\nelse:\n    Pool = object",
+        "if ENABLED:\n    Pool = AsyncConnectionPool[object]",
+        "Pool = AsyncConnectionPool[object]\nPool = object",
+    ],
+)
+def test_unproven_module_type_aliases_abstain(alias: str) -> None:
+    source = """
+from typing import TYPE_CHECKING
+from psycopg_pool import AsyncConnectionPool
+
+# alias
+
+async def missing_tables(pool: Pool):
+    async with pool.connection() as conn:
+        await conn.execute("SELECT id FROM calls")
+"""
+    assert _check(source.replace("# alias", alias)) == []
+
+
+def test_cursor_connection_keeps_the_cursor_origin() -> None:
+    source = """
+from psycopg import AsyncConnection, AsyncCursor
+
+async def lock(cursor: AsyncCursor):
+    async with cursor.connection.cursor() as revisions:
+        await revisions.execute("SELECT id FROM calls FOR UPDATE")
+
+class Store:
+    def __init__(self, conn: AsyncConnection):
+        self.connection = conn
+
+    async def lock(self, cursor: AsyncCursor):
+        await cursor.connection.execute("SELECT id FROM calls FOR UPDATE")
+        await self.connection.execute("SELECT id FROM calls FOR UPDATE")
+"""
+    assert [finding.line for finding in _check(source)] == [6]
+
+
+@pytest.mark.parametrize("operation", ['cursor.stream("SELECT id FROM calls")', 'cursor.copy("COPY calls FROM STDIN")'])
+def test_stream_and_copy_need_an_injected_owner(operation: str) -> None:
+    free = f"""
+from psycopg import Connection
+
+def read(conn: Connection):
+    with conn.cursor() as cursor:
+        {operation}
+"""
+    owned = f"""
+from psycopg import Connection
+
+class Store:
+    def __init__(self, conn: Connection):
+        self._conn = conn
+
+    def read(self):
+        with self._conn.cursor() as cursor:
+            {operation}
+"""
+    assert len(_check(free)) == 1
+    assert _check(owned) == []
+
+
+def test_copying_an_unrelated_value_is_not_execution() -> None:
+    source = """
+from psycopg import Connection
+
+def read(conn: Connection, options: dict[str, str]):
+    options.copy()
+    conn.info.get_parameters().copy()
+"""
+    assert _check(source) == []

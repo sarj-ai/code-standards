@@ -50,6 +50,30 @@ TESTER.run("no-unsafe-omit", rule, typed({
       code: "export type WithoutPhase<D> = D extends unknown ? Exclude<keyof D, 'phase'> : never;",
     },
     {
+      name: "accepts interface and class heritage that omits an existing key",
+      code: "interface Params { cursor: string; limit: number; } export interface First extends Omit<Params, 'cursor'> {} export class Page implements Omit<Params, 'cursor'> { limit = 1; }",
+    },
+    {
+      name: "accepts Exclude whose pattern depends on a type parameter",
+      code: "type Tool = { slug: 'a'; x: number } | { slug: 'b'; y: string }; export type Rest<S extends Tool['slug']> = Exclude<Tool, { slug: S }>;",
+    },
+    {
+      name: "accepts Exclude whose union depends on a mapped type parameter",
+      code: "type Slug = 'a' | 'b'; export type Rest = { [S in Slug]: Exclude<{ slug: S } | { slug: 'c' }, { slug: 'a' }> };",
+    },
+    {
+      name: "accepts Omit on a mapped type whose keys depend on a type parameter",
+      code: "export type Rest<K extends string> = Omit<Record<K, number>, 'id'>;",
+    },
+    {
+      name: "accepts Omit on an intersection with keys that depend on a type parameter",
+      code: "export type Rest<K extends string> = Omit<{ name: string } & Record<K, number>, 'id'>;",
+    },
+    {
+      name: "accepts Omit on an interface whose base type cannot be resolved",
+      code: "import type { External } from 'missing-package'; interface Base extends External { size: number; } interface Props extends Base { color: string; } export type Rest = Omit<Props, 'className'>;",
+    },
+    {
       name: "abstains when type-aware services are disabled",
       code: "interface Params { cursor: string; } export type Bad = Omit<Params, 'curser'>;",
       settings: { sarj: { typeAware: false } },
@@ -90,6 +114,31 @@ TESTER.run("no-unsafe-omit", rule, typed({
       name: "flags Exclude with a non-matching discriminated union pattern",
       code: "type Event = { kind: 'created' } | { kind: 'deleted' }; export type Remaining = Exclude<Event, { kind: 'renamed' }>;",
       errors: [{ messageId: "deadExcludeMember" }],
+    },
+    {
+      name: "flags Omit with a misspelled key on a generic interface",
+      code: "interface Page<T> { items: T[]; cursor: string; } export type First<T> = Omit<Page<T>, 'curser'>;",
+      errors: [{ messageId: "unknownOmitKey" }],
+    },
+    {
+      name: "flags a misspelled key beside a generic key on a concrete mapped type",
+      code: "interface Params { cursor: string; limit: number; } export type Rest<K extends 'limit'> = Omit<Partial<Params>, 'curser' | K>;",
+      errors: [{ messageId: "unknownOmitKey" }],
+    },
+    {
+      name: "flags an interface that extends Omit with a misspelled key",
+      code: "interface Params { cursor: string; limit: number; } export interface First extends Omit<Params, 'curser'> { page: number; }",
+      errors: [{ messageId: "unknownOmitKey" }],
+    },
+    {
+      name: "flags Omit with a misspelled key on an interface with a resolved base",
+      code: "interface Base { cursor: string; } interface Params extends Base { limit: number; } export type First = Omit<Params, 'curser'>;",
+      errors: [{ messageId: "unknownOmitKey" }],
+    },
+    {
+      name: "flags a class that implements Omit with a misspelled key",
+      code: "interface Params { cursor: string; limit: number; } export class First implements Omit<Params, 'curser'> { cursor = ''; limit = 1; }",
+      errors: [{ messageId: "unknownOmitKey" }],
     },
   ],
 }));

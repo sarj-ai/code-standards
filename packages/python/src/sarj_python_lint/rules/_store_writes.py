@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 type Function = ast.FunctionDef | ast.AsyncFunctionDef
 
 
-class _MethodPair(NamedTuple):
+class MethodPair(NamedTuple):
     singleton: Function
     bulk: Function
 
@@ -237,7 +237,7 @@ def upsert_pair(owner: ast.ClassDef, imports: ImportIndex) -> tuple[Function, Fu
 
 def compatible_collection_pair(
     owner: ast.ClassDef, imports: ImportIndex, singleton_name: str, bulk_name: str, *, shared_context: bool = False
-) -> _MethodPair | None:
+) -> MethodPair | None:
     pair = _method_pair(owner, imports, singleton_name, bulk_name, shared_context=shared_context)
     if pair is None:
         return None
@@ -263,7 +263,7 @@ def compatible_collection_pair(
 
 def read_pair(
     owner: ast.ClassDef, imports: ImportIndex, bulk_name: str, *, shared_context: bool = False
-) -> _MethodPair | None:
+) -> MethodPair | None:
     pair = _method_pair(owner, imports, "get", bulk_name, shared_context=shared_context)
     if pair is None:
         return None
@@ -327,7 +327,7 @@ def _read_result(annotation: ast.expr | None, key: ast.expr | None, imports: Imp
 
 def _method_pair(
     owner: ast.ClassDef, imports: ImportIndex, singleton_name: str, bulk_name: str, *, shared_context: bool
-) -> _MethodPair | None:
+) -> MethodPair | None:
     if owner.keywords:
         return None
     declared = methods(owner)
@@ -346,7 +346,7 @@ def _method_pair(
         return None
     if bulk_key(single, bulk, shared_context=shared_context) is None:
         return None
-    return _MethodPair(single, bulk)
+    return MethodPair(single, bulk)
 
 
 def bulk_key(single: Function, bulk: Function, *, shared_context: bool = False) -> int | None:

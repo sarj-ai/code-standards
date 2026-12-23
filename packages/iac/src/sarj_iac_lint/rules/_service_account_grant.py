@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING
 
 from sarj_iac_lint._hcl import comma_parts, literal_string, strip_outer_parentheses, tokens, top_level_ternary
@@ -11,6 +12,7 @@ if TYPE_CHECKING:
 
 _GRANTS = frozenset({"google_project_iam_member", "google_project_iam_binding"})
 _SERVICE_ACCOUNT_PREFIX = "serviceAccount:"
+_MEMBER_ATTRIBUTE = re.compile(r"(?:data\.)?google_service_account\.[\w-]+(?:\[[^\[\]*]+\])?\.member")
 _MAX_COLLECTION_CONVERSIONS = 32
 _EACH_ROLE = frozenset({"each.value", "each.key"})
 
@@ -105,7 +107,7 @@ def _grants_service_account(block: Block) -> bool:
         return False
     parts = strip_outer_parentheses(tokens(attribute.value))
     if attribute.name == "member":
-        return _service_account_literal(parts)
+        return _is_service_account(parts)
     conversions = 0
     while parts[:1] in {("toset",), ("tolist",)}:
         if conversions >= _MAX_COLLECTION_CONVERSIONS:
@@ -117,11 +119,13 @@ def _grants_service_account(block: Block) -> bool:
         parts = strip_outer_parentheses(arguments)
     if parts[:1] != ("[",) or parts[-1:] != ("]",):
         return False
-    return any(_service_account_literal(element) for element in comma_parts(parts[1:-1]))
+    return any(_is_service_account(element) for element in comma_parts(parts[1:-1]))
 
 
-def _service_account_literal(parts: tuple[str, ...]) -> bool:
+def _is_service_account(parts: tuple[str, ...]) -> bool:
     parts = strip_outer_parentheses(parts)
+    if _MEMBER_ATTRIBUTE.fullmatch("".join(parts)) is not None:
+        return True
     if len(parts) != 1:
         return False
     raw = parts[0]

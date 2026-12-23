@@ -96,6 +96,7 @@ class PreferInjectedService(ProjectRule):
         contracts: DeclaredContracts | None = None
         diagnostics: list[Diagnostic] = []
         changed_fields: dict[ast.ClassDef, frozenset[str]] = {}
+        services: dict[ast.ClassDef, bool] = {}
         for call in context.nodes(ast.Call):
             method = _enclosing_method(call, context)
             owner = context.parents.get(method) if method is not None else None
@@ -105,7 +106,7 @@ class PreferInjectedService(ProjectRule):
                 contracts = DeclaredContracts(context)
             if (name := _composed_service(call, method, owner, contracts, changed_fields)) is not None:
                 message = f"Inject {name} instead of constructing it from the consumer's dependencies; compose it with the appropriate lifetime at the application boundary."
-            elif (name := _io_collaborator(call, owner, contracts)) is not None:
+            elif (name := _io_collaborator(call, owner, contracts, services)) is not None:
                 message = f"Inject {name} through the constructor instead of constructing this I/O collaborator inside a store or service method; compose it once at the application boundary."
             else:
                 continue
@@ -140,13 +141,15 @@ def _composed_service(
     return collaborator.declaration.name
 
 
-def _io_collaborator(call: ast.Call, owner: ast.ClassDef, contracts: DeclaredContracts) -> str | None:
+def _io_collaborator(
+    call: ast.Call, owner: ast.ClassDef, contracts: DeclaredContracts, services: dict[ast.ClassDef, bool]
+) -> str | None:
     context = contracts.context
-    if (
-        contracts.unit is None
-        or isinstance(context.parents.get(call), ast.Return)
-        or not (is_service_role(owner, context) or psycopg_handle_fields(owner, context.imports))
-    ):
+    if contracts.unit is None or isinstance(context.parents.get(call), ast.Return):
+        return None
+    if owner not in services:
+        services[owner] = is_service_role(owner, context) or bool(psycopg_handle_fields(owner, context.imports))
+    if not services[owner]:
         return None
     summary = contracts.project.class_for(contracts.unit, call.func)
     unit = contracts.project.source_unit(summary.symbol.module) if summary is not None else None

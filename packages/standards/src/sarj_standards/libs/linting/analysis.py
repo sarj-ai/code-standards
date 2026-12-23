@@ -108,9 +108,20 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
         "the layout/semantic attributes it requires."
     ),
+    "sarj-python-lint:fakes-in-shared-location": (
+        "named top-level test double `{name}` may need shared ownership; move it only when reused across modules, "
+        "otherwise keep it local with an exact SARJ428 suppression and rationale"
+    ),
+    "sarj-python-lint:no-uninspected-speech-handle-await": (
+        "This waits for speech and never checks whether it was heard, then {name} acts as if it was. "
+        "A failed or interrupted utterance completes the wait normally. "
+        "Before {name}, check handle.exception() is None and that the speech was not interrupted."
+    ),
 }
 _RATCHET_SEARCH_SPAN = 10_000
-_IAC_PROJECT_RULES = frozenset({"no-unused-module-outputs", "no-unused-module-inputs", "no-dead-environment-input"})
+_IAC_PROJECT_RULES = frozenset(
+    {"no-unused-module-outputs", "no-unused-module-inputs", "no-unused-module-default", "no-dead-environment-input"}
+)
 
 
 if TYPE_CHECKING:
@@ -416,7 +427,8 @@ def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
         yield from _legacy_line_reference_fingerprints(diagnostic)
     rule = f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}"
     if (former := _FORMER_MESSAGES.get(rule)) is not None:
-        yield diagnostic_fingerprint(diagnostic, anchor=former)
+        name = diagnostic.message.partition("`")[2].partition("`")[0]
+        yield diagnostic_fingerprint(diagnostic, anchor=former.replace("{name}", name))
     pattern = _RULE_MEASURES.get(rule)
     found = None if pattern is None else pattern.search(diagnostic.message)
     if found is None:
@@ -1098,6 +1110,7 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
         store_cached_project_report(snapshot, rule_ids, empty_report, evidence_paths=())
         return empty_report
     from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput  # ruff: ignore[import-outside-top-level] -- selected complete-project assignment analysis.
+    from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault  # ruff: ignore[import-outside-top-level] -- selected complete-project default analysis.
     from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- selected complete-project input analysis.
     from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs  # ruff: ignore[import-outside-top-level] -- selected complete-project semantic analysis.
 
@@ -1114,7 +1127,10 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
         root / path: SourceDocument(root / path, source) for path, source in source_text.items()
     }
     metadata = native_metadata(
-        {rule.id: rule for rule in (NoUnusedModuleOutputs, NoUnusedModuleInputs, NoDeadEnvironmentInput)}
+        {
+            rule.id: rule
+            for rule in (NoUnusedModuleOutputs, NoUnusedModuleInputs, NoUnusedModuleDefault, NoDeadEnvironmentInput)
+        }
     )
     resolved_paths = {path: path for path in documents}
     diagnostics = tuple(
@@ -1146,29 +1162,31 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
 
 def _iac_consumer_findings(root: Path, selected: ModuleOutputSources, rule_ids: frozenset[str]) -> _ProjectFindings:
     from sarj_iac_lint.module_outputs import module_consumers  # ruff: ignore[import-outside-top-level] -- share one complete project graph across input and output rules.
+    from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault  # ruff: ignore[import-outside-top-level] -- selected complete-project default analysis.
     from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- selected complete-project input analysis.
     from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs  # ruff: ignore[import-outside-top-level] -- preserve the existing required output policy.
 
     native: list[_NativeDiagnostic] = []
     issues: list[ExecutionIssue] = []
-    if rule_ids.isdisjoint({NoUnusedModuleOutputs.id, NoUnusedModuleInputs.id}):
+    if rule_ids.isdisjoint({NoUnusedModuleOutputs.id, NoUnusedModuleInputs.id, NoUnusedModuleDefault.id}):
         return _ProjectFindings((), ())
     consumers = module_consumers(
-        {path.as_posix(): source for path, source in selected.sources.items()},
+        {path.as_posix(): source for path, source in (*selected.sources.items(), *selected.tests.items())},
         external_outputs=tuple((item.module, item.output) for item in selected.contracts),
         internal_modules=selected.internal_modules,
     )
     if NoUnusedModuleOutputs.id in rule_ids:
         native.extend(NoUnusedModuleOutputs.diagnostics(root, consumers.outputs))
-    if NoUnusedModuleInputs.id in rule_ids:
-        if consumers.inputs is None:
-            issues.append(
-                ExecutionIssue(
-                    _IAC_OUTPUTS_TOOL,
-                    "module-input-consumer-incomplete",
-                    "Overrides or undeclared variable/argument references prevent complete effective-input analysis.",
-                )
+    if consumers.inputs is None and not rule_ids.isdisjoint({NoUnusedModuleInputs.id, NoUnusedModuleDefault.id}):
+        issues.append(
+            ExecutionIssue(
+                _IAC_OUTPUTS_TOOL,
+                "module-input-consumer-incomplete",
+                "Overrides or undeclared variable/argument references prevent complete effective-input analysis.",
             )
-        else:
-            native.extend(NoUnusedModuleInputs.diagnostics(root, consumers.inputs, selected.sources))
+        )
+    if NoUnusedModuleInputs.id in rule_ids and consumers.inputs is not None:
+        native.extend(NoUnusedModuleInputs.diagnostics(root, consumers.inputs, selected.sources))
+    if NoUnusedModuleDefault.id in rule_ids and consumers.unused_defaults is not None:
+        native.extend(NoUnusedModuleDefault.diagnostics(root, consumers.unused_defaults, selected.sources))
     return _ProjectFindings(tuple(native), tuple(issues))

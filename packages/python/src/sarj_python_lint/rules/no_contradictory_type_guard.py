@@ -24,13 +24,15 @@ from sarj_python_lint.rules._type_guard_symbols import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
 
 
 _SCALARS = frozenset({"int", "bool", "str", "bytes"})
 _BUILTINS = _SCALARS | {"object", "isinstance"}
-_WITNESSES: Final = {
+_WITNESSES: Final[Mapping[str, frozenset[str]]] = {
     "int": frozenset({"int", "bool"}),
     "bool": frozenset({"bool"}),
     "str": frozenset({"str"}),

@@ -58,13 +58,14 @@ class RepeatedKwargHeavyCallInTest(Rule):
         ),
         remediation=(
             "Extract a scenario helper with sensible defaults, or use a parametrized case table, and override only "
-            "values relevant to each case. Suppress the finding when every argument intentionally specifies the "
+            "values relevant to each case. If the callee already is such a helper, drop the arguments the test does "
+            "not check. Suppress the finding when every argument intentionally specifies the "
             "contract, an ordered state transition, or a retry."
         ),
         category=RuleCategory.TESTING,
         limitations=(
             "Only calls to the same syntactic callee that share at least seven named arguments directly inside test functions are reported.",
-            "Mapping construction, data-record helpers, mock assertions, fixtures, nested closures, generated files, and dynamic callees are allowed.",
+            "Mapping construction, data-record helpers, mock assertions, decorator case tables, fixtures, nested closures, generated files, and dynamic callees are allowed.",
         ),
         aliases=("kwarg-heavy-construction-in-test",),
         examples={
@@ -155,7 +156,8 @@ class _KwargHeavyVisitor(ast.NodeVisitor):
     def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         name = None if _is_pytest_fixture(node, self._imports) else node.name
         self._func_names.append(name)
-        self.generic_visit(node)
+        for statement in node.body:
+            self.visit(statement)
         self._func_names.pop()
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:

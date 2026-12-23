@@ -108,7 +108,8 @@ class NoCheckThenSubscript(Rule):
             (
                 "Skips mappings annotated with `None`-allowing value types (such as `dict[K, V | None]`, `Optional`, "
                 "`Any`, or `object`) and mappings that receive `d[...] = None` writes in the same scope, where "
-                "`k in d` distinguishes a missing key from an explicit `None` value."
+                "`k in d` distinguishes a missing key from an explicit `None` value. A string-literal key is reported "
+                "only when the annotation of `d` proves a non-`None` value type, because it may name a nullable field."
             ),
             (
                 "Automatic fixes apply only when `d` is provably a standard mapping with a non-`None` value "
@@ -184,7 +185,11 @@ def _check_if_node(
     if _receives_none_write(map_text, scopes.function, scopes.cls):
         return None
     type_info = _resolve_mapping_type(map_expr, map_text, scopes.function, scopes.cls, module_annotations)
-    if type_info.is_non_mapping or type_info.allows_none_value:
+    if (
+        type_info.is_non_mapping
+        or type_info.allows_none_value
+        or (not type_info.provably_non_none_mapping and _is_field_key(key_expr))
+    ):
         return None
     fixes: tuple[Fix, ...] = ()
     if type_info.provably_non_none_mapping:
@@ -212,6 +217,10 @@ def _check_if_node(
         Severity.ERROR,
         fixes=fixes,
     )
+
+
+def _is_field_key(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
 def _is_pure_expr(node: ast.expr) -> bool:
@@ -456,6 +465,7 @@ def _build_safe_fix(
             test_end_lineno=test_end_lineno,
             test_end_col=if_node.test.end_col_offset,
             context=context,
+            enclosing_fn=enclosing_fn,
             source_hash=source_hash,
         )
     if len(if_node.body) == 1 and len(uses) == 1:
@@ -484,6 +494,7 @@ def _build_leading_assign_fix(
     test_end_lineno: int,
     test_end_col: int,
     context: PythonFileContext,
+    enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
     source_hash: str,
 ) -> Fix | None:
     first_stmt = if_node.body[0]
@@ -491,7 +502,9 @@ def _build_leading_assign_fix(
         return None
     if target_name in {root_name(if_node.test.left), root_name(if_node.test.comparators[0])}:
         return None
-    if "#" in context.source_lines[first_stmt.lineno - 1] or _name_used_in_stmts(if_node.orelse, target_name):
+    if "#" in context.source_lines[first_stmt.lineno - 1] or _name_used_outside_body(
+        if_node, target_name, enclosing_fn
+    ):
         return None
     new_test = f"({target_name} := {map_text}.get({key_text})) is not None"
     if indent + len("if ") + len(new_test) + 1 > _MAX_FIX_LINE_LENGTH:
@@ -533,8 +546,21 @@ def _build_single_read_fix(
     return Fix("Bind lookup result with := and .get()", AutofixPolicy.SAFE, source_hash, edits)
 
 
-def _name_used_in_stmts(stmts: Sequence[ast.stmt], target_name: str) -> bool:
-    return any(isinstance(n, ast.Name) and n.id == target_name for stmt in stmts for n in ast.walk(stmt))
+def _name_used_outside_body(
+    if_node: ast.If, name: str, enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None
+) -> bool:
+    if enclosing_fn is None:
+        return True
+    in_body = {node for stmt in if_node.body for node in ast.walk(stmt)}
+    return any(
+        node not in in_body
+        and (
+            (isinstance(node, ast.Name) and node.id == name)
+            or (isinstance(node, ast.arg) and node.arg == name)
+            or (isinstance(node, (ast.Global, ast.Nonlocal)) and name in node.names)
+        )
+        for node in ast.walk(enclosing_fn)
+    )
 
 
 def _leading_assign_target(if_node: ast.If, uses: Sequence[_SubscriptUse]) -> str | None:

@@ -66,6 +66,12 @@ def test_allows_references_and_non_secret_settings(env: str) -> None:
     assert _lines(_service(env)) == []
 
 
+def test_reads_heredoc_values_in_env_blocks() -> None:
+    env = 'env {{\n name = "{}"\n value = trimspace(<<EOT\nabc\nEOT\n )\n}}\n'
+    assert not _lines(_service(env.format("CONFIG")))
+    assert _lines(_service(env.format("API_KEY")))
+
+
 def test_ignores_malformed_and_non_terraform_sources() -> None:
     env = '      env {\n        name  = "API_KEY"\n        value = var.api_key\n      }\n'
     assert _lines(_service(env)[:-3]) == []
@@ -96,9 +102,8 @@ def test_composed_public_metadata_remains_inert(value: str) -> None:
     assert _lines(_service(env)) == []
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
+def test_metadata_cannot_hide_secret_material(subtests: pytest.Subtests) -> None:
+    for value in [
         'format("%s/%s", google_secret_manager_secret.api.name, var.api_key)',
         "var.use_name ? google_secret_manager_secret.api.name : var.api_key",
         '"${google_secret_manager_secret.api.name}/${var.api_key}"',
@@ -107,11 +112,10 @@ def test_composed_public_metadata_remains_inert(value: str) -> None:
         "var.api_key /* google_secret_manager_secret.api.name */",
         'format("google_secret_manager_secret.api.name:%s", var.api_key)',
         "google_secret_manager_secret.api.name_suffix",
-    ],
-)
-def test_metadata_cannot_hide_secret_material(value: str) -> None:
-    env = f'      env {{\n        name = "API_KEY"\n        value = {value}\n      }}\n'
-    assert _lines(_service(env)) == [6]
+    ]:
+        with subtests.test(value=value):
+            env = f'      env {{\n        name = "API_KEY"\n        value = {value}\n      }}\n'
+            assert _lines(_service(env)) == [6]
 
 
 @pytest.mark.parametrize(
@@ -153,9 +157,8 @@ def test_reports_sensitive_variable_values(value: str) -> None:
     assert _lines(_VARIABLES + _service(env)) == [20]
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
+def test_allows_values_without_consuming_sensitive_variables(subtests: pytest.Subtests) -> None:
+    for value in [
         "var.region",
         "var.legacy",
         '"${var.region}-db"',
@@ -168,11 +171,10 @@ def test_reports_sensitive_variable_values(value: str) -> None:
         "sha256(var.database_url)",
         "length(var.database_url)",
         'var.database_url == "" ? "off" : "on"',
-    ],
-)
-def test_allows_values_without_consuming_sensitive_variables(value: str) -> None:
-    env = f'      env {{\n        name = "DATABASE_URL"\n        value = {value}\n      }}\n'
-    assert _lines(_VARIABLES + _service(env)) == []
+    ]:
+        with subtests.test(value=value):
+            env = f'      env {{\n        name = "DATABASE_URL"\n        value = {value}\n      }}\n'
+            assert _lines(_VARIABLES + _service(env)) == []
 
 
 @pytest.mark.parametrize(("sensitive", "attribute"), [(True, "  sensitive = true\n"), (False, "")])
@@ -188,6 +190,90 @@ def test_runner_resolves_sensitive_variables_in_sibling_file(
     )
     findings = analyze(["no-plaintext-secret-env"], [main])
     assert [(finding.code, finding.line) for finding in findings] == ([("SARJ214", 6)] if sensitive else [])
+
+
+def _loop(for_each: str, content: str = "name = env.key\n value = env.value", header: str = "") -> str:
+    return _service(f'dynamic "env" {{\n for_each = {for_each}\n {header}\n content {{\n {content}\n }}\n}}\n')
+
+
+def test_reports_plain_secrets_in_env_maps(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("inline", _loop("{ API_KEY = var.api_key }")),
+        ("local", 'locals {\n env = { API_KEY = "hunter2" }\n}\n' + _loop("local.env")),
+        ("merge", _loop('merge({ MODE = "a" }, { API_KEY = var.key })')),
+        ("conditional", _loop("var.on ? { API_KEY = var.key } : {}")),
+        (
+            "nested-locals",
+            "locals {\n extra = { API_KEY = var.key }\n env = merge({}, var.on ? local.extra : {})\n}\n"
+            + _loop("local.env"),
+        ),
+        ("sensitive-variable", 'variable "url" {\n sensitive = true\n}\n' + _loop("{ DATABASE_URL = var.url }")),
+        ("iterator", _loop("{ API_KEY = var.key }", "name = item.key\n value = item.value", "iterator = item")),
+        ("beside-heredoc", _loop("{ API_KEY = var.on ? var.key : trimspace(<<EOT\nabc\nEOT\n ) }")),
+        ("overridden-value-is-still-plain", _loop('merge({ API_KEY = var.key }, { API_KEY = "" })')),
+        ("filtered-by-setting", _loop('{ for k, v in { API_KEY = var.key } : k => v if var.on && v != "" }')),
+        ("beside-a-for-map", _loop("{ for k, v in var.x : k => v if v != null } == {} ? { API_KEY = var.key } : {}")),
+        ("tomap", _loop("tomap({ API_KEY = var.key })")),
+        ("filtered-copy", _loop("{ for k, v in { API_KEY = var.key } : k => v if v != null }")),
+        ("copy-of-a-bare-conditional", _loop("{ for k, v in var.on ? { API_KEY = var.key } : {} : k => v }")),
+        (
+            "copy-of-a-conditional",
+            _loop("merge({}, { for k, v in (var.on ? { API_KEY = var.key } : {}) : k => tostring(v) })"),
+        ),
+    ]:
+        with subtests.test(case):
+            findings = NoPlaintextSecretEnv().check(Path("main.tf"), source)
+            assert [(finding.line, "from this map" in finding.message) for finding in findings] == [
+                (source.splitlines().index(next(line for line in source.splitlines() if "for_each" in line)) + 1, True)
+            ]
+
+
+def test_allows_env_maps_without_plain_secrets(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("settings", _loop('{ LOG_LEVEL = "info", REGION = var.region }')),
+        ("empty", _loop('{ API_KEY = "" }')),
+        ("bare-constants", _loop("{ API_KEY = null, REQUIRE_TOKEN = true }")),
+        ("heredoc-in-call", _loop("{ CONFIG = trimspace(<<EOT\nabc\nEOT\n ) }")),
+        ("cycle", "locals {\n env = merge(local.env, local.env)\n}\n" + _loop("local.env")),
+        ("secret-id", _loop("{ API_KEY = google_secret_manager_secret.api.secret_id }")),
+        (
+            "secret-reference",
+            _loop(
+                "{ API_KEY = var.api_key_secret_name }",
+                "name = env.key\n value_source {\n secret_key_ref {\n secret = env.value\n }\n }",
+            ),
+        ),
+        ("nested", _loop("{ API_KEY = { value = var.key } }", "name = env.key\n value = env.value.value")),
+        ("input-map", _loop("var.extra_env")),
+        ("filter-by-name", _loop('{ for k, v in { API_KEY = var.key } : k => v if k != "API_KEY" }')),
+        (
+            "filter-by-name-template",
+            _loop('{ for k, v in { API_KEY = var.key } : k => v if "${k}_ON" != "API_KEY_ON" }'),
+        ),
+        (
+            "filter-by-value",
+            _loop('{ for k, v in { API_KEY = "projects/p/secrets/k" } : k => v if !startswith(v, "projects/") }'),
+        ),
+        ("filter-by-sensitivity", _loop("{ for k, v in { API_KEY = var.key } : k => v if !issensitive(v) }")),
+        (
+            "for-map-in-a-condition",
+            _loop('{ for k, v in { API_KEY = var.key } : k => v if v != null } == {} ? {} : { MODE = "a" }'),
+        ),
+        ("computed-value", _loop("{ for k, v in { API_KEY = var.key } : k => v.name }")),
+        ("computed-name", _loop('{ for k, v in { API_KEY = var.key } : "${k}_FILE" => v }')),
+        ("swapped", _loop("{ for k, v in { API_KEY = var.key } : v => k }")),
+        ("module-output", _loop("module.other.env")),
+        ("other-block", _loop("{ API_KEY = var.key }").replace('dynamic "env"', 'dynamic "label"')),
+    ]:
+        with subtests.test(case):
+            assert not _lines(source)
+
+
+def test_follows_a_local_in_a_sibling_file(tmp_path: Path) -> None:
+    (tmp_path / "locals.tf").write_text("locals {\n  env = { API_KEY = var.key }\n}\n", encoding="utf-8")
+    main = tmp_path / "main.tf"
+    main.write_text(_loop("local.env"), encoding="utf-8")
+    assert [finding.line for finding in analyze(["no-plaintext-secret-env"], [main])] == [5]
 
 
 def _instance(metadata: str, resource: str = "google_compute_instance") -> str:

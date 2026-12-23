@@ -80,8 +80,92 @@ ruleTester().run("no-open-record-in-domain-model", rule, {
       filename: "src/schema.ts",
       code: "// @generated\nexport interface Gen { readonly data: Record<string, unknown>; }",
     },
+    {
+      name: "ignores an unexported alias that no exported contract uses",
+      code: "type Json = Record<string, unknown>;\nfunction local(value: Json): void {}\nexport function total(value: number): number { return value; }",
+    },
+    {
+      name: "exempts an unexported JsonObject alias in an exported contract",
+      code: "type JsonObject = Record<string, unknown>;\nexport interface Order { readonly metadata: JsonObject; }",
+    },
+    {
+      name: "exempts unknown-narrowing helpers and guards that return a local alias",
+      code: "type Json = Record<string, unknown>;\nexport function readJson(value: unknown): Json | null { return null; }\nexport function isJson(value: unknown): value is Json { return true; }",
+    },
+    {
+      name: "ignores type re-exports from another module",
+      code: "interface Order { readonly payload: Record<string, unknown>; }\nexport type { Order } from './order.js';",
+    },
+    {
+      name: "ignores private, protected, and overriding class members",
+      code: "export class Client extends Base { #raw: Record<string, unknown> = {}; private cached: Record<string, unknown> = {}; protected send(body: Record<string, unknown>): void {} override post(body: Record<string, unknown>): void {} }",
+    },
+    {
+      name: "ignores classes that implement an interface",
+      code: "export class Client implements Port { post(body: Record<string, unknown>): void {} }",
+    },
+    {
+      name: "ignores a type parameter that shadows an open alias",
+      code: "type Payload = Record<string, unknown>;\nexport interface Job<Payload> { readonly payload: Payload; }\nexport function id<Payload>(value: Payload): Payload { return value; }",
+    },
+    {
+      name: "ignores an inferred type and a namespace member that shadow an open alias",
+      code: "type Item = Record<string, unknown>;\nexport type Element<List> = List extends (infer Item)[] ? Item : never;\nexport namespace Orders { type Item = { readonly id: string }; export interface Order { readonly item: Item; } }",
+    },
+    {
+      name: "ignores unexported classes",
+      code: "class Client { post(body: Record<string, unknown>): void {} }",
+    },
   ],
   invalid: [
+    {
+      name: "reports a local alias once when exported contracts use it",
+      code: "type Json = Readonly<Record<string, unknown>>;\nexport function toFacts(config: Json): string[] { return []; }\nexport interface Version { readonly config: Json | null; }",
+      errors: [{ messageId: "openAliasInDomainModel", data: { alias: "Json" }, line: 1, column: 13 }],
+    },
+    {
+      name: "reports declarations exported through a separate export list",
+      code: "interface Order { readonly payload: Record<string, unknown>; }\nfunction submit(body: Record<string, unknown>): void {}\nconst send = (body: Record<string, unknown>): void => {};\nexport { submit, send };\nexport type { Order };",
+      errors: [
+        { messageId: "openRecordInDomainModel", line: 1 },
+        { messageId: "openRecordInDomainModel", line: 2 },
+        { messageId: "openRecordInDomainModel", line: 3 },
+      ],
+    },
+    {
+      name: "reports a declaration exported as default by name",
+      code: "function submit(body: Record<string, unknown>): void {}\nexport default submit;",
+      errors: [{ messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports a separately exported alias at its declaration",
+      code: "type Payload = Record<string, unknown>;\nexport interface Order { readonly payload: Payload; }\nexport type { Payload };",
+      errors: [{ messageId: "openRecordInDomainModel", line: 1 }],
+    },
+    {
+      name: "reports public class methods, properties, and constructor parameters",
+      code: "export class Client { readonly last: Record<string, unknown> = {}; constructor(private readonly defaults: Record<string, unknown>) {} post(body: Record<string, unknown>): void {} }",
+      errors: [
+        { messageId: "openRecordInDomainModel" },
+        { messageId: "openRecordInDomainModel" },
+        { messageId: "openRecordInDomainModel" },
+      ],
+    },
+    {
+      name: "reports a local alias in an exported extends clause",
+      code: "type Json = Record<string, unknown>;\nexport interface Order extends Json { readonly id: string; }",
+      errors: [{ messageId: "openAliasInDomainModel", line: 1 }],
+    },
+    {
+      name: "reports an arrow function property of an exported class",
+      code: "export class Client { post = (body: Record<string, unknown>): void => {}; }",
+      errors: [{ messageId: "openRecordInDomainModel" }],
+    },
+    {
+      name: "reports abstract members of an exported class",
+      code: "export abstract class Store { abstract readonly state: Record<string, unknown>; abstract save(row: Record<string, unknown>): void; }",
+      errors: [{ messageId: "openRecordInDomainModel" }, { messageId: "openRecordInDomainModel" }],
+    },
     {
       name: "reports Record<string, unknown> in exported interface",
       code: "export interface Order { readonly payload: Record<string, unknown>; }",

@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("pytest-large-table-as-cases"),
+        module="sarj_python_lint.rules.pytest_large_table_as_cases",
+        class_name="PytestLargeTableAsCases",
+        code="SARJ804",
+        description="Check a large table of inputs as subtests of one test instead of one test case per row.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-app-import-per-test-case"),
         module="sarj_python_lint.rules.no_app_import_per_test_case",
         class_name="NoAppImportPerTestCase",
@@ -1801,7 +1810,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_async_client_in_constructor",
         class_name="NoAsyncClientInConstructor",
         code="SARJ549",
-        description="Inject an HTTPX AsyncClient instead of constructing one in __init__.",
+        description="Inject an HTTPX AsyncClient instead of constructing one during object construction.",
         aliases=(),
         enabled_by_default=True,
     ),
@@ -2557,7 +2566,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.fakes_in_shared_location",
         class_name="FakesInSharedLocation",
         code="SARJ428",
-        description="Review named top-level test doubles for shared-support ownership unless they are intentionally scenario-local.",
+        description="Keep a named test double that several modules define, copy or use in shared test support.",
         aliases=(),
         enabled_by_default=True,
     ),
@@ -2719,7 +2728,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.require_keyword_only_swap_prone_params",
         class_name="RequireKeywordOnlySwapProneParams",
         code="SARJ034",
-        description="Risky-name positional parameters sharing a primitive annotation may be confused.",
+        description="Risky-name positional parameters sharing a primitive or `Path` annotation may be confused.",
         aliases=("kwonly-same-type-params",),
         enabled_by_default=True,
     ),

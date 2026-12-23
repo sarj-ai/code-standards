@@ -246,6 +246,23 @@ CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
+        "dataclass-post-init",
+        Language.PYTHON,
+        "import httpx\nfrom dataclasses import dataclass\n@dataclass\nclass Service:\n    endpoint: str\n    def __post_init__(self):\n        self.client = httpx.AsyncClient(base_url=self.endpoint)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "pydantic-post-init",
+        Language.PYTHON,
+        "import httpx\nfrom pydantic import BaseModel\nclass Service(BaseModel):\n    def model_post_init(self, context):\n        self._client = httpx.AsyncClient()\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "explicit-open-method",
+        Language.PYTHON,
+        "import httpx\nclass Service:\n    async def open(self):\n        self.client = httpx.AsyncClient()\n",
+    ),
+    EvaluationCase(
         "injected",
         Language.PYTHON,
         "import httpx\nclass Service:\n    def __init__(self, client: httpx.AsyncClient):\n        self.client = client\n",

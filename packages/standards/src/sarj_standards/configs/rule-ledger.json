@@ -374,6 +374,7 @@
       "psycopg-sql-format-field-mismatch",
       "pytest-fixture-returns-bare-tuple",
       "pytest-fixture-returns-closed-resource",
+      "pytest-large-table-as-cases",
       "pytest-test-size-budget",
       "redundant-class-docstring",
       "redundant-docstring",
@@ -499,6 +500,7 @@
       "no-project-privileged-role-for-service-account",
       "no-project-secret-access-for-service-account",
       "no-redundant-variable-validation",
+      "no-replace-on-file",
       "no-reserved-serverless-env-name",
       "no-restated-comment",
       "no-retest-on-long-promql-lookback",
@@ -507,8 +509,10 @@
       "no-terraform-data-condition",
       "no-terraform-guard-blocks",
       "no-unrestricted-global-internal-load-balancer",
+      "no-unused-module-default",
       "no-unused-module-inputs",
       "no-unused-module-outputs",
+      "optional-resource-reference",
       "prefer-terraform-data",
       "prefer-write-only-secret",
       "redundant-depends-on",
@@ -524,6 +528,8 @@
       "require-namespace-reference",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
+      "service-account-member",
+      "single-promql-condition",
       "unstable-sorted-instance-identity",
       "workload-identity-display-name-length"
     ],
@@ -1265,7 +1271,8 @@
       "SARJ800",
       "SARJ801",
       "SARJ802",
-      "SARJ803"
+      "SARJ803",
+      "SARJ804"
     ],
     "sql": [
       "SARJ101",
@@ -1367,7 +1374,12 @@
       "SARJ256",
       "SARJ257",
       "SARJ258",
-      "SARJ259"
+      "SARJ259",
+      "SARJ260",
+      "SARJ261",
+      "SARJ262",
+      "SARJ263",
+      "SARJ264"
     ],
     "text": [
       "SARJ300",

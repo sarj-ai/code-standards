@@ -23,6 +23,30 @@ if [[ -z "$number" ]]; then
 else
   gh pr edit "$number" --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
 fi
-sleep 30
-GH_TOKEN="${GH_CHECKS_TOKEN:-$GH_TOKEN}" gh pr checks "$number" --repo "$GITHUB_REPOSITORY" --required --watch --interval 60
+checks() {
+  GH_TOKEN="${GH_CHECKS_TOKEN:-$GH_TOKEN}" gh pr checks "$number" --repo "$GITHUB_REPOSITORY" --required "$@"
+}
+required=$(GH_TOKEN="${GH_CHECKS_TOKEN:-$GH_TOKEN}" gh api "repos/${GITHUB_REPOSITORY}/rules/branches/main" \
+  --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' | sort -u)
+[[ -n "$required" ]]
+for _ in $(seq "${RELEASE_STAMP_ROUNDS:-90}"); do
+  sleep 30
+  mergeable=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json mergeable --jq .mergeable) || mergeable=
+  if [[ "$mergeable" == CONFLICTING ]]; then
+    echo "::error::The stamp conflicts with main. The next run stamps the new main."
+    exit 1
+  fi
+  started=$(
+    checks --json name --jq '.[].name' | sort -u
+    true
+  )
+  not_started=$(comm -23 <(echo "$required") <(echo "$started"))
+  [[ -z "$started" ]] || checks --watch --interval 60
+  [[ -n "$not_started" ]] || break
+  echo "Required checks not started yet: ${not_started//$'\n'/, }"
+done
+if [[ -n "$not_started" ]]; then
+  echo "::error::Required checks never started: ${not_started//$'\n'/, }"
+  exit 1
+fi
 gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$head"

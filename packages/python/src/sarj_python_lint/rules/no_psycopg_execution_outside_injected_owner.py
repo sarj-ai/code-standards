@@ -21,7 +21,7 @@ from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -34,6 +34,7 @@ _PSYCOPG_MODULES = _POOL_MODULES | _CONNECTION_MODULES
 _CONNECTION_TYPES = frozenset({"AsyncConnection", "Connection"})
 _CURSOR_TYPES = frozenset({"AsyncCursor", "Cursor", "AsyncServerCursor", "ServerCursor", "AsyncRawCursor", "RawCursor"})
 _EXECUTE_METHODS = frozenset({"execute", "executemany"})
+_OWNED_METHODS = _EXECUTE_METHODS | {"copy", "stream"}
 _REFLECTIVE_WRITE_ARG_COUNT = 2
 _LANGUAGE_ROOT_PATH_DEPTH = 2
 _PACKAGE_ROOT_PATH_DEPTH = 3
@@ -85,6 +86,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
         aliases=("sql-requires-injected-pool-owner",),
         limitations=(
             "Only import-proven psycopg connection/cursor and psycopg_pool ConnectionPool or AsyncConnectionPool flows are classified. A free helper receiving an imported Cursor or AsyncCursor retains external execution ownership.",
+            "Execution covers execute, executemany, stream, and copy, including on the connection a cursor exposes. Module type aliases are followed, also inside a TYPE_CHECKING block; aliases imported from another module are not.",
             "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
             "Collected test modules, conftest.py, migrations, generated files, conventional operational-script roots, and literal SELECT 1 probes are excluded. Shared test-support helpers must use an injected owner.",
         ),
@@ -120,7 +122,9 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
         collected_test = path.name == "conftest.py" or path.name.startswith("test_") or path.name.endswith("_test.py")
         if context.generated or collected_test or not path_parts.isdisjoint({"migration", "migrations"}):
             return []
-        calls = psycopg_execution_calls(context, include_injected=False, include_probes=False)
+        calls = _psycopg_operation_calls(
+            context, include_injected=False, include_probes=False, operations=_OWNED_METHODS
+        )
         if not calls or _is_operational_path(context):
             return []
         source_lines = context.source_lines
@@ -757,14 +761,12 @@ class _FunctionAnalyzer:
                 return state.get(node.id) or (
                     _Origin.EXTERNAL if node.id in self._types.globals and node.id not in self._shadowed else None
                 )
-            case _:
-                pass
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self":
-            if node.attr in self._ownership.injected:
-                return _Origin.INJECTED
-            if node.attr in self._ownership.external:
-                return _Origin.EXTERNAL
-        match node:
+            case ast.Attribute(value=ast.Name(id="self"), attr=attribute):
+                if attribute in self._ownership.injected:
+                    return _Origin.INJECTED
+                return _Origin.EXTERNAL if attribute in self._ownership.external else None
+            case ast.Attribute(value=cursor, attr="connection"):
+                return self._expression_origin(cursor, state)
             case ast.Call() if _database_creator(node, self._types, self._shadowed):
                 return _Origin.EXTERNAL
             case ast.Call() if isinstance(node.func, ast.Attribute) and node.func.attr in {"connection", "cursor"}:
@@ -965,17 +967,33 @@ def _is_connection_probe(call: ast.Call) -> bool:
 
 def _module_type_aliases(tree: ast.Module, counts: Mapping[str, int]) -> dict[str, ast.expr]:
     aliases: dict[str, ast.expr] = {}
-    for statement in tree.body:
+    for statement in _module_alias_statements(tree):
         match statement:
-            case ast.TypeAlias(name=ast.Name(id=name), value=value):
-                if counts.get(name) == 1:
-                    aliases[name] = value
-            case ast.Assign(targets=[ast.Name(id=name)], value=value) if isinstance(value, ast.Name | ast.Attribute):
-                if counts.get(name) == 1:
-                    aliases[name] = value
+            case (
+                ast.TypeAlias(name=ast.Name(id=name), value=value)
+                | ast.Assign(
+                    targets=[ast.Name(id=name)],
+                    value=ast.Name() | ast.Attribute() | ast.Subscript() | ast.BinOp(op=ast.BitOr()) as value,
+                )
+                | ast.AnnAssign(
+                    target=ast.Name(id=name),
+                    annotation=ast.Name(id="TypeAlias") | ast.Attribute(attr="TypeAlias"),
+                    value=ast.expr() as value,
+                )
+            ) if counts.get(name) == 1:
+                aliases[name] = value
             case _:
                 continue
     return aliases
+
+
+def _module_alias_statements(tree: ast.Module) -> Iterator[ast.stmt]:
+    for statement in tree.body:
+        match statement:
+            case ast.If(test=ast.Name(id="TYPE_CHECKING") | ast.Attribute(attr="TYPE_CHECKING"), body=body, orelse=[]):
+                yield from body
+            case _:
+                yield statement
 
 
 def _string_annotation_kind(value: str, types: _TypeIndex, seen: frozenset[str]) -> str | None:

@@ -42,18 +42,20 @@ def test_a_t_string_is_accepted_like_the_query_it_replaces(rule_id: RuleId, exam
     assert _findings(rule_id, example, source) <= _findings(rule_id, example, example.files[example.focus_path])
 
 
-def _spliced_cases() -> list[ParameterSet]:
+def _spliced_cases(*, trailing: bool) -> list[ParameterSet]:
     return [
-        pytest.param(rule_id, example, composed, source, id=f"{rule_id}-{name}")
+        pytest.param(rule_id, example, composed, source, id=f"{rule_id}-{name}-{trailing=}")
         for rule_id, rule in sorted(REGISTRY.items())
         for name, example in (rule.documentation.examples.items() if rule.documentation is not None else ())
         if rule_id not in _NO_TSTRING_FORM | _COMPARES_WHOLE_LITERALS and example.focus_path.endswith(".py")
-        if (composed := with_spliced_sql(example.files[example.focus_path])) is not None
+        if (composed := with_spliced_sql(example.files[example.focus_path], trailing=trailing)) is not None
         if (source := as_tstrings(composed)) is not None
     ]
 
 
-@pytest.mark.parametrize(("rule_id", "example", "composed", "source"), _spliced_cases())
+@pytest.mark.parametrize(
+    ("rule_id", "example", "composed", "source"), [*_spliced_cases(trailing=False), *_spliced_cases(trailing=True)]
+)
 def test_a_t_string_with_spliced_sql_is_judged_at_least_like_the_composed_query(
     rule_id: RuleId, example: RuleExample, composed: str, source: str
 ) -> None:

@@ -26,9 +26,11 @@ from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDepl
 from sarj_iac_lint.rules.no_literal_key_option_bag import NoLiteralKeyOptionBag
 from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVariable
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
+from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
 from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks, guard_blocks
+from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
@@ -75,9 +77,11 @@ _SESSION_RULES = MappingProxyType(
         NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
         NoNullableBooleanVariable.id: NoNullableBooleanVariable,
         NoPlaintextSecretEnv.id: NoPlaintextSecretEnv,
+        NoReservedServerlessEnvName.id: NoReservedServerlessEnvName,
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
         RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
+        OptionalResourceReference.id: OptionalResourceReference,
         RequireNamespaceReference.id: RequireNamespaceReference,
         RequireClosedStringEnumValidation.id: RequireClosedStringEnumValidation,
         RequirePreciseVariableType.id: RequirePreciseVariableType,

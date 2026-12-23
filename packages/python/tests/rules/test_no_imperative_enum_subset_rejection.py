@@ -97,6 +97,21 @@ def _lines(root: Path, body: str, *, name: str = "app/router.py") -> list[int]:
             "        raise ValueError('unsupported')\n"
             "    return provider.value\n"
         ),
+        (
+            "_SUPPORTED = frozenset({Provider.ZOHO, Provider.HUBSPOT})\n\n"
+            "def delete_named_subset(provider: Provider) -> str:\n"
+            "    if provider not in _SUPPORTED:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "from typing import Final\n\n"
+            "_REJECTED: Final = (Provider.SALLA,)\n\n"
+            "def delete_named_final(provider: Provider) -> str:\n"
+            "    if provider in _REJECTED:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
     ],
     ids=[
         "http-422-attr",
@@ -108,6 +123,8 @@ def _lines(root: Path, body: str, *, name: str = "app/router.py") -> list[int]:
         "or-chain",
         "and-chain",
         "str-enum-mixin",
+        "named-subset",
+        "named-final-subset",
     ],
 )
 def test_reports_imperative_enum_subset_rejection(tmp_path: Path, body: str) -> None:
@@ -166,6 +183,39 @@ def test_reports_imperative_enum_subset_rejection(tmp_path: Path, body: str) -> 
             "        raise ValueError('combination unsupported')\n"
             "    return a.value\n"
         ),
+        (
+            "_SUPPORTED = (Provider.ZOHO,)\n"
+            "_SUPPORTED = (Provider.HUBSPOT,)\n\n"
+            "def rebound_subset(provider: Provider) -> str:\n"
+            "    if provider not in _SUPPORTED:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "_SUPPORTED = {Provider.ZOHO}\n"
+            "_SUPPORTED.add(Provider.HUBSPOT)\n\n"
+            "def mutable_subset(provider: Provider) -> str:\n"
+            "    if provider not in _SUPPORTED:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "_SUPPORTED = (Provider.ZOHO,)\n\n"
+            "def configure(supported: tuple[Provider, ...]) -> None:\n"
+            "    global _SUPPORTED\n"
+            "    _SUPPORTED = supported\n\n"
+            "def globally_rebound_subset(provider: Provider) -> str:\n"
+            "    if provider not in _SUPPORTED:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
+        (
+            "_SUPPORTED = (Provider.ZOHO,)\n\n"
+            "def injected_subset(provider: Provider, _SUPPORTED: tuple[Provider, ...]) -> str:\n"
+            "    if provider not in _SUPPORTED:\n"
+            "        raise ValueError('unsupported')\n"
+            "    return provider.value\n"
+        ),
     ],
     ids=[
         "http-409-conflict",
@@ -175,6 +225,10 @@ def test_reports_imperative_enum_subset_rejection(tmp_path: Path, body: str) -> 
         "pydantic-validator",
         "full-enum-or-chain",
         "mixed-target-or-chain",
+        "rebound-named-subset",
+        "mutable-named-set",
+        "global-rebound-named-subset",
+        "parameter-shadows-named-subset",
     ],
 )
 def test_skips_non_boundary_rejections(tmp_path: Path, body: str) -> None:

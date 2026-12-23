@@ -32,6 +32,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence
 
 
+__run_by__ = "packages/standards/src/sarj_standards/libs/adoption/lifecycle.py"
+
 MAX_PATH_BYTES: Final = 16 * 1024 * 1024
 _GIT_TIMEOUT: Final = timedelta(seconds=5)
 _SOURCE_MODE_MAX: Final = 0o7777

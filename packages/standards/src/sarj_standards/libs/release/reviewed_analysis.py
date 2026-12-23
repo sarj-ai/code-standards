@@ -40,6 +40,8 @@ if TYPE_CHECKING:
     from zipfile import ZipInfo
 
 
+__run_by__ = ".github/scripts/ci-reviewed-analysis.sh"
+
 PullNumber = NewType("PullNumber", int)
 _SHA_PATTERN = r"[0-9a-f]{40}"
 _MAX_BYTES = 25_000_000

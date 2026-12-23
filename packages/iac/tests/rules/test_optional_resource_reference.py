@@ -1,0 +1,76 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
+
+
+_MODULE = 'module "logs" {\n  source = "./logs"\n  count  = var.enabled ? 1 : 0\n}\n'
+
+
+def _messages(tmp_path: Path, declaration: str, value: str) -> list[str]:
+    (tmp_path / "main.tf").write_text(declaration)
+    (tmp_path / "outputs.tf").write_text(f'output "bucket" {{\n  value = {value}\n}}\n')
+    return [diagnostic.message for diagnostic in analyze([OptionalResourceReference.id], sorted(tmp_path.iterdir()))]
+
+
+def test_documented_examples() -> None:
+    verify_native_rule(OptionalResourceReference, analyze)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "try(module.logs[0].name, null)",
+        "{ bucket = try(module.logs[0].name, null) }",
+    ],
+    ids=["try", "try-in-object"],
+)
+def test_reports_index_reads_of_an_optional_module(tmp_path: Path, value: str) -> None:
+    messages = _messages(tmp_path, _MODULE, value)
+
+    assert [message.rsplit(" ", 1)[1] for message in messages] == ["one(module.logs[*].name)"]
+
+
+def test_reports_a_module_counted_by_length(tmp_path: Path) -> None:
+    module = 'module "release" {\n  source = "./release"\n  count  = length(var.apps) == 0 ? 0 : 1\n}\n'
+
+    assert len(_messages(tmp_path, module, "try(module.release[0].configuration, null)")) == 1
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        'try(module.logs[0].name, "")',
+        "try(module.logs[0].name, var.bucket, null)",
+        "try(module.logs[0].website[0].main_page_suffix, null)",
+        "try(module.logs[0].output.name, null)",
+        "var.enabled ? module.logs[0].name : null",
+        "module.logs[0].name",
+        "one(module.logs[*].name)",
+    ],
+    ids=["fallback-text", "two-fallbacks", "nested-index", "nested-attribute", "conditional", "required", "one"],
+)
+def test_keeps_reads_that_one_does_not_replace(tmp_path: Path, value: str) -> None:
+    assert _messages(tmp_path, _MODULE, value) == []
+
+
+@pytest.mark.parametrize("count", ["  count = 3\n", "  count = var.replicas\n", "  for_each = var.names\n", ""])
+def test_keeps_modules_that_can_have_other_instances(tmp_path: Path, count: str) -> None:
+    module = f'module "logs" {{\n  source = "./logs"\n{count}}}\n'
+
+    assert _messages(tmp_path, module, "try(module.logs[0].name, null)") == []
+
+
+def test_keeps_directories_whose_override_can_change_the_count(tmp_path: Path) -> None:
+    (tmp_path / "main_override.tf").write_text('module "logs" {\n  count = 3\n}\n')
+
+    assert _messages(tmp_path, _MODULE, "try(module.logs[0].name, null)") == []
+
+
+def test_keeps_resources_whose_attributes_terraform_validates_inside_try(tmp_path: Path) -> None:
+    resource = 'resource "google_storage_bucket" "logs" {\n  count = var.enabled ? 1 : 0\n}\n'
+
+    assert _messages(tmp_path, resource, "try(google_storage_bucket.logs[0].name, null)") == []

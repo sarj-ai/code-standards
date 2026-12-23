@@ -69,7 +69,7 @@ class _TokenSource(Protocol):
 _DIFFERENT = _COPY.replace(
     "    def refresh(", "    @property\n    def token(self) -> str | None: ...\n\n    def refresh("
 )
-_SHARED: Final = {
+_SHARED: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "example"\n',
     "app/__init__.py": '"""Application."""\n',
     "app/logs.py": _ORIGINAL,

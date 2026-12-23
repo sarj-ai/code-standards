@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Kind = Literal["pool", "connection", "cursor"]
 _BLOCKING_ADVISORY_LOCKS = frozenset({"pg_advisory_xact_lock", "pg_advisory_xact_lock_shared"})
+_SPLICE = "{spliced}"
+_SPLICE_STAND_INS = (_SPLICE, "spliced", " ")
 _BAD = 'from psycopg_pool import AsyncConnectionPool\nasync def save(pool: AsyncConnectionPool):\n    async with pool.connection() as conn:\n        await conn.execute("SELECT id FROM items FOR UPDATE")\n        await conn.execute("UPDATE items SET n = 1")\n'
 _GOOD = _BAD.replace("as conn:", "as conn, conn.transaction():")
 _ADVISORY = _BAD.replace("SELECT id FROM items FOR UPDATE", "SELECT pg_advisory_xact_lock(hashtext('items'))")
@@ -426,7 +428,7 @@ class _Analysis:
                 return None
             case _:
                 pass
-        return sql_string_value(node)
+        return sql_string_value(node, interpolation_placeholder=_SPLICE)
 
 
 def _transaction_helper_arguments(node: ast.expr) -> Iterator[ast.expr]:
@@ -472,7 +474,16 @@ class _SqlEffects:
     locking: bool
 
 
+_NO_EFFECTS = _SqlEffects(mutation=False, locking=False)
+
+
 def _sql_effects(sql: str) -> _SqlEffects:
+    texts = dict.fromkeys(sql.replace(_SPLICE, stand_in) for stand_in in _SPLICE_STAND_INS)
+    readings = map(_parsed_effects, texts)
+    return next((effects for effects in readings if effects.mutation or effects.locking), _NO_EFFECTS)
+
+
+def _parsed_effects(sql: str) -> _SqlEffects:
     import sqlglot  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
@@ -480,7 +491,7 @@ def _sql_effects(sql: str) -> _SqlEffects:
     try:
         queries = sqlglot.parse(sql, read="postgres")
     except SqlglotError:
-        return _SqlEffects(mutation=False, locking=False)
+        return _NO_EFFECTS
     mutations = (exp.Insert, exp.Update, exp.Delete, exp.Merge)
     mutation = False
     locking = False

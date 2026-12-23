@@ -15,7 +15,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed read-on
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Literal
 
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, PositiveInt
 
 from sarj_standards.libs.filesystem import is_link_like
 from sarj_standards.libs.json_boundary import parse_unique_json
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 
 SCHEMA_VERSION = 2
+COMPLEXITY_RULE = "no-excessive-cognitive-complexity"
 LEGACY_SCHEMA_VERSION = 1
 _MAX_BYTES = 64 * 1024 * 1024
 _FINGERPRINT = re.compile(r"[0-9a-f]{64}")
@@ -87,6 +88,20 @@ class Provenance:
 class Budget:
     counts: Mapping[str, int]
     provenance: Provenance | None
+
+
+class Row(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    source: str
+    rule_id: str = Field(alias="ruleId")
+    path: str
+    fingerprint: str
+    count: PositiveInt
+
+    @property
+    def rule(self) -> str:
+        return f"{self.source}:{self.rule_id}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -411,6 +426,12 @@ def historical_paths(path: Path, *, selectors: frozenset[str] | None = None) -> 
     )
 
 
+def matching_rows(path: Path, *, selectors: frozenset[str], paths: frozenset[str]) -> tuple[Row, ...]:
+    document = _load_document(path)
+    entries = (_string_object_dict(value, label="diagnostic baseline entry") for value in document.entries)
+    return tuple(Row.model_validate(entry) for entry in entries if _entry_replaced(entry, selectors, paths))
+
+
 def load_budget(
     path: Path,
     *,
@@ -589,6 +610,8 @@ def merge_scoped(
     ]
     replacement = [entry for entry in _diagnostic_entries(diagnostics) if _entry_replaced(entry, selected, scope)]
     combined = sorted((*preserved, *replacement), key=itemgetter("source", "ruleId", "path", "fingerprint"))
+    if document.provenance is not None and not _any_row_is_matched_at_its_base(combined):
+        consumer_base_sha = document.provenance.consumer_base_sha
     payload: dict[str, object] = {
         "schemaVersion": SCHEMA_VERSION,
         "provenance": {
@@ -601,6 +624,10 @@ def merge_scoped(
     _validate_provenance(payload["provenance"])
     _baseline_fingerprints(combined)
     return json.dumps(payload, indent=_existing_json_indent(document.text)) + "\n"
+
+
+def _any_row_is_matched_at_its_base(entries: Iterable[Mapping[str, object]]) -> bool:
+    return any(entry["ruleId"] == COMPLEXITY_RULE for entry in entries)
 
 
 def remove_rules(

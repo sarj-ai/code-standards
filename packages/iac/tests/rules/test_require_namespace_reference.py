@@ -45,14 +45,14 @@ def test_reports_metadata_object_in_a_manifest(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "body",
     [
-        "  metadata {\n    namespace = local.app_namespace\n  }\n  depends_on = [kubernetes_namespace_v1.app]\n",
         "  metadata {\n    namespace = kubernetes_namespace_v1.app.metadata[0].name\n  }\n",
         "  metadata {\n    namespace = local.other_namespace\n  }\n",
         '  subject {\n    namespace = local.app_namespace\n  }\n  role_ref {\n    name = "view"\n  }\n',
+        "  provider = kubernetes.other\n  metadata {\n    namespace = local.app_namespace\n  }\n",
     ],
-    ids=["depends-on", "reference", "different-name", "subject-namespace"],
+    ids=["reference", "different-name", "subject-namespace", "other-cluster"],
 )
-def test_keeps_ordered_or_unrelated_namespaces(tmp_path: Path, body: str) -> None:
+def test_keeps_referenced_or_unrelated_namespaces(tmp_path: Path, body: str) -> None:
     resource = f'resource "kubernetes_role_binding_v1" "view" {{\n{body}}}\n'
 
     assert _findings(tmp_path, {"main.tf": _NAMESPACE + resource}) == []
@@ -62,10 +62,11 @@ def test_keeps_ordered_or_unrelated_namespaces(tmp_path: Path, body: str) -> Non
     "namespace",
     [
         _NAMESPACE.replace("{\n  metadata", "{\n  count = 1\n  metadata", 1),
+        _NAMESPACE.replace("{\n  metadata", "{\n  for_each = local.apps\n  metadata", 1),
         'resource "kubernetes_namespace_v1" "app" {\n  metadata {\n    name = "${local.prefix}-app"\n  }\n}\n',
         _NAMESPACE + _NAMESPACE.replace('"app"', '"copy"'),
     ],
-    ids=["counted", "derived-name", "ambiguous"],
+    ids=["counted", "for-each", "derived-name", "ambiguous"],
 )
 def test_skips_namespaces_without_one_plain_name(tmp_path: Path, namespace: str) -> None:
     service = 'resource "kubernetes_service_v1" "api" {\n  metadata {\n    namespace = local.app_namespace\n  }\n}\n'
@@ -89,14 +90,35 @@ def test_ignores_modules_in_other_directories(tmp_path: Path) -> None:
     assert _findings(tmp_path, {"main.tf": service}) == []
 
 
-def test_keeps_objects_ordered_through_another_resource(tmp_path: Path) -> None:
-    secret = (
-        'resource "kubernetes_secret_v1" "token" {\n  metadata {\n'
-        "    namespace = kubernetes_namespace_v1.app.metadata[0].name\n  }\n}\n"
-    )
+@pytest.mark.parametrize(
+    "order",
+    ["  depends_on = [kubernetes_namespace_v1.app]\n", "  depends_on = [kubernetes_secret_v1.token]\n"],
+    ids=["namespace", "another-object"],
+)
+def test_reports_a_repeated_name_that_depends_on_orders(tmp_path: Path, order: str) -> None:
     job = (
-        'resource "kubernetes_job_v1" "seed" {\n  metadata {\n    namespace = local.app_namespace\n  }\n'
-        "  depends_on = [kubernetes_secret_v1.token]\n}\n"
+        f'resource "kubernetes_job_v1" "seed" {{\n  metadata {{\n    namespace = local.app_namespace\n  }}\n{order}}}\n'
     )
 
-    assert _findings(tmp_path, {"main.tf": _NAMESPACE + secret + job}) == []
+    assert _findings(tmp_path, {"main.tf": _NAMESPACE + job}) == [("main.tf", 8)]
+
+
+@pytest.mark.parametrize(("count", "lines"), [("var.enabled ? 1 : 0", [10]), ("1", [])], ids=["same", "different"])
+def test_reports_a_counted_namespace_only_under_the_same_count(tmp_path: Path, count: str, lines: list[int]) -> None:
+    namespace = _NAMESPACE.replace("{\n  metadata", "{\n  count = var.enabled ? 1 : 0\n  metadata", 1)
+    service = f'resource "kubernetes_service_v1" "api" {{\n  count = {count}\n  metadata {{\n    namespace = local.app_namespace\n  }}\n}}\n'
+
+    assert _findings(tmp_path, {"main.tf": namespace + service}) == [("main.tf", line) for line in lines]
+
+
+def test_ignores_resources_outside_kubernetes(tmp_path: Path) -> None:
+    alarm = 'resource "aws_cloudwatch_metric_alarm" "errors" {\n  namespace = local.app_namespace\n}\n'
+
+    assert _findings(tmp_path, {"main.tf": _NAMESPACE + alarm}) == []
+
+
+def test_reports_objects_on_the_same_provider_alias(tmp_path: Path) -> None:
+    namespace = _NAMESPACE.replace("{\n  metadata", "{\n  provider = kubernetes.data\n  metadata", 1)
+    release = 'resource "helm_release" "api" {\n  provider  = helm.data\n  namespace = local.app_namespace\n}\n'
+
+    assert _findings(tmp_path, {"main.tf": namespace + release}) == [("main.tf", 9)]

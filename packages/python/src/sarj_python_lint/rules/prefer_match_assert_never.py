@@ -870,8 +870,7 @@ def _binding_annotations(
         case ast.arg(annotation=annotation) as parameter:
             if annotation is not None:
                 return [DeclaredAnnotation(contracts.unit, annotation)]
-            owner = _receiver_class(parameter, scope, contracts)
-            if owner is not None:
+            if (owner := _receiver_class(parameter, scope, contracts)) is not None:
                 return [DeclaredAnnotation(owner.unit, ast.Name(id=owner.declaration.name, ctx=ast.Load()))]
             return []
         case ast.Name():

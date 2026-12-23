@@ -27,6 +27,46 @@
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
+      "task": "rule-audit/iac/no-replace-on-file",
+      "family": "iac",
+      "ruleId": "no-replace-on-file",
+      "state": "pending",
+      "evidence": "Seeded from one consumer module that rendered five observability configs with up to seven nested replace() calls; one of them searched for a path that is not in the file and had done nothing, unnoticed. On three consumer heads (about 780 Terraform files) SARJ260 reports 10 calls in one repository, every one a content substitution on reading, and nothing in the other two. Labeled near misses: line-ending and whitespace removal, replace() on hashes and variables, file() as the replacement text, templatefile() and comments. Known misses are files read into a local first.",
+      "outcome": "Introduce at WARNING without autofix; the template needs variable names that a fixer cannot choose. Error promotion after the remaining consumer findings are fixed."
+    },
+    {
+      "task": "rule-audit/iac/optional-resource-reference",
+      "family": "iac",
+      "ruleId": "optional-resource-reference",
+      "state": "pending",
+      "evidence": "Three consumer repositories (763 Terraform files) held 21 try(X[0].attribute, null) reads of a resource whose count is 0 or 1. one() gives the same value for each, but terraform validate checks a resource attribute inside try() and not after a splat, so the advice removed a check. For module outputs it is the reverse. Reproduced on six Terraform versions from 1.14.8 to 1.17.3. The rule now reports modules only, and no current file has a finding.",
+      "outcome": "Keep at WARNING without autofix, limited to modules: the count usually sits in another file, which the per-file fixer does not read."
+    },
+    {
+      "task": "rule-audit/iac/no-unused-module-default",
+      "family": "iac",
+      "ruleId": "no-unused-module-default",
+      "state": "pending",
+      "evidence": "Seeded from a consumer module whose only caller sets every connection input, while the module still offered empty defaults. On three consumer heads (763 Terraform files) SARJ264 reports 103 defaults: 10, 88 and 5. A separate text scan found the same sites before the exemption for tests. Some of them disagree with the caller's own default. Without that exemption, 255 more were reported in one repository, and removing 174 defaults there broke its module tests. Labeled near misses: a caller that omits the input, nullable = false, modules nobody calls, registry modules, roots with a backend, override files, modules that a *.tftest.hcl or *.tftest.json file may run.",
+      "outcome": "Introduce at WARNING without autofix: a project finding has no file-local proof."
+    },
+    {
+      "task": "rule-audit/iac/service-account-member",
+      "family": "iac",
+      "ruleId": "service-account-member",
+      "state": "pending",
+      "evidence": "Seeded from two consumer modules that read google_service_account.*.member beside hundreds of hand-built copies of the same string. On three consumer heads (763 Terraform files) SARJ263 reports 233 strings, every one a direct google_service_account email, and `member` is already read at 41 other places. The google provider exports the attribute in 4.x to 7.x, and a plan of a new account shows both values known, or both unknown when the account id is. Labeled near misses: emails from variables, module outputs, each.value and service identities, longer strings, deleted: members, heredocs.",
+      "outcome": "Introduce at WARNING with a safe autofix. The two rules on project-wide service account grants now also recognise the member attribute, so the rewrite does not hide a grant from them."
+    },
+    {
+      "task": "rule-audit/iac/single-promql-condition",
+      "family": "iac",
+      "ruleId": "single-promql-condition",
+      "state": "pending",
+      "evidence": "Seeded from one consumer change that passed validation and planning, then failed at apply with \"Alert policies with prometheus_query_language condition type can only have a single condition\" and blocked every later apply of the root until it was split. SARJ261 reports that revision and nothing on three later consumer heads (759 Terraform files, 134 PromQL policies, 6 policies with several non-PromQL conditions). Labeled near misses: several threshold conditions, one condition, dynamic conditions, separate policies and other resource types.",
+      "outcome": "Introduce at WARNING without autofix, as every new rule; the API rejects every reported policy, so promote to ERROR after one release. Joining the queries or splitting the policy is a choice a fixer cannot make."
+    },
+    {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
       "family": "iac",
       "ruleId": "no-ignored-declared-attribute",
@@ -6525,6 +6565,14 @@
       "state": "pending",
       "evidence": "Checked on every Python test in one consumer repository (about 2,000 files) and on this repository: 3 findings, all correct on reading. One consumer test paid 3.7 seconds per case on a quiet runner and 10 to 12 seconds on a busy one, which failed unrelated pull requests. Known misses are three consumer tests that name the module through an argument or launch a probe script. Tests that launch a standalone script are not reported. Labeled near misses cover single cases, standard-library imports, standalone scripts, dynamic programs, malformed source and first-party packages that share a standard-library or third-party name.",
       "outcome": "Introduce at ERROR without autofix. The repository owner reviewed the severity and chose error under exact error-first admission, because each finding is a measured cost and a cause of flaky checks. A case that needs its own import-time state takes a suppression naming that state."
+    },
+    {
+      "task": "rule-audit/python/pytest-large-table-as-cases",
+      "family": "python",
+      "ruleId": "pytest-large-table-as-cases",
+      "state": "pending",
+      "evidence": "Run on every Python test directory of one consumer repository: 132 findings covering 1,700 rows. All 132 bodies were read; each checks one pure function or one model validation, and none needs state of its own. The fix rewrote 79 tests (916 fewer collected tests); type checks stayed clean, and a second run changed nothing. It is withheld on 53 tests, mostly because a type checker would infer another type for a dict, list or named-type column. This repository has 761 more findings, not yet folded. Labeled near misses cover small tables, tables by name, fixtures, async tests, extra marks, autouse and setup hooks, branches, assignments, indirect parameters and older pytest versions. Autouse fixtures in conftest.py are a known blind spot.",
+      "outcome": "Introduce at WARNING with an autofix. Evaluate error promotion after a warning release, once consumers have applied the fix and this repository's own tables are folded or recorded."
     }
   ]
 }

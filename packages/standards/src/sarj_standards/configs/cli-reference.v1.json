@@ -1088,6 +1088,66 @@
           ],
           "summary": "apply one native safe autofix and prune the resolved baseline findings",
           "usage": "code-standards baseline fix [-h] --rule RULE FILES ..."
+        },
+        {
+          "commands": [],
+          "name": "show",
+          "options": [
+            {
+              "choices": [],
+              "kind": "option",
+              "metavar": null,
+              "names": [
+                "-h",
+                "--help"
+              ],
+              "repeatable": false,
+              "required": false,
+              "summary": "Show this message and exit."
+            },
+            {
+              "choices": [],
+              "kind": "option",
+              "metavar": "RULES",
+              "names": [
+                "--rule"
+              ],
+              "repeatable": true,
+              "required": false,
+              "summary": "rule code, name or source:RULE (repeatable; default: every rule)"
+            },
+            {
+              "choices": [
+                "text",
+                "json"
+              ],
+              "kind": "option",
+              "metavar": "OUTPUT_FORMAT",
+              "names": [
+                "--format"
+              ],
+              "repeatable": false,
+              "required": false,
+              "summary": "output format (default: text); json lists every row"
+            },
+            {
+              "choices": [],
+              "kind": "positional",
+              "metavar": "PATHS",
+              "names": [
+                "paths"
+              ],
+              "repeatable": true,
+              "required": false,
+              "summary": "repository-relative files or directories (default: the whole repository)"
+            }
+          ],
+          "path": [
+            "baseline",
+            "show"
+          ],
+          "summary": "count the recorded findings for a path or rule without scanning or writing",
+          "usage": "code-standards baseline show [-h] [--rule RULES ...] [--format OUTPUT_FORMAT] [PATHS ...]"
         }
       ],
       "name": "baseline",
@@ -1109,7 +1169,7 @@
         "baseline"
       ],
       "summary": "grandfather today's findings so only new ones fail",
-      "usage": "code-standards baseline [-h] {init,update,fix}"
+      "usage": "code-standards baseline [-h] {init,update,fix,show}"
     },
     {
       "commands": [
@@ -1391,14 +1451,25 @@
               "repeatable": false,
               "required": false,
               "summary": "Show this message and exit."
+            },
+            {
+              "choices": [],
+              "kind": "positional",
+              "metavar": "PATH",
+              "names": [
+                "path"
+              ],
+              "repeatable": false,
+              "required": false,
+              "summary": "repository-relative file (default: list every path and rule entry)"
             }
           ],
           "path": [
             "exclude",
             "list"
           ],
-          "summary": "list the complete denylist",
-          "usage": "code-standards exclude list [-h]"
+          "summary": "list the denylist, or only what applies to one path",
+          "usage": "code-standards exclude list [-h] [PATH]"
         },
         {
           "commands": [],
@@ -3462,6 +3533,6 @@
   },
   "program": "code-standards",
   "schemaVersion": 1,
-  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.797.0).",
-  "version": "9.797.0"
+  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.829.0).",
+  "version": "9.829.0"
 }

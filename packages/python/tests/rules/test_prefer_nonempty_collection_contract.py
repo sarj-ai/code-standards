@@ -144,6 +144,25 @@ def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> N
             "        return ''\n"
             "    return items[0]\n"
         ),
+        (
+            "def main(arguments: list[str]) -> str:\n"
+            "    if len(arguments) != 6:\n"
+            "        raise ValueError('expected six arguments')\n"
+            "    return arguments[0]\n"
+        ),
+        (
+            "def require_ready(items: list[str]) -> None:\n"
+            "    if not any(item == 'ready' for item in items):\n"
+            "        raise ValueError('nothing is ready')\n"
+        ),
+        "def offsets(items: list[int]) -> list[int]:\n    return [item - items[0] for item in items]\n",
+        "def show(items: list[int]) -> None:\n    for item in items:\n        print(item - items[0])\n",
+        "def record(items: list[int], item: int) -> int:\n    items.append(item)\n    return items[-1]\n",
+        (
+            "SHORT = 3\nLONG = 4\n\n"
+            "def is_install(items: list[str]) -> bool:\n"
+            "    return len(items) in {SHORT, LONG} and items[0] == 'install'\n"
+        ),
     ],
     ids=[
         "early-return-guard",
@@ -161,6 +180,12 @@ def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> N
         "derived-list-comp-early-return-guard",
         "derived-tuple-genexp-if-guard",
         "any-over-param-early-return-guard",
+        "entry-exact-length",
+        "entry-no-matching-item",
+        "comprehension-over-param",
+        "loop-over-param",
+        "append-before-read",
+        "length-in-positive-sizes",
     ],
 )
 def test_allows_guarded_and_constrained_collections(tmp_path: Path, source: str) -> None:
@@ -201,8 +226,27 @@ def test_skips_tests_and_respects_suppression(tmp_path: Path) -> None:
             "        return ''\n"
             "    return items[0]\n"
         ),
+        "def pair(items: list[str], others: list[str]) -> list[str]:\n    return [items[0] + other for other in others]\n",
+        "def last(items: list[str]) -> str:\n    for item in items:\n        print(item)\n    return items[-1]\n",
+        "def last(items: list[str], add: bool) -> str:\n    if add:\n        items.append('x')\n    return items[-1]\n",
+        "def first(items: list[str]) -> bool:\n    return len(items) in {0, 1} and items[0] == 'x'\n",
+        (
+            "def first(items: list[str]) -> str:\n"
+            "    if not items or len(items) != 2:\n"
+            "        raise ValueError('expected two')\n"
+            "    return items[0]\n"
+        ),
     ],
-    ids=["mutated-derived-witness", "vacuous-all-guard", "truthy-filter-iterator"],
+    ids=[
+        "mutated-derived-witness",
+        "vacuous-all-guard",
+        "truthy-filter-iterator",
+        "comprehension-over-other",
+        "read-after-loop",
+        "conditional-append",
+        "length-in-sizes-with-zero",
+        "entry-empty-or-wrong-length",
+    ],
 )
 def test_still_flags_unsound_derived_guards(tmp_path: Path, source: str) -> None:
     findings = _run(tmp_path, source)

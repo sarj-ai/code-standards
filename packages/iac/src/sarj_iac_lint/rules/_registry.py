@@ -30,6 +30,7 @@ from sarj_iac_lint.rules.no_project_basic_privilege import NoProjectBasicPrivile
 from sarj_iac_lint.rules.no_project_privileged_role_for_service_account import NoProjectPrivilegedRoleForServiceAccount
 from sarj_iac_lint.rules.no_project_secret_access_for_service_account import NoProjectSecretAccessForServiceAccount
 from sarj_iac_lint.rules.no_redundant_variable_validation import NoRedundantVariableValidation
+from sarj_iac_lint.rules.no_replace_on_file import NoReplaceOnFile
 from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
 from sarj_iac_lint.rules.no_restated_comment import NoRestatedComment
 from sarj_iac_lint.rules.no_retest_on_long_promql_lookback import NoRetestOnLongPromqlLookback
@@ -38,8 +39,10 @@ from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondition
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 from sarj_iac_lint.rules.no_unrestricted_global_internal_load_balancer import NoUnrestrictedGlobalInternalLoadBalancer
+from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
+from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
@@ -55,6 +58,8 @@ from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalanci
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
+from sarj_iac_lint.rules.service_account_member import ServiceAccountMember
+from sarj_iac_lint.rules.single_promql_condition import SinglePromqlCondition
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
 from sarj_iac_lint.rules.workload_identity_display_name_length import WorkloadIdentityDisplayNameLength
 
@@ -67,6 +72,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoReplaceOnFile.id: NoReplaceOnFile,
         RequireKubernetesImageDigest.id: RequireKubernetesImageDigest,
         NoUnrestrictedGlobalInternalLoadBalancer.id: NoUnrestrictedGlobalInternalLoadBalancer,
         RequireNamespaceReference.id: RequireNamespaceReference,
@@ -94,6 +100,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoLiteralIdentityInAllowlist.id: NoLiteralIdentityInAllowlist,
         NoReservedServerlessEnvName.id: NoReservedServerlessEnvName,
         NoUnusedModuleInputs.id: NoUnusedModuleInputs,
+        NoUnusedModuleDefault.id: NoUnusedModuleDefault,
         CanonicalTerraformDeclarations.id: CanonicalTerraformDeclarations,
         NoUnusedModuleOutputs.id: NoUnusedModuleOutputs,
         NoTerraformGuardBlocks.id: NoTerraformGuardBlocks,
@@ -117,6 +124,9 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoTerraformDataCondition.id: NoTerraformDataCondition,
         NoManagedServiceAccountKey.id: NoManagedServiceAccountKey,
         NoProjectBasicPrivilege.id: NoProjectBasicPrivilege,
+        SinglePromqlCondition.id: SinglePromqlCondition,
+        OptionalResourceReference.id: OptionalResourceReference,
+        ServiceAccountMember.id: ServiceAccountMember,
         UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
         RedundantDependsOn.id: RedundantDependsOn,
         RequireLoadBalancingScheme.id: RequireLoadBalancingScheme,

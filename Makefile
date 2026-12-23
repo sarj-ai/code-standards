@@ -125,7 +125,7 @@ test-bootstrap test-contracts test-sql test-iac:
 	uv --directory packages/$(patsubst test-%,%,$@) run pytest -q
 
 test-python:
-	uv --directory packages/python run --locked --with pytest-xdist==3.8.0 pytest -q $(if $(filter 1,$(TEST_JOBS)),,-n "$(TEST_JOBS)" --dist worksteal) $(PYTEST_ARGS)
+	uv --directory packages/python run --locked --with pytest-xdist==3.9.0 pytest -q $(if $(filter 1,$(TEST_JOBS)),,-n "$(TEST_JOBS)" --dist worksteal) $(PYTEST_ARGS)
 
 test-standards: typescript-build
 	bash .github/scripts/make-native-test-tools.sh uv run --project packages/standards --frozen python -m sarj_standards.libs.release.wheel_tests --root . --jobs "$(TEST_JOBS)" $(PYTEST_ARGS)

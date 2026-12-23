@@ -39,7 +39,7 @@ _PLACEHOLDER = re.compile(r"^(?:your[-_]|example|placeholder|test[-_]|fake[-_]|c
 _POSTHOG_PROJECT_TOKEN = re.compile(r"phc_[A-Za-z0-9_-]{32,128}")
 _NATIVE_BINDINGS = re.compile(r"VOICE_API_KEY|TOOL_AUTH_TOKEN|voiceApiKey|toolAuthToken")
 _EXCLUDED_SUFFIXES = frozenset({".md", ".mdx", ".lock", ".svg", ".map"})
-_EXCLUDED_NAMES = frozenset({"check-public-config.py", "test_public_config.py"})
+_EXCLUDED_NAMES = frozenset({"check-public-config.py", "test_public_config.py", "package-lock.json", "pnpm-lock.yaml"})
 
 
 def main() -> int:
@@ -52,8 +52,7 @@ def main() -> int:
 
 
 def _tracked_paths() -> Iterator[Path]:
-    git = which("git")
-    if git is None:
+    if (git := which("git")) is None:
         sys.stderr.write("Git executable is required\n")
         raise SystemExit(1)
     output = subprocess.check_output(  # ruff: ignore[subprocess-without-shell-equals-true] -- only resolved Git and fixed tracked-file enumeration arguments run without a shell.
@@ -69,7 +68,6 @@ def _eligible(path: Path) -> bool:
         path.is_file()
         and path.stat().st_size <= _MAX_FILE_BYTES
         and path.suffix not in _EXCLUDED_SUFFIXES
-        and "lock" not in path.name
         and path.name not in _EXCLUDED_NAMES
     )
 

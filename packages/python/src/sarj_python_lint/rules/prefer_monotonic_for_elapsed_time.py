@@ -128,13 +128,14 @@ def _elapsed_field_starts(context: PythonFileContext) -> Iterator[ast.Call]:
         if (
             owner is None
             or name in strings
+            or not (starts := _field_starts(context, owner, occurrences))
             or any(
                 (isinstance(node, ast.Name) and node.id == name) or (isinstance(node, ast.arg) and node.arg == name)
                 for node in ast.walk(owner)
             )
         ):
             continue
-        yield from _field_starts(context, owner, occurrences)
+        yield from starts
 
 
 def _field_starts(

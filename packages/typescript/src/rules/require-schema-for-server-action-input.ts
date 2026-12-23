@@ -1,7 +1,7 @@
 /** @fileoverview require-schema-for-server-action-input — validate a Server Action argument before destructuring it. */
 
 import { defineRule, type Node, type SourceCode } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { stableConstInitializer } from "../utils/stable-value-binding.js";
@@ -40,7 +40,10 @@ export default defineRule({
           if (!action.async) continue;
           for (const parameter of action.params) {
             if (destructuresArgument(parameter)) context.report({ node: parameter, messageId: "destructuredActionInput" });
-            else if (usedBeforeParse(action, parameter, context.sourceCode)) context.report({ node: parameter, messageId: "unparsedActionInput" });
+            else {
+              const messageId = unparsedUse(action, parameter, context.sourceCode);
+              if (messageId !== null) context.report({ node: parameter, messageId });
+            }
           }
         }
       },
@@ -49,21 +52,60 @@ export default defineRule({
 });
 
 function destructuresArgument(parameter: Node): boolean {
-  const target = parameter.type === "AssignmentPattern" ? parameter.left :
-    parameter.type === "RestElement" ? parameter.argument : parameter;
+  return isDestructuringPattern(parameter.type === "AssignmentPattern" ? parameter.left :
+    parameter.type === "RestElement" ? parameter.argument : parameter);
+}
+
+function isDestructuringPattern(target: Node): boolean {
   return target.type === "ObjectPattern" || target.type === "ArrayPattern";
 }
 
 const REDIRECTS: ReadonlySet<string> = new Set(["redirect", "permanentRedirect"]);
 
-/** A positional parameter reaches an object index, a cookie name or a redirect, and no schema parses it. */
-function usedBeforeParse(action: Node, parameter: Node, source: SourceCode): boolean {
+type ArgumentUse = "parsed" | "local" | "destructured";
+
+/** How a positional parameter, or a const that carries it, is used when no schema parses it. */
+function unparsedUse(action: Node, parameter: Node, source: SourceCode): "destructuredActionInput" | "unparsedActionInput" | null {
   const identifier = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
-  if (identifier.type !== "Identifier") return false;
-  const references = source.getDeclaredVariables(action).filter(({ name }) => name === identifier.name)
-    .flatMap((variable) => variable.references.map(({ identifier: use }) => use));
-  const uses = references.map((reference) => localUse(reference, source));
-  return !uses.includes("parsed") && uses.includes("local");
+  if (identifier.type !== "Identifier") return null;
+  const uses = argumentUses(action, identifier.name, source);
+  if (uses.has("parsed")) return null;
+  if (uses.has("destructured")) return "destructuredActionInput";
+  return uses.has("local") ? "unparsedActionInput" : null;
+}
+
+function argumentUses(action: Node, parameter: string, source: SourceCode): ReadonlySet<ArgumentUse> {
+  const uses = new Set<ArgumentUse>();
+  const carriers = new Set(source.getDeclaredVariables(action).filter(({ name }) => name === parameter));
+  // Iterating the set also visits the aliases added below.
+  for (const carrier of carriers) {
+    for (const { identifier } of carrier.references) {
+      const use = localUse(identifier, source);
+      if (use !== null) uses.add(use);
+      const target = constTarget(identifier);
+      if (target === null) continue;
+      if (isDestructuringPattern(target.id)) uses.add("destructured");
+      else for (const alias of source.getDeclaredVariables(target)) carriers.add(alias);
+    }
+  }
+  return uses;
+}
+
+/** The const declaration that receives the referenced value, a property of it, or a string built from it. */
+function constTarget(reference: Node): Extract<Node, { type: "VariableDeclarator" }> | null {
+  let node = outerExpression(reference);
+  for (let parent = parentOf(node); parent !== null; parent = parentOf(node)) {
+    if (parent.type === "VariableDeclarator") {
+      const declaration = parentOf(parent);
+      return parent.init === node && declaration?.type === "VariableDeclaration" && declaration.kind === "const" ? parent : null;
+    }
+    const carries = parent.type === "MemberExpression" && parent.object === node ||
+      parent.type === "ChainExpression" || parent.type === "LogicalExpression" || parent.type === "TemplateLiteral" ||
+      parent.type === "BinaryExpression" && parent.operator === "+";
+    if (!carries) return null;
+    node = outerExpression(parent);
+  }
+  return null;
 }
 
 /** Walk the expression around one reference: `parsed` inside a schema parse, `local` at an index, cookie name or redirect. */
@@ -76,7 +118,7 @@ function localUse(reference: Node, source: SourceCode): "parsed" | "local" | nul
       const callee = unwrapExpression(parent.callee);
       if (isSchemaParseCall(callee, parent, node, source)) return "parsed";
       if (isRedirectCall(callee, source) || parent.arguments[0] === node && isCookieWrite(callee, source)) found = "local";
-    } else if (!isExpressionStep(parent)) {
+    } else if (!isExpressionStep(parent) || dropsValue(parent, node)) {
       return found;
     }
   }
@@ -87,6 +129,12 @@ function isSchemaParseCall(callee: Node, call: Extract<Node, { type: "CallExpres
   if (callee.type === "MemberExpression" && ZOD_PARSE_METHODS.has(getPropertyName(callee) ?? "")) return true;
   const standalone = zodFactory(callee, source);
   return standalone !== null && ZOD_STANDALONE_PARSE_FUNCTIONS.has(standalone) && call.arguments[1] === argument;
+}
+
+/** A comparison, arithmetic, a unary operator or a condition yields a boolean, a number or another value, not the argument. */
+function dropsValue(parent: Node, node: Node): boolean {
+  return parent.type === "UnaryExpression" || parent.type === "BinaryExpression" && parent.operator !== "+" ||
+    parent.type === "ConditionalExpression" && parent.test === node;
 }
 
 function isExpressionStep(node: Node): boolean {

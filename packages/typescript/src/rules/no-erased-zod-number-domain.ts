@@ -23,7 +23,7 @@ import { unwrapZodFieldWrappers, zodExtensionShape, zodObjectFields, zodObjectSh
 
 const NAME = "no-erased-zod-number-domain";
 const ZOD_IMPORT = /\bfrom\s*["']zod(?:\/[\w-]+)?["']/u;
-const OBJECT_FACTORY_CALL = /\.(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*(?:object|strictObject|looseObject)(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*\(/u;
+const OBJECT_FACTORY_CALL = /\.(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\r\n]*(?![^\r\n]))*(?:object|strictObject|looseObject)(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\r\n]*(?![^\r\n]))*\(/u;
 const EXPORT_CONST_SPLIT = /\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|'(?:\\[\s\S]|[^'\\\r\n])*'|"(?:\\[\s\S]|[^"\\\r\n])*"|`(?:\\[\s\S]|[^`\\])*`|(\r?\n)(?=export const )/gu;
 const MAX_FILE_BYTES = 8_388_608;
 const MIN_KEYS = 3;

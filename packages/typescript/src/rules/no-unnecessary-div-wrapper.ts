@@ -3,12 +3,21 @@
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { jsxClassName, unconditionalClasses } from "../utils/jsx-class-names.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 
 const NAME = "no-unnecessary-div-wrapper";
 const JSX_INDENTATION = /^[ \t]*[\r\n][ \t\r\n]*$/u;
+const LAYOUT_CONTAINER = /^(?:inline-)?(?:flex|grid)$/u;
+const NON_STRETCH_ALIGNMENT = /^(?:place-)?items-(?!stretch$)/u;
+const TRANSPARENT_PARENT_TYPES: ReadonlySet<string> = new Set([
+  "ConditionalExpression",
+  "JSXExpressionContainer",
+  "JSXFragment",
+  "LogicalExpression",
+]);
 const EMPTY_CLASS_COMPOSITOR_NAMES: ReadonlySet<string> = new Set([
   "cn",
   "clsx",
@@ -94,6 +103,16 @@ function meaningfulChildren(
   });
 }
 
+/** Whether removing the wrapper would make its flex or grid parent stretch the child instead. */
+function isStretchedLayoutItem(wrapper: ESTree.JSXElement): boolean {
+  let parent: Node | null = wrapper.parent;
+  while (parent !== null && TRANSPARENT_PARENT_TYPES.has(parent.type)) parent = parentOf(parent);
+  if (parent?.type !== "JSXElement") return false;
+  const classes = unconditionalClasses(jsxClassName(parent.openingElement));
+  return classes.some((token) => LAYOUT_CONTAINER.test(token)) &&
+    !classes.some((token) => NON_STRETCH_ALIGNMENT.test(token));
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -157,7 +176,7 @@ export default defineRule({
         const source = context.sourceCode;
         const children = meaningfulChildren(node.children, source);
         const child = children[0];
-        if (children.length !== 1 || child?.type !== "JSXElement") return;
+        if (children.length !== 1 || child?.type !== "JSXElement" || isStretchedLayoutItem(node)) return;
 
         // Keep the child in JSX parsing context rather than exposing a generic arrow ambiguity.
         const canUnwrap =

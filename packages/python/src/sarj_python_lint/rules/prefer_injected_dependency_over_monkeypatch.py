@@ -31,6 +31,7 @@ _ATTRIBUTE_MUTATIONS = frozenset({"delattr", "setattr"})
 _PYTEST = frozenset({"pytest"})
 _PYTEST_MOCK = frozenset({"pytest_mock", "pytest_mock.plugin"})
 _UNITTEST_MOCK = frozenset({"unittest.mock"})
+_SYS = frozenset({"sys"})
 _TYPES = frozenset({"types"})
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda, *_COMPREHENSIONS)
@@ -46,7 +47,7 @@ class PreferInjectedDependencyOverMonkeypatch(Rule):
             "Attribute patching hides collaborators and configuration behind ambient module or object state, coupling "
             "tests to lookup locations instead of an explicit boundary. Replacing a scoped patch with bare assignment "
             "does not fix that coupling and loses automatic restoration. Pytest monkeypatch remains appropriate for "
-            "reversible process state such as environment variables and the working directory."
+            "reversible process state such as environment variables, the working directory, and `sys.argv`."
         ),
         remediation=(
             "Pass the collaborator, settings, clock, sleeper, random source, client, or factory explicitly; prefer a "
@@ -65,6 +66,7 @@ class PreferInjectedDependencyOverMonkeypatch(Rule):
             "Only maintained test paths are analyzed; generated files and production helpers are excluded.",
             "The rule recognizes pytest monkeypatch fixtures, unambiguous local MonkeyPatch constructors and context handles, and statically resolved unittest.mock or pytest-mock patch APIs.",
             "Environment, mapping, import-path, and working-directory mutations are intentionally allowed.",
+            "Setting `argv` on a `sys` module imported at module level, through pytest's monkeypatch to a list display is allowed, like the environment; other `sys` attributes and the dotted-string form are reported. An entry point that already accepts its arguments is not recognized.",
             "Patches on a test-owned types.SimpleNamespace, bound only by namespace calls in the same test or test class, are allowed.",
             "Untyped handles are recognized only on pytest tests or fixtures; directly parametrized values are excluded.",
             "A nested function that captures a monkeypatch handle from an outer scope is not inferred.",
@@ -116,6 +118,33 @@ class PreferInjectedDependencyOverMonkeypatch(Rule):
                 focus_path="tests/test_checkout.py",
                 expected_count=0,
                 public=True,
+            ),
+            "patched-client-beside-command-line": RuleExample(
+                title="A command-line test also replaces the client",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/test_cli.py": "import sys\ndef test_sync_command(monkeypatch):\n"
+                    "    monkeypatch.setattr(sys, 'argv', ['tool', 'sync'])\n"
+                    "    monkeypatch.setattr(cli, 'client', fake_client)\n"
+                    "    cli.main()\n"
+                },
+                focus_path="tests/test_cli.py",
+                expected_count=1,
+                public=True,
+                scenario="command-line-arguments",
+            ),
+            "command-line-arguments": RuleExample(
+                title="Set the command line an entry point parses",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/test_cli.py": "import sys\ndef test_sync_command(monkeypatch):\n"
+                    "    monkeypatch.setattr(sys, 'argv', ['tool', 'sync'])\n"
+                    "    cli.main()\n"
+                },
+                focus_path="tests/test_cli.py",
+                expected_count=0,
+                public=True,
+                scenario="command-line-arguments",
             ),
             "native-monkeypatch-factory": RuleExample(
                 scenario="native-symbol-binding",
@@ -177,7 +206,7 @@ class PreferInjectedDependencyOverMonkeypatch(Rule):
                 severity=Severity.ERROR,
             )
             for call, label in replacements
-            if not _patches_owned_namespace(call, imports, parents)
+            if not _patches_owned_namespace(call, imports, parents) and not _sets_command_line(call, imports, parents)
         ]
         diagnostics.sort(key=lambda diagnostic: (diagnostic.line, diagnostic.col))
         return diagnostics
@@ -211,6 +240,15 @@ def _patches_owned_namespace(call: ast.Call, imports: ImportIndex, parents: Mapp
         if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store) and node.attr == target.attr
     ]
     return bool(stores) and all(_namespace_store(store, imports, parents) for store in stores)
+
+
+def _sets_command_line(call: ast.Call, imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match call:
+        case ast.Call(func=ast.Attribute(attr="setattr"), args=[target, ast.Constant(value="argv"), ast.List()]):
+            argv = ast.Attribute(value=target, attr="argv", ctx=ast.Load())
+            return imports.resolves(argv, sources=_SYS, symbol="argv") and not _import_shadowed(target, parents, {})
+        case _:
+            return False
 
 
 def _namespace_store(store: ast.Attribute, imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import (
     asdict,  # ruff: ignore[banned-api] -- serialize internal CLI diagnostic report dataclass to JSON output.
     dataclass,
@@ -1518,6 +1519,9 @@ def _run_canonical_check(
 ) -> int:
     from sarj_standards.api import AnalysisMode, Standards, TrustMode  # ruff: ignore[import-outside-top-level] -- load sarj_standards.api only when this selected operation executes.
     from sarj_standards.libs.diagnostics import to_text  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
+    from sarj_standards.libs.diagnostics.staged import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
+        passing_staged_text,
+    )
 
     report = Standards(root).analyze(
         paths,
@@ -1530,7 +1534,15 @@ def _run_canonical_check(
         python_type_check=python_type_check,
         typescript=typescript,
     )
-    rendered = to_text(report, max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT)
+    rendered = (
+        passing_staged_text(
+            report,
+            staged_names=frozenset(_repository_relative_names(root, staged_file_names(root))),
+            max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT,
+        )
+        if staged and report.ok
+        else to_text(report, max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT)
+    )
     if rendered:
         print(rendered, end="" if rendered.endswith("\n") else "\n")
     exit_code = report.exit_code
@@ -1956,9 +1968,17 @@ def _emit_analysis_report(args: _Args, root: Path, report: object) -> int:
             raise KeyError(args.output_format)
     if args.output is None or str(args.output) == "-":
         print(payload, end="")
+        if args.output_format == "text":
+            _suggest_baseline_show(root, report)
     else:
         _write_report(root, args.output, payload, output_format=args.output_format)
     return report.exit_code
+
+
+def _suggest_baseline_show(root: Path, report: AnalysisReport) -> None:
+    if any(tool.baselined_count for tool in report.tools if tool.name != "repo-standards"):
+        command = "code-standards" if root == Path.cwd() else f"code-standards --root {shlex.quote(str(root))}"
+        print(f"Agent: to see the accepted findings, run `{command} baseline show [PATH...]`.")
 
 
 def _validate_analysis_output(args: _Args, root: Path) -> bool:
@@ -2765,13 +2785,19 @@ def cmd_exclude(args: _Args) -> int:
     root = _resolve_dest(args.dest)
     if args.exclude_cmd == "list":
         adopted = exclusions.read(root)
-        if not adopted.excluded_paths and not adopted.excluded_rules:
+        if args.files:
+            return _list_exclusions_for_path(root, adopted, args.files[0])
+        if not adopted.excluded_paths and not adopted.excluded_rules and not adopted.exclusion_overrides:
             print("no exclusions; all rules apply to all paths")
             return 0
         for value in adopted.excluded_paths:
             print(f"path  {value}")
         for value in adopted.excluded_rules:
             print(f"rule  {value}")
+        if adopted.exclusion_overrides:
+            print(
+                f"{len(adopted.exclusion_overrides)} path override(s) not shown; name a path to see which apply to it"
+            )
         return 0
 
     kind: exclusions.ExclusionKind = "path" if args.exclude_kind is _ExcludeKind.PATH else "rule"
@@ -2784,6 +2810,32 @@ def cmd_exclude(args: _Args) -> int:
         print(f"{'excluded' if result.added else 'included'} {result.kind}: {result.value}")
     else:
         print(f"already {'excluded' if result.added else 'included'} {result.kind}: {result.value}")
+    return 0
+
+
+def _list_exclusions_for_path(root: Path, adopted: manifest.Manifest, path: str) -> int:
+    from sarj_standards.libs.linting.policy import Policy  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting only when this selected operation executes.
+
+    policy = Policy.from_manifest(root, adopted)
+    relative = policy.relative(path)
+    if (root / relative).is_dir():
+        _user_error(f"{relative} is a directory; name one file, because entries can match only part of a directory")
+    if not (root / relative).exists():
+        print(f"note: {relative} does not exist in {root}", file=sys.stderr)
+    if not policy.allows_path(path):
+        print(f"{relative} is excluded from check and analyze by [exclude].paths, except for required policies")
+        return 0
+    for rule in adopted.excluded_rules:
+        print(f"rule  {rule}  (every path)")
+    overrides = [adopted.exclusion_overrides[index] for index in policy.matching_override_indexes(path)]
+    for override in overrides:
+        print(f"override  {', '.join(override.paths)}\n  reason: {override.reason}")
+        for rule in override.rules:
+            print(f"  rule  {rule}")
+    if adopted.excluded_rules or overrides:
+        print("A finding that a required policy protects is reported anyway.")
+    else:
+        print(f"no [exclude] entry applies to {relative}")
     return 0
 
 
@@ -2811,6 +2863,7 @@ def cmd_ratchet(args: _Args) -> int:
 
 
 _DEFAULT_DIAGNOSTIC_BASELINE = "diagnostic-baseline.json"
+_BASELINE_SHOW_LIMIT = 20
 
 
 def cmd_baseline(args: _Args) -> int:
@@ -2899,6 +2952,82 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
         return 2
     print(f"Fixed {result.files} file(s) and removed {result.removed} accepted diagnostic(s).")
     return 0
+
+
+def _show_diagnostic_baseline(args: _Args) -> int:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- defer manifest off CLI startup
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
+
+    root = _resolve_dest(args.dest)
+    adopted = manifest.load(root)
+    recorded = None if adopted is None else adopted.diagnostic_baseline
+    name = recorded if recorded is not None else _DEFAULT_DIAGNOSTIC_BASELINE
+    if outside := [value for value in args.files if not _repository_relative_names(root, [value])]:
+        _user_error(f"{', '.join(outside)} must be inside {root}")
+    paths = _repository_relative_names(root, args.files)
+    catalogued = {value: _catalogued_rules(value) for value in args.baseline_rules}
+    selectors = _baseline_merge_selectors([key for value, keys in catalogued.items() for key in (value, *keys)])
+    rows = baseline.matching_rows(root / name, selectors=frozenset(selectors), paths=frozenset(paths))
+    unknown_rules = [
+        value
+        for value, keys in catalogued.items()
+        if not keys
+        and not baseline.matching_rows(
+            root / name, selectors=frozenset(_baseline_merge_selectors([value])), paths=frozenset()
+        )
+    ]
+    _note_unmatched_baseline_filters(root, paths, unknown_rules)
+    findings = sum(row.count for row in rows)
+    if args.output_format == _TextJsonFormat.JSON:
+        listed = [row.model_dump(by_alias=True) for row in rows]
+        print(json.dumps({"baseline": name, "rows": len(rows), "findings": findings, "diagnostics": listed}, indent=2))
+        return 0
+    print(f"{name}: {findings} baselined finding(s) in {len(rows)} row(s) match")
+    _print_baseline_group("rule", ((row.rule, row.count) for row in rows))
+    _print_baseline_group("path", ((row.path, row.count) for row in rows))
+    return 0
+
+
+def _catalogued_rules(value: str) -> tuple[str, ...]:
+    from sarj_standards.libs.repository import rule_catalog_artifact  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.repository only when this selected operation executes.
+
+    catalog = _baseline_catalog()
+    source, separator, name = value.partition(":")
+    if separator:
+        canonical = catalog.resolve(f"{_RULE_SOURCE_ALIASES.get(source, source)}:{name}")
+        return (canonical,) if canonical in catalog.canonical else ()
+    rules = rule_catalog_artifact.load()["rules"]
+    entries = rules if isinstance(rules, list) else []
+    coded = frozenset(str(rule["key"]) for rule in entries if isinstance(rule, dict) and rule.get("code") == value)
+    return tuple(
+        key
+        for key in sorted(catalog.canonical)
+        if key in coded or value in {selector.partition(":")[2] for selector in catalog.equivalents(key)}
+    )
+
+
+def _note_unmatched_baseline_filters(root: Path, paths: Sequence[str], unknown_rules: Sequence[str]) -> None:
+    for path in paths:
+        if not (root / path).exists():
+            print(f"note: {path} does not exist in {root}", file=sys.stderr)
+    for rule in unknown_rules:
+        print(f"note: {rule} has no row in the baseline and names no rule in this bundle", file=sys.stderr)
+
+
+def _print_baseline_group(label: str, values: Iterable[tuple[str, int]]) -> None:
+    findings: Counter[str] = Counter()
+    rows: Counter[str] = Counter()
+    for name, count in values:
+        findings[name] += count
+        rows[name] += 1
+    if not findings:
+        return
+    print(f"\nfindings  rows  {label}")
+    ranked = sorted(findings, key=lambda name: (-findings[name], name))
+    for name in ranked[:_BASELINE_SHOW_LIMIT]:
+        print(f"{findings[name]:8}  {rows[name]:4}  {name}")
+    if (omitted := len(ranked) - _BASELINE_SHOW_LIMIT) > 0:
+        print(f"{omitted} more {label}(s) not shown; narrow with a path or --rule, or use --format json for every row")
 
 
 def _write_diagnostic_baseline(root: Path, output: Path, rendered: str, recorded: int) -> int:
@@ -3350,6 +3479,8 @@ def _dispatch(args: _Args) -> int:
             return cmd_ratchet(args)
         case "baseline":
             return cmd_baseline(args)
+        case "baseline-show":
+            return _show_diagnostic_baseline(args)
         case "baseline-fix":
             return _fix_diagnostic_baseline(_resolve_dest(args.dest), args.files, args.baseline_rules[0])
         case "maintain":
@@ -3982,6 +4113,32 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
             )
         )
 
+    @group_baseline.command("show", help="count the recorded findings for a path or rule without scanning or writing")
+    def command_baseline_show(
+        ctx: typer.Context,
+        *,
+        rules: Annotated[
+            list[str] | None,
+            typer.Option("--rule", help="rule code, name or source:RULE (repeatable; default: every rule)"),
+        ] = None,
+        output_format: Annotated[
+            _TextJsonFormat, typer.Option("--format", help="output format (default: text); json lists every row")
+        ] = _TextJsonFormat.TEXT,
+        paths: Annotated[
+            list[str] | None,
+            typer.Argument(help="repository-relative files or directories (default: the whole repository)"),
+        ] = None,
+    ) -> int:
+        return handler(
+            _Args(
+                dest=_command_root(ctx),
+                cmd="baseline-show",
+                baseline_rules=_canonical_baseline_rules(rules or []),
+                files=paths if paths is not None else [],
+                output_format=output_format.value,
+            )
+        )
+
     @group_ratchet.command("init", help="create the first suppression budget")
     def command_ratchet_init(
         ctx: typer.Context,
@@ -4090,15 +4247,20 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
             )
         )
 
-    @group_exclude.command("list", help="list the complete denylist")
+    @group_exclude.command("list", help="list the denylist, or only what applies to one path")
     def command_exclude_list(
         ctx: typer.Context,
+        *,
+        path: Annotated[
+            str | None, typer.Argument(help="repository-relative file (default: list every path and rule entry)")
+        ] = None,
     ) -> int:
         return handler(
             _Args(
                 dest=_command_root(ctx),
                 cmd="exclude",
                 exclude_cmd="list",
+                files=[] if path is None else [path],
             )
         )
 
@@ -5315,7 +5477,3 @@ def _rule_author_next_steps(selector: RuleSelector) -> str:
         "after committing the result:\n"
         "  code-standards --root . maintain rules changes --before origin/main --after HEAD"
     )
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

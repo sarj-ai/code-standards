@@ -140,9 +140,8 @@ def test_proven_connection_catches_dynamic_queries(statement: str) -> None:
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize(
-    "statement",
-    [
+def test_sql_shaped_execution_is_independent_of_driver(subtests: pytest.Subtests) -> None:
+    for statement in [
         "client.query('SELECT id FROM jobs')",
         "client.execute('UPDATE jobs SET state = %s', (state,))",
         "client.fetch('SELECT id FROM jobs')",
@@ -152,15 +151,13 @@ def test_proven_connection_catches_dynamic_queries(statement: str) -> None:
         "client.execute('SELECT ' + 'id FROM jobs')",
         "client.execute(f'SELECT id FROM jobs WHERE id = {job_id}')",
         "client.execute('/* setup */ SELECT id FROM jobs')",
-    ],
-)
-def test_sql_shaped_execution_is_independent_of_driver(statement: str) -> None:
-    assert len(_check(f"async def test_query(client):\n    {statement}\n")) == 1
+    ]:
+        with subtests.test(statement=statement):
+            assert len(_check(f"async def test_query(client):\n    {statement}\n")) == 1
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_near_misses_do_not_infer_database_execution(subtests: pytest.Subtests) -> None:
+    for source in [
         "client.execute('send notification')\n",
         "client.query('How many orders?')\n",
         "client.execute('update preferences')\n",
@@ -169,10 +166,9 @@ def test_sql_shaped_execution_is_independent_of_driver(statement: str) -> None:
         "client.execute(query)\n",
         "probe.execute_test_query('SELECT 1 FROM jobs FOR UPDATE')\n",
         "# conn.execute('SELECT id FROM jobs')\n",
-    ],
-)
-def test_near_misses_do_not_infer_database_execution(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize(
@@ -238,3 +234,73 @@ def test_malformed_source_and_exact_suppression() -> None:
     assert _check("def test_broken(:") == []
     assert _check("conn.execute('SELECT id FROM jobs')  # sarj-noqa: SARJ429 — migration behavior under test\n") == []
     assert len(_check("conn.execute('SELECT id FROM jobs')  # sarj-noqa: SARJ415 — different rule\n")) == 1
+
+
+def test_server_state_has_no_store_api(subtests: pytest.Subtests) -> None:
+    for statement in [
+        "SELECT NOW()",
+        "SELECT clock_timestamp()",
+        "SELECT pg_backend_pid()",
+        "SELECT current_setting('search_path'), current_database()",
+        "SELECT 1 FROM pg_stat_activity WHERE pid = %s",
+        "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))",
+        "SELECT 1 FROM pg_locks WHERE relation = 'call'::regclass AND NOT granted LIMIT 1",
+        "SELECT column_name FROM information_schema.columns WHERE table_name = %(name)s",
+        "WITH RECURSIVE w AS (SELECT 1 AS pid UNION SELECT q.pid FROM pg_locks AS q JOIN w ON w.pid = q.pid) SELECT pid FROM w",
+        "WITH a AS (SELECT pid FROM pg_locks), b AS (SELECT pid FROM a) SELECT count(*) FROM b",
+    ]:
+        with subtests.test(statement=statement):
+            assert _check(f'async def test_waits(conn):\n    await conn.execute("""{statement}""")\n') == []
+
+
+def test_server_state_mixed_with_anything_else_is_reported(subtests: pytest.Subtests) -> None:
+    for statement in [
+        "SELECT 1",
+        "SELECT id, NOW() FROM jobs",
+        "SELECT 1 FROM pg_locks JOIN jobs ON jobs.pid = pg_locks.pid",
+        "SELECT 1 FROM pg_locks WHERE EXISTS (SELECT 1 FROM jobs)",
+        "SELECT 1 FROM app.pg_jobs",
+        "SELECT app.current_setting('x')",
+        "SELECT 1 FROM pg_locks FOR UPDATE",
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity",
+        "SELECT pg_try_advisory_lock(%s)",
+        "SELECT pg_backend_pid(), set_config('role', 'reader', false)",
+        "SELECT latest_job(pid) FROM pg_locks",
+        "SELECT count(*) FROM pg_jobs",
+        "SELECT most_common_vals FROM pg_stats",
+        "SELECT pid OPERATOR(app.+) 1 FROM pg_locks",
+        'SELECT pid FROM "Pg_Locks" LIMIT 1',
+        "SELECT pid INTO held FROM pg_locks",
+        "SELECT NOW(); DELETE FROM jobs",
+        "SELECT NOW() UNION SELECT created_at FROM jobs",
+        "WITH gone AS (DELETE FROM jobs RETURNING id) SELECT count(*) FROM pg_locks",
+        "WITH jobs AS (SELECT pid FROM jobs) SELECT count(*) FROM jobs, pg_locks",
+        "WITH a AS (SELECT pid FROM b), b AS (SELECT pid FROM pg_locks) SELECT count(*) FROM a",
+        "SELECT (WITH jobs AS (SELECT pid FROM pg_locks) SELECT count(*) FROM jobs), id FROM jobs",
+    ]:
+        with subtests.test(statement=statement):
+            assert len(_check(f'async def test_waits(conn):\n    await conn.execute("""{statement}""")\n')) == 1
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        'f"SELECT 1 FROM pg_locks WHERE {condition}"',
+        'sql.SQL("SELECT 1 FROM pg_locks WHERE {}").format(condition)',
+        '"SELECT 1 FROM pg_locks WHERE " + condition',
+    ],
+)
+def test_composed_server_state_queries_are_reported(query: str) -> None:
+    source = f"from psycopg import Connection, sql\ndef test_waits(conn: Connection, condition):\n    conn.execute({query})\n"
+    assert len(_check(source)) == 1
+
+
+def test_server_state_constant_that_a_scope_replaces_is_reported() -> None:
+    source = """
+from psycopg import Connection
+Q = "SELECT NOW()"
+def test_waits(conn: Connection):
+    Q = "DELETE FROM jobs"
+    conn.execute(Q)
+"""
+    assert [finding.line for finding in _check(source)] == [6]

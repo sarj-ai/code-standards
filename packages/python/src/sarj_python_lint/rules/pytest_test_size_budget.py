@@ -70,7 +70,7 @@ class PytestTestSizeBudget(Rule):
             "Statements are counted in the test's own scope, excluding a docstring; a nested function or class counts as one statement and its body is ignored. A long literal or call counts as one statement.",
             "if, match and try with except or else are reported once per test at the first occurrence.",
             "for, async for and while are reported only when they contain an assert, raise or verification-named call such as pytest.raises; loops that only seed or drive state still count toward the budget.",
-            "A for loop is allowed when every verification in it runs inside `with subtests.test(...)` on the test's own subtests parameter, because pytest then reports each row.",
+            "A for loop is allowed when every verification in it runs inside `with subtests.test(...)` on the test's own subtests parameter, because pytest then reports each row. Later items of the same with statement, such as pytest.raises, are inside the subtest. Calls that build the table being looped over are not verifications.",
             (
                 "The assertion-specific warning requires a direct assert after straight-line setup in a default-collected "
                 "unit test. It covers a sole return or return None handler without a finalizer, and a final "
@@ -479,10 +479,14 @@ def _outside_subtests(node: ast.AST) -> Iterator[ast.AST]:
             items=[
                 ast.withitem(
                     context_expr=ast.Call(func=ast.Attribute(value=ast.Name(id="subtests"), attr="test")) as row
-                )
+                ),
+                *_,
             ]
         ):
             yield from ast.walk(row)
+        case ast.For(body=body, orelse=orelse):
+            for statement in (*body, *orelse):
+                yield from _outside_subtests(statement)
         case _:
             for child in ast.iter_child_nodes(node):
                 yield from _outside_subtests(child)

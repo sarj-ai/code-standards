@@ -141,6 +141,27 @@ CASES = (
         _BAD.replace("    mark_confirmed()", "    if handle.exception() is not None:\n        return"),
     ),
     EvaluationCase(
+        "say-exception-only",
+        Language.PYTHON,
+        _BAD.replace("    mark_confirmed()", "    if handle.exception():\n        return\n    mark_confirmed()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "say-exception-and-chat-items",
+        Language.PYTHON,
+        _BAD.replace(
+            "    mark_confirmed()",
+            "    if handle.exception() or not handle.chat_items:\n        return\n    mark_confirmed()",
+        ),
+    ),
+    EvaluationCase(
+        "reply-exception-only",
+        Language.PYTHON,
+        _BAD.replace("session.say(", "session.generate_reply(instructions=").replace(
+            "    mark_confirmed()", "    if handle.exception():\n        return\n    mark_confirmed()"
+        ),
+    ),
+    EvaluationCase(
         "helper-inspects", Language.PYTHON, _BAD.replace("mark_confirmed()", "return heard_in_full(handle)")
     ),
     EvaluationCase("returned", Language.PYTHON, _BAD.replace("mark_confirmed()", "return handle")),
@@ -158,6 +179,34 @@ CASES = (
     ),
     EvaluationCase("last-line-of-turn", Language.PYTHON, _BAD.replace("    mark_confirmed()\n", "")),
     EvaluationCase("hint-assigned", Language.PYTHON, _BAD.replace("mark_confirmed()", "self.asked = 'amount'")),
+    EvaluationCase("hint-built", Language.PYTHON, _BAD.replace("mark_confirmed()", "self.asked = amount_note(name)")),
+    EvaluationCase("local-record", Language.PYTHON, _BAD.replace("mark_confirmed()", "quote = Quote(fee=1)")),
+    EvaluationCase("record-reset", Language.PYTHON, _BAD.replace("mark_confirmed()", "self.quote = Quote()")),
+    EvaluationCase(
+        "record-validated",
+        Language.PYTHON,
+        _BAD.replace("mark_confirmed()", "self.quote = Quote.model_validate(data)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "record-stored",
+        Language.PYTHON,
+        _BAD.replace("mark_confirmed()", "self.quote = Quote(fee=1)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "record-dumped-into-item",
+        Language.PYTHON,
+        _BAD.replace("mark_confirmed()", 'state["quote"]: object = models.Quote(fee=1).model_dump()'),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "record-stored-after-check",
+        Language.PYTHON,
+        _BAD.replace(
+            "    mark_confirmed()", "    if not handle.chat_items:\n        return\n    self.quote = Quote(fee=1)"
+        ),
+    ),
     EvaluationCase("action-named-value", Language.PYTHON, _BAD.replace("mark_confirmed()", "note = mark_note()")),
     EvaluationCase("other-verb", Language.PYTHON, _BAD.replace("mark_confirmed()", "note_asked()")),
     EvaluationCase(
@@ -196,13 +245,19 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 def test_diagnostic_points_to_await() -> None:
     [finding] = NoUninspectedSpeechHandleAwait().check(_CASE_PATH, _BAD)
     assert _BAD.splitlines()[finding.line - 1][finding.col - 1 :].startswith("await handle")
-    assert "then mark_confirmed acts" in finding.message
+    assert "then `mark_confirmed` acts" in finding.message
+
+
+def test_stored_record_is_named_by_its_target() -> None:
+    source = _BAD.replace("mark_confirmed()", "self.quote = Quote(fee=1)")
+    [finding] = NoUninspectedSpeechHandleAwait().check(_CASE_PATH, source)
+    assert "then `self.quote = ...` acts" in finding.message
 
 
 def test_helper_speech_is_reported_at_the_speech() -> None:
     [finding] = NoUninspectedSpeechHandleAwait().check(_CASE_PATH, _HELPER)
     assert _HELPER.splitlines()[finding.line - 1].strip() == "await session.say(message)"
-    assert "then remove_caller acts" in finding.message
+    assert "then `remove_caller` acts" in finding.message
 
 
 @pytest.mark.parametrize(

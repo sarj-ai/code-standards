@@ -128,6 +128,44 @@ def test_ignores_typed_open_or_shared_slots(body: str) -> None:
     assert _check(body) == []
 
 
+@pytest.mark.parametrize(
+    ("argument", "expected"),
+    [
+        pytest.param("choose()", ["Phase"], id="call"),
+        pytest.param("await load()", ["Phase"], id="awaited-call"),
+        pytest.param("load()", [], id="coroutine"),
+        pytest.param("fallback()", [], id="open-call"),
+        pytest.param("chosen", ["Phase"], id="local-of-call"),
+        pytest.param("phase if flag else None", ["Phase"], id="conditional-none"),
+        pytest.param("'draft' if flag else phase", ["Phase"], id="conditional-member"),
+        pytest.param("'archive' if flag else phase", [], id="conditional-needs-wider-literal"),
+        pytest.param("phase if flag else fallback()", [], id="conditional-open-branch"),
+        pytest.param("'draft' if flag else 'final'", [], id="conditional-constants"),
+        pytest.param("maybe or 'draft'", ["Phase"], id="or-member"),
+        pytest.param("maybe or fallback()", [], id="or-open-fallback"),
+    ],
+)
+def test_resolves_calls_and_branches(argument: str, expected: list[str]) -> None:
+    source = _BINDING + (
+        "def choose() -> Phase: return 'draft'\n"
+        "async def load() -> Phase: return 'draft'\n"
+        "def store(phase: str | None) -> None: ...\n"
+        "async def forward(phase: Phase, maybe: Phase | None, flag: bool) -> None:\n"
+        f"    chosen = choose()\n    store({argument})\n"
+    )
+    findings = NoErasedLiteralArgument().check(Path("app/store.py"), source)
+    assert [item.message.split("receives `", 1)[1].split("`", 1)[0] for item in findings] == expected
+
+
+@pytest.mark.parametrize(("fallback", "reported"), [("'draft'", True), ("None", False)])
+def test_or_fallback_drops_the_none_of_its_tested_value(fallback: str, *, reported: bool) -> None:
+    source = _BINDING + (
+        "def store(phase: str) -> None: ...\n"
+        f"def forward(maybe: Phase | None) -> None:\n    store(maybe or {fallback})\n"
+    )
+    assert bool(NoErasedLiteralArgument().check(Path("app/store.py"), source)) is reported
+
+
 def test_ignores_test_modules() -> None:
     assert _check("def run(side: BerthSide) -> None:\n    assign(side)\n", "tests/test_berths.py") == []
 

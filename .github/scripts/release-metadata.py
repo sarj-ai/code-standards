@@ -6,6 +6,8 @@ import tomllib
 from typing import TypeGuard
 
 
+__run_by__ = ".github/scripts/release-python.sh"
+
 _RUNTIME_PREFIXES = ("pydantic==", "typer==", "packaging==")
 
 

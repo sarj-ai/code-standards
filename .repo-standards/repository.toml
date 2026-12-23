@@ -3,6 +3,7 @@ enabled_rules = [
   "repository/artifacts/makefile-growth",
   "repository/artifacts/untyped-javascript",
   "repository/artifacts/local-residue",
+  "repository/artifacts/unreferenced-script",
   "repository/documentation/added-markdown",
   "repository/documentation/generated-sources",
   "repository/documentation/local-links",

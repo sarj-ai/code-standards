@@ -11,6 +11,7 @@ from sarj_python_lint.rules.prefer_nominal_index_key import PreferNominalIndexKe
 
 
 _RECORDS = """\
+from collections import OrderedDict, defaultdict, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import NewType
@@ -115,6 +116,80 @@ def test_documented_examples() -> None:
             "    return list(by_id.values())\n",
             id="bitor-comprehension",
         ),
+        pytest.param(
+            "def index(rows: list[Order]) -> OrderedDict[UUID, Order]:\n"
+            "    by_id: OrderedDict[UUID, Order] = OrderedDict()\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "    return by_id\n",
+            id="ordered-dict",
+        ),
+        pytest.param(
+            "def group(refusals: list[Refusal]) -> int:\n"
+            "    by_order: dict[UUID, list[Refusal]] = {}\n"
+            "    for refusal in refusals:\n"
+            "        by_order.setdefault(refusal.owner.order_id, []).append(refusal)\n"
+            "    return len(by_order)\n",
+            id="setdefault-group",
+        ),
+        pytest.param(
+            "def group(drafts: list[Draft]) -> int:\n"
+            "    by_code: defaultdict[str, set[Draft]] = defaultdict(set)\n"
+            "    for draft in drafts:\n"
+            "        by_code[draft.rule_code].add(draft)\n"
+            "    return len(by_code)\n",
+            id="defaultdict-group",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> 'dict[UUID, Order]':\n    return {order.id: order for order in rows}\n",
+            id="quoted-return",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n",
+            id="attribute-written-in-another-method",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = dict()\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "    return len(by_id)\n",
+            id="index-started-with-dict-call",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self, first: Order) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {first.id: first}\n"
+            "\n"
+            "    def reload(self, rows: list[Order]) -> None:\n"
+            "        self.orders = {order.id: order for order in rows}\n"
+            "\n"
+            "    def clear(self) -> None:\n"
+            "        self.orders = {}\n",
+            id="attribute-replaced-under-the-same-key",
+        ),
+        pytest.param(
+            "def group(refusals: list[Refusal]) -> int:\n"
+            "    by_order: dict[UUID, list[Refusal]] = {}\n"
+            "    for refusal in refusals:\n"
+            "        if refusal.owner.order_id not in by_order:\n"
+            "            by_order[refusal.owner.order_id] = []\n"
+            "        by_order[refusal.owner.order_id].append(refusal)\n"
+            "    return len(by_order)\n",
+            id="group-created-under-the-same-key",
+        ),
+        pytest.param(
+            "class Queue:\n"
+            "    def __init__(self, owners: list[Owner]) -> None:\n"
+            '        self.pending: "dict[UUID, deque[Owner]]" = {}\n'
+            "        for owner in owners:\n"
+            "            self.pending[owner.order_id].appendleft(owner)\n",
+            id="quoted-attribute-group",
+        ),
     ],
 )
 def test_reports_index_that_erases_the_stored_value_key(body: str) -> None:
@@ -176,6 +251,259 @@ def test_finding_is_an_error_at_the_annotation() -> None:
             "def index(rows: list[Order | Owner]) -> dict[UUID, Order | Owner]:\n"
             "    return {row.id: row for row in rows}\n",
             id="union-value",
+        ),
+        pytest.param(
+            "def group(owners: list[Owner]) -> int:\n"
+            "    by_order: defaultdict[OrderId, list[Owner]] = defaultdict(list)\n"
+            "    for owner in owners:\n"
+            "        by_order[owner.order_id].append(owner)\n"
+            "    return len(by_order)\n",
+            id="nominal-group-key",
+        ),
+        pytest.param(
+            "def group(rows: list[Order]) -> int:\n"
+            "    by_parent: defaultdict[UUID, list[Order]] = defaultdict(list)\n"
+            "    for order in rows:\n"
+            "        by_parent[order.parent_id].append(order)\n"
+            "    return len(by_parent)\n",
+            id="raw-group-key",
+        ),
+        pytest.param(
+            "def group(rows: list[Order], owners: list[Owner]) -> int:\n"
+            "    by_order: defaultdict[UUID, list[Order]] = defaultdict(list)\n"
+            "    for order, owner in zip(rows, owners, strict=True):\n"
+            "        by_order[owner.order_id].append(order)\n"
+            "    return len(by_order)\n",
+            id="group-key-from-another-record",
+        ),
+        pytest.param(
+            "def group(rows: list[Order]) -> int:\n"
+            "    by_id: defaultdict[UUID, list[Order | Owner]] = defaultdict(list)\n"
+            "    for order in rows:\n"
+            "        by_id[order.id].append(order)\n"
+            "    return len(by_id)\n",
+            id="union-group-element",
+        ),
+        pytest.param(
+            "def index(owners: list[Owner], fallback: UUID) -> int:\n"
+            "    by_id: dict[UUID, Owner] = {}\n"
+            "    for owner in owners:\n"
+            "        by_id[owner.order_id] = owner\n"
+            "        by_id[fallback] = owner\n"
+            "    return len(by_id)\n",
+            id="index-also-holds-a-raw-key",
+        ),
+        pytest.param(
+            "def group(rows: list[Order]) -> int:\n"
+            "    by_id: defaultdict[UUID, list[Order]] = defaultdict(list)\n"
+            "    for order in rows:\n"
+            "        by_id[order.id].append(order)\n"
+            "        by_id[order.parent_id].append(order)\n"
+            "    return len(by_id)\n",
+            id="group-also-holds-a-raw-key",
+        ),
+        pytest.param(
+            "def index(rows: list[Order], known: dict[UUID, Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = {order.id: order for order in rows}\n"
+            "    by_id.update(known)\n"
+            "    return len(by_id)\n",
+            id="merged-with-an-unproven-mapping",
+        ),
+        pytest.param(
+            "class State(BaseModel):\n"
+            "    groups: dict[UUID, list[Order]]\n\n\n"
+            "def group(rows: list[Order]) -> int:\n"
+            "    groups: dict[OrderId, list[Order]] = defaultdict(list)\n"
+            "    for order in rows:\n"
+            "        groups[order.id].append(order)\n"
+            "    return len(groups)\n",
+            id="class-field-shares-a-local-name",
+        ),
+        pytest.param(
+            "def group(rows: list[Order]) -> int:\n"
+            "    groups: dict[UUID, list[Order]] = {}\n\n"
+            "    def fill(groups: dict[OrderId, list[Order]]) -> None:\n"
+            "        for order in rows:\n"
+            "            groups[order.id].append(order)\n\n"
+            "    fill({})\n"
+            "    return len(groups)\n",
+            id="nested-parameter-shadows-the-name",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n\n"
+            "    def alias(self, key: UUID, order: Order) -> None:\n"
+            "        self.orders[key] = order\n",
+            id="attribute-with-a-raw-key-in-another-method",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, Order]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def reload(self, seed: dict[UUID, Order]) -> None:\n"
+            "        self.orders = load()\n",
+            id="attribute-reloaded-by-a-call",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, Order]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def reload(self, seed: dict[UUID, Order]) -> None:\n"
+            "        self.orders = seed.copy()\n",
+            id="attribute-copied-from-a-mapping",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, Order]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def reload(self, seed: dict[UUID, Order]) -> None:\n"
+            "        self.orders.update(load())\n",
+            id="attribute-updated-from-a-call",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, Order]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def reload(self, seed: dict[UUID, Order]) -> None:\n"
+            "        self.orders.update(**seed)\n",
+            id="attribute-updated-by-keywords",
+        ),
+        pytest.param(
+            "def load() -> dict[UUID, list[Order]]:\n"
+            "    return {}\n"
+            "\n"
+            "\n"
+            "def group(rows: list[Order]) -> int:\n"
+            "    groups: dict[UUID, list[Order]] = load()\n"
+            "    for order in rows:\n"
+            "        groups[order.id].append(order)\n"
+            "    return len(groups)\n",
+            id="group-loaded-by-a-call",
+        ),
+        pytest.param(
+            "class Raw(BaseModel):\n"
+            "    id: UUID\n"
+            "\n"
+            "\n"
+            "def group(raws: list[Raw], rows: list[Order]) -> int:\n"
+            "    groups: dict[UUID, list[Order]] = {}\n"
+            "    for item in raws:\n"
+            "        groups[item.id] = []\n"
+            "    for item in rows:\n"
+            "        groups[item.id].append(item)\n"
+            "    return len(groups)\n",
+            id="same-key-text-for-another-record",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def restore(self, snapshot: dict[UUID, Order]) -> None:\n"
+            "        self.orders = snapshot\n",
+            id="attribute-replaced-in-another-method",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    def add(self, order: Order) -> None:\n"
+            "        self.orders[order.id] = order\n"
+            "\n"
+            "    def swap(self, other: dict[UUID, Order]) -> None:\n"
+            "        self.orders, self.previous = other, self.orders\n",
+            id="attribute-replaced-by-unpacking",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = {}\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "    by_id = {order.parent_id: order for order in rows}\n"
+            "    return len(by_id)\n",
+            id="local-rebuilt-with-raw-keys",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = {}\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "    for by_id[UUID(int=0)] in rows:\n"
+            "        pass\n"
+            "    return len(by_id)\n",
+            id="loop-target-writes-a-raw-key",
+        ),
+        pytest.param(
+            "def group(rows: list[Order], seeds: list[UUID]) -> int:\n"
+            "    groups: dict[UUID, list[Order]]\n"
+            "    groups = {seed: [] for seed in seeds}\n"
+            "    for order in rows:\n"
+            "        groups[order.id].append(order)\n"
+            "    return len(groups)\n",
+            id="group-seeded-with-raw-keys",
+        ),
+        pytest.param(
+            "def index(rows: list[Order]) -> int:\n"
+            "    by_id: dict[UUID, Order] = {}\n"
+            "    for order in rows:\n"
+            "        by_id[order.id] = order\n"
+            "\n"
+            "    def put(key: UUID, order: Order) -> None:\n"
+            "        nonlocal by_id\n"
+            "        by_id = {key: order}\n"
+            "\n"
+            "    put(UUID(int=0), rows[0])\n"
+            "    return len(by_id)\n",
+            id="nonlocal-rebinding",
+        ),
+        pytest.param(
+            "class Reader:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.orders: dict[UUID, Order] = {}\n"
+            "\n"
+            "    @staticmethod\n"
+            "    def add(other: Holder, order: Order) -> None:\n"
+            "        other.orders[order.id] = order\n",
+            id="static-method-writes-another-object",
         ),
     ],
 )
