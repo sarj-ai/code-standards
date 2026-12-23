@@ -21,12 +21,22 @@ def test_yaml_keys_cannot_silently_overwrite_a_constructed_key(source: str) -> N
         parse_yaml_documents(source)
 
 
-def test_yaml_documents_preserve_empty_documents_and_merge_overrides() -> None:
-    assert parse_yaml_documents("") == ()
-    assert parse_yaml_documents("---\n---\nvalue: 1\n---\n") == (None, {"value": 1}, None)
-    assert parse_yaml_documents("base: &base {name: old}\ncopy: {<<: *base, name: new}\n") == (
-        {"base": {"name": "old"}, "copy": {"name": "new"}},
-    )
+@pytest.mark.parametrize(
+    ("source", "documents"),
+    [
+        pytest.param("", (), id="no-documents"),
+        pytest.param("---\n---\nvalue: 1\n---\n", (None, {"value": 1}, None), id="empty-documents"),
+        pytest.param(
+            "base: &base {name: old}\ncopy: {<<: *base, name: new}\n",
+            ({"base": {"name": "old"}, "copy": {"name": "new"}},),
+            id="merge-override",
+        ),
+    ],
+)
+def test_yaml_documents_preserve_empty_documents_and_merge_overrides(
+    source: str, documents: tuple[object, ...]
+) -> None:
+    assert parse_yaml_documents(source) == documents
 
 
 @pytest.mark.parametrize("source", ["node: &node [*node]\n", "node: &node {child: *node}\n"])
