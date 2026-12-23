@@ -43843,7 +43843,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-transaction-clock-after-lock": {
-      "sourceSha256": "ebf118ab8368d59fdd93157fe8dfd7e496585d5324aaa97ffe98addab3605585",
+      "sourceSha256": "01268aba774e3f6f18ff5489591a5318d10e0f0e4d09cf4f42966f6c2b62d516",
       "examples": [
         {
           "expectedCount": 0,
