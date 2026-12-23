@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import atexit
+import gc
 from pathlib import Path
 import sys
 
@@ -45,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
             for advice in subject_advisories(result.header):
                 sys.stdout.write(f"Advisory: {advice.code}\n{advice.message}\n{advice.remediation}\n")
             return 0
+    atexit.register(gc.freeze)
     from sarj_standards.cli.main import main as cli_main  # ruff: ignore[import-outside-top-level] -- installed metadata probes do not need the command graph.
 
     return cli_main(arguments)

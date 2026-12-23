@@ -141,6 +141,27 @@ CASES = (
         _BAD.replace("    mark_confirmed()", "    if handle.exception() is not None:\n        return"),
     ),
     EvaluationCase(
+        "say-exception-only",
+        Language.PYTHON,
+        _BAD.replace("    mark_confirmed()", "    if handle.exception():\n        return\n    mark_confirmed()"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "say-exception-and-chat-items",
+        Language.PYTHON,
+        _BAD.replace(
+            "    mark_confirmed()",
+            "    if handle.exception() or not handle.chat_items:\n        return\n    mark_confirmed()",
+        ),
+    ),
+    EvaluationCase(
+        "reply-exception-only",
+        Language.PYTHON,
+        _BAD.replace("session.say(", "session.generate_reply(instructions=").replace(
+            "    mark_confirmed()", "    if handle.exception():\n        return\n    mark_confirmed()"
+        ),
+    ),
+    EvaluationCase(
         "helper-inspects", Language.PYTHON, _BAD.replace("mark_confirmed()", "return heard_in_full(handle)")
     ),
     EvaluationCase("returned", Language.PYTHON, _BAD.replace("mark_confirmed()", "return handle")),
@@ -196,13 +217,13 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 def test_diagnostic_points_to_await() -> None:
     [finding] = NoUninspectedSpeechHandleAwait().check(_CASE_PATH, _BAD)
     assert _BAD.splitlines()[finding.line - 1][finding.col - 1 :].startswith("await handle")
-    assert "then mark_confirmed acts" in finding.message
+    assert "then `mark_confirmed` acts" in finding.message
 
 
 def test_helper_speech_is_reported_at_the_speech() -> None:
     [finding] = NoUninspectedSpeechHandleAwait().check(_CASE_PATH, _HELPER)
     assert _HELPER.splitlines()[finding.line - 1].strip() == "await session.say(message)"
-    assert "then remove_caller acts" in finding.message
+    assert "then `remove_caller` acts" in finding.message
 
 
 @pytest.mark.parametrize(

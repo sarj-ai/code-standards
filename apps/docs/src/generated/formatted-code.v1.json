@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "da6482db4413b5c136b9dc241921cdc94ff9a68cac264c8a1cb1b30997953e29",
+  "cliSha256": "94591e3b95dc25dcad158fc652f32faccee1e67304cc808498e1e104361b807b",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -29272,7 +29272,7 @@
       "optionsSchemaSource": null
     },
     "python:no-redundant-module-alias-exports": {
-      "sourceSha256": "5797fc0b813790cd5e82177f1db1ccc57aa25efdaa0d8bdad4380986490ed4a2",
+      "sourceSha256": "eacb301b17f5265fd21490957dbed1f196752c422812640602dc309841a698cc",
       "examples": [
         {
           "expectedCount": 1,
@@ -29288,6 +29288,21 @@
           "outcome": "reject",
           "scenarioId": "module-replacement",
           "title": "Do not replace a compatibility module at runtime"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "flows/transfers.py",
+              "source": "from bank.sentinels import WRONG_OTP\n\n\nPROMPT = f\"Say {WRONG_OTP}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "flows/transfers.py",
+          "id": "direct-import-from-defining-module",
+          "outcome": "accept",
+          "scenarioId": "private-import-alias",
+          "title": "Import the name from its defining module where it is used"
         },
         {
           "expectedCount": 0,
@@ -29363,6 +29378,21 @@
           "outcome": "accept",
           "scenarioId": "public-private-alias",
           "title": "Give the implementation its intended public name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "flows/world.py",
+              "source": "from bank.sentinels import WRONG_OTP as _WRONG_OTP\n\n\nWRONG_OTP = _WRONG_OTP\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "flows/world.py",
+          "id": "public-reexport-through-private-import-alias",
+          "outcome": "reject",
+          "scenarioId": "private-import-alias",
+          "title": "Do not re-export an imported name through a private alias"
         }
       ],
       "optionsSchemaSource": null
@@ -31176,14 +31206,14 @@
       "optionsSchemaSource": null
     },
     "python:no-uninspected-speech-handle-await": {
-      "sourceSha256": "7f0eeb37a0ec7145dc994480c9bb90b741844957fff71afb500603b8f21542ce",
+      "sourceSha256": "d691f4d928ab516de5992480b2def8f02f7aad42ccec5e95b8d59d36b3589dd5",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "jobs/speech.py",
-              "source": "import livekit\n\n\nasync def confirm(session) -> None:\n    handle = session.say(\"Your transfer is ready\")\n    await handle\n    if handle.exception() is not None or handle.interrupted:\n        return\n    mark_confirmed()\n"
+              "source": "import livekit\n\n\nasync def confirm(session) -> None:\n    handle = session.say(\"Your transfer is ready\")\n    await handle\n    if handle.exception() is not None or handle.interrupted or not handle.chat_items:\n        return\n    mark_confirmed()\n"
             }
           ],
           "fixedFiles": [],
@@ -31191,7 +31221,7 @@
           "id": "speech-awaited-checked",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The function checks the exception first"
+          "title": "The function checks that the line played in full first"
         },
         {
           "expectedCount": 1,

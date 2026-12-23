@@ -112,6 +112,11 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "named top-level test double `{name}` may need shared ownership; move it only when reused across modules, "
         "otherwise keep it local with an exact SARJ428 suppression and rationale"
     ),
+    "sarj-python-lint:no-uninspected-speech-handle-await": (
+        "This waits for speech and never checks whether it was heard, then {name} acts as if it was. "
+        "A failed or interrupted utterance completes the wait normally. "
+        "Before {name}, check handle.exception() is None and that the speech was not interrupted."
+    ),
 }
 _RATCHET_SEARCH_SPAN = 10_000
 _IAC_PROJECT_RULES = frozenset(

@@ -387,6 +387,18 @@ def test_closed_string_role_warns_on_a_bare_optional_parameter(declaration: str)
     assert "`settle_reason` has the established string domain `SettleReason`" in finding.message
 
 
+@pytest.mark.parametrize("first", ["types", "service"])
+def test_a_project_scan_finds_the_string_domain_in_any_file_order(tmp_path: Path, first: str) -> None:
+    _project_check(
+        tmp_path,
+        "def settle(settle_reason: str | None) -> None: ...\n",
+        "from typing import Literal\ntype SettleReason = Literal['done', 'cancelled']\n",
+    )
+    order = sorted(["types", "service"], key=lambda name: name != first)
+    [finding] = analyze([PreferNominalIdTypes.id], [tmp_path / "example" / f"{name}.py" for name in order])
+    assert "`settle_reason` has the established string domain `SettleReason`" in finding.message
+
+
 def test_closed_string_model_warns_only_for_the_matching_domain(tmp_path: Path) -> None:
     findings = _project_check(
         tmp_path,

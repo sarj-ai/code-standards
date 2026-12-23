@@ -67,9 +67,7 @@ class LocalSourceFacts:
         _remember(self._modules, path, module)
         return module
 
-    def saturated_resolutions(self) -> tuple[tuple[tuple[Path, str | None, int], Path | None], ...] | None:
-        if len(self._resolutions) < LOCAL_SOURCE_CACHE_LIMIT:
-            return None
+    def recorded_resolutions(self) -> tuple[tuple[tuple[Path, str | None, int], Path | None], ...]:
         return tuple(self._resolutions.items())
 
     def restore_resolutions(self, resolutions: tuple[tuple[tuple[Path, str | None, int], Path | None], ...]) -> None:

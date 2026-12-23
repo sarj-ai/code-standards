@@ -29,6 +29,8 @@ def test_documentation_examples(example: RuleExample) -> None:
         "public_helper = _private_helper",
         "public_helper: Callable[[], None] = _private_helper",
         "first_helper = second_helper = _private_helper",
+        "type public_helper = _private_helper",
+        "type public_helper[T] = _private_helper",
     ],
 )
 def test_reports_public_aliases_for_private_names(assignment: str) -> None:
@@ -40,8 +42,30 @@ def test_reports_public_aliases_for_private_names(assignment: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("statement", "expected"),
+    [
+        ("from bank.sentinels import WRONG_OTP as _source", "Do not re-export `bank.sentinels.WRONG_OTP` as `PUBLIC`"),
+        ("from bank.sentinels import _WRONG_OTP as _source", "Do not expose private `_source` as public `PUBLIC`"),
+        (
+            "from bank.sentinels import WRONG_OTP as _source\n_source = '1'",
+            "Do not expose private `_source` as public `PUBLIC`",
+        ),
+    ],
+)
+def test_message_names_the_defining_module_of_a_public_import(statement: str, expected: str) -> None:
+    (finding,) = _check(f"{statement}\nPUBLIC = _source\n")
+
+    assert finding.message.startswith(expected)
+
+
+@pytest.mark.parametrize(
     "source",
     [
+        "type _Alias = _Private",
+        "type Public = list[_Private]",
+        "type Public[_T] = _T",
+        "type Public[*_Ts] = _Ts",
+        "type Public[**_P] = _P",
         "_private_alias = public_helper",
         "_second_private_alias = _private_helper",
         "public_dunder = __version__",

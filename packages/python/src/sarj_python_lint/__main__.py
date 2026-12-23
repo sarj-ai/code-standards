@@ -83,6 +83,7 @@ SKIP_DIR_NAMES = frozenset(
 )
 
 _MAX_FILE_BYTES = 500_000
+FROZEN_HANDOFF_PREFIX_FILES = 32
 FROZEN_HANDOFF_MIN_FILES = 64
 
 
@@ -229,14 +230,12 @@ def _check_loaded_serial(
     handoff = jobs > 1
     for index, (p, source) in enumerate(pending):
         diags.extend(check_source(rules, p, source, session=session))
-        if not handoff or len(pending) - index - 1 < FROZEN_HANDOFF_MIN_FILES:
-            continue
-        resolutions = session.local_source.saturated_resolutions()
-        if resolutions is None:
+        checked = index + 1
+        if not handoff or checked < FROZEN_HANDOFF_PREFIX_FILES or len(pending) - checked < FROZEN_HANDOFF_MIN_FILES:
             continue
         handoff = False
-        frozen = run_frozen(dict(pending[index + 1 :]), resolutions)
-        if frozen is not None:
+        resolutions = session.local_source.recorded_resolutions()
+        if (frozen := run_frozen(dict(pending[checked:]), resolutions)) is not None:
             diags.extend(frozen)
             return diags
     return diags
@@ -870,7 +869,7 @@ def _check_command(
     jobs: Annotated[
         int,
         typer.Option(
-            min=1, help="Analysis worker budget; default is serial. Unsaturated batches use at most 2 workers."
+            min=1, help="Analysis worker budget; default is serial. Batches under 512 files use at most 2 workers."
         ),
     ] = 1,
 ) -> None:
