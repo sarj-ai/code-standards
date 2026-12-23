@@ -20,6 +20,9 @@ const ARBITRARY_SCALE_PROP_RE =
   /^\[(padding(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|margin(?:-(?:top|right|bottom|left|inline(?:-(?:start|end))?|block(?:-(?:start|end))?))?|(?:row-|column-)?gap|(?:min-|max-)?(?:width|height|inline-size|block-size)|font-size|line-height|letter-spacing|border-radius|opacity|z-index|inset(?:-(?:inline|block)(?:-(?:start|end))?)?|top|right|bottom|left|transition-(?:duration|delay|timing-function)):([^\]]+)\]$/iu;
 const CSS_CUSTOM_PROP_RE = /\bvar\(\s*--|\benv\(/u;
 const URL_VALUE_RE = /^(?:url|image):|^url\(/iu;
+const SIZE_PREFIX_RE = /^(?:(?:min-|max-)?[wh]|size)-$/u;
+const VIEWPORT_UNIT_RE = /\d(?:[sdl]?v(?:[hwib]|min|max)|cq(?:[hwib]|min|max))(?![a-z])/iu;
+const FULL_VIEWPORT_RE = /^100[sdl]?v[hw]$/iu;
 
 interface Options {
   readonly allowedPrefixes?: readonly string[];
@@ -50,8 +53,17 @@ function isAllowedArbitrary(
     prefix === "transition-" ||
     CSS_CUSTOM_PROP_RE.test(inner) ||
     URL_VALUE_RE.test(inner) ||
+    hasNoScaleEquivalent(prefix, inner) ||
     allowedPrefixes.includes(prefix) ||
     matchesAllowEntry(token, base, allow)
+  );
+}
+
+/** Whether a value depends on its surroundings and has no scale utility, unlike a full viewport (`h-dvh`). */
+function hasNoScaleEquivalent(prefix: string, inner: string): boolean {
+  return (
+    inner === "inherit" ||
+    (SIZE_PREFIX_RE.test(prefix) && VIEWPORT_UNIT_RE.test(inner) && !FULL_VIEWPORT_RE.test(inner))
   );
 }
 
