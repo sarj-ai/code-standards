@@ -1,9 +1,9 @@
 {
   "schemaVersion": 2,
   "provenance": {
-    "bundleVersion": "9.819.0",
+    "bundleVersion": "9.821.0",
     "consumerBaseSha": "ad3cb39eeebc7040a3ec7e1227a72df7fe2ae5d2",
-    "catalogDigest": "eba91c35ac37b161a719ff930ffd8bbb1506950ad0a8da1177d2dfb507c66462"
+    "catalogDigest": "81e61c5ff289bac341f76d0978621272a7b668e8a43ec2248d221673f1249dcd"
   },
   "diagnostics": [
     {
@@ -12887,10 +12887,24 @@
       "count": 6
     },
     {
+      "fingerprint": "2708f1bd4c0363ccd1b8700fc57ff7f4cb079ee4637511a376131da47d8ef4e6",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/contracts/src/sarj_rule_contracts/source.py",
+      "count": 2
+    },
+    {
       "fingerprint": "61b882352096ab4f4948cfffe783f809799c695a42b7cae6042f23643a35e75d",
       "source": "sarj-python-lint",
       "ruleId": "prefer-explicit-value-model-construction",
       "path": "packages/iac/src/sarj_iac_lint/rule_base.py",
+      "count": 1
+    },
+    {
+      "fingerprint": "5f35a445af5500acb6b8f825c58ef0fc8701d4fc11082fdf0639848b8b76976a",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/python/src/sarj_python_lint/benchmark.py",
       "count": 1
     },
     {
@@ -12941,6 +12955,13 @@
       "ruleId": "prefer-explicit-value-model-construction",
       "path": "packages/standards/src/sarj_standards/libs/diagnostics/source.py",
       "count": 1
+    },
+    {
+      "fingerprint": "084ca6d12b762c904b7151d906a764b8e30c27edba57e5dc0e9f9c019c0a2742",
+      "source": "sarj-python-lint",
+      "ruleId": "prefer-explicit-value-model-construction",
+      "path": "packages/standards/src/sarj_standards/libs/linting/process.py",
+      "count": 2
     },
     {
       "fingerprint": "4d914f74b73f6ea0bbb06abe9b318ab3a03b70ea169625ccd246203816d60ef1",

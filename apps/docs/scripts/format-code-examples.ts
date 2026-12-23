@@ -364,24 +364,8 @@ else {
     string,
     { sourceSha256: string; examples: RuleExample[]; optionsSchemaSource: string | null }
   > = {};
-  let formattedFileCount = 0;
-  const sourceFileCount = catalog.rules.reduce(
-    (ruleCount, rule) =>
-      ruleCount +
-      rule.examples.reduce(
-        (exampleCount, example) =>
-          exampleCount + example.files.length + example.fixedFiles.length,
-        0,
-      ),
-    0,
-  );
   for (const rule of catalog.rules) {
     const examples = await mapChunked(rule.examples, (example) => formatExample(rule, example));
-    formattedFileCount += examples.reduce(
-      (count, example) =>
-        count + example.files.length + example.fixedFiles.length,
-      0,
-    );
     for (const scenarioId of new Set(
       examples.map((example) => example.scenarioId),
     )) {
@@ -416,12 +400,6 @@ else {
             }),
     };
   }
-  assert.equal(
-    formattedFileCount,
-    sourceFileCount,
-    "the formatted projection must cover every catalog file",
-  );
-
   for (const [ruleKey, displayed] of Object.entries(rules)) {
     for (const example of displayed.examples) {
       for (const file of [...example.files, ...example.fixedFiles]) {

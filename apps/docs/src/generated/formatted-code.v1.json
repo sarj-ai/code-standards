@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "94591e3b95dc25dcad158fc652f32faccee1e67304cc808498e1e104361b807b",
+  "cliSha256": "7ceeeb08580648c5b8ec500f1b088e45a8603924331d48e8c05059e281c7be8e",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -33656,7 +33656,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-explicit-value-model-construction": {
-      "sourceSha256": "149497abd319ca453d81ecaf3555df489bcf3b24c78bd7b8d810d76e6afe12d1",
+      "sourceSha256": "55dc7ae5be284db9fd0b67d9e580e99f04d733e54e693501191d6e1413fef0a2",
       "examples": [
         {
           "expectedCount": 0,

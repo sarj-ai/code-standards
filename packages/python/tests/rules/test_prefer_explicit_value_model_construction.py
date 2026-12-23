@@ -61,66 +61,76 @@ def test_warns_on_named_value_initialization_hooks(declaration: str, hook: str) 
     assert hook in findings[0].message
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param("class Value:\n" + _HOOK, id="unrelated-class"),
-        pytest.param("class BaseModel:\n    pass\nclass Value(BaseModel):\n" + _HOOK, id="model-spelling"),
-        pytest.param("from other import BaseModel\nclass Value(BaseModel):\n" + _HOOK, id="unrelated-import"),
-        pytest.param("from other import dataclass\n@dataclass\nclass Value:\n" + _HOOK, id="unrelated-decorator"),
-        pytest.param("def __post_init__() -> None:\n    pass\n", id="free-function"),
-        pytest.param(_DATACLASS + '    label = "__post_init__"\n', id="hook-in-string"),
-        pytest.param(
-            _DATACLASS.replace("Value:", "Value[T]:") + _HOOK.replace("pass", 'object.__setattr__(self, "value", 1)'),
-            id="generic-with-dynamic-namespace",
+def test_preserves_unproven_models_and_explicit_boundaries(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("unrelated-class", "class Value:\n" + _HOOK),
+        ("model-spelling", "class BaseModel:\n    pass\nclass Value(BaseModel):\n" + _HOOK),
+        ("unrelated-import", "from other import BaseModel\nclass Value(BaseModel):\n" + _HOOK),
+        ("unrelated-decorator", "from other import dataclass\n@dataclass\nclass Value:\n" + _HOOK),
+        ("free-function", "def __post_init__() -> None:\n    pass\n"),
+        ("hook-in-string", _DATACLASS + '    label = "__post_init__"\n'),
+        (
+            "write-to-another-object",
+            _DATACLASS + _HOOK.replace("pass", 'object.__setattr__(dataclasses, "dataclass", 1)'),
         ),
-        pytest.param(
-            _DATACLASS.replace("@dataclass", "dataclass = custom\n@dataclass") + _HOOK, id="rebound-decorator"
+        (
+            "write-to-rebound-receiver",
+            _DATACLASS + _HOOK.replace("pass", 'self = module; object.__setattr__(self, "dataclass", 1)'),
         ),
-        pytest.param(
-            "from pydantic import BaseModel\nBaseModel = Custom\nclass Value(BaseModel):\n" + _HOOK, id="rebound-base"
+        (
+            "write-to-static-method-argument",
+            _DATACLASS
+            + _HOOK
+            + '    @staticmethod\n    def patch(module):\n        object.__setattr__(module, "dataclass", 1)\n',
         ),
-        pytest.param(
+        (
+            "own-field-write-through-rebound-object",
+            _DATACLASS + _HOOK.replace("pass", 'object.__setattr__(self, "value", 1)') + "object = Custom()\n",
+        ),
+        (
+            "own-field-write-with-dynamic-namespace",
+            _DATACLASS + _HOOK.replace("pass", 'object.__setattr__(self, "value", vars(module))'),
+        ),
+        ("rebound-decorator", _DATACLASS.replace("@dataclass", "dataclass = custom\n@dataclass") + _HOOK),
+        ("rebound-base", "from pydantic import BaseModel\nBaseModel = Custom\nclass Value(BaseModel):\n" + _HOOK),
+        (
+            "mutated-decorator-module",
             "import dataclasses as dc\ndc.dataclass = custom\n@dc.dataclass\nclass Value:\n" + _HOOK,
-            id="mutated-decorator-module",
         ),
-        pytest.param(
-            "import pydantic as pd\npd.BaseModel = Custom\nclass Value(pd.BaseModel):\n" + _HOOK,
-            id="mutated-model-module",
-        ),
-        pytest.param(_DATACLASS.replace("@dataclass", "@replacement\n@dataclass") + _HOOK, id="unknown-decorator"),
-        pytest.param(
-            "from pydantic import BaseModel\nclass Value(BaseModel, metaclass=Custom):\n" + _HOOK, id="class-keyword"
-        ),
-        pytest.param("from plugin import *\n" + _DATACLASS + _HOOK, id="wildcard-namespace"),
-        pytest.param(_DATACLASS + _HOOK + "exec(source)\n", id="dynamic-namespace"),
-        pytest.param(
+        ("mutated-model-module", "import pydantic as pd\npd.BaseModel = Custom\nclass Value(pd.BaseModel):\n" + _HOOK),
+        ("unknown-decorator", _DATACLASS.replace("@dataclass", "@replacement\n@dataclass") + _HOOK),
+        ("class-keyword", "from pydantic import BaseModel\nclass Value(BaseModel, metaclass=Custom):\n" + _HOOK),
+        ("wildcard-namespace", "from plugin import *\n" + _DATACLASS + _HOOK),
+        ("dynamic-namespace", _DATACLASS + _HOOK + "exec(source)\n"),
+        (
+            "nested-class-boundary",
             "def enclosing():\n    from dataclasses import dataclass\n    @dataclass\n    class Value:\n        def __post_init__(self): pass\n",
-            id="nested-class-boundary",
         ),
-        pytest.param("class Parent(Unknown):\n    pass\nclass Value(Parent):\n" + _HOOK, id="unresolved-ancestry"),
-        pytest.param("class A(B): pass\nclass B(A): pass\nclass Value(A):\n" + _HOOK, id="cyclic-ancestry"),
-        pytest.param(
+        ("unresolved-ancestry", "class Parent(Unknown):\n    pass\nclass Value(Parent):\n" + _HOOK),
+        ("cyclic-ancestry", "class A(B): pass\nclass B(A): pass\nclass Value(A):\n" + _HOOK),
+        (
+            "generic-parameter-shadows-native-base",
             "from pydantic import BaseModel\nclass Value[BaseModel](BaseModel):\n" + _HOOK,
-            id="generic-parameter-shadows-native-base",
         ),
-        pytest.param(
-            "import pydantic as pd\nclass Value[pd](pd.BaseModel):\n" + _HOOK,
-            id="generic-parameter-shadows-model-module",
-        ),
-        pytest.param(
+        ("generic-parameter-shadows-model-module", "import pydantic as pd\nclass Value[pd](pd.BaseModel):\n" + _HOOK),
+        (
+            "generic-dataclass-with-mutated-decorator-module",
             "import dataclasses as dc\ndc.dataclass = custom\n@dc.dataclass\nclass Value[T]:\n" + _HOOK,
-            id="generic-dataclass-with-mutated-decorator-module",
         ),
-        pytest.param(
+        (
+            "generic-dataclass-with-custom-metaclass",
             _DATACLASS.replace("Value:", "Value[T](metaclass=Custom):") + _HOOK,
-            id="generic-dataclass-with-custom-metaclass",
         ),
-        pytest.param("def broken(\n", id="malformed-input"),
-    ],
-)
-def test_preserves_unproven_models_and_explicit_boundaries(source: str) -> None:
-    assert PreferExplicitValueModelConstruction().check(_PATH, source) == []
+        ("malformed-input", "def broken(\n"),
+    ]:
+        with subtests.test(case):
+            assert PreferExplicitValueModelConstruction().check(_PATH, source) == []
+
+
+@pytest.mark.parametrize("name", ["Value:", "Value[T]:"])
+def test_reports_hooks_that_write_their_own_frozen_fields(name: str) -> None:
+    source = _DATACLASS.replace("Value:", name) + _HOOK.replace("pass", 'object.__setattr__(self, "value", 1)')
+    assert len(PreferExplicitValueModelConstruction().check(_PATH, source)) == 1
 
 
 @pytest.mark.parametrize("hook", ["__init__", "__iter__", "__enter__", "__exit__", "__aiter__", "close"])
