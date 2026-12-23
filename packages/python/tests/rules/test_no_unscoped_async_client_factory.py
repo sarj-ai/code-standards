@@ -21,6 +21,17 @@ def _factory(body: str, imports: str = "import httpx", *, signature: str = "def 
     return f"{imports}\n{_WRAPPERS}{signature}\n{indent(body, '    ')}\n"
 
 
+_RECEIVER = (
+    "import httpx\nfrom abc import ABC\nfrom typing import Generic, TypeVar\nT = TypeVar('T')\n"
+    "class Dao{bases}:\n    def __init__(self, client):\n        self.client = client\n"
+    "    @classmethod\n    def create(cls, token):\n        {body}\n"
+)
+
+
+def _receiver_factory(body: str = "return cls(httpx.AsyncClient())", *, bases: str = "", after: str = "") -> str:
+    return _RECEIVER.format(body=body, bases=bases) + after
+
+
 FACTORY_CASES = (
     EvaluationCase(
         "two-constructors",
@@ -98,6 +109,49 @@ FACTORY_CASES = (
         "import httpx\nclass Dao:\n    def __init__(self, client):\n        self.client = client\n"
         "    @classmethod\n    def create(cls):\n        return Dao(httpx.AsyncClient())\n",
         ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase("classmethod-receiver", Language.PYTHON, _receiver_factory(), ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "classmethod-receiver-assigned",
+        Language.PYTHON,
+        _receiver_factory("client = httpx.AsyncClient(headers=token); return cls(client=client)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "classmethod-receiver-inside-wrapper",
+        Language.PYTHON,
+        _receiver_factory("return Service(cls(httpx.AsyncClient()))", after="class Service:\n    pass\n"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "classmethod-receiver-owns-closure",
+        Language.PYTHON,
+        _receiver_factory(after="    async def aclose(self):\n        await self.client.aclose()\n"),
+    ),
+    EvaluationCase("abstract-classmethod-receiver", Language.PYTHON, _receiver_factory(bases="(ABC)")),
+    EvaluationCase(
+        "subclass-of-receiver-owns-closure",
+        Language.PYTHON,
+        _receiver_factory(
+            bases="(Generic[T])", after="class Closing(Dao[int]):\n    async def aclose(self):\n        pass\n"
+        ),
+    ),
+    EvaluationCase(
+        "rebound-classmethod-receiver",
+        Language.PYTHON,
+        _receiver_factory("cls = vendor; return cls(httpx.AsyncClient())"),
+    ),
+    EvaluationCase(
+        "instance-method-receiver",
+        Language.PYTHON,
+        _receiver_factory(after="    def copy(self):\n        return self(httpx.AsyncClient())\n").replace(
+            "return cls(httpx.AsyncClient())", "return None"
+        ),
+    ),
+    EvaluationCase(
+        "injected-constructor-parameter",
+        Language.PYTHON,
+        _receiver_factory("return token(httpx.AsyncClient())"),
     ),
     EvaluationCase(
         "dataclass-and-named-tuple-wrappers",
@@ -352,6 +406,18 @@ def test_wrappers_resolve_across_modules(tmp_path: Path, dao_source: str, expect
     )
     findings = analyze([NoUnscopedAsyncClientFactory.id], paths)
     assert [(finding.path.relative_to(tmp_path).as_posix(), finding.line) for finding in findings] == expected
+
+
+@pytest.mark.parametrize(("base", "count"), [("Protocol[T]", 0), ("Protocol", 0), ("ABC", 0), ("Generic[T]", 1)])
+def test_packaged_classmethod_receiver_skips_abstract_bases(tmp_path: Path, base: str, count: int) -> None:
+    paths = _write_project(
+        tmp_path,
+        {
+            "app/__init__.py": "",
+            "app/dao.py": _receiver_factory(bases=f"({base})").replace("Generic,", "Generic, Protocol,"),
+        },
+    )
+    assert len(analyze([NoUnscopedAsyncClientFactory.id], paths)) == count
 
 
 def test_constructor_allocations_stay_with_sarj549(tmp_path: Path) -> None:
