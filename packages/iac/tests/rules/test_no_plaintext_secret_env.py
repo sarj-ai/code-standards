@@ -66,6 +66,12 @@ def test_allows_references_and_non_secret_settings(env: str) -> None:
     assert _lines(_service(env)) == []
 
 
+def test_reads_heredoc_values_in_env_blocks() -> None:
+    env = 'env {{\n name = "{}"\n value = trimspace(<<EOT\nabc\nEOT\n )\n}}\n'
+    assert not _lines(_service(env.format("CONFIG")))
+    assert _lines(_service(env.format("API_KEY")))
+
+
 def test_ignores_malformed_and_non_terraform_sources() -> None:
     env = '      env {\n        name  = "API_KEY"\n        value = var.api_key\n      }\n'
     assert _lines(_service(env)[:-3]) == []
@@ -188,6 +194,74 @@ def test_runner_resolves_sensitive_variables_in_sibling_file(
     )
     findings = analyze(["no-plaintext-secret-env"], [main])
     assert [(finding.code, finding.line) for finding in findings] == ([("SARJ214", 6)] if sensitive else [])
+
+
+def _loop(for_each: str, content: str = "name = env.key\n value = env.value", header: str = "") -> str:
+    return _service(f'dynamic "env" {{\n for_each = {for_each}\n {header}\n content {{\n {content}\n }}\n}}\n')
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_loop("{ API_KEY = var.api_key }"), id="inline"),
+        pytest.param('locals {\n env = { API_KEY = "hunter2" }\n}\n' + _loop("local.env"), id="local"),
+        pytest.param(_loop('merge({ MODE = "a" }, { API_KEY = var.key })'), id="merge"),
+        pytest.param(_loop("var.on ? { API_KEY = var.key } : {}"), id="conditional"),
+        pytest.param(
+            "locals {\n extra = { API_KEY = var.key }\n env = merge({}, var.on ? local.extra : {})\n}\n"
+            + _loop("local.env"),
+            id="nested-locals",
+        ),
+        pytest.param(
+            'variable "url" {\n sensitive = true\n}\n' + _loop("{ DATABASE_URL = var.url }"), id="sensitive-variable"
+        ),
+        pytest.param(
+            _loop("{ API_KEY = var.key }", "name = item.key\n value = item.value", "iterator = item"), id="iterator"
+        ),
+        pytest.param(_loop("{ API_KEY = var.on ? var.key : trimspace(<<EOT\nabc\nEOT\n ) }"), id="beside-heredoc"),
+        pytest.param(_loop('merge({ API_KEY = var.key }, { API_KEY = "" })'), id="overridden-value-is-still-plain"),
+    ],
+)
+def test_reports_plain_secrets_in_env_maps(source: str) -> None:
+    findings = NoPlaintextSecretEnv().check(Path("main.tf"), source)
+    assert [(finding.line, "from this map" in finding.message) for finding in findings] == [
+        (source.splitlines().index(next(line for line in source.splitlines() if "for_each" in line)) + 1, True)
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_loop('{ LOG_LEVEL = "info", REGION = var.region }'), id="settings"),
+        pytest.param(_loop('{ API_KEY = "" }'), id="empty"),
+        pytest.param(_loop("{ API_KEY = null, REQUIRE_TOKEN = true }"), id="bare-constants"),
+        pytest.param(_loop("{ CONFIG = trimspace(<<EOT\nabc\nEOT\n ) }"), id="heredoc-in-call"),
+        pytest.param("locals {\n env = merge(local.env, local.env)\n}\n" + _loop("local.env"), id="cycle"),
+        pytest.param(_loop("{ API_KEY = google_secret_manager_secret.api.secret_id }"), id="secret-id"),
+        pytest.param(
+            _loop(
+                "{ API_KEY = var.api_key_secret_name }",
+                "name = env.key\n value_source {\n secret_key_ref {\n secret = env.value\n }\n }",
+            ),
+            id="secret-reference",
+        ),
+        pytest.param(
+            _loop("{ API_KEY = { value = var.key } }", "name = env.key\n value = env.value.value"), id="nested"
+        ),
+        pytest.param(_loop("var.extra_env"), id="input-map"),
+        pytest.param(_loop("module.other.env"), id="module-output"),
+        pytest.param(_loop("{ API_KEY = var.key }").replace('dynamic "env"', 'dynamic "label"'), id="other-block"),
+    ],
+)
+def test_allows_env_maps_without_plain_secrets(source: str) -> None:
+    assert not _lines(source)
+
+
+def test_follows_a_local_in_a_sibling_file(tmp_path: Path) -> None:
+    (tmp_path / "locals.tf").write_text("locals {\n  env = { API_KEY = var.key }\n}\n", encoding="utf-8")
+    main = tmp_path / "main.tf"
+    main.write_text(_loop("local.env"), encoding="utf-8")
+    assert [finding.line for finding in analyze(["no-plaintext-secret-env"], [main])] == [5]
 
 
 def _instance(metadata: str, resource: str = "google_compute_instance") -> str:

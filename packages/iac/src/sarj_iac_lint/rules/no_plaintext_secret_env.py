@@ -23,14 +23,14 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import balanced_blocks
+from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from pathlib import Path
 
-    from sarj_iac_lint._hcl import Block
+    from sarj_iac_lint._hcl import Attribute, Block
     from sarj_iac_lint.terraform import TerraformSession
 
 
@@ -43,7 +43,9 @@ _COMPUTE_INSTANCES = frozenset({"google_compute_instance", "google_compute_insta
 
 _SCENARIOS: Final[Mapping[str, str]] = {
     "metadata-does-not-exempt-secret": "metadata-composition",
+    "plain-api-key-in-map": "env-map",
     "public-metadata-composition": "metadata-composition",
+    "secret-references-in-map": "env-map",
     "plain-vm-metadata-password": "vm-metadata",
     "vm-metadata-secret-id": "vm-metadata",
 }
@@ -70,7 +72,7 @@ class NoPlaintextSecretEnv(Rule):
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only `env` blocks inside Terraform resources and literal `metadata` objects (directly or as `merge` arguments) of compute instances and instance templates in .tf files are checked; metadata keys match the environment name pattern after upper-casing and replacing `-` with `_`; a metadata value that is a bare variable is reported only when that variable is declared `sensitive`, because such variables usually carry a secret id.",
+            'Only `env` blocks inside Terraform resources, `dynamic "env"` blocks that copy the keys and values of a map in the same module (through locals, `merge` and conditionals; a map built by a `for` expression, `tomap` or computed keys is not followed, and a plain value that a later `merge` argument overrides is still reported), and literal `metadata` objects (directly or as `merge` arguments) of compute instances and instance templates in .tf files are checked; metadata keys match the environment name pattern after upper-casing and replacing `-` with `_`; a metadata value that is a bare variable is reported only when that variable is declared `sensitive`, because such variables usually carry a secret id.',
             (
                 "Other literal names are reported only when the value directly consumes a same-module variable declared "
                 "`sensitive = true` (bare reference, template interpolation, `urlencode`/`format` argument or conditional "
@@ -99,6 +101,32 @@ class NoPlaintextSecretEnv(Rule):
                         '      env {\n        name  = "API_KEY"\n        value = var.api_key\n      }\n    }\n  }\n}\n'
                     ),
                     1,
+                ),
+                (
+                    "plain-api-key-in-map",
+                    "An API key is injected from a map of plain values",
+                    ExampleOutcome.MATCH,
+                    (
+                        'locals {\n  environment = {\n    LOG_LEVEL = "info"\n    API_KEY   = var.api_key\n  }\n}\n'
+                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                        '      dynamic "env" {\n        for_each = local.environment\n        content {\n'
+                        "          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+                    ),
+                    1,
+                ),
+                (
+                    "secret-references-in-map",
+                    "A map names the secrets that the container reads",
+                    ExampleOutcome.NO_MATCH,
+                    (
+                        "locals {\n  secret_environment = {\n    API_KEY = google_secret_manager_secret.api_key.secret_id\n  }\n}\n"
+                        'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                        '      dynamic "env" {\n        for_each = local.secret_environment\n        content {\n'
+                        "          name = env.key\n          value_source {\n            secret_key_ref {\n"
+                        '              secret  = env.value\n              version = "latest"\n            }\n'
+                        "          }\n        }\n      }\n    }\n  }\n}\n"
+                    ),
+                    0,
                 ),
                 (
                     "secret-reference",
@@ -179,9 +207,10 @@ class NoPlaintextSecretEnv(Rule):
             top = balanced_blocks(source)
         except ValueError:
             return []
+        module = self.session.blocks(path) if self.session is not None else top
         sensitive_names = frozenset(
             block.labels[0]
-            for block in (self.session.blocks(path) if self.session is not None else top)
+            for block in module
             if block.type == "variable"
             and len(block.labels) == 1
             and (sensitive := block.attribute("sensitive")) is not None
@@ -207,8 +236,32 @@ class NoPlaintextSecretEnv(Rule):
                     severity=DefaultLevel.ERROR,
                 )
             )
+        findings.extend(self._env_map_findings(path, top, local_collections(module), sensitive_names))
         findings.extend(self._metadata_findings(path, top, sensitive_names))
         return findings
+
+    def _env_map_findings(
+        self,
+        path: Path,
+        top: tuple[Block, ...],
+        local_values: Mapping[str, str],
+        sensitive_names: frozenset[str],
+    ) -> list[Diagnostic]:
+        return [
+            Diagnostic(
+                path,
+                loop.line,
+                loop.col,
+                self.code,
+                f"Environment variable {name} receives a plain value from this map; reference a Secret Manager secret "
+                "with value_source or value_from instead",
+                severity=DefaultLevel.ERROR,
+            )
+            for resource in top
+            if resource.type == "resource"
+            for loop in _env_maps(resource)
+            for name in dict.fromkeys(_plaintext_members(tokens(loop.value), local_values, sensitive_names, set()))
+        ]
 
     def _metadata_findings(
         self, path: Path, top: tuple[Block, ...], sensitive_names: frozenset[str]
@@ -229,7 +282,7 @@ class NoPlaintextSecretEnv(Rule):
             and resource.labels[0] in _COMPUTE_INSTANCES
             and (metadata := resource.attribute("metadata")) is not None
             for key, value in _metadata_members(tokens(metadata.value)).items()
-            if _is_metadata_secret(key, " ".join(value), sensitive_names)
+            if _is_metadata_secret(key, "\n".join(value), sensitive_names)
         ]
 
 
@@ -249,6 +302,48 @@ def _env_blocks(block: Block) -> Iterator[Block]:
         if child.type == "env":
             yield child
         yield from _env_blocks(child)
+
+
+def _env_maps(block: Block) -> Iterator[Attribute]:
+    for child in block.blocks:
+        if child.type == "dynamic" and child.labels == ("env",):
+            iterator = child.attribute("iterator")
+            item = iterator.value.strip() if iterator is not None else "env"
+            content = child.child("content")
+            loop = child.attribute("for_each")
+            name = content.attribute("name") if content is not None else None
+            value = content.attribute("value") if content is not None else None
+            if (
+                loop is not None
+                and name is not None
+                and value is not None
+                and (name.value.strip(), value.value.strip()) == (f"{item}.key", f"{item}.value")
+            ):
+                yield loop
+        yield from _env_maps(child)
+
+
+def _plaintext_members(
+    parts: tuple[str, ...], local_values: Mapping[str, str], sensitive_names: frozenset[str], visited: set[str]
+) -> Iterator[str]:
+    parts = strip_outer_parentheses(parts)
+    if len(parts) == 1 and parts[0].startswith("local."):
+        name = parts[0].removeprefix("local.")
+        if name in visited:
+            return
+        visited.add(name)
+        sources = (tokens(local_values.get(name, "")),)
+    elif parts[:1] == ("merge",) and (arguments := call_arguments(parts)) is not None:
+        sources = arguments
+    elif branches := conditional_branches(parts):
+        sources = branches
+    else:
+        for name, value in (object_members(parts) or {}).items():
+            if _is_plaintext_secret(name, "\n".join(value), sensitive_names):
+                yield name
+        return
+    for source in sources:
+        yield from _plaintext_members(source, local_values, sensitive_names, visited)
 
 
 def _is_plaintext_secret(name: str, value: str, sensitive_names: frozenset[str]) -> bool:
@@ -275,9 +370,9 @@ def _consumes_sensitive_variable(raw: str, names: frozenset[str], depth: int = 0
         if "." not in name and name in names:
             return True
     if branches := conditional_branches(parts):
-        return any(_consumes_sensitive_variable(" ".join(branch), names, depth + 1) for branch in branches)
+        return any(_consumes_sensitive_variable("\n".join(branch), names, depth + 1) for branch in branches)
     if parts[:1] in {("urlencode",), ("format",)} and (arguments := call_arguments(parts)) is not None:
-        return any(_consumes_sensitive_variable(" ".join(argument), names, depth + 1) for argument in arguments)
+        return any(_consumes_sensitive_variable("\n".join(argument), names, depth + 1) for argument in arguments)
     if len(parts) == 1 and parts[0].startswith('"'):
         return any(_consumes_sensitive_variable(item, names, depth + 1) for item in template_expressions(parts[0]))
     return False
@@ -287,19 +382,21 @@ def _is_inert_value(raw: str, depth: int = 0) -> bool:
     if depth >= _MAX_METADATA_DEPTH:
         return False
     parts = strip_outer_parentheses(tokens(raw))
-    expression = " ".join(parts)
+    expression = "\n".join(parts)
+    if expression in {"true", "false", "null"}:
+        return True
     value = literal_string(expression)
     if value is not None and (not value or _NON_SECRET_LITERAL.fullmatch(value)):
         return True
     if len(parts) == 1 and _SECRET_NAME_REFERENCE.fullmatch(parts[0]):
         return True
     if branches := conditional_branches(parts):
-        return all(_is_inert_value(" ".join(branch), depth + 1) for branch in branches)
+        return all(_is_inert_value("\n".join(branch), depth + 1) for branch in branches)
     if parts[:1] == ("format",) and (arguments := call_arguments(parts)) is not None:
         return (
             len(arguments) > 1
-            and literal_string(" ".join(arguments[0])) is not None
-            and all(_is_inert_value(" ".join(argument), depth + 1) for argument in arguments[1:])
+            and literal_string("\n".join(arguments[0])) is not None
+            and all(_is_inert_value("\n".join(argument), depth + 1) for argument in arguments[1:])
         )
     if len(parts) == 1 and parts[0].startswith('"') and "%{" not in parts[0]:
         expressions = template_expressions(parts[0])
