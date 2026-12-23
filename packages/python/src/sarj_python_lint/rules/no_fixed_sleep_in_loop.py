@@ -4,6 +4,7 @@ import ast
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, NamedTuple, final, override
 
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
 
 _ASYNC_SLEEPS: Final = frozenset({"asyncio.sleep", "anyio.sleep", "trio.sleep"})
 _BLOCKING_SLEEP: Final = "time.sleep"
+_TIMEDELTA: Final = "datetime.timedelta"
+_TIMEDELTA_UNITS: Final = ("days", "seconds", "microseconds", "milliseconds", "minutes", "hours", "weeks")
 _DURATION_KEYWORDS: Final = frozenset({"delay", "seconds"})
 _CONSTANT_NAME: Final = re.compile(r"_*[A-Z][A-Z0-9_]*")
 _LOOPS: Final = (ast.For, ast.AsyncFor, ast.While)
@@ -60,6 +63,7 @@ class NoFixedSleepInLoop(Rule):
         limitations=(
             "Only awaited asyncio.sleep, anyio.sleep, and trio.sleep, and time.sleep in synchronous functions, are inspected; import aliases are followed and shadowed names abstain. time.sleep in an async function is left to Ruff ASYNC251.",
             "A duration is fixed when it folds with +, -, *, /, and // from numeric literals and UPPER_CASE constants bound once at module scope in the same file to such a literal; zero and negative results are yields, not waits.",
+            "NAME.total_seconds() is fixed when NAME is an UPPER_CASE constant bound once at module scope in the same file to a positive datetime.timedelta of numeric literals; other total_seconds() receivers are treated as configurable.",
             "Imported, reassigned, or shadowed constants, lowercase names, attributes including class constants, calls, and subscripts of anything except a once-bound module-level UPPER_CASE tuple of positive numeric literals are treated as configurable and are not reported.",
             "The sleep must sit in the body of a for, async for, or while loop inside the same function; loop else clauses, module-level and class-level loops, and loops in an enclosing function across a nested def, lambda, or class are not reported.",
             "Test modules, test directories, conftest.py, test-support paths, and generated files are excluded.",
@@ -86,6 +90,32 @@ class NoFixedSleepInLoop(Rule):
                 },
                 focus_path="app/jobs.py",
                 expected_count=0,
+                public=True,
+            ),
+            "polling-loop-sleeps-timedelta-constant": RuleExample(
+                title="A polling loop sleeps for a hardcoded timedelta",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/jobs.py": "import asyncio\nfrom datetime import timedelta\n\n_POLL = timedelta(seconds=2)\n\n\n"
+                    "async def wait_until_done(job):\n    while not await job.done():\n"
+                    "        await asyncio.sleep(_POLL.total_seconds())\n"
+                },
+                focus_path="app/jobs.py",
+                expected_count=1,
+                scenario="timedelta-constant",
+                public=True,
+            ),
+            "polling-loop-sleeps-injected-timedelta": RuleExample(
+                title="A polling loop sleeps for an injected timedelta",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/jobs.py": "import asyncio\nfrom datetime import timedelta\n\n_POLL = timedelta(seconds=2)\n\n\n"
+                    "async def wait_until_done(job, *, poll: timedelta = _POLL):\n    while not await job.done():\n"
+                    "        await asyncio.sleep(poll.total_seconds())\n"
+                },
+                focus_path="app/jobs.py",
+                expected_count=0,
+                scenario="timedelta-constant",
                 public=True,
             ),
             "blocking-loop-sleeps-literal": RuleExample(
@@ -148,6 +178,7 @@ class NoFixedSleepInLoop(Rule):
             for reported, duration in sleeps
             if (
                 ((seconds := _folded_seconds(duration, constants.seconds)) is not None and seconds > 0)
+                or _is_fixed_interval(duration, constants.intervals)
                 or (
                     isinstance(duration, ast.Subscript)
                     and isinstance(duration.value, ast.Name)
@@ -186,6 +217,7 @@ def _duration(call: ast.Call) -> ast.expr | None:
 class _ModuleConstants:
     seconds: Mapping[str, float]
     schedules: frozenset[str]
+    intervals: frozenset[str]
 
 
 def _module_constants(context: PythonFileContext) -> _ModuleConstants:
@@ -200,7 +232,35 @@ def _module_constants(context: PythonFileContext) -> _ModuleConstants:
         and value.elts
         and all((seconds := _folded_seconds(element, {})) is not None and seconds > 0 for element in value.elts)
     )
-    return _ModuleConstants(constants, schedules)
+    intervals = frozenset(name for name, value in assignments.items() if _is_positive_timedelta(context, value))
+    return _ModuleConstants(constants, schedules, intervals)
+
+
+def _is_positive_timedelta(context: PythonFileContext, node: ast.expr) -> bool:
+    if not isinstance(node, ast.Call) or context.imports.resolved_qualified_name(node.func) != _TIMEDELTA:
+        return False
+    arguments = [
+        *zip(_TIMEDELTA_UNITS, node.args, strict=False),
+        *((keyword.arg, keyword.value) for keyword in node.keywords),
+    ]
+    units: dict[str, float] = {}
+    for unit, value in arguments:
+        amount = _folded_seconds(value, {})
+        if unit not in _TIMEDELTA_UNITS or amount is None:
+            return False
+        units[unit] = amount
+    try:
+        return timedelta(**units) > timedelta()
+    except (OverflowError, ValueError):
+        return False
+
+
+def _is_fixed_interval(duration: ast.expr | None, intervals: frozenset[str]) -> bool:
+    match duration:
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="total_seconds"), args=[], keywords=[]):
+            return name in intervals
+        case _:
+            return False
 
 
 def _module_assignments(context: PythonFileContext) -> dict[str, ast.expr]:
