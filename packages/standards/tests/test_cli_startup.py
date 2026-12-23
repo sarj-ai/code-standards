@@ -46,6 +46,17 @@ def test_version_probe_preserves_public_output_without_loading_analysis() -> Non
     assert result.stdout == f"code-standards {__version__}\n"
 
 
+def test_command_exit_skips_the_final_garbage_collection() -> None:
+    script = (
+        "import atexit, gc, sys; from sarj_standards.__main__ import main; "
+        "atexit.register(lambda: print('frozen', gc.get_freeze_count() > 0)); "
+        "sys.exit(main(['--root=.', '--version']))"
+    )
+    result = subprocess.run([sys.executable, "-c", script], check=False, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-1] == "frozen True"
+
+
 @pytest.mark.parametrize(
     "message",
     [
