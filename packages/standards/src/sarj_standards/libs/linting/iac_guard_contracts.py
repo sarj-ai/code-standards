@@ -497,7 +497,8 @@ class CoreIAC:
         if git is None:
             message = "guard contract provenance requires Git"
             raise ValueError(message)
-        return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only argv, no shell or replacement objects.
+        read = partial(
+            subprocess.run,
             [git, "--no-replace-objects", "--no-lazy-fetch", "--literal-pathspecs", "-C", str(self.root), *arguments],
             input=stdin,
             env=self.environment,
@@ -505,6 +506,10 @@ class CoreIAC:
             check=False,
             timeout=10,
         )
+        try:
+            return read()
+        except subprocess.TimeoutExpired:
+            return read()
 
     @staticmethod
     def _revision(value: str) -> None:
