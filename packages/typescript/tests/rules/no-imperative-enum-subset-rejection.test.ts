@@ -42,6 +42,14 @@ TESTER.run("no-imperative-enum-subset-rejection", rule, typed({
       code: "type Phase = 'created' | 'pending' | 'done'; export function advance(phase: Phase, ok: boolean) { if (phase === 'created') { if (ok) return 'ok'; throw new Error('bad'); } return phase; }",
     },
     {
+      name: "exempts callback parameters typed by the callee",
+      code: "type Item = { kind: 'ok'; data: string } | { kind: 'error'; error: string }; declare const items: readonly Item[]; export const data = items.map((item) => { if (item.kind === 'error') throw new Error(item.error); return item.data; });",
+    },
+    {
+      name: "exempts destructured callback parameters typed by the callee",
+      code: "type Mode = 'create' | 'restore'; declare function each(work: (input: { mode: Mode }) => string): void; each(({ mode }) => { if (mode === 'restore') throw new Error('bad'); return mode; });",
+    },
+    {
       name: "exempts test files",
       code: "type Mode = 'create' | 'restore'; export function run(mode: Mode) { if (mode === 'restore') { throw new Error('bad'); } return mode; }",
       filename: "sync.test.ts",
@@ -77,6 +85,11 @@ TESTER.run("no-imperative-enum-subset-rejection", rule, typed({
       name: "flags array includes guard rejecting a subset of variants",
       code: "type Mode = 'create' | 'update' | 'restore'; export function run(mode: Mode) { if (!['create', 'update'].includes(mode)) { throw new Error('unsupported'); } return mode; }",
       errors: [{ messageId: "rejectByInequality" }],
+    },
+    {
+      name: "flags annotated arrow function parameters",
+      code: "type Mode = 'create' | 'restore'; export const run = (mode: Mode) => { if (mode === 'restore') throw new Error('bad'); return mode; };",
+      errors: [{ messageId: "rejectByEquality" }],
     },
     {
       name: "flags method parameter guard in a class",
