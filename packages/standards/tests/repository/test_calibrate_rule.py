@@ -13,7 +13,10 @@ _SCRIPT = Path(__file__).resolve().parents[4] / ".github/scripts/make-calibrate-
     ("tracked", "edited", "reason"),
     [
         pytest.param(
-            "example.py", "value = 2\n", "uncommitted changes", id="results-would-be-cached-for-the-wrong-tree"
+            "example.py",
+            "value = 2\n",
+            "results are cached by its HEAD",
+            id="results-would-be-cached-for-the-wrong-tree",
         ),
         pytest.param("example.ts", None, "no tracked Python files", id="nothing-to-lint"),
     ],
