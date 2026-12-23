@@ -24533,7 +24533,7 @@
       "optionsSchemaSource": null
     },
     "python:no-erased-literal-argument": {
-      "sourceSha256": "5924b07a9cd4344448aed83c65841adb281f05caf1d5d262dabaff270e355ebe",
+      "sourceSha256": "e79159f6a9fa4c27fb32fc282f660104fc87750f1fd3bd579e4c20d36d0c5db1",
       "examples": [
         {
           "expectedCount": 2,
