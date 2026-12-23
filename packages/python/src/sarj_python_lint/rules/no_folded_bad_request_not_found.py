@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
+from http import HTTPStatus
 from itertools import chain
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -23,18 +25,15 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_BAD_REQUEST = 400
-_NOT_FOUND = 404
-_FOLDED = frozenset({_BAD_REQUEST, _NOT_FOUND})
+_FOLDED: Final[frozenset[int]] = frozenset({HTTPStatus.BAD_REQUEST, HTTPStatus.NOT_FOUND})
+_SUCCESS = range(200, 300)
 _STATUS_NAMES: Final[Mapping[str, int]] = {
-    "BAD_REQUEST": _BAD_REQUEST,
-    "HTTP_400_BAD_REQUEST": _BAD_REQUEST,
-    "NOT_FOUND": _NOT_FOUND,
-    "HTTP_404_NOT_FOUND": _NOT_FOUND,
+    name: status.value for status in HTTPStatus for name in (status.name, f"HTTP_{status.value}_{status.name}")
 }
 _STATUS_OWNERS = frozenset({"HTTPStatus", "status", "codes"})
 _COLLECTION_CALLS = frozenset({"frozenset", "set", "tuple", "list"})
 _MISSING_RECORD_MARKERS = ("404", "notfound", "doesnotexist")
+_FAILURE_MARKERS = ("failure", "failed", "reject", "declin", "refus")
 _WORD_SEPARATORS = str.maketrans("", "", " _-")
 _MESSAGE = (
     "HTTP 400 and 404 share one branch, so a rejected request is handled like a missing record. "
@@ -58,12 +57,17 @@ class NoFoldedBadRequestNotFound(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Membership tests against a literal collection, `or` chains of equality on one subject, and match "
-                "or-patterns are checked when they name both 400 and 404 as integers or recognized status constants."
+                "Membership tests against a literal collection, equality tests, `or` chains of either on one subject, "
+                "and match or-patterns are checked when they name both 400 and 404 as integers or recognized status "
+                "constants."
             ),
             (
                 "A branch that only assigns or calls, then raises an error, is allowed when it reads the checked status "
                 "and nothing in it says 404, not found or does not exist."
+            ),
+            (
+                "A status test that also accepts a 2xx is allowed when the same `and` compares a value with a failure "
+                "name such as FAILURE, because the reply, not the status, then says that the request failed."
             ),
             (
                 "Statuses held in variables or named constants other than the HTTPStatus, Starlette, httpx and requests "
@@ -112,6 +116,16 @@ class NoFoldedBadRequestNotFound(Rule):
                 focus_path="client/records.py",
                 expected_count=0,
             ),
+            "reply-says-failed": RuleExample(
+                title="The reply says that the request failed, whatever its status",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "client/records.py": "def declined(reply, status):\n"
+                    '    return reply.outcome == "FAILURE" and status in {200, 400, 404, 422}\n'
+                },
+                focus_path="client/records.py",
+                expected_count=0,
+            ),
         },
     )
     description = documentation.summary
@@ -125,23 +139,25 @@ class NoFoldedBadRequestNotFound(Rule):
             or not any(token in context.symbol_source for token in ("400", "BAD_REQUEST", "bad_request"))
         ):
             return []
-        rejected = {
-            condition
-            for branch in context.nodes(ast.If)
-            for condition in _operands(branch.test)
-            if (subject := _folded_subject(condition)) and _raises_with_status(branch.body, subject)
-        }
-        conditions = (
-            node
-            for node in context.nodes(ast.Compare, ast.BoolOp)
-            if node not in rejected and _folded_subject(node) is not None
-        )
         patterns = (pattern for match in context.nodes(ast.Match) for pattern in _folded_patterns(match))
-        locations = {(node.lineno, node.col_offset + 1) for node in chain(conditions, patterns)}
+        locations = {(node.lineno, node.col_offset + 1) for node in chain(_folded_conditions(context), patterns)}
         return [
             Diagnostic(context.path, line, column, self.code, _MESSAGE, severity=Severity.ERROR)
             for line, column in sorted(locations)
         ]
+
+
+def _folded_conditions(context: PythonFileContext) -> Iterator[ast.expr]:
+    rejected = {
+        condition
+        for branch in context.nodes(ast.If)
+        for condition in _operands(branch.test)
+        if (subject := _folded_subject(condition)) and _raises_with_status(branch.body, subject)
+    }
+    covered = {operand for node in context.nodes(ast.BoolOp) for operand in _covered_operands(node)}
+    for node in context.nodes(ast.Compare, ast.BoolOp):
+        if node not in rejected and node not in covered and _folded_subject(node) is not None:
+            yield node
 
 
 def _operands(test: ast.expr) -> Iterator[ast.expr]:
@@ -151,8 +167,29 @@ def _operands(test: ast.expr) -> Iterator[ast.expr]:
             yield from _operands(value)
 
 
+def _covered_operands(node: ast.BoolOp) -> Iterator[ast.expr]:
+    if isinstance(node.op, ast.Or):
+        reported = _folded_subject(node)
+        yield from (value for value in node.values if _folded_subject(value) == reported)
+    elif any(_says_failed(value) for value in node.values):
+        yield from (value for value in node.values if _accepts_success(value))
+
+
+def _says_failed(node: ast.expr) -> bool:
+    match node:
+        case ast.Compare(ops=[ast.Eq()], comparators=[ast.Constant(value=str(outcome)) | ast.Attribute(attr=outcome)]):
+            return _mentions(outcome, _FAILURE_MARKERS) and not _mentions(outcome, _MISSING_RECORD_MARKERS)
+        case _:
+            return False
+
+
+def _accepts_success(node: ast.expr) -> bool:
+    subject = _folded_subject(node)
+    return subject is not None and not _tested_statuses(node)[subject].isdisjoint(_SUCCESS)
+
+
 def _folded_subject(node: ast.expr) -> str | None:
-    return _folded_membership(node) or _folded_equality_chain(node)
+    return next((subject for subject, statuses in _tested_statuses(node).items() if statuses >= _FOLDED), None)
 
 
 def _folded_patterns(match: ast.Match) -> Iterator[ast.MatchOr]:
@@ -174,10 +211,8 @@ def _raises_with_status(body: Sequence[ast.stmt], subject: str) -> bool:
         not isinstance(last, ast.Raise)
         or last.exc is None
         or not all(isinstance(statement, (ast.Assign, ast.AnnAssign, ast.Expr)) for statement in setup)
+        or _mentions("".join(ast.unparse(statement) for statement in body), _MISSING_RECORD_MARKERS)
     ):
-        return False
-    text = "".join(ast.unparse(statement) for statement in body).lower()
-    if any(marker in text.translate(_WORD_SEPARATORS) for marker in _MISSING_RECORD_MARKERS):
         return False
     return any(
         isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load) and ast.unparse(node) == subject
@@ -186,30 +221,35 @@ def _raises_with_status(body: Sequence[ast.stmt], subject: str) -> bool:
     )
 
 
-def _folded_membership(node: ast.expr) -> str | None:
-    if not isinstance(node, ast.Compare) or len(node.ops) != 1 or not isinstance(node.ops[0], ast.In):
-        return None
-    collection = node.comparators[0]
-    if (
-        isinstance(collection, ast.Call)
-        and isinstance(collection.func, ast.Name)
-        and collection.func.id in _COLLECTION_CALLS
-        and len(collection.args) == 1
-    ):
-        collection = collection.args[0]
-    if not isinstance(collection, (ast.Tuple, ast.List, ast.Set)):
-        return None
-    return _subject(node.left) if {_status(element) for element in collection.elts} >= _FOLDED else None
+def _mentions(text: str, markers: Sequence[str]) -> bool:
+    words = text.lower().translate(_WORD_SEPARATORS)
+    return any(marker in words for marker in markers)
 
 
-def _folded_equality_chain(node: ast.expr) -> str | None:
-    if not isinstance(node, ast.BoolOp) or not isinstance(node.op, ast.Or):
-        return None
-    statuses_by_subject: dict[str, set[int | None]] = {}
-    for value in node.values:
-        if isinstance(value, ast.Compare) and len(value.ops) == 1 and isinstance(value.ops[0], ast.Eq):
-            statuses_by_subject.setdefault(_subject(value.left), set()).add(_status(value.comparators[0]))
-    return next((subject for subject, statuses in statuses_by_subject.items() if statuses >= _FOLDED), None)
+def _tested_statuses(node: ast.expr) -> Mapping[str, set[int | None]]:
+    match node:
+        case ast.BoolOp(op=ast.Or()):
+            tested: defaultdict[str, set[int | None]] = defaultdict(set)
+            for value in node.values:
+                for subject, statuses in _tested_statuses(value).items():
+                    tested[subject] |= statuses
+            return tested
+        case ast.Compare(ops=[ast.Eq()], comparators=[status]):
+            return {_subject(node.left): {_status(status)}}
+        case ast.Compare(ops=[ast.In()], comparators=[collection]):
+            return {_subject(node.left): {_status(element) for element in _elements(collection)}}
+        case _:
+            return {}
+
+
+def _elements(collection: ast.expr) -> Sequence[ast.expr]:
+    match collection:
+        case ast.Call(func=ast.Name(id=name), args=[argument]) if name in _COLLECTION_CALLS:
+            return _elements(argument)
+        case ast.Tuple(elts=elements) | ast.List(elts=elements) | ast.Set(elts=elements):
+            return elements
+        case _:
+            return ()
 
 
 def _is_folded_pattern(node: ast.MatchOr) -> bool:
