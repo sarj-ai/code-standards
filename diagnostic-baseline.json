@@ -11932,7 +11932,7 @@
       "source": "sarj-python-lint",
       "ruleId": "no-unused-suppression",
       "path": "packages/standards/src/sarj_standards/libs/adoption/hooks.py",
-      "count": 13
+      "count": 10
     },
     {
       "fingerprint": "17e7300743f3c0b75afea4a5a08849929cd66f9a6dbe0defec9eac4684cfb6ef",
@@ -18820,7 +18820,7 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-walrus-awaited-none-guard",
       "path": "packages/standards/src/sarj_standards/libs/adoption/hooks.py",
-      "count": 5
+      "count": 4
     },
     {
       "fingerprint": "f63be179a1d52123148958c753c75aa8d32ec9aedd54abed45bca130aa64d0af",
@@ -20536,13 +20536,6 @@
       "ruleId": "require-pydantic-for-mapping-shape",
       "path": "packages/standards/tests/test_smoke.py",
       "count": 1
-    },
-    {
-      "fingerprint": "d8b70a9e5b9d6b68a4899583b7e3fd68a6fa76ffc4600a9a6e4c3586fdaf85ae",
-      "source": "sarj-python-lint",
-      "ruleId": "validator-returns-witness",
-      "path": "packages/standards/src/sarj_standards/libs/adoption/hooks.py",
-      "count": 3
     },
     {
       "fingerprint": "b1f7c766fe9bf652a5d9676693341ab4ecd0fdffb7d22e364cf5d1ff57342f79",

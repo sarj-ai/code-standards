@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 import re
 import shlex
-from typing import TYPE_CHECKING, Final, NamedTuple
+from typing import TYPE_CHECKING, Final, NamedTuple, NewType
 
 import yaml
 from yaml.constructor import ConstructorError
@@ -17,6 +17,8 @@ from . import launcher, manifest
 
 
 _BOOTSTRAP_PACKAGE_INDEX = 6
+
+PrecommitConfiguration = NewType("PrecommitConfiguration", str)
 
 
 if TYPE_CHECKING:
@@ -167,7 +169,7 @@ def precommit_repo_blocks(text: str) -> tuple[PrecommitRepoBlock, ...]:
     return tuple(blocks)
 
 
-def insert_precommit_repository(text: str, block: str) -> str:
+def insert_precommit_repository(text: str, block: str) -> PrecommitConfiguration:
     newline = "\r\n" if "\r\n" in text else "\n"
     rendered = block.replace("\n", newline)
     inline = re.search(
@@ -178,8 +180,7 @@ def insert_precommit_repository(text: str, block: str) -> str:
         comment = inline.group("comment")
         header = "repos:" if comment is None else f"repos: {comment}"
         updated = text[: inline.start()] + header + newline + rendered + text[inline.end() :]
-        validate_precommit_configuration(updated)
-        return updated
+        return validate_precommit_configuration(updated)
     lines = text.splitlines(keepends=True)
     section = _precommit_repo_section(lines)
     if section is None:
@@ -188,18 +189,16 @@ def insert_precommit_repository(text: str, block: str) -> str:
             msg = "pre-commit configuration has no block-style top-level repos sequence"
             raise ValueError(msg)
         updated = text[: header.end()] + rendered + text[header.end() :]
-        validate_precommit_configuration(updated)
-        return updated
+        return validate_precommit_configuration(updated)
     offsets = _line_offsets(lines)
     insertion = offsets[section.section_end] if section.section_end < len(offsets) else len(text)
     prefix = text[:insertion]
     separator = "" if not prefix or prefix.endswith(("\n", "\r")) else newline
     updated = prefix + separator + rendered + text[insertion:]
-    validate_precommit_configuration(updated)
-    return updated
+    return validate_precommit_configuration(updated)
 
 
-def validate_precommit_configuration(text: str) -> None:
+def validate_precommit_configuration(text: str) -> PrecommitConfiguration:
     try:
         parsed = _parse_hook_configuration(text)
     except yaml.YAMLError as exc:
@@ -213,6 +212,7 @@ def validate_precommit_configuration(text: str) -> None:
     if repositories is not None and not isinstance(repositories, list):
         msg = "pre-commit configuration top-level repos must be a list"
         raise ValueError(msg)
+    return PrecommitConfiguration(text)
 
 
 def _parse_hook_configuration(

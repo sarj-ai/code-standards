@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
@@ -255,3 +256,129 @@ def test_allows_helper_using_first_str_param_only_as_error_label(tmp_path: Path)
         ),
     }
     assert _run_project(files, "app/checks.py", tmp_path) == []
+
+
+def test_flags_validator_called_through_imported_module(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/utils/__init__.py": "",
+        "app/utils/validator.py": (
+            "def validate_iban(iban: str) -> bool:\n"
+            "    if len(iban) != 24:\n"
+            "        raise ValueError(iban)\n"
+            "    return True\n"
+        ),
+        "app/service.py": (
+            "from app.utils import validator\n\n"
+            "async def verify(client: object, iban: str) -> None:\n"
+            "    validator.validate_iban(iban)\n"
+            "    await client.verify_account(iban)\n"
+        ),
+    }
+
+    findings = _run_project(files, "app/service.py", tmp_path)
+
+    assert [finding.line for finding in findings] == [4]
+
+
+def test_imported_module_validator_wins_over_same_named_method(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/parsing.py": (
+            "from typing import NewType\n\n"
+            'Iban = NewType("Iban", str)\n\n'
+            "def validate_iban(iban: str) -> Iban:\n"
+            "    if len(iban) != 24:\n"
+            "        raise ValueError(iban)\n"
+            "    return Iban(iban)\n"
+        ),
+        "app/legacy.py": (
+            "class Checker:\n"
+            "    def validate_iban(self, iban: str) -> None:\n"
+            "        if len(iban) != 24:\n"
+            "            raise ValueError(iban)\n"
+        ),
+        "app/service.py": (
+            "from app import parsing\n\n"
+            "def verify(client: object, iban: str) -> None:\n"
+            "    parsing.validate_iban(iban)\n"
+            "    client.verify_account(iban)\n"
+        ),
+    }
+
+    assert _run_project(files, "app/service.py", tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("handler", "expected"),
+    [
+        ("        return\n", 1),
+        ("        raise RuntimeError from None\n", 1),
+        ("        client.warn()\n", 0),
+    ],
+)
+def test_follows_raw_value_past_try_only_when_handlers_exit(tmp_path: Path, handler: str, expected: int) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/service.py": (
+            "def validate_password(raw: str) -> None:\n"
+            "    if len(raw) < 8:\n"
+            "        raise ValueError(raw)\n\n"
+            "def store(client: object, raw: str) -> None:\n"
+            "    try:\n"
+            "        validate_password(raw)\n"
+            "    except ValueError:\n"
+            f"{handler}"
+            "    client.save(raw)\n"
+        ),
+    }
+
+    assert len(_run_project(files, "app/service.py", tmp_path)) == expected
+
+
+def test_reports_check_inside_try_once(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/service.py": (
+            "def validate_password(raw: str) -> None:\n"
+            "    if len(raw) < 8:\n"
+            "        raise ValueError(raw)\n\n"
+            "def store(client: object, raw: str) -> None:\n"
+            "    try:\n"
+            "        validate_password(raw)\n"
+            "        client.save(raw)\n"
+            "    except ValueError:\n"
+            "        return\n"
+            "    client.audit(raw)\n"
+        ),
+    }
+
+    assert len(_run_project(files, "app/service.py", tmp_path)) == 1
+
+
+@pytest.mark.parametrize(
+    ("signature", "test", "expected"),
+    [
+        ("raw: str, other: str", "raw != other", 0),
+        ("raw: str, *, other: str", "raw != other", 0),
+        ("raw: str, other: int = 4", "len(raw) != other", 1),
+        ("raw: str, other: str", "not raw or raw != other", 0),
+        ("raw: str, other: str", "not raw", 1),
+    ],
+)
+def test_ignores_checks_that_only_relate_two_required_arguments(
+    tmp_path: Path, signature: str, test: str, expected: int
+) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/service.py": (
+            f"def validate_match({signature}) -> None:\n"
+            f"    if {test}:\n"
+            "        raise ValueError(raw)\n\n"
+            "def store(client: object, raw: str, other: str) -> None:\n"
+            "    validate_match(raw, other=other)\n"
+            "    client.save(raw)\n"
+        ),
+    }
+
+    assert len(_run_project(files, "app/service.py", tmp_path)) == expected
