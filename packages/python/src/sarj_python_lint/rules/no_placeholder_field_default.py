@@ -173,7 +173,8 @@ class NoPlaceholderFieldDefault(Rule):
                 "`''`, `0`, `-1`, an empty literal collection or an empty "
                 "`dict()`/`list()`/`set()`/`tuple()`/`frozenset()`. A fill that assigns `None`, the same literal as "
                 "the default, or a factory parameter that has a default or admits `None`, passed through "
-                "unchanged, is not reported."
+                "unchanged, is not reported. Neither is a value that uses the new object, such as "
+                "`v.task = create_task(v.run())`."
             ),
             (
                 "Sibling fills: a field set to `''`, `0`, `0.0` or `-1` in `__init__` and assigned outside `__init__` "
@@ -272,7 +273,9 @@ def _filled_placeholders(built: _Built, following: Sequence[ast.stmt], optional:
     filled = [
         fill.name
         for fill in _attribute_fills(following, built.variable)
-        if fill.name in declared and _is_fill(fill.value, declared[fill.name], optional)
+        if fill.name in declared
+        and _is_fill(fill.value, declared[fill.name], optional)
+        and not _mentions(fill.value, built.variable)
     ]
     return ", ".join(f"`{name}`" for name in dict.fromkeys(filled))
 
@@ -473,13 +476,17 @@ def _placeholder_fields(cls: ast.ClassDef) -> Iterator[_Default]:
 
 def _init_placeholders(cls: ast.ClassDef) -> Iterator[_Default]:
     for init in (method for method in _methods(cls) if method.name == "__init__"):
-        writes = list(_self_writes(init.body))
-        repeated = {name for name, count in Counter(write.name for write in writes).items() if count > 1}
-        for write in writes:
+        stores = Counter(
+            self_field(node)
+            for node in walk_ast(init)
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
+        )
+        for write in _self_writes(init.body):
             value = _assigned_value(write.statement)
             if (
-                write.name not in repeated
+                stores[write.name] == 1
                 and write.statement in init.body
+                and not isinstance(write.statement, ast.AugAssign)
                 and value is not None
                 and _is_placeholder(value)
             ):
@@ -537,6 +544,10 @@ def _is_fill(value: ast.expr, default: ast.expr | None, optional: frozenset[str]
             return False
         case _:
             return default is None or ast.dump(value) != ast.dump(default)
+
+
+def _mentions(value: ast.expr, variable: str) -> bool:
+    return any(isinstance(node, ast.Name) and node.id == variable for node in walk_ast(value))
 
 
 def _self_writes(body: Sequence[ast.stmt]) -> Iterator[_Write]:

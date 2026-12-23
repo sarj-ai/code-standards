@@ -112,6 +112,12 @@ def test_reports_a_factory_that_fills_a_constructor_placeholder(init: str) -> No
         pytest.param(
             "        if loud:\n            self.gain = 0.0\n", "track.gain", id="placeholder-only-in-a-branch"
         ),
+        pytest.param(
+            "        self.gain = None\n        self.gain, self.pan = track.levels()\n",
+            "track.gain",
+            id="unpacked-again",
+        ),
+        pytest.param("        self.gain = None\n", "Gain(mixer)", id="value-uses-the-new-object"),
     ],
 )
 def test_ignores_a_constructor_field_that_is_not_a_placeholder(init: str, fill: str) -> None:
