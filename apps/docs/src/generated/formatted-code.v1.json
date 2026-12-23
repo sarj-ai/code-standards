@@ -32489,7 +32489,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-async-dependency-method": {
-      "sourceSha256": "39fba9b9d3b75565bfcd4d84dd146fef87ba0a27057a0fdcabc4fd215b2a0fad",
+      "sourceSha256": "f1eae9947c8b197febc58e556a46c88d4f76150bc6f4eccbbeb75ada62339a7e",
       "examples": [
         {
           "expectedCount": 0,
