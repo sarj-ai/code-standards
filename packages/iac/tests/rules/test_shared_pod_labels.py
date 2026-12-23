@@ -5,7 +5,6 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
-from sarj_iac_lint.terraform import TerraformSession
 
 
 _LABELS = '{ app = "api" }'
@@ -79,6 +78,20 @@ def test_other_selectors_are_not_reported(subtests: pytest.Subtests) -> None:
         ("other-namespace", _workload() + _workload(namespace='"staging"')),
         ("other-cluster", _workload() + _workload(extra="  provider = kubernetes.data\n")),
         ("monitor-of-services", _workload() + _MONITOR.replace("KIND", "ServiceMonitor")),
+        ("dynamic-key", _workload('{ "${each.key}" = "api" }') + _service('{ "${each.key}" = "api" }')),
+        (
+            "mixed-values",
+            _workload('{ app = "api", tier = var.tier }') + _service('{ app = "api", tier = local.tier }'),
+        ),
+        ("namespace-per-instance", _workload(namespace="each.key") + _workload(namespace="each.key")),
+        ("match-expressions", _workload() + _workload().replace("    }\n", "      match_expressions {}\n    }\n", 1)),
+        (
+            "manifest-expressions",
+            _workload()
+            + _MONITOR.replace("KIND", "PodMonitoring").replace('"api" } }', '"api" }, matchExpressions = var.x }'),
+        ),
+        ("manifest-namespace", _workload() + _MONITOR.replace("KIND", "PodMonitoring").replace('"voice"', '"staging"')),
+        ("data-source", _workload() + _service().replace("resource", "data", 1)),
         ("volume-manifest", _workload() + _MONITOR.replace("KIND", "PersistentVolumeClaim")),
         (
             "volume-claim",
@@ -100,16 +113,30 @@ def test_other_selectors_are_not_reported(subtests: pytest.Subtests) -> None:
             assert _lines(source) == []
 
 
-def test_each_file_of_a_module_reports_its_own_copy_once() -> None:
-    sources = {
-        Path("app/main.tf"): _workload() + _service() + _service(),
-        Path("app/lb.tf"): _service(),
-        Path("other/main.tf"): _service(),
-    }
-    rule = SharedPodLabels(session=TerraformSession(sources))
+@pytest.mark.parametrize(
+    "kind",
+    ["daemonset", "daemon_set_v1", "deployment", "replication_controller_v1", "stateful_set", "stateful_set_v1"],
+)
+def test_every_workload_is_read(kind: str) -> None:
+    assert _lines(_service() + _workload().replace("deployment_v1", kind)) == [7]
 
-    assert {str(path): [found.line for found in rule.check(path, source)] for path, source in sources.items()} == {
-        "app/main.tf": [8],
-        "app/lb.tf": [7],
-        "other/main.tf": [],
-    }
+
+@pytest.mark.parametrize("kind", ["DaemonSet", "Deployment", "PodDisruptionBudget", "PodMonitor", "StatefulSet"])
+def test_every_manifest_kind_is_read(kind: str) -> None:
+    assert _lines(_service() + _MONITOR.replace("KIND", kind)) == [7]
+
+
+def _reported(folder: Path, files: dict[str, str]) -> list[tuple[str, ...]]:
+    for name, text in files.items():
+        (folder / name).write_text(text)
+    return [(found.path.name, str(found.line)) for found in analyze([SharedPodLabels.id], sorted(folder.iterdir()))]
+
+
+def test_each_file_of_a_module_reports_its_own_copy_once(tmp_path: Path) -> None:
+    files = {"lb.tf": _service(), "main.tf": _workload() + _service() + _service()}
+
+    assert _reported(tmp_path, files) == [("lb.tf", "7"), ("main.tf", "8")]
+
+
+def test_an_override_of_the_same_resource_is_not_a_copy(tmp_path: Path) -> None:
+    assert _reported(tmp_path, {"main.tf": _workload(), "override.tf": _workload()}) == []

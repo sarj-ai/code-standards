@@ -3691,7 +3691,7 @@
       "optionsSchemaSource": null
     },
     "iac:shared-pod-labels": {
-      "sourceSha256": "52538fc098c545c9ffc90887caecb57e0bdb41560f6a25a133f95990db336559",
+      "sourceSha256": "9f9b68e272a15007d5c45afaae3aed24471922380bfc9e723c540ef380722951",
       "examples": [
         {
           "expectedCount": 1,
@@ -3713,7 +3713,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "locals {\n  api_pod_labels = { app = \"api\" }\n}\n\nresource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector {\n      match_labels = local.api_pod_labels\n    }\n    template {\n      metadata {\n        labels = local.api_pod_labels\n      }\n    }\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector = local.api_pod_labels\n  }\n}\n"
+              "source": "locals {\n  api_selector_labels = { app = \"api\" }\n}\n\nresource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector {\n      match_labels = local.api_selector_labels\n    }\n    template {\n      metadata {\n        labels = local.api_selector_labels\n      }\n    }\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector = local.api_selector_labels\n  }\n}\n"
             }
           ],
           "fixedFiles": [],

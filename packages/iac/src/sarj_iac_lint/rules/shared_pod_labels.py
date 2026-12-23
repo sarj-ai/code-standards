@@ -1,5 +1,6 @@
 from collections import defaultdict
 from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import blocks, literal_string, object_members, tokens
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 
 _EMPTY_SESSION = TerraformSession({})
 _MANIFEST = "kubernetes_manifest"
+_PER_INSTANCE = re.compile(r"\b(?:each|count)\.")
 _TYPED = frozenset(
     {
         "kubernetes_daemon_set_v1",
@@ -52,6 +54,7 @@ _KINDS = frozenset(
         "PodMonitor",
         "PodMonitoring",
         "ReplicaSet",
+        "ReplicationController",
         "Service",
         "StatefulSet",
     }
@@ -99,19 +102,24 @@ class SharedPodLabels(Rule):
             "has no endpoints, the budget protects nothing and the policy covers no pod."
         ),
         remediation=(
-            "Put the labels in a local, such as local.api_pod_labels, and use it in the pod template and in every "
-            "selector. Add further labels with merge()."
+            "Put the labels in a local, such as local.api_selector_labels, and use it in every selector and, "
+            "when the module writes the pod template, there too. Add further labels with merge()."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only maps of plain strings are compared, and only when two or more resources of one module directory use the same map.",
-            "Resources count together when their namespace expression and provider alias are written the same way.",
             (
-                "Selectors in workloads, Services, disruption budgets, network policies and pod monitors are read, also inside "
-                "kubernetes_manifest. YAML text, Helm values, affinity terms and the peers of a network policy are not."
+                "Resources count together when their namespace expression and provider alias are written the same way. A namespace "
+                "that reads each or count is skipped, and so is a selector with match expressions."
             ),
-            "Each file reports a map once, at its first selector.",
+            (
+                "Selectors in Deployments, stateful, daemon and replica sets, replication controllers, Services, disruption "
+                "budgets, network policies and pod monitors are read, also inside kubernetes_manifest. Jobs, YAML text, Helm "
+                "values, affinity terms and the peers of a network policy are not."
+            ),
+            "Each file reports a map once per namespace and provider alias, at its first selector. .tf.json files are not reported.",
+            "Modules with an override file are skipped.",
         ),
         examples={
             "repeated-labels": RuleExample(
@@ -126,9 +134,9 @@ class SharedPodLabels(Rule):
                 title="Both read the same local",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'locals {\n  api_pod_labels = { app = "api" }\n}\n\n'
-                    + _deployment("local.api_pod_labels")
-                    + _service("local.api_pod_labels")
+                    "main.tf": 'locals {\n  api_selector_labels = { app = "api" }\n}\n\n'
+                    + _deployment("local.api_selector_labels")
+                    + _service("local.api_selector_labels")
                 },
                 focus_path="main.tf",
                 expected_count=0,
@@ -143,7 +151,7 @@ class SharedPodLabels(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if path.suffix.lower() != ".tf" or "elector" not in source:
+        if path.suffix.lower() != ".tf" or "elector" not in source or self.session.has_overrides(path):
             return []
         here = self.session.file_blocks(path) or blocks(source)
         users: defaultdict[_Pods, int] = defaultdict(int)
@@ -160,7 +168,7 @@ class SharedPodLabels(Rule):
                 at.col,
                 self.code,
                 f"{users[pods]} resources select the same pods by the literal labels {', '.join(sorted(pods.labels))}; "
-                "name the labels once in a local and use it in the pod template and every selector",
+                "name the labels once in a local and use it in every selector and in the pod template",
                 severity=DefaultLevel.WARNING,
             )
             for pods, at in first.items()
@@ -177,7 +185,7 @@ def _selectors(top: Sequence[Block]) -> Iterator[_Selector]:
         found = _manifest_selector(block, cluster) if kind == _MANIFEST else None
         if kind in _TYPED:
             found = _typed_selector(block, cluster)
-        if found is not None:
+        if found is not None and _PER_INSTANCE.search(found.pods.namespace) is None:
             yield found
 
 
@@ -186,7 +194,11 @@ def _typed_selector(block: Block, cluster: str) -> _Selector | None:
         return None
     selector = spec.child("selector") or spec.child("pod_selector")
     at = spec.attribute("selector") if selector is None else selector.attribute("match_labels")
-    if at is None or (labels := _literal_labels(tokens(at.value))) is None:
+    if (
+        at is None
+        or (selector is not None and selector.blocks)
+        or (labels := _literal_labels(tokens(at.value))) is None
+    ):
         return None
     metadata = block.child("metadata")
     namespace = None if metadata is None else metadata.attribute("namespace")
@@ -200,17 +212,23 @@ def _manifest_selector(block: Block, cluster: str) -> _Selector | None:
         return None
     spec = object_members(manifest.get("spec", ())) or {}
     selector = spec.get("selector") or spec.get("podSelector") or ()
-    selector = (object_members(selector) or {}).get("matchLabels", selector)
-    if (labels := _literal_labels(selector)) is None:
+    match object_members(selector):
+        case {"matchExpressions": _}:
+            return None
+        case {"matchLabels": labels}:
+            selector = labels
+        case _:
+            pass
+    if (pods := _literal_labels(selector)) is None:
         return None
     metadata = object_members(manifest.get("metadata", ())) or {}
-    return _Selector(_Pods(labels, "".join(metadata.get("namespace", ())), cluster), at)
+    return _Selector(_Pods(pods, "".join(metadata.get("namespace", ())), cluster), at)
 
 
 def _literal_labels(parts: tuple[str, ...]) -> frozenset[str] | None:
     labels: set[str] = set()
     for key, value in (object_members(parts) or {}).items():
-        if (text := literal_string("".join(value))) is None:
+        if (text := literal_string("".join(value))) is None or "${" in key or "%{" in key:
             return None
         labels.add(f'{key} = "{text}"')
     return frozenset(labels) or None
