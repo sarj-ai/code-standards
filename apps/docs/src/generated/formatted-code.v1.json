@@ -1549,7 +1549,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-nested-conditional": {
-      "sourceSha256": "1e855463cea94cd682ca0754f0d84f15d4659a9b912e91a497a984ac53840965",
+      "sourceSha256": "a7c6e01f3db0ec5d6d4c2e5007f6f55287d6f81f1ec11082af967fc5a29607c5",
       "examples": [
         {
           "expectedCount": 1,
