@@ -4,14 +4,13 @@ from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
-import gc
 import multiprocessing
 from pathlib import Path
 from typing import TYPE_CHECKING
 import warnings
 
 from sarj_python_lint._analysis_session import AnalysisSession
-from sarj_python_lint._collector import retained_allocations
+from sarj_python_lint._collector import retained_allocations, start_worker
 from sarj_python_lint._prepared_sources import NeedsSerialSourceError, PreparedSourceInputs
 from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
 from sarj_python_lint.rules._local_source import LOCAL_SOURCE_CACHE_LIMIT
@@ -71,12 +70,12 @@ def _initialize(  # ruff: ignore[too-many-positional-parameters] -- worker initi
     if frozen is not None:
         session.local_source.restore_resolutions(frozen.resolutions)
     _state = _WorkerState(rules, session)
+    start_worker()
     try:
         with retained_allocations():
             _prepare_worker(_state, snapshot, source_inputs=source_inputs)
     except NeedsSerialSourceError:
         _state.needs_serial = True
-    gc.freeze()
 
 
 def _prepare_worker(
