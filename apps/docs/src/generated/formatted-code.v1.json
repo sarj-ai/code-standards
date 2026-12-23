@@ -2749,14 +2749,14 @@
       "optionsSchemaSource": null
     },
     "iac:optional-resource-reference": {
-      "sourceSha256": "4e9013647284d6802523696d2c5535db6975f4501939af3f8e8666f112494017",
+      "sourceSha256": "65f1403b391903eb5f2993c63adb315c5b28edd1c3e1e97919bb85f04d58a703",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_service_account\" \"api\" {\n  count = var.enabled ? 1 : 0\n}\n\noutput \"email\" {\n  value = try(google_service_account.api[0].email, null)\n}\n"
+              "source": "module \"api\" {\n  source = \"./api\"\n  count  = var.enabled ? 1 : 0\n}\n\noutput \"email\" {\n  value = try(module.api[0].email, null)\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2764,14 +2764,14 @@
           "id": "guarded-output",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "try() hides more than the missing instance"
+          "title": "try() hides more than the missing module"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_service_account\" \"api\" {\n  count = var.enabled ? 1 : 0\n}\n\noutput \"email\" {\n  value = one(google_service_account.api[*].email)\n}\n"
+              "source": "module \"api\" {\n  source = \"./api\"\n  count  = var.enabled ? 1 : 0\n}\n\noutput \"email\" {\n  value = one(module.api[*].email)\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2779,7 +2779,7 @@
           "id": "splat-output",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "one() is null when the resource is absent"
+          "title": "one() is null when the module is absent"
         }
       ],
       "optionsSchemaSource": null
@@ -31369,7 +31369,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unscoped-async-client-factory": {
-      "sourceSha256": "405ea821573bf89668163fddf6e7aa35e7535195cb49db925d8c9fd4ce14c4b6",
+      "sourceSha256": "d421a3ffd0e666d2421056b3e7a6818c1f09bc2874f12a0c42a038c6c8486ccc",
       "examples": [
         {
           "expectedCount": 1,
@@ -31740,7 +31740,7 @@
       "optionsSchemaSource": null
     },
     "python:no-validation-error-text-in-log": {
-      "sourceSha256": "56432770998800d98d31fa1e12b86da9365135973fcb877f2bf08f5c526856ec",
+      "sourceSha256": "acfc8a13038f770fdc11a39a43ad4928881ba6e5384e7867e4e79ac5f3b136f4",
       "examples": [
         {
           "expectedCount": 0,
@@ -35910,7 +35910,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-optional-slot-composite": {
-      "sourceSha256": "dab5a24e274e6ef6afdefc8ebe22f83e8fb258f5e9a8ccc8f92febd57b60e561",
+      "sourceSha256": "8f35f7a9878418d2bb48e34906f183927929dbcb328f09610a0c9adaedf55818",
       "examples": [
         {
           "expectedCount": 1,

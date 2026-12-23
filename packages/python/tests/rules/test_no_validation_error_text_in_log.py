@@ -342,6 +342,21 @@ def _unbound(body: str, *, caught: str = "ValidationError", attempt: str = "Even
             id="after-nested-handler",
         ),
         pytest.param(
+            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n", attempt="handle(payload)"),
+            [7],
+            id="delegated-validation",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _handler("        logger.exception('bad')\n        raise\n", attempt="yield"),
+            [7],
+            id="context-manager",
+        ),
+        pytest.param(
+            _LOGURU_IMPORTS + _handler("        logger.exception('bad', error=str(exc))\n", attempt="yield"),
+            [7],
+            id="context-manager-text-reported-once",
+        ),
+        pytest.param(
             _LOGURU_IMPORTS + _handler("        logger.exception('bad', errors=exc.errors())\n"),
             [7],
             id="explicit-rendering-reported-once",
@@ -401,7 +416,7 @@ def test_traceback_attachment_warns() -> None:
             id="shadowed-logger",
         ),
         pytest.param(
-            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n", attempt="handle(payload)"),
+            _LOGURU_IMPORTS + _unbound("        logger.exception('bad')\n", attempt="client.send(payload)"),
             id="no-visible-validation",
         ),
         pytest.param(

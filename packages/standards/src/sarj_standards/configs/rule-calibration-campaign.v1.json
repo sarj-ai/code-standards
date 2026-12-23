@@ -39,8 +39,8 @@
       "family": "iac",
       "ruleId": "optional-resource-reference",
       "state": "pending",
-      "evidence": "Three consumer repositories (763 Terraform files) hold 21 try(X[0].attribute, null) reads of a resource whose count is 0 or 1, beside 43 that already use one() and a splat. All 21 were read and one() replaces each exactly. Labeled near misses: other fallbacks, several fallbacks, a further index or attribute, a conditional on the count, plain reads, one() itself, other counts, and directories with override files.",
-      "outcome": "Introduce at WARNING without autofix: the count usually sits in another file, which the per-file fixer does not read. Error promotion after the remaining consumer findings are fixed."
+      "evidence": "Three consumer repositories (763 Terraform files) held 21 try(X[0].attribute, null) reads of a resource whose count is 0 or 1. one() gives the same value for each, but terraform validate checks a resource attribute inside try() and not after a splat, so the advice removed a check. For module outputs it is the reverse. Reproduced on six Terraform versions from 1.14.8 to 1.17.3. The rule now reports modules only, and no current file has a finding.",
+      "outcome": "Keep at WARNING without autofix, limited to modules: the count usually sits in another file, which the per-file fixer does not read."
     },
     {
       "task": "rule-audit/iac/service-account-member",

@@ -34,32 +34,34 @@ class OptionalResourceReference(Rule):
     code = "SARJ262"
     documentation = RuleDocumentation(
         default_level=DefaultLevel.WARNING,
-        summary="Read an attribute of an optional resource with one() and a splat.",
+        summary="Read an output of an optional module with one() and a splat.",
         rationale=(
-            "A resource with count = condition ? 1 : 0 is absent or single, and one(resource[*].attribute) says "
-            "exactly that. try() also turns every other evaluation error into null, such as a renamed attribute."
+            "A module with count = condition ? 1 : 0 is absent or single, and one(module.name[*].output) says exactly "
+            "that. try() also turns a renamed output into null, which terraform validate then accepts."
         ),
-        remediation="Write one(<resource>[*].<attribute>).",
+        remediation="Write one(module.<name>[*].<output>).",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Only resources and modules in the same directory whose count selects between the literals 0 and 1.",
+            "Only modules in the same directory whose count selects between the literals 0 and 1.",
+            "Resources are not reported: Terraform validates their attributes inside try(), but not after a splat.",
             "Only try() calls with one reference and the fallback null.",
-            "Only one attribute after [0]: a longer path can fail for its own reason, which one() does not cover.",
+            "Only one output after [0]: a longer path can fail for its own reason, which one() does not cover.",
             "Validation, precondition and postcondition blocks and string interpolations are not read.",
             "Directories with override files are skipped.",
         ),
         examples={
             "guarded-output": RuleExample(
-                title="try() hides more than the missing instance",
+                title="try() hides more than the missing module",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "main.tf": 'resource "google_service_account" "api" {\n'
-                    "  count = var.enabled ? 1 : 0\n"
+                    "main.tf": 'module "api" {\n'
+                    '  source = "./api"\n'
+                    "  count  = var.enabled ? 1 : 0\n"
                     "}\n"
                     "\n"
                     'output "email" {\n'
-                    "  value = try(google_service_account.api[0].email, null)\n"
+                    "  value = try(module.api[0].email, null)\n"
                     "}\n"
                 },
                 focus_path="main.tf",
@@ -67,15 +69,16 @@ class OptionalResourceReference(Rule):
                 public=True,
             ),
             "splat-output": RuleExample(
-                title="one() is null when the resource is absent",
+                title="one() is null when the module is absent",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'resource "google_service_account" "api" {\n'
-                    "  count = var.enabled ? 1 : 0\n"
+                    "main.tf": 'module "api" {\n'
+                    '  source = "./api"\n'
+                    "  count  = var.enabled ? 1 : 0\n"
                     "}\n"
                     "\n"
                     'output "email" {\n'
-                    "  value = one(google_service_account.api[*].email)\n"
+                    "  value = one(module.api[*].email)\n"
                     "}\n"
                 },
                 focus_path="main.tf",
@@ -97,7 +100,7 @@ class OptionalResourceReference(Rule):
             top = self.session.file_blocks(path) or terraform_blocks(path, source)
         except ValueError:
             return []
-        optional = _optional_instances(self.session.blocks(path) or top)
+        optional = _optional_modules(self.session.blocks(path) or top)
         return [
             Diagnostic(
                 path,
@@ -112,14 +115,14 @@ class OptionalResourceReference(Rule):
         ]
 
 
-def _optional_instances(blocks: Sequence[Block]) -> AbstractSet[str]:
+def _optional_modules(blocks: Sequence[Block]) -> AbstractSet[str]:
     found: set[str] = set()
     for block in blocks:
-        if block.type not in {"module", "resource"} or (count := block.attribute("count")) is None:
+        if block.type != "module" or (count := block.attribute("count")) is None:
             continue
         choice = top_level_ternary(tokens(count.value))
         if choice is not None and {choice.then_branch, choice.else_branch} == {("0",), ("1",)}:
-            found.add(".".join(block.labels if block.type == "resource" else ("module", *block.labels)))
+            found.add(".".join(("module", *block.labels)))
     return found
 
 

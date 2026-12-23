@@ -1957,9 +1957,17 @@ def _emit_analysis_report(args: _Args, root: Path, report: object) -> int:
             raise KeyError(args.output_format)
     if args.output is None or str(args.output) == "-":
         print(payload, end="")
+        if args.output_format == "text":
+            _suggest_baseline_show(root, report)
     else:
         _write_report(root, args.output, payload, output_format=args.output_format)
     return report.exit_code
+
+
+def _suggest_baseline_show(root: Path, report: AnalysisReport) -> None:
+    if any(tool.baselined_count for tool in report.tools if tool.name != "repo-standards"):
+        command = "code-standards" if root == Path.cwd() else f"code-standards --root {shlex.quote(str(root))}"
+        print(f"Agent: to see the accepted findings, run `{command} baseline show [PATH...]`.")
 
 
 def _validate_analysis_output(args: _Args, root: Path) -> bool:
