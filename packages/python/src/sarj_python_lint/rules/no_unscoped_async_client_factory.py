@@ -68,6 +68,7 @@ _INERT_BASES = frozenset(
         "pydantic.main.BaseModel",
     }
 )
+_ABSTRACT_BASES = frozenset({"abc.ABC", "typing.Protocol", "typing_extensions.Protocol"})
 _MESSAGE = (
     "httpx client built here leaves this function only inside the returned object, and nothing closes it; "
     "open it in the caller's `with` or `async with` scope and inject it, or give the returned object a `close` or `aclose` that closes it"
@@ -91,7 +92,7 @@ class NoUnscopedAsyncClientFactory(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "An import-proven httpx AsyncClient or Client built in a non-generator function, staticmethod or classmethod, directly or through a one-hop factory, reaches a return only as a constructor argument, nested to 32 links. Each wrapper must resolve through the project index to a class, or a re-export of one, whose own body and resolved bases define no aclose, close, enter/exit or attribute-forwarding hook, decorated only with dataclass or final; wrappers that define one own the client. abc.ABC, Generic, NamedTuple, Protocol and pydantic.BaseModel bases are inert.",
+            "An import-proven httpx AsyncClient or Client built in a non-generator function, staticmethod or classmethod, directly or through a one-hop factory, reaches a return only as a constructor argument, nested to 32 links. A classmethod's `cls(...)` counts as its own module-level class, unless that class lists ABC or Protocol as a direct base or is subclassed by name in the same file; abstract methods inherited through another class are not inferred. Each wrapper must resolve through the project index to a class, or a re-export of one, whose own body and resolved bases define no aclose, close, enter/exit or attribute-forwarding hook, decorated only with dataclass or final; wrappers that define one own the client. abc.ABC, Generic, NamedTuple, Protocol and pydantic.BaseModel bases are inert.",
             "The rule stays silent when the client or any wrapper is used in with/async with, reaches aclose/close/__aexit__ through any attribute chain (including push_async_callback(client.aclose)), is returned bare, is read by a closure, or flows into a call that is not a resolved wrapper class, including AsyncExitStack.enter_async_context, functools.partial and lifespans. Other decorators such as functools.cache, contextmanager and pytest fixtures, unresolved wrapper classes and rebinding other than to None also abstain.",
             "Callers that close a client through a returned field are not inferred: the project index has no function call graph, factories are importable from unindexed code, and tests call them without closing. Such factories report until the returned object owns closure through aclose or the client moves to the caller. A wrapper constructor that hands the client to another owner, and runtime patching of wrapper classes, are not inferred.",
             "The rule skips test and test-support paths, where helpers hand throwaway clients, usually over httpx.MockTransport, to the object under test.",
@@ -317,6 +318,8 @@ class _InertWrappers:
         if self._unit is None or not isinstance(root, ast.Name) or root.id in self._context.binding_inventory.mutated:
             return False
         match stable_binding(self._context, root.id, constructor):
+            case ast.arg() as receiver if root is constructor:
+                return self._inert_receiver(self._unit, receiver)
             case ast.ClassDef() as declaration if root is constructor:
                 stable = self._context.parents.get(declaration) is self._context.tree
             case ast.alias() as alias:
@@ -325,6 +328,33 @@ class _InertWrappers:
                 stable = False
         symbol = ProjectIndexSet.resolve(self._unit, constructor) if stable else None
         return symbol is not None and self._inert_symbol(symbol, remaining=MAX_ALIAS_DEPTH)
+
+    def _inert_receiver(self, unit: SourceUnit, receiver: ast.arg) -> bool:
+        context = self._context
+        method = context.binding_inventory.scope(receiver)
+        if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef):
+            return False
+        owner = context.parents.get(method)
+        return (
+            isinstance(owner, ast.ClassDef)
+            and context.parents.get(owner) is context.tree
+            and next(iter((*method.args.posonlyargs, *method.args.args)), None) is receiver
+            and any(
+                isinstance(decorator, ast.Name) and decorator.id == "classmethod" for decorator in method.decorator_list
+            )
+            and not any(
+                _qualified(ProjectIndexSet.resolve(unit, base.value if isinstance(base, ast.Subscript) else base))
+                in _ABSTRACT_BASES
+                for base in owner.bases
+            )
+            and not any(
+                isinstance(name, ast.Name) and name.id == owner.name
+                for other in context.nodes(ast.ClassDef)
+                for base in other.bases
+                for name in ast.walk(base)
+            )
+            and self._inert_symbol(SymbolRef(unit.module or _UNPACKAGED_MODULE, owner.name), remaining=MAX_ALIAS_DEPTH)
+        )
 
     def _inert_symbol(self, symbol: SymbolRef, *, remaining: int) -> bool:
         if symbol not in self._verdicts:
