@@ -52,8 +52,10 @@ function soleExpression(node: Node): Node | null {
 function constantArgument(source: SourceCode, call: ESTree.CallExpression): { readonly value: unknown } | null {
   const [argument] = call.arguments;
   if (call.arguments.length !== 1 || argument === undefined || argument.type === "SpreadElement") return null;
-  const value = unwrapExpression(argument);
-  if (value.type === "Identifier" && value.name === "undefined" && isGlobal(source, value)) return { value: undefined };
+  const direct = unwrapExpression(argument);
+  if (direct.type === "Identifier" && direct.name === "undefined" && isGlobal(source, direct)) return { value: undefined };
+  const named = direct.type === "Identifier" ? stableConstInitializer(source, direct) : null;
+  const value = named === null ? direct : unwrapExpression(named.value);
   if ((value.type === "Literal" && !("regex" in value)) || (value.type === "TemplateLiteral" && value.expressions.length === 0)) {
     return staticValue(value);
   }

@@ -33,6 +33,8 @@ def test_public_documentation_examples_are_executable(example: RuleExample) -> N
         ("old_score: float, new_score: float", "float"),
         ("user_id: str, org_id: str, label: int", "str"),
         ("src_key: str, dst_key: str, c: int", "str"),
+        ("source: Path, target: Path, mode: int", "Path"),
+        ("config_path: Path, evidence_path: Path", "Path"),
     ],
 )
 def test_flags_same_primitive_positionals(params: str, primitive: str):
@@ -108,6 +110,9 @@ def test_one_diagnostic_per_function():
         "a: int, b: int",
         "a: str, b: str, c: int",
         "base: int, exponent: int",
+        "root: Path, workspace: Path",
+        "source: Path, target: str",
+        "source: Path, *, target: Path",
     ],
 )
 def test_allows_distinct_or_missing_annotations(params: str):

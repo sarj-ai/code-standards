@@ -232,7 +232,7 @@ def _restore_from_cache_posix(cwd: Path, key: str) -> bool:
             not acquired
             or not _marker_matches(marker, key)
             or not (entry / "node_modules").is_dir()
-            or not _hardlink_tree(entry / "node_modules", staged, make_readonly=False)
+            or not _hardlink_tree(source=entry / "node_modules", destination=staged, make_readonly=False)
         ):
             return False
         if not _is_node_modules_valid(staged, cwd / "package.json"):
@@ -290,7 +290,9 @@ def _populate_cache_locked(source: Path, entry: Path, key: str) -> None:
     cached_nm = entry / "node_modules"
     if cached_nm.exists():
         shutil.rmtree(cached_nm, ignore_errors=True)
-    if not _hardlink_tree(source, staged, skip_root_names=frozenset({_STAMP_NAME}), make_readonly=True):
+    if not _hardlink_tree(
+        source=source, destination=staged, skip_root_names=frozenset({_STAMP_NAME}), make_readonly=True
+    ):
         return
     try:
         staged.rename(cached_nm)
@@ -382,15 +384,15 @@ def _lock_file(path: Path, mode: _LockMode) -> Generator[bool]:
 
 
 def _hardlink_tree(
+    *,
     source: Path,
     destination: Path,
-    *,
     skip_root_names: frozenset[str] = frozenset(),
     make_readonly: bool,
 ) -> bool:
     try:
         copied = _copy_hardlinked_tree(
-            source, destination, skip_root_names=skip_root_names, make_readonly=make_readonly
+            source=source, destination=destination, skip_root_names=skip_root_names, make_readonly=make_readonly
         )
     except OSError:
         shutil.rmtree(destination, ignore_errors=True)
@@ -401,9 +403,9 @@ def _hardlink_tree(
 
 
 def _copy_hardlinked_tree(
+    *,
     source: Path,
     destination: Path,
-    *,
     skip_root_names: frozenset[str],
     make_readonly: bool,
 ) -> bool:
