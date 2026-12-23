@@ -27,6 +27,7 @@ class UnusedModuleInput:
 class ModuleConsumers:
     outputs: tuple[UnusedModuleOutput, ...]
     inputs: tuple[UnusedModuleInput, ...] | None
+    unused_defaults: tuple[UnusedModuleInput, ...] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +48,7 @@ class _Call:
 class _Module:
     inputs: dict[str, UnusedModuleInput] = field(default_factory=dict)
     referenced_inputs: set[str] = field(default_factory=set)
+    defaulted_inputs: set[str] = field(default_factory=set)
     outputs: dict[str, _Output] = field(default_factory=dict)
     locals: dict[str, str] = field(default_factory=dict)
     calls: dict[str, _Call] = field(default_factory=dict)
@@ -73,6 +75,8 @@ class _Reference:
 
 
 _REFERENCE = re.compile(r"^(module|local|var)\.([^\.]+)(?:\.(.*))?$")
+_TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
+_TEST_MODULE = re.compile(r'\bsource"?\s*[=:]\s*"(\.{1,2}/[^"]*)"')
 _META_ARGUMENTS = frozenset({"source", "version", "providers", "depends_on", "count", "for_each"})
 _NON_VALUES = frozenset({"description", "depends_on"})
 _ADDRESS_ATTRIBUTES: Final[Mapping[str, frozenset[str]]] = {
@@ -105,12 +109,9 @@ def module_consumers(
     modules = _modules(sources)
     flow = _Flow(modules, frozenset(external_outputs), frozenset(internal_modules))
     outputs = flow.unused()
-    inputs = (
-        None
-        if any(is_terraform_override(PurePosixPath(path)) for path in sources) or not _complete_inputs(modules)
-        else _unused_inputs(flow)
-    )
-    return ModuleConsumers(outputs, inputs)
+    if any(is_terraform_override(PurePosixPath(path)) for path in sources) or not _complete_inputs(modules):
+        return ModuleConsumers(outputs, inputs=None, unused_defaults=None)
+    return ModuleConsumers(outputs, _unused_inputs(flow), _unused_defaults(modules, _tested_modules(sources)))
 
 
 def _modules(sources: Mapping[str, str]) -> dict[str, _Module]:
@@ -142,6 +143,36 @@ def _unused_inputs(flow: _Flow) -> tuple[UnusedModuleInput, ...]:
     )
 
 
+def _tested_modules(sources: Mapping[str, str]) -> frozenset[str]:
+    tested: set[str] = set()
+    for path, source in sources.items():
+        if not path.endswith(_TEST_SUFFIXES):
+            continue
+        folders = tuple(str(folder) for folder in PurePosixPath(path).parents)
+        tested.update(folders)
+        tested.update(
+            posixpath.normpath(posixpath.join(folder, match[1]))
+            for folder in folders
+            for match in _TEST_MODULE.finditer(source)
+        )
+    return frozenset(tested)
+
+
+def _unused_defaults(modules: Mapping[str, _Module], tested: frozenset[str]) -> tuple[UnusedModuleInput, ...]:
+    supplied: dict[str, frozenset[str]] = {}
+    for module in modules.values():
+        for call in module.calls.values():
+            if call.target is not None:
+                arguments = frozenset(call.arguments)
+                supplied[call.target] = supplied.get(call.target, arguments) & arguments
+    return tuple(
+        modules[directory].inputs[name]
+        for directory, names in sorted(supplied.items())
+        if not modules[directory].backend and directory not in tested
+        for name in sorted(names & modules[directory].defaulted_inputs)
+    )
+
+
 def _complete_inputs(modules: Mapping[str, _Module]) -> bool:
     for module in modules.values():
         if not module.referenced_inputs.issubset(module.inputs):
@@ -168,11 +199,18 @@ def _collect(module: _Module, block: _hcl.Block, *, path: str, directory: str) -
                 message = f"Duplicate Terraform variable {name} in {path}"
                 raise ValueError(message)
             module.inputs[name] = UnusedModuleInput(path, name, block.line)
+            if _falls_back_only_when_omitted(block):
+                module.defaulted_inputs.add(name)
             module.sinks.extend(_validation_expressions(block))
         case _:
             module.sinks.extend(_sinks(block))
             if block.type == "terraform":
                 module.backend |= _declares_backend(block)
+
+
+def _falls_back_only_when_omitted(block: _hcl.Block) -> bool:
+    nullable = block.attribute("nullable")
+    return block.attribute("default") is not None and (nullable is None or nullable.value == "true")
 
 
 def _input_names(block: _hcl.Block) -> set[str]:

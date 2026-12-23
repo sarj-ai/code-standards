@@ -82,6 +82,8 @@ def _iac(rule_id: str) -> SelectedRule:
         return SelectedRule(selected_rule.spec, selected_rule.analyze, _declaration_fix)
     if rule_id == "no-dead-environment-input":
         return SelectedRule(selected_rule.spec, selected_rule.analyze, _environment_input_fix)
+    if rule_id == "no-unused-module-default":
+        return SelectedRule(selected_rule.spec, _unused_module_defaults)
     if rule_id not in {"no-unused-module-outputs", "no-unused-module-inputs"}:
         return selected_rule
     from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- this rule shares the complete example graph.
@@ -103,6 +105,20 @@ def _iac(rule_id: str) -> SelectedRule:
         ]
 
     return SelectedRule(selected_rule.spec, run)
+
+
+def _unused_module_defaults(root: Path, _focus: Path) -> list[ExampleFinding]:
+    from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault  # ruff: ignore[import-outside-top-level] -- this rule reads the complete example graph.
+
+    sources = {
+        PurePosixPath(path.relative_to(root).as_posix()): path.read_text(encoding="utf-8")
+        for path in root.rglob("*")
+        if path.is_file() and path.name.endswith((".tf", ".tf.json"))
+    }
+    return [
+        ExampleFinding(d.path, d.line, d.col, d.code, d.message)
+        for d in NoUnusedModuleDefault.check_project(root, sources)
+    ]
 
 
 def _declaration_fix(root: Path, path: Path, source: str) -> str:

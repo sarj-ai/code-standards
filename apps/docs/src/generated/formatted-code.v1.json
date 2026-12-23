@@ -2666,6 +2666,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-unused-module-default": {
+      "sourceSha256": "cf4ae4939e68dd07320cd5a1c64380c6bd930291a1a9663bc8a70c09b5292531",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"disk\" {\n  type    = number\n  default = 10\n}\nmodule \"sql\" {\n  source = \"./sql\"\n  disk   = var.disk\n}\n"
+            },
+            {
+              "path": "sql/main.tf",
+              "source": "variable \"disk\" {\n  type    = number\n  default = 20\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sql/main.tf",
+          "id": "every-caller-sets-it",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The only caller sets the input"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "module \"small\" {\n  source = \"./sql\"\n}\nmodule \"large\" {\n  source = \"./sql\"\n  disk   = 100\n}\n"
+            },
+            {
+              "path": "sql/main.tf",
+              "source": "variable \"disk\" {\n  type    = number\n  default = 20\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "sql/main.tf",
+          "id": "one-caller-relies-on-it",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One of two callers leaves the input out"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-unused-module-inputs": {
       "sourceSha256": "13f0a7144fd0b556c7d5084a5c146aae4a1184323cdf2ab328ff221a221a4112",
       "examples": [

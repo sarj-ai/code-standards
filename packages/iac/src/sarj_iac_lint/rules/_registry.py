@@ -39,6 +39,7 @@ from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondition
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 from sarj_iac_lint.rules.no_unrestricted_global_internal_load_balancer import NoUnrestrictedGlobalInternalLoadBalancer
+from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
@@ -99,6 +100,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoLiteralIdentityInAllowlist.id: NoLiteralIdentityInAllowlist,
         NoReservedServerlessEnvName.id: NoReservedServerlessEnvName,
         NoUnusedModuleInputs.id: NoUnusedModuleInputs,
+        NoUnusedModuleDefault.id: NoUnusedModuleDefault,
         CanonicalTerraformDeclarations.id: CanonicalTerraformDeclarations,
         NoUnusedModuleOutputs.id: NoUnusedModuleOutputs,
         NoTerraformGuardBlocks.id: NoTerraformGuardBlocks,
