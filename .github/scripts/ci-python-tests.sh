@@ -13,7 +13,7 @@ run_tests_beside_typecheck() {
   log=$(mktemp)
   "${typecheck[@]}" >"$log" 2>&1 &
   typing=$!
-  uv run --with pytest-xdist==3.8.0 pytest -q -n auto --dist worksteal "$@" || status=$?
+  uv run --with pytest-xdist==3.9.0 pytest -q -n auto --dist worksteal "$@" || status=$?
   wait "$typing" || status=1
   cat "$log"
   rm -f "$log"

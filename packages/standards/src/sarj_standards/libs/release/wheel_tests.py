@@ -96,7 +96,7 @@ def run_wheel_tests(
                 "--python",
                 str(python),
                 "pytest==9.2.0",
-                "pytest-xdist==3.8.0",
+                "pytest-xdist==3.9.0",
                 "pytest-unused-fixtures==0.3.2",
                 "jsonschema==4.26.0",
                 "yamllint==1.38.0",
