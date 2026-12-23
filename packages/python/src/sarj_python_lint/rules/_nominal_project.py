@@ -631,7 +631,7 @@ class NominalProjectFacts:
             self._reachable[key] = frozenset(visited - {owner})
         return self._reachable[key]
 
-    def _runtime_graph(self, root: Path) -> dict[Path, tuple[Path, ...]]:
+    def _runtime_graph(self, root: Path) -> Mapping[Path, tuple[Path, ...]]:
         if root not in self._runtime_edges:
             distributions = self._repository_distributions(root)
             self._runtime_edges[root] = {

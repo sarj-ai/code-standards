@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "fb164bc91ca149491398d92aad9686184d7ea9aa4e4f5805ce6ab0d7d1a8b613",
+  "cliSha256": "8ddd9e0bced82d9669b8a75eb90bfa33af5f34ece1cbebe5e25afb9170183ac5",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -15838,7 +15838,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-msw-over-fetch-stub": {
-      "sourceSha256": "e3dde52dfbe69e9ef6aaaaa807ca4ef9b192238c8c66c66a9d5c7a9da7b7f549",
+      "sourceSha256": "7a40ee50c680b61277e5b3c4a9c4c7e2f274af90ffc9f5d2bec6f0a1834b8b76",
       "examples": [
         {
           "expectedCount": 1,
@@ -27378,7 +27378,7 @@
       "optionsSchemaSource": null
     },
     "python:no-mutable-shared-cache-value": {
-      "sourceSha256": "6ffddd0dd060386375a11e83d7279af8f1d5217b9a3b411f67ffe52e5c10aeed",
+      "sourceSha256": "7e80ecc833670b08b6941833d1eccc16f36fa159076191e53d411b104f68ce32",
       "examples": [
         {
           "expectedCount": 0,

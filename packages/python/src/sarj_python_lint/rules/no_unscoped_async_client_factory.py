@@ -33,7 +33,7 @@ from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, S
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -424,7 +424,7 @@ class _InertWrappers:
                     return None
         return None
 
-    def _bindings(self, unit: SourceUnit) -> dict[str, list[ast.stmt]]:
+    def _bindings(self, unit: SourceUnit) -> Mapping[str, Sequence[ast.stmt]]:
         if unit.path not in self._module_bindings:
             bindings: dict[str, list[ast.stmt]] = defaultdict(list)
             for statement in unit.tree.body if unit.tree is not None else ():
