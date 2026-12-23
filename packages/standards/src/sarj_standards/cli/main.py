@@ -1519,6 +1519,9 @@ def _run_canonical_check(
 ) -> int:
     from sarj_standards.api import AnalysisMode, Standards, TrustMode  # ruff: ignore[import-outside-top-level] -- load sarj_standards.api only when this selected operation executes.
     from sarj_standards.libs.diagnostics import to_text  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
+    from sarj_standards.libs.diagnostics.staged import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
+        passing_staged_text,
+    )
 
     report = Standards(root).analyze(
         paths,
@@ -1531,7 +1534,15 @@ def _run_canonical_check(
         python_type_check=python_type_check,
         typescript=typescript,
     )
-    rendered = to_text(report, max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT)
+    rendered = (
+        passing_staged_text(
+            report,
+            staged_names=frozenset(_repository_relative_names(root, staged_file_names(root))),
+            max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT,
+        )
+        if staged and report.ok
+        else to_text(report, max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT)
+    )
     if rendered:
         print(rendered, end="" if rendered.endswith("\n") else "\n")
     exit_code = report.exit_code
