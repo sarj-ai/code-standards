@@ -7,12 +7,12 @@
  * the pending indicator.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { importsReactValue, reactHook } from "../utils/react-prop-bindings.js";
-import { stableValueBinding } from "../utils/stable-value-binding.js";
+import { importsReactValue } from "../utils/react-prop-bindings.js";
+import { hookTupleElement, transitionStarter } from "../utils/react-transition.js";
 import { findVariable } from "../utils/static-string.js";
 
 const NAME = "no-state-update-before-transition-await";
@@ -45,7 +45,7 @@ export default defineRule({
         const source = context.sourceCode;
         const [only, extra] = node.arguments;
         const action = only !== undefined && extra === undefined ? asyncAction(only) : null;
-        if (action === null || !transitionStarter(source, node.callee)) return;
+        if (action === null || transitionStarter(source, node.callee) === null) return;
         for (const match of settersBeforeFirstAwait(source, action.body)) {
           context.report({ node: match.call, messageId: "noStateUpdateBeforeTransitionAwait", data: { setter: match.setter } });
         }
@@ -66,25 +66,6 @@ function asyncAction(argument: Node): AsyncAction | null {
     action.async && action.body?.type === "BlockStatement"
     ? (action as AsyncAction)
     : null;
-}
-
-/** React's `startTransition`, imported directly or returned second by a `useTransition()` call. */
-function transitionStarter(source: SourceCode, callee: Node): boolean {
-  if (reactHook(source, callee, "startTransition")) return true;
-  const identifier = unwrapExpression(callee);
-  if (identifier.type !== "Identifier") return false;
-  const variable = findVariable(source.getScope(identifier), identifier.name);
-  return variable !== null && hookTupleElement(source, variable, "useTransition", 1);
-}
-
-function hookTupleElement(source: SourceCode, variable: TsVariable, hook: string, index: number): boolean {
-  const definition = variable.defs[0];
-  if (variable.defs.length !== 1 || definition?.type !== "Variable" || !stableValueBinding(variable)) return false;
-  const declarator = definition.node;
-  if (declarator.type !== "VariableDeclarator" || declarator.id.type !== "ArrayPattern") return false;
-  const init = declarator.init === null ? null : unwrapExpression(declarator.init);
-  return init?.type === "CallExpression" && !init.optional && reactHook(source, init.callee, hook) &&
-    declarator.id.elements[index] === variable.identifiers[0];
 }
 
 /**

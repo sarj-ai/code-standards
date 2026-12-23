@@ -1027,6 +1027,9 @@
     "@sarj/prefer-effect-event-over-latest-ref": {
       "level": "error"
     },
+    "@sarj/no-unguarded-async-transition": {
+      "level": "warn"
+    },
     "@sarj/no-static-heavy-client-import": {
       "level": "error"
     },
