@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Kind = Literal["pool", "connection", "cursor"]
 _BLOCKING_ADVISORY_LOCKS = frozenset({"pg_advisory_xact_lock", "pg_advisory_xact_lock_shared"})
+_SPLICE = "{spliced}"
+_SPLICE_STAND_INS = (_SPLICE, "spliced", " ")
 _BAD = 'from psycopg_pool import AsyncConnectionPool\nasync def save(pool: AsyncConnectionPool):\n    async with pool.connection() as conn:\n        await conn.execute("SELECT id FROM items FOR UPDATE")\n        await conn.execute("UPDATE items SET n = 1")\n'
 _GOOD = _BAD.replace("as conn:", "as conn, conn.transaction():")
 _ADVISORY = _BAD.replace("SELECT id FROM items FOR UPDATE", "SELECT pg_advisory_xact_lock(hashtext('items'))")
@@ -50,7 +52,7 @@ class RequireExplicitPsycopgTransaction(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports import-proven Psycopg connections and cursors from typed parameters or constructor-injected pools. Dynamic factories, interprocedural SQL, and untyped ownership are not inferred.",
-            "Inspects literal SQL, simple local/module constants, and psycopg.sql.SQL wrappers. Dynamic SQL and unsupported SQL syntax are excluded.",
+            "Inspects literal SQL, f-strings, t-strings, simple local/module constants, and psycopg.sql.SQL wrappers. The contents of a spliced part are not read, and a query that splices parts of different kinds, such as a table name and a WHERE clause, can be missed. Unsupported SQL syntax is excluded.",
             "A locking SELECT followed by a write on the same connection outside transaction() is reported; a single statement containing a mutation is treated as atomic. Multiple writes on a reachable local path are a warning because independent writes can be intentional.",
             "Advisory locking reads are limited to a bare SELECT with one direct blocking transaction-lock call as its projection. Unqualified calls are assumed to resolve to PostgreSQL built-ins. Try-lock results and argument values are not analyzed.",
             "A later commit() on the same connection is taken as proof of an implicit non-autocommit transaction and exempts the preceding statements; a write after a commit that followed an earlier write or lock is reported. Autocommit configured elsewhere cannot be seen, so a needless commit() on an autocommit connection is missed.",
@@ -426,7 +428,7 @@ class _Analysis:
                 return None
             case _:
                 pass
-        return sql_string_value(node)
+        return sql_string_value(node, interpolation_placeholder=_SPLICE)
 
 
 def _transaction_helper_arguments(node: ast.expr) -> Iterator[ast.expr]:
@@ -472,7 +474,16 @@ class _SqlEffects:
     locking: bool
 
 
+_NO_EFFECTS = _SqlEffects(mutation=False, locking=False)
+
+
 def _sql_effects(sql: str) -> _SqlEffects:
+    texts = dict.fromkeys(sql.replace(_SPLICE, stand_in) for stand_in in _SPLICE_STAND_INS)
+    readings = map(_parsed_effects, texts)
+    return next((effects for effects in readings if effects.mutation or effects.locking), _NO_EFFECTS)
+
+
+def _parsed_effects(sql: str) -> _SqlEffects:
     import sqlglot  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
     from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- paired with the lazy parser.
@@ -480,7 +491,7 @@ def _sql_effects(sql: str) -> _SqlEffects:
     try:
         queries = sqlglot.parse(sql, read="postgres")
     except SqlglotError:
-        return _SqlEffects(mutation=False, locking=False)
+        return _NO_EFFECTS
     mutations = (exp.Insert, exp.Update, exp.Delete, exp.Merge)
     mutation = False
     locking = False
