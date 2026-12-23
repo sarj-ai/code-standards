@@ -43,6 +43,14 @@
       "outcome": "Keep at WARNING without autofix, limited to modules: the count usually sits in another file, which the per-file fixer does not read."
     },
     {
+      "task": "rule-audit/iac/service-account-member",
+      "family": "iac",
+      "ruleId": "service-account-member",
+      "state": "pending",
+      "evidence": "Seeded from two consumer modules that read google_service_account.*.member beside hundreds of hand-built copies of the same string. On three consumer heads (763 Terraform files) SARJ263 reports 233 strings, every one a direct google_service_account email, and `member` is already read at 41 other places. The google provider exports the attribute in 4.x to 7.x, and a plan of a new account shows both values known, or both unknown when the account id is. Labeled near misses: emails from variables, module outputs, each.value and service identities, longer strings, deleted: members, heredocs.",
+      "outcome": "Introduce at WARNING with a safe autofix. The two rules on project-wide service account grants now also recognise the member attribute, so the rewrite does not hide a grant from them."
+    },
+    {
       "task": "rule-audit/iac/single-promql-condition",
       "family": "iac",
       "ruleId": "single-promql-condition",
