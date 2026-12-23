@@ -3276,7 +3276,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-namespace-reference": {
-      "sourceSha256": "4f03aea89aa03c9d2c43bb2ca709a8a5d288d84b63d105aaece57bacabc6baf7",
+      "sourceSha256": "5fafc9f56004999c8df7eaf3fd108bf2017c92070bbb20e7182d56f6bbc5dff1",
       "examples": [
         {
           "expectedCount": 0,
@@ -3298,7 +3298,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = local.app_namespace\n  }\n}\n"
+              "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = local.app_namespace\n  }\n  depends_on = [kubernetes_namespace_v1.app]\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -3306,7 +3306,7 @@
           "id": "repeated-namespace-name",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "The service repeats the namespace local and has no edge to the namespace"
+          "title": "The service repeats the namespace local and orders itself by hand"
         }
       ],
       "optionsSchemaSource": null
