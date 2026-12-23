@@ -221,3 +221,31 @@ def test_down_section_may_restore_only_a_trigger_its_up_section_drops() -> None:
     assert _check(f"-- migrate:up\n{_DROP_AUDIT}\n-- migrate:down\n{_CREATE_AUDIT}") == []
     assert len(_check(f"-- migrate:up\nSELECT 1;\n-- migrate:down\n{_CREATE_AUDIT}")) == 1
     assert len(_check(f"-- migrate:up\n{_DROP_AUDIT}\n{_CREATE_AUDIT}\n-- migrate:down\nSELECT 1;")) == 1
+
+
+@pytest.mark.parametrize("separator", ["", " ", "\n"])
+def test_dropped_trigger_does_not_hide_one_on_the_same_line(tmp_path: Path, separator: str) -> None:
+    created = f"{_CREATE_AUDIT}{separator}{_CREATE_AUDIT.replace('audit', 'live')}"
+    assert _check_created_then(tmp_path, _DROP_AUDIT, created=created) == 1
+
+
+def test_recreated_trigger_is_reported_where_it_is_recreated() -> None:
+    recreated = f"{_DROP_AUDIT}\n{_CREATE_AUDIT.replace('FUNCTION', 'PROCEDURE')}"
+    assert [finding.line for finding in _check(recreated, "migrations/20260201_b.sql")] == [2]
+
+
+@pytest.mark.parametrize(
+    ("name", "later"),
+    [
+        ("20260201_b.down.sql", _DROP_AUDIT),
+        ("20260201_b.sql", f"-- +goose Up\nSELECT 1;\n-- +goose Down\n{_DROP_AUDIT}"),
+        ("20260201_b.sql", f"{_DROP_AUDIT}\nCOPY seed(body) FROM STDIN;\n\\.\n{_CREATE_AUDIT}"),
+    ],
+)
+def test_rollback_or_unmodeled_files_do_not_retire_a_trigger(tmp_path: Path, name: str, later: str) -> None:
+    assert _check_created_then(tmp_path, later, name=name) == 1
+
+
+def test_quoted_column_text_is_not_the_trigger_table(tmp_path: Path) -> None:
+    created = 'CREATE TRIGGER audit BEFORE UPDATE OF "x ON public.calls" ON other EXECUTE FUNCTION audit();'
+    assert _check_created_then(tmp_path, _DROP_AUDIT, created=created) == 1

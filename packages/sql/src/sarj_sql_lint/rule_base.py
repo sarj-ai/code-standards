@@ -188,7 +188,7 @@ _POSTGRES_MIGRATION_EVIDENCE_RE = re.compile(
     r"|\bCREATE\s+EXTENSION\b"
     r"|\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b"
     r"|\bDO\s+\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$"
-    r"|\bEXECUTE\s+FUNCTION\b"
+    r"|\bEXECUTE\s+(?:FUNCTION|PROCEDURE)\b"
     r"|\bSET\s+(?:(?:LOCAL|SESSION)\s+)?(?:lock_timeout|statement_timeout)\b"
     r"|\bUSING\s+(?:GIN|GIST|HASH|SPGIST)\b",
     re.IGNORECASE,

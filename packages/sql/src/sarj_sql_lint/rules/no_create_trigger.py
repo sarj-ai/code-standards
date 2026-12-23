@@ -13,7 +13,6 @@ from sarj_sql_lint.rule_base import (
     RuleCategory,
     RuleDocumentation,
     RuleExample,
-    SourceLocation,
     in_dbmate_down_section,
     is_dump_file,
     is_generated_migration,
@@ -22,7 +21,6 @@ from sarj_sql_lint.rule_base import (
     mask_sql,
     mask_sql_literals_and_comments,
     redirect_to_model,
-    source_location,
     split_statements,
     sql_code_matches,
     sql_relation_key,
@@ -50,13 +48,16 @@ _TRIGGER_ON_TABLE = (
 )
 _CREATE_NAMED_TRIGGER = re.compile(
     rf"(?<!{POSTGRES_IDENTIFIER_CONTINUATION})CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"
-    + _TRIGGER_ON_TABLE.format(events=r"(?:BEFORE|AFTER|INSTEAD\s+OF)\s[^;]*?\s"),
+    + _TRIGGER_ON_TABLE.format(events=r'(?:BEFORE|AFTER|INSTEAD\s+OF)\s(?:"(?:""|[^"])*"|[^;"]){0,1000}?\s'),
     re.ASCII | re.IGNORECASE,
 )
 _DROP_NAMED_TRIGGER = re.compile(
-    r"(?:\A|;)\s*(?P<drop>DROP)\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?" + _TRIGGER_ON_TABLE.format(events=""),
+    r"(?:\A|;)\s*(?P<drop>DROP)\s+TRIGGER\s+(?:IF\s+EXISTS\s+)?"
+    + _TRIGGER_ON_TABLE.format(events="")
+    + r"\s*(?:CASCADE\s*|RESTRICT\s*)?(?=;|\Z)",
     re.ASCII | re.IGNORECASE,
 )
+_OTHER_DOWN_SECTION = re.compile(r"^\s*--\s*\+(?:goose|migrate)\s+down\b", re.IGNORECASE | re.MULTILINE)
 _NUMBERED_MIGRATION = re.compile(r"\d+(?=\D)", re.ASCII)
 
 
@@ -69,25 +70,29 @@ def _trigger_key(match: re.Match[str]) -> _TriggerKey:
     return _TriggerKey(sql_relation_key(match.group("name")), sql_relation_key(match.group("table")))
 
 
-def _retired_locations(path: Path, source: str) -> frozenset[SourceLocation]:
+def _without_retired_triggers(path: Path, source: str, masked: str) -> str:
     created = tuple(
         sql_code_matches(_CREATE_NAMED_TRIGGER, mask_sql_literals_and_comments(source, mask_dollar_literals=True))
     )
     if not created:
-        return frozenset()
+        return masked
     dropped_here = _dropped_triggers(source)
     dropped_later = frozenset(key for later in _later_migrations(path) for key in _dropped_triggers(later))
-    return frozenset(
-        source_location(source, match.start())
-        for match in created
-        if _trigger_key(match) in (dropped_here if in_dbmate_down_section(source, match.start()) else dropped_later)
-    )
+    characters = list(masked)
+    for match in created:
+        dropped = dropped_here if in_dbmate_down_section(source, match.start()) else dropped_later
+        if _trigger_key(match) in dropped:
+            characters[match.start()] = " "
+    return "".join(characters)
 
 
 def _dropped_triggers(source: str) -> frozenset[_TriggerKey]:
-    if "trigger" not in source.lower():
+    if (
+        "trigger" not in source.lower()
+        or _OTHER_DOWN_SECTION.search(source) is not None
+        or sql_before_copy_input(source) != source
+    ):
         return frozenset()
-    source = sql_before_copy_input(source)
     return frozenset(
         _trigger_key(match)
         for match in sql_code_matches(_DROP_NAMED_TRIGGER, mask_top_level_sql(source), group="drop")
@@ -101,7 +106,12 @@ def _later_migrations(path: Path) -> Iterator[str]:
         return
     for sibling in path.parent.glob("*.sql"):
         version = _NUMBERED_MIGRATION.match(sibling.name)
-        if version is None or len(version.group()) != len(current.group()) or version.group() <= current.group():
+        if (
+            sibling.name.lower().endswith(".down.sql")
+            or version is None
+            or len(version.group()) != len(current.group())
+            or version.group() <= current.group()
+        ):
             continue
         try:
             yield sibling.read_text(encoding="utf-8", errors="replace")
@@ -131,7 +141,7 @@ class NoCreateTrigger(Rule):
             "This is an organization-specific single-writer architecture policy, not a claim that triggers are invalid.",
             "Dump files and non-PostgreSQL dialects are excluded.",
             "Scalar and nested dollar-quoted values are excluded; executable DO and routine bodies remain visible.",
-            "A created trigger is not reported when a later migration in the same directory drops it at the top level of its up section. The numeric filename prefixes must have equal length, and the trigger and table names must match exactly; renames, DROP TABLE, and drops inside dollar-quoted bodies are not followed.",
+            "A created trigger is not reported when a later migration in the same directory drops it at the top level of its up section. The numeric filename prefixes must have equal length, and the trigger and table names must match exactly; renames, DROP TABLE, drops inside dollar-quoted bodies, and drops in files with COPY input or Goose or sql-migrate down sections are not followed.",
             "A dbmate down section may recreate a trigger that its own up section drops.",
             "Generated migrations report against their owning model when one can be identified.",
             "Analysis stops at COPY FROM STDIN; raw payloads and commands following their terminator are not modeled.",
@@ -172,16 +182,13 @@ class NoCreateTrigger(Rule):
             return []
         model_owned = is_generated_migration(path, source)
         diagnostics: list[Diagnostic] = []
-        retired = _retired_locations(path, source)
-        for statement in split_statements(mask_sql(source, mask_dollar_literals=True)):
+        masked = _without_retired_triggers(path, source, mask_sql(source, mask_dollar_literals=True))
+        for statement in split_statements(masked):
             text = "\n".join(fragment for _, fragment in statement)
             match = _INTRODUCE_TRIGGER.search(text)
             if match is None:
                 continue
-            location = locate(statement, match.start())
-            if location in retired:
-                continue
-            line, col = location
+            line, col = locate(statement, match.start())
             diagnostics.append(
                 Diagnostic(
                     path=path,
