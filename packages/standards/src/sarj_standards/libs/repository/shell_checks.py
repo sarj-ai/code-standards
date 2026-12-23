@@ -11,6 +11,8 @@ from sarj_standards.libs.linting.external import ProcessOutput, parse_shellcheck
 from sarj_standards.libs.linting.shell_policy import SHELLCHECK_ARGS, WARNING_RULES
 
 
+__run_by__ = ".github/scripts/ci-static-analysis.sh"
+
 app = typer.Typer(help="Run the repository's pinned native shell checks")
 
 

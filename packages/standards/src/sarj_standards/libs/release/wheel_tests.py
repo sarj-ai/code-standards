@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 from sarj_standards.libs.release.test_selection import pytest_parallel_arguments, select_tests
 
 
+__run_by__ = "Makefile"
+
 _MAX_TEST_JOBS = 16
 _TEST_PACKAGES = ("contracts", "python", "sql", "iac", "standards")
 

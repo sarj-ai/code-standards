@@ -29,6 +29,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
+__run_by__ = ".github/workflows/release.yml"
+
 WorkflowRunId = NewType("WorkflowRunId", int)
 RepositoryId = NewType("RepositoryId", int)
 ArtifactId = NewType("ArtifactId", int)

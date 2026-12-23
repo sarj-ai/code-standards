@@ -19,6 +19,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
+__run_by__ = ".github/workflows/ruff-freshness.yml"
+
 _ISSUE_TITLE: Final = "[Ruff freshness] Standards is behind PyPI"
 _MANIFESTS: Final = (
     ("packages/standards/pyproject.toml", "=="),

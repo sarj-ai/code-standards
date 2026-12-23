@@ -23,6 +23,9 @@ import typer
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+
+__run_by__ = ".github/workflows/release.yml"
+
 MAINTENANCE_REF = "refs/heads/maintenance/standards-8.101"
 LEGACY_COMMIT = "14270016f74006a1c8fe2765d5a4258c6b4d4cb8"
 LEGACY_VERSION = "8.101.1"

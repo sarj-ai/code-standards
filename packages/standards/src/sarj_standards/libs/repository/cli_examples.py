@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from typing import TextIO
 
 
+__run_by__ = "packages/standards/src/sarj_standards/libs/repository/docs.py"
+
+
 def validate(
     examples: Sequence[  # sarj-noqa: SARJ528 -- Reject nontext decoded command examples before execution.
         object

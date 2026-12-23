@@ -8,6 +8,10 @@ import tomllib
 from typing import TypeGuard
 
 
+_DEPENDENCY_PATTERN = re.compile(r"^(sarj-(?:python|sql|iac)-lint|sarj-rule-contracts)==[0-9]+(?:\.[0-9]+)*$")
+__run_by__ = ".github/scripts/ci-scope.sh"
+
+
 def release_metadata_only(base: str, head: str, path: str) -> bool:
     return _normalized_document(base, path) == _normalized_document(head, path)
 
@@ -27,9 +31,7 @@ def _normalized_document(revision: str, path: str) -> dict[str, object]:
             if not isinstance(dependency, str):
                 msg = "expected dependency string"
                 raise TypeError(msg)
-            dependencies.append(
-                re.sub(r"^(sarj-(?:python|sql|iac)-lint|sarj-rule-contracts)==[0-9]+(?:\.[0-9]+)*$", r"\1", dependency)
-            )
+            dependencies.append(_DEPENDENCY_PATTERN.sub(r"\1", dependency))
         return {**document, "project": {**project, "dependencies": dependencies}}
     local_sources = {
         "code-standards": ".",

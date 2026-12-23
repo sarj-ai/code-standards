@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 
+__run_by__ = "lefthook.yml"
+
 _PACKAGE = Path("packages/typescript")
 _EXECUTION_ERROR = 2
 

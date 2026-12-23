@@ -19404,27 +19404,6 @@
       "count": 1
     },
     {
-      "fingerprint": "e2f4b266b7ca4c36537ff837b20a746e8206840fdf1df861e7eb793b544a779b",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/python/src/sarj_python_lint/benchmark.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "9294d010f16a2f9d6c83a1cce13f3c10d7d9c9c3bf54b6389e47261e34fe1eb5",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/cli/main.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "76befd7bf8d3f555d75078ed78958ae292e9d8171091a6d8057311004e4f203c",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/adoption/native_bootstrap.py",
-      "count": 1
-    },
-    {
       "fingerprint": "0632d058e02ce2493e195104abc014df53e411e00d9e2d551ee7db6cb5b600a0",
       "source": "sarj-python-lint",
       "ruleId": "require-entry-point-lifecycle",
@@ -19432,129 +19411,10 @@
       "count": 1
     },
     {
-      "fingerprint": "3941051c8caa672dc66527d123e87807d5c6390d57d5048ca998f9ee0fb81fa9",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/linting/oxlint_directives.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "84149b59349bc0b683a4648b86a41c274801035b1b932632503e15b697a53d22",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/linting/shell_format.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "18c8f8f28e7ca6f488558d1b6c85d4f63fa087adadc1e9006d8775af07642122",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/linting/sqlfluff_worker.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "67c6b70c277694adf6f8ebc909e526f64264a7b825afb4aba999a56341148c39",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/release/ci_artifacts.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "3bf214819ea23ab4e74d347bc6992c1575417bcc7654e256284d3c94a0ec1ab0",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/release/make_checks.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "2b688d396ba29cf91daea2ba1032706f0c518894a5b3bf8382df7fab3bc834f9",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/release/native_test_setup.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "aa9be5c758638020340c4392405bce47c3b77a33d1009e8b16b00325952a3853",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/release/registry.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "28908164e8a59162120b793c10baf5e3896c81d90b5db284363769c7d73c8842",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/release/release_detect.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "502d99183cfe1e4e55f2a2f71ac43579c4e799f2720e6b4bcee8a19240962573",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/release/reviewed_analysis.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "be31862e895cb1416f46821b90445d4b8aa5e6d4566092400969c268f3a6c5d0",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/release/rollout.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "9125212c60c7367aafc24e738111adedb17abc1f96e8745c1cc004f559e1af14",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/release/wheel_tests.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "441c9a1549f6ce22929ee57b9deb67961742748e3df1e11153f9328b3c2bd478",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/repository/cli_examples.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "3288ad8a9d74cfccdad2c52a9962d1c32d39a01563bfdcc1e14ffcc7ea2ac09a",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/repository/cloudbuild_schema_projection.py",
-      "count": 1
-    },
-    {
       "fingerprint": "0aa6198cea944cd1d02f9a6352e0ab3b1be6aceffc2cfafbf519934be05ddc36",
       "source": "sarj-python-lint",
       "ruleId": "require-entry-point-lifecycle",
       "path": "packages/standards/src/sarj_standards/libs/repository/python_rule_descriptors.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "be4c17be76c91e1dbcbe6566ab9493d4b524b8047caa60033e5488c047c6e94a",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/repository/ruff_freshness.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "4ba077b28d6af14e56e9f41ed186744f47c467b689ce604c436bf578eee5184d",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/repository/shell_checks.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "c58f8a8ef50367a3c76091fa5e6e24c51788fcb01765f00e9f2cde10d5caad0c",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/repository/third_party_catalog_artifact.py",
-      "count": 1
-    },
-    {
-      "fingerprint": "c0c50d7d51e379dfdee0351897670202e3a0143fce3cff2f01d36895c506d296",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/security/web.py",
       "count": 1
     },
     {

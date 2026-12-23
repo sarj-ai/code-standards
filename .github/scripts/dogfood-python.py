@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-from __future__ import annotations
 
 from pathlib import Path
 import sys
@@ -12,6 +11,9 @@ from sarj_standards.libs.linting.analysis import analyze
 from sarj_standards.libs.linting.runner import GroupedPaths
 from sarj_standards.libs.rules import RuleEngine, RuleId, RuleSelection, RuleSelector
 import typer
+
+
+__run_by__ = ".github/scripts/make-dogfood-python.sh"
 
 
 def main(

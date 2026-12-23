@@ -31,6 +31,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
+__run_by__ = "packages/standards/src/sarj_standards/libs/adoption/lifecycle.py"
+
 FORMAT_ARGS: Final = ("-i", "2", "-ci")
 _DIALECTS: Final = {
     "bash": "bash",
