@@ -1,3 +1,4 @@
+import cProfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -199,3 +200,15 @@ def test_public_examples(example: RuleExample) -> None:
         len(PreferMonotonicForElapsedTime().check(Path(str(example.focus_path)), example.focus_source))
         == example.expected_count
     )
+
+
+def test_the_work_grows_with_the_private_fields_of_a_class_and_not_with_their_square() -> None:
+    def work(fields: int) -> int:
+        body = "".join(f"        self._field_{index} = {index}\n" for index in range(fields))
+        source = f"import time\nclass Monitor:\n    def __init__(self):\n{body}"
+        profile = cProfile.Profile()
+        assert profile.runcall(PreferMonotonicForElapsedTime().check, Path("app/monitor.py"), source) == []
+        return sum(entry.callcount for entry in profile.getstats())
+
+    work(1)
+    assert work(80) < 3 * work(40)
