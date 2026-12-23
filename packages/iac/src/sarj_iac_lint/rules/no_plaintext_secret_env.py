@@ -260,11 +260,7 @@ class NoPlaintextSecretEnv(Rule):
             for resource in top
             if resource.type == "resource"
             for loop in _env_maps(resource)
-            for name in dict.fromkeys(
-                name
-                for name, value in _map_members(tokens(loop.value), local_values)
-                if _is_plaintext_secret(name, " ".join(value), sensitive_names)
-            )
+            for name in dict.fromkeys(_plaintext_members(tokens(loop.value), local_values, sensitive_names))
         ]
 
     def _metadata_findings(
@@ -327,9 +323,9 @@ def _env_maps(block: Block) -> Iterator[Attribute]:
         yield from _env_maps(child)
 
 
-def _map_members(
-    parts: tuple[str, ...], local_values: Mapping[str, str], depth: int = 0
-) -> Iterator[tuple[str, tuple[str, ...]]]:
+def _plaintext_members(
+    parts: tuple[str, ...], local_values: Mapping[str, str], sensitive_names: frozenset[str], depth: int = 0
+) -> Iterator[str]:
     if depth >= _MAX_METADATA_DEPTH:
         return
     parts = resolve_local_tokens(parts, local_values) or ()
@@ -338,10 +334,12 @@ def _map_members(
     elif branches := conditional_branches(parts):
         sources = branches
     else:
-        yield from (object_members(parts) or {}).items()
+        for name, value in (object_members(parts) or {}).items():
+            if _is_plaintext_secret(name, " ".join(value), sensitive_names):
+                yield name
         return
     for source in sources:
-        yield from _map_members(source, local_values, depth + 1)
+        yield from _plaintext_members(source, local_values, sensitive_names, depth + 1)
 
 
 def _is_plaintext_secret(name: str, value: str, sensitive_names: frozenset[str]) -> bool:
