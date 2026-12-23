@@ -191,7 +191,7 @@
       "optionsSchemaSource": null
     },
     "iac:env-values-as-map": {
-      "sourceSha256": "88f19bf527f688c4ab4f8ef6f2d98fdd726c1fe21ec34d2a1e772804d75fd46b",
+      "sourceSha256": "5fd8e7126330cbccbb7fdbc5a7bb8a9aeeccf86f4f0161dfe316868cb5d80a7c",
       "examples": [
         {
           "expectedCount": 1,

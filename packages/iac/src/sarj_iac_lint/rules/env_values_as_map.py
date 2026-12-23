@@ -88,7 +88,7 @@ class EnvValuesAsMap(Rule):
         rationale=(
             "Five or more env or database_flags blocks that hold only a name and a value spend four lines on each "
             "setting, so a reader scrolls to learn what is configured. A map shows one setting per line. "
-            "database_flags is a set, and from google provider 6 on env is one too, so the plan does not change."
+            "Both are sets, database_flags from google provider 5 on and env from 6 on, so the plan does not change."
         ),
         remediation=(
             'Move the names and values into a map and create the blocks with one `dynamic "env"` whose content is '
@@ -105,6 +105,7 @@ class EnvValuesAsMap(Rule):
                 "In google provider 5 the v2 service and job keep env as a list. There a map reorders the blocks once, which "
                 "plans an update and a new revision."
             ),
+            "In google provider 4 database_flags is a list, so a map can plan an update of the database.",
         ),
         examples={
             "five-env-blocks": RuleExample(
