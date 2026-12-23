@@ -188,6 +188,69 @@ def _lines(root: Path, body: str, *, name: str = "app/state.py") -> list[int]:
             "        self._value = value\n"
             "        return value\n"
         ),
+        (
+            "class Machine:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._is_fake = False\n"
+            "        self._client: object | None = None\n"
+            "    def connect(self, host: str | None) -> object:\n"
+            "        if self._client is None:\n"
+            "            if host is None:\n"
+            "                self._client = object()\n"
+            "                self._is_fake = True\n"
+            "            else:\n"
+            "                self._client = host\n"
+            "        return self._client\n"
+        ),
+        (
+            "class Machine:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._done = False\n"
+            "        self._error: object | None = None\n"
+            "    def finish(self) -> None:\n"
+            "        if self._done:\n"
+            "            return\n"
+            "        try:\n"
+            "            print()\n"
+            "        except OSError as error:\n"
+            "            self._done = True\n"
+            "            self._error = error\n"
+        ),
+        (
+            "class Machine:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._open = False\n"
+            "        self._session: object | None = None\n"
+            "    def start(self, session: object) -> None:\n"
+            "        self._session = session\n"
+            "        self._open = True\n"
+            "    def usable(self) -> bool:\n"
+            "        return bool(self._open and self._session)\n"
+        ),
+        (
+            "class Machine:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._closed = False\n"
+            "        self._session: object | None = None\n"
+            "    def start(self, session: object) -> None:\n"
+            "        self._session = session\n"
+            "    def close(self) -> None:\n"
+            "        self._closed = True\n"
+            "    def current(self) -> object | None:\n"
+            "        if self._closed or not (session := self._session):\n"
+            "            return None\n"
+            "        return session\n"
+        ),
+        (
+            "class Machine:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._started = False\n"
+            "        self._worker: object | None = None\n"
+            "    def start(self, worker: object) -> None:\n"
+            "        if not self._worker:\n"
+            "            self._started = True\n"
+            "            self._worker = worker\n"
+        ),
     ],
     ids=[
         "true-clears-nullable",
@@ -204,6 +267,11 @@ def _lines(root: Path, body: str, *, name: str = "app/state.py") -> list[int]:
         "nested-flag-latch",
         "early-exit-flag-latch",
         "early-exit-payload-latch",
+        "nested-block-payload-none-latch",
+        "nested-block-early-exit-flag-latch",
+        "truthy-slot-and-guard",
+        "falsy-slot-or-guard-walrus",
+        "falsy-slot-latch",
     ],
 )
 def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
@@ -278,6 +346,54 @@ def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
             "    def active(self) -> bool:\n"
             "        return self._fallback or self._override is not None\n"
         ),
+        (
+            "class Machine:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._failed = False\n"
+            "        self._client: object | None = None\n"
+            "    def connect(self, host: str | None) -> None:\n"
+            "        if self._client is None:\n"
+            "            if host is None:\n"
+            "                self._failed = True\n"
+            "            else:\n"
+            "                self._client = host\n"
+        ),
+        (
+            "class Machine:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._ready = False\n"
+            "        self._error: object | None = None\n"
+            "    def update(self, error: object) -> None:\n"
+            "        self._ready = True\n"
+            "        self._error = error\n"
+            "    def healthy(self) -> bool:\n"
+            "        return self._ready and not self._error\n"
+        ),
+        (
+            "class Machine:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._fallback = False\n"
+            "        self._override: object | None = None\n"
+            "    def configure(self, override: object) -> None:\n"
+            "        self._fallback = True\n"
+            "        self._override = override\n"
+            "    def active(self) -> bool:\n"
+            "        return bool(self._fallback or self._override)\n"
+        ),
+        (
+            "class Lazy:\n"
+            "    def __init__(self, *, lazy: bool) -> None:\n"
+            "        if lazy:\n"
+            "            self._ok = None\n"
+            "        else:\n"
+            "            self._ok = False\n"
+            "    def accept(self) -> None:\n"
+            "        self._ok = True\n"
+            "    def update(self, value: object) -> None:\n"
+            "        self._ok = value\n"
+            "    def usable(self, other: object) -> bool:\n"
+            "        return bool(self._ok and other)\n"
+        ),
     ],
     ids=[
         "independent-flag-and-cache",
@@ -287,6 +403,10 @@ def test_reports_bool_coupled_nullable_slot(tmp_path: Path, body: str) -> None:
         "methodless-dataclass-skipped",
         "one-way-populate-without-clear",
         "unrelated-or-with-is-not-none",
+        "flag-and-slot-written-in-sibling-branches",
+        "falsy-slot-joined-with-and",
+        "truthy-slot-joined-with-or",
+        "one-attribute-as-both-flag-and-slot",
     ],
 )
 def test_skips_non_coupled_or_excluded_classes(tmp_path: Path, body: str) -> None:
