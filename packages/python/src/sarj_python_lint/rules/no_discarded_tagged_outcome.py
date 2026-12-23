@@ -275,8 +275,7 @@ class _OutcomeCalls:
             self.context.static_resource_provenance.scope(call), ast.ClassDef
         ):
             return None
-        source = self._function_source(call.func)
-        if source is not None:
+        if (source := self._function_source(call.func)) is not None:
             return Severity.ERROR if self._is_discarded_source(source, awaited=awaited) else None
         if is_test_path(self.context.path) or is_test_support_path(self.context.path):
             return None
