@@ -2925,7 +2925,7 @@
       "optionsSchemaSource": null
     },
     "iac:optional-resource-reference": {
-      "sourceSha256": "070fad814bb85eba22aab143ff3ee7f4aa871e3036700df4b57a32368821fdcf",
+      "sourceSha256": "15096f4ac1eb77b5ed44b161924f064e379cc83c91cc75d597771e328c4c8714",
       "examples": [
         {
           "expectedCount": 1,
@@ -2947,6 +2947,21 @@
           "files": [
             {
               "path": "main.tf",
+              "source": "variable \"routes\" {\n  type    = map(object({ drain_seconds = number }))\n  default = {}\n}\n\noutput \"drain\" {\n  value = try(var.routes[\"api\"].drain_secnods, 300)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "guarded-map-field",
+          "outcome": "reject",
+          "scenarioId": "map",
+          "title": "try() hides a misspelled field of an entry that exists"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
               "source": "module \"api\" {\n  source = \"./api\"\n  count  = var.enabled ? 1 : 0\n}\n\noutput \"email\" {\n  value = try(module.api[0].email, null)\n}\n"
             }
           ],
@@ -2956,6 +2971,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "try() hides more than the missing module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"routes\" {\n  type    = map(object({ drain_seconds = number }))\n  default = {}\n}\n\noutput \"drain\" {\n  value = lookup(var.routes, \"api\", { drain_seconds = 300 }).drain_seconds\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "lookup-map-field",
+          "outcome": "accept",
+          "scenarioId": "map",
+          "title": "terraform validate checks the field after lookup()"
         },
         {
           "expectedCount": 0,
