@@ -108,6 +108,25 @@ def test_unused_defaults_need_no_module_list_and_report_an_incomplete_graph(tmp_
     assert [issue.kind for issue in report.issues] == ["module-input-consumer-incomplete"]
 
 
+def test_module_test_files_only_reach_the_default_rule(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    (tmp_path / "terraform.tfvars").unlink()
+    (tmp_path / "variables.tf").write_text('variable "size" { type = number }\n')
+    for name in ("dev", "prod"):
+        (tmp_path / "env" / name).mkdir(parents=True)
+        (tmp_path / "env" / name / "terraform.tfvars").write_text("size = 1\n")
+    (tmp_path / "env/tests").mkdir()
+    (tmp_path / "env/tests/a.tftest.hcl").write_bytes(b'run "plan" {}\n# \xff\n')
+    _git(tmp_path, "add", ".")
+    selection = RuleSelection.from_values((_TFVARS_RULE,))
+    report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
+    assert not report.issues
+    assert {item.location.path for item in report.diagnostics} == {
+        "env/dev/terraform.tfvars",
+        "env/prod/terraform.tfvars",
+    }
+
+
 @pytest.mark.parametrize("name", ["terraform.tfvars", "terraform.tfvars.json"])
 @pytest.mark.parametrize("staged", [False, True])
 def test_transaction_fixes_tracked_inputs_preserves_index_and_converges(

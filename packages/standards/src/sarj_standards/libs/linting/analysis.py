@@ -1166,7 +1166,7 @@ def _iac_consumer_findings(root: Path, selected: ModuleOutputSources, rule_ids: 
     if rule_ids.isdisjoint({NoUnusedModuleOutputs.id, NoUnusedModuleInputs.id, NoUnusedModuleDefault.id}):
         return _ProjectFindings((), ())
     consumers = module_consumers(
-        {path.as_posix(): source for path, source in selected.sources.items()},
+        {**{path.as_posix(): source for path, source in selected.sources.items()}, **dict(selected.tests)},
         external_outputs=tuple((item.module, item.output) for item in selected.contracts),
         internal_modules=selected.internal_modules,
     )
