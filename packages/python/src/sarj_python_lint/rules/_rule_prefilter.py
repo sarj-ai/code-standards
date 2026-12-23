@@ -111,7 +111,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             "prod",
             ((False, ("psycopg", "asyncpg", "sqlalchemy", "sqlmodel", "execute", "executemany", "fetch", "query")),),
         ),
-        "no-async-client-in-constructor": RulePrefilter(None, ((False, ("__init__",)), (False, ("AsyncClient",)))),
+        "no-async-client-in-constructor": RulePrefilter(
+            None, ((False, ("__init__", "__post_init__", "model_post_init")), (False, ("AsyncClient",)))
+        ),
         "no-async-function-cache": RulePrefilter(None, ((False, ("async",)),)),
         "no-bare-test-phase-comments": RulePrefilter("test"),
         "no-before-validator-input-mutation": RulePrefilter(None, ((False, ("field_validator", "model_validator")),)),

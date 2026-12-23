@@ -52,7 +52,7 @@ class NoPerCallHttpClient(Rule):
             "Reports an import-proven httpx AsyncClient/Client or aiohttp ClientSession opened as a with or async with item bound to a name in a non-generator function, when every read of that name in the function is an attribute access or, in a method, an argument to any call.",
             "Outside methods, passing the client to another call exempts it. Clients that are returned, stored or read by a nested scope are also skipped. Generator functions such as lifespans, context-manager factories and fixtures are skipped, as are test and test-support paths.",
             "Functions decorated with functools.cache, functools.lru_cache or async_lru.alru_cache run once per key, so their clients are not per call and are skipped.",
-            "SARJ549 owns clients built in __init__ and SARJ577 owns clients hidden in returned objects.",
+            "SARJ549 owns clients built in __init__, __post_init__ and model_post_init and SARJ577 owns clients hidden in returned objects.",
         ),
         examples={
             "per-call-client": RuleExample(
