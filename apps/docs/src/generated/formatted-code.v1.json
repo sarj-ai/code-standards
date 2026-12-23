@@ -25790,7 +25790,7 @@
       "optionsSchemaSource": null
     },
     "python:no-guarded-flag-pair": {
-      "sourceSha256": "08758fcc63849fb3dd0a8629e57614aed78cb64c267aee4751a2a9e5de935751",
+      "sourceSha256": "e651206f20d9c7c85949394dc1244f2fb2787b77513af76f6bbc8405930bd181",
       "examples": [
         {
           "expectedCount": 0,

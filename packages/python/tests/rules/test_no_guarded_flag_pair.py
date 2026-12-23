@@ -303,3 +303,98 @@ def test_coverage_annotated_init_field(tmp_path: Path, annotation: str, expected
         "    def validate(self) -> None:\n" + indent(_GUARD, " " * 8)
     )
     assert _native_sites(tmp_path, source) == expected
+
+
+@pytest.mark.parametrize(
+    ("test", "expected"),
+    [
+        pytest.param("self.count < 0 or (self.pending and not self.opened)", 1, id="one-side-of-or"),
+        pytest.param("(self.opened and self.sealed) or (self.pending and not self.opened)", 2, id="both-sides-of-or"),
+        pytest.param("self.pending or not self.opened", 0, id="or-of-single-flags"),
+        pytest.param("(self.opened or self.sealed) and self.pending", 0, id="or-inside-and"),
+    ],
+)
+def test_reads_each_side_of_an_or(test: str, expected: int) -> None:
+    body = (
+        _RECORD + "    sealed: bool = False\n    count: int = 0\n"
+        f"    def __post_init__(self) -> None:\n        if {test}:\n            raise ValueError('state')\n"
+    )
+    assert len(_check(body)) == expected
+
+
+def test_reads_two_nested_ifs_as_one_guard(subtests: pytest.Subtests) -> None:
+    for case, block, expected in [
+        ("nested", "if self.pending:\n    if not self.opened:\n        raise ValueError('state')\n", 1),
+        ("else-branch", "if self.pending:\n    pass\nelif not self.opened:\n    raise ValueError('state')\n", 0),
+        ("same-flag", "if self.pending:\n    if self.pending:\n        raise ValueError('state')\n", 0),
+        ("non-flag-inside", "if self.pending:\n    if self.count:\n        raise ValueError('state')\n", 0),
+        (
+            "raise-outside-inner-if",
+            "if self.pending:\n    if not self.opened:\n        return\n    raise ValueError('state')\n",
+            0,
+        ),
+        (
+            "enclosing-condition",
+            "if self.count > 3:\n    if self.pending:\n        if not self.opened:\n            raise ValueError('state')\n",
+            0,
+        ),
+        (
+            "elif-parent",
+            "if self.count > 3:\n    pass\nelif self.pending:\n    if not self.opened:\n        raise ValueError('state')\n",
+            0,
+        ),
+        (
+            "early-exit-between",
+            (
+                "if self.pending:\n    if self.count > 3:\n        return\n"
+                "    if not self.opened:\n        raise ValueError('state')\n"
+            ),
+            0,
+        ),
+    ]:
+        with subtests.test(case):
+            body = _RECORD + "    count: int = 0\n    def __post_init__(self) -> None:\n" + indent(block, " " * 8)
+            assert len(_check(body)) == expected
+
+
+@pytest.mark.parametrize(
+    ("annotation", "expected"),
+    [
+        pytest.param("Annotated[bool, Field(description='x')]", 1, id="annotated-bool"),
+        pytest.param("typing.Annotated[StrictBool, 'x']", 1, id="qualified-annotated"),
+        pytest.param("Annotated[int, Field(ge=0)]", 0, id="annotated-int"),
+        pytest.param("bool | None", 0, id="nullable-bool"),
+    ],
+)
+def test_reads_annotated_bool_fields(annotation: str, expected: int) -> None:
+    body = (
+        f"class Record:\n    opened: {annotation}\n    pending: {annotation}\n    def __post_init__(self) -> None:\n"
+        + indent(_GUARD, " " * 8)
+    )
+    assert len(_check(body)) == expected
+
+
+@pytest.mark.parametrize(
+    ("annotation", "expected"), [pytest.param("bool", 1, id="bool"), pytest.param("int", 0, id="int")]
+)
+def test_reads_flags_assigned_from_bool_parameters(annotation: str, expected: int) -> None:
+    body = (
+        f"class Record:\n    def __init__(self, opened: {annotation}, *, pending: {annotation}) -> None:\n"
+        "        self.opened = opened\n        self.pending = pending\n" + indent(_GUARD, " " * 8)
+    )
+    assert len(_check(body)) == expected
+
+
+def test_reports_only_methods_that_check_the_record(subtests: pytest.Subtests) -> None:
+    for case, method, expected in [
+        ("construction", "def __post_init__(self) -> None:", 1),
+        ("validator", "@pydantic.model_validator(mode='after')\n    def _opened_first(self) -> Self:", 1),
+        ("attrs-construction", "def __attrs_post_init__(self) -> None:", 1),
+        ("attrs-validator", "@opened.validator\n    def _opened_ok(self, attribute, value) -> None:", 1),
+        ("check-method", "def _verify_state(self) -> None:", 1),
+        ("call-precondition", "def send(self) -> None:", 0),
+        ("verb-is-a-whole-word", "def checkout(self) -> None:", 0),
+        ("property", "@property\n    def label(self) -> str:", 0),
+    ]:
+        with subtests.test(case):
+            assert len(_check(_RECORD + f"    {method}\n" + indent(_GUARD, " " * 8))) == expected

@@ -24,6 +24,9 @@ if TYPE_CHECKING:
 
 _PAIR: Final = 2
 _BOOL_NAMES: Final = frozenset({"bool", "StrictBool"})
+_CONSTRUCTION_METHODS: Final = frozenset({"__init__", "__post_init__", "__attrs_post_init__", "model_post_init"})
+_VALIDATOR_DECORATORS: Final = frozenset({"model_validator", "field_validator", "root_validator", "validator"})
+_CHECK_VERBS: Final = frozenset({"check", "validate", "verify"})
 _PATH: Final = "app/exports.py"
 _BAD: Final = """\
 from typing import Self
@@ -128,17 +131,26 @@ class NoGuardedFlagPair(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "A flag is a class-body field annotated exactly `bool`, `StrictBool` or `pydantic.StrictBool`, "
-                "or a top-level `self.<name>` assignment in `__init__` with one of those annotations or a literal "
-                "`True` or `False` value."
+                "A flag is a class-body field annotated `bool`, `StrictBool` or `pydantic.StrictBool`, alone or inside "
+                "`Annotated[...]`, or a top-level `self.<name>` assignment in `__init__` with one of those annotations, "
+                "a literal `True` or `False` value, or a parameter with one of those annotations."
             ),
             (
-                "Reported on an `if` in a method of the same class whose test is an `and` of exactly two different "
-                "flags and whose body raises directly. Each term is `self.<flag>`, `not self.<flag>`, or "
-                "`self.<flag> is True` or `self.<flag> is False`. A nested function must capture the method's `self` "
-                "parameter. Chains of three or more terms, conditions involving non-bool fields, flags read from "
-                "other receivers and guards that return instead of raising are not reported. Tests and generated "
-                "files are skipped."
+                "Reported on an `if` whose body raises directly and whose test is an `and` of exactly two different "
+                "flags, alone or as one side of an `or`, or on a top-level `if` that tests one flag and starts with an "
+                "`if` that tests the other. Each term is "
+                "`self.<flag>`, `not self.<flag>`, or `self.<flag> is True` or `self.<flag> is False`. A nested "
+                "function must capture the method's `self` parameter. Chains of three or more terms, conditions "
+                "involving non-bool fields, flags read from other receivers and guards that return instead of raising "
+                "are not reported. An `and` guard under an outer condition is reported without reading that condition. Tests "
+                "and generated files are skipped."
+            ),
+            (
+                "Only a method that checks the record counts: `__init__`, `__post_init__`, `__attrs_post_init__`, "
+                "`model_post_init`, a "
+                "Pydantic or attrs validator, or a method whose name starts with the word `check`, `validate` "
+                "or `verify`. Any other method is read as refusing one call, since the record may still "
+                "legally hold that combination; a check in a differently named helper is therefore missed."
             ),
         ),
         examples={
@@ -223,8 +235,8 @@ def _flags(cls: ast.ClassDef) -> frozenset[str]:
         match statement:
             case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation) if _is_bool_annotation(annotation):
                 names.add(name)
-            case ast.FunctionDef(name="__init__", body=body):
-                names.update(_init_flags(body))
+            case ast.FunctionDef(name="__init__") as method:
+                names.update(_init_flags(method))
             case _:
                 pass
     return frozenset(names)
@@ -236,13 +248,26 @@ def _is_bool_annotation(annotation: ast.expr) -> bool:
             return name in _BOOL_NAMES
         case ast.Attribute(value=ast.Name(id="pydantic"), attr="StrictBool"):
             return True
+        case ast.Subscript(
+            value=ast.Name(id="Annotated") | ast.Attribute(attr="Annotated"), slice=ast.Tuple(elts=[annotated, *_])
+        ):
+            return _is_bool_annotation(annotated)
         case _:
             return False
 
 
-def _init_flags(body: Sequence[ast.stmt]) -> Iterator[str]:
-    for statement in body:
+def _init_flags(method: ast.FunctionDef) -> Iterator[str]:
+    parameters = {
+        argument.arg
+        for argument in (*method.args.posonlyargs, *method.args.args, *method.args.kwonlyargs)
+        if argument.annotation is not None and _is_bool_annotation(argument.annotation)
+    }
+    for statement in method.body:
         match statement:
+            case ast.Assign(
+                targets=[ast.Attribute(value=ast.Name(id="self"), attr=name)], value=ast.Name(id=parameter)
+            ) if parameter in parameters:
+                yield name
             case ast.Assign(
                 targets=[ast.Attribute(value=ast.Name(id="self"), attr=name)], value=ast.Constant(value=bool())
             ):
@@ -259,17 +284,29 @@ def _init_flags(body: Sequence[ast.stmt]) -> Iterator[str]:
 
 def _guards(cls: ast.ClassDef, flags: frozenset[str], context: PythonFileContext) -> Iterator[_Guard]:
     for method in cls.body:
-        if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef):
+        if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef) or not _checks_record(method):
             continue
         for statement in _method_statements(method):
-            node = statement.node
-            if (
-                isinstance(node, ast.If)
-                and any(isinstance(statement, ast.Raise) for statement in node.body)
-                and (guard := _pair(node, flags)) is not None
-                and (statement.scope is method or _captures_receiver(context, method, statement.scope))
+            if isinstance(statement.node, ast.If) and (
+                statement.scope is method or _captures_receiver(context, method, statement.scope)
             ):
-                yield guard
+                yield from _forbidden_pairs(statement.node, statement.scope, flags)
+
+
+def _checks_record(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return (
+        method.name in _CONSTRUCTION_METHODS
+        or method.name.lstrip("_").partition("_")[0] in _CHECK_VERBS
+        or any(_is_validator_decorator(decorator) for decorator in method.decorator_list)
+    )
+
+
+def _is_validator_decorator(decorator: ast.expr) -> bool:
+    match decorator.func if isinstance(decorator, ast.Call) else decorator:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name in _VALIDATOR_DECORATORS
+        case _:
+            return False
 
 
 def _method_statements(method: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[_ScopedStatement]:
@@ -344,15 +381,38 @@ def _none_check(value: ast.expr, flags: frozenset[str]) -> str | None:
             return None
 
 
-def _pair(node: ast.If, flags: frozenset[str]) -> _Guard | None:
-    match node.test:
-        case ast.BoolOp(op=ast.And(), values=[left, right]):
-            first, second = _term(left, flags), _term(right, flags)
-            if first is not None and second is not None and first.name != second.name:
-                return _Guard(node, first, second)
+def _forbidden_pairs(
+    node: ast.If, scope: ast.FunctionDef | ast.AsyncFunctionDef, flags: frozenset[str]
+) -> Iterator[_Guard]:
+    if _raises(node):
+        for alternative in _alternatives(node.test):
+            match alternative:
+                case ast.BoolOp(op=ast.And(), values=[left, right]):
+                    yield from _guard(node, _term(left, flags), _term(right, flags))
+                case _:
+                    pass
+        return
+    inner = node.body[0]
+    unconditional = node in scope.body
+    if unconditional and isinstance(inner, ast.If) and _raises(inner):
+        yield from _guard(inner, _term(node.test, flags), _term(inner.test, flags))
+
+
+def _raises(node: ast.If) -> bool:
+    return any(isinstance(statement, ast.Raise) for statement in node.body)
+
+
+def _alternatives(test: ast.expr) -> Sequence[ast.expr]:
+    match test:
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return values
         case _:
-            pass
-    return None
+            return [test]
+
+
+def _guard(node: ast.If, first: _FlagTerm | None, second: _FlagTerm | None) -> Iterator[_Guard]:
+    if first is not None and second is not None and first.name != second.name:
+        yield _Guard(node, first, second)
 
 
 def _term(value: ast.expr, flags: frozenset[str]) -> _FlagTerm | None:
