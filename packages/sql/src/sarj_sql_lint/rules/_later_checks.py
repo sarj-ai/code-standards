@@ -1,0 +1,154 @@
+from dataclasses import dataclass, field
+from functools import lru_cache
+from itertools import starmap
+from operator import attrgetter
+import re
+from typing import TYPE_CHECKING, NamedTuple
+
+from sarj_sql_lint.rules._constraint_analysis import (
+    alter_table,
+    consume,
+    drop_table,
+    embedded_alter_tokens,
+    identifier,
+    matching_paren,
+    sequence,
+    table_actions,
+)
+from sarj_sql_lint.rules._org_schema import migration_root, natural_order, relation_key
+from sarj_sql_lint.rules._schema_invariants import AddedColumn
+from sarj_sql_lint.rules.require_fk_index import up_statements
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+    from pathlib import Path
+
+    from sarj_sql_lint.rules._constraint_analysis import Token
+    from sarj_sql_lint.rules._schema_invariants import TableDef
+
+
+_ALTER = re.compile(r"\bALTER\s+TABLE\b", re.IGNORECASE)
+_DROP = re.compile(r"\bDROP\s+TABLE\b", re.IGNORECASE)
+_MAX_LATER_FILES = 2_000
+_MAX_FILE_BYTES = 1_000_000
+
+
+class _TableStatement(NamedTuple):
+    start: int
+    tokens: Sequence[Token]
+
+
+@dataclass(slots=True)
+class _ColumnHistory:
+    table: str
+    column: str
+    checks: set[str] = field(default_factory=set)
+    dropped: bool = False
+
+    def apply(self, tokens: Sequence[Token]) -> None:
+        if (dropped := drop_table(tokens)) is not None:
+            self.dropped |= relation_key(dropped) == self.table
+            return
+        if (altered := table_actions(tokens)) is None or relation_key(altered[0]) != self.table:
+            return
+        for action in altered[1]:
+            self._apply_action(action)
+        if (renamed := alter_table(tokens)) is not None and renamed[3] is not None:
+            self.table = relation_key(renamed[3])
+
+    def _apply_action(self, action: Sequence[Token]) -> None:
+        if (constraint := _dropped_constraint(action)) is not None:
+            self.checks.discard(constraint)
+        elif (constraint := _added_value_check(action, self.column)) is not None:
+            self.checks.add(constraint or f"{self.table.rpartition('.')[2]}_{self.column}_check")
+        elif _drops_column(action, self.column):
+            self.dropped = True
+
+
+def is_checked_or_dropped_later(path: Path, source: str, declaration: TableDef | AddedColumn, column: str) -> bool:
+    history = _ColumnHistory(relation_key(declaration.table_key), column)
+    following = [statement for statement in _table_statements(source) if statement.start >= declaration.offset]
+    if isinstance(declaration, AddedColumn) and following:
+        history.apply(following.pop(0).tokens)
+        history.dropped = False
+    for statement in following:
+        history.apply(statement.tokens)
+    for text in _later_sources(path):
+        if history.dropped:
+            break
+        for statement in _table_statements(text):
+            history.apply(statement.tokens)
+    return history.dropped or bool(history.checks)
+
+
+@lru_cache(maxsize=1_024)
+def _table_statements(source: str) -> tuple[_TableStatement, ...]:
+    statements = [
+        _TableStatement(start, tokens if table_actions(tokens) is not None else embedded_alter_tokens(tokens))
+        for start, tokens in up_statements(source, _ALTER, mask_dollar_literals=False)
+    ]
+    statements.extend(starmap(_TableStatement, up_statements(source, _DROP, mask_dollar_literals=True)))
+    return tuple(sorted(statements, key=attrgetter("start")))
+
+
+def _later_sources(path: Path) -> Iterator[str]:
+    if (root := migration_root(path)) is None:
+        return
+    position = natural_order(path.relative_to(root).as_posix())
+    later = sorted(
+        (order, candidate)
+        for candidate in root.rglob("*.sql")
+        if (order := natural_order(candidate.relative_to(root).as_posix())) > position
+        and not candidate.name.casefold().endswith(".down.sql")
+    )
+    for _, candidate in later[:_MAX_LATER_FILES]:
+        try:
+            if candidate.stat().st_size <= _MAX_FILE_BYTES:
+                yield candidate.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+
+
+def _drops_column(action: Sequence[Token], column: str) -> bool:
+    if not consume(action, 0, "DROP") or consume(action, 1, "CONSTRAINT"):
+        return False
+    cursor = 2 if consume(action, 1, "COLUMN") else 1
+    return _names(action, cursor + 2 if sequence(action, cursor, ("IF", "EXISTS")) else cursor, column)
+
+
+def _dropped_constraint(action: Sequence[Token]) -> str | None:
+    if not sequence(action, 0, ("DROP", "CONSTRAINT")):
+        return None
+    name = identifier(action, 4 if sequence(action, 2, ("IF", "EXISTS")) else 2)
+    return None if name is None else name[0][0]
+
+
+def _added_value_check(action: Sequence[Token], column: str) -> str | None:
+    if not consume(action, 0, "ADD"):
+        return None
+    name, cursor = "", 1
+    if consume(action, 1, "CONSTRAINT"):
+        if (parsed := identifier(action, 2)) is None:
+            return None
+        name, cursor = parsed[0][0], parsed[1]
+    if (
+        not consume(action, cursor, "CHECK")
+        or (closing := matching_paren(action, cursor + 1)) is None
+        or any(
+            consume(action, index, "NOT") and (action[index + 1].text == "(" or _names(action, index + 1, column))
+            for index in range(cursor + 2, closing)
+        )
+    ):
+        return None
+    lists_values = any(
+        _names(action, index, column)
+        and (consume(action, index + 1, "IN") or (action[index + 1].text == "=" and consume(action, index + 2, "ANY")))
+        for index in range(cursor + 2, closing - 1)
+    )
+    return name if lists_values else None
+
+
+def _names(tokens: Sequence[Token], cursor: int, column: str) -> bool:
+    parsed = identifier(tokens, cursor)
+    return parsed is not None and parsed[0] == (column,)

@@ -15,6 +15,7 @@ from sarj_sql_lint.rule_base import (
     RuleExample,
     source_location,
 )
+from sarj_sql_lint.rules._later_checks import is_checked_or_dropped_later
 from sarj_sql_lint.rules._schema_invariants import (
     check_references_column,
     clean_column_key,
@@ -52,14 +53,20 @@ class RequireCheckOnDefaultedStatusText(Rule):
         ),
         remediation=(
             "Add an inline or table-level CHECK constraint enumerating the valid values, such as "
-            "CHECK (status IN ('pending', 'active', 'completed'))."
+            "CHECK (status IN ('pending', 'active', 'completed')). When the migration has already run, leave it unchanged "
+            "and add the constraint with ALTER TABLE ... ADD CONSTRAINT ... NOT VALID in a new migration."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks CREATE TABLE column definitions and ALTER TABLE ADD COLUMN statements in authored PostgreSQL migrations; dumps, generated migrations, down migrations, ClickHouse/MySQL/SQLite files, and COPY input are excluded.",
             "Targets TEXT/VARCHAR/CHAR columns named status, state, phase, outcome, *_status, or *_state that declare a non-empty string literal DEFAULT.",
-            "Any column-level, table-level, or same-migration ALTER TABLE ADD CONSTRAINT CHECK referencing the column satisfies this rule; cross-migration constraints are not resolved.",
+            "Any column-level, table-level, or same-migration ALTER TABLE ADD CONSTRAINT CHECK referencing the column satisfies this rule.",
+            (
+                "Later migrations under the same migrations directory satisfy it when they leave a CHECK that tests the "
+                "column with IN or = ANY, or drop the column or table. Table renames are followed; column and "
+                "constraint renames, type changes, SET SCHEMA, dynamic SQL and files over 1 MB are not."
+            ),
         ),
         examples={
             "unconstrained-status-default": RuleExample(
@@ -104,14 +111,22 @@ class RequireCheckOnDefaultedStatusText(Rule):
             for column in table.column_order:
                 col_name = clean_column_key(column)
                 default_val = _defaulted_status_literal(column, col_name)
-                if default_val is None or _has_check_for_column(checks, col_name):
+                if (
+                    default_val is None
+                    or _has_check_for_column(checks, col_name)
+                    or is_checked_or_dropped_later(path, source, table, col_name)
+                ):
                     continue
                 location = source_location(source, column_source_offset(table.offset, column))
                 findings.append(self._diagnostic(path, location.line, location.column, col_name, default_val))
         for added in schema.added_columns:
             col_name = clean_column_key(added.column)
             default_val = _defaulted_status_literal(added.column, col_name)
-            if default_val is None or _has_check_for_column(schema.all_checks(added.table_key), col_name):
+            if (
+                default_val is None
+                or _has_check_for_column(schema.all_checks(added.table_key), col_name)
+                or is_checked_or_dropped_later(path, source, added, col_name)
+            ):
                 continue
             location = source_location(source, column_source_offset(added.offset, added.column))
             findings.append(self._diagnostic(path, location.line, location.column, col_name, default_val))
