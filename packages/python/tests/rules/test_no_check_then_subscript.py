@@ -80,9 +80,9 @@ def test_flags_and_autofixes_typed_non_none_mapping(tmp_path: Path, source: str,
 
 def test_flags_unannotated_mapping_without_unsafe_autofix(tmp_path: Path) -> None:
     source = (
-        "def read_date(headers) -> str | None:\n"
-        '    if "date" in headers:\n'
-        '        return headers["date"]\n'
+        "def read_header(headers, name: str) -> str | None:\n"
+        "    if name in headers:\n"
+        "        return headers[name]\n"
         "    return None\n"
     )
     path = tmp_path / "app/headers.py"
@@ -152,6 +152,37 @@ def test_flags_unannotated_mapping_without_unsafe_autofix(tmp_path: Path) -> Non
 )
 def test_skips_nullable_and_mutating_patterns(tmp_path: Path, source: str) -> None:
     assert _run(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("annotation", "expected"),
+    [("", 0), (": Row", 0), (": dict", 0), (": dict[str, str]", 1)],
+    ids=["unannotated", "named-type", "bare-dict", "non-none-values"],
+)
+def test_string_literal_key_needs_proven_non_none_values(tmp_path: Path, annotation: str, expected: int) -> None:
+    source = f'def validate(row{annotation}) -> None:\n    if "text" in row:\n        require_text(row["text"])\n'
+    assert len(_run(tmp_path, source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [('    found = "default"\n', "    return found\n"), ("    global found\n", "    return None\n")],
+    ids=["default-read-after-branch", "global-binding"],
+)
+def test_leading_assignment_fix_keeps_binding_used_outside_branch(tmp_path: Path, before: str, after: str) -> None:
+    source = (
+        "def label(names: dict[str, str], key: str) -> object:\n"
+        f"{before}"
+        "    if key in names:\n"
+        "        found = names[key]\n"
+        "        record(found)\n"
+        f"{after}"
+    )
+    path = tmp_path / "lookup.py"
+    path.write_text(source, encoding="utf-8")
+    findings = analyze([_RULE], [path])
+    assert len(findings) == 1
+    assert findings[0].fixes == ()
 
 
 def test_skips_tests_and_respects_suppression(tmp_path: Path) -> None:
