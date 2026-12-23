@@ -21,7 +21,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
@@ -43,8 +43,13 @@ _REDIRECT: Final = 300
 _SERVER_ERROR: Final = 500
 _TOO_MANY: Final = 429
 _CEILING: Final = 600
-_ORDERED_ERROR_FLOOR: Final = {ast.GtE: 300, ast.Gt: 299}
-_SWAPPED: Final = {ast.Lt: ast.Gt, ast.LtE: ast.GtE, ast.Gt: ast.Lt, ast.GtE: ast.LtE}
+_ORDERED_ERROR_FLOOR: Final[Mapping[type[ast.cmpop], int]] = {ast.GtE: 300, ast.Gt: 299}
+_SWAPPED: Final[Mapping[type[ast.cmpop], type[ast.cmpop]]] = {
+    ast.Lt: ast.Gt,
+    ast.LtE: ast.GtE,
+    ast.Gt: ast.Lt,
+    ast.GtE: ast.LtE,
+}
 _MESSAGE = (
     "This branch runs `{name}` for any error response, so a transient 429 or 5xx can delete a credential that is "
     "still valid. Delete only after a permanent failure such as status 400 with `invalid_grant`, and keep the "

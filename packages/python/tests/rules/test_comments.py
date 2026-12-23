@@ -84,17 +84,29 @@ def test_ordinary_code_vocabulary_is_not_a_legal_notice(body: str) -> None:
     assert not has_legal_notice(body)
 
 
-def test_the_external_reference_signal_is_available_on_its_own() -> None:
+@pytest.mark.parametrize(
+    ("body", "referenced"),
+    [
+        pytest.param("blocked on PROJ-249", True, id="ticket"),
+        pytest.param("see https://example.com", True, id="url"),
+        pytest.param("hacky, fix later", False, id="unowned"),
+    ],
+)
+def test_the_external_reference_signal_is_available_on_its_own(body: str, *, referenced: bool) -> None:
     # SARJ051 needs S1 alone: a note with an owner is not an unowned admission.
-    assert has_external_reference("blocked on PROJ-249")
-    assert has_external_reference("see https://example.com")
-    assert not has_external_reference("hacky, fix later")
+    assert has_external_reference(body) is referenced
 
 
-def test_identifier_splitting_covers_the_three_casings() -> None:
-    assert split_identifier("get_user_id") == ["get", "user", "id"]
-    assert split_identifier("getUserID") == ["get", "user", "id"]
-    assert split_identifier("HTTPResponse") == ["http", "response"]
+@pytest.mark.parametrize(
+    ("identifier", "words"),
+    [
+        pytest.param("get_user_id", ["get", "user", "id"], id="snake-case"),
+        pytest.param("getUserID", ["get", "user", "id"], id="camel-case"),
+        pytest.param("HTTPResponse", ["http", "response"], id="acronym"),
+    ],
+)
+def test_identifier_splitting_covers_the_three_casings(identifier: str, words: list[str]) -> None:
+    assert split_identifier(identifier) == words
 
 
 def test_stemming_is_symmetric_across_the_e_forms() -> None:
