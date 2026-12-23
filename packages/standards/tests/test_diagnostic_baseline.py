@@ -938,8 +938,22 @@ def test_base_speculation_runs_only_for_a_changed_file_selection(
     )
     base_analysis = api._BaseAnalysis  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start() selects the speculated sources.
     files = [str(git_root / name) for name in selected]
-    base_analysis.start(git_root, analyze, files, staged=False, parallel=True, baselined=True)
+    base_analysis.start(git_root, analyze, files, selected=files, staged=False, parallel=True, baselined=True)
     assert started == expected
+
+
+@pytest.mark.parametrize(("size", "early"), [(1, True), (5 * 1024 * 1024, False)])
+def test_changed_lines_are_read_early_only_for_small_commits(git_root: Path, size: int, *, early: bool) -> None:
+    data = git_root / "data.json"
+    data.write_bytes(b"1" * size)
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    base_analysis = api._BaseAnalysis  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start() decides whether the changed lines are read early.
+
+    started = base_analysis.start(
+        git_root, analyze, (), selected=(str(data),), staged=True, parallel=True, baselined=True
+    )
+
+    assert (started.changed_lines is not None) is early
 
 
 def _large_revision_report(paths: list[str], *, revision: dict[Path, bytes]) -> api.AnalysisReport:
