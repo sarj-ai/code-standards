@@ -1052,7 +1052,10 @@ def _checkov_reports(
 
 
 _OFFLINE_PROBE_TIMEOUT: Final = timedelta(seconds=30)
-_OFFLINE_MISS: Final = re.compile(r"(?i)network (?:was|connectivity is) disabled|uv is set to offline mode")
+_OFFLINE_MISS: Final = re.compile(
+    r"(?i)no solution found when resolving tool dependencies"
+    r"|network (?:was|connectivity is) disabled|uv is set to offline mode"
+)
 
 
 def _security_runner(

@@ -124,6 +124,7 @@ _TERRAFORM = 'resource "google_project_service" "x" {\n  service = "a"\n}\n'
 
 
 _OFFLINE_MISSES = (
+    "error: No solution found when resolving tool dependencies\n  cause: Because there is no version of zizmor==1.33.99",
     "hint: Packages were unavailable because the network was disabled.",
     "Network connectivity is disabled, but the requested data wasn't found in the cache",
     "hint: A managed Python download is available for Python 3.12, but uv is set to offline mode",
