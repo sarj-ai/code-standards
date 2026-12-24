@@ -5,7 +5,7 @@ import hashlib
 import re
 from typing import TYPE_CHECKING
 
-from repo_standards.core.canonical import scope_digest
+from repo_standards.core.canonical import scope_digest, semantic_fingerprint
 from repo_standards.core.engine import ratchet_findings
 from repo_standards.repository import (
     RepositoryAnalysisRequest,
@@ -19,7 +19,7 @@ from sarj_standards.libs.json_boundary import parse_unique_json
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+    from collections.abc import Collection, Iterator, Mapping
     from pathlib import Path
 
     from repo_standards.core.models import Baseline, Manifest
@@ -44,7 +44,9 @@ _COMPATIBLE_TRANSITIONS = frozenset(
         (42, 49),
     }
 )
-_TRANSITIONS_REQUIRING_FINGERPRINT_PROOF = frozenset({(49, 53), (53, 58)})
+_TRANSITIONS_REQUIRING_FINGERPRINT_PROOF = frozenset({(49, 53), (53, 58), (58, 60)})
+_VERIFIER_RULE = "repository/artifacts/bespoke-iac-verifiers"
+_PREVIOUS_VERIFIER_RULE_VERSION = 7
 _POLICY_VERSION = re.compile(rb'("policy_version"\s*:\s*)[0-9]+(?=\s*[,}])')
 _SCOPE_DIGEST = re.compile(rb'("scope_digest"\s*:\s*")[0-9a-f]{64}(?=")')
 _FINGERPRINTS = re.compile(rb'("fingerprints"\s*:\s*\[)([^\]]*)(\])')
@@ -133,7 +135,7 @@ def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int, roo
         raise ValueError(msg)
     if baseline.policy_version == target_policy_version:
         return contents
-    current_fingerprints: frozenset[str] | None = None
+    current_fingerprints: Mapping[str, str] | None = None
     previous = baseline.policy_version
     for upcoming in _policy_targets(before=previous, target=target_policy_version):
         transition = (previous, upcoming)
@@ -148,7 +150,7 @@ def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int, roo
                     target_policy_version=target_policy_version,
                     include_warnings=baseline.include_warnings,
                 )
-            if current_fingerprints.issuperset(baseline.fingerprints):
+            if current_fingerprints.keys() >= set(baseline.fingerprints):
                 continue
         msg = (
             f"repository baseline migration {transition[0]} -> {transition[1]} "
@@ -160,16 +162,21 @@ def migrate(contents: bytes, manifest: bytes, *, target_policy_version: int, roo
         msg = "cannot safely locate the canonical repository baseline policy_version field"
         raise ValueError(msg)
     selected = matches[0]
-    return (
+    migrated = (
         contents[: selected.start()]
         + selected[1]
         + str(target_policy_version).encode("ascii")
         + contents[selected.end() :]
     )
+    for recorded in baseline.fingerprints:
+        current = recorded if current_fingerprints is None else current_fingerprints[recorded]
+        migrated = migrated.replace(recorded.encode("ascii"), current.encode("ascii"))
+    return migrated
 
 
 def _policy_targets(*, before: int, target: int) -> Iterator[int]:
     predecessor = {
+        60: 58,
         58: 53,
         53: 49,
         49: 42,
@@ -216,7 +223,7 @@ def _compatible_transition(transition: tuple[int, ...], baseline: Baseline, conf
 
 def _current_baseline_fingerprints(
     root: Path, manifest: bytes, *, target_policy_version: int, include_warnings: bool
-) -> frozenset[str]:
+) -> Mapping[str, str]:
     report = analyze_repository(RepositoryAnalysisRequest(root=root))
     if (
         report.completion != "complete"
@@ -224,7 +231,12 @@ def _current_baseline_fingerprints(
         or report.input_provenance is None
         or report.input_provenance.manifest_digest != hashlib.sha256(manifest).hexdigest()
     ):
-        return frozenset()
-    return frozenset(
-        item.fingerprint for item in ratchet_findings(report, include_warnings=include_warnings) if item.baselineable
+        return {}
+    findings = tuple(item for item in ratchet_findings(report, include_warnings=include_warnings) if item.baselineable)
+    current = {item.fingerprint: item.fingerprint for item in findings}
+    current.update(
+        (semantic_fingerprint(replace(item, rule_version=_PREVIOUS_VERIFIER_RULE_VERSION)), item.fingerprint)
+        for item in findings
+        if item.rule_id == _VERIFIER_RULE
     )
+    return current

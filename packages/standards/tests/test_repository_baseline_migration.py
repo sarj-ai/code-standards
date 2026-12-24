@@ -188,6 +188,8 @@ def test_policy26_migration_does_not_allow_unreviewed_jumps_or_downgrades(before
         (42, 53),
         (53, 58),
         (40, 58),
+        (58, 60),
+        (40, 60),
     ],
 )
 def test_fingerprint_changing_policy_migrates_empty_baselines_without_changing_warning_choice(
@@ -215,7 +217,7 @@ def test_new_markdown_and_template_policies_preserve_rejection_of_existing_debt(
 
 @pytest.mark.parametrize(
     ("before", "after", "blocked_transition"),
-    [(39, 41, "39 -> 40"), (40, 58, "49 -> 53"), (49, 53, "49 -> 53"), (53, 58, "53 -> 58")],
+    [(39, 41, "39 -> 40"), (40, 58, "49 -> 53"), (49, 53, "49 -> 53"), (53, 58, "53 -> 58"), (58, 60, "58 -> 60")],
 )
 @pytest.mark.parametrize("include_warnings", [False, True])
 def test_fingerprint_changing_transitions_require_evidence_for_nonempty_baselines(
@@ -254,7 +256,7 @@ def committed_repository_findings(tmp_path: Path) -> CommittedRepositoryFindings
     return CommittedRepositoryFindings(javascript=findings["tool.mjs"], local_residue=findings["fixture.log"])
 
 
-@pytest.mark.parametrize("before", [40, 53])
+@pytest.mark.parametrize("before", [40, 53, 58])
 def test_setup_and_rollout_preserve_fingerprints_verified_by_the_target_policy(
     tmp_path: Path, committed_repository_findings: CommittedRepositoryFindings, before: int
 ) -> None:
@@ -297,6 +299,51 @@ def test_policy58_requires_evidence_for_the_planned_manifest(
 
     with pytest.raises(ValueError, match="repository baseline migration 53 -> 58 requires a separately reviewed"):
         repository_baseline.migrate(original, planned, target_policy_version=SarjPolicy.policy_version, root=tmp_path)
+
+
+@pytest.fixture
+def recorded_verifier(tmp_path: Path) -> Diagnostic:
+    manifest = tmp_path / ".repo-standards" / "repository.toml"
+    manifest.parent.mkdir()
+    manifest.write_bytes(b'enabled_rules = ["repository/artifacts/bespoke-iac-verifiers"]\n' + _MANIFEST)
+    (tmp_path / "verify-release.sh").write_text("exit 0\n", encoding="utf-8")
+    _commit(tmp_path)
+    (finding,) = analyze_repository(RepositoryAnalysisRequest(root=tmp_path)).diagnostics
+    return finding
+
+
+def test_setup_and_rollout_carry_a_recorded_verifier_to_its_current_fingerprint(
+    tmp_path: Path, recorded_verifier: Diagnostic
+) -> None:
+    path = tmp_path / repository_baseline.PATH
+    recorded = semantic_fingerprint(replace(recorded_verifier, rule_version=7))
+    assert recorded != recorded_verifier.fingerprint
+    original = _baseline(58, fingerprints=(recorded,))
+    path.write_bytes(original)
+
+    plan = service.plan_init(tmp_path)
+
+    assert not plan.scaffold.errors
+    expected = original.replace(
+        b'"policy_version": 58', f'"policy_version": {SarjPolicy.policy_version}'.encode()
+    ).replace(recorded.encode(), recorded_verifier.fingerprint.encode())
+    assert dict(plan.scaffold.writes)[path].encode() == expected
+    scaffold.apply(plan.scaffold)
+    assert repository_baseline.compatible_policy_change(tmp_path, original, expected)
+    assert rollout.repository_baseline_migration(tmp_path, original) == {path: expected}
+
+
+def test_verifier_migration_rejects_an_unmatched_fingerprint(tmp_path: Path, recorded_verifier: Diagnostic) -> None:
+    recorded = semantic_fingerprint(replace(recorded_verifier, rule_version=7))
+    manifest = (tmp_path / ".repo-standards" / "repository.toml").read_bytes()
+
+    with pytest.raises(ValueError, match="repository baseline migration 58 -> 60 requires a separately reviewed"):
+        repository_baseline.migrate(
+            _baseline(58, fingerprints=(recorded, "a" * 64)),
+            manifest,
+            target_policy_version=SarjPolicy.policy_version,
+            root=tmp_path,
+        )
 
 
 @pytest.mark.parametrize(

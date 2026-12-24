@@ -139,7 +139,7 @@ requires-dist = [
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pyyaml", specifier = "==6.0.4" },
     { name = "referencing", specifier = "==0.37.0" },
-    { name = "repo-standards", specifier = "==8.27.0" },
+    { name = "repo-standards", specifier = "==8.31.0" },
     { name = "ruff", specifier = "==0.17.7" },
     { name = "sarj-iac-lint", editable = "../iac" },
     { name = "sarj-python-lint", editable = "../python" },
@@ -756,7 +756,7 @@ wheels = [
 
 [[package]]
 name = "repo-standards"
-version = "8.27.0"
+version = "8.31.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "conventional-pre-commit" },
@@ -765,9 +765,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9c/8c/4d2ad47a07787e17e378e095748635325223b098cbeb49a32726229c5848/repo_standards-8.27.0.tar.gz", hash = "sha256:d455072e1ab0ad5614c262b1829a7765b287af23b18c184efa8560f5bd701bd4", size = 187270, upload-time = "2026-12-11T06:00:54.912Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e8/4c/24ddcb5cf57736937c013e6ccdb26f066ddac44a3b48ff3b1672da5a9dc9/repo_standards-8.31.0.tar.gz", hash = "sha256:1d21fb01278de974c2b9e132404bb29a145e359fc9413ac8786fecaa649f7b3e", size = 204900, upload-time = "2026-12-23T21:23:42.315Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cf/5e/cffb0d673ec9306bff3803f7f127866f56f2a64333451fbd7c26bc1f127d/repo_standards-8.27.0-py3-none-any.whl", hash = "sha256:5f2740dd58c82feee6d8ff8bb84ec0d0f48ae6afdb567ae3d46c17cc792cd2a7", size = 215540, upload-time = "2026-12-11T06:00:53Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/4f/c1541c9d74a79b1530d5614b57a89ec13e43337452d96c5bef6067b2b426/repo_standards-8.31.0-py3-none-any.whl", hash = "sha256:c3ad4bdc38af51f2d00cf80740b1bd2940311a152e2763b0680e8c58bb7f0347", size = 234506, upload-time = "2026-12-23T21:23:40.577Z" },
 ]
 
 [[package]]

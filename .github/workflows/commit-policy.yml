@@ -29,4 +29,4 @@ jobs:
           ref: ${{ github.event.pull_request.merged && github.event.pull_request.head.sha || '' }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: sarj-ai/repo-standards/pull-request-commits@97ddf75c22a1a358d534bdde44a26d79380d3bd6 # v8.27.0
+      - uses: sarj-ai/repo-standards/pull-request-commits@6d52085ff1946c789ccfbf7bc3843f5139be6155 # v8.31.0
