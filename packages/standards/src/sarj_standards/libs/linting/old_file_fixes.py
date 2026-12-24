@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, RootModel
 
 from sarj_standards.libs.adoption import transaction
 from sarj_standards.libs.diagnostics import Completion, baseline
+from sarj_standards.libs.rules import RuleEngine, RuleId, RuleSelection, RuleSelector
 
 from . import analysis, runner
 
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
 
 _SOURCE: Final = "sarj-python-lint"
 _BOM: Final = b"\xef\xbb\xbf"
+_NEEDS_EVERY_RULE: Final = "no-unused-suppression"
 _UNCOMPARED: Final = "its findings could not be compared"
 _RUFF_COMPLETED: Final = frozenset({0, 1})
 
@@ -67,8 +69,14 @@ class _Candidate:
         original = path.read_bytes()
         return cls(path, relative, original, (source := original.decode("utf-8-sig")), rules, source)
 
-    def with_fixes(self, fixer: PythonFixer, rules: tuple[str, ...]) -> Self:
-        return replace(self, rules=rules, fixed=fixer.fix(self.path, self.source, rules) if rules else self.source)
+    def with_fixes(self, fixer: PythonFixer) -> Self:
+        return replace(self, fixed=fixer.fix(self.path, self.source, self.rules)) if self.rules else self
+
+    def with_fixable_rules(self, fixer: PythonFixer) -> Self:
+        return replace(
+            self,
+            rules=tuple(rule for rule in self.rules if fixer.fix(self.path, self.source, (rule,)) != self.source),
+        )
 
     @property
     def changed(self) -> bool:
@@ -85,13 +93,6 @@ class _Staged:
     policy: Policy
     findings: Mapping[str, Sequence[Diagnostic]]
     authored: baseline.KnownChangedLines
-
-    def introduced_rules(self, relative: str) -> frozenset[str | None]:
-        return frozenset(
-            finding.rule_id
-            for finding in self.findings.get(relative, ())
-            if baseline.touches_changed_lines(finding, self.authored)
-        )
 
 
 class _RuffFinding(BaseModel):
@@ -110,25 +111,50 @@ def plan(root: Path, paths: Sequence[Path], *, policy: Policy, ledger: Path, fix
     candidates = _candidates(root, paths, policy=policy, ledger=ledger, fixer=fixer, refused=refused)
     if not candidates:
         return OldFileFixes(refused=tuple(refused))
-    before = _findings(root, {item.path: item.original for item in candidates}, policy=policy)
     authored = baseline.changed_line_scope(root, staged=True, paths=[item.relative for item in candidates])
-    if before is None or not isinstance(authored, baseline.KnownChangedLines):
+    rules = frozenset(rule for item in candidates for rule in item.rules)
+    reported = _findings(root, _originals(candidates), policy=policy, rules=rules)
+    if reported is None or not isinstance(authored, baseline.KnownChangedLines):
         refused.extend(RefusedFile(item.path, _UNCOMPARED) for item in candidates)
         return OldFileFixes(refused=tuple(refused))
-    staged = _Staged(root, policy, before, authored)
-    fixed = _undisturbing(staged, _introduced_fixes(staged, candidates, fixer=fixer, refused=refused), refused=refused)
+    introduced = [
+        replace(item, rules=_introduced_rules(item, reported.get(item.relative, ()), authored)) for item in candidates
+    ]
+    pending = _checked_fixes(root, introduced, policy=policy, fixer=fixer, refused=refused)
+    if not pending:
+        return OldFileFixes(refused=tuple(refused))
+    before = _findings(root, _originals(pending), policy=policy)
+    if before is None:
+        refused.extend(RefusedFile(item.path, _UNCOMPARED) for item in pending)
+        return OldFileFixes(refused=tuple(refused))
+    fixed = _undisturbing(_Staged(root, policy, before, authored), pending, refused=refused)
     return OldFileFixes(tuple(FixedFile(item.path, item.original, item.replacement) for item in fixed), tuple(refused))
 
 
-def _introduced_fixes(
-    staged: _Staged, candidates: Sequence[_Candidate], *, fixer: PythonFixer, refused: list[RefusedFile]
+def _originals(candidates: Sequence[_Candidate]) -> Mapping[Path, bytes]:
+    return {item.path: item.original for item in candidates}
+
+
+def _introduced_rules(
+    item: _Candidate, reported: Sequence[Diagnostic], authored: baseline.KnownChangedLines
+) -> tuple[str, ...]:
+    introduced = {finding.rule_id for finding in reported if baseline.touches_changed_lines(finding, authored)}
+    return tuple(rule for rule in item.rules if rule in introduced)
+
+
+def _checked_fixes(
+    root: Path,
+    candidates: Sequence[_Candidate],
+    *,
+    policy: Policy,
+    fixer: PythonFixer,
+    refused: list[RefusedFile],
 ) -> list[_Candidate]:
     pending: list[_Candidate] = []
     for item in candidates:
-        introduced = staged.introduced_rules(item.relative)
         try:
-            fixed = item.with_fixes(fixer, tuple(rule for rule in item.rules if rule in introduced))
-            cleaned = _with_ruff(staged.root, fixed, policy=staged.policy) if fixed.changed else fixed
+            fixed = item.with_fixes(fixer)
+            cleaned = _with_ruff(root, fixed, policy=policy) if fixed.changed else fixed
         except (OSError, SyntaxError, ValueError) as exc:
             refused.append(RefusedFile(item.path, f"the fix could not be checked: {exc}"))
             continue
@@ -185,17 +211,17 @@ def _candidates(
         transaction.validate_targets(root, (path,))
         rules = tuple(rule for rule in fixer.allowed(path) if accepted[relative].isdisjoint({rule, fixer.codes[rule]}))
         try:
-            item = _Candidate.read(path, relative, rules).with_fixes(fixer, rules)
+            item = _Candidate.read(path, relative, rules).with_fixable_rules(fixer)
         except (SyntaxError, ValueError) as exc:
             refused.append(RefusedFile(path, f"a fixer failed: {exc}"))
             continue
-        if item.changed:
+        if item.rules:
             candidates.append(item)
     return candidates
 
 
 def _findings(
-    root: Path, revision: Mapping[Path, bytes], *, policy: Policy
+    root: Path, revision: Mapping[Path, bytes], *, policy: Policy, rules: frozenset[str] | None = None
 ) -> Mapping[str, Sequence[Diagnostic]] | None:
     files = [str(path) for path in revision]
     report = analysis.analyze(
@@ -203,6 +229,7 @@ def _findings(
         root=root,
         policy=policy,
         grouped=runner.group_paths(files, policy=policy),
+        rule_selection=None if rules is None or _NEEDS_EVERY_RULE in rules else _python_rules(rules),
         use_guard_contracts=False,
         revision={path.resolve(): raw for path, raw in revision.items()},
     )
@@ -212,6 +239,10 @@ def _findings(
     for finding in report.iter_diagnostics():
         found[finding.location.path].append(finding)
     return found
+
+
+def _python_rules(rules: frozenset[str]) -> RuleSelection:
+    return RuleSelection(frozenset(RuleSelector(RuleEngine.PYTHON, RuleId(rule)) for rule in rules))
 
 
 def _disturbed(item: _Candidate, staged: _Staged, after: Sequence[Diagnostic]) -> str | None:
