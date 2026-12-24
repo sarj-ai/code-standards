@@ -1,18 +1,35 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import nodes
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
+_BLOCK_OWNERS: Final = (
+    ast.Module,
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.With,
+    ast.AsyncWith,
+    ast.If,
+    ast.Try,
+    ast.TryStar,
+    ast.ExceptHandler,
+    ast.match_case,
+)
+
+
 def statement_blocks(tree: ast.Module, *, include_module: bool = False) -> list[Sequence[ast.stmt]]:
     blocks: list[Sequence[ast.stmt]] = []
-    for node in walk_ast(tree):
+    for node in nodes(tree, *_BLOCK_OWNERS):
         blocks.extend(
             stmts
             for attr in ("body", "orelse", "finalbody")
