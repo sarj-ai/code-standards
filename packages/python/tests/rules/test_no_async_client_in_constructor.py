@@ -140,6 +140,63 @@ CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
+        "factory-with-setup",
+        Language.PYTHON,
+        _service(
+            "self.client = make_client(endpoint)",
+            "import httpx\ndef make_client(endpoint):\n    limits = httpx.Limits()\n    return httpx.AsyncClient(limits=limits)",
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "factory-returns-assigned-client",
+        Language.PYTHON,
+        _service(
+            "self.client = make_client(endpoint)",
+            "import httpx\ndef make_client(endpoint):\n    client = httpx.AsyncClient()\n    return client",
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "factory-nested-return-is-not-its-own",
+        Language.PYTHON,
+        _service(
+            "self.client = make_client(endpoint)",
+            "import httpx\ndef make_client(endpoint):\n    def hook(request):\n        return request\n    return httpx.AsyncClient(event_hooks=hook)",
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "factory-rebinds-returned-name",
+        Language.PYTHON,
+        _service(
+            "self.client = make_client(endpoint)",
+            "import httpx\ndef make_client(endpoint):\n    client = httpx.AsyncClient()\n    client = wrap(client)\n    return client",
+        ),
+    ),
+    EvaluationCase(
+        "factory-returns-parameter",
+        Language.PYTHON,
+        _service(
+            "self.client = make_client(endpoint)", "import httpx\ndef make_client(endpoint):\n    return endpoint"
+        ),
+    ),
+    EvaluationCase(
+        "factory-with-early-return",
+        Language.PYTHON,
+        _service(
+            "self.client = make_client(endpoint)",
+            "import httpx\ndef make_client(endpoint):\n    if endpoint is None:\n        return shared\n    return httpx.AsyncClient()",
+        ),
+    ),
+    EvaluationCase(
+        "factory-without-return",
+        Language.PYTHON,
+        _service(
+            "self.client = make_client(endpoint)", "import httpx\ndef make_client(endpoint):\n    httpx.AsyncClient()"
+        ),
+    ),
+    EvaluationCase(
         "factory-alias",
         Language.PYTHON,
         _service(
