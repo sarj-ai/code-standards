@@ -33758,7 +33758,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-dataclass-slots": {
-      "sourceSha256": "2f64b7ccfcf0f76524bdaa0be934d8c1e4bebc496d28a9b5474147094476c9d2",
+      "sourceSha256": "5959d5231a0005efdc70b67e0bedf0acf556cd00b83019a475b626a4896c27db",
       "examples": [
         {
           "expectedCount": 0,

@@ -139,7 +139,8 @@ class PreferDataclassSlots(ProjectRule):
                 "or comment-free multi-line decorators in modules without reflective attribute access "
                 "(`__dict__`, `__orig_class__`, `vars`, `setattr`, `delattr`) or `weakref`. A class is left for review "
                 "when slots could change it: its own `__init__` or `init=False`, a method named like a field, an unknown method "
-                "decorator, a default that may be a descriptor, or a field read on the class itself."
+                "decorator, a default that may be a descriptor, or a field read on the class itself. Only direct forms are "
+                "recognized: check the diff when a class reaches these through an alias or an assignment."
             ),
             (
                 "On Python 3.10, calling a frozen slotted generic through a subscript (`Box[int](1)`) raises "
