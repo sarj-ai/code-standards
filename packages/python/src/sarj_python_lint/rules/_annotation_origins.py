@@ -149,12 +149,22 @@ class AnnotationOrigins:
             case _:
                 return None
 
+    def mapping_value(self, node: ast.expr) -> ast.expr | None:
+        match self.context.annotation_semantics.parse(node):
+            case ast.Subscript(value=origin, slice=ast.Tuple(elts=[_, value])) if self._mapping(origin, node):
+                return value
+            case _:
+                return None
+
+    def _mapping(self, origin: ast.expr, at: ast.AST) -> bool:
+        return self.builtin(origin, "dict", at) or self.qualified(origin, at) in _MAPPING_ANNOTATIONS
+
     def _self_keyed_mapping(self, node: ast.Subscript, alias: str, at: ast.AST) -> bool:
         match node.slice:
             case ast.Tuple(elts=[key, value]):
                 member = self.context.annotation_semantics.parse(value)
                 return (
-                    (self.builtin(node.value, "dict", at) or self.qualified(node.value, at) in _MAPPING_ANNOTATIONS)
+                    self._mapping(node.value, at)
                     and self.builtin(key, "str", at)
                     and isinstance(member, ast.Name)
                     and member.id == alias
