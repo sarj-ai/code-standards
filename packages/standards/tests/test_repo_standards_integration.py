@@ -32,7 +32,7 @@ from sarj_standards.cli.main import main
 from sarj_standards.libs.adoption import doctor, manifest as adoption_manifest, scaffold, service, upgrade
 from sarj_standards.libs.diagnostics import baseline as diagnostic_baseline
 from sarj_standards.libs.json_boundary import parse_json
-from sarj_standards.libs.linting import repo_standards
+from sarj_standards.libs.linting import repo_standards, repository_process
 
 
 if TYPE_CHECKING:
@@ -729,6 +729,49 @@ def _typed_policy_repository(
     )
     _commit(repository)
     return baseline
+
+
+def _send_nothing(_sender: object, _root: Path) -> None:
+    return
+
+
+def test_staged_check_reports_from_the_early_repository_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _typed_policy_repository(tmp_path, include_warnings=True, rule_id=_OPERATIONAL_TEST_RULE)
+    (tmp_path / ".github/scripts").mkdir(parents=True)
+    (tmp_path / ".github/scripts/app.test.mts").write_text("export {};\n", encoding="utf-8")
+    subprocess.run(("git", "add", ".github/scripts/app.test.mts"), cwd=tmp_path, check=True)
+    inline: list[bool] = []
+
+    def analyze_inline(_root: Path, *, staged: bool) -> None:
+        inline.append(staged)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- tell a report from the started process apart from one read in this process.
+        repo_standards, "analyze", analyze_inline
+    )
+    capsys.readouterr()
+
+    assert main(["--root", str(tmp_path), "check", "--staged", "--format", "json"]) == 1
+    assert _OPERATIONAL_TEST_RULE in capsys.readouterr().out
+    assert inline == []
+    assert repository_process.staged_analysis(tmp_path)() is None
+    assert inline == [True]
+
+
+def test_repository_checks_run_inline_when_the_early_process_sends_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _typed_policy_repository(tmp_path, include_warnings=True, rule_id=_OPERATIONAL_TEST_RULE)
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- a process that exits without a report is the failure under test.
+        repository_process, "_send_report", _send_nothing
+    )
+
+    with repository_process.started(tmp_path):
+        report = repository_process.staged_analysis(tmp_path)()
+
+    assert report == repo_standards.analyze(tmp_path, staged=True)
+    assert report is not None
 
 
 @pytest.mark.parametrize("staged", [False, True])
