@@ -33,9 +33,8 @@ def test_reports_entity_in_method_name(owner: str, method: str, message: str) ->
     assert findings[0].message.endswith(message)
 
 
-@pytest.mark.parametrize(
-    ("owner", "method"),
-    [
+def test_accepts_other_names(subtests: pytest.Subtests) -> None:
+    for owner, method in [
         ("InvoiceLineStore", "list_refunds_for_line"),
         ("InvoiceLineStore", "add_invoice_line_history"),
         ("InvoiceStore", "count_unpaid_invoices"),
@@ -46,11 +45,28 @@ def test_reports_entity_in_method_name(owner: str, method: str, message: str) ->
         ("UserStore", "__init__"),
         ("UserService", "update_user"),
         ("UserStorage", "update_user"),
-    ],
-)
-def test_accepts_other_names(owner: str, method: str) -> None:
-    source = f"class {owner}:\n    def {method}(self) -> None: ...\n"
-    assert StoreMethodRepeatsEntity().check(Path("app/store.py"), source) == []
+    ]:
+        with subtests.test(owner=owner, method=method):
+            source = f"class {owner}:\n    def {method}(self) -> None: ...\n"
+            assert StoreMethodRepeatsEntity().check(Path("app/store.py"), source) == []
+
+
+def test_accepts_a_method_named_after_the_type_it_returns(subtests: pytest.Subtests) -> None:
+    for method, returns, reported in [
+        ("open_run", "OpenRun | None", False),
+        ("open_run", "'records.OpenRun | None'", False),
+        ("open_runs", "list[OpenRun]", False),
+        ("open_run", "RunHandle", True),
+        ("open_run", "Run | None", True),
+        ("open_run", "StoppedOpenRun", True),
+        ("get_run", "OpenRun | None", True),
+        ("open_runs_for_agent", "list[OpenRun]", False),
+        ("list_runs", "List[Run]", True),
+        ("open_conversation_run", "OpenConversation", True),
+    ]:
+        with subtests.test(method=method, returns=returns, reported=reported):
+            source = f"class PsqlConversationRunStore:\n    async def {method}(self, key: str) -> {returns}: ...\n"
+            assert bool(StoreMethodRepeatsEntity().check(Path("app/store.py"), source)) is reported
 
 
 @pytest.mark.parametrize(
