@@ -716,6 +716,7 @@ def test_release_tag_preflight_rejects_malformed_manifest(tmp_path: Path) -> Non
         "package-skipped",
         "package-rerun",
         "package-missing",
+        "package-list-growing",
     ],
 )
 def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filename: str, terminal: str | None) -> None:
@@ -784,7 +785,7 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
         cwd=tmp_path,
         env={
             "PATH": f"{fake_bin}:/usr/bin:/bin",
-            "JOBS": json.dumps({"total_count": len(jobs), "jobs": jobs}),
+            "JOBS": json.dumps({"total_count": len(jobs) + (terminal == "package-list-growing"), "jobs": jobs}),
             "TARGET_SHA": "a" * 40,
             "TARGET_BRANCH": "main",
             "GITHUB_REPOSITORY": "example/repo",
@@ -800,6 +801,7 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
         timeout=10,
     )
     assert (process.returncode == 0) is (terminal in {"success", "package-success"}), process.stderr
+    assert ("waiting for the complete job list" in process.stdout) is (terminal == "package-list-growing")
     calls = (tmp_path / "calls.jsonl").read_text().splitlines()
     expected = [
         [

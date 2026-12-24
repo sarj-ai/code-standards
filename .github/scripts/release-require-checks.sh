@@ -43,7 +43,11 @@ for specification in \
     jobs="$(gh api --method GET \
       "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/attempts/$attempt/jobs" \
       -f per_page=100)"
-    jq -e '.total_count == (.jobs | length)' <<<"$jobs" >/dev/null
+    if ! jq -e '.total_count == (.jobs | length)' <<<"$jobs" >/dev/null; then
+      echo "waiting for the complete job list of $expected_name at $TARGET_SHA"
+      sleep 15
+      continue
+    fi
     if [[ "$workflow" == ci.yml ]]; then
       qualification="$(jq -ec '[.jobs[] | select(.name == "CI packages")] as $package | (if ($package | length) == 0 then [.jobs[] | select(.name == "CI complete")] else $package end) | if length == 0 then {} elif length == 1 then .[0] else error("ambiguous CI qualification") end' <<<"$jobs")"
       qualifier="$(jq -r '.name // empty' <<<"$qualification")"
