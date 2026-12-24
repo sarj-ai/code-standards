@@ -358,7 +358,7 @@ def test_failed_fix_tool_stops_remaining_commands_and_reports_infrastructure_fai
 ) -> None:
     source = tmp_path / "source.py"
     source.write_text("# ========\nvalue = 1\n", encoding="utf-8")
-    planned = [lifecycle.Command(label, (label,), tmp_path) for label in ("findings", "failure", "later")]
+    planned = [lifecycle.Command(label, (sys.executable,), tmp_path) for label in ("findings", "failure", "later")]
     executed: list[str] = []
 
     def commands(
