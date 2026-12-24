@@ -167,3 +167,22 @@ def test_a_namespace_resource_counts_before_a_release(tmp_path: Path) -> None:
 
     assert _findings(tmp_path, {"main.tf": _RELEASE + namespace + _ISSUER}) == [("main.tf", 3), ("main.tf", 12)]
     assert _findings(tmp_path, {"main.tf": _RELEASE + namespace + copy + _ISSUER}) == []
+
+
+@pytest.mark.parametrize(
+    ("metadata", "lines"),
+    [
+        ('{ labels = { app = "api" }, namespace = local.app_namespace }', [7]),
+        ('{ namespace = local.app_namespace == "a" ? "b" : "c" }', []),
+        ("{ labels = { namespace = local.app_namespace } }", []),
+    ],
+    ids=["after-nested-object", "comparison", "label"],
+)
+def test_reads_only_the_namespace_of_a_metadata_object(tmp_path: Path, metadata: str, lines: list[int]) -> None:
+    manifest = f'resource "kubernetes_manifest" "route" {{\n  manifest = {{\n    metadata = {metadata}\n  }}\n}}\n'
+
+    assert [line for _, line in _findings(tmp_path, {"main.tf": _NAMESPACE + manifest})] == lines
+
+
+def test_ignores_a_resource_without_labels(tmp_path: Path) -> None:
+    assert _findings(tmp_path, {"main.tf": _NAMESPACE + "resource {\n  namespace = local.app_namespace\n}\n"}) == []
