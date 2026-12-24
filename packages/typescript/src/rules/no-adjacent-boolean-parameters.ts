@@ -7,6 +7,7 @@ import { outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { positionalFlagsFix } from "./_positional-flags-fix.js";
 
 const NAME = "no-adjacent-boolean-parameters";
 
@@ -30,10 +31,17 @@ function secondBoolean(signature: Signature): Identifier | undefined {
 function booleanParameter(parameter: Node): Identifier | undefined {
   if (parameter.type === "TSParameterProperty") return booleanParameter(parameter.parameter);
   if (parameter.type === "Identifier" && parameter.name !== "this" &&
-    parameter.typeAnnotation?.typeAnnotation.type === "TSBooleanKeyword") return parameter;
-  if (parameter.type === "AssignmentPattern" && parameter.left.type === "Identifier" &&
-    parameter.right.type === "Literal" && (parameter.right.value === true || parameter.right.value === false)) return parameter.left;
-  return undefined;
+    isBooleanType(parameter.typeAnnotation?.typeAnnotation)) return parameter;
+  if (parameter.type !== "AssignmentPattern" || parameter.left.type !== "Identifier") return undefined;
+  if (parameter.right.type === "Literal" && (parameter.right.value === true || parameter.right.value === false)) return parameter.left;
+  return booleanParameter(parameter.left);
+}
+
+/** `boolean`, alone or in a union with only null and undefined. */
+function isBooleanType(type: Node | undefined): boolean {
+  if (type?.type !== "TSUnionType") return type?.type === "TSBooleanKeyword";
+  return type.types.some((part) => part.type === "TSBooleanKeyword") &&
+    type.types.every((part) => part.type === "TSBooleanKeyword" || part.type === "TSNullKeyword" || part.type === "TSUndefinedKeyword");
 }
 
 function isInlineCallback(node: Node): boolean {
@@ -105,6 +113,7 @@ export default defineRule({
     type: "suggestion",
     docs: { description: "Avoid swap-prone positional boolean parameters.", url: docsUrl(NAME) },
     schema: [],
+    fixable: "code",
     messages: {
       noAdjacentBooleanParameters:
         "Two positional boolean parameters can be swapped silently. Use an options object or a literal-union parameter.",
@@ -118,7 +127,8 @@ export default defineRule({
       if ((node.type === "TSMethodSignature" && node.kind === "set") ||
         ((parent?.type === "MethodDefinition" || parent?.type === "TSAbstractMethodDefinition" || parent?.type === "Property") &&
           parent.kind === "set") || hasOnlyNarrowOverloads(node, context.sourceCode)) return;
-      context.report({ node: identifier, messageId: "noAdjacentBooleanParameters" });
+      const fix = positionalFlagsFix(node, context.sourceCode, context.filename);
+      context.report({ node: identifier, messageId: "noAdjacentBooleanParameters", ...(fix !== null && { fix }) });
     }
 
     return {
