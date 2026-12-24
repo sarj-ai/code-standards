@@ -254,33 +254,33 @@ def test_reports_workload_identity_members(subtests: pytest.Subtests) -> None:
     release = 'resource "helm_release" "tool" {\n  namespace = "voice"\n}\n'
     local = 'locals {\n  space = "voice"\n}\n'
     for source, reference in [
-        (_ACCOUNT + _binding("voice/runner"), "kubernetes_service_account_v1.runner.id"),
+        (_ACCOUNT + _binding("voice/runner"), "kubernetes_service_account_v1.runner.metadata[0]"),
         (
             declared.replace("NAME", '"voice"') + named + _binding("voice/runner"),
-            "kubernetes_service_account.runner.id",
+            "kubernetes_service_account.runner.metadata[0]",
         ),
         (
             declared.replace("NAME", "var.space") + named + _binding("${var.space}/runner"),
-            "kubernetes_service_account.runner.id",
+            "kubernetes_service_account.runner.metadata[0]",
         ),
         (
             local + declared.replace("NAME", "local.space") + named + _binding("${local.space}/runner"),
-            "kubernetes_service_account.runner.id",
+            "kubernetes_service_account.runner.metadata[0]",
         ),
         (
             release
             + _typed("kubernetes_service_account_v1", "runner", namespace="helm_release.tool.namespace")
             + _binding("voice/runner"),
-            "kubernetes_service_account_v1.runner.id",
+            "kubernetes_service_account_v1.runner.metadata[0]",
         ),
         (
             _typed("kubernetes_service_account_v1", "runner", extra=_COUNT) + _binding("voice/runner", extra=_COUNT),
-            "kubernetes_service_account_v1.runner[0].id",
+            "kubernetes_service_account_v1.runner[0].metadata[0]",
         ),
     ]:
         with subtests.test(source=source):
             (message,) = _messages(source)
-            assert f"use ${{{reference}}}" in message
+            assert f"use ${{{reference}.namespace}}/${{{reference}.name}} in" in message
 
 
 def test_leaves_other_workload_identity_members_alone(subtests: pytest.Subtests) -> None:
@@ -288,7 +288,14 @@ def test_leaves_other_workload_identity_members_alone(subtests: pytest.Subtests)
         ("declared elsewhere", _binding("voice/runner")),
         ("other namespace", _ACCOUNT + _binding("other/runner")),
         ("other name", _ACCOUNT + _binding("voice/walker")),
-        ("already read", _ACCOUNT + _binding("${kubernetes_service_account_v1.runner.id}")),
+        (
+            "already read",
+            _ACCOUNT
+            + _binding(
+                "${kubernetes_service_account_v1.runner.metadata[0].namespace}/${kubernetes_service_account_v1.runner.metadata[0].name}"
+            ),
+        ),
+        ("resource without labels", _ACCOUNT + 'resource {\n  member = "x"\n}\n'),
         ("name from a variable", _ACCOUNT + _binding("voice/${var.name}")),
         ("two namespaces in one template", _ACCOUNT + _binding("${var.a}-${var.b}/runner")),
         (

@@ -78,7 +78,7 @@ _GATEWAY_DEFAULT_KINDS: Final[Mapping[str, str]] = {
     "targetRefs": "",
 }
 _IDENTITY_MEMBER = re.compile(
-    r'"serviceAccount:.+\.svc\.id\.goog\[(?P<namespace>[^/\[\]]+|\$\{.+\})/(?P<name>[^/\[\]${}]+)\]"', re.DOTALL
+    r'"serviceAccount:[^"]+\.svc\.id\.goog\[(?P<namespace>[^/\[\]]+|\$\{.+\})/(?P<name>[^/\[\]${}]+)\]"', re.DOTALL
 )
 _NAMESPACE_NAME = re.compile(r"kubernetes_namespace(?:_v1)?\.[\w-]+(?:\[0\])?\.metadata\[0\]\.name")
 _RELEASE_NAMESPACE = re.compile(r"helm_release\.[\w-]+(?:\[0\])?\.namespace")
@@ -143,7 +143,7 @@ class RequireKubernetesObjectReference(Rule):
         ),
         remediation=(
             "Read the name from the declaring resource: <resource>.metadata[0].name, or "
-            "kubernetes_manifest.<name>.manifest.metadata.name for a manifest. A workload identity member takes <service account>.id. Then delete that resource from depends_on."
+            "kubernetes_manifest.<name>.manifest.metadata.name for a manifest. A workload identity member takes both metadata[0].namespace and metadata[0].name of the account, not its id: the id is unknown until the account exists. Then delete that resource from depends_on."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -161,7 +161,7 @@ class RequireKubernetesObjectReference(Rule):
                 "that is itself the reference, YAML text, Helm values and module inputs are not."
             ),
             "A Secret counts as declared by a Secret, by an ExternalSecret that owns its target, or by a Certificate. The last two are skipped when their spec or target is not a plain object.",
-            "In a google_ resource, a member that spells out namespace/name in svc.id.goog[...] is compared with service accounts declared as typed resources; the namespace is followed through locals, namespace resources and Helm releases. A members list, a name read from a local and an account declared as a manifest are not.",
+            "In a google_ resource, a member that spells out namespace/name in svc.id.goog[...] is compared with service accounts declared as typed resources; the namespace is followed through locals, namespace resources and Helm releases. The project of the identity pool is not compared. A members list, a name read from a local and an account declared as a manifest are not.",
             "A declaration with count is matched only by a resource with the same count expression. Those with for_each are skipped.",
             "Dependency cycles are not detected: an object that its declaring resource depends on must keep the written name. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
@@ -204,7 +204,7 @@ class RequireKubernetesObjectReference(Rule):
     ) -> Iterator[Diagnostic]:
         for block in here:
             member = block.attribute("member")
-            if block.type != "resource" or member is None or not block.labels[0].startswith("google_"):
+            if member is None or not _is_resource(block, "google_"):
                 continue
             written = _IDENTITY_MEMBER.fullmatch(member.value.strip())
             if written is None or (account := _account(module_blocks, block, written)) is None:
@@ -215,7 +215,7 @@ class RequireKubernetesObjectReference(Rule):
                 member.col,
                 self.code,
                 f'member writes out ServiceAccount "{written["name"]}", which this module declares; '
-                f"use ${{{account}.id}} for the namespace/name in the brackets and drop any depends_on entry for that resource",
+                f"use ${{{account}.metadata[0].namespace}}/${{{account}.metadata[0].name}} in the brackets and drop any depends_on entry for that resource",
                 severity=DefaultLevel.WARNING,
             )
 
@@ -247,7 +247,7 @@ def _account(module_blocks: Sequence[Block], reader: Block, written: re.Match[st
     found = [
         block
         for block in module_blocks
-        if block.type == "resource"
+        if _is_kubernetes(block)
         and _OWNERS.get(block.labels[0]) == "ServiceAccount"
         and (declared := _typed_owner(block)) is not None
         and declared.name == written["name"]
@@ -293,9 +293,11 @@ def _declared_namespace(module_blocks: Sequence[Block], text: str) -> str | None
 
 
 def _is_kubernetes(block: Block) -> bool:
-    return (
-        block.type == "resource" and len(block.labels) == _ADDRESS_PARTS and block.labels[0].startswith("kubernetes_")
-    )
+    return _is_resource(block, "kubernetes_")
+
+
+def _is_resource(block: Block, prefix: str) -> bool:
+    return block.type == "resource" and len(block.labels) == _ADDRESS_PARTS and block.labels[0].startswith(prefix)
 
 
 def _text(attribute: Attribute | None) -> str | None:

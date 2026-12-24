@@ -3635,7 +3635,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-object-reference": {
-      "sourceSha256": "c13dd0483a3c630a0bd3d344d66c771749aeba57119e8b2d0635eb675afa712a",
+      "sourceSha256": "c5a92a5b36f405a401453b46875daa45c7176fb10295aa79964a5ffeaa905b01",
       "examples": [
         {
           "expectedCount": 0,
