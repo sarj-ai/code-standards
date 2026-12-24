@@ -452,6 +452,96 @@ def test_pending_safe_fixes_preserve_both_indexes_and_unselected_source(
     assert (repository / ".git/index").read_bytes() == ordinary_before
 
 
+def _plan_missing_formatter(monkeypatch: pytest.MonkeyPatch, receipt: Path, *, crash: bool = False) -> None:
+    script = f"from pathlib import Path; Path({str(receipt)!r}).touch(); raise SystemExit({3 if crash else 0})"
+
+    def commands(
+        root: Path,
+        _paths: Iterable[str],
+        *,
+        trusted: bool = True,  # ruff: ignore[unused-function-parameter] -- match the fix planner's keyword signature.
+        typescript: bool = True,  # ruff: ignore[unused-function-parameter] -- match the fix planner's keyword signature.
+        format_only_paths: frozenset[str] = frozenset(),
+    ) -> list[lifecycle.Command]:
+        assert not format_only_paths
+        return [
+            lifecycle.Command("missing", ("absent-formatter", "--write"), root),
+            lifecycle.Command("later", (sys.executable, "-c", script), root),
+        ]
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- plan one formatter that is not installed, followed by a real child process.
+        lifecycle, "selected_format_commands", commands
+    )
+
+
+@pytest.mark.parametrize("planted", [False, True])
+def test_a_missing_fix_tool_still_fails_but_hides_no_finding(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, planted: bool
+) -> None:
+    selected = adopted_git_repo / "requirements-pending.in"
+    selected.write_text("pytz==2026.1\n" if planted else "packaging==26.3\n", encoding="utf-8")
+    subprocess.run(("git", "add", selected.name), cwd=adopted_git_repo, check=True)
+    receipt = adopted_git_repo / ".git/later-ran"
+    _plan_missing_formatter(monkeypatch, receipt)
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(adopted_git_repo), "check", "--staged", "--fix"]) == 2
+
+    output = capsys.readouterr()
+    assert ("LIB008" in output.out) is planted
+    assert "not finished, because absent-formatter is not installed here" in output.err
+    assert receipt.exists()
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param(("check", "--staged", "--fix", "--format", "json"), id="json-check"),
+        pytest.param(("fix", "--staged"), id="fix"),
+    ],
+)
+def test_a_missing_fix_tool_still_ends_machine_and_fix_runs_at_once(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, arguments: tuple[str, ...]
+) -> None:
+    selected = adopted_git_repo / "requirements-pending.in"
+    selected.write_text("packaging==26.3\n", encoding="utf-8")
+    subprocess.run(("git", "add", selected.name), cwd=adopted_git_repo, check=True)
+    receipt = adopted_git_repo / ".git/later-ran"
+    _plan_missing_formatter(monkeypatch, receipt)
+
+    assert cli.main(["--root", str(adopted_git_repo), *arguments]) == 2
+    assert not receipt.exists()
+
+
+def test_a_missing_fix_tool_before_a_crash_keeps_the_crash_fatal(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    selected = adopted_git_repo / "requirements-pending.in"
+    selected.write_text("pytz==2026.1\n", encoding="utf-8")
+    subprocess.run(("git", "add", selected.name), cwd=adopted_git_repo, check=True)
+    _plan_missing_formatter(monkeypatch, adopted_git_repo / ".git/later-ran", crash=True)
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(adopted_git_repo), "check", "--staged", "--fix"]) == 3
+    assert "LIB008" not in capsys.readouterr().out
+
+
+def test_applied_fixes_and_a_missing_tool_are_both_reported(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    selected = adopted_git_repo / "cleanup.py"
+    selected.write_bytes(b"# ========\n")
+    subprocess.run(("git", "add", selected.name), cwd=adopted_git_repo, check=True)
+    _plan_missing_formatter(monkeypatch, adopted_git_repo / ".git/later-ran")
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(adopted_git_repo), "check", "--staged", "--fix"]) == 2
+
+    output = capsys.readouterr()
+    assert "Safe fixes applied." in output.err
+    assert "absent-formatter is not installed here" in output.err
+
+
 def test_pull_request_scope_ignores_the_pending_index(adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repository = adopted_git_repo
     base = subprocess.run(

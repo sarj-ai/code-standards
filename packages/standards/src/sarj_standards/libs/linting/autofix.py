@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from importlib import import_module
 from pathlib import Path, PurePosixPath
+import shutil
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 from repo_standards.repository import GitIdentity
@@ -83,6 +84,7 @@ class FixResult:
     status: int
     changed: tuple[Path, ...]
     refused_modules: tuple[Path, ...] = ()
+    only_missing_tools: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +117,7 @@ def run(
     format_only_paths: frozenset[str] = frozenset(),
     staged: bool = False,
     rules: frozenset[str] = frozenset(),
+    past_missing_tools: bool = False,
 ) -> FixResult:
     from sarj_standards.libs.adoption import lifecycle  # ruff: ignore[import-outside-top-level] -- third-party execution is needed only for explicit fix operations.
 
@@ -145,17 +148,31 @@ def run(
             )
         ]
     )
-    status = int(bool(native.refused_modules))
+    executed = _execute_all(commands, machine_output=machine_output, past_missing_tools=past_missing_tools)
+    return replace(
+        executed,
+        status=max(executed.status, int(bool(native.refused_modules))),
+        changed=tuple(path for path, original in originals.items() if path.read_bytes() != original),
+        refused_modules=native.refused_modules,
+    )
+
+
+def _execute_all(commands: Sequence[Command], *, machine_output: bool, past_missing_tools: bool) -> FixResult:
+    from sarj_standards.libs.adoption import lifecycle  # ruff: ignore[import-outside-top-level] -- third-party execution is needed only for explicit fix operations.
+
+    status = 0
+    missing: dict[str, None] = {}
     for command in commands:
         result = (
             lifecycle.execute((command,), stdout_to_stderr=True) if machine_output else lifecycle.execute((command,))
         )
         result = 2 if result < 0 else result
         status = max(status, result)
+        if result > 1 and not (past_missing_tools and shutil.which(command.argv[0]) is None):
+            return FixResult(status, ())
         if result > 1:
-            break
-    changed = tuple(path for path, original in originals.items() if path.read_bytes() != original)
-    return FixResult(status, changed, native.refused_modules)
+            missing[command.argv[0]] = None
+    return FixResult(status, (), only_missing_tools=tuple(missing))
 
 
 def _only_rules(policy: Policy, paths: Sequence[str], rules: frozenset[str]) -> Policy:
