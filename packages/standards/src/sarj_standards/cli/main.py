@@ -1181,6 +1181,17 @@ def cmd_check(args: _Args) -> int:
     catalog_status = 0 if args.selected_rules else _check_conventional_slack_catalog(args, root)
     if catalog_status:
         return catalog_status
+    if not args.staged or args.jobs == 1 or args.selected_rules:
+        return _run_check(args, root, scope)
+    from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- only parallel staged checks start the repository checks early.
+        repository_process,
+    )
+
+    with repository_process.started(root):
+        return _run_check(args, root, scope)
+
+
+def _run_check(args: _Args, root: Path, scope: _CheckScope) -> int:
     selection_status = _select_check_scope(args, root, scope)
     if selection_status is not None:
         return selection_status

@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
 from sarj_python_lint.rules.prefer_immutable_module_constant import PreferImmutableModuleConstant
 
 from sarj_standards import api
@@ -219,6 +220,27 @@ def test_reworded_speech_rule_keeps_rows_written_with_its_former_message() -> No
 
     written = "c53dba264c54c80a5a6b082e4cc41d4c18e742ed5a1bb33be5c3efd539fbbaf5"
     added, accepted = _report(speech("mark_told"), speech("save_offer")).diagnostics
+
+    visible = api._without_baselined_diagnostics(_report(accepted, added), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (added,)
+
+
+def test_reworded_null_resource_rule_keeps_rows_written_with_its_former_message() -> None:
+    [finding] = PreferTerraformData().check(Path("main.tf"), 'resource "null_resource" "build" {}\n')
+
+    def build(path: str) -> Diagnostic:
+        return Diagnostic(
+            finding.code,
+            finding.message,
+            Severity.ERROR,
+            "sarj-iac-lint",
+            Location(path),
+            rule_id="prefer-terraform-data",
+        )
+
+    written = "6691f1093b878270f8ef55c678db47b7df77115e4320d555195572d975e77261"
+    accepted, added = _report(build("infra/main.tf"), build("other/main.tf")).diagnostics
 
     visible = api._without_baselined_diagnostics(_report(accepted, added), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 

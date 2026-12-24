@@ -1295,7 +1295,9 @@ def _staged_repository_group(
     root: Path, *, staged: bool, jobs: int, mode: AnalysisMode, rule_selection: RuleSelection | None
 ) -> Callable[[], tuple[ToolReport, ...]] | None:
     if staged and jobs > 1 and mode is AnalysisMode.POLICY and rule_selection is None:
-        return partial(_repository_reports, root, staged=True)
+        from .libs.linting import repository_process  # ruff: ignore[import-outside-top-level] -- only parallel staged checks can use repository checks that started early.
+
+        return partial(_repository_reports, repository_process.staged_analysis(root))
     return None
 
 
@@ -1304,17 +1306,17 @@ def _with_repository_analysis(
 ) -> AnalysisReport:
     if staged and parallel:
         return native
-    repository = _repository_reports(root, staged=staged)
-    return report_from_tools(root, (*native.tools, *repository), coverage=native.coverage) if repository else native
-
-
-def _repository_reports(root: Path, *, staged: bool) -> tuple[ToolReport, ...]:
     from .libs.linting.repo_standards import (  # ruff: ignore[import-outside-top-level] -- load libs.linting.repo_standards only when this selected operation executes.
         analyze as analyze_repository,
     )
 
+    repository = _repository_reports(partial(analyze_repository, root, staged=staged))
+    return report_from_tools(root, (*native.tools, *repository), coverage=native.coverage) if repository else native
+
+
+def _repository_reports(analyze: Callable[[], ToolReport | None]) -> tuple[ToolReport, ...]:
     try:
-        repository = analyze_repository(root, staged=staged)
+        repository = analyze()
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- dependency contract failures must fail closed.
         issue = ExecutionIssue(
             "repo-standards",

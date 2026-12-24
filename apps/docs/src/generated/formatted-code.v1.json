@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "c5ed55d992a0623c7ae7756394a0d173f866ddfa1ac74862ba6d9ea179a7746e",
+  "cliSha256": "a2ea94713f01b4dc86e3d0f3739f3f7044917611724118ab5a06a52e9bd9018a",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -3051,7 +3051,7 @@
       "optionsSchemaSource": null
     },
     "iac:prefer-terraform-data": {
-      "sourceSha256": "a0f144489fe94c2da352785b13393ca855bc62f72ab85f54854405a3f023f75b",
+      "sourceSha256": "d48e3b9da28ece417cafee7fa4186965fa00be95627cfa88d6ee60ce6ba976ba",
       "examples": [
         {
           "expectedCount": 1,
@@ -3073,7 +3073,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"terraform_data\" \"build\" {\n  triggers_replace = [var.image]\n}\n"
+              "source": "resource \"terraform_data\" \"build\" {\n  triggers_replace = { image = var.image }\n}\n\nmoved {\n  from = null_resource.build\n  to   = terraform_data.build\n}\n"
             }
           ],
           "fixedFiles": [],

@@ -31,8 +31,9 @@ class PreferTerraformData(Rule):
             "terraform_data is built into Terraform, replaces on any value in triggers_replace and keeps a typed input."
         ),
         remediation=(
-            "Rename the resource to terraform_data, move triggers to triggers_replace, and add a moved block from "
-            "null_resource.<name> to terraform_data.<name>."
+            "Rename the resource to terraform_data, keep the same triggers map in triggers_replace with tostring() around "
+            "values that are not strings, and add a moved block from null_resource.<name> to terraform_data.<name>. "
+            "The plan must show no replacement, because a replacement runs the provisioners again."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
@@ -49,7 +50,9 @@ class PreferTerraformData(Rule):
             "terraform-data": RuleExample(
                 title="terraform_data is built into Terraform",
                 outcome=ExampleOutcome.NO_MATCH,
-                files={"main.tf": 'resource "terraform_data" "build" {\n  triggers_replace = [var.image]\n}\n'},
+                files={
+                    "main.tf": 'resource "terraform_data" "build" {\n  triggers_replace = { image = var.image }\n}\n\nmoved {\n  from = null_resource.build\n  to   = terraform_data.build\n}\n'
+                },
                 focus_path="main.tf",
                 expected_count=0,
                 public=True,
@@ -73,7 +76,7 @@ class PreferTerraformData(Rule):
                 block.col,
                 self.code,
                 "null_resource needs the hashicorp/null provider; use the built-in terraform_data with "
-                "triggers_replace and a moved block",
+                "the same triggers map in triggers_replace and a moved block",
                 severity=DefaultLevel.ERROR,
             )
             for block in top
