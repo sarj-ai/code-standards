@@ -121,9 +121,13 @@ class CoreIAC:
         if not all(relocated(contract) for contract in added):
             message = "new or changed Terraform guard contract"
             raise ValueError(message)
+        deleted = frozenset(entry.path for entry in gone if not self._exists(entry.path))
+        final = self._sources_before_deletion(sorted(deleted))
         for entry in gone:
-            if not self._exists(entry.path) and ((target := follow(entry)) is None or not relocated(target)):
-                message = "guard contract input is missing, non-regular or oversized"
+            if entry.path not in deleted or (entry.path in final and entry not in parse(entry.path, final[entry.path])):
+                continue
+            if (target := follow(entry)) is None or not relocated(target):
+                message = f"guarded file is missing: {entry.path}; merge the removal of its guards before deleting it"
                 raise ValueError(message)
         return GuardContracts(self.root, found & recorded, relocated)
 
@@ -290,6 +294,33 @@ class CoreIAC:
         if indexed != current or (absent and self._git("ls-files", "-z", "--", *absent)):
             message = "staged guard contracts differ from analyzed worktree"
             raise ValueError(message)
+
+    def _sources_before_deletion(self, paths: Sequence[str]) -> Mapping[str, str]:
+        in_head = self._tree_modes("HEAD", paths)
+        names = {path: f"HEAD:{path}" for path, mode in in_head.items() if mode == "100644"}
+        if earlier := [path for path in paths if path not in in_head]:
+            names |= self._blobs_before_deletion(earlier)
+        return dict(zip(names, self._blobs(tuple(names.values())) if names else (), strict=True))
+
+    def _blobs_before_deletion(self, paths: Sequence[str]) -> Mapping[str, str]:
+        history = self._git(
+            "log",
+            "--first-parent",
+            "--raw",
+            "-z",
+            "--no-abbrev",
+            "--no-renames",
+            "--diff-filter=D",
+            "--format=",
+            "HEAD",
+            "--",
+            *paths,
+        )
+        last: dict[str, str | None] = {}
+        for metadata, path in batched(history.split("\0")[:-1], 2, strict=True):
+            mode, _, blob, *_ = metadata.removeprefix(":").split()
+            last.setdefault(path, blob if mode == "100644" else None)
+        return {path: blob for path, blob in last.items() if blob is not None}
 
     def _exists(self, path: str) -> bool:
         candidate = self.root / path
