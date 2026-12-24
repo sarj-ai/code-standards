@@ -30113,7 +30113,7 @@
       "optionsSchemaSource": null
     },
     "python:no-restated-closed-domain-description": {
-      "sourceSha256": "d761ea622165a276582406d6bf366d3a1e41bb8696c156bb5c36f082c0f09b4a",
+      "sourceSha256": "d803b7b332c91e8819b92181681863bcd155698c2968a8ed52a681a2c35d6f62",
       "examples": [
         {
           "expectedCount": 0,
