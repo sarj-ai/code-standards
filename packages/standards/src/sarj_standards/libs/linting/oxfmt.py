@@ -46,6 +46,9 @@ FORMAT_EXTENSIONS: Final = frozenset({
     "cjs", "css", "cts", "gql", "graphql", "gs", "handlebars", "hbs", "htm", "html", "js", "json", "json5", "jsonc",
     "jsx", "less", "markdown", "md", "mdx", "mjs", "mts", "pcss", "scss", "toml", "ts", "tsx", "vue", "yaml", "yml",
 })  # fmt: skip
+NEVER_FORMATTED_SUFFIXES: Final = frozenset({
+    ".bash", ".hcl", ".kt", ".kts", ".py", ".pyi", ".sh", ".sql", ".swift", ".tf", ".tfvars", ".zsh",
+})  # fmt: skip
 _PRETTIER_EXTENSIONS: Final = FORMAT_EXTENSIONS - {"gs", "toml"}
 _BIOME_LANGUAGES: Final[Mapping[str, frozenset[str]]] = {
     "javascript": frozenset({"cjs", "cts", "js", "jsx", "mjs", "mts", "ts", "tsx"}),

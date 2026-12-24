@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 import pytest
 
+from sarj_standards.libs.adoption import lifecycle
 from sarj_standards.libs.diagnostics import Completion
 from sarj_standards.libs.linting import oxfmt
 from sarj_standards.libs.linting.process import ProcessCapabilities, ProcessOutput, ToolResolution
@@ -176,6 +177,29 @@ def test_write_command_formats_only_selected_files(tmp_path: Path) -> None:
     subprocess.run(command.argv, cwd=command.cwd, check=True, capture_output=True)
     assert (tmp_path / "selected.ts").read_text(encoding="utf-8") == "export const a = 1;\n"
     assert (tmp_path / "other.ts").read_text(encoding="utf-8") == "export const b=1"
+
+
+@needs_oxfmt
+@pytest.mark.parametrize("suffix", sorted(oxfmt.NEVER_FORMATTED_SUFFIXES))
+def test_the_real_formatter_ignores_every_skipped_suffix(tmp_path: Path, suffix: str) -> None:
+    _managed_project(tmp_path, {})
+    name = f"source{suffix}"
+    (tmp_path / name).write_text("{}\n", encoding="utf-8")
+    command = oxfmt.write_command([name], project=tmp_path, root=tmp_path)
+
+    completed = subprocess.run(command.argv, cwd=command.cwd, check=True, capture_output=True, text=True)
+
+    assert "No files found matching the given patterns." in completed.stdout + completed.stderr
+
+
+def test_commits_without_formattable_files_need_no_formatter(tmp_path: Path) -> None:
+    (tmp_path / "oxfmt.config.mts").write_text("export default {};\n", encoding="utf-8")
+    skipped = [str(tmp_path / f"source{suffix}") for suffix in sorted(oxfmt.NEVER_FORMATTED_SUFFIXES)]
+    formatted = [str(tmp_path / name) for name in ("CITATION.cff", "notes.md", "source.ts", "state.tfstate")]
+
+    assert lifecycle.oxfmt_write_commands(tmp_path, skipped) == []
+    [command] = lifecycle.oxfmt_write_commands(tmp_path, [*skipped, *formatted])
+    assert command.argv[-len(formatted) - 1 :] == ("--", "CITATION.cff", "notes.md", "source.ts", "state.tfstate")
 
 
 def _migration_runner(migrated: Mapping[str, JsonValue], stderr: str = "") -> _Executor:
