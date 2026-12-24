@@ -37655,7 +37655,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-runtime-validation": {
-      "sourceSha256": "d1d7b772d5f978a068240011bce747574a65808d82f05a37788299e0cd109c64",
+      "sourceSha256": "48a5191414827608c74d9e6a5961d219709dddf84293c5d868410df7a085e021",
       "examples": [
         {
           "expectedCount": 1,
