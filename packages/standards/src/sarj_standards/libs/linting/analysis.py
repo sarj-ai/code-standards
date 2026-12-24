@@ -113,6 +113,7 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "Rows that fail this safeParse vanish from the list, so a producer change hides real records. Parse with "
         "`z.array(RowSchema)` and fail the page, or keep each failed row as an explicit unreadable entry."
     ),
+    "oxlint:@sarj/require-camelcase-properties": "Property `{name}` must use camelCase outside an external contract.",
     "sarj-iac-lint:prefer-terraform-data": (
         "null_resource needs the hashicorp/null provider; use the built-in terraform_data with triggers_replace and a "
         "moved block"

@@ -285,3 +285,22 @@ def test_reworded_null_resource_rule_keeps_rows_written_with_its_former_message(
     visible = api._without_baselined_diagnostics(_report(accepted, added), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 
     assert visible == (added,)
+
+
+def test_reworded_camelcase_rule_keeps_rows_written_with_its_former_message() -> None:
+    def key(name: str) -> Diagnostic:
+        return Diagnostic(
+            "sarj(require-camelcase-properties)",
+            f"Property `{name}` must use camelCase. If an external contract fixes this name, quote it.",
+            Severity.ERROR,
+            "oxlint",
+            Location("products/platform/apps/web/src/app/scenarios/(list)/page.tsx"),
+            rule_id="@sarj/require-camelcase-properties",
+        )
+
+    written = "b5d67a760184fb67d77c620b4b9bd1a25ac9b5a2d802341bf82be64fcb6fbaa0"
+    added, accepted = _report(key("live_status"), key("organization_ids")).diagnostics
+
+    visible = api._without_baselined_diagnostics(_report(accepted, added), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (added,)
