@@ -1623,6 +1623,27 @@ def test_large_shell_program_excludes_heredoc_bodies_and_supports_extensionless_
     assert "SARJ311" not in _codes(path, root=tmp_path)
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param("SWEEP='\n" + "return 1\n" * 250 + '\'\nredis-cli EVAL "$SWEEP" 0\n', False, id="embedded-lua"),
+        pytest.param('body="\n' + "a line of text\n" * 250 + '"\nsend "$body"\n', False, id="message-text"),
+        pytest.param("run_step 'one argument'\n" * 200, True, id="single-line-strings"),
+        pytest.param('result="$(\n' + "run_step\n" * 199 + ')"\n', True, id="quoted-command-substitution"),
+        pytest.param("mask=$((1 << 3))\n" + "run_step\n" * 199, True, id="shift-is-not-a-heredoc"),
+        pytest.param("awk '/<<EOF/'\n" + "run_step\n" * 199, True, id="quoted-heredoc-text"),
+        pytest.param('text="$(cat <<EOF\n' + "it's \"\n" * 250 + 'EOF\n)"\nsend "$text"\n', False, id="nested-heredoc"),
+        pytest.param("echo don\\'t # it's fine\n" * 200, True, id="escaped-and-commented-quotes"),
+        pytest.param("__mise_bootstrap() {\n" + "run_step\n" * 250 + "}\n", False, id="mise-bootstrap"),
+    ],
+)
+def test_large_shell_program_counts_only_shell_code(tmp_path: Path, source: str, expected: bool) -> None:
+    path = tmp_path / "release.sh"
+    path.write_text("#!/bin/sh\n" + source, encoding="utf-8")
+
+    assert ("SARJ311" in _codes(path, root=tmp_path)) is expected
+
+
 def test_large_shell_program_is_warning_only(tmp_path: Path) -> None:
     path = tmp_path / "release.zsh"
     path.write_text("#!/bin/zsh\n" + "run_step\n" * 200, encoding="utf-8")

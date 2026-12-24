@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from functools import cached_property
 from io import StringIO
+from itertools import islice
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -36,6 +37,7 @@ from sarj_standards.libs.linting.devops_programs import (
     parse_shell,
 )
 from sarj_standards.libs.linting.shell_ast import make_shell_parser
+from sarj_standards.libs.linting.shell_code_lines import shell_code_lines
 from sarj_standards.libs.linting.text_paths import (
     OPERATIONAL_ROOTS as _OPERATIONAL_ROOTS,
     is_text_path as is_text_path,
@@ -430,6 +432,7 @@ _COMMAND_ARGUMENT_RE: Final = re.compile(r"(?<![A-Za-z0-9_])\$ARGUMENTS(?![A-Za-
 _QUERY_LANGUAGE_NAMES: Final = frozenset({"logql", "postgres", "postgresql", "psql", "sql"})
 _SHELL_LANGUAGE_NAMES: Final = frozenset({"", "bash", "console", "sh", "shell", "zsh"})
 _LARGE_SHELL_SUBSTANTIVE_LINES: Final = 200
+_MISE_BOOTSTRAP: Final = re.compile(r"^__mise_bootstrap\(\) \{$", re.MULTILINE)
 _QUERY_TOKEN_RE: Final = re.compile(
     r"(?<![\w./-])(?:SELECT|INSERT|UPDATE|DELETE|WHERE|FROM|logQl)(?![\w./-])", re.IGNORECASE
 )
@@ -1084,8 +1087,9 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                 ),
             },
             limitations=(
-                "Blank lines, comment-only lines, the shebang, and heredoc bodies do not count toward the threshold.",
-                "The count uses physical lines, not program complexity; continuations and multiline quoted data can count. Migration is a manual architecture decision, not an equivalent automatic translation.",
+                "Blank lines, comment-only lines, the shebang, heredoc bodies, and lines wholly inside a quoted string do not count toward the threshold, even when that text is a program for another interpreter.",
+                "The bootstrap written by `mise generate bootstrap` is excluded: it runs before Python exists and is regenerated, not edited.",
+                "The count uses physical lines, not program complexity; continuations count. Migration is a manual architecture decision, not an equivalent automatic translation.",
                 "Embedded shell in YAML, Makefiles, and Dockerfiles is intentionally outside this advisory.",
             ),
             default_level=DefaultLevel.WARNING,
@@ -1406,60 +1410,21 @@ def _exact_wall_narration(body: str, statement: str) -> bool:
     )
 
 
-class _ShellHeredoc(NamedTuple):
-    delimiter: str
-    strip_tabs: bool
-
-
 def _large_shell_program_findings(path: Path, source: str) -> list[Finding]:
-    if shell_dialect(path) is None:
+    if shell_dialect(path) is None or _MISE_BOOTSTRAP.search(source) is not None:
         return []
-    count = 0
-    first_substantive = 1
-    pending_heredocs: deque[_ShellHeredoc] = deque()
-    for number, line in enumerate(source.splitlines(), start=1):
-        if pending_heredocs:
-            delimiter, strip_tabs = pending_heredocs[0]
-            candidate = line.lstrip("\t") if strip_tabs else line
-            if candidate == delimiter:
-                pending_heredocs.popleft()
-            continue
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if count == 0:
-            first_substantive = number
-        count += 1
-        pending_heredocs.extend(_shell_heredoc_delimiters(line))
-        if count >= _LARGE_SHELL_SUBSTANTIVE_LINES:
-            return [
-                Finding(
-                    path,
-                    first_substantive,
-                    "SARJ311",
-                    "Large shell program — move substantive logic to a fully annotated Python CLI/module covered by "
-                    "Ruff, Sarj Python, and strict BasedPyright; keep only a thin shell adapter.",
-                )
-            ]
-    return []
-
-
-def _shell_heredoc_delimiters(line: str) -> list[_ShellHeredoc]:
-    tokens = _shell_tokens(line)
-    delimiters: list[_ShellHeredoc] = []
-    index = 0
-    while index < len(tokens):
-        if tokens[index] != "<<":
-            index += 1
-            continue
-        index += 1
-        strip_tabs = index < len(tokens) and tokens[index] == "-"
-        if strip_tabs:
-            index += 1
-        if index < len(tokens) and tokens[index] not in _SHELL_SEPARATORS:
-            delimiters.append(_ShellHeredoc(tokens[index], strip_tabs))
-        index += 1
-    return delimiters
+    lines = list(islice(shell_code_lines(source), _LARGE_SHELL_SUBSTANTIVE_LINES))
+    if len(lines) < _LARGE_SHELL_SUBSTANTIVE_LINES:
+        return []
+    return [
+        Finding(
+            path,
+            lines[0],
+            "SARJ311",
+            "Large shell program — move substantive logic to a fully annotated Python CLI/module covered by "
+            "Ruff, Sarj Python, and strict BasedPyright; keep only a thin shell adapter.",
+        )
+    ]
 
 
 def _declarative_deployment_findings(path: Path, execution: _ExecutionFacts) -> list[Finding]:

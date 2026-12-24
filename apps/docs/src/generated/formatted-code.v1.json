@@ -45727,7 +45727,7 @@
       "optionsSchemaSource": null
     },
     "text:large-shell-program": {
-      "sourceSha256": "8c1d819a615e26027b5c0aa18439ab9f27a747668ab8564bc97a2cde58dcc018",
+      "sourceSha256": "e75f304b726599b173213802ba6fbac17d7a7e7a25b45d996de3a46ca2a24d16",
       "examples": [
         {
           "expectedCount": 1,
