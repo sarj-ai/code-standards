@@ -27,8 +27,42 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
     '<div className="ml-2" {...props} />',
     '<div className="ml-2" className="ms-2" />',
     '<div className="[margin-inline-start:1rem] [text-align:start]" />',
+    ...[
+      "left-1/2 -translate-x-1/2",
+      "left-1/2 -translate-1/2",
+      "left-[50%] translate-x-[-50%]",
+      "right-1/2 translate-x-1/2",
+      "sm:left-1/2 sm:-translate-x-1/2",
+    ].map((classes) => ({
+      name: `keeps an element centered in both directions: ${classes}`,
+      code: `<div className="fixed ${classes}" />`,
+      options: [{ checkInsets: true }],
+    })),
   ],
   invalid: [
+    ...[
+      ["left-1/2 translate-x-1/2", "start-1/2 translate-x-1/2"],
+      ["right-1/2 -translate-x-1/2", "end-1/2 -translate-x-1/2"],
+      ["left-1/2 sm:-translate-x-1/2", "start-1/2 sm:-translate-x-1/2"],
+      ["left-1/3 -translate-x-1/2", "start-1/3 -translate-x-1/2"],
+      [
+        "left-1/2 -translate-x-1/2 rtl:translate-x-1/2",
+        "start-1/2 -translate-x-1/2 rtl:translate-x-1/2",
+      ],
+      ["ml-2 left-1/2 -translate-x-1/2", "ms-2 left-1/2 -translate-x-1/2"],
+    ].map(([classes, logical]) => ({
+      name: `reports a physical offset that does not center: ${classes}`,
+      code: `<div className="${classes}" />`,
+      options: [{ checkInsets: true }],
+      errors: [
+        {
+          messageId: "physicalUtility" as const,
+          suggestions: [
+            { messageId: "replaceWithLogical" as const, output: `<div className="${logical}" />` },
+          ],
+        },
+      ],
+    })),
     {
       code: '<div className="[margin-left:1rem] [text-align:right]" />',
       errors: [

@@ -13,7 +13,7 @@ export const PREFER_LOGICAL_TAILWIND_UTILITIES_DOCUMENTATION = {
   category: "correctness",
   autofix: "suggestion",
   limitations: [
-    "Shared presets enable this rule at warning severity with checkInsets:true. Explicit rtl:/ltr: variants are exempt. Reviewed suggestions replace complete unescaped string literals and preserve variants, whitespace, and important markers.",
+    "Shared presets enable this rule at warning severity with checkInsets:true. Explicit rtl:/ltr: variants are exempt, and so is a half offset that a matching translate centers (left-1/2 with -translate-x-1/2), because translate does not follow the reading direction. Reviewed suggestions replace complete unescaped string literals and preserve variants, whitespace, and important markers.",
     "Inspects effective JSX className values as well as cn(), clsx(), cva(), tv(), cx(), twMerge(), and classnames() calls. Dynamic identifier references and raw CSS are not inferred. Tests, stories, fixtures, and generated files are excluded.",
   ],
   examples: [
